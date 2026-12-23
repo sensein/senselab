@@ -1,7 +1,7 @@
 {
     "format": "code-versions@2",
     "modules": {
-        "senselab._api.declarations": "9bbe12f37aae952c8d220b249263f7f751a82b6d98fa3a2a9b0f9e4652457477",
+        "senselab._api.declarations": "56cda7a79b7bf9b0ac9b85050df66210b8085aff10d288fbf3b22795e87b01f7",
         "senselab.audio.tasks.classify.common": "e288a76ee6afa29185247c986e5419b337202c363e74bc31f809bf0d3030ee85",
         "senselab.audio.tasks.classify.transformers": "6ba4a0f1d02da6ec1af1e995914b3f2c667fae0687df5700f577f43f3a3a5c8c",
         "senselab.audio.tasks.classify.transformers_backend": "8ef4d72e4ec617c9a56cf71b0b2a439f6828bbba9dfbd69e98b49c509874bcc1",
@@ -19,12 +19,12 @@
         "senselab.audio.tasks.enhancement.data.sepformer_memory": "417e8a63c6dc66a869f47b8597ec7c4dc10e9bc3f95ec6e7df2d42dd772eb54a",
         "senselab.audio.tasks.enhancement.speechbrain": "cb5e6e22541bfcc92890099ae2f2e24d3196a94f6d09910e09765d7a9464d607",
         "senselab.audio.tasks.enhancement.speechbrain_backend": "e2c281c4f6adb2d6550b02af1747ea7a4c0f74e48ef9f24a99bd31e6967ebe97",
-        "senselab.audio.tasks.forced_alignment.common": "23abe3d918ae1120cc2bef1f5fb6ad8418524deef54c27441344d1058939e8be",
+        "senselab.audio.tasks.forced_alignment.common": "f38b0be6df0c415b1db119cdf1d7750c011b22f2453e408abe487e6f4696b85b",
         "senselab.audio.tasks.forced_alignment.ctc": "67e83df3c841084831314de827d53a240be7f9528046a3a433c04bcf65c5c179",
         "senselab.audio.tasks.forced_alignment.mms": "976f29378ed6431ea74490242bd58572bfd670365a4d86fcb9c8fafb124b1eb0",
-        "senselab.audio.tasks.forced_alignment.mms_backend": "fa901da1c33318314991ab69f96c38fbdd0efe2356631eedf00b42f96fe253b1",
+        "senselab.audio.tasks.forced_alignment.mms_backend": "39311d571082e0cce3fe51b07481750bf3c75a763895ebba123e19ffdf6c1b07",
         "senselab.audio.tasks.forced_alignment.pasketti_phonetic": "634a92b5f8837d048d501240249fec5d285c408f0e655556f5650a0ac1c43e9c",
-        "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend": "b0625f8ab3d9ea92466775a980bb8d2392b5fa69587d6672d81eaf1575223093",
+        "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend": "991f7cc4598731c61b17f2c2b54f05c997636a67527bd081e8cf375d082d9cff",
         "senselab.audio.tasks.forced_alignment.qwen_aligner": "20dd845a7adc48aa540d3180433a2e74b62e2e992cae2c21ef6e0e0c5c5217ab",
         "senselab.audio.tasks.forced_alignment.qwen_aligner_backend": "7c1bdbf97aa0f75f349d216c1aaf487adf7f9d2d35be4d8f8d45f0b243a042dc",
         "senselab.audio.tasks.isolated_host": "6c727df76dabaa4ba61c5deacf35638b8a8b395ce049568e7894505a1e0b24e3",
@@ -43,9 +43,9 @@
         "senselab.audio.tasks.speaker_similarity.similarity": "c867a327aa2ff69f42b06554f33a68d313223e2e2019ada25bd90eb111b50705",
         "senselab.audio.tasks.speech_to_text.canary_qwen": "1c2aa7d8b0834c98e748ac0f81898d000cb954d8dbeee1790ae24e88126970fb",
         "senselab.audio.tasks.speech_to_text.canary_qwen_backend": "77a866d6826d9f394aef4a86f54c3113e449866ad7df0a2b233ce2c61d634fe1",
-        "senselab.audio.tasks.speech_to_text.crisperwhisper": "69a55845b47ff4bd6cdc4c67e81d9843db0212e5a22fb33c1265f4715f057c5f",
+        "senselab.audio.tasks.speech_to_text.crisperwhisper": "5fdbf05b7607050115329dcc39e9c18787f0b2b69b4c34acaf0aa235d49c90a8",
         "senselab.audio.tasks.speech_to_text.crisperwhisper_backend": "b8474235f0b5325ccb713acc3228c74fa3829bd6df1a4782e16afdd8c8104988",
-        "senselab.audio.tasks.speech_to_text.huggingface": "7830f62e78d56ef567dd25b12f6841e51a07819a05e00594cf451c51e45def79",
+        "senselab.audio.tasks.speech_to_text.huggingface": "b8d926561a8d1bc5f869b4bb2d14c4e00e62749eff33cb52eb57851e97d5461e",
         "senselab.audio.tasks.speech_to_text.qwen_asr": "921f85ad5f398423b04d7d41aecb677dbd8e3c8e110af741084c254614aed371",
         "senselab.audio.tasks.speech_to_text.qwen_asr_backend": "65debca952f2a6228572947b77d6d5b83d8f3b6ddbf247da8b6100758fa9e514",
         "senselab.audio.tasks.speech_to_text.token_confidence": "323eccee4b477037b9b8f8ec89ca8a66ce9d0bfde2665cbf60527f2d3b2df286",
@@ -104,9 +104,9 @@
         "senselab.text.tasks.pii_spans.engine": "5a713df17d30e867e192a1bae5db1ef872ec661f3a2c6046b1d63f2072c721bb",
         "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
         "senselab.text.tasks.pii_spans.transformers": "b4e6c9e712fe0fcb5dfab216df2d42c4b97b726b8eda47e394dfc7619b5932d2",
-        "senselab.text.tasks.pii_spans.transformers_backend": "5f4a9cd7aaca266aafec9a7042e6ca03b9828ec4469488f65c9bfa986a3ce1af",
+        "senselab.text.tasks.pii_spans.transformers_backend": "6739ee361e2f4d37ad0199e76ec51bbbfb15ce1ccc469fffec4f5d3d7bc23c18",
         "senselab.text.tasks.pii_spans.vllm": "b1e649ac11a51bb2e5f053895b86394a4cf8ba7ede8f72127d315af28c6b5415",
-        "senselab.text.tasks.pii_spans.vllm_backend": "4fb4b78aa3f5e8d6a79cfbed2a4de3db52f77e522a00f4d1452cf9968eeab685",
+        "senselab.text.tasks.pii_spans.vllm_backend": "dc8bb6dc128a5d987c6129ab4a112e6d0b0d267d9d27cf5ca6d7c4884fd23c43",
         "senselab.video.tasks.embeddings.api": "de59ef3f40725a70d02135abf039eddc16dbc4e3fe006aa5147900a6dec5ee5f",
         "senselab.video.tasks.embeddings.transformers": "2e6e640fb9012599813fc81a4a19b9614b16553d1ec27e6f48f4a7bd4ecdba5a",
         "senselab.video.tasks.embeddings.transformers_backend": "5417cc01e7db5fb3f03c4d50ecfdea6896e62af76ceaebffc26aa764afa96caa",
@@ -115,10 +115,11 @@
         "senselab.video.tasks.standardize.ffmpeg_backend": "39e8b1aacf78aaec73aa63f7848ff4edb95636ca7995e76b0ee48d8b46f383a8",
         "senselab.video.tasks.standardize.settings": "15d77cede7211fb6fbc4c377828b5ca7b3a81b02016a851b4c34a40bccb05d6f",
         "senselab/data/catalogue.yaml": "b16f1ef3951113dd7cc19ab58cc0ed393153163a40b03679d6f982649e1a0db8",
+        "senselab/data/device_memory/pii_spans_transformers.yaml": "904eeeb4b115d740dcfd90bdd5e80bf80a472f8c2429792191b24913bc033c20",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
         "senselab/data/embedding_memory.yaml": "1eea75a96113ddb7cefd8ecdbbe37ec98d2fa6baeca9d690cab8140474d6b6bd",
         "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
-        "senselab/data/server_settings/pii_spans_vllm.yaml": "4f24582e9e8da71488a7a9b6fb8a8784f1c76f80299bb879b830cd1cdaba7b4d",
+        "senselab/data/server_settings/pii_spans_vllm.yaml": "25d27baf1a6126c19c399b25ecbe14570628b226d7f79601a6317ba71779bd50",
         "senselab/metrics/data/detection.yaml": "b83b889b1fadd27a6ecb4322ac26123e6f9574246e1daec8ee0b8cc7e062c477",
         "senselab/metrics/data/open_asr_english.json": "6b42696b7c9bda7a4735e2d0e3440eac2b4d0b7f2c80d846ccf12573221d2262",
         "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
@@ -134,7 +135,7 @@
         "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
         "senselab_core.kernel.content": "f94ce835d845adedc6d4868dbd9f9b563751aff46c1341c5a15c250b44d3df9c",
         "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
-        "senselab_core.kernel.declare": "e42bb2b963b006055c2f9cc596da5b55701dc1ce402260562672fa63e429ee68",
+        "senselab_core.kernel.declare": "737b389c8ec2847b9ab467521f7c97e9781c2f1e3400eb2a3f387b7c39274135",
         "senselab_core.kernel.formats": "8ac1d25f396610d4c5f0f35e3a9c75fc433f1a56a654802c4c0fb5646c0ba0f3",
         "senselab_core.kernel.graph": "3f45eb35ddbd5e7b6e8dbdcb9ef0dfbbb64f09bac26fa5c6be8fc9989b61e6a5",
         "senselab_core.kernel.graph_form": "00d352876ed6a479cb6d9826ad4ce2323438aa73cf28ce47365921f9a52c8352",
@@ -166,7 +167,7 @@
         "senselab_core.runtime.licenses": "dfb33318ea698482d9aa26d7810d7cd9f93b02951ef104edf700d0ffb01e83c1",
         "senselab_core.runtime.locks": "38f93333f483dac794614ed86bb13d1f8d942facc016d1b9ac90b8a0084a13af",
         "senselab_core.runtime.network": "6afda61e67fb69e78df05a3d13984f44efb1f19ebaf9058e074f104108ded901",
-        "senselab_core.runtime.profiles": "b1458890031ea7854d7da2ba85fafc5708360987ac4d7cbc2eda7b7a5c9ed046",
+        "senselab_core.runtime.profiles": "6e1245b146d4e3573fb765ea402c3f3703e3522318e4a4337452cce4ada1770c",
         "senselab_core.runtime.provenance": "eb01e405a5177e9d33a8f7283453c7b8c2548fb8cbd3edccd9284758e86d1b12",
         "senselab_core.runtime.retry": "534cc9be4fd09e974cf76249bfc02592c4767234d8df6ec46b7414d867d182dc",
         "senselab_core.runtime.stamping": "edccc36b608e01db38e0833d2fe627b1425f9bba8629f1d36609781f4acf9f3d",
@@ -213,7 +214,7 @@
             ]
         },
         "audio.align/mms": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.ctc",
@@ -251,7 +252,7 @@
             ]
         },
         "audio.align/pasketti-phonetic": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.ctc",
@@ -289,7 +290,7 @@
             ]
         },
         "audio.align/qwen-aligner": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.qwen_aligner",
@@ -1091,7 +1092,7 @@
             ]
         },
         "audio.speech_to_text/crisperwhisper": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.audio.tasks.speech_to_text.crisperwhisper",
                 "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
@@ -1123,7 +1124,7 @@
             ]
         },
         "audio.speech_to_text/qwen-asr": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.qwen_aligner",
@@ -1157,7 +1158,7 @@
             ]
         },
         "audio.speech_to_text/transformers": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab._api.declarations",
                 "senselab.audio.tasks.item_audio",
@@ -3270,6 +3271,7 @@
                 "senselab.text.tasks.pii_spans.engine",
                 "senselab.text.tasks.pii_spans.transformers",
                 "senselab.text.tasks.pii_spans.transformers_backend",
+                "senselab/data/device_memory/pii_spans_transformers.yaml",
                 "senselab_core.kernel._base",
                 "senselab_core.kernel.absent",
                 "senselab_core.kernel.dataset_profile",
@@ -3282,6 +3284,7 @@
                 "senselab_core.kernel.results",
                 "senselab_core.kernel.signals",
                 "senselab_core.kernel.time",
+                "senselab_core.runtime.config",
                 "senselab_worker._raw_digest",
                 "senselab_worker.canonical",
                 "senselab_worker.codec",

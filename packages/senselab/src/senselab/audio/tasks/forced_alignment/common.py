@@ -101,12 +101,15 @@ def aligned(  # noqa: PLR0913 - the regions and their words, the audio's length,
 ) -> dict[str, Any]:
     """Return the `transcript@3.0` wire form with a segment per region, dividing into its `words`.
 
-    A word's samples are relative to its region; the segment spans its first placed word's start to its last's end,
+    A word's samples are relative to its region. A segment the transcript gave a span keeps it, joined with the words
+    placed in it, and is never shrunk to them; one it gave none spans its first placed word's start to its last's end,
     and has none when no word is placed. The extent is the whole audio on its clock, the times on a `step_ns` grid.
     """
     segments = []
     for region, placed in zip(regions_, words, strict=True):
         times = [(w.start, w.end) for w in placed if w.start is not None and w.end is not None]
+        if region.spanned and region.end > region.start:
+            times.append((0, region.end - region.start))
         whole = (
             None
             if not times
@@ -324,7 +327,7 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
                     notes.append(unplaced(index, backend, fault))
                     first_fault = first_fault or fault
                     faulted += 1
-                found.append(Region(text, region.start, region.end))
+                found.append(Region(text, region.start, region.end, region.spanned))
                 words.append(placed)
             if first_fault is not None and faulted == len(found):
                 raise first_fault

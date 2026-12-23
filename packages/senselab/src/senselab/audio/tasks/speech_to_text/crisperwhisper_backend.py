@@ -35,7 +35,7 @@ class CrisperWhisperParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="crisperwhisper",
-    version="2",
+    version="3",
     stack="crisperwhisper",
     models=(MODEL_ID,),
     worker=WORKER_MODULE,

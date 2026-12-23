@@ -289,6 +289,46 @@ def test_a_device_short_of_free_memory_is_refused_before_the_launch(env: EnvHand
         assert server.url is not None
 
 
+BYTES = 38 * 2**30
+BYTES_SETTINGS: dict[str, Any] = {
+    **{k: v for k, v in SETTINGS.items() if k != "gpu_memory_utilization"},
+    "device_memory_bytes": BYTES,
+}
+
+
+@pytest.mark.parametrize(("card_gib", "share"), [(80, "0.48"), (48, "0.8"), (40, "0.95")])
+def test_a_server_given_its_memory_in_bytes_takes_the_share_of_the_card_it_starts_on(
+    env: EnvHandle, tmp_path: Path, card_gib: int, share: str
+) -> None:
+    """The share is the bytes over the card's total, rounded up to 0.01: the same budget on every card."""
+    gib = 2**30
+    card = (DeviceMemory("GPU-a", card_gib * gib, card_gib * gib),)
+    with _server(env, tmp_path, BYTES_SETTINGS, memory=lambda _: card):
+        pass
+    [record] = _records(tmp_path)
+    assert f"--gpu-memory-utilization={share}" in record["argv"]
+
+
+def test_a_card_too_small_for_the_bytes_a_server_needs_is_refused_before_the_launch(
+    env: EnvHandle, tmp_path: Path
+) -> None:
+    """A card whose total is under the bytes needed is a resource fault naming both; nothing starts."""
+    gib = 2**30
+    with pytest.raises(vs.VllmOutOfMemory, match=f"needs {BYTES} bytes.*{24 * gib}") as raised:
+        _server(
+            env, tmp_path, BYTES_SETTINGS, memory=lambda _: (DeviceMemory("GPU-a", 24 * gib, 24 * gib),)
+        ).__enter__()
+    assert isinstance(raised.value, ResourceFault) and _records(tmp_path) == []
+
+
+def test_the_bytes_a_server_needs_are_in_its_attested_configuration(env: EnvHandle) -> None:
+    """Two servers that need other bytes attest other configurations; one with a share attests as before."""
+    assert vs.config_digest(BYTES_SETTINGS) != vs.config_digest({**BYTES_SETTINGS, "device_memory_bytes": BYTES + 1})
+    assert vs.config_digest(BYTES_SETTINGS) != vs.config_digest(SETTINGS)
+    with pytest.raises(ValueError, match="vLLM settings"):
+        vs.server_args({**BYTES_SETTINGS, "gpu_memory_utilization": 0.9})
+
+
 @pytest.mark.parametrize(
     "model",
     [

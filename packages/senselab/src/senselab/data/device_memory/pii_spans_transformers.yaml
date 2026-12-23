@@ -1,0 +1,4 @@
+format: device-memory@1.0
+# The most device memory the transformers backend held on an H100, in bytes (73 079 MiB used of 81 559 MiB); a card
+# with less is refused at placement.
+device_memory_bytes: 76628885504

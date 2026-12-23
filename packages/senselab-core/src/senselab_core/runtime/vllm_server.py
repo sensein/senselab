@@ -81,6 +81,13 @@ SERVER_FLAGS = (
 )
 """The settings passed as valued server flags, in order."""
 
+MEMORY_FLAG = "--gpu-memory-utilization"
+"""The flag a server's device memory share is passed as."""
+
+MEMORY_SHARE, MEMORY_BYTES = "gpu_memory_utilization", "device_memory_bytes"
+"""The two ways a server's device memory is set: a share of each card, or the bytes it needs, whose share of the card
+it starts on is computed at start (`memory_share`). A server's settings hold exactly one."""
+
 SWITCHES = (("enable_prefix_caching", "--enable-prefix-caching", "--no-enable-prefix-caching"),)
 """The settings passed as on/off server switches, after the valued flags."""
 
@@ -240,7 +247,8 @@ def config_digest(settings: Mapping[str, Any]) -> str:
         ValueError: as `server_args`.
     """
     variables = [f"{name}={value}" for name, value in server_variables(settings).items()]
-    return identity_digest(CONFIG_TAG, [*server_args(settings), *variables])
+    needed = [f"{MEMORY_BYTES}={settings[MEMORY_BYTES]}"] if MEMORY_BYTES in settings else []
+    return identity_digest(CONFIG_TAG, [*server_args(settings), *needed, *variables])
 
 
 def server_variables(settings: Mapping[str, Any]) -> dict[str, str]:
@@ -257,23 +265,44 @@ def server_args(settings: Mapping[str, Any]) -> list[str]:
     """Return the ``vllm serve`` arguments `settings` names, each as one ``--flag=value`` or switch.
 
     Args:
-        settings: Every key of `SERVER_FLAGS`, `SWITCHES` and `ENGINE_VARIABLES` and no other;
-            ``limit_mm_per_prompt`` is a mapping of per-modality counts, written as compact JSON with sorted keys.
+        settings: Every key of `SERVER_FLAGS`, `SWITCHES` and `ENGINE_VARIABLES` and no other, and one memory setting,
+            `gpu_memory_utilization` (passed as given) or `device_memory_bytes` (whose flag the start adds, from the
+            card it starts on); ``limit_mm_per_prompt`` is a mapping of per-modality counts, written as compact JSON
+            with sorted keys.
 
     Raises:
-        ValueError: A key is missing or unknown.
+        ValueError: A key is missing or unknown, or both memory settings are given.
     """
+    memory = {MEMORY_SHARE, MEMORY_BYTES}
     known = {key for key, _ in SERVER_FLAGS} | {key for key, _, _ in SWITCHES} | {key for key, _ in ENGINE_VARIABLES}
-    if set(settings) != known:
-        raise ValueError(f"vLLM settings lack {sorted(known - set(settings))} and add {sorted(set(settings) - known)}")
+    known -= {MEMORY_SHARE}
+    given = set(settings)
+    if given - memory != known or len(given & memory) != 1:
+        raise ValueError(
+            f"vLLM settings lack {sorted(known - given)} and add {sorted(given - known - memory)}, "
+            f"and name exactly one of {sorted(memory)}, not {sorted(given & memory)}"
+        )
     args: list[str] = []
     for key, flag in SERVER_FLAGS:
+        if key not in settings:
+            continue
         value = settings[key]
         if isinstance(value, Mapping):
             value = json.dumps(dict(value), sort_keys=True, separators=(",", ":"))
         args.append(f"{flag}={value}")
     args += [on if settings[key] else off for key, on, off in SWITCHES]
     return args
+
+
+def memory_share(need_bytes: int, total_bytes: int) -> float:
+    """Return the share of a card of `total_bytes` that `need_bytes` is, rounded up to 0.01.
+
+    Raises:
+        ValueError: `need_bytes` is more than the card has.
+    """
+    if need_bytes > total_bytes:
+        raise ValueError(f"needs {need_bytes} bytes of a card of {total_bytes}")
+    return -(-need_bytes * 100 // total_bytes) / 100
 
 
 def _free_port() -> int:
@@ -385,7 +414,9 @@ class VllmServer:
         self.args = server_args(settings)
         self.variables = server_variables(settings)
         self._digest = config_digest(settings)
-        self.memory_share = float(settings["gpu_memory_utilization"])
+        self.memory_share = float(settings[MEMORY_SHARE]) if MEMORY_SHARE in settings else None
+        self._need_bytes = int(settings[MEMORY_BYTES]) if MEMORY_BYTES in settings else None
+        self._memory_args: list[str] = []
         self._memory, self._clock = memory, clock
         self.executable = Path(env.python).parent / "vllm"
         self.devices = None if devices is None else [str(device) for device in devices]
@@ -512,7 +543,7 @@ class VllmServer:
             sink = self._log
         self._supervisor = current()
         self._server = started.start(
-            [*command, *self._model_args, *self.args],
+            [*command, *self._model_args, *self.args, *self._memory_args],
             supervisor=self._supervisor,
             stdin=subprocess.DEVNULL,
             stdout=sink,
@@ -532,15 +563,31 @@ class VllmServer:
             self._clock.sleep(self.vllm.poll_s)
 
     def _check_memory(self) -> None:
-        """Refuse to launch on a device whose free memory is below `gpu_memory_utilization` of its total.
+        """Refuse to launch on a device whose free memory is below the share the server takes of its total.
+
+        A server given `gpu_memory_utilization` takes that share of each device. One given `device_memory_bytes` takes
+        that many bytes: its share is those bytes over the smallest device's total, rounded up to 0.01, and the flag
+        carrying it is added to the launch. With no readable device there is no share to compute, and the engine's own
+        default applies.
 
         Raises:
-            VllmOutOfMemory: a device is short, with its measured free and total bytes.
+            VllmOutOfMemory: a device is short, with its measured free and total bytes, or a device's total is under
+                the bytes the server needs.
         """
-        short = [d for d in self._memory(self.devices) or () if d.free_bytes < self.memory_share * d.total_bytes]
+        devices = list(self._memory(self.devices) or ())
+        if self._need_bytes is not None:
+            small = [d for d in devices if d.total_bytes < self._need_bytes]
+            if small:
+                figures = "; ".join(f"{d.device} has {d.total_bytes} bytes" for d in small)
+                raise VllmOutOfMemory(f"the server needs {self._need_bytes} bytes of device memory; {figures}")
+            if devices:
+                self.memory_share = memory_share(self._need_bytes, min(d.total_bytes for d in devices))
+                self._memory_args = [f"{MEMORY_FLAG}={self.memory_share}"]
+        share = self.memory_share
+        short = [d for d in devices if share is not None and d.free_bytes < share * d.total_bytes]
         if short:
             figures = "; ".join(f"{d.device} has {d.free_bytes} of {d.total_bytes} bytes free" for d in short)
-            raise VllmOutOfMemory(f"{figures}, below gpu_memory_utilization {self.memory_share:g}")
+            raise VllmOutOfMemory(f"{figures}, below gpu_memory_utilization {share:g}")
 
     def _start_error(self, kind: str, message: str) -> VllmStartError:
         """Return the start failure `kind`, its message followed by an error line of the log and the log's path.

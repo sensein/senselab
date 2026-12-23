@@ -10,14 +10,17 @@ from senselab.text.tasks.pii_spans.engine import MODEL_ID
 from senselab.text.tasks.pii_spans.vllm import WORKER_MODULE
 
 SETTINGS_FILE = "pii_spans_vllm.yaml"
-SETTINGS_FORMAT = "server-settings@2.0"
+SETTINGS_FORMAT = "server-settings@3.0"
 
 
 def server_config(source: Path | None = None) -> ServerConfig:
     """Return the server configuration in `source`, by default the packaged one.
 
+    The settings carry `device_memory_bytes`, the file's weights, overhead and `kv_requests` requests of `max_model_len`
+    tokens of KV cache, in place of a share of the card.
+
     Raises:
-        ValueError: if the file is not a `server-settings@2.0`; the message names the tag it has.
+        ValueError: if the file is not a `server-settings@3.0`; the message names the tag it has.
     """
     where = (
         source if source is not None else resources.files("senselab").joinpath("data", "server_settings", SETTINGS_FILE)
@@ -25,7 +28,13 @@ def server_config(source: Path | None = None) -> ServerConfig:
     raw = load_yaml(where, SETTINGS_FILE)
     if raw.get("format") != SETTINGS_FORMAT:
         raise ValueError(f"{SETTINGS_FILE} is tagged {raw.get('format')!r}, not the {SETTINGS_FORMAT} this build reads")
-    return ServerConfig(settings=raw["settings"])
+    memory, settings = raw["memory"], raw["settings"]
+    kv_bytes = memory["kv_requests"] * settings["max_model_len"] * memory["kv_bytes_per_token"]
+    need = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes
+    return ServerConfig(settings={**settings, "device_memory_bytes": need})
+
+
+_CONFIG = server_config()
 
 
 @backend(
@@ -38,7 +47,8 @@ def server_config(source: Path | None = None) -> ServerConfig:
     worker=WORKER_MODULE,
     devices=("cuda",),
     load_stub={"stub": True, "device": "cpu"},
-    server=server_config(),
+    server=_CONFIG,
+    device_memory_bytes=_CONFIG.settings["device_memory_bytes"],
     batch_invariant=True,
     data_sources=(f"data/server_settings/{SETTINGS_FILE}",),
 )

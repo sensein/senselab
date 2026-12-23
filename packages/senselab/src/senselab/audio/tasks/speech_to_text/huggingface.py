@@ -59,7 +59,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="3",
+    version="4",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -272,10 +272,10 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
 ) -> Transcript:
     """Return the `Transcript` of one pipeline output at the `timestamps` level, its times on a `time_step_ns` grid.
 
-    `word` gives one segment dividing into words, `segment` one node per timed chunk, `none` one untimed segment; an
-    empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the transcript carries
-    `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when the captured tokens
-    divide into exactly the pipeline's words, and none otherwise.
+    `word` gives one segment spanning the audio and dividing into words, `segment` one node per timed chunk, `none` one
+    untimed segment; an empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the
+    transcript carries `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when
+    the captured tokens divide into exactly the pipeline's words, and none otherwise.
     """
     extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
     over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns)
@@ -297,8 +297,7 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
         return over(segments=segments)
     scores = _word_scores(block, decode, special_token_ids, len(timed))
     words = tuple(TranscriptNode(text=t, span=s, confidence=c) for (t, s), c in zip(timed, scores))
-    whole = Span(start_ns=timed[0][1].start_ns, end_ns=timed[-1][1].end_ns, clock_id=clock_id)
-    return over(segments=(TranscriptNode(text=text, span=whole, confidence=mean, children=words),))
+    return over(segments=(TranscriptNode(text=text, span=extent, confidence=mean, children=words),))
 
 
 def _word_scores(

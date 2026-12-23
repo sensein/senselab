@@ -102,6 +102,15 @@ def test_unknown_engine_or_backend_param_is_refused(backend_params: dict[str, An
 
 
 @pytest.mark.logic
+def test_a_segment_spans_the_audio_it_was_decoded_from_not_its_timed_words() -> None:
+    """Words timed inside a second of audio: the segment spans the second at `word` and at `segment`."""
+    decoded = cw.Decoded([("hi", 0.2, 0.5), ("there", 0.5, 0.8)], [None, None], 0.9)
+    for level in ("word", "segment"):
+        span = cw.transcript(decoded, level, "c", 10**9, WHISPER_FRAME_NS)["segments"][0]["span"]
+        assert (span["start_ns"], span["end_ns"]) == (0, 10**9)
+
+
+@pytest.mark.logic
 def test_timestamp_levels() -> None:
     """`word` has children, `segment` one spanned segment, `none` one untimed segment."""
     decoded = cw.Decoded([("[UM]", 0.0, 0.4), ("hi", 0.4, 2.0)], [0.5, None], 0.9)

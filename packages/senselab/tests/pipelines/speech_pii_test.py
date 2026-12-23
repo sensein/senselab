@@ -305,3 +305,51 @@ def test_a_stereo_48_khz_soundtrack_is_masked_at_the_words_that_hold_a_digit() -
         assert not after[:, first:stop].any() and before[:, first:stop].any()
         keep[:, first:stop] = False
     assert numpy.array_equal(after[keep], before[keep])
+
+
+@pytest.mark.logic
+def test_a_pii_word_the_aligner_cannot_place_inside_its_segment_is_masked_over_the_asr_segment() -> None:
+    """The ASR's first segment ends mid-word, so the aligner leaves its one word without a span; the mask covers it.
+
+    The word of `w` and four digits is spoken from 1 s to 2 s of the first third; the segment the ASR gave ends at
+    1.5 s, so the word crosses its edge and has no span. Redaction places it by the segment's span, which the aligner
+    keeps.
+    """
+    nodes = _nodes()
+    wire = wire_form(_soundtrack(), READER)
+    mixed = _handle(channels_worker, None, {"series": wire}, nodes["mono"].params)
+    rated = _handle(resample_worker, None, {"series": mixed["channels"]}, nodes["rate"].params)
+    heard = _handle(
+        asr_worker, asr_worker.load({"stub": True, "device": "cpu"}), {"audio": rated["series"]}, nodes["asr"].params
+    )
+    cut = int(1.5 * NS_PER_S)
+    heard["transcript"]["segments"][0]["span"]["end_ns"] = cut
+    placed = _handle(
+        aligner_worker,
+        aligner_worker.load({"stub": True, "device": "cpu"}),
+        {"audio": rated["series"], "transcript": heard["transcript"]},
+        nodes["align"].params,
+    )
+    transcript = from_wire_form(placed["transcript"])
+    assert isinstance(transcript, Transcript)
+    first = transcript.segments[0]
+    assert [w.span for w in first.children] == [None]
+    assert first.span is not None and (first.span.start_ns, first.span.end_ns) == (0, cut)
+    text = as_declared(_spec("text.pii_spans"), {"text": transcript})["text"]
+    found = _handle(
+        pii_worker,
+        pii_worker.load({"stub": True, "device": "cpu"}),
+        {"text": wire_form(cast(Frozen, text))},
+        {"profile": packaged_profile().model_dump(mode="json"), "family": None},
+    )
+    done = _handle(
+        redact_worker,
+        None,
+        {"audio": wire, "spans": found["spans"], "transcript": placed["transcript"]},
+        nodes["redact"].params,
+    )
+    masked = from_wire_form(done["masked"])
+    assert isinstance(masked, Intervals)
+    step = transcript.time_step_ns or 0
+    covers = [(a, b) for a, b in zip(masked.start_ns, masked.end_ns, strict=True) if a <= step and b >= cut]
+    assert covers, (cut, list(zip(masked.start_ns, masked.end_ns, strict=True)))

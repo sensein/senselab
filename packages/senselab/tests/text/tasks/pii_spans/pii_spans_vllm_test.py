@@ -1,10 +1,12 @@
 """The `vllm` backend of `text.pii_spans`: the engine over an attested `VllmServer`, selected by the profile alone."""
 
+import dataclasses
 import json
 import os
 import stat
 import sys
 from collections.abc import Callable, Iterator
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,7 @@ from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.results import TextSpans
 from senselab_core.runtime.call import Packaged, Result, TaskCall, use_packaged
+from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.calls import CallFailed, call
 from senselab_core.runtime.execution.providers import Loader, server_of
@@ -28,8 +31,8 @@ from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.execution.workers import WorkerLoadFailed, service_of, start_vllm
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
-from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
-from senselab_core.runtime.vllm_server import AttestationMismatch, VllmServer, config_digest, server_args
+from senselab_core.runtime.profiles import DeviceTooSmall, ExecutionProfile, resolve_execution
+from senselab_core.runtime.vllm_server import AttestationMismatch, VllmServer, config_digest, memory_share, server_args
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.gpus import hide_host_gpus
 from senselab_core.testing.processes import group_gone
@@ -183,7 +186,7 @@ def test_stack_switch_by_profile(tmp_path: Path) -> None:
         chosen[stacks] = (placed.backend.name, placed.backend.env.kind)
     assert chosen[("transformers", "vllm")] == ("transformers", "isolated")
     assert chosen[("vllm", "transformers")] == ("vllm", "server")
-    assert chosen[()] == ("transformers", "isolated")
+    assert chosen[()] == ("vllm", "server")
     assert {b.task for b in REGISTRY.backends("text.pii_spans")} == {spec.name}
 
 
@@ -356,12 +359,43 @@ def test_server_settings_at_the_old_tag_are_refused_naming_both_tags(tmp_path: P
     """A settings file tagged `server-settings@1.0` is refused with the tag it has and the one this build reads."""
     old = tmp_path / "old.yaml"
     old.write_text("format: server-settings@1.0\nstartup_timeout_s: 1800\nsettings: {}\n")
-    with pytest.raises(ValueError, match=r"server-settings@1\.0.*server-settings@2\.0"):
+    with pytest.raises(ValueError, match=r"server-settings@1\.0.*server-settings@3\.0"):
         vllm_backend.server_config(old)
     assert CONFIG.settings
 
 
 @pytest.mark.contract
-def test_the_server_leaves_device_memory_to_the_models_that_run_beside_it() -> None:
-    """The packaged server takes less than the 0.9 of the card it runs alone at, so the ASR and aligner fit beside."""
-    assert 0 < CONFIG.settings["gpu_memory_utilization"] < 0.9
+def test_the_servers_memory_is_bytes_and_each_card_gives_a_share_that_holds_them() -> None:
+    """The settings hold the bytes, not a share; on an 80 GiB and a 48 GiB card the share leaves two full requests."""
+    raw = load_yaml(resources.files("senselab").joinpath("data", "server_settings", vllm_backend.SETTINGS_FILE), "s")
+    memory, settings = raw["memory"], CONFIG.settings
+    kv_bytes = memory["kv_requests"] * settings["max_model_len"] * memory["kv_bytes_per_token"]
+    need = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes
+    assert "gpu_memory_utilization" not in settings and settings["device_memory_bytes"] == need
+    for total in (80 * 2**30, 48 * 2**30):
+        share = memory_share(need, total)
+        assert share * total - memory["weights_bytes"] - memory["overhead_bytes"] >= kv_bytes
+    with pytest.raises(ValueError, match="needs"):
+        memory_share(need, need - 1)
+
+
+@pytest.mark.contract
+def test_default_placement_picks_vllm_on_an_80_gb_card_and_refuses_transformers_on_a_48_gb_card(tmp_path: Path) -> None:
+    """The declared order puts the server first; the isolated backend declares the 73 GiB it measured."""
+    spec = REGISTRY.spec("text.pii_spans")
+
+    def host(gib: int) -> HardwareInfo:
+        card = GpuInfo(
+            name="GPU", memory_bytes=gib * 2**30, driver=None, index=0, uuid="GPU-0", compute_capability="9.0"
+        )
+        return dataclasses.replace(GPU_HOST, gpus=(card,))
+
+    big = resolve_execution(spec, ENTRY, _profile(tmp_path), host(80), REGISTRY, CATALOGUE)
+    assert (big.backend.name, big.backend.env.kind) == ("vllm", "server")
+    assert resolve_execution(spec, ENTRY, _profile(tmp_path), host(48), REGISTRY, CATALOGUE).backend.name == "vllm"
+    forced = resolve_execution(spec, ENTRY, _profile(tmp_path, "transformers"), host(80), REGISTRY, CATALOGUE)
+    assert forced.backend.name == "transformers"
+    with pytest.raises(DeviceTooSmall, match="transformers"):
+        resolve_execution(spec, ENTRY, _profile(tmp_path, "transformers"), host(48), REGISTRY, CATALOGUE)
+    with pytest.raises(DeviceTooSmall, match="vllm"):
+        resolve_execution(spec, ENTRY, _profile(tmp_path), host(24), REGISTRY, CATALOGUE)

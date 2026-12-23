@@ -1,8 +1,8 @@
 #!/bin/bash
-# Step speech-pii (Task 29c), on a typed GPU node (ALLOC_GUARD, the orcd-remote allocation guard, run first).
+# Step speech-pii, on a typed GPU node (ALLOC_GUARD, the orcd-remote allocation guard, run first).
 # MODE=memory: `text.pii_spans` on backend $BACKEND (transformers or vllm) alone, the pinned model on real weights,
 #   the card's used memory sampled every second; its peak is $OUT/peak.json and the worker's request peaks
-#   $OUT/request-peak.json (`pii_spans_memory_test.py`). R-268: the transformers path must show at most 40 GiB.
+#   $OUT/request-peak.json (`pii_spans_memory_test.py`).
 # MODE=usecase: the `speech_pii` pipeline on the public CC-BY clip of benchmarks/manifests/wikitongues-simon-cumbrian.yaml
 #   with `text.pii_spans` on stack $BACKEND; what it found is $OUT/evidence.json, the card's peak $OUT/peak.json.
 # Submit after step-prepare.sh (placeholders, P-28):

@@ -11,7 +11,7 @@ from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
     models=(MODEL_ID,),
     worker=WORKER_MODULE,
     supports={"language": (None, *LANGUAGES)},
-    **{**TRANSFORMERS_HOST, "name": "mms"},
+    **{**TRANSFORMERS_HOST, "name": "mms", "version": "2"},
 )
 class Mms:
     """MMS-1B-All CTC alignment of each segment's words, a frame a character; not for commercial use (CC-BY-NC-4.0)."""

@@ -5,9 +5,8 @@
 format: execution-profile@8.0
 # The profile's name; rename it in your copy.
 name: slurm
-# Per task, its stacks best first; a task not listed takes its declared backend order.
-stack_preferences:
-  text.pii_spans: [vllm]
+# Per task, its stacks best first; empty lets each task's declared backend order decide.
+stack_preferences: {}
 # Device kinds best first; a node takes the first one its backend declares that a class offers.
 devices: [cuda, cpu]
 # Per env kind, the directory env trees are built under.

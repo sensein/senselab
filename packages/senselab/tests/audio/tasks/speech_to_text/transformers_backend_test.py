@@ -67,6 +67,20 @@ def test_word_transcript_has_integer_ns_spans_and_children() -> None:
 
 
 @pytest.mark.logic
+def test_a_word_segment_spans_the_audio_it_was_decoded_from_not_its_timed_words() -> None:
+    """Words timed from 0.2 s to 0.8 s of a second of audio: the segment spans the second.
+
+    A word the pipeline dropped from `children` therefore stays inside the segment.
+    """
+    out = {
+        "text": "hello there.",
+        "chunks": [{"text": "hello", "timestamp": (0.2, 0.5)}, {"text": "there.", "timestamp": (0.5, 0.8)}],
+    }
+    (segment,) = hf.transcript(out, "word", CLOCK, 1_000_000_000, time_step_ns=WHISPER_FRAME_NS).segments
+    assert _bounds(segment) == (0, 1_000_000_000, CLOCK)
+
+
+@pytest.mark.logic
 def test_segment_and_none_levels() -> None:
     """`segment` keeps timed chunks without children; `none` is one untimed segment; empty text has no segment."""
     seg = hf.transcript(PIPE_OUT, "segment", CLOCK, 10**9, time_step_ns=WHISPER_FRAME_NS)

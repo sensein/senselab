@@ -15,6 +15,7 @@ from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
+    DeviceTooSmall,
     ExecutionProfile,
     IncompleteProfile,
     NoBackend,
@@ -48,8 +49,15 @@ GPU = HardwareInfo(
 )
 
 
-def _backend(name: str, stack: str, devices: tuple[str, ...] = ("cpu",), env: Env | None = None) -> BackendSpec:
+def _backend(
+    name: str,
+    stack: str,
+    devices: tuple[str, ...] = ("cpu",),
+    env: Env | None = None,
+    device_memory_bytes: int | None = None,
+) -> BackendSpec:
     return BackendSpec(
+        device_memory_bytes=device_memory_bytes,
         task="t",
         name=name,
         version="1",
@@ -142,6 +150,24 @@ def test_gpu_only_without_gpu_fails() -> None:
     with pytest.raises(NoDevice, match=platform.node()):
         resolve_execution(TASK, _entry(), _profile(), NO_GPU, registry, CAT)
     assert resolve_execution(TASK, _entry(), _profile(), GPU, registry, CAT).device == "cuda"
+
+
+@pytest.mark.logic
+def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declares() -> None:
+    """A declared need no card of the host holds is a `DeviceTooSmall` naming it; a card that holds it places."""
+    gib = 2**30
+    registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=73 * gib))
+
+    def host(*cards: int) -> HardwareInfo:
+        gpus = tuple(GpuInfo(name="GPU", memory_bytes=c * gib, driver="1") for c in cards)
+        return HardwareInfo(cpu_count=1, memory_bytes=1, gpus=gpus, apple_silicon=False, platform="linux-x86_64")
+
+    with pytest.raises(DeviceTooSmall, match=f"{73 * gib}.*{48 * gib}"):
+        resolve_execution(TASK, _entry(), _profile(), host(48), registry, CAT)
+    assert isinstance(DeviceTooSmall("x"), NoDevice)
+    assert resolve_execution(TASK, _entry(), _profile(), host(80), registry, CAT).device == "cuda"
+    assert resolve_execution(TASK, _entry(), _profile(), host(48, 80), registry, CAT).device == "cuda"
+    assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
 
 
 @pytest.mark.logic
@@ -571,10 +597,3 @@ def test_a_run_selecting_model_or_gpu_tests_needs_a_site_profile() -> None:
         "(logic or contract) and not model",
     ):
         assert not selects_site_tiers(other), other
-
-
-@pytest.mark.logic
-def test_the_slurm_template_serves_text_pii_spans_from_the_vllm_stack() -> None:
-    """The Slurm template routes `text.pii_spans` to `vllm`; the laptop template names no stack."""
-    assert _packaged("slurm").stack_preferences == {"text.pii_spans": ("vllm",)}
-    assert _packaged("laptop").stack_preferences == {}

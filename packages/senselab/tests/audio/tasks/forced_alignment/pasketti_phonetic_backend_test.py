@@ -154,8 +154,8 @@ def test_each_segment_is_recognised_in_its_own_span_and_one_with_no_phone_has_no
     [result] = _run([wire], model=Two([]))
     out = fx.read(result)
     silent, spoken = out.segments
-    assert silent.children == () and silent.span is None
-    assert spoken.span is not None and spoken.span.start_ns == fx.NS + STEP * fx.NS // pp.EXPECTED_RATE
+    assert silent.children == () and silent.span is not None and silent.span.end_ns == fx.NS
+    assert spoken.span is not None and (spoken.span.start_ns, spoken.span.end_ns) == (fx.NS, 2 * fx.NS)
 
 
 @pytest.mark.logic
@@ -437,7 +437,8 @@ def test_speech_in_the_margin_gives_no_word_and_a_word_cut_by_the_segment_edge_h
     [result] = _run([wire], model=Edged())
     [segment] = fx.read(result).segments
     [word] = segment.children
-    assert word.text == "ɛ" and word.span is None and segment.span is None
+    assert word.text == "ɛ" and word.span is None
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (fx.NS, 2 * fx.NS)
     outside = fx.item("a", fx.burst(4.0, 0.6, 0.9), fx.segment("s", (fx.NS, 2 * fx.NS)))
     [none] = _run([outside], model=Edged())
     assert fx.read(none).segments[0].children == ()
@@ -454,7 +455,8 @@ def test_one_unplaceable_segment_leaves_the_others_placed() -> None:
     )
     [result] = _run([wire], model=Edged())
     good, short = fx.read(result).segments
-    assert good.children and short.span is None and [w.span for w in short.children] == [None]
+    assert good.children and [w.span for w in short.children] == [None]
+    assert short.span is not None and (short.span.start_ns, short.span.end_ns) == (2 * fx.NS, 2 * fx.NS + 10_000_000)
 
 
 @pytest.mark.logic
@@ -543,7 +545,7 @@ def test_a_word_whose_phones_run_from_the_context_into_the_segment_has_no_span_b
     assert (inside.span.start_ns, inside.span.end_ns) == (1_100_000_000, 1_120_000_000)
     assert whole.text == "æ" and whole.span is not None
     assert (whole.span.start_ns, whole.span.end_ns) == (1_400_000_000, 1_420_000_000)
-    assert segment.span is not None and segment.span.start_ns == 1_400_000_000
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (1_000_000_000, 2_000_000_000)
     assert [n["segment"] for n in result["notes"]] == [0]
 
 

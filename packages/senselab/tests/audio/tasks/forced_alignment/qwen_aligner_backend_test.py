@@ -59,8 +59,8 @@ def test_a_segment_is_placed_in_its_span_and_its_words_are_offset_into_the_audio
     wire = fx.item("a", audio, fx.segment("a b", (0, fx.NS // 2)), fx.segment("c d", (fx.NS, 3 * fx.NS // 2)))
     [result] = _run([wire])
     first, second = fx.read(result).segments
-    assert first.span is not None and (first.span.start_ns, first.span.end_ns) == (40_000_000, 440_000_000)
-    assert second.span is not None and (second.span.start_ns, second.span.end_ns) == (1_040_000_000, 1_440_000_000)
+    assert first.span is not None and (first.span.start_ns, first.span.end_ns) == (0, 500_000_000)
+    assert second.span is not None and (second.span.start_ns, second.span.end_ns) == (fx.NS, 3 * fx.NS // 2)
     assert [w.text for w in second.children] == ["c", "d"]
 
 
@@ -284,8 +284,9 @@ def test_one_unplaceable_segment_leaves_the_others_placed() -> None:
     [result] = _run([wire])
     good, short, over = fx.read(result).segments
     assert good.span is not None and [w.span is not None for w in good.children] == [True, True]
-    assert short.span is None and [w.span for w in short.children] == [None]
-    assert over.span is None and [w.span for w in over.children] == [None, None]
+    assert short.span is not None and (short.span.start_ns, short.span.end_ns) == (fx.NS, fx.NS + 10_000_000)
+    assert over.span is not None and over.span.start_ns == 0
+    assert [w.span for w in short.children] == [None] and [w.span for w in over.children] == [None, None]
 
 
 @pytest.mark.logic
@@ -328,7 +329,7 @@ def test_a_word_the_segment_cuts_or_that_is_wholly_in_its_context_keeps_its_text
     ab, cd, ef = segment.children
     assert (ab.text, ab.span, cd.text, ef.text, ef.span) == ("ab", None, "cd", "ef", None)
     assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_300_000_000, 1_500_000_000)
-    assert segment.span is not None and segment.span.start_ns == 1_300_000_000
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (fx.NS, 2 * fx.NS)
 
 
 @pytest.mark.logic
