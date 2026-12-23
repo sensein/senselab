@@ -1,6 +1,7 @@
 """Worker of backend `vllm` of `video.localize_events`: one `segments` and one `points` wire form per clip.
 
-The item is a `video@3.0` clip (or a whole video) and its `audio@3.0` audio, or an absent one. Frames are taken every
+The item is a `video@3.0` clip (or a whole video) and its source recording's `audio@3.0` audio, or an absent one,
+of which the worker takes the clip's span. Frames are taken every
 `d`th, `fps` dividing the frame rate exactly (`frames.stride_or_refuse`), from the clip's span alone; the audio is
 mono at the model's rate. The engine answers one window at a time, greedy, its reply constrained to the label set by
 a JSON schema, then validated (`reply.parse`); a window it refuses as too long is halved down to `min_window_s`, and
@@ -20,9 +21,9 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 from senselab_worker.notes import validation
-from senselab_worker.units import NS_PER_S
+from senselab_worker.units import NS_PER_S, frame_at
 
-from senselab.item_faults import init_model, mono_check, per_item, wire_audio
+from senselab.item_faults import init_model, per_item, wire_audio
 from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, stride_or_refuse
 from senselab.signal.tasks.windowing import intervals_wire
 from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, prompt, schema
@@ -202,7 +203,7 @@ class _Item:
         audio = None
         if self.audio is not None:
             rate = self.engine.audio_rate
-            audio = self.audio[start_ns * rate // NS_PER_S : end_ns * rate // NS_PER_S]
+            audio = self.audio[frame_at(start_ns, rate) : frame_at(end_ns, rate)]
         labels = [(lab["name"], lab["definition"]) for lab in self.params["labels"]]
         head = self.params["prompt"]["head" if audio is not None else "head_without_audio"]
         template = {"head": head, "rules": self.params["prompt"]["rules"]}
@@ -245,11 +246,30 @@ def _events_wire(rows: list[Row], clock_id: str, step_ns: int) -> dict[str, Any]
     }
 
 
-def _audio(value: Any, rate: int) -> numpy.ndarray | None:  # noqa: ANN401 - a wire form
+def clip_audio(value: Any, rate: int, line: Timeline) -> numpy.ndarray | None:  # noqa: ANN401 - a wire form
+    """Return the mono samples of the recording's audio `value` over the clip's span, None for an absent audio.
+
+    The audio is the demux of the clip's source, its sample 0 at the source's zero; the span's samples are those from
+    the first at or after its start to the first at or after its end (`signal.crop`'s rule). A whole video's span is
+    its timeline (`Timeline.on_source`).
+
+    Raises:
+        ContentFault: the audio is not mono at `rate`, naming `signal.channels` and `signal.resample`, or it ends
+            before the span does.
+    """
     if isinstance(value, Mapping) and str(value.get("format", "")).startswith("absent@"):
         return None
-    samples, sampling_rate, clock = wire_audio(value)
-    return mono_check(samples, sampling_rate, clock, rate, BACKEND)[0]
+    samples, sampling_rate, _ = wire_audio(value)
+    if samples.shape[0] != 1 or sampling_rate != rate:
+        raise ContentFault(
+            f"{BACKEND} takes mono {rate} Hz audio, got {samples.shape[0]} channels at {sampling_rate:g} Hz: mix it "
+            f"to one channel with `signal.channels` and resample it with `signal.resample` first"
+        )
+    start, end = line.on_source()[1]
+    first, stop = frame_at(start, rate), frame_at(end, rate)
+    if stop > samples.shape[1]:
+        raise ContentFault(f"the audio holds {samples.shape[1]} samples and the clip ends at sample {stop}")
+    return numpy.asarray(samples[0, first:stop], dtype=numpy.float32)
 
 
 def _fps(line: Timeline, given: str | None) -> tuple[int, Fraction]:
@@ -290,7 +310,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             line,
             numpy.arange(0, line.times_ns.size, stride),
             fps,
-            _audio(item["inputs"]["audio"], engine.audio_rate),
+            clip_audio(item["inputs"]["audio"], engine.audio_rate, line),
             params,
             counts,
         )

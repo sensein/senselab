@@ -2,8 +2,8 @@
 # Step localize-events (Task 29h): backend `vllm` of `video.localize_events` (Qwen3-Omni in vLLM's engine, locked
 # `vllm-video` env) on a typed GPU node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the logic, contract
 # and env tests of the task and of `signal.merge_windows`, the member parity against 1.x at #636's head, the generated
-# batch-invariance case, and the usecase run over the synthetic clips of #636's design plus one public CC-BY clip with
-# a planted event, its matched counts at tIoU 0.5 written to $OUT/conditions.json. The device's used memory is sampled
+# batch-invariance case, and the `localize_events` pipeline over the synthetic clips of #636's design plus one public
+# CC-BY clip with a planted event, its matched counts at tIoU 0.5 written to $OUT/conditions.json. The device's used memory is sampled
 # every second while the tests run; its peak is $OUT/peak.json.
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --partition="$GPU_PARTITION" --gres=gpu:<type>:1 --cpus-per-task=8 --mem=96G --time=04:00:00 \
@@ -35,7 +35,8 @@ cp "$LOCALIZE_CLIPS/manifest.json" "$OUT/manifest.json"
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits -l 1 > "$OUT/nvidia-smi.csv" &
 SAMPLER=$!
 TESTS=(packages/senselab/tests/video/localize_events_test.py packages/senselab/tests/video/localize_events_parity_test.py
-  packages/senselab/tests/signal/merge_windows_test.py packages/senselab/tests/video/localize_events_usecase_test.py
+  packages/senselab/tests/signal/merge_windows_test.py packages/senselab/tests/pipelines/localize_events_pipeline_test.py
+  packages/senselab/tests/video/localize_events_usecase_test.py
   "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_video.localize_events/vllm]")
 set +e
 uv run --no-sync pytest "${TESTS[@]}" -m "logic or contract or env or usecase or gpu or model" -p no:cacheprovider -q \

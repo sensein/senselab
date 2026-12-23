@@ -31,6 +31,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Events, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
 from senselab_core.kernel.wire import from_wire_form
@@ -46,6 +47,7 @@ from senselab_core.testing.contracts import (
     contract_cases,
     contract_items,
 )
+from senselab_core.testing.synth_video import AVI_FPS
 from senselab_worker.fake import FakeFaults
 from senselab_worker.files import OUTPUT_DIR_KEY
 
@@ -708,6 +710,19 @@ def test_batch_items_of_one_recording_share_its_clock() -> None:
     task, backend = registry.tasks()[0], registry.backends("t.bad")[0]
     for item in contracts._batch_items(task, 3, None, backend=backend):  # noqa: SLF001
         assert item["inputs"]["spans"]["clock_id"] == item["inputs"]["series"]["anchor"]["clock_id"]
+
+
+@pytest.mark.logic
+def test_an_audio_beside_a_video_lasts_as_long_as_the_video() -> None:
+    """A contract or batch item holding a video and an audio is one recording: its audio covers the video's frames."""
+    registry = _registry({"inputs": {"video": "Video", "audio": "Audio"}})
+    task = registry.tasks()[0]
+    items = [*contract_items(task), *contracts._batch_items(task, 3, None)]  # noqa: SLF001
+    for item in items:
+        video, audio = from_wire_form(item["inputs"]["video"]), from_wire_form(item["inputs"]["audio"])
+        assert isinstance(video, Video) and isinstance(audio, Audio)
+        frames = contracts.video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
 
 
 @pytest.mark.logic

@@ -113,7 +113,7 @@
         "senselab.video.tasks.embeddings.transformers_backend": "5417cc01e7db5fb3f03c4d50ecfdea6896e62af76ceaebffc26aa764afa96caa",
         "senselab.video.tasks.localize_events.api": "133c86738f60fdb109f09c8ced0cce999ddf73181538eb1f4fd6a5fdd9773291",
         "senselab.video.tasks.localize_events.reply": "322c14cd5b17bdb34d842f42c27f5a9717a473dd737f555846770a7ac47ffb83",
-        "senselab.video.tasks.localize_events.vllm": "42d81c1a14d0da009b067a366f8f1bfc299b06e05df6c4362725cd68eebbd8e8",
+        "senselab.video.tasks.localize_events.vllm": "3128c2196a5a017dc538e978233d7e5121ebe7e9a3d420746dbed6b02a5c164e",
         "senselab.video.tasks.localize_events.vllm_backend": "9ada2e7cb1bfc4509a38673b7b166ac4bc6a63b63da7554f4bdb9973ff11f2e2",
         "senselab.video.tasks.rate": "045aa2d3806e201048baca5c368e3a5194ad9ee1af82b0e2de24a971533f89bb",
         "senselab.video.tasks.standardize.api": "bbece1886e38f85f58152095591f03600ddec4ec7044e6674390e63292ccdd65",
@@ -154,7 +154,7 @@
         "senselab_core.kernel.prov": "b7b95324564999f3e754ea1146cfaedca10be5b17990016a9788c66c2ecd0f47",
         "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
         "senselab_core.kernel.results": "a9f81007464b04b28edda9412c63e8c63856707b1f40e42b74f966dbc751792e",
-        "senselab_core.kernel.signals": "7d757fe940ca9e1d9444a2c7f0c8be091d38e093037bb6d11b4427381564766f",
+        "senselab_core.kernel.signals": "d324d49869c6f81d6e01c23cbaf391e69f50b2f83c2af44068ddfd2c8db8e5a8",
         "senselab_core.kernel.time": "e5dae3cd0ed69c3a2873b918dac75acdbf3436bce917c45f1f6444c36168813d",
         "senselab_core.kernel.wire": "52af0ecaf822947ba6d3e6392d5275bd765f9be78fd96623bcb48c9452e290a2",
         "senselab_core.runtime.audio_io": "413ee8b8739cfda9f3df1e8cdf0c76080fe6f4b2dc143e8f15b89163ba2984b7",
@@ -192,7 +192,7 @@
         "senselab_worker.hashing": "83f5edc350553a82204bc6bc6e2b0a23c0bd644c7c886ca5d247eafb423311fe",
         "senselab_worker.notes": "cd8e94c79ca0895e30ebe1b06979e53f024911a3b6c9a6da4350e401a22a373a",
         "senselab_worker.ownership": "56ff8374bb5b9034c156ed2961a10f0c963ef8db82d32e0e1b14730ac37203c5",
-        "senselab_worker.units": "de1d720828274fe0e57af5d17a8b1ce8c36a1274331f83e9e616b61c5628dfa6"
+        "senselab_worker.units": "3f6e16de7a240ed55726ebda93fe387cb88ad791262a7eea8c45fc808b5089c8"
     },
     "declarations": {
         "audio.align": {

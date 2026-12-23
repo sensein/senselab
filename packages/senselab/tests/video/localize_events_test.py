@@ -18,12 +18,18 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Events, Intervals
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import video_io
-from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime import clips, video_io
+from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.compare import compare
+from senselab_core.runtime.execution.nodes import input_refs, plan_nodes
+from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import call_identity_of
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.planner import plan
+from senselab_core.testing import synth
 from senselab_core.testing.contracts import base_call, contract_cases, probe_request
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
@@ -284,13 +290,12 @@ def test_each_window_carries_its_own_span_of_the_audio() -> None:
 
 
 @logic
-@pytest.mark.parametrize(
-    ("audio", "fault"), [(_audio(0.4, channels=2), ContentFault), (_audio(0.4, rate=8000), ContentFault)]
-)
-def test_audio_the_model_does_not_take_is_refused(audio: dict[str, Any], fault: type[Exception]) -> None:
-    """Stereo audio and another sampling rate are refused, naming what to do: the engine never resamples."""
+@pytest.mark.parametrize("audio", [_audio(0.4, channels=2), _audio(0.4, rate=8000)], ids=["stereo", "8k"])
+def test_audio_the_model_does_not_take_is_refused(audio: dict[str, Any]) -> None:
+    """Stereo audio and another sampling rate are refused, naming the tasks that mix and resample it."""
     [result] = _run([_item(_video(10), audio)], fps="5")
-    assert isinstance(result["error"], fault)
+    assert isinstance(result["error"], ContentFault)
+    assert "signal.channels" in str(result["error"]) and "signal.resample" in str(result["error"])
 
 
 @logic
@@ -303,15 +308,85 @@ def test_a_rate_that_does_not_divide_the_frame_rate_is_refused() -> None:
 @logic
 def test_a_clip_is_read_from_its_span_alone() -> None:
     """A clip of frames 20 to 30 gives the stub the clip's frames, its times on the clip's own clock."""
-    video = _video(40)
-    span = (20 * STEP, 30 * STEP)
+    clip = _clip(_video(40), 20, 30)
+    [result] = _run([_item(clip, _audio(1.6))], fps="5")
+    segments, _ = _outputs(result)
+    assert segments.clock_id == clip.anchor.clock_id and segments.end_ns.tolist() == [200_000_000]
+
+
+def _clip(video: Video, first: int, stop: int) -> Video:
+    span = (first * STEP, stop * STEP)
     [(_, root)] = frames.StubFrames().roots(wire_form(video), [span])
     clip = from_wire_form(clip_wire(wire_form(video), span, str(root), None))
     assert isinstance(clip, Video)
-    clip = clip.model_copy(update={"stamp": video_io.stamp(clip.source)})
-    [result] = _run([_item(clip, _audio(0.4))], fps="5")
-    segments, _ = _outputs(result)
-    assert segments.clock_id == clip.anchor.clock_id and segments.end_ns.tolist() == [200_000_000]
+    return clip.model_copy(update={"stamp": video_io.stamp(clip.source)})
+
+
+def _counting(seconds: float) -> dict[str, Any]:
+    """The recording's audio as sample indices, so a window's first sample names where it was cut."""
+    audio = _audio(seconds)
+    audio["groups"]["audio"]["data"] = numpy.arange(round(seconds * RATE), dtype=numpy.float32)[None, :]
+    return audio
+
+
+@logic
+def test_a_clip_takes_its_span_of_the_recordings_audio() -> None:
+    """Given the whole recording's audio, a clip of frames 20 to 30 is sent samples 12 800 to 19 200, as crop cuts."""
+    seen: list[worker.Window] = []
+
+    class Recording(worker.StubEngine):
+        def answer(self, window: worker.Window) -> str:
+            seen.append(window)
+            return "[]"
+
+    state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
+    state.engine, state.settings = Recording(), params["backend_params"]["settings"]
+    worker.handle(state, [_item(_clip(_video(40), 20, 30), _counting(1.6))], params)
+    [window] = seen
+    assert window.audio is not None and window.audio.shape == (6400,) and int(window.audio[0]) == 12_800
+
+
+@logic
+def test_audio_ending_before_the_clip_is_refused() -> None:
+    """A recording's audio that stops inside the clip's span is a content fault, not a shorter window."""
+    [result] = _run([_item(_clip(_video(40), 20, 30), _audio(1.0))], fps="5")
+    assert isinstance(result["error"], ContentFault) and "ends" in str(result["error"])
+
+
+GPU_HOST = HardwareInfo(
+    cpu_count=2,
+    memory_bytes=2**36,
+    gpus=(GpuInfo(name="planning GPU", memory_bytes=2**37, driver=None),),
+    apple_silicon=False,
+    platform="linux-x86_64",
+)
+"""A host with one GPU, so the cuda backend places; planning starts no worker."""
+
+
+def _planned_key(video: Video, audio: Audio, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    assert video.span is not None and video.frames_root is not None
+    clips.record(video.stamp.content, (video.span.start_ns, video.span.end_ns), video.frames_root)
+    call = TaskCall(
+        task=TASK,
+        task_version="1",
+        inputs={"video": video, "audio": audio},
+        params={"instruction": "List them.", "labels": LABELS},
+    )
+    placed = plan(call, config=RunConfig(), hardware=GPU_HOST)
+    [planned] = plan_nodes(placed, input_refs(placed, bind_sources(placed))).values()
+    [key] = planned.keys
+    return key
+
+
+@logic
+def test_equal_frames_with_other_audio_do_not_share_a_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The recording's audio is in the key beside the clip's frames: one clip with two audios is two jobs."""
+    clip = _clip(_video(40), 20, 30)
+    first = synth.tone(440.0, duration_s=1.6)
+    second = synth.tone(880.0, duration_s=1.6)
+    keys = [_planned_key(clip, a, tmp_path / str(i), monkeypatch) for i, a in enumerate((first, second, first))]
+    assert keys[0] != keys[1] and keys[0] == keys[2]
 
 
 @logic

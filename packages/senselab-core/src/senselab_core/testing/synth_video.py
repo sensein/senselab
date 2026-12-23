@@ -174,6 +174,11 @@ def contract_outputs() -> Path:
     return path
 
 
+def contract_frames(digits: int) -> int:
+    """Return the frame count of the contract video `digits` picks: one second and up to `CONTRACT_FRAME_SPREAD - 1`."""
+    return AVI_FPS + digits % CONTRACT_FRAME_SPREAD
+
+
 def contract_video(item: str, port: str, digits: int, side: int = AVI_WIDTH) -> dict[str, Any]:
     """Return the wire form of a synthetic video for `item` and `port`, its file in `scratch_directory`.
 
@@ -181,6 +186,6 @@ def contract_video(item: str, port: str, digits: int, side: int = AVI_WIDTH) -> 
     one batch differ; a second is as long as the contract's spans are.
     `side` is its width and height in pixels.
     """
-    frames = AVI_FPS + digits % CONTRACT_FRAME_SPREAD
+    frames = contract_frames(digits)
     path = scratch_directory() / f"{item}-{port}-{digits}-{side}.avi"
     return wire_form(synth_video(path, frames=frames, seed=digits, side=side))

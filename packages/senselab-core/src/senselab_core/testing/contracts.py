@@ -64,7 +64,7 @@ from senselab_core.runtime.licenses import LockRecords, backend_license, check_l
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.synth_video import VIDEO_ALIGN, contract_outputs, contract_video
+from senselab_core.testing.synth_video import AVI_FPS, VIDEO_ALIGN, contract_frames, contract_outputs, contract_video
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
@@ -183,6 +183,20 @@ def _video(item: str, port: str) -> dict[str, Any]:
 
 def _digits(item: str, port: str) -> int:
     return int(identity_digest("contract-probe@1", [item, port])[:4], 16)
+
+
+def video_frames(item: str, port: str) -> int:
+    """Return the frame count of the contract video of `item` on `port`."""
+    return contract_frames(_digits(item, port))
+
+
+def _recording_audio(inputs: dict[str, Any], types: Mapping[str, str], item: str) -> dict[str, Any]:
+    """Return `inputs` with each audio beside a video replaced by a tone as long as the longest video: one recording."""
+    videos = [p for p, t in types.items() if t == "Video"]
+    if not videos:
+        return inputs
+    frames = -(-max(video_frames(item, p) for p in videos) * AUDIO_RATE // AVI_FPS)
+    return {p: _audio(item, p, frames) if types[p] == "Audio" else v for p, v in inputs.items()}
 
 
 CONTRACT_STEP_NS = 1  # invariant: a nanosecond grid holds any time a contract value carries
@@ -441,7 +455,12 @@ def _batch_items(
         return WIRE_INPUTS[kind](f"i{i}", port)
 
     return [
-        {"id": f"i{i}", "inputs": _on_one_clock({port: value(i, port, kind) for port, kind in types.items()})}
+        {
+            "id": f"i{i}",
+            "inputs": _on_one_clock(
+                _recording_audio({port: value(i, port, kind) for port, kind in types.items()}, types, f"i{i}")
+            ),
+        }
         for i in range(count)
     ]
 
@@ -791,14 +810,15 @@ def contract_items(
     """Return one contract item per id of `ids`, holding a wire value for each input port of `task`.
 
     A port is of the type `backend` reads it as (`BackendSpec.inputs_for`). An item with one anchored recording has
-    every other input on the recording's clock, as inputs of one recording are.
+    every other input on the recording's clock, as inputs of one recording are; an audio beside a video lasts as long
+    as the video (`_recording_audio`).
     """
     types = task.inputs if backend is None else backend.inputs_for(task)
     missing = sorted(set(types.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
     items = []
     for i in ids:
-        inputs = {port: WIRE_INPUTS[t](i, port) for port, t in types.items()}
+        inputs = _recording_audio({port: WIRE_INPUTS[t](i, port) for port, t in types.items()}, types, i)
         items.append({"id": i, "inputs": _on_one_clock(inputs)})
     return items
 

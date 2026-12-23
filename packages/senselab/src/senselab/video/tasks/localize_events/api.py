@@ -156,14 +156,15 @@ class LocalizeEventsParams(TaskParams):
 class LocalizeEvents:
     """List when the labelled events of a closed set occur in one clip, as a video-language model answers.
 
-    The item is one clip (a `Video`, or a `Video` with a span) and its audio, the crop of its source's demuxed audio by
-    the same span; an `Absent` audio (a video without sound) sends the video alone. Frames are taken at `fps`, which
-    must divide the frame rate. The reply is constrained to the labels and validated; `segments` are the intervals of
-    the other labels, `points` the instants of `point_labels`, both in ns from the item's start, at a time step that is
-    the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A clip the model refuses as too long
-    is halved, down to `min_window_s`, and the halves' items are joined; one still refused is `Absent` (`too-long`).
-    The counts of what validation dropped or repaired are in the result's provenance. A long video is windowed and
-    cropped first; `signal.merge_windows` joins the clips' segments.
+    The item is one clip (a `Video`, or a `Video` with a span) and its source recording's audio (`multimodal.demux` of
+    the source), of which the clip's span is taken as `signal.crop` takes it; an `Absent` audio (a video without sound)
+    sends the video alone. Audio is mono at the model's rate (`signal.channels`, `signal.resample`). Frames are taken
+    at `fps`, which must divide the frame rate. The reply is constrained to the labels and validated; `segments` are
+    the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the item's start, at a
+    time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A clip the model
+    refuses as too long is halved, down to `min_window_s`, and the halves' items are joined; one still refused is
+    `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
+    `localize_events` pipeline windows and crops a long video and joins the clips' segments.
     """
 
     inputs = {"video": Video, "audio": Audio}
