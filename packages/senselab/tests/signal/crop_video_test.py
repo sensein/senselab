@@ -18,7 +18,7 @@ from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, frame_at
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.licenses import packaged_lock_records
@@ -26,6 +26,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video, write_avi
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.units import frame_at
 
 NS = 1_000_000_000
 STEP = NS // AVI_FPS

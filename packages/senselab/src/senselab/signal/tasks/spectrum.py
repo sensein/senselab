@@ -17,10 +17,10 @@ from pydantic import Field, model_validator
 from scipy import signal as scipy_signal
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import ChannelInfo, RegularSeries, frame_at
+from senselab_core.kernel.signals import ChannelInfo, RegularSeries
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault, UnsupportedInput
-from senselab_worker.units import NS_PER_S
+from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab.signal.tasks import series
 from senselab.signal.tasks.envelope import envelope

@@ -14,7 +14,7 @@ from senselab.signal.tasks import crop as cr
 from senselab_core.kernel.declare import REGISTRY, backend_label
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, frame_at
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
@@ -23,6 +23,7 @@ from senselab_core.testing.contracts import batch_invariance_cases, probed_sizes
 from senselab_core.testing.synth_video import synth_video, write_avi
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass, UnsupportedInput
+from senselab_worker.units import frame_at
 
 import senselab as sl
 
