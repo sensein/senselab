@@ -113,7 +113,7 @@
         "senselab.video.tasks.embeddings.transformers_backend": "5417cc01e7db5fb3f03c4d50ecfdea6896e62af76ceaebffc26aa764afa96caa",
         "senselab.video.tasks.localize_events.api": "a68c8d05d787ddf364f12bc4e9b9bed115d525d684545ebb4e1d7433daec7e28",
         "senselab.video.tasks.localize_events.reply": "322c14cd5b17bdb34d842f42c27f5a9717a473dd737f555846770a7ac47ffb83",
-        "senselab.video.tasks.localize_events.vllm": "3421bed6749e3232e938b3c765d48650d02deff0203c9d2a84ae76cfd5ef0ebc",
+        "senselab.video.tasks.localize_events.vllm": "dcc2d4258f60552b72a0c8810dbc6d08a2343f5ec4b2e360088c3bcc41506c5b",
         "senselab.video.tasks.localize_events.vllm_backend": "9ada2e7cb1bfc4509a38673b7b166ac4bc6a63b63da7554f4bdb9973ff11f2e2",
         "senselab.video.tasks.rate": "045aa2d3806e201048baca5c368e3a5194ad9ee1af82b0e2de24a971533f89bb",
         "senselab.video.tasks.standardize.api": "bbece1886e38f85f58152095591f03600ddec4ec7044e6674390e63292ccdd65",

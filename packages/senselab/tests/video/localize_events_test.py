@@ -511,6 +511,19 @@ def test_an_engine_that_does_not_start_is_an_infrastructure_fault(monkeypatch: p
 
 
 @logic
+def test_the_stderr_of_a_child_process_is_kept_for_the_fault_and_still_written() -> None:
+    """While teed, what a child process writes to the inherited stderr is in the tail and on the original stderr."""
+    import subprocess  # noqa: PLC0415 - this test alone starts a child
+    import sys  # noqa: PLC0415 - as above
+
+    tee = worker.StderrTee(lines=5)
+    with tee:
+        subprocess.run([sys.executable, "-c", "import sys; print('the root cause', file=sys.stderr)"], check=True)
+        assert tee.settled().splitlines() == ["the root cause"]
+    assert tee.tail().splitlines() == ["the root cause"]
+
+
+@logic
 def test_one_worker_holds_one_engine() -> None:
     """A request with other engine settings than the started engine's is refused."""
     state = worker.load({"stub": True, "device": "cpu"})
