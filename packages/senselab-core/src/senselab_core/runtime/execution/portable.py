@@ -52,7 +52,7 @@ from senselab_core.runtime.equivalence import (
 from senselab_core.runtime.equivalence import split as split_class
 from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef
+from senselab_core.runtime.execution.executor import ELEMENT_SPAN_FIELDS, EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
 from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
 from senselab_core.runtime.execution.nodes import PORT, port_references
@@ -118,7 +118,11 @@ LENGTHS = "lengths_ns"
 ELEMENT_LENGTHS = "element_lengths_ns"
 """The key of `JOB`'s section holding the span of each item of each list port of recordings (`ResultRef`)."""
 ELEMENT_SPANS = "element_spans_ns"
-"""The key of `JOB`'s section holding the span on its source's clock of each item of each list port of clips."""
+"""The key of `JOB`'s section holding the span on its source's clock of each item of each list port, None for one
+that is not a clip (`ResultRef.element_spans_ns`)."""
+PORT_SPANS = "port_spans_ns"
+"""The key of `JOB`'s section holding the span on its source's clock of each other port's value, None for one that is
+not a clip (`ResultRef.port_spans_ns`)."""
 ELEMENTS_READ = "elements_read"
 """The key of `JOB`'s section listing each element a job read, by input port (`job.elements_read`)."""
 ELEMENTS_ATTRIBUTE = "senselab:elementsRead"
@@ -282,7 +286,10 @@ class CarriedJob:
 
 def elements_read_form(job: Job) -> list[list[object]]:
     """Return each element `job` reads as a record lists it: `[port, ElementRef]`, in port order."""
-    return [[port, element.model_dump(mode="json")] for port, element in elements_read(job)]
+    return [
+        [port, element.model_dump(mode="json", exclude=set(ELEMENT_SPAN_FIELDS))]
+        for port, element in elements_read(job)
+    ]
 
 
 def doc_of(task: object) -> CarriedJob:
@@ -364,7 +371,8 @@ def noted(checksum: str) -> dict[str, Any]:
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
     nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
-    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, ABSENT_PORTS: {}, NOTES: []})
+    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, ELEMENT_SPANS: {}, PORT_SPANS: {}})
+    nothing.update({ABSENT_PORTS: {}, NOTES: []})
     return found if found is not None else nothing
 
 
@@ -482,7 +490,7 @@ def refuses(context: Mapping[str, Any]) -> bool:
     return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
-RECORDED_PORTS = (PORTS, LENGTHS, ELEMENT_LENGTHS, ABSENT_PORTS)
+RECORDED_PORTS = (PORTS, LENGTHS, ELEMENT_LENGTHS, ELEMENT_SPANS, PORT_SPANS, ABSENT_PORTS)
 """What an entry's recorded context holds of its ports (`recorded_ports`)."""
 
 
@@ -494,7 +502,7 @@ def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:
     """
     section = context.get(JOB)
     if not isinstance(section, Mapping) or not all(k in section for k in RECORDED_PORTS):
-        raise ValueError("the entry's context records no port identities, lengths and absent ports")
+        raise ValueError("the entry's context records no port identities, lengths, spans and absent ports")
     return {k: section[k] for k in RECORDED_PORTS}
 
 
@@ -510,13 +518,6 @@ def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
     section = context.get(JOB)
     notes = section.get(NOTES) if isinstance(section, Mapping) else None
     return notes if isinstance(notes, list) else []
-
-
-def recorded_element_spans(context: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the spans of the clips of each list port an entry's recorded `context` holds: none for one with none."""
-    section = context.get(JOB)
-    found = section.get(ELEMENT_SPANS) if isinstance(section, Mapping) else None
-    return dict(found) if isinstance(found, Mapping) else {}
 
 
 def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:
@@ -629,6 +630,12 @@ class SenselabReuse:
         return blobs.missing(self._store, listed)
 
     @staticmethod
+    def _unrecorded(candidate: Candidate) -> bool:
+        """Whether the entry's record lacks what a result is read from now (`RECORDED_PORTS`): the job runs again."""
+        section = candidate.context.get(JOB)
+        return isinstance(section, Mapping) and not all(k in section for k in RECORDED_PORTS)
+
+    @staticmethod
     def _retired(candidate: Candidate) -> bool:
         """Whether the entry recorded an output in a wire format that is retired: the job runs again."""
         return any(tag.split(".", 1)[0] in RETIRED_WIRE_FORMATS for tag in recorded_formats(candidate.context))
@@ -636,13 +643,15 @@ class SenselabReuse:
     def decide(self, candidate: Candidate, run: RunConfig, key: str, here: ExecutionContext) -> Verdict:
         """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
-        An entry that `refuses` is replaced. One recorded under another slice of the run's identity policy
-        (`other_slice`) is replaced when it is at the job's own address (rank 0 in this store's root), else skipped.
+        An entry that `refuses` is replaced. One with lost blobs, a retired wire format or a record without
+        `RECORDED_PORTS` (`_unrecorded`) is replaced at the job's own address, else skipped. One recorded under another
+        slice of the run's identity policy (`other_slice`) is replaced when it is at the job's own address (rank 0 in
+        this store's root), else skipped.
         One whose license the run refuses is refused; a sampled hit is verified; any other is served.
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
-        if self._lost_blobs(candidate) or self._retired(candidate):
+        if self._lost_blobs(candidate) or self._retired(candidate) or self._unrecorded(candidate):
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         if other_slice(candidate.context, run.identity_policy):

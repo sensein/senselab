@@ -1398,6 +1398,14 @@ because the model reads audio at that rate alone: the pinned revision's `preproc
 than one channel rather than converting it. The env test `localize_events_env_test.py` reads the rate from the pinned
 processor and checks it equals this value. 1.x had the server decode the container's own audio track.
 
+### audio_tolerance_s
+
+0.05 s, the audio-duration tolerance of `video.standardize`'s check (`standardize.yaml`, `check`): an AAC
+encode adds priming and a container may end its audio a few ms before its last frame, so a standardized recording's
+audio may be up to that much shorter than its video. Audio that ends at most this long before a clip does is filled
+with zeros to the clip's end, and the zero samples are counted in the item's validation note
+(`audio_filled_samples`); audio that ends earlier is a fault of the recording, not a shorter window.
+
 ### gap_s
 
 1.x's `gap_s` (1 s): same-label spans of overlapping windows at most 1 s apart are one event.

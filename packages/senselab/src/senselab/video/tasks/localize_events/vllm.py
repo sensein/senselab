@@ -31,6 +31,8 @@ from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, p
 
 WORKER_MODULE = "senselab.video.tasks.localize_events.vllm"
 QWEN3_OMNI = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+AUDIO_FILLED = "audio_filled_samples"
+"""The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
@@ -282,19 +284,25 @@ def _events_wire(rows: list[Row], clock_id: str, step_ns: int) -> dict[str, Any]
     }
 
 
-def clip_audio(value: Any, rate: int, line: Timeline) -> numpy.ndarray | None:  # noqa: ANN401 - a wire form
-    """Return the mono samples of the recording's audio `value` over the clip's span, None for an absent audio.
+def clip_audio(
+    value: Any,  # noqa: ANN401 - a wire form
+    rate: int,
+    line: Timeline,
+    tolerance_s: float,
+) -> tuple[numpy.ndarray | None, int]:
+    """Return the mono samples of the recording's audio `value` over the clip's span and how many were zero-filled.
 
     The audio is the demux of the clip's source, its sample 0 at the source's zero; the span's samples are those from
     the first at or after its start to the first at or after its end (`signal.crop`'s rule). A whole video's span is
-    its timeline (`Timeline.on_source`).
+    its timeline (`Timeline.on_source`). Audio that ends at most `tolerance_s` before the span does is filled with
+    zeros to the span's end. An absent audio is None, with nothing filled.
 
     Raises:
         ContentFault: the audio is not mono at `rate`, naming `signal.channels` and `signal.resample`, or it ends
-            before the span does.
+            more than `tolerance_s` before the span does.
     """
     if isinstance(value, Mapping) and str(value.get("format", "")).startswith("absent@"):
-        return None
+        return None, 0
     samples, sampling_rate, _ = wire_audio(value)
     if samples.shape[0] != 1 or sampling_rate != rate:
         raise ContentFault(
@@ -303,9 +311,15 @@ def clip_audio(value: Any, rate: int, line: Timeline) -> numpy.ndarray | None:  
         )
     start, end = line.on_source()[1]
     first, stop = frame_at(start, rate), frame_at(end, rate)
-    if stop > samples.shape[1]:
-        raise ContentFault(f"the audio holds {samples.shape[1]} samples and the clip ends at sample {stop}")
-    return numpy.asarray(samples[0, first:stop], dtype=numpy.float32)
+    short = stop - max(samples.shape[1], first)
+    if short > round(Fraction(str(tolerance_s)) * rate):
+        raise ContentFault(
+            f"the audio holds {samples.shape[1]} samples and the clip ends at sample {stop}, {short} samples later "
+            f"than the {tolerance_s:g} s the audio may end early by"
+        )
+    taken = numpy.asarray(samples[0, first:stop], dtype=numpy.float32)
+    filled = max(short, 0)
+    return (numpy.concatenate([taken, numpy.zeros(filled, numpy.float32)]) if filled else taken), filled
 
 
 def _fps(line: Timeline, given: str | None) -> tuple[int, Fraction]:
@@ -338,7 +352,10 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
         stride, fps = _fps(line, params["fps"])
-        counts = counted[str(item["id"])] = dict.fromkeys(COUNT_KEYS, 0)
+        counts = counted[str(item["id"])] = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED), 0)
+        audio, counts[AUDIO_FILLED] = clip_audio(
+            item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])
+        )
         answered = _Item(
             state,
             engine,
@@ -346,7 +363,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             line,
             numpy.arange(0, line.times_ns.size, stride),
             fps,
-            clip_audio(item["inputs"]["audio"], engine.audio_rate, line),
+            audio,
             params,
             counts,
         )

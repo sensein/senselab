@@ -55,6 +55,7 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
     LENGTHS,
+    PORT_SPANS,
     JobCarry,
     open_store,
     ran,
@@ -139,15 +140,20 @@ def worker_store(root: Path, work: Path) -> PortableStore:
     return found
 
 
-def element_spans(read: Mapping[str, object], lists: set[str]) -> dict[str, list[list[int]]]:
-    """Return the span on its source's clock of each item of each port of `lists` in `read` that holds only clips."""
-    found = {}
-    for port in sorted(lists):
-        items = typing.cast(list[object], read[port])
-        spans = [v.span for v in items if isinstance(v, Video) and v.span is not None]
-        if items and len(spans) == len(items):
-            found[port] = [[s.start_ns, s.end_ns] for s in spans]
-    return found
+def _span(value: object) -> list[int] | None:
+    return [value.span.start_ns, value.span.end_ns] if isinstance(value, Video) and value.span is not None else None
+
+
+def recorded_spans(
+    read: Mapping[str, object], lists: set[str]
+) -> tuple[dict[str, list[list[int] | None]], dict[str, list[int] | None]]:
+    """Return the span on its source's clock of each item of each port of `lists` in `read`, and of each other port.
+
+    A value that is not a clip (a whole video, an `Absent`, any other type) has None, so every item and port of a
+    result has a recorded span or a recorded None.
+    """
+    elements = {p: [_span(v) for v in typing.cast(list[object], read[p])] for p in sorted(lists)}
+    return elements, {p: _span(v) for p, v in read.items() if p not in lists}
 
 
 def read_held(locator: Path) -> object:
@@ -270,8 +276,8 @@ def _settled(
             for p in lists
             if all(recording_span_ns(v) is not None for v in typing.cast(list[object], read[p]))
         },
-        ELEMENT_SPANS: element_spans(read, lists),
     }
+    lengths[ELEMENT_SPANS], lengths[PORT_SPANS] = recorded_spans(read, lists)
     absent = {p: v.model_dump(mode="json") for p, v in read.items() if isinstance(v, Absent)}
     ran(
         carry.key_digest,

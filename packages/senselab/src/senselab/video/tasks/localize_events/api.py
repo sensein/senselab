@@ -47,6 +47,7 @@ class LocalizeSettings(DeclaredParams):
     max_new_tokens: int = Field(ge=1)
     window: Window
     audio_rate: int = Field(ge=1)
+    audio_tolerance_s: float = Field(ge=0, allow_inf_nan=False)
     gap_s: float = Field(ge=0, allow_inf_nan=False)
 
 
@@ -127,6 +128,15 @@ class LocalizeEventsParams(TaskParams):
         default_factory=lambda: _defaults().max_new_tokens,
         ge=1,
         description="The most tokens a reply may take.",
+    )
+    audio_tolerance_s: float = Field(
+        default_factory=lambda: _defaults().audio_tolerance_s,
+        ge=0,
+        allow_inf_nan=False,
+        description=(
+            "Audio that ends at most this long before the clip does is zero-filled to its end, in seconds; longer "
+            "is refused."
+        ),
     )
 
     @field_validator("labels", mode="before")

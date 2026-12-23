@@ -32,5 +32,8 @@ window:
   hop_s: 20.0
 # The pipeline's audio: the sampling rate the demuxed audio is resampled to, in Hz (the model's).
 audio_rate: 16000
+# Audio that ends at most this long before a clip does is zero-filled to the clip's end, in seconds; longer
+# is refused.
+audio_tolerance_s: 0.05
 # The pipeline's merge: spans of one label at most this far apart are chained, in seconds.
 gap_s: 1.0

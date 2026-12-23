@@ -32,7 +32,7 @@ class CropParams(TaskParams):
     )
 
 
-@task(name="signal.crop", version="3", kind="transform", like={"clips": "series"})
+@task(name="signal.crop", version="4", kind="transform", like={"clips": "series"})
 class Crop:
     """Cut a series or a video at `spans`: one element per interval, in interval order, of the input's class.
 

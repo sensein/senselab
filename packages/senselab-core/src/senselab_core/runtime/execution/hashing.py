@@ -37,7 +37,7 @@ def register_identity_digests() -> None:
     """Register, once, the digest of every type a compiled node's record holds, unversioned."""
     digests = {
         InputRef: lambda r: content_digest(_keyed(r.input_identity, r.input_span_ns, r.span_keyed), r.input_hasher),
-        PortRef: lambda r: content_digest(r.port_identity, r.port_hasher),
+        PortRef: lambda r: content_digest(_keyed(r.port_identity, r.port_span_ns, r.span_keyed), r.port_hasher),
         ElementRef: lambda r: content_digest(
             _keyed(r.element_identity, r.element_span_ns, r.span_keyed), r.element_hasher
         ),

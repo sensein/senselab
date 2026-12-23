@@ -236,7 +236,9 @@ def test_segments_and_points_are_relative_to_the_item_and_split_by_point_labels(
         ("square", 0, 200_000_000)
     ]
     assert (points.label.tolist(), points.time_ns.tolist(), points.value) == (["tone"], [200_000_000], None)
-    assert result["notes"] == [{"backend": "vllm", "counts": dict.fromkeys(reply.COUNT_KEYS, 0)}]
+    assert result["notes"] == [
+        {"backend": "vllm", "counts": dict.fromkeys((*reply.COUNT_KEYS, worker.AUDIO_FILLED), 0)}
+    ]
 
 
 @logic
@@ -409,10 +411,30 @@ def test_a_clip_takes_its_span_of_the_recordings_audio() -> None:
 
 
 @logic
-def test_audio_ending_before_the_clip_is_refused() -> None:
-    """A recording's audio that stops inside the clip's span is a content fault, not a shorter window."""
+def test_audio_ending_far_before_the_clip_is_refused() -> None:
+    """Audio that stops 200 ms inside the clip's span, beyond `audio_tolerance_s`, is a content fault."""
     [result] = _run([_item(_clip(_video(40), 20, 30), _audio(1.0))], fps="5")
     assert isinstance(result["error"], ContentFault) and "ends" in str(result["error"])
+
+
+@logic
+def test_audio_ending_within_the_tolerance_is_filled_with_silence_and_counted() -> None:
+    """Audio 40 ms short of the clip's end is zero-filled to the span, and the fill is in the validation note."""
+    seen: list[worker.Window] = []
+
+    class Recording(worker.StubEngine):
+        def answer(self, window: worker.Window) -> str:
+            seen.append(window)
+            return "[]"
+
+    state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
+    state.engine, state.settings = Recording(), params["backend_params"]["settings"]
+    [result] = worker.handle(state, [_item(_clip(_video(40), 20, 30), _counting(1.16))], params)
+    [window] = seen
+    short = round(0.04 * RATE)
+    assert window.audio is not None and window.audio.shape == (6400,)
+    assert not window.audio[-short:].any() and int(window.audio[-short - 1]) == round(1.16 * RATE) - 1
+    assert result["notes"][0]["counts"][worker.AUDIO_FILLED] == short
 
 
 GPU_HOST = HardwareInfo(

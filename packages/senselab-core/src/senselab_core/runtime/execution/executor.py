@@ -274,8 +274,9 @@ class ElementRef(Frozen):
     """One element of a list output port: the result's entry, the port, the item index, its identity and hasher.
 
     `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`;
-    `element_span_ns` is a clip's span on its source's clock (`ResultRef.element_spans_ns`), None for any other item.
-    `span_keyed` is set where a port keys the span (`TaskSpec.span_keyed`): its digest then names the span as well.
+    `element_span_ns` is a clip's span on its source's clock (`ResultRef.element_spans_ns`), None for any other item,
+    and `span_recorded` whether the result recorded it. `span_keyed` is set where a port keys the span
+    (`TaskSpec.span_keyed`): its digest then names the span as well.
     """
 
     entry: EntryAddress
@@ -284,19 +285,28 @@ class ElementRef(Frozen):
     element_identity: ContentIdentity
     element_hasher: Hex64
     element_span_ns: ClipSpanNs | None = None
+    span_recorded: bool = False
     span_keyed: bool = False
+
+
+ELEMENT_SPAN_FIELDS = frozenset({"element_span_ns", "span_recorded", "span_keyed"})
+"""The fields of an `ElementRef` that key it, not name it: a record of the element read leaves them out."""
 
 
 class PortRef(Frozen):
     """One output port of a result as a compiled node's output: the result's entry, the port, its identity, hasher.
 
-    `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`.
+    `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`; `port_span_ns`,
+    `span_recorded` and `span_keyed` as `ElementRef`'s, from `ResultRef.port_spans_ns`.
     """
 
     entry: EntryAddress
     port: NonEmptyStr
     port_identity: ContentIdentity
     port_hasher: Hex64
+    port_span_ns: ClipSpanNs | None = None
+    span_recorded: bool = False
+    span_keyed: bool = False
 
 
 class WorkerSpec(Frozen):
@@ -342,12 +352,14 @@ class GraphScope(Frozen):
 class InputRef(Frozen):
     """A graph input as a compiled node's input: its content identity and the hasher digest it was taken under.
 
-    `input_span_ns` is a clip's span on its source's clock, None for any other value; `span_keyed` as `ElementRef`'s.
+    `input_span_ns` is a clip's span on its source's clock, None for any other value; `span_recorded` and
+    `span_keyed` as `ElementRef`'s.
     """
 
     input_identity: ContentIdentity
     input_hasher: Hex64
     input_span_ns: ClipSpanNs | None = None
+    span_recorded: bool = False
     span_keyed: bool = False
 
 
@@ -433,7 +445,8 @@ class ResultRef(Frozen):
     each output port under the run's identity policy and `port_hashers` the digest of the hashers each was taken under
     (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
     port, in item order, and `element_lengths_ns` the span of each item of a port of recordings, `element_spans_ns`
-    the span on its source's clock of each item of a port of clips; `scalars` holds the
+    the span on its source's clock of each item of a list port (None for an item that is not a clip), and
+    `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. All are taken when
     the result was given.
@@ -460,8 +473,11 @@ class ResultRef(Frozen):
         Mapping[str, tuple[SpanNs, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
     ] = FrozenMapping({})
     element_spans_ns: Annotated[
-        Mapping[str, tuple[ClipSpanNs, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
+        Mapping[str, tuple[ClipSpanNs | None, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
     ] = FrozenMapping({})
+    port_spans_ns: Annotated[Mapping[str, ClipSpanNs | None], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({})
+    )
     scalars: Annotated[
         Mapping[str, StrictBool | Absent], AfterValidator(FrozenMapping), PlainSerializer(scalars_form)
     ] = FrozenMapping({})
@@ -507,6 +523,8 @@ class ResultRef(Frozen):
             port=port,
             port_identity=self.port_identities[port],
             port_hasher=self.port_hashers[port],
+            port_span_ns=self.port_spans_ns.get(port),
+            span_recorded=port in self.port_spans_ns,
         )
 
     def element(self, port: str, index: int) -> ElementRef:
@@ -525,6 +543,7 @@ class ResultRef(Frozen):
             element_identity=items[index],
             element_hasher=self.element_hashers[port][index],
             element_span_ns=spans[index] if (spans := self.element_spans_ns.get(port)) is not None else None,
+            span_recorded=spans is not None,
         )
 
 

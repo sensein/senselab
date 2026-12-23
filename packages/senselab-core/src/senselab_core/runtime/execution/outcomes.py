@@ -15,9 +15,10 @@ from senselab_core.runtime.execution.outputs import PORTS
 from senselab_core.runtime.execution.portable import (
     ABSENT_PORTS,
     ELEMENT_LENGTHS,
+    ELEMENT_SPANS,
     LENGTHS,
+    PORT_SPANS,
     JobCarry,
-    recorded_element_spans,
     recorded_notes,
     recorded_output,
     recorded_ports,
@@ -101,8 +102,9 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
         element_spans_ns={
-            p: tuple(tuple(s) for s in spans) for p, spans in recorded_element_spans(result.context).items()
+            p: tuple(None if s is None else tuple(s) for s in spans) for p, spans in recorded[ELEMENT_SPANS].items()
         },
+        port_spans_ns={p: None if s is None else tuple(s) for p, s in recorded[PORT_SPANS].items()},
     )
 
 

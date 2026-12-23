@@ -2383,7 +2383,7 @@ class signal:
         )(series)
 
     class Crop(ConfiguredTask):
-        """The configured, immutable task signal.crop v3 (transform): series, spans -> clips, extents."""
+        """The configured, immutable task signal.crop v4 (transform): series, spans -> clips, extents."""
 
         name = "signal.crop"
 
@@ -4074,6 +4074,7 @@ class video:
             reply_resolution_s: float = UNSET,
             min_window_s: float = UNSET,
             max_new_tokens: int = UNSET,
+            audio_tolerance_s: float = UNSET,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -4089,6 +4090,7 @@ class video:
                     "reply_resolution_s": reply_resolution_s,
                     "min_window_s": min_window_s,
                     "max_new_tokens": max_new_tokens,
+                    "audio_tolerance_s": audio_tolerance_s,
                 },
                 backend_params,
             )
@@ -4105,6 +4107,7 @@ class video:
             reply_resolution_s: float = UNSET,
             min_window_s: float = UNSET,
             max_new_tokens: int = UNSET,
+            audio_tolerance_s: float = UNSET,
         ) -> "video.LocalizeEvents":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -4118,6 +4121,7 @@ class video:
                     "reply_resolution_s": reply_resolution_s,
                     "min_window_s": min_window_s,
                     "max_new_tokens": max_new_tokens,
+                    "audio_tolerance_s": audio_tolerance_s,
                 },
             )
 
@@ -4175,6 +4179,7 @@ class video:
         reply_resolution_s: float = UNSET,
         min_window_s: float = UNSET,
         max_new_tokens: int = UNSET,
+        audio_tolerance_s: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.LocalizeEvents` on the inputs: exactly `video.LocalizeEvents(model, **params)(...)`."""
@@ -4189,6 +4194,7 @@ class video:
             reply_resolution_s=reply_resolution_s,
             min_window_s=min_window_s,
             max_new_tokens=max_new_tokens,
+            audio_tolerance_s=audio_tolerance_s,
             backend_params=backend_params,
         )(video, audio)
 
