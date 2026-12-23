@@ -302,9 +302,13 @@ Parity of `video.embeddings` with 1.x's clip loop holds for integer native rates
 
 - Backend `vllm` of `video.localize_events` declares `reads_clips`: it reads a clip's span alone through the frame reader
   (`frames.timeline`, then `frames.pixels` of every `d`th frame), `d` from an exact `fps` (Task 29f's rule, now
-  `frames.stride_or_refuse`). Its second input is `Audio`: the crop of the source's `multimodal.demux` by the same span,
-  so the key carries the audio's own identity (round 5's ruling). An `Absent` audio (a video with no audio stream) is
-  accepted and the video is sent alone.
+  `frames.stride_or_refuse`). Its second input is the source recording's whole `Audio` (its `multimodal.demux`), a
+  per-record input of the mapped node, of which the worker takes the clip's span by `signal.crop`'s rule (`frame_at`,
+  now `senselab_worker.units`'). The key carries the clip's frames and the recording's audio, so equal frames with
+  other audio are other jobs; no audio crop node is needed, so neither a zip of two element lists (R-391) nor two
+  `signal.crop` stacks in one run (R-384) is (coordinator ruling, 2026-12-22). An `Absent` audio (a video with no audio
+  stream) is accepted and the video is sent alone; audio not mono at the model's rate is refused, naming
+  `signal.channels` and `signal.resample`.
 - Its outputs are on the item's clock (P4-14): `segments` and `points` in ns from the clip's zero. Their `time_step_ns` is
   the coarser of the model's temporal grid at `fps` (temporal patch over `fps`, from the pinned `config.json`) and the
   reply's resolution, so `comparison.yaml`'s `{close: frames}` compares two localized times within that step.

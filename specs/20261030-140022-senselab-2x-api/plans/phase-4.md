@@ -2822,8 +2822,9 @@ Qwen3-Omni, pinned by commit with its license record.
 Amended 2026-12-22 (as built, PR #740): the formats are `intervals@3` and `events@2`; the task takes the clip and its
 audio (`Audio`, an `Absent` accepted) as two inputs; `fps` is an exact rate (Task 29f); the backend is `vllm` in the
 isolated `vllm-video` env (R-392); the validation counts are a `validation` note in provenance (ADR-010 amendment);
-`pipelines/localize_events.py` is not built, since the kernel does not run its composition (R-391): the usecase step
-runs the tasks' workers in its order; `env_licenses.yaml` moved beside the locks (fixture budget).
+`pipelines/localize_events.py` maps the task over the clips beside the recording's whole demuxed audio, which the
+task cuts to each clip's span (no audio crop node; R-391 stays as the general zip gap); the env license records are one
+file per env, `data/env_licenses/<env>.yaml` (fixture budget, without the exempt directory).
 
 #### Task 29c: The cross-modal pipeline `speech_pii`; R-268
 
