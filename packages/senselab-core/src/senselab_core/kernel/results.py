@@ -5,6 +5,7 @@ from typing import Annotated, ClassVar, Protocol, runtime_checkable
 
 import numpy
 from pydantic import BeforeValidator, Field, Strict, model_validator
+from senselab_worker.canonical import canonical_text
 
 from senselab_core.kernel._base import (
     ArrayForm,
@@ -20,7 +21,7 @@ from senselab_core.kernel._base import (
 )
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.identity import TextIdentity
-from senselab_core.kernel.signals import Text
+from senselab_core.kernel.signals import PlainText, Text
 from senselab_core.kernel.time import Span, TimeStep
 
 
@@ -257,6 +258,8 @@ class TranscriptNode(Frozen):
 class Transcript(Formatted):
     """A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.
 
+    A transcript is a `Text`: its `content` is its segments' texts in canonical form, joined by `SEGMENT_SEPARATOR`.
+
     Every span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that
     produced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript
     with no span may declare neither.
@@ -267,6 +270,18 @@ class Transcript(Formatted):
     segments: tuple[TranscriptNode, ...]
     extent: Span | None = None
     time_step_ns: TimeStep | None = None
+
+    SEGMENT_SEPARATOR: ClassVar[str] = " "
+
+    @property
+    def content(self) -> str:
+        """The segments' texts, each in canonical form, joined by `SEGMENT_SEPARATOR`."""
+        return self.SEGMENT_SEPARATOR.join(canonical_text(s.text) for s in self.segments)
+
+    @property
+    def identity(self) -> str:
+        """The content identity of `content` as plain text."""
+        return PlainText(content=self.content).identity
 
     @model_validator(mode="after")
     def _spans_within_extent(self) -> "Transcript":

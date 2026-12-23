@@ -141,14 +141,14 @@ def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Pla
 def _text_places(transcript: Transcript) -> tuple[str, list[Place | None]]:
     """Return the text the spans are over and, for each of its characters, where it is spoken (None: not a letter)."""
     texts = [canonical_text(s.text) for s in transcript.segments]
-    text = " ".join(texts)
+    text = transcript.content
     if PlainText(content=text).content != text:
         raise ContentFault("the transcript's text is not in canonical form, so span offsets over it have no meaning")
     at: list[Place | None] = [None] * len(text)
     offset = 0
     for segment, canonical in zip(transcript.segments, texts, strict=True):
         _place_segment(segment, canonical, offset, at)
-        offset += len(canonical) + 1
+        offset += len(canonical) + len(Transcript.SEGMENT_SEPARATOR)
     return text, at
 
 

@@ -1336,3 +1336,32 @@ The aggregators break ties by input order (the stable sort, the first minimum of
 ## packages/senselab/tests/audio/tasks/speaker_parity/speaker_parity_test.py (Task 20c)
 
 `SPEAKERS` 3 and `PER_SPEAKER` 3: the first three speakers of LibriSpeech test-clean and their first three utterances, so that an enrolment pools nine or more windows from several recordings and the nearest-centroid check has others to be nearer than. The verification pairs are every pair of the nine utterances cropped to the shortest utterance's whole seconds, so that 1.x encodes each pair as one batch with no padding. 1.x's own pair embeddings, recorded by the golden, are scored within the run config's `score` threshold (1e-6 relative and absolute); 2.x's embeddings of each clip alone are scored within the `embedding` threshold, since cuDNN differs by batch shape (7.8e-6 on a pair, on an H100). The enrolment on 1.x's own window vectors is compared within the same threshold, since the vectors are the same and only the pooling differs. The end-to-end enrolment (2.x windows, embeddings and pooling) is compared within the `embedding` threshold, the standard one for embeddings, and each speaker's centroid must be nearer its 1.x centroid than any other speaker's: 1.x floors a window's start to a sample from a float of seconds (`3.8499999999999996 * 16000` is 61599), so its pinned tail window is one sample longer than 2.x's, which differs by 1e-5 in cosine, above the `score` threshold. The golden's `CENTRED_VECTORS` 6 vectors of `HEAR_DIM` 512 (the size 1.x's `centred_cosine_similarity` accepts) share a component `CENTRED_SHARED` 5.0 times a unit normal, so that centring changes the cosines as it does for HeAR.
+
+## packages/senselab/src/senselab/pipelines/speech_pii.py (Task 29c)
+
+`pad_s` and `fill` are required settings with no default: `audio.redact` has none (the margin and the fill that damage a downstream measure least were never measured), so a pipeline that chose them would make that unmeasured choice for every caller. The listing is built from `EXAMPLE` (`pad_s` 0, `fill` silence), which only gives `packaged_pipelines` a valid run config; it is no default.
+
+The soundtrack is mixed down by `mean` and resampled to the ASR model's `input.audio_rate` in the catalogue (read from its processor config), the rate its worker takes; the pipeline refuses an aligner whose `max_input.sampling_rate` differs. The redacted audio is the demuxed audio, not the mono copy: the copy is on the same clock (`signal.channels` and `signal.resample` keep the anchor, so a transcript timed on the copy places on the original) and redaction then keeps the soundtrack's channels and rate.
+
+The ASR runs at `timestamps` `segment`, because redaction trusts a segment's span to cover its speech and the model's own segment bounds are that; its word timestamps are cross-attention estimates whose words may drop or respell, which redaction would place by the segment instead. `audio.align` then places the words of each segment on the model's grid, every word of the text, so the words spell the segment and redaction masks word by word. This is the alignment node the owner's rule of 2026-12-20 asks a pipeline to run (R-379 (5)). The aligner's span of a segment is the hull of its placed words (R-383), so the segment fallback is as exposed as before.
+
+
+A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by one space, which is the text `audio.redact` places spans over, so spans found in a transcript's text are the spans redaction reads. A `Text` port is read as `PlainText` (`as_declared`), so the pipeline has no node that only converts a transcript to text.
+
+## packages/senselab/tests/pipelines/speech_pii_test.py (Task 29c)
+
+`RATE` 48 000 and `SECONDS` 12 with three one-second bursts at 4 s intervals: the stub ASR cuts the audio into three equal segments, so each holds one burst; a segment of 4 s keeps its neighbour's burst out of the stub aligner's window, which reaches 0.5 s past the segment on each side (`MARGIN_SAMPLES`). `NOISE` 0.005 is under the stub aligner's voicing level (0.01), so the background is never taken for speech and every sample outside a mask is a non-zero sample the test compares. The test asserts that every mask is under 2 s, which is one burst with its widening and not a segment of 4 s.
+
+## packages/senselab/tests/pipelines/speech_pii_usecase_test.py (Task 29c)
+
+`pad_s` 0.1 and `fill` silence: the margin of the 1.x parity run (`PADDING_MS` 100) and the fill that needs no frequency; a usecase choice, not a default of the pipeline. The clip is `benchmarks/manifests/wikitongues-simon-cumbrian.yaml`, "Simon speaking Cumbrian" (Wikitongues, CC BY 3.0, Wikimedia Commons): three minutes of a person speaking English with a stereo Vorbis soundtrack at 44.1 kHz, so the downmix and the resample both run. What it finds is evidence, not asserted.
+
+## packages/senselab/tests/text/tasks/pii_spans/pii_spans_memory_test.py (Task 29c)
+
+`TEXTS` are one sentence (the real-weights test's) and the longest text of the edge test, 400 repeats of a 22-character sentence and a name and a number, about 2 400 tokens, the largest prompt of the transformers backend's tests and so its largest activation. The card's used memory is sampled every second around the run, because a server backend reports no request peak.
+
+## packages/senselab/src/senselab/data/pipelines/speech_pii.yaml
+
+### align_model
+
+`Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.

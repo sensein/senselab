@@ -1,0 +1,20 @@
+format: data-manifest@2.0
+name: wikitongues-simon-cumbrian
+version: wikimedia-commons-2026-12
+license:
+  expression: CC-BY-3.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://commons.wikimedia.org/wiki/File:WIKITONGUES-_Simon_speaking_Cumbrian.webm
+  verified: {date: '2026-12-23', how: manual}
+terms: >-
+  "Simon speaking Cumbrian", Wikitongues, CC BY 3.0 with attribution, served by Wikimedia Commons: a three-minute
+  VP8 video with a stereo Vorbis soundtrack at 44.1 kHz of a person speaking English. It is the public clip of the
+  `speech_pii` usecase.
+files:
+- path: WIKITONGUES-_Simon_speaking_Cumbrian.webm
+  url: https://upload.wikimedia.org/wikipedia/commons/9/91/WIKITONGUES-_Simon_speaking_Cumbrian.webm
+  sha256: 67c892eeaf869119bf8fab229bd8b731e427b176473e70fec1380ea2aa8a6812
+  size: 14685459

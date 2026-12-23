@@ -1,0 +1,307 @@
+"""`pipelines.speech_pii`: a video's soundtrack, transcribed, aligned, searched for PII and redacted."""
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, cast
+
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.audio.tasks.forced_alignment import qwen_aligner as aligner_worker
+from senselab.audio.tasks.redact import mask as redact_worker
+from senselab.audio.tasks.speech_to_text import huggingface as asr_worker
+from senselab.pipelines import speech_pii
+from senselab.signal.tasks import channels as channels_worker
+from senselab.signal.tasks import resample as resample_worker
+from senselab.signal.tasks import series
+from senselab.text.tasks.pii_spans import transformers as pii_worker
+from senselab.text.tasks.pii_spans.profile import packaged_profile
+from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.declare import REGISTRY, TaskSpec
+from senselab_core.kernel.graph import TaskNode
+from senselab_core.kernel.pipeline import PipelineError
+from senselab_core.kernel.results import Intervals, Transcript
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.execution.job import as_declared
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
+from senselab_core.runtime.layers import LoadedProfile, load_profile
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_worker.units import NS_PER_S
+
+import senselab as sl
+
+GIVEN = {"pad_s": 0.0, "fill": "silence"}
+GPU_HOST = HardwareInfo(
+    cpu_count=8,
+    memory_bytes=2**36,
+    gpus=(GpuInfo(name="planning GPU", memory_bytes=2**37, driver="1"),),
+    apple_silicon=False,
+    platform="linux-x86_64",
+)
+"""A host with one GPU, so the cuda backends place; planning starts no worker."""
+RATE, SECONDS = 48_000, 12
+NOISE = 0.005
+"""The amplitude of the background, under the stub aligner's voicing level of 0.01."""
+BURST_AT, BURST_S = 1, 1
+"""Seconds into each third at which a burst of speech starts, and how long it lasts; the thirds are 4 s apart."""
+PROTOCOL_PORTS = {"Text", "RegularSeries", "Sequenced", "Timed"}
+"""The port types that are protocols: a concrete type satisfies one without being it."""
+
+
+def _spec(name: str) -> TaskSpec:
+    return next(t for t in REGISTRY.tasks() if t.name == name)
+
+
+def _config(**settings: Any) -> LoadedProfile:  # noqa: ANN401
+    return load_profile("run", "default", overrides={"pipelines": {speech_pii.NAME: {**GIVEN, **settings}}})
+
+
+def _nodes(config: LoadedProfile | None = None) -> dict[str, TaskNode]:
+    return {n.id: n for n in speech_pii.build(config or _config()).graph().nodes if isinstance(n, TaskNode)}
+
+
+def _resolved_types(nodes: dict[str, TaskNode], edges: set[tuple[str, str]]) -> dict[str, str]:
+    """Return the type each output port holds in the graph: the declared one, or for a `like` port the type wired in."""
+    specs: dict[str, TaskSpec] = {n.id: _spec(n.task) for n in nodes.values()}
+    held = {f"input.{name}": kind for name, kind in {"video": "Video"}.items()}
+    for node_id, spec in specs.items():
+        held |= {f"{node_id}.{port}": kind for port, kind in spec.outputs.items()}
+    for node_id, spec in specs.items():
+        for output, port in spec.like.items():
+            source = next(s for s, t in edges if t == f"{node_id}.{port}")
+            held[f"{node_id}.{output}"] = held[source]
+    return held
+
+
+@pytest.mark.logic
+def test_the_soundtrack_is_demuxed_mixed_down_resampled_transcribed_aligned_searched_and_redacted() -> None:
+    """One video in; the demuxed audio is redacted by the spans found in the aligned transcript of its mono copy."""
+    graph = speech_pii.build(_config()).graph()
+    assert [(n.id, n.task) for n in graph.nodes if isinstance(n, TaskNode)] == [
+        ("demux", "multimodal.demux"),
+        ("mono", "signal.channels"),
+        ("rate", "signal.resample"),
+        ("asr", "audio.speech_to_text"),
+        ("align", "audio.align"),
+        ("pii", "text.pii_spans"),
+        ("redact", "audio.redact"),
+    ]
+    assert {(e.source, e.target, e.kind) for e in graph.edges} == {
+        ("input.video", "demux.video", "plain"),
+        ("demux.audio", "mono.series", "plain"),
+        ("mono.channels", "rate.series", "plain"),
+        ("rate.series", "asr.audio", "plain"),
+        ("rate.series", "align.audio", "plain"),
+        ("asr.transcript", "align.transcript", "plain"),
+        ("align.transcript", "pii.text", "plain"),
+        ("demux.audio", "redact.audio", "plain"),
+        ("pii.spans", "redact.spans", "plain"),
+        ("align.transcript", "redact.transcript", "plain"),
+    }
+    assert dict(graph.inputs) == {"video": "Video"}
+    assert set(graph.outputs) == {"audio", "masked", "spans", "transcript"}
+
+
+@pytest.mark.logic
+def test_speech_pii_has_no_conversion_nodes() -> None:
+    """Every edge joins a type to itself, or to the protocol port it satisfies; no node only converts."""
+    pipeline = speech_pii.build(_config())
+    assert sl.validate(pipeline) == []
+    nodes = _nodes()
+    edges = {(e.source, e.target) for e in pipeline.graph().edges}
+    held = _resolved_types(nodes, edges)
+    declared = {f"{n.id}.{p}": k for n in nodes.values() for p, k in _spec(n.task).inputs.items()}
+    joins = {(held[s], declared[t]) for s, t in edges}
+    assert joins == {
+        ("Video", "Video"),
+        ("Audio", "RegularSeries"),
+        ("Audio", "Audio"),
+        ("Transcript", "Transcript"),
+        ("Transcript", "Text"),
+        ("TextSpans", "TextSpans"),
+    }
+    assert {(a, b) for a, b in joins if a != b and b not in PROTOCOL_PORTS} == set()
+    assert {held[f"{n}.{p}"] for n, p in (("mono", "channels"), ("rate", "series"))} == {"Audio"}
+    for node in nodes.values():
+        spec = _spec(node.task)
+        assert set(spec.inputs.values()) != {"Transcript"} or set(spec.outputs.values()) != {"Text"}
+
+
+@pytest.mark.logic
+def test_the_audio_is_mixed_to_mono_and_resampled_to_the_asr_models_rate() -> None:
+    """The rate is the ASR model's `audio_rate` from the catalogue, and the aligner takes the same rate."""
+    nodes = _nodes()
+    default = CATALOGUE.default("audio.speech_to_text")
+    rate = CATALOGUE.input_targets(default.id)["audio_rate"]
+    assert (nodes["mono"].task, nodes["mono"].params["op"]) == ("signal.channels", "mean")
+    assert (nodes["rate"].task, nodes["rate"].params["target_rate"]) == ("signal.resample", rate)
+    aligner = CATALOGUE.entry(speech_pii.packaged_settings()["align_model"])
+    assert aligner.max_input is not None and aligner.max_input.sampling_rate == rate
+    assert nodes["asr"].model is None
+
+
+@pytest.mark.logic
+def test_words_are_placed_by_alignment_of_the_asr_segments_before_redaction() -> None:
+    """The ASR gives segments with the model's spans, the pinned aligner places their words, redaction reads those."""
+    nodes = _nodes()
+    assert nodes["asr"].params["timestamps"] == "segment"
+    aligner = speech_pii.packaged_settings()["align_model"]
+    assert str(nodes["align"].model) == f"{aligner}@{CATALOGUE.entry(aligner).revision}"
+    redact = nodes["redact"]
+    assert redact.params == {"pad_s": 0.0, "fill": "silence", "bleep_hz": None}
+
+
+@pytest.mark.logic
+def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() -> None:
+    """The slice's models, language and PII family reach their nodes; a bleep carries its frequency."""
+    default = CATALOGUE.default("audio.speech_to_text")
+    other = "openai/whisper-large-v3"
+    assert other in {e.id for e in CATALOGUE.entries}
+    nodes = _nodes(
+        _config(language="en", family="story-recall", fill="bleep", bleep_hz=1000.0, pad_s=0.25, asr_model=default.id)
+    )
+    assert nodes["asr"].params["language"] == "en" and nodes["align"].params["language"] == "en"
+    assert nodes["pii"].params["family"] == "story-recall"
+    assert nodes["redact"].params == {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}
+    assert str(nodes["asr"].model) == f"{default.id}@{default.revision}"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("section", "match"),
+    [
+        ({}, "pad_s"),
+        ({"pad_s": 0.1}, "fill"),
+        ({**GIVEN, "window": 3}, "window"),
+        ({**GIVEN, "fill": "bleep"}, "bleep_hz"),
+        ({**GIVEN, "bleep_hz": 100.0}, "bleep_hz"),
+        ({**GIVEN, "asr_model": "nobody/nothing"}, "nobody/nothing"),
+        ({**GIVEN, "align_model": 5}, "align_model"),
+        ("pad_s", "mapping"),
+    ],
+    ids=[
+        "empty",
+        "no-fill",
+        "unknown-key",
+        "bleep-without-hz",
+        "hz-without-bleep",
+        "unknown-model",
+        "not-text",
+        "mapping",
+    ],
+)
+def test_a_malformed_section_is_refused(section: Any, match: str) -> None:  # noqa: ANN401
+    """The section is a mapping of the keys `build` reads, with `pad_s` and `fill`, and models the catalogue pins."""
+    config = load_profile("run", "default", overrides={"pipelines": {speech_pii.NAME: section}})
+    with pytest.raises(PipelineError, match=match):
+        speech_pii.build(config)
+
+
+@pytest.mark.logic
+def test_no_config_and_another_profile_kind_are_refused_and_the_listing_is_built_from_the_example() -> None:
+    """The margin and fill have no default, so a build without a run config is refused; `EXAMPLE` builds the listing."""
+    for config in (None, load_profile("execution", "laptop")):
+        with pytest.raises(PipelineError, match="run config"):
+            speech_pii.build(config)
+    found = {f["name"]: f for f in sl.packaged_pipelines()}
+    assert found[speech_pii.NAME]["inputs"] == {"video": "Video"}
+    assert set(found[speech_pii.NAME]["outputs"]) == {"audio", "masked", "spans", "transcript"}
+
+
+@pytest.mark.logic
+def test_the_pipeline_plans_on_a_gpu_node(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Over a record of a video, each node places on a backend; the models run on cuda."""
+    from senselab_core.testing.synth_video import scratch_directory, synth_video  # noqa: PLC0415 - this test alone
+
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    video = synth_video(scratch_directory() / "plan.avi", frames=50)
+    outer = sl.Pipeline("redacted_records")
+    found = outer.add(speech_pii.build(_config()), video=outer.map(outer.input("video", "list[Video]")))
+    outer.output(audio=found.out.audio)
+    dataset = sl.Dataset.from_records([{"id": "r0", "inputs": {"video": str(video.source)}}])
+    execution = ExecutionProfile.load("laptop", {"devices": ["cuda", "cpu"]})
+    placed = sl.plan(outer, dataset, execution=execution, hardware=GPU_HOST)
+    stacks = {n.rsplit("/", 1)[-1]: p for n, p in placed.placement.nodes.items()}
+    assert {"demux", "mono", "rate", "asr", "align", "pii", "redact"} <= set(stacks)
+    assert stacks["asr"].device == "cuda" and stacks["align"].device == "cuda" and stacks["pii"].device == "cuda"
+
+
+def _soundtrack() -> Audio:
+    """Return stereo noise below the stub aligner's voicing level with a tone burst in the middle of each third."""
+    rng = numpy.random.default_rng(0)
+    x = rng.uniform(-NOISE, NOISE, (2, SECONDS * RATE)).astype(numpy.float32)
+    for k in range(3):
+        start = (k * SECONDS // 3 + BURST_AT) * RATE
+        t = numpy.arange(BURST_S * RATE) / RATE
+        x[:, start : start + BURST_S * RATE] += (0.3 * numpy.sin(2 * numpy.pi * 440.0 * t)).astype(numpy.float32)
+    return Audio.from_array(x, float(RATE))
+
+
+def _handle(worker: Any, state: Any, inputs: dict[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:  # noqa: ANN401
+    [result] = worker.handle(state, [{"id": "a", "inputs": inputs}], {**params, "backend_params": {}})
+    assert "outputs" in result, result.get("error")
+    outputs: dict[str, Any] = result["outputs"]
+    return outputs
+
+
+@pytest.mark.logic
+def test_a_stereo_48_khz_soundtrack_is_masked_at_the_words_that_hold_a_digit() -> None:
+    """Stub models in the pipeline's order: only the words the PII spans touch are silenced, in the full-rate stereo.
+
+    The stub ASR gives three one-word segments (`w` and four hex digits), the stub aligner places each word, the stub
+    PII model spans the digit runs. A word with no digit keeps its samples apart from the transcript's time step.
+    """
+    nodes = _nodes()
+    stereo = _soundtrack()
+    wire = wire_form(stereo, READER)
+    mixed = _handle(channels_worker, None, {"series": wire}, nodes["mono"].params)
+    rated = _handle(resample_worker, None, {"series": mixed["channels"]}, nodes["rate"].params)
+    heard = _handle(
+        asr_worker, asr_worker.load({"stub": True, "device": "cpu"}), {"audio": rated["series"]}, nodes["asr"].params
+    )
+    placed = _handle(
+        aligner_worker,
+        aligner_worker.load({"stub": True, "device": "cpu"}),
+        {"audio": rated["series"], "transcript": heard["transcript"]},
+        nodes["align"].params,
+    )
+    transcript = from_wire_form(placed["transcript"])
+    assert isinstance(transcript, Transcript)
+    text = as_declared(_spec("text.pii_spans"), {"text": transcript})["text"]
+    found = _handle(
+        pii_worker,
+        pii_worker.load({"stub": True, "device": "cpu"}),
+        {"text": wire_form(cast(Frozen, text))},
+        {"profile": packaged_profile().model_dump(mode="json"), "family": None},
+    )
+    done = _handle(
+        redact_worker,
+        None,
+        {"audio": wire, "spans": found["spans"], "transcript": placed["transcript"]},
+        nodes["redact"].params,
+    )
+    masked = from_wire_form(done["masked"])
+    assert isinstance(masked, Intervals)
+    words = [w for s in transcript.segments for w in s.children if any(c.isdigit() for c in w.text)]
+    assert words and len(masked.start_ns) >= 1
+    assert all(b - a < 2 * NS_PER_S for a, b in zip(masked.start_ns, masked.end_ns, strict=True))
+    step = transcript.time_step_ns or 0
+    for word in words:
+        assert word.span is not None
+        assert any(
+            a <= word.span.start_ns and word.span.end_ns <= b + 1
+            for a, b in zip(masked.start_ns, masked.end_ns, strict=True)
+        ), (word.text, word.span, list(zip(masked.start_ns, masked.end_ns, strict=True)))
+    for a, b in zip(masked.start_ns, masked.end_ns, strict=True):
+        assert any(w.span is not None and w.span.start_ns - step <= a and b <= w.span.end_ns + step for w in words)
+    out = from_wire_form(done["audio"])
+    before, after = numpy.asarray(series.samples_of(stereo)), numpy.asarray(series.samples_of(out))
+    assert after.shape == before.shape == (2, SECONDS * RATE)
+    keep = numpy.ones(before.shape, dtype=bool)
+    for a, b in zip(masked.start_ns, masked.end_ns, strict=True):
+        first, stop = a * RATE // NS_PER_S, -(-b * RATE // NS_PER_S)
+        assert not after[:, first:stop].any() and before[:, first:stop].any()
+        keep[:, first:stop] = False
+    assert numpy.array_equal(after[keep], before[keep])

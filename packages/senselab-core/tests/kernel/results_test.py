@@ -18,7 +18,7 @@ from senselab_core.kernel.results import (
     TranscriptNode,
     Trials,
 )
-from senselab_core.kernel.signals import PlainText
+from senselab_core.kernel.signals import PlainText, Text
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
@@ -415,3 +415,16 @@ def test_layer_embeddings_hold_content_in_their_states() -> None:
     wire = wire_form(_layers())
     assert holds_content({"l": wire})
     assert not holds_content({"l": {**wire, "states": []}})
+
+
+@pytest.mark.logic
+def test_a_transcript_is_the_text_its_segments_make() -> None:
+    """A transcript is a `Text`: its segments in canonical form joined by one space, identified as that text."""
+    transcript = Transcript(segments=(TranscriptNode(text="Hello there"), TranscriptNode(text="I am Sam")))
+    assert isinstance(transcript, Text)
+    assert transcript.content == "Hello there I am Sam"
+    assert transcript.identity == PlainText(content="Hello there I am Sam").identity
+    accented = Transcript(segments=(TranscriptNode(text="café"), TranscriptNode(text="ok")))
+    assert accented.content == "café ok"
+    assert Transcript(segments=()).content == ""
+    assert "content" not in wire_form(transcript) and "identity" not in wire_form(transcript)
