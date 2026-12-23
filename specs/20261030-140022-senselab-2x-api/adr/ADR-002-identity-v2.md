@@ -445,5 +445,9 @@ the whole recording's audio and lets the task cut each clip's span, R-391).
   digest is `content_digest(placed_identity(identity, span), hasher)`, where `placed_identity` digests the frames'
   identity with the span (`clip-placement`). The record's reference names the span (`span_ns`). A whole video, an
   `Absent` and a reference with no recorded span are keyed as before.
-- **No other key moves.** Entries written before this record no spans; a span-keyed consumer of such an entry keys its
-  clips by their frames until the entry is rewritten, which no released entry is (Phase 4 is unreleased).
+- **A span is recorded or the read is refused (fix round 3).** Every result records a span or a None for each item
+  of each list port and for each other port (`element_spans_ns`, `port_spans_ns`), so one `Absent` among a crop's
+  clips leaves the others' spans; both sections are in `RECORDED_PORTS`, and an entry whose record lacks them is
+  replaced at its own address and run again, never served. `signal.crop` is at version 4 so its earlier entries
+  miss. Every reference says whether its span was recorded (`span_recorded`; a graph input's always is), and a
+  span-keyed port refuses one whose span was not (`SpanUnrecorded`) instead of keying the clip by its frames.
