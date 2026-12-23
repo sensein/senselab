@@ -16,8 +16,8 @@ SETTINGS_FORMAT = "server-settings@3.0"
 def server_config(source: Path | None = None) -> ServerConfig:
     """Return the server configuration in `source`, by default the packaged one.
 
-    The settings carry `device_memory_bytes`, the file's weights, overhead and `kv_requests` requests of `max_model_len`
-    tokens of KV cache, in place of a share of the card.
+    The settings carry `unbudgeted_bytes`, the memory held outside what vLLM is given, and `device_memory_bytes`, that
+    and the file's weights, overhead and `kv_requests` requests of `max_model_len` tokens of KV cache.
 
     Raises:
         ValueError: if the file is not a `server-settings@3.0`; the message names the tag it has.
@@ -30,8 +30,10 @@ def server_config(source: Path | None = None) -> ServerConfig:
         raise ValueError(f"{SETTINGS_FILE} is tagged {raw.get('format')!r}, not the {SETTINGS_FORMAT} this build reads")
     memory, settings = raw["memory"], raw["settings"]
     kv_bytes = memory["kv_requests"] * settings["max_model_len"] * memory["kv_bytes_per_token"]
-    need = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes
-    return ServerConfig(settings={**settings, "device_memory_bytes": need})
+    need = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes + memory["unbudgeted_bytes"]
+    return ServerConfig(
+        settings={**settings, "device_memory_bytes": need, "unbudgeted_bytes": memory["unbudgeted_bytes"]}
+    )
 
 
 _CONFIG = server_config()

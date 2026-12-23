@@ -34,7 +34,7 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import DeviceTooSmall, ExecutionProfile, resolve_execution
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmServer, config_digest, memory_share, server_args
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.gpus import hide_host_gpus
+from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass
@@ -112,11 +112,11 @@ def _starts(root: Path) -> int:
 
 @pytest.fixture(autouse=True)
 def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`).
+    """The fake server runs on no GPU of this host; the host's cards read as one idle card (`hide_host_gpus`).
 
     A test marked `gpu` keeps the host's cards.
     """
-    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node)
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node, IDLE_GPU, "0")
 
 
 @pytest.fixture
@@ -339,7 +339,7 @@ def test_real_workers_close_and_the_next_start_stop_the_server(
     tmp_path: Path,
 ) -> None:
     """A server backend's worker from `RealWorkers`: `close` stops its server, as does starting another worker."""
-    workers = RealWorkers(_profile(tmp_path, "vllm"))
+    workers = RealWorkers(_profile(tmp_path, "vllm"), device="cpu")
     seen: set[int] = set()
     for stop in (workers.close, lambda: workers("text.pii_spans", "transformers")):
         workers("text.pii_spans", "vllm")
@@ -370,13 +370,24 @@ def test_the_servers_memory_is_bytes_and_each_card_gives_a_share_that_holds_them
     raw = load_yaml(resources.files("senselab").joinpath("data", "server_settings", vllm_backend.SETTINGS_FILE), "s")
     memory, settings = raw["memory"], CONFIG.settings
     kv_bytes = memory["kv_requests"] * settings["max_model_len"] * memory["kv_bytes_per_token"]
-    need = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes
-    assert "gpu_memory_utilization" not in settings and settings["device_memory_bytes"] == need
+    budget = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes
+    assert "gpu_memory_utilization" not in settings
+    assert settings["unbudgeted_bytes"] == memory["unbudgeted_bytes"] > 0
+    assert settings["device_memory_bytes"] == budget + memory["unbudgeted_bytes"]
     for total in (80 * 2**30, 48 * 2**30):
-        share = memory_share(need, total)
+        share = memory_share(budget, total)
         assert share * total - memory["weights_bytes"] - memory["overhead_bytes"] >= kv_bytes
     with pytest.raises(ValueError, match="needs"):
-        memory_share(need, need - 1)
+        memory_share(budget, budget - 1)
+
+
+@pytest.mark.contract
+def test_the_backend_declares_the_full_need_to_placement_and_the_server() -> None:
+    """Placement and the server read one number, the bytes of the budget and of what is held outside it."""
+    spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "vllm")
+    assert spec.server is not None
+    assert spec.device_memory_bytes == CONFIG.settings["device_memory_bytes"]
+    assert spec.server.settings["device_memory_bytes"] == spec.device_memory_bytes
 
 
 @pytest.mark.contract

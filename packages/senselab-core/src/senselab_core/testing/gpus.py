@@ -18,6 +18,9 @@ BUSY_GPU: Mapping[str, str] = {
 }
 """The `nvidia-smi --query-gpu` fields of a card another job fills; the stub answers any query from these."""
 
+IDLE_GPU: Mapping[str, str] = {**BUSY_GPU, "name": "Idle GPU", "memory.free": BUSY_GPU["memory.total"]}
+"""The fields of a card nothing uses: all of its 80 GiB free."""
+
 
 class EnvSetter(Protocol):
     """What sets a test's environment variables, as pytest's `monkeypatch` does."""
@@ -54,18 +57,21 @@ def _stub(fields: Mapping[str, str]) -> str:
     )
 
 
-def hide_host_gpus(monkeypatch: EnvSetter, bin_dir: Path, node: Marked) -> None:
-    """Give this process and its children no GPU, and an `nvidia-smi` under `bin_dir` that lists only a busy card.
+def hide_host_gpus(
+    monkeypatch: EnvSetter, bin_dir: Path, node: Marked, card: Mapping[str, str] = BUSY_GPU, visible: str = ""
+) -> None:
+    """Give this process and its children no GPU of the host, and an `nvidia-smi` in `bin_dir` that lists only `card`.
 
-    ``CUDA_VISIBLE_DEVICES`` is set empty; the `nvidia-smi` on ``PATH`` answers a ``--query-gpu`` with `BUSY_GPU`'s
-    fields and any other query with nothing, so a path that still reads the host's devices fails on every machine
-    alike. A test `node` marked ``gpu`` keeps the host's devices and nothing is set.
+    ``CUDA_VISIBLE_DEVICES`` is set to `visible`, empty by default; the `nvidia-smi` on ``PATH`` answers a
+    ``--query-gpu`` with `card`'s fields (`BUSY_GPU`'s by default) and any other query with nothing, so a path that
+    still reads the host's devices fails on every machine alike. A test that starts a server on the card gives
+    `IDLE_GPU` and ``"0"``. A test `node` marked ``gpu`` keeps the host's devices and nothing is set.
     """
     if node.get_closest_marker("gpu") is not None:
         return
     bin_dir.mkdir(parents=True, exist_ok=True)
     smi = bin_dir / "nvidia-smi"
-    smi.write_text(_stub(BUSY_GPU), encoding="utf-8")
+    smi.write_text(_stub(card), encoding="utf-8")
     smi.chmod(smi.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")

@@ -429,10 +429,8 @@ def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None
     if resource.device == "mps":
         return hardware.apple_silicon
     wanted = resource.gpu_type
-    return any(
-        (wanted is None or wanted.lower() in g.name.lower()) and (need_bytes is None or g.memory_bytes >= need_bytes)
-        for g in hardware.gpus
-    )
+    cards = [g for g in hardware.gpus if wanted is None or wanted.lower() in g.name.lower()]
+    return bool(cards) and (need_bytes is None or cards[0].memory_bytes >= need_bytes)
 
 
 def resource_class(
@@ -442,10 +440,11 @@ def resource_class(
 
     Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes in
     profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
-    host has that device (and GPU type) and, where the backend declares `device_memory_bytes` and `sized` is true, a
-    card of that much memory. With `hardware` None the class is not judged against this host, as when a
-    scheduler places the worker. A server backend takes a service class (`svc:<id>`) that runs it before any other
-    class, so its consumers share one registered server; no other backend is placed on a service class.
+    host has that device (and GPU type) and, where the backend declares `device_memory_bytes` and `sized` is true, the
+    first such card, which the worker runs on, has that much memory. With `hardware` None the class is not judged
+    against this host, as when a scheduler places the worker. A server backend takes a service class (`svc:<id>`)
+    that runs it before any other class, so its consumers share one registered server; no other backend is placed on
+    a service class.
     """
     server = backend.env.kind == "server"
     for services in (True, False) if server else (False,):
@@ -513,10 +512,10 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     backend, preferred = _chosen(task, model_entry, profile, registry)
     chosen = resource_class(backend, profile, hardware)
     if chosen is None and hardware is not None and resource_class(backend, profile, hardware, sized=False) is not None:
-        biggest = max((g.memory_bytes for g in hardware.gpus), default=0)
+        first = hardware.gpus[0].memory_bytes if hardware.gpus else 0
         raise DeviceTooSmall(
             f"backend {backend.name!r} of {task.name!r} needs {backend.device_memory_bytes} bytes of device memory "
-            f"and the largest card of node {platform.node()!r} has {biggest}"
+            f"and the first card of node {platform.node()!r}, which the worker runs on, has {first}"
         )
     if chosen is None:
         here = "" if hardware is None else f" and node {platform.node()!r} has {_host_devices(hardware)}"

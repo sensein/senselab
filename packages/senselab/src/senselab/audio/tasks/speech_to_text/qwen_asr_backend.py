@@ -29,7 +29,7 @@ class QwenAsrParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="qwen-asr",
-    version="3",
+    version="4",
     models=(MODEL_ID, PASKETTI_WORD),
     params=QwenAsrParams,
     worker=WORKER_MODULE,

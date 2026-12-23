@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from senselab_core.runtime.hardware import MIB, device_free_memory, probe_hardware
-from senselab_core.testing.gpus import BUSY_GPU, hide_host_gpus
+from senselab_core.testing.gpus import BUSY_GPU, IDLE_GPU, hide_host_gpus
 
 pytestmark = pytest.mark.logic
 
@@ -49,3 +49,10 @@ def test_gpu_marked_test_keeps_the_host_gpus(tmp_path: Path, monkeypatch: pytest
     hide_host_gpus(monkeypatch, tmp_path / "logic", _Node("logic"))
     assert os.environ["CUDA_VISIBLE_DEVICES"] == ""
     assert (tmp_path / "logic" / "nvidia-smi").is_file()
+
+
+def test_an_idle_card_is_visible_and_all_of_it_is_free(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With `IDLE_GPU` and `"0"` the free-memory probe reads the one card of the stub as wholly free."""
+    hide_host_gpus(monkeypatch, tmp_path / "bin", _Node("logic"), IDLE_GPU, "0")
+    [memory] = device_free_memory() or ()
+    assert memory.free_bytes == memory.total_bytes == int(IDLE_GPU["memory.total"]) * MIB

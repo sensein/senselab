@@ -17,7 +17,8 @@ DATA = Path(__file__).parents[4] / "packages/senselab/src/senselab/data"
 SETTINGS = {
     "max_model_len": 4096,
     "max_num_seqs": 2,
-    "gpu_memory_utilization": 0.9,
+    "device_memory_bytes": 40 * 2**30,
+    "unbudgeted_bytes": 2 * 2**30,
     "kv_cache_dtype": "auto",
     "generation_config": "vllm",
     "limit_mm_per_prompt": {"image": 0},

@@ -128,7 +128,7 @@ def test_the_segment_is_the_ipa_the_model_hears_dividing_into_words_and_phones()
     step = out.time_step_ns
     assert step is not None and first.span is not None and second.span is not None
     assert (first.span.start_ns, first.span.end_ns) == (step, 5 * step) and second.span.start_ns == 6 * step
-    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (step, 8 * step)
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (0, fx.NS)
     assert all(p.confidence is not None and 0 < p.confidence <= 1 for w in segment.children for p in w.children)
 
 
@@ -163,7 +163,7 @@ def test_audio_with_no_phone_is_a_segment_with_no_words_not_a_fault() -> None:
     """All blanks is silence: the segment stays, with no words."""
     [result] = _run([fx.item("a", fx.tone(1.0))], model=Scripted([0, 0, 0]))
     [segment] = fx.read(result).segments
-    assert segment.children == () and segment.span is None
+    assert segment.children == () and segment.span is not None and segment.span.end_ns == fx.NS
 
 
 @pytest.mark.logic

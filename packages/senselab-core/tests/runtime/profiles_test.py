@@ -154,7 +154,7 @@ def test_gpu_only_without_gpu_fails() -> None:
 
 @pytest.mark.logic
 def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declares() -> None:
-    """A declared need no card of the host holds is a `DeviceTooSmall` naming it; a card that holds it places."""
+    """A declared need the first card of the host, the one a worker runs on, cannot hold is a `DeviceTooSmall`."""
     gib = 2**30
     registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=73 * gib))
 
@@ -166,7 +166,9 @@ def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declar
         resolve_execution(TASK, _entry(), _profile(), host(48), registry, CAT)
     assert isinstance(DeviceTooSmall("x"), NoDevice)
     assert resolve_execution(TASK, _entry(), _profile(), host(80), registry, CAT).device == "cuda"
-    assert resolve_execution(TASK, _entry(), _profile(), host(48, 80), registry, CAT).device == "cuda"
+    with pytest.raises(DeviceTooSmall, match=f"{73 * gib}.*{48 * gib}"):
+        resolve_execution(TASK, _entry(), _profile(), host(48, 80), registry, CAT)
+    assert resolve_execution(TASK, _entry(), _profile(), host(80, 48), registry, CAT).device == "cuda"
     assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
 
 

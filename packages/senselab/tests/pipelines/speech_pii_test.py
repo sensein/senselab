@@ -8,6 +8,7 @@ import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment import qwen_aligner as aligner_worker
+from senselab.audio.tasks.forced_alignment.common import State
 from senselab.audio.tasks.redact import mask as redact_worker
 from senselab.audio.tasks.speech_to_text import huggingface as asr_worker
 from senselab.pipelines import speech_pii
@@ -353,3 +354,59 @@ def test_a_pii_word_the_aligner_cannot_place_inside_its_segment_is_masked_over_t
     step = transcript.time_step_ns or 0
     covers = [(a, b) for a, b in zip(masked.start_ns, masked.end_ns, strict=True) if a <= step and b >= cut]
     assert covers, (cut, list(zip(masked.start_ns, masked.end_ns, strict=True)))
+
+
+class _Collapses:
+    """An aligner that places `call` and collapses the words after it, as a real one does on a word it cannot hear."""
+
+    step_ns = 20_000_000
+
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+        return [("call", 0.1, 0.4), ("me", 1.2, 1.2), ("1234", 1.2, 1.2)]
+
+
+@pytest.mark.logic
+def test_a_pii_word_the_aligner_collapses_in_an_untimed_segment_is_masked_over_all_the_audio() -> None:
+    """With no span from the ASR the segment spans the audio it was placed in, so a collapsed word is not left audible.
+
+    The transcript's one segment has no span; the aligner places `call` at 0.1 s to 0.4 s and collapses `me 1234`. The
+    mask of the PII word, which has no span, covers the whole recording and not the 300 ms of `call`.
+    """
+    nodes = _nodes()
+    wire = wire_form(_soundtrack(), READER)
+    mixed = _handle(channels_worker, None, {"series": wire}, nodes["mono"].params)
+    rated = _handle(resample_worker, None, {"series": mixed["channels"]}, nodes["rate"].params)
+    heard = _handle(
+        asr_worker, asr_worker.load({"stub": True, "device": "cpu"}), {"audio": rated["series"]}, nodes["asr"].params
+    )
+    untimed: dict[str, Any] = {"text": "call me 1234", "span": None, "confidence": None, "children": []}
+    heard["transcript"]["segments"] = [untimed]
+    placed = _handle(
+        aligner_worker,
+        State(_Collapses()),
+        {"audio": rated["series"], "transcript": heard["transcript"]},
+        nodes["align"].params,
+    )
+    transcript = from_wire_form(placed["transcript"])
+    assert isinstance(transcript, Transcript)
+    assert [w.span is None for w in transcript.segments[0].children] == [False, True, True]
+    text = as_declared(_spec("text.pii_spans"), {"text": transcript})["text"]
+    found = _handle(
+        pii_worker,
+        pii_worker.load({"stub": True, "device": "cpu"}),
+        {"text": wire_form(cast(Frozen, text))},
+        {"profile": packaged_profile().model_dump(mode="json"), "family": None},
+    )
+    done = _handle(
+        redact_worker,
+        None,
+        {"audio": wire, "spans": found["spans"], "transcript": placed["transcript"]},
+        nodes["redact"].params,
+    )
+    masked = from_wire_form(done["masked"])
+    assert isinstance(masked, Intervals)
+    step = transcript.time_step_ns or 0
+    whole = SECONDS * NS_PER_S
+    assert any(a <= step and b >= whole - step for a, b in zip(masked.start_ns, masked.end_ns, strict=True)), list(
+        zip(masked.start_ns, masked.end_ns, strict=True)
+    )

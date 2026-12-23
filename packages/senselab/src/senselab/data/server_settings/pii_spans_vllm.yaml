@@ -1,9 +1,11 @@
 format: server-settings@3.0
 # The device memory the server holds, in bytes: the checkpoint's weights, the activations and graphs, and the KV cache
-# of `kv_requests` requests of `max_model_len` tokens. The share of a card it takes is computed at start.
+# of `kv_requests` requests of `max_model_len` tokens, which vLLM is given as a share of the card computed at start,
+# and `unbudgeted_bytes` it holds outside that share.
 memory:
   weights_bytes: 21238613279
   overhead_bytes: 4227966630
+  unbudgeted_bytes: 2297094472
   kv_bytes_per_token: 907479
   kv_requests: 2
 settings:
