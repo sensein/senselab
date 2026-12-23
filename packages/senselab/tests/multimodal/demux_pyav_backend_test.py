@@ -1,8 +1,6 @@
 """`multimodal.demux` and its `pyav` backend: the audio of a video on the video's clock."""
 
 import os
-import types
-from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -23,6 +21,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_AUDIO_RATE, scratch_directory, synth_video
 from senselab_worker import container
 from senselab_worker.fake import FAULT_KEY
+from senselab_worker.fake_av import Container, Frame, Stream, install
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
 LOCK_RECORDS = packaged_lock_records("senselab")
@@ -156,7 +155,8 @@ def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
 
 
 def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - the loaded state
-    return worker.handle(state, [_item("a", video)], {**PARAMS, **params})
+    results: list[dict[str, Any]] = worker.handle(state, [_item("a", video)], {**PARAMS, **params})
+    return results
 
 
 def _samples(n: int = 40) -> numpy.ndarray:
@@ -199,59 +199,19 @@ def test_the_pad_is_anchored_on_the_first_decoded_timestamp() -> None:
     assert _audio(_handle(_real(fake), _video())[0]).frames == 40 + round(RATE / 8)
 
 
-class _PcmFrame:
-    """A decoded audio frame stamped in milliseconds, as WebM stamps it."""
-
-    time_base = Fraction(1, 1000)
-    layout = "mono"
-
-    def __init__(self, pts: int, samples: numpy.ndarray) -> None:
-        self.pts, self.rate, self.samples, self._data = pts, int(RATE), samples.shape[1], samples
-
-    def to_ndarray(self) -> numpy.ndarray:
-        return self._data
-
-
-class _Resample:
-    def __init__(self, **fields: Any) -> None:  # noqa: ANN401 - the resampler's format, layout and rate
-        pass
-
-    def resample(self, frame: _PcmFrame) -> list[_PcmFrame]:
-        return [frame]
-
-
-class _Opened:
-    """An opened container whose one audio stream declares `start_time` 0 and decodes `frames`."""
-
-    def __init__(self, frames: list[_PcmFrame]) -> None:
-        stream = types.SimpleNamespace(codec_context=types.SimpleNamespace(sample_rate=int(RATE)))
-        self.streams, self._frames = [stream, stream], frames
-
-    def __enter__(self) -> "_Opened":
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        return None
-
-    def decode(self, stream: object) -> Iterator[_PcmFrame]:
-        yield from self._frames
-
-
 @pytest.mark.logic
 def test_audio_whose_first_pcm_follows_its_declared_start_is_placed_at_the_first_pcm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Vorbis in WebM declares start 0 and decodes from 3 ms: the audio sits 3 ms in, where the video starts."""
-    millisecond = 1_000_000
-    opened = _Opened([_PcmFrame(3, _samples())])
-    monkeypatch.setattr(container, "load_av", lambda: types.SimpleNamespace(AudioResampler=_Resample))
-    monkeypatch.setattr(container, "open_container", lambda av, source: opened)
-    fake = _Fake(_plain(video_start=3 * millisecond, audio_start=0), _samples())
-    engine = worker.PyAvEngine(fake.probe)
-    audio = _audio(worker.handle(worker.State(engine), [_item("a", _video())], PARAMS)[0])
+    streams = [Stream(0, "video"), Stream(1, "audio", sample_rate=int(RATE))]
+    frame = Frame(3, samples=40, time_base=Fraction(1, 1000), rate=int(RATE))
+    install(monkeypatch, Container(streams, [frame]))
+    fake = _Fake(_plain(video_start=NS // 1000 * 3, audio_start=0), _samples())
+    audio = _audio(worker.handle(worker.State(worker.PyAvEngine(fake.probe)), [_item("a", _video())], PARAMS)[0])
     pad = round(RATE * 3 / 1000)
     assert audio.frames == pad + 40 and not numpy.any(audio.read()[:, :pad])
-    assert numpy.array_equal(audio.read()[:, pad:], _samples())
+    assert numpy.all(audio.read()[:, pad:] == frame.value)
 
 
 @pytest.mark.logic
