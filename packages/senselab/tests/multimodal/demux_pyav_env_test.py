@@ -62,7 +62,7 @@ from senselab_worker import container
 
 streams = container.probe(open(sys.argv[1], "rb"))
 audio = [s for s in streams if s["kind"] == "audio"][0]
-decoded = container.decode_audio(open(sys.argv[1], "rb"), audio["index"], audio["start_ns"])
+decoded = container.decode_audio(open(sys.argv[1], "rb"), audio["index"])
 print(json.dumps({"start_ns": audio["start_ns"], "shape": decoded.samples.shape, "first_ns": decoded.first_ns}))
 """
 
