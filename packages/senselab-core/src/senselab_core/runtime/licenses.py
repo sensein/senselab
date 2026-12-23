@@ -258,18 +258,23 @@ def lock_records_from(text: str, group_of: Callable[[str], str] = str) -> LockRe
 
 
 def packaged_lock_records(package: str, group_of: Callable[[str], str] = str) -> LockRecords:
-    """Return `lock_records_from` over ``data/env_locks/env_licenses.yaml`` of `package`, read on its first use."""
-    read: list[LockRecords] = []
+    """Return the records of `package`'s ``data/env_licenses/<env>.yaml``, each file read on its env's first use.
+
+    Each file is an ``env-licenses`` document of its one env (`lock_records_from`).
+
+    Raises:
+        ValueError: (from the provider) a backend's env has no file, or its file holds another env.
+    """
+    read: dict[str, LockRecords] = {}
 
     def records(backend: BackendSpec) -> dict[str, License | None]:
-        if not read:
-            read.append(
-                lock_records_from(
-                    resources.files(package).joinpath("data", "env_locks", "env_licenses.yaml").read_text("utf-8"),
-                    group_of,
-                )
-            )
-        return dict(read[0](backend))
+        name = group_of(env_name(backend))
+        if name not in read:
+            found = resources.files(package).joinpath("data", "env_licenses", f"{name}.yaml")
+            if not found.is_file():
+                raise ValueError(f"no license records for env {name!r}; run scripts/check_licenses.py --lock {name}")
+            read[name] = lock_records_from(found.read_text("utf-8"), group_of)
+        return dict(read[name](backend))
 
     return records
 

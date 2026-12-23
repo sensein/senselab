@@ -330,14 +330,16 @@ def test_env_records_keep_the_package_findings_that_hold_a_record_with_how_it_wa
 
 
 def test_env_records_replace_one_env_and_keep_the_others(tmp_path: Path) -> None:
-    """Writing an env replaces its entries and leaves the other envs and the format tag."""
-    path = tmp_path / "env_licenses.yaml"
-    lic.write_env_records(path, "one", {"a": {"expression": "MIT"}})
-    lic.write_env_records(path, "two", {"b": {"expression": "ISC"}})
-    lic.write_env_records(path, "one", {"c": {"expression": "MIT"}})
-    raw = yaml.safe_load(path.read_text())
-    assert raw["format"] == lic.ENV_LICENSES_FORMAT
-    assert {k: sorted(v) for k, v in raw["envs"].items()} == {"one": ["c"], "two": ["b"]}
+    """Writing an env replaces its file and leaves the other envs' files; each file is its env alone."""
+    lic.write_env_records(tmp_path, "one", {"a": {"expression": "MIT"}})
+    lic.write_env_records(tmp_path, "two", {"b": {"expression": "ISC"}})
+    lic.write_env_records(tmp_path, "one", {"c": {"expression": "MIT"}})
+    raw = yaml.safe_load((tmp_path / "one.yaml").read_text())
+    assert raw["format"] == lic.ENV_LICENSES_FORMAT and list(raw["envs"]) == ["one"]
+    assert {k: sorted(v) for k, v in lic.env_licenses(tmp_path).items()} == {"one": ["c"], "two": ["b"]}
+    (tmp_path / "three.yaml").write_text(yaml.safe_dump({"format": lic.ENV_LICENSES_FORMAT, "envs": {"one": {}}}))
+    with pytest.raises(ValueError, match="three"):
+        lic.env_licenses(tmp_path)
 
 
 @pytest.mark.parametrize("expression", ["LicenseRef-NVIDIA-Proprietary", "MIT-CMU", "CNRI-Python"])

@@ -11,7 +11,7 @@ Env locks (``--lock NAME``, ``--host``) are checked as ``env-lock``, or as ``env
 entry, which is how one lock is allowed a license no other lock is. They are read the same way over the pinned packages of a lock in
 ``data/env_locks/``, or of the root lock for ``--host``. A package's metadata comes from ``--site`` (the
 site-packages of a built env) or, without it, from the PyPI JSON of its pinned version. ``--write`` merges the records
-into ``data/env_locks/env_licenses.yaml``.
+into ``data/env_licenses/<env>.yaml``.
 
 Usage::
 
@@ -42,7 +42,8 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = Path(__file__).resolve().parent / "data" / "license_policy.yaml"
 LOCK = ROOT / "uv.lock"
 ENV_LOCKS = ROOT / "packages/senselab/src/senselab/data/env_locks"
-ENV_LICENSES = ROOT / "packages/senselab/src/senselab/data/env_locks/env_licenses.yaml"
+ENV_LICENSES = ROOT / "packages/senselab/src/senselab/data/env_licenses"
+"""The directory of the env license records: one ``env-licenses`` document per env, ``<env>.yaml``."""
 ENV_LICENSES_FORMAT = "env-licenses@1.0"
 INSTALLER = "env-lock"
 NOT_INSTALLED = "not installed"
@@ -400,7 +401,7 @@ def vendored_records(policy: Policy, today: str) -> dict[str, dict[str, Any]]:
 
 def check_vendored(policy: Policy) -> list[Finding]:
     """One finding per vendored package: its license allowed, its file present, its `host` record its source's."""
-    host = yaml.safe_load(ENV_LICENSES.read_text())["envs"].get("host", {})
+    host = env_licenses(ENV_LICENSES).get("host", {})
     out = []
     for name, record in vendored_records(policy, "").items():
         entry = policy.vendored[name]
@@ -415,13 +416,22 @@ def check_vendored(policy: Policy) -> list[Finding]:
     return out
 
 
-def write_env_records(path: Path, env: str, records: dict[str, dict[str, Any]]) -> None:
-    """Replace env `env`'s entries in the ``env-licenses`` file at `path`, keeping the other envs."""
-    raw: dict[str, Any] = (
-        yaml.safe_load(path.read_text()) if path.exists() else {"format": ENV_LICENSES_FORMAT, "envs": {}}
-    )
-    raw["envs"][env] = records
-    path.write_text(yaml.safe_dump(raw, sort_keys=True, width=120))
+def env_licenses(directory: Path) -> dict[str, dict[str, Any]]:
+    """Return each env's records in `directory`, by env, from its ``<env>.yaml``."""
+    found: dict[str, dict[str, Any]] = {}
+    for path in sorted(directory.glob("*.yaml")):
+        raw = yaml.safe_load(path.read_text())
+        if raw.get("format") != ENV_LICENSES_FORMAT or list(raw.get("envs", {})) != [path.stem]:
+            raise ValueError(f"{path.name} is not an {ENV_LICENSES_FORMAT} document of env {path.stem!r} alone")
+        found[path.stem] = raw["envs"][path.stem]
+    return found
+
+
+def write_env_records(directory: Path, env: str, records: dict[str, dict[str, Any]]) -> None:
+    """Write env `env`'s records as ``<env>.yaml`` in `directory`, replacing that file alone."""
+    directory.mkdir(parents=True, exist_ok=True)
+    raw = {"format": ENV_LICENSES_FORMAT, "envs": {env: records}}
+    (directory / f"{env}.yaml").write_text(yaml.safe_dump(raw, sort_keys=True, width=120))
 
 
 def main(argv: list[str]) -> int:
@@ -433,7 +443,7 @@ def main(argv: list[str]) -> int:
     which.add_argument("--host", action="store_true", help="check the pins of the root lock's senselab closure")
     which.add_argument("--pixi", metavar="NAME", help="write the records of data/env_locks/NAME.pixi.lock")
     parser.add_argument("--site", type=Path, help="read metadata from this site-packages instead of PyPI")
-    parser.add_argument("--write", action="store_true", help="merge the records into data/env_locks/env_licenses.yaml")
+    parser.add_argument("--write", action="store_true", help="write the records to data/env_licenses/<env>.yaml")
     args = parser.parse_args(argv)
     if args.pixi:
         records = conda_records(ENV_LOCKS / f"{args.pixi}.pixi.lock", date.today().isoformat())
