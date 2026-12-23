@@ -252,11 +252,9 @@ def test_the_jitter_is_a_sample_plus_a_tick() -> None:
     assert container.jitter_ns(48_000.0, Fraction(1, 90_000)) == Fraction(10**9, 48_000) + Fraction(10**9, 90_000)
 
 
-def test_the_first_timestamp_is_returned_and_must_match_the_streams_start(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The first frame's time is reported; a stream that decodes from later than it starts is a content fault."""
-    frames = [_Frame(8000, value=1.0)]
-    _install(monkeypatch, _Container([_Stream(0, "audio", sample_rate=RATE)], frames))
-    assert container.decode_audio(io.BytesIO(), 0, start_ns=10**9).first_ns == 10**9
-    assert container.decode_audio(io.BytesIO(), 0, start_ns=10**9 - 100_000).first_ns == 10**9
-    with pytest.raises(ContentFault, match="starts at"):
-        container.decode_audio(io.BytesIO(), 0, start_ns=0)
+def test_the_first_timestamp_is_returned_whatever_the_streams_declared_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A stream decoding from after its declared start, as Vorbis in WebM does, is decoded from its first frame."""
+    frames = [_Frame(3, value=1.0, time_base=MS)]
+    _install(monkeypatch, _Container([_Stream(0, "audio", sample_rate=RATE, start_time=0)], frames))
+    decoded = container.decode_audio(io.BytesIO(), 0)
+    assert decoded.first_ns == 3_000_000 and decoded.samples.shape == (2, BLOCK)
