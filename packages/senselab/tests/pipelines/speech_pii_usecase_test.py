@@ -1,9 +1,9 @@
 """The `speech_pii` pipeline on a public CC-BY video: its soundtrack is redacted at the words the PII spans touch.
 
 `SPEECH_PII_CLIP` names the video and `SPEECH_PII_RESULTS` the JSON file the run's evidence is written to; unset, the
-test skips (the ORCD step sets both). `SPEECH_PII_STACK` names the stack of `text.pii_spans`, `transformers` or `vllm`.
-The test asserts that the run succeeded, that the redacted audio is the soundtrack as demuxed and that every mask lies
-inside it; what was found is evidence, not asserted.
+test skips (the ORCD step sets both). `SPEECH_PII_STACK` names the stack of `text.pii_spans`, `vllm` (the default) or
+`transformers`. The test asserts that the run succeeded, that the redacted audio is the soundtrack as demuxed and
+that every mask lies inside it; what was found is evidence, not asserted.
 """
 
 import json
@@ -53,7 +53,7 @@ def test_speech_pii_redacts_the_soundtrack_of_a_public_video(
     clip, out = os.environ.get(CLIP), os.environ.get(RESULTS)
     if not clip or not out:
         pytest.skip(f"set {CLIP} and {RESULTS}; the ORCD step does")
-    stack = os.environ.get(STACK, "transformers")
+    stack = os.environ.get(STACK, "vllm")
     config = load_profile("run", "default", overrides={"pipelines": {speech_pii.NAME: SETTINGS}})
     outer = sl.Pipeline("redacted_clips")
     found = outer.add(speech_pii.build(config), video=outer.map(outer.input("video", "list[Video]")))

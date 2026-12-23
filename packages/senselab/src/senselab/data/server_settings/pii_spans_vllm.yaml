@@ -6,9 +6,12 @@ format: server-settings@2.0
 #   no token counts.
 #   max_num_seqs: 8, the batch the card is asked to hold; the e801bc6c ladder sent one item per request (batch 1),
 #   so it bounds nothing until batched callers exist. Not measured.
-#   gpu_memory_utilization: 0.9, the value the H100 server test runs the same model with. The e801bc6c ladder
-#   (job 28262080) read the server's device memory at 75 975 622 656 bytes at 10² items, inside 0.9 of an H100's
-#   81 559 MiB (76 968 728 985 bytes), so the pre-launch free-memory check holds for it.
+#   gpu_memory_utilization: 0.48 of an H100's 81 559 MiB (79.65 GiB), which is 38.2 GiB. The 1.x runs of this
+#   checkpoint (weights 19.78 GiB) kept 56 753 KV tokens at 0.90 and 14 345 at 0.45, which gives 0.865 MiB of KV per
+#   token and 3.94 GiB of activations and graphs; with the weights that is 23.72 GiB before any KV. The KV is sized
+#   at two requests of `max_model_len` (16 384 tokens, 13.85 GiB), so one full-length prompt is admitted and a
+#   second does not wait behind it: 0.472 of the card, rounded up to 0.48, which holds 17 180 tokens (2.1 requests
+#   of 8192). The other 41.4 GiB are left to the ASR and aligner workers that run in the same job.
 #   kv_cache_dtype: auto, the model's own dtype; no quantised cache, which would change outputs.
 #   generation_config: vllm, so the model repository's `generation_config.json` does not override the greedy
 #   sampling the backend requests.
@@ -21,7 +24,7 @@ format: server-settings@2.0
 settings:
   max_model_len: 8192
   max_num_seqs: 8
-  gpu_memory_utilization: 0.9
+  gpu_memory_utilization: 0.48
   kv_cache_dtype: auto
   generation_config: vllm
   limit_mm_per_prompt: {image: 0}

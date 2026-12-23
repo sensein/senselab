@@ -359,3 +359,9 @@ def test_server_settings_at_the_old_tag_are_refused_naming_both_tags(tmp_path: P
     with pytest.raises(ValueError, match=r"server-settings@1\.0.*server-settings@2\.0"):
         vllm_backend.server_config(old)
     assert CONFIG.settings
+
+
+@pytest.mark.contract
+def test_the_server_leaves_device_memory_to_the_models_that_run_beside_it() -> None:
+    """The packaged server takes less than the 0.9 of the card it runs alone at, so the ASR and aligner fit beside."""
+    assert 0 < CONFIG.settings["gpu_memory_utilization"] < 0.9

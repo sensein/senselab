@@ -571,3 +571,10 @@ def test_a_run_selecting_model_or_gpu_tests_needs_a_site_profile() -> None:
         "(logic or contract) and not model",
     ):
         assert not selects_site_tiers(other), other
+
+
+@pytest.mark.logic
+def test_the_slurm_template_serves_text_pii_spans_from_the_vllm_stack() -> None:
+    """The Slurm template routes `text.pii_spans` to `vllm`; the laptop template names no stack."""
+    assert _packaged("slurm").stack_preferences == {"text.pii_spans": ("vllm",)}
+    assert _packaged("laptop").stack_preferences == {}
