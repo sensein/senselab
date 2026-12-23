@@ -426,3 +426,24 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
   `map`), and one fed a plain input by any node that runs per element, directly or through other plain nodes.
   Any other node that runs per element reads per-element inputs from at most one node (`NotRunYet` names its parents).
 - **Formats.** `plan-fragment@5.0`, `senselab-identity@4` (ADR-006 amendment of this date).
+
+## Amendment 2026-12-22: a span-keyed port keys a clip by its span (Phase 4 Task 29h)
+
+Closes the Task 29h review's B-1. A clip's identity is the root of its frames alone (P4-14, Task 29e), so equal frames
+at two spans of one source are one value and one key. That is right for a task that reads the frames alone, and wrong
+for one that also reads the span's audio from the recording beside it (`video.localize_events`, whose pipeline passes
+the whole recording's audio and lets the task cut each clip's span, R-391).
+
+- **The task declares it.** `TaskSpec.span_keyed` names the `Video` input ports whose clip enters the key by its span on
+  its source's clock as well as by its frames; any other name is refused at declaration. Every other port, and every
+  other task, keys a clip by its frames alone, as before.
+- **The span travels with the reference, unkeyed.** A list port of clips records each item's span in the entry's
+  `senselab` section (`element_spans_ns`, `{port: [[start_ns, end_ns], ...]}`), read back into
+  `ResultRef.element_spans_ns` and onto each `ElementRef.element_span_ns`. A graph input that is a clip carries its
+  span on its `InputRef.input_span_ns`. Neither field enters a reference's digest by itself.
+- **The consumer keys it.** A compiled node's span-keyed port converts its reference (`nodes.span_keyed`) so that its
+  digest is `content_digest(placed_identity(identity, span), hasher)`, where `placed_identity` digests the frames'
+  identity with the span (`clip-placement`). The record's reference names the span (`span_ns`). A whole video, an
+  `Absent` and a reference with no recorded span are keyed as before.
+- **No other key moves.** Entries written before this record no spans; a span-keyed consumer of such an entry keys its
+  clips by their frames until the entry is rewritten, which no released entry is (Phase 4 is unreleased).
