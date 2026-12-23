@@ -182,7 +182,9 @@ def _context(classes: object) -> dict[str, Any]:
     from senselab_core.runtime.execution import portable
 
     policy = policy_record(UNLICENSED_OK.identity_policy, "b")
-    return {**HERE.model_dump(mode="json"), portable.JOB: {portable.ABSENT_SECTION: classes, "identity_policy": policy}}
+    recorded: dict[str, object] = {k: {} for k in portable.RECORDED_PORTS}
+    section = {**recorded, portable.ABSENT_SECTION: classes, "identity_policy": policy}
+    return {**HERE.model_dump(mode="json"), portable.JOB: section}
 
 
 @pytest.mark.logic
