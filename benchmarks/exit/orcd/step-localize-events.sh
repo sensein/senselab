@@ -23,10 +23,12 @@ source "$SCRIPTS_DIR/lib.sh"
 if [ "${CLASS:-gpu}" = cpu ]; then
   orcd_need SHARED_HF
   orcd_setup localize-events-cpu "cpu" local
-  export SENSELAB_CACHE="$WORK/cache" HF_HOME="$SHARED_HF"
+  export SENSELAB_CACHE="$WORK/cache"
+  export HF_HOME="$SHARED_HF"
   set +e
   uv run --no-sync pytest packages/senselab/tests/video/localize_events_env_test.py -m "env or model" -p no:cacheprovider \
-    -q -rfEsx --timeout=1800 --basetemp="$WORK/pytest-localize" --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
+    -q -rfEsx --timeout=1800 --basetemp="$WORK/pytest-localize" -o log_cli=true --log-cli-level=WARNING \
+    --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
   STATUS=${PIPESTATUS[0]}
   orcd_driver suite --out "$WORK/verdict.json" --tier cpu --junit "$OUT/junit.xml" --status "$STATUS"
   exit

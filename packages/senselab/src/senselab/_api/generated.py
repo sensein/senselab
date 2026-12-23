@@ -2550,7 +2550,7 @@ class signal:
         )(elements, spans)
 
     class MergeWindows(ConfiguredTask):
-        """The configured, immutable task signal.merge_windows v1 (transform): segments, windows -> merged."""
+        """The configured, immutable task signal.merge_windows v1 (transform): elements, windows -> merged."""
 
         name = "signal.merge_windows"
 
@@ -2588,26 +2588,26 @@ class signal:
 
         def call(
             self,
-            segments: object,
+            elements: object,
             windows: Intervals | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
-                    "segments": segments,
+                    "elements": elements,
                     "windows": windows,
                 },
             )
 
         def __call__(
             self,
-            segments: object,
+            elements: object,
             windows: Intervals | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
-                    "segments": segments,
+                    "elements": elements,
                     "windows": windows,
                 },
             )
@@ -2627,7 +2627,7 @@ class signal:
 
     @staticmethod
     def merge_windows(
-        segments: object,
+        elements: object,
         windows: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
@@ -2641,7 +2641,7 @@ class signal:
             gap_s=gap_s,
             min_duration_s=min_duration_s,
             backend_params=backend_params,
-        )(segments, windows)
+        )(elements, windows)
 
     class Envelope(ConfiguredTask):
         """The configured, immutable task signal.envelope v2 (transform): series -> envelope."""
