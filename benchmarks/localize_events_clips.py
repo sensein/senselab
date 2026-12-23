@@ -4,10 +4,11 @@
 
 Twenty-four 90 s clips (#636's design): six kinds, each at 25 and 30 fps, two seeds each, five events per clip. The
 kinds are a red square on a silent video, the square and a tone together, a tone over a static picture, and the same
-three with a burned-in `t=` clock. Video is H.264 (yuv420p) and audio 16 kHz mono PCM, in Matroska. With `--cc`, the
-public clip at CLIP gets the red square planted at five known times (`cc-square.mkv`, its own audio dropped for 16 kHz
-silence). `OUT_DIR/manifest.json` lists each clip's file, rate, kind and events (label, start_s, end_s). Needs `av` and
-`numpy`; run it in an env that has them.
+three with a burned-in `t=` clock. Video is H.264 (yuv420p) and audio 48 kHz stereo PCM (the tone in both channels),
+in Matroska, so the pipeline's own downmix and resampling to the model's 16 kHz mono are what the model hears. With
+`--cc`, the public clip at CLIP gets the red square planted at five known times (`cc-square.mkv`), its own soundtrack
+kept at its own rate and layout. `OUT_DIR/manifest.json` lists each clip's file, rate, kind and events (label,
+start_s, end_s). Needs `av` and `numpy`; run it in an env that has them.
 """
 
 import argparse
@@ -19,7 +20,8 @@ import numpy
 
 SECONDS = 90
 SIZE = (320, 240)
-AUDIO_RATE = 16_000
+AUDIO_RATE = 48_000
+AUDIO_LAYOUT = "stereo"
 TONE_HZ = 1000.0
 TONE_AMPLITUDE = 0.3
 EVENTS = 5
@@ -85,7 +87,15 @@ def _clock(frame: numpy.ndarray, t: float) -> None:
             _digit(frame, glyph, x, CLOCK_AT)
 
 
-def _write(path: Path, rate: int, frames: list[numpy.ndarray], audio: numpy.ndarray) -> None:
+def _write(  # noqa: PLR0913 - a clip's file, frames and soundtrack
+    path: Path,
+    rate: int,
+    frames: list[numpy.ndarray],
+    audio: numpy.ndarray | None,
+    audio_rate: int = AUDIO_RATE,
+    layout: str = AUDIO_LAYOUT,
+) -> None:
+    """Write `frames` at `rate` and `audio` (channels by samples, in [-1, 1]) as 16-bit PCM, if any, to `path`."""
     import av  # noqa: PLC0415 - the env that writes clips has it
 
     with av.open(str(path), "w") as out:
@@ -93,17 +103,20 @@ def _write(path: Path, rate: int, frames: list[numpy.ndarray], audio: numpy.ndar
         video.height, video.width = frames[0].shape[:2]
         video.pix_fmt = "yuv420p"
         video.options = {"crf": "18", "preset": "veryfast", "g": str(rate)}
-        sound = out.add_stream("pcm_s16le", rate=AUDIO_RATE, layout="mono")
+        sound = None if audio is None else out.add_stream("pcm_s16le", rate=audio_rate, layout=layout)
         for image in frames:
             for packet in video.encode(av.VideoFrame.from_ndarray(image, format="rgb24")):
                 out.mux(packet)
         for packet in video.encode():
             out.mux(packet)
-        block = AUDIO_RATE // 10
+        if audio is None or sound is None:
+            return
+        block = audio_rate // 10
         samples = (numpy.clip(audio, -1, 1) * 32767).astype(numpy.int16)
-        for start in range(0, samples.size, block):
-            chunk = av.AudioFrame.from_ndarray(samples[None, start : start + block], format="s16", layout="mono")
-            chunk.sample_rate, chunk.pts = AUDIO_RATE, start
+        for start in range(0, samples.shape[1], block):
+            packed = numpy.ascontiguousarray(samples[:, start : start + block].T).reshape(1, -1)
+            chunk = av.AudioFrame.from_ndarray(packed, format="s16", layout=layout)
+            chunk.sample_rate, chunk.pts = audio_rate, start
             for packet in sound.encode(chunk):
                 out.mux(packet)
         for packet in sound.encode():
@@ -111,7 +124,7 @@ def _write(path: Path, rate: int, frames: list[numpy.ndarray], audio: numpy.ndar
 
 
 def clip(kind: str, rate: int, clock: bool, found: list[tuple[float, float]]) -> tuple[list, numpy.ndarray]:
-    """Return the RGB frames and mono samples of one clip."""
+    """Return the RGB frames and the stereo samples of one clip."""
     square, tone = KINDS[kind]
     frames = []
     for i in range(SECONDS * rate):
@@ -128,11 +141,14 @@ def clip(kind: str, rate: int, clock: bool, found: list[tuple[float, float]]) ->
         for a, b in found:
             on = (s >= a) & (s < b)
             audio[on] = TONE_AMPLITUDE * numpy.sin(2 * numpy.pi * TONE_HZ * s[on])
-    return frames, audio
+    return frames, numpy.stack([audio, audio])
 
 
 def planted(source: Path, out: Path, found: list[tuple[float, float]]) -> int:
-    """Write `source`'s frames with the red square during `found`, and 16 kHz silence, to `out`; return the rate."""
+    """Write `source`'s frames with the red square during `found`, and its own soundtrack, to `out`; return the rate.
+
+    The soundtrack is the source's first audio stream at its own rate and channel layout; a source with none has none.
+    """
     import av  # noqa: PLC0415 - as above
 
     with av.open(str(source)) as given:
@@ -145,7 +161,18 @@ def planted(source: Path, out: Path, found: list[tuple[float, float]]) -> int:
             if any(a <= t < b for a, b in found):
                 image[SQUARE] = (220, 20, 20)
             frames.append(image)
-    _write(out, rate, frames, numpy.zeros(round(len(frames) / rate * AUDIO_RATE), numpy.float32))
+    with av.open(str(source)) as given:
+        if not given.streams.audio:
+            _write(out, rate, frames, None)
+            return rate
+        track = given.streams.audio[0]
+        layout, audio_rate = track.layout.name, int(track.rate)
+        parts = [f.to_ndarray().astype(numpy.float32) for f in given.decode(track)]
+        scale = 32768.0 if track.format.name.startswith("s16") else 1.0
+    planar = [
+        p if p.shape[0] == len(track.layout.channels) else p.reshape(-1, len(track.layout.channels)).T for p in parts
+    ]
+    _write(out, rate, frames, numpy.concatenate(planar, axis=1) / scale, audio_rate, layout)
     return rate
 
 

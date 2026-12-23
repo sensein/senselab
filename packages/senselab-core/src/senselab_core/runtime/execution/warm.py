@@ -32,6 +32,7 @@ from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, Unsu
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
+from senselab_core.kernel.media import Video
 from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
@@ -52,6 +53,7 @@ from senselab_core.runtime.execution.outputs import (
 )
 from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
+    ELEMENT_SPANS,
     LENGTHS,
     JobCarry,
     open_store,
@@ -134,6 +136,17 @@ def worker_store(root: Path, work: Path) -> PortableStore:
         found = _STORES.get((root, work))
         if found is None:
             found = _STORES[(root, work)] = open_store(root, work)
+    return found
+
+
+def element_spans(read: Mapping[str, object], lists: set[str]) -> dict[str, list[list[int]]]:
+    """Return the span on its source's clock of each item of each port of `lists` in `read` that holds only clips."""
+    found = {}
+    for port in sorted(lists):
+        items = typing.cast(list[object], read[port])
+        spans = [v.span for v in items if isinstance(v, Video) and v.span is not None]
+        if items and len(spans) == len(items):
+            found[port] = [[s.start_ns, s.end_ns] for s in spans]
     return found
 
 
@@ -257,6 +270,7 @@ def _settled(
             for p in lists
             if all(recording_span_ns(v) is not None for v in typing.cast(list[object], read[p]))
         },
+        ELEMENT_SPANS: element_spans(read, lists),
     }
     absent = {p: v.model_dump(mode="json") for p, v in read.items() if isinstance(v, Absent)}
     ran(

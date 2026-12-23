@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 from senselab.signal.tasks import merge_windows as mw
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Events, Intervals
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
@@ -48,7 +48,7 @@ def _rows(found: Intervals) -> list[tuple[str, int, int]]:
 
 
 def _merged(run: Run, segments: list[Any], windows: Intervals, **params: Any) -> Intervals:  # noqa: ANN401
-    out = run(mw, {"gap_s": 1.0, **params}, segments=[wire_form(s) for s in segments], windows=windows)["merged"]
+    out = run(mw, {"gap_s": 1.0, **params}, elements=[wire_form(s) for s in segments], windows=windows)["merged"]
     assert isinstance(out, Intervals)
     return out
 
@@ -109,22 +109,73 @@ def test_merge_windows_refuses_mixed_steps(refused: Refused) -> None:
     """Elements on two time steps are refused: a merge would invent a resolution."""
     windows = _windows([(0, 30), (20, 50)])
     found = [wire_form(_segments("w0", [("a", 1, 2)])), wire_form(_segments("w1", [("a", 1, 2)], step=STEP * 2))]
-    err = refused(mw, {"gap_s": 1.0}, segments=found, windows=windows)
+    err = refused(mw, {"gap_s": 1.0}, elements=found, windows=windows)
     assert isinstance(err, ContentFault) and "time step" in str(err)
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize(
-    ("count", "absent"),
-    [(1, False), (3, False), (2, True)],
-    ids=["fewer", "more", "all-absent"],
-)
-def test_merge_windows_refuses_what_it_cannot_place(refused: Refused, count: int, absent: bool) -> None:
-    """One element per window, and at least one present: else a content fault."""
+@pytest.mark.parametrize("count", [1, 3], ids=["fewer", "more"])
+def test_merge_windows_refuses_what_it_cannot_place(refused: Refused, count: int) -> None:
+    """One element per window: else a content fault."""
     windows = _windows([(0, 30), (20, 50)])
-    one = Absent(cause_class="content", cause="too-long") if absent else _segments("w", [("a", 1, 2)])
-    err = refused(mw, {"gap_s": 1.0}, segments=[wire_form(one)] * count, windows=windows)
+    err = refused(mw, {"gap_s": 1.0}, elements=[wire_form(_segments("w", [("a", 1, 2)]))] * count, windows=windows)
     assert isinstance(err, ContentFault)
+
+
+@pytest.mark.logic
+def test_every_window_absent_is_the_first_windows_absence(run: Run) -> None:
+    """With no window present the result is absent, for the cause of the first window."""
+    windows = _windows([(0, 30), (20, 50)])
+    refused = Absent(cause_class="content", cause="too-long")
+    found = run(mw, {"gap_s": 1.0}, elements=[wire_form(refused)] * 2, windows=windows)["merged"]
+    assert found == refused
+
+
+def _events(clock: str, rows: list[tuple[str, float]], step: int = STEP) -> Events:
+    return Events(
+        time_ns=numpy.array([round(t * NS_PER_S) for _, t in rows], dtype=numpy.int64),
+        label=numpy.array([lab for lab, _ in rows], dtype=str),
+        value=None,
+        clock_id=clock,
+        time_step_ns=step,
+    )
+
+
+@pytest.mark.logic
+def test_a_point_seen_from_two_overlapping_windows_is_one_event(run: Run) -> None:
+    """Points of one label within `gap_s` on the parent clock chain into one event, at the chain's first time."""
+    windows = _windows([(0, 30), (20, 50)])
+    first, second = _events("w0", [("p", 25.0), ("q", 3.0)]), _events("w1", [("p", 5.2), ("p", 20.0)])
+    found = run(mw, {"gap_s": 1.0}, elements=[wire_form(first), wire_form(second)], windows=windows)["merged"]
+    assert isinstance(found, Events) and found.clock_id == PARENT and found.value is None
+    assert list(zip(found.label.tolist(), found.time_ns.tolist(), strict=True)) == [
+        ("q", 3 * NS_PER_S),
+        ("p", 25 * NS_PER_S),
+        ("p", 40 * NS_PER_S),
+    ]
+
+
+@pytest.mark.logic
+def test_a_refused_window_drops_only_its_own_points(run: Run) -> None:
+    """An `Absent` window adds no point and leaves the other windows' points in place."""
+    windows = _windows([(0, 30), (20, 50), (40, 70)])
+    refused = Absent(cause_class="content", cause="too-long")
+    elements = [wire_form(_events("w0", [("p", 1.0)])), wire_form(refused), wire_form(_events("w2", [("p", 2.0)]))]
+    found = run(mw, {"gap_s": 1.0}, elements=elements, windows=windows)["merged"]
+    assert isinstance(found, Events) and found.time_ns.tolist() == [NS_PER_S, 42 * NS_PER_S]
+
+
+@pytest.mark.logic
+def test_points_with_values_and_mixed_kinds_are_refused(refused: Refused) -> None:
+    """A merge would invent values for points, and cannot join intervals with events."""
+    windows = _windows([(0, 30), (20, 50)])
+    valued = _events("w0", [("p", 1.0)]).model_copy(update={"value": numpy.array([0.5])})
+    for elements, said in (
+        ([valued, _events("w1", [("p", 1.0)])], "values"),
+        ([_segments("w0", [("a", 1, 2)]), _events("w1", [("p", 1.0)])], "one kind"),
+    ):
+        err = refused(mw, {"gap_s": 1.0}, elements=[wire_form(e) for e in elements], windows=windows)
+        assert isinstance(err, ContentFault) and said in str(err)
 
 
 @pytest.mark.logic
@@ -147,6 +198,7 @@ def test_merge_covers_exactly_the_union_closed_by_the_gap(rows: list[tuple[str, 
     found = mw.merge(
         [_segments("w0", [(lab, a / 10, b / 10) for lab, a, b in rows])], _windows([(0, 40)]), gap * STEP, 0
     )
+    assert isinstance(found, Intervals)
     for label in "ab":
         mine = sorted((a, b) for lab, a, b in _rows(found) if lab == label)
         assert all(b0 + gap * STEP < a1 for (_, b0), (a1, _) in zip(mine, mine[1:], strict=False))

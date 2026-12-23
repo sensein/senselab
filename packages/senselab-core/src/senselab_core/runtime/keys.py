@@ -18,6 +18,7 @@ from senselab_core.kernel.identity import (
     ProfileSliceIdentity,
     ResolvedModel,
 )
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import slice_identity
 from senselab_core.kernel.refused import Refused
@@ -303,13 +304,15 @@ def graph_input_identity(manifest_identity: InputIdentity, value: object, policy
     """Return the reference a graph input of `value`, bound as `manifest_identity`, is keyed by under `policy`.
 
     It is `manifest_identity`, hashed exact, when the hasher `policy` applies to `value` is exact (a file, a text, and
-    every value under a policy that quantises no type), else `value`'s `content_identity` under `policy`.
+    every value under a policy that quantises no type), else `value`'s `content_identity` under `policy`. A clip's
+    reference carries its span (`InputRef.input_span_ns`).
 
     Raises:
         ValueError: as `content_identity`.
     """
     quantises = any(h.canonical != "exact" for h in policy.types.values())
     keyed = content_identity(value, policy) if quantises else None
+    span = (value.span.start_ns, value.span.end_ns) if isinstance(value, Video) and value.span is not None else None
     if keyed is None or keyed.hasher == EXACT_SLICE:
-        return InputRef(input_identity=manifest_identity, input_hasher=EXACT_SLICE)
-    return InputRef(input_identity=keyed.identity, input_hasher=keyed.hasher)
+        return InputRef(input_identity=manifest_identity, input_hasher=EXACT_SLICE, input_span_ns=span)
+    return InputRef(input_identity=keyed.identity, input_hasher=keyed.hasher, input_span_ns=span)

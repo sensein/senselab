@@ -117,6 +117,8 @@ LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
 """The key of `JOB`'s section holding the span of each item of each list port of recordings (`ResultRef`)."""
+ELEMENT_SPANS = "element_spans_ns"
+"""The key of `JOB`'s section holding the span on its source's clock of each item of each list port of clips."""
 ELEMENTS_READ = "elements_read"
 """The key of `JOB`'s section listing each element a job read, by input port (`job.elements_read`)."""
 ELEMENTS_ATTRIBUTE = "senselab:elementsRead"
@@ -508,6 +510,13 @@ def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
     section = context.get(JOB)
     notes = section.get(NOTES) if isinstance(section, Mapping) else None
     return notes if isinstance(notes, list) else []
+
+
+def recorded_element_spans(context: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the spans of the clips of each list port an entry's recorded `context` holds: none for one with none."""
+    section = context.get(JOB)
+    found = section.get(ELEMENT_SPANS) if isinstance(section, Mapping) else None
+    return dict(found) if isinstance(found, Mapping) else {}
 
 
 def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:

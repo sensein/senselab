@@ -12,6 +12,7 @@ there.
 """
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -40,8 +41,31 @@ TOO_LONG: dict[str, Any] = {"format": "absent@1.0", "cause_class": "content", "c
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 
 
+LENGTH_REFUSALS = (
+    re.compile(
+        r"The (?:encoder|decoder) prompt \(length \d+\) (?:is|plus the number of requested output tokens "
+        r"\(at least 1\) is) longer than the maximum model length of \d+\."
+    ),
+    re.compile(
+        r"The (?:encoder|decoder) prompt contains a\(n\) \w+ item with \d+ embedding tokens, which exceeds the "
+        r"pre-allocated encoder cache size \d+\."
+    ),
+)
+"""The refusals of the pinned vLLM (0.32, `v1/engine/input_processor.py`) of a request too long for the model's context
+or one item too large for the encoder cache; no other validation error is a window too long."""
+
+
 class Refused(Exception):  # noqa: N818 - the engine's answer, as its callers name it
     """The engine refused a window as too long for its context or its encoder cache."""
+
+
+class RequestRefused(ValueError):
+    """The engine refused a request for another reason than its length: a fault of the request, never halved."""
+
+
+def too_long(message: str) -> bool:
+    """Return whether a vLLM validation error's `message` refuses a request as too long (`LENGTH_REFUSALS`)."""
+    return any(pattern.match(message) for pattern in LENGTH_REFUSALS)
 
 
 @dataclass(frozen=True)
@@ -54,6 +78,24 @@ class Window:
     fps: Fraction
     audio: numpy.ndarray | None
     max_new_tokens: int
+
+
+def engine_request(processor: Any, window: Window, audio_rate: int) -> dict[str, Any]:  # noqa: ANN401 - a processor
+    """Return the engine's request of `window`: the chat prompt, the frames and the audio, and the processor's kwargs.
+
+    The frames are one video at `window.fps` (a scalar); with audio, the audio is the video's own
+    (`use_audio_in_video`), at `audio_rate`.
+    """
+    content: list[dict[str, Any]] = [{"type": "video"}, {"type": "text", "text": window.prompt}]
+    text = processor.apply_chat_template(
+        [{"role": "user", "content": content}], add_generation_prompt=True, tokenize=False
+    )
+    data: dict[str, Any] = {"video": window.frames}
+    kwargs: dict[str, Any] = {"fps": float(window.fps)}
+    if window.audio is not None:
+        data["audio"] = (window.audio, audio_rate)
+        kwargs["use_audio_in_video"] = True
+    return {"prompt": text, "multi_modal_data": data, "mm_processor_kwargs": kwargs}
 
 
 class StubEngine:
@@ -103,32 +145,26 @@ class Engine:
         """Return the engine's reply to `window`.
 
         Raises:
-            Refused: if the engine refuses the request at validation (too long for its context or encoder cache).
+            Refused: if the engine refuses the request as too long for its context or encoder cache (`too_long`).
+            RequestRefused: if it refuses the request for any other reason.
         """
         from vllm import SamplingParams  # noqa: PLC0415 - loads with the engine
         from vllm.exceptions import VLLMValidationError  # noqa: PLC0415 - as above
         from vllm.sampling_params import StructuredOutputsParams  # noqa: PLC0415 - as above
 
-        content: list[dict[str, Any]] = [{"type": "video"}, {"type": "text", "text": window.prompt}]
-        text = self.processor.apply_chat_template(
-            [{"role": "user", "content": content}], add_generation_prompt=True, tokenize=False
-        )
-        data: dict[str, Any] = {"video": window.frames}
-        kwargs: dict[str, Any] = {"fps": [float(window.fps)]}
-        if window.audio is not None:
-            data["audio"] = (window.audio, self.audio_rate)
-            kwargs["use_audio_in_video"] = True
         sampling = SamplingParams(
             temperature=0,
             max_tokens=window.max_new_tokens,
             structured_outputs=StructuredOutputsParams(json=window.schema),
         )
         try:
-            [out] = self.llm.generate(
-                {"prompt": text, "multi_modal_data": data, "mm_processor_kwargs": kwargs}, sampling, use_tqdm=False
-            )
+            [out] = self.llm.generate(engine_request(self.processor, window, self.audio_rate), sampling, use_tqdm=False)
         except VLLMValidationError as error:
-            raise Refused(str(error)) from error
+            if too_long(str(error)):
+                raise Refused(str(error)) from error
+            raise RequestRefused(
+                f"the engine refused the request of a window of {window.frames.shape[0]} frames: {error}"
+            ) from error
         return str(out.outputs[0].text)
 
 

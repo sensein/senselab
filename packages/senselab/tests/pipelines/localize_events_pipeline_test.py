@@ -5,12 +5,19 @@ from typing import Any
 
 import pytest
 from senselab.pipelines import localize_events
+from senselab.signal.tasks import channels as channels_worker
+from senselab.signal.tasks import resample as resample_worker
+from senselab.video.tasks.localize_events import vllm as localize_worker
 from senselab.video.tasks.localize_events.api import packaged_settings
+from senselab.video.tasks.localize_events.vllm_backend import packaged_engine
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
+from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing import synth
 from senselab_core.testing.synth_video import scratch_directory, synth_video
 
 import senselab as sl
@@ -47,12 +54,15 @@ def test_the_clips_are_localized_beside_the_recordings_whole_audio() -> None:
         ("standardize.video", "windows.series", "plain"),
         ("windows.windows", "clips.spans", "plain"),
         ("clips.clips", "localize_events.video", "map"),
-        ("demux.audio", "localize_events.audio", "plain"),
-        ("localize_events.segments", "merge_windows.segments", "gather"),
-        ("clips.extents", "merge_windows.windows", "plain"),
-        ("localize_events.points", "place.elements", "gather"),
+        ("demux.audio", "mono.series", "plain"),
+        ("mono.channels", "rate.series", "plain"),
+        ("rate.series", "localize_events.audio", "plain"),
+        ("localize_events.segments", "segments.elements", "gather"),
+        ("clips.extents", "segments.windows", "plain"),
+        ("localize_events.points", "points.elements", "gather"),
+        ("clips.extents", "points.windows", "plain"),
     } <= edges
-    assert not any(e.target.endswith(".series") and e.source == "demux.audio" for e in graph.edges)
+    assert not any(e.source == "demux.audio" and e.target.startswith("localize_events") for e in graph.edges)
     assert (dict(graph.inputs), set(graph.outputs)) == ({"video": "Video"}, {"segments", "points"})
 
 
@@ -65,11 +75,51 @@ def test_the_settings_are_the_run_configs_over_the_packaged_window_and_gap() -> 
         packaged.window.length_s,
         packaged.window.hop_s,
     )
-    assert nodes["merge_windows"].params["gap_s"] == packaged.gap_s
+    assert nodes["segments"].params["gap_s"] == packaged.gap_s
     assert nodes["standardize"].params["profile"] == "transient"
     given = _nodes(_config(length_s=10.0, hop_s=5.0, gap_s=0.5, fps="5/2", point_labels=["red square"]))
-    assert (given["windows"].params["length_s"], given["merge_windows"].params["gap_s"]) == (10.0, 0.5)
+    assert (given["windows"].params["length_s"], given["segments"].params["gap_s"]) == (10.0, 0.5)
     assert given["localize_events"].params["fps"] == "5/2"
+
+
+@pytest.mark.logic
+def test_the_audio_is_mixed_to_mono_and_resampled_to_the_models_rate() -> None:
+    """The demuxed audio is averaged over its channels and resampled to the packaged model rate before the task."""
+    nodes = _nodes(_config())
+    assert (nodes["mono"].task, nodes["mono"].params["op"]) == ("signal.channels", "mean")
+    assert (nodes["rate"].task, nodes["rate"].params["target_rate"]) == (
+        "signal.resample",
+        packaged_settings().audio_rate,
+    )
+
+
+@pytest.mark.logic
+def test_a_48_khz_stereo_soundtrack_reaches_the_task_as_mono_at_the_models_rate() -> None:
+    """A 48 kHz stereo recording, mixed and resampled as the pipeline does, is taken by the task's worker."""
+    stereo = synth.tone(440.0, duration_s=2.0, sampling_rate=48_000, channels=2)
+    nodes = _nodes(_config())
+    [mixed] = channels_worker.handle(
+        None,
+        [{"id": "a", "inputs": {"series": wire_form(stereo, READER)}}],
+        {**nodes["mono"].params, "backend_params": {}},
+    )
+    [rated] = resample_worker.handle(
+        None,
+        [{"id": "a", "inputs": {"series": mixed["outputs"]["channels"]}}],
+        {**nodes["rate"].params, "backend_params": {}},
+    )
+    audio = rated["outputs"]["series"]
+    video = synth_video(scratch_directory() / "stereo.avi", frames=50)
+    state = localize_worker.load({"stub": True, "device": "cpu"})
+    params = {
+        **nodes["localize_events"].params,
+        "fps": "5",
+        "backend_params": {"settings": packaged_engine().model_dump(mode="json")},
+    }
+    [found] = localize_worker.handle(
+        state, [{"id": "a", "inputs": {"video": wire_form(video), "audio": audio}}], params
+    )
+    assert "outputs" in found, found.get("error")
 
 
 @pytest.mark.logic

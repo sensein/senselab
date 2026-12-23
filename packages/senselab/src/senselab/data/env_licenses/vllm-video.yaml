@@ -441,6 +441,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 1.9.0
+    cuda-toolkit:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: cuda-toolkit 13.0.3.0 METADATA declares no license; a metapackage of the NVIDIA CUDA wheels (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: manual
+      version: 13.0.3.0
     depyf:
       expression: MIT
       source: depyf 0.20.0 license-field
@@ -854,6 +861,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 2.4.6
+    nvidia-cublas:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cublas 13.1.1.3 wheel METADATA License-Expression LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 13.1.1.3
     nvidia-cuda-cccl:
       expression: LicenseRef-NVIDIA-Proprietary
       source: nvidia-cuda-cccl 13.3.5.0.6 License-Expression
@@ -868,6 +882,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 13.5.79
+    nvidia-cuda-cupti:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cuda-cupti 13.0.85 wheel METADATA License LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 13.0.85
     nvidia-cuda-nvcc:
       expression: LicenseRef-NVIDIA-Proprietary
       source: nvidia-cuda-nvcc 13.5.79.post1 License-Expression
@@ -889,6 +910,13 @@ envs:
         date: '2026-12-22'
         how: pep639
       version: 13.5.76
+    nvidia-cudnn-cu13:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cudnn-cu13 9.20.0.48 wheel METADATA License-Expression LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 9.20.0.48
     nvidia-cudnn-frontend:
       expression: Apache-2.0 AND MIT
       source: nvidia-cudnn-frontend 1.35.1 license-field
@@ -896,6 +924,48 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 1.35.1
+    nvidia-cufft:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cufft 12.0.0.61 wheel METADATA License LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 12.0.0.61
+    nvidia-cufile:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cufile 1.15.1.6 wheel METADATA License LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 1.15.1.6
+    nvidia-curand:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-curand 10.4.0.35 wheel METADATA License LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 10.4.0.35
+    nvidia-cusolver:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cusolver 12.0.4.66 wheel METADATA License LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 12.0.4.66
+    nvidia-cusparse:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cusparse 12.6.3.3 wheel METADATA License LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 12.6.3.3
+    nvidia-cusparselt-cu13:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-cusparselt-cu13 0.8.1 wheel METADATA License 'NVIDIA Proprietary Software' (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 0.8.1
     nvidia-cutlass-dsl:
       expression: LicenseRef-NVIDIA-Software-License-Agreement
       source: nvidia-cutlass-dsl 4.8.0 manual
@@ -938,6 +1008,34 @@ envs:
         date: '2026-12-22'
         how: classifier
       version: 13.620.70
+    nvidia-nccl-cu13:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-nccl-cu13 2.29.7 wheel METADATA License-Expression LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 2.29.7
+    nvidia-nvjitlink:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-nvjitlink 13.5.79 wheel METADATA License-Expression LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 13.5.79
+    nvidia-nvshmem-cu13:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-nvshmem-cu13 3.4.5 wheel METADATA License-Expression LicenseRef-NVIDIA-Proprietary (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 3.4.5
+    nvidia-nvtx:
+      expression: Apache-2.0
+      source: nvidia-nvtx 13.0.85 wheel METADATA License field 'Apache 2.0' (installed by the cu130 torch pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 13.0.85
     nvidia-nvvm:
       expression: LicenseRef-NVIDIA-Proprietary
       source: nvidia-nvvm 13.5.79 License-Expression
@@ -1414,6 +1512,13 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 3.9.10.post20261216
+    torch:
+      expression: Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT
+      source: torch 2.13.0+cu130 wheel METADATA License-Expression, from the PyTorch index (the lock header's pin)
+      verified:
+        date: '2026-12-22'
+        how: pep639
+      version: 2.13.0
     torch-c-dlpack-ext:
       expression: Apache-2.0
       source: torch-c-dlpack-ext 0.1.5 classifier
@@ -1421,6 +1526,13 @@ envs:
         date: '2026-12-22'
         how: classifier
       version: 0.1.5
+    torchaudio:
+      expression: BSD-2-Clause
+      source: "torchaudio 2.11.0+cu130 wheel METADATA classifier License :: OSI Approved :: BSD License; the repository's LICENSE is BSD 2-Clause (the lock header's pin)"
+      verified:
+        date: '2026-12-22'
+        how: manual
+      version: 2.11.0
     torchcodec:
       expression: BSD-3-Clause
       source: torchcodec 1.0.0 manual
@@ -1428,6 +1540,13 @@ envs:
         date: '2026-11-01'
         how: manual
       version: 1.0.0
+    torchvision:
+      expression: BSD-3-Clause
+      source: torchvision 0.28.0+cu130 wheel METADATA License field 'BSD' (a BSD 3-clause text), from the PyTorch index (the lock header's pin)
+      verified:
+        date: '2026-12-22'
+        how: license-field
+      version: 0.28.0
     tqdm:
       expression: MPL-2.0 AND MIT
       source: tqdm 4.70.2 license-field
@@ -1442,6 +1561,13 @@ envs:
         date: '2026-12-22'
         how: license-field
       version: 5.19.0
+    triton:
+      expression: MIT
+      source: 'triton 3.7.1 wheel METADATA classifier License :: OSI Approved :: MIT License (installed by the cu130 torch pin)'
+      verified:
+        date: '2026-12-22'
+        how: classifier
+      version: 3.7.1
     truststore:
       expression: MIT
       source: truststore 0.10.5 License-Expression

@@ -1390,6 +1390,14 @@ window; it only stops a runaway reply, which `parse` then salvages.
 720p30 at the server's own pixel budget (#636's design), so a 30 s window fits with room, and a 10 s overlap gives an
 event cut by one window's edge a whole view in the next.
 
+### audio_rate
+
+The pipeline resamples the demuxed audio to 16 000 Hz, mono (`signal.channels` by mean, then `signal.resample`),
+because the model reads audio at that rate alone: the pinned revision's `preprocessor_config.json` names a
+`WhisperFeatureExtractor` with `sampling_rate` 16000, and the backend refuses audio at any other rate or with more
+than one channel rather than converting it. The env test `localize_events_env_test.py` reads the rate from the pinned
+processor and checks it equals this value. 1.x had the server decode the container's own audio track.
+
 ### gap_s
 
 1.x's `gap_s` (1 s): same-label spans of overlapping windows at most 1 s apart are one event.

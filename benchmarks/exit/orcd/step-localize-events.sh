@@ -1,6 +1,8 @@
 #!/bin/bash
-# Step localize-events (Task 29h): backend `vllm` of `video.localize_events` (Qwen3-Omni in vLLM's engine, locked
-# `vllm-video` env) on a typed GPU node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the logic, contract
+# Step localize-events (Task 29h). CLASS=cpu, run first: the pinned Qwen3-Omni processor alone, in the locked
+# `vllm-video` env on a CPU node, on one small window's frames and audio as the backend's request names them
+# (`localize_events_env_test.py`, no weights). CLASS=gpu: backend `vllm` of `video.localize_events` (Qwen3-Omni in
+# vLLM's engine, locked `vllm-video` env) on a typed GPU node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the logic, contract
 # and env tests of the task and of `signal.merge_windows`, the member parity against 1.x at #636's head, the generated
 # batch-invariance case, and the `localize_events` pipeline over the synthetic clips of #636's design plus one public
 # CC-BY clip with a planted event, its matched counts at tIoU 0.5 written to $OUT/conditions.json. The device's used memory is sampled
@@ -10,10 +12,25 @@
 #          --job-name=orcd-localize --output="$WORK_ROOT/orcd-localize-%j.out" \
 #          --export=ALL,ALLOC_GUARD=<guard>,SHA=<40-hex>,REF_1X_SHA=<40-hex>,SHARED_HF=<hub cache>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
 #          step-localize-events.sh
+#   sbatch --partition="$CPU_PARTITION" --cpus-per-task=4 --mem=32G --time=01:00:00 --job-name=orcd-localize-cpu \
+#          --output="$WORK_ROOT/orcd-localize-cpu-%j.out" \
+#          --export=ALL,CLASS=cpu,SHA=<40-hex>,SHARED_HF=<hub cache>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
+#          step-localize-events.sh
 # Results in $WORK_ROOT/results/orcd-localize-events-<job>/: pytest.log, junit.xml, conditions.json, peak.json,
 # nvidia-smi.csv. PASS: the last line is one JSON verdict with "pass": true, exit 0.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
+if [ "${CLASS:-gpu}" = cpu ]; then
+  orcd_need SHARED_HF
+  orcd_setup localize-events-cpu "cpu" local
+  export SENSELAB_CACHE="$WORK/cache" HF_HOME="$SHARED_HF"
+  set +e
+  uv run --no-sync pytest packages/senselab/tests/video/localize_events_env_test.py -m "env or model" -p no:cacheprovider \
+    -q -rfEsx --timeout=1800 --basetemp="$WORK/pytest-localize" --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
+  STATUS=${PIPESTATUS[0]}
+  orcd_driver suite --out "$WORK/verdict.json" --tier cpu --junit "$OUT/junit.xml" --status "$STATUS"
+  exit
+fi
 orcd_need ALLOC_GUARD REF_1X_SHA SHARED_HF
 [[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
 "$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
@@ -35,6 +52,7 @@ cp "$LOCALIZE_CLIPS/manifest.json" "$OUT/manifest.json"
 nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits -l 1 > "$OUT/nvidia-smi.csv" &
 SAMPLER=$!
 TESTS=(packages/senselab/tests/video/localize_events_test.py packages/senselab/tests/video/localize_events_parity_test.py
+  packages/senselab/tests/video/localize_events_env_test.py
   packages/senselab/tests/signal/merge_windows_test.py packages/senselab/tests/pipelines/localize_events_pipeline_test.py
   packages/senselab/tests/video/localize_events_usecase_test.py
   "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_video.localize_events/vllm]")

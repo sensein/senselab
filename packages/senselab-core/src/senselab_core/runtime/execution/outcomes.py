@@ -17,6 +17,7 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
     LENGTHS,
     JobCarry,
+    recorded_element_spans,
     recorded_notes,
     recorded_output,
     recorded_ports,
@@ -99,6 +100,9 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         notes=notes,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
+        element_spans_ns={
+            p: tuple(tuple(s) for s in spans) for p, spans in recorded_element_spans(result.context).items()
+        },
     )
 
 

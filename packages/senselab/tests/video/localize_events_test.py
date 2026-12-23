@@ -251,6 +251,68 @@ def test_refused_window_halved_then_absent() -> None:
     assert refused["outputs"]["segments"]["cause"] == refused["outputs"]["points"]["cause"] == "too-long"
 
 
+LENGTH_REFUSALS = [
+    "The decoder prompt (length 40000) is longer than the maximum model length of 32768. Make sure that ...",
+    "The decoder prompt (length 32768) plus the number of requested output tokens (at least 1) is longer than the "
+    "maximum model length of 32768. Make sure that ...",
+    "The decoder prompt contains a(n) video item with 30000 embedding tokens, which exceeds the pre-allocated encoder "
+    "cache size 25088. Please reduce the input size or increase the encoder cache size by setting ...",
+]
+"""vLLM 0.32's refusals of a request too long for its context or its encoder cache (`input_processor.py`)."""
+OTHER_REFUSALS = [
+    "max_tokens must be at least 1, got 0.",
+    "This model does not support generation",
+    "The prompt's multimodal items need 30000 encoder cache tokens, more than the encoder cache size of 25088. "
+    "They must fit together when chunked prefill is disabled.",
+]
+"""vLLM validation errors that are not a window too long: a fault of the request, never halved."""
+
+
+@logic
+@pytest.mark.parametrize(
+    ("message", "too_long"), [(m, True) for m in LENGTH_REFUSALS] + [(m, False) for m in OTHER_REFUSALS]
+)
+def test_only_a_length_or_encoder_cache_refusal_is_a_window_too_long(message: str, too_long: bool) -> None:
+    """The three length refusals of the pinned vLLM are `too_long`; any other validation error is not."""
+    assert worker.too_long(message) is too_long
+
+
+@logic
+def test_a_request_the_engine_refuses_otherwise_is_a_typed_fault_and_never_halved() -> None:
+    """A refusal that is not a length one fails its item, naming the window; no window is halved or made absent."""
+    seen: list[worker.Window] = []
+
+    class Rejecting(worker.StubEngine):
+        def answer(self, window: worker.Window) -> str:
+            seen.append(window)
+            raise worker.RequestRefused("the engine refused the request: max_tokens must be at least 1")
+
+    state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
+    state.engine, state.settings = Rejecting(), params["backend_params"]["settings"]
+    [result] = worker.handle(state, [_item(_video(96), _audio(3.84))], params)
+    assert isinstance(result.get("error"), worker.RequestRefused) and len(seen) == 1
+
+
+class _Template:
+    """A processor whose chat template is the content's types and texts."""
+
+    def apply_chat_template(self, messages: list[dict[str, Any]], **_: Any) -> str:  # noqa: ANN401
+        return json.dumps(messages)
+
+
+@logic
+def test_the_engine_request_names_fps_as_a_scalar_and_the_audio_as_the_videos_own() -> None:
+    """`fps` is one number for the one video; with audio the processor reads it as the video's, at the model's rate."""
+    frames = numpy.zeros((4, 8, 8, 3), dtype=numpy.uint8)
+    audio = numpy.zeros(RATE, dtype=numpy.float32)
+    window = worker.Window("List them.", {}, frames, Fraction(5, 2), audio, 8)
+    request = worker.engine_request(_Template(), window, RATE)
+    assert request["mm_processor_kwargs"] == {"fps": 2.5, "use_audio_in_video": True}
+    assert request["multi_modal_data"]["audio"][1] == RATE and request["multi_modal_data"]["video"] is frames
+    silent = worker.engine_request(_Template(), worker.Window("x", {}, frames, Fraction(2), None, 8), RATE)
+    assert silent["mm_processor_kwargs"] == {"fps": 2.0} and "audio" not in silent["multi_modal_data"]
+
+
 @logic
 def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt() -> None:
     """With an `Absent` audio the window carries no audio and the prompt's head is the one without sound."""
@@ -386,6 +448,23 @@ def test_equal_frames_with_other_audio_do_not_share_a_key(tmp_path: Path, monkey
     first = synth.tone(440.0, duration_s=1.6)
     second = synth.tone(880.0, duration_s=1.6)
     keys = [_planned_key(clip, a, tmp_path / str(i), monkeypatch) for i, a in enumerate((first, second, first))]
+    assert keys[0] != keys[1] and keys[0] == keys[2]
+
+
+@logic
+def test_equal_frames_at_two_positions_with_one_audio_are_two_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The clip's span on its source's clock is in the key: equal frames cut at two places of a recording are two jobs.
+
+    The two clips share their frames' identity, as two windows of a still scene do; the audio each is sent differs.
+    """
+    here = _clip(_video(40), 10, 20)
+    assert here.span is not None
+    there = here.model_copy(update={"span": here.span.model_copy(update={"start_ns": 20 * STEP, "end_ns": 30 * STEP})})
+    assert there.identity == here.identity
+    audio = synth.tone(440.0, duration_s=1.6)
+    keys = [_planned_key(c, audio, tmp_path / str(i), monkeypatch) for i, c in enumerate((here, there, here))]
     assert keys[0] != keys[1] and keys[0] == keys[2]
 
 

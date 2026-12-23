@@ -46,6 +46,7 @@ class LocalizeSettings(DeclaredParams):
     min_window_s: float = Field(gt=0, allow_inf_nan=False)
     max_new_tokens: int = Field(ge=1)
     window: Window
+    audio_rate: int = Field(ge=1)
     gap_s: float = Field(ge=0, allow_inf_nan=False)
 
 
@@ -152,6 +153,7 @@ class LocalizeEventsParams(TaskParams):
     kind="transform",
     absent={"audio": "accept"},
     data_sources=(SETTINGS_SOURCE,),
+    span_keyed=("video",),
 )
 class LocalizeEvents:
     """List when the labelled events of a closed set occur in one clip, as a video-language model answers.
@@ -164,7 +166,9 @@ class LocalizeEvents:
     time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A clip the model
     refuses as too long is halved, down to `min_window_s`, and the halves' items are joined; one still refused is
     `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
-    `localize_events` pipeline windows and crops a long video and joins the clips' segments.
+    `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip
+    enters the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent
+    is the span's.
     """
 
     inputs = {"video": Video, "audio": Audio}

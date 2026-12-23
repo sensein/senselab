@@ -225,6 +225,8 @@ class FaultRecord(Frozen):
 
 SpanNs = Annotated[int, Field(strict=True, ge=0)]
 """A recording's span in ns."""
+ClipSpanNs = tuple[SpanNs, SpanNs]
+"""A clip's span on its source's clock: its start and end in ns."""
 
 
 class EntryAddress(Frozen):
@@ -271,7 +273,9 @@ Read = UpstreamRef | AbsentRead
 class ElementRef(Frozen):
     """One element of a list output port: the result's entry, the port, the item index, its identity and hasher.
 
-    `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`.
+    `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`;
+    `element_span_ns` is a clip's span on its source's clock (`ResultRef.element_spans_ns`), None for any other item.
+    `span_keyed` is set where a port keys the span (`TaskSpec.span_keyed`): its digest then names the span as well.
     """
 
     entry: EntryAddress
@@ -279,6 +283,8 @@ class ElementRef(Frozen):
     index: Annotated[int, Field(ge=0)]
     element_identity: ContentIdentity
     element_hasher: Hex64
+    element_span_ns: ClipSpanNs | None = None
+    span_keyed: bool = False
 
 
 class PortRef(Frozen):
@@ -334,10 +340,15 @@ class GraphScope(Frozen):
 
 
 class InputRef(Frozen):
-    """A graph input as a compiled node's input: its content identity and the hasher digest it was taken under."""
+    """A graph input as a compiled node's input: its content identity and the hasher digest it was taken under.
+
+    `input_span_ns` is a clip's span on its source's clock, None for any other value; `span_keyed` as `ElementRef`'s.
+    """
 
     input_identity: ContentIdentity
     input_hasher: Hex64
+    input_span_ns: ClipSpanNs | None = None
+    span_keyed: bool = False
 
 
 def _reads(v: Mapping[str, tuple[Read, ...]]) -> Mapping[str, tuple[Read, ...]]:
@@ -421,7 +432,8 @@ class ResultRef(Frozen):
     under which a stored result gave it, None when the job executed. `port_identities` holds the content identity of
     each output port under the run's identity policy and `port_hashers` the digest of the hashers each was taken under
     (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
-    port, in item order, and `element_lengths_ns` the span of each item of a port of recordings; `scalars` holds the
+    port, in item order, and `element_lengths_ns` the span of each item of a port of recordings, `element_spans_ns`
+    the span on its source's clock of each item of a port of clips; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. All are taken when
     the result was given.
@@ -446,6 +458,9 @@ class ResultRef(Frozen):
     element_hashers: PerElement = FrozenMapping({})
     element_lengths_ns: Annotated[
         Mapping[str, tuple[SpanNs, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
+    ] = FrozenMapping({})
+    element_spans_ns: Annotated[
+        Mapping[str, tuple[ClipSpanNs, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
     ] = FrozenMapping({})
     scalars: Annotated[
         Mapping[str, StrictBool | Absent], AfterValidator(FrozenMapping), PlainSerializer(scalars_form)
@@ -475,6 +490,8 @@ class ResultRef(Frozen):
             raise ValueError("a result names an absent port only among the ports it names an identity of")
         if any(len(n) != len(self.element_identities.get(p, ())) for p, n in self.element_lengths_ns.items()):
             raise ValueError("a result names a length for each element of a port it records lengths of")
+        if any(len(n) != len(self.element_identities.get(p, ())) for p, n in self.element_spans_ns.items()):
+            raise ValueError("a result names a span for each element of a port it records spans of")
         return self
 
     def port(self, port: str) -> PortRef:
@@ -507,6 +524,7 @@ class ResultRef(Frozen):
             index=index,
             element_identity=items[index],
             element_hasher=self.element_hashers[port][index],
+            element_span_ns=spans[index] if (spans := self.element_spans_ns.get(port)) is not None else None,
         )
 
 

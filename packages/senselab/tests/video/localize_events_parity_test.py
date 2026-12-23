@@ -18,7 +18,7 @@ from senselab.signal.tasks.merge_windows import merge
 from senselab.signal.tasks.place import place
 from senselab.video.tasks.localize_events import reply
 from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Events, Intervals
 from senselab_core.testing.consolidation import load_inventory
 from senselab_worker.digest import file_digest
 from senselab_worker.units import NS_PER_S
@@ -196,10 +196,47 @@ def test_member_merge_windows_parity(gap: float, shortest: float) -> None:
             round(gap * NS_PER_S),
             round(shortest * NS_PER_S),
         )
+        assert isinstance(new, Intervals)
         assert [(s["label"], round(s["start_s"] * 1000), round(s["end_s"] * 1000)) for s in old] == [
             (label, round(a / MS), round(b / MS))
             for label, a, b in zip(new.label.tolist(), new.start_ns.tolist(), new.end_ns.tolist(), strict=True)
         ]
+
+
+@pytest.mark.usecase
+def test_member_merge_windows_points_parity() -> None:
+    """Point events chain as 1.x chains zero-length segments: one event per chain, at 1.x's merged start."""
+    one_x = _one_x()
+    rng = numpy.random.default_rng(11)
+    for _ in range(CASES):
+        windows, found = _per_window(rng)
+        points = [[(lab, a, a) for lab, a, _ in rows] for rows in found]
+        absolute = [
+            one_x["windows"].shift_segments(_dicts(rows), a) for (a, _), rows in zip(windows, points, strict=True)
+        ]
+        if not any(absolute):
+            continue
+        old = one_x["merge"].merge_windows(list(zip(windows, absolute, strict=True)), gap_s=1.0, min_len_s=0.0)
+        new = merge(
+            [_events(f"w{i}", rows) for i, rows in enumerate(points)],
+            _intervals("parent", [("w", a, b) for a, b in windows]),
+            NS_PER_S,
+            0,
+        )
+        assert isinstance(new, Events)
+        assert sorted((s["label"], round(s["start_s"] * 1000)) for s in old) == sorted(
+            (label, round(t / MS)) for label, t in zip(new.label.tolist(), new.time_ns.tolist(), strict=True)
+        )
+
+
+def _events(clock: str, rows: list[tuple[str, float, float]]) -> Events:
+    return Events(
+        time_ns=numpy.array([round(a * NS_PER_S) for _, a, _ in rows], dtype=numpy.int64),
+        label=numpy.array([lab for lab, _, _ in rows], dtype=str),
+        value=None,
+        clock_id=clock,
+        time_step_ns=NS_PER_S // 10,
+    )
 
 
 def _dicts(rows: list[tuple[str, float, float]]) -> list[dict[str, Any]]:
