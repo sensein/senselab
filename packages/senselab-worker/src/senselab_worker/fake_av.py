@@ -7,10 +7,9 @@ import sys
 import types
 from collections.abc import Iterator
 from fractions import Fraction
-from typing import Any
+from typing import Any, Protocol
 
 import numpy
-import pytest
 
 RATE = 8000
 BLOCK = 1024
@@ -104,7 +103,14 @@ class Container:
         yield from self._frames
 
 
-def install(monkeypatch: pytest.MonkeyPatch, opened: Container | None) -> None:
+class Patcher(Protocol):
+    """What `install` needs of a test's `monkeypatch`."""
+
+    def setitem(self, dic: Any, name: str, value: Any) -> None:  # noqa: ANN401 - pytest's own signature
+        """Set `dic[name]` until the test ends."""
+
+
+def install(monkeypatch: Patcher, opened: Container | None) -> None:
     """Make `import av` give the stand-in, whose `open` returns `opened`, or raises `Error` when that is None."""
 
     def open_(source: object) -> Container:
