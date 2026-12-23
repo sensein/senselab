@@ -146,7 +146,7 @@ def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av c
     yield from opened.decode(opened.streams[index])
 
 
-def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> Decoded:
+def decode_audio(source: BinaryIO, index: int) -> Decoded:
     """Return the samples of the audio stream `index` of the container open on `source`, in its rate and channels.
 
     Integer samples are divided by their full scale, as a sound file's are. A frame's timestamp may differ from the
@@ -155,8 +155,7 @@ def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> D
 
     Raises:
         NotAContainer: if PyAV cannot open it.
-        ContentFault: if a timestamp jumps or overlaps by more than `jitter_ns`, the first frame starts further than
-            that from `start_ns` (when given), or the stream holds no samples.
+        ContentFault: if a timestamp jumps or overlaps by more than `jitter_ns`, or the stream holds no samples.
         ModuleNotFoundError: if `av` is not installed.
     """
     av = load_av()
@@ -171,8 +170,6 @@ def decode_audio(source: BinaryIO, index: int, start_ns: int | None = None) -> D
             at = ticks_ns(frame.pts, frame.time_base)
             if at is not None:
                 jitter = jitter_ns(rate, frame.time_base)
-                if first_ns is None and start_ns is not None and abs(at - start_ns) > jitter:
-                    raise ContentFault(f"audio stream {index} decodes from {at} ns but starts at {start_ns} ns")
                 first_ns = at if first_ns is None else first_ns
                 drift = abs(at - first_ns - Fraction(held) * NS_PER_S / Fraction(rate))
                 if drift > jitter:

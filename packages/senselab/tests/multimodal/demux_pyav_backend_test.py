@@ -1,6 +1,7 @@
 """`multimodal.demux` and its `pyav` backend: the audio of a video on the video's clock."""
 
 import os
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -20,6 +21,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_AUDIO_RATE, scratch_directory, synth_video
 from senselab_worker import container
 from senselab_worker.fake import FAULT_KEY
+from senselab_worker.fake_av import Container, Frame, Stream, install
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
 LOCK_RECORDS = packaged_lock_records("senselab")
@@ -124,14 +126,14 @@ class _Fake:
         self, streams: list[dict[str, Any]], samples: numpy.ndarray, first_ns: int | None = None, rate: float = RATE
     ) -> None:
         self.streams, self.samples, self.first_ns, self.rate = streams, samples, first_ns, rate
-        self.decoded: list[tuple[int, int | None]] = []
+        self.decoded: list[int] = []
         self.read_bytes: list[bytes] = []
 
     def probe(self, source: BinaryIO) -> list[dict[str, Any]]:
         return self.streams
 
-    def decode_audio(self, source: BinaryIO, index: int, start_ns: int | None = None) -> container.Decoded:
-        self.decoded.append((index, start_ns))
+    def decode_audio(self, source: BinaryIO, index: int) -> container.Decoded:
+        self.decoded.append(index)
         self.read_bytes.append(source.read())
         return container.Decoded(self.samples, self.rate, self.first_ns)
 
@@ -153,7 +155,8 @@ def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
 
 
 def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - the loaded state
-    return worker.handle(state, [_item("a", video)], {**PARAMS, **params})
+    results: list[dict[str, Any]] = worker.handle(state, [_item("a", video)], {**PARAMS, **params})
+    return results
 
 
 def _samples(n: int = 40) -> numpy.ndarray:
@@ -162,7 +165,7 @@ def _samples(n: int = 40) -> numpy.ndarray:
 
 @pytest.mark.logic
 def test_the_real_engine_decodes_the_first_audio_stream_through_the_checked_file() -> None:
-    """The decoder is handed a file that serves the stamped bytes and the stream's start.
+    """The decoder is handed a file that serves the stamped bytes and the stream's index.
 
     The first audio stream's samples are the audio, padded for its offset from the container's start.
     """
@@ -170,7 +173,7 @@ def test_the_real_engine_decodes_the_first_audio_stream_through_the_checked_file
     fake = _Fake(_plain(audio_start=NS // 4), _samples())
     audio = _audio(_handle(_real(fake), video)[0])
     pad = round(RATE / 4)
-    assert fake.decoded == [(1, NS // 4)] and fake.read_bytes == [Path(video.source).read_bytes()]
+    assert fake.decoded == [1] and fake.read_bytes == [Path(video.source).read_bytes()]
     assert audio.frames == pad + 40 and not numpy.any(audio.read()[:, :pad])
     assert numpy.array_equal(audio.read()[:, pad:], _samples())
 
@@ -197,6 +200,21 @@ def test_the_pad_is_anchored_on_the_first_decoded_timestamp() -> None:
 
 
 @pytest.mark.logic
+def test_audio_whose_first_pcm_follows_its_declared_start_is_placed_at_the_first_pcm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Vorbis in WebM declares start 0 and decodes from 3 ms: the audio sits 3 ms in, where the video starts."""
+    streams = [Stream(0, "video"), Stream(1, "audio", sample_rate=int(RATE))]
+    frame = Frame(3, samples=40, time_base=Fraction(1, 1000), rate=int(RATE))
+    install(monkeypatch, Container(streams, [frame]))
+    fake = _Fake(_plain(video_start=NS // 1000 * 3, audio_start=0), _samples())
+    audio = _audio(worker.handle(worker.State(worker.PyAvEngine(fake.probe)), [_item("a", _video())], PARAMS)[0])
+    pad = round(RATE * 3 / 1000)
+    assert audio.frames == pad + 40 and not numpy.any(audio.read()[:, :pad])
+    assert numpy.all(audio.read()[:, pad:] == frame.value)
+
+
+@pytest.mark.logic
 def test_samples_before_the_containers_start_are_dropped() -> None:
     """A first frame earlier than the container's start (an encoder's priming) loses the samples before it."""
     fake = _Fake(_plain(), _samples(), first_ns=-1_000_000)
@@ -211,7 +229,7 @@ def test_the_stream_param_chooses_the_audio_stream() -> None:
     streams = [*_plain(), {**_plain()[1], "index": 2}]
     fake = _Fake(streams, numpy.zeros((1, 8), dtype=numpy.float32))
     state = _real(fake)
-    assert "outputs" in _handle(state, video, stream=2)[0] and fake.decoded == [(2, 0)]
+    assert "outputs" in _handle(state, video, stream=2)[0] and fake.decoded == [2]
     for wrong in (0, 7):
         error = _handle(state, video, stream=wrong)[0]["error"]
         assert isinstance(error, ContentFault) and "audio stream" in str(error)

@@ -101,7 +101,7 @@ class PyAvEngine:
     def __init__(
         self,
         probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.probe,
-        decode: Callable[[BinaryIO, int, int | None], container.Decoded] = container.decode_audio,
+        decode: Callable[[BinaryIO, int], container.Decoded] = container.decode_audio,
     ) -> None:
         """Read streams with `probe` and samples with `decode`, PyAV's by default."""
         self._probe, self._decode = probe, decode
@@ -115,7 +115,7 @@ class PyAvEngine:
         streams = through_checked(video, self._probe)
         chosen = choose_audio(streams, stream)
         start = int(chosen["start_ns"])
-        decoded = through_checked(video, lambda file: self._decode(file, chosen["index"], start))
+        decoded = through_checked(video, lambda file: self._decode(file, chosen["index"]))
         first = start if decoded.first_ns is None else decoded.first_ns
         return Placed(decoded.samples, decoded.sampling_rate, first - min(int(s["start_ns"]) for s in streams))
 

@@ -1,0 +1,125 @@
+"""A stand-in for the `av` module: streams and decoded audio frames, for tests of `senselab_worker.container`.
+
+`install(monkeypatch, Container(streams, frames))` makes `av.open` return that container, whatever the source.
+"""
+
+import sys
+import types
+from collections.abc import Iterator
+from fractions import Fraction
+from typing import Any, Protocol
+
+import numpy
+
+RATE = 8000
+BLOCK = 1024
+CHANNELS = 2
+
+
+class Error(Exception):
+    """The stand-in's `av.error.FFmpegError`."""
+
+
+class Layout:
+    """A channel layout of `CHANNELS` channels."""
+
+    nb_channels = CHANNELS
+
+
+class Context:
+    """A stream's codec context: its `layout` and the codec fields given."""
+
+    def __init__(self, name: str, **fields: Any) -> None:  # noqa: ANN401 - a stream's codec fields
+        """Name the codec and set `fields` on it."""
+        self.name = name
+        self.layout = Layout()
+        self.__dict__.update(fields)
+
+
+class Stream:
+    """A stream of `index` and `kind` (`"video"`, `"audio"`, ...), with PyAV's stream fields; others go to its codec."""
+
+    def __init__(self, index: int, kind: str, **fields: Any) -> None:  # noqa: ANN401 - a stream's fields
+        """Make the stream; `start_time`, `duration`, `time_base`, `average_rate` and `frames` are its own."""
+        self.index, self.type = index, kind
+        self.start_time, self.duration = fields.pop("start_time", None), fields.pop("duration", None)
+        self.time_base = fields.pop("time_base", Fraction(1, 1000))
+        self.average_rate, self.frames = fields.pop("average_rate", None), fields.pop("frames", 0)
+        self.guessed_rate, self.base_rate = fields.pop("guessed_rate", None), fields.pop("base_rate", None)
+        self.codec_context = Context(fields.pop("codec", "c"), **fields)
+
+
+class Frame:
+    """A decoded audio frame of `samples` samples per channel, all `value`, stamped `pts` ticks of `time_base`."""
+
+    def __init__(
+        self,
+        pts: int | None,
+        samples: int = BLOCK,
+        value: float = 0.25,
+        time_base: Fraction = Fraction(1, RATE),
+        rate: int = RATE,
+    ) -> None:
+        """Make a frame; `pts` is None for one with no timestamp."""
+        self.pts, self.time_base, self.samples, self.rate, self.layout = pts, time_base, samples, rate, "stereo"
+        self.value = value
+
+    def to_ndarray(self) -> numpy.ndarray:
+        """Return the samples, channels first."""
+        return numpy.full((CHANNELS, self.samples), self.value, dtype=numpy.float32)
+
+
+class Resampler:
+    """An `av.AudioResampler` that returns each frame as it is; `built` holds the fields of each one made."""
+
+    built: list[dict[str, Any]] = []
+
+    def __init__(self, **fields: Any) -> None:  # noqa: ANN401 - the resampler's format, layout and rate
+        """Record `fields`."""
+        Resampler.built.append(fields)
+
+    def resample(self, frame: Frame) -> list[Frame]:
+        """Return `frame`."""
+        return [frame]
+
+
+class Container:
+    """An opened container of `streams` whose every decode yields `frames`."""
+
+    def __init__(self, streams: list[Stream], frames: list[Frame]) -> None:
+        """Hold `streams` and `frames`."""
+        self.streams, self._frames = streams, frames
+
+    def __enter__(self) -> "Container":
+        """Return the container."""
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Close nothing."""
+        return None
+
+    def decode(self, stream: Stream) -> Iterator[Frame]:
+        """Yield the frames."""
+        yield from self._frames
+
+
+class Patcher(Protocol):
+    """What `install` needs of a test's `monkeypatch`."""
+
+    def setitem(self, dic: Any, name: str, value: Any) -> None:  # noqa: ANN401 - pytest's own signature
+        """Set `dic[name]` until the test ends."""
+
+
+def install(monkeypatch: Patcher, opened: Container | None) -> None:
+    """Make `import av` give the stand-in, whose `open` returns `opened`, or raises `Error` when that is None."""
+
+    def open_(source: object) -> Container:
+        if opened is None:
+            raise Error("Invalid data found when processing input")
+        return opened
+
+    fake = types.SimpleNamespace(
+        open=open_, error=types.SimpleNamespace(FFmpegError=Error), AudioResampler=Resampler, __version__="0.0"
+    )
+    Resampler.built = []
+    monkeypatch.setitem(sys.modules, "av", fake)
