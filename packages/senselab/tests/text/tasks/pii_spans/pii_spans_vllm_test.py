@@ -116,7 +116,7 @@ def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytes
 
     A test marked `gpu` keeps the host's cards.
     """
-    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node, IDLE_GPU, "0")
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node, (IDLE_GPU,), "0")
 
 
 @pytest.fixture

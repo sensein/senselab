@@ -51,7 +51,7 @@ from senselab_core.runtime.execution_settings import (
     is_service_class,
     resolve_root,
 )
-from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.hardware import HardwareInfo, visible_gpus
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.layers import expand_document, load_profile, packaged_refs
 from senselab_core.runtime.network import Network
@@ -428,9 +428,13 @@ def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None
         return True
     if resource.device == "mps":
         return hardware.apple_silicon
-    wanted = resource.gpu_type
-    cards = [g for g in hardware.gpus if wanted is None or wanted.lower() in g.name.lower()]
-    return bool(cards) and (need_bytes is None or cards[0].memory_bytes >= need_bytes)
+    visible = visible_gpus(hardware)
+    if not visible:
+        return False
+    first, wanted = visible[0], resource.gpu_type
+    return (wanted is None or wanted.lower() in first.name.lower()) and (
+        need_bytes is None or first.memory_bytes >= need_bytes
+    )
 
 
 def resource_class(
@@ -438,13 +442,13 @@ def resource_class(
 ) -> tuple[str, ResourceClass] | None:
     """Return the first resource class of `profile` that runs `backend`, by name, or None.
 
-    Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes in
-    profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
-    host has that device (and GPU type) and, where the backend declares `device_memory_bytes` and `sized` is true, the
-    first such card, which the worker runs on, has that much memory. With `hardware` None the class is not judged
-    against this host, as when a scheduler places the worker. A server backend takes a service class (`svc:<id>`)
-    that runs it before any other class, so its consumers share one registered server; no other backend is placed on
-    a service class.
+    Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes
+    in profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
+    host has that device and the first card `CUDA_VISIBLE_DEVICES` leaves visible, the one the worker runs on, is of
+    that GPU type and, where the backend declares `device_memory_bytes` and `sized` is true, has that much memory.
+    With `hardware` None the class is not judged against this host, as when a scheduler places the worker. A server
+    backend takes a service class (`svc:<id>`) that runs it before any other class, so its consumers share one
+    registered server; no other backend is placed on a service class.
     """
     server = backend.env.kind == "server"
     for services in (True, False) if server else (False,):
@@ -512,10 +516,11 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     backend, preferred = _chosen(task, model_entry, profile, registry)
     chosen = resource_class(backend, profile, hardware)
     if chosen is None and hardware is not None and resource_class(backend, profile, hardware, sized=False) is not None:
-        first = hardware.gpus[0].memory_bytes if hardware.gpus else 0
+        seen = visible_gpus(hardware)
+        first = seen[0].memory_bytes if seen else 0
         raise DeviceTooSmall(
             f"backend {backend.name!r} of {task.name!r} needs {backend.device_memory_bytes} bytes of device memory "
-            f"and the first card of node {platform.node()!r}, which the worker runs on, has {first}"
+            f"and the first visible card of node {platform.node()!r}, which the worker runs on, has {first}"
         )
     if chosen is None:
         here = "" if hardware is None else f" and node {platform.node()!r} has {_host_devices(hardware)}"

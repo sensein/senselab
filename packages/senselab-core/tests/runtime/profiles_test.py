@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
+from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
@@ -25,6 +26,7 @@ from senselab_core.runtime.profiles import (
     UnknownProfileKey,
     UnlistedSource,
     WrittenFormsGiven,
+    _has,
     packaged_profiles,
     resolve_execution,
     resource_class,
@@ -170,6 +172,49 @@ def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declar
         resolve_execution(TASK, _entry(), _profile(), host(48, 80), registry, CAT)
     assert resolve_execution(TASK, _entry(), _profile(), host(80, 48), registry, CAT).device == "cuda"
     assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
+
+
+def _cards(*cards: tuple[str, int]) -> HardwareInfo:
+    """A host whose cards are `(name, GiB)`, indexed in order."""
+    gpus = tuple(
+        GpuInfo(name=name, memory_bytes=gib * 2**30, driver="1", index=i, uuid=f"GPU-{i}")
+        for i, (name, gib) in enumerate(cards)
+    )
+    return HardwareInfo(cpu_count=1, memory_bytes=1, gpus=gpus, apple_silicon=False, platform="linux-x86_64")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("visible", "cards", "placed"),
+    [
+        ("1", [("A", 80), ("A", 24)], False),
+        ("1", [("A", 24), ("A", 80)], True),
+        ("1,0", [("A", 24), ("A", 80)], True),
+        ("0,1", [("A", 24), ("A", 80)], False),
+        ("GPU-1", [("A", 80), ("A", 24)], False),
+    ],
+)
+def test_placement_sizes_the_first_visible_card_the_worker_runs_on(
+    monkeypatch: pytest.MonkeyPatch, visible: str, cards: list[tuple[str, int]], placed: bool
+) -> None:
+    """`CUDA_VISIBLE_DEVICES` picks the card of `cuda:0`; placement tests that card, not the first of the host."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
+    registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=40 * 2**30))
+    hardware = _cards(*cards)
+    if placed:
+        assert resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT).device == "cuda"
+    else:
+        with pytest.raises(DeviceTooSmall):
+            resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT)
+
+
+@pytest.mark.logic
+def test_a_gpu_type_is_tested_on_the_card_the_worker_runs_on_not_on_any_card_of_the_host() -> None:
+    """A class for `H100` does not run on a host whose first visible card is an `L40S`, though another is an H100."""
+    h100 = ResourceClass(device="cuda", gpu_type="H100", max_workers=1)
+    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)))
+    assert _has(h100, _cards(("H100", 80), ("L40S", 48)))
+    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards())
 
 
 @pytest.mark.logic

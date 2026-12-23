@@ -6,6 +6,7 @@ and no env opens.
 """
 
 import functools
+import os
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -531,6 +532,14 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
 
 
 @functools.cache
-def host_hardware(timeout_s: float | None = None) -> HardwareInfo:
-    """Return this host's hardware, probed once per process and bound, within `timeout_s` (`sizing.device_query_s`)."""
+def _probed(timeout_s: float | None, path: str | None, visible: str | None) -> HardwareInfo:
     return probe_hardware(timeout_s=timeout_s)
+
+
+def host_hardware(timeout_s: float | None = None) -> HardwareInfo:
+    """Return this host's hardware, probed within `timeout_s` (`sizing.device_query_s`) once per process and bound.
+
+    The probe is kept per `PATH` and `CUDA_VISIBLE_DEVICES`, the variables that decide what it reads, so a probe made
+    under another `nvidia-smi` or another set of visible cards is not this one.
+    """
+    return _probed(timeout_s, os.environ.get("PATH"), os.environ.get("CUDA_VISIBLE_DEVICES"))

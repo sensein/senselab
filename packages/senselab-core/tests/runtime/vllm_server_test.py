@@ -14,12 +14,13 @@ from typing import Any
 import pytest
 from lease_clock_fixture import ManualClock
 from lease_time_fixture import install
+from senselab_core.kernel.declare import BackendSpec, Env
 from senselab_core.kernel.identity import Attestation, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.runtime import locks
 from senselab_core.runtime import vllm_server as vs
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.hardware import DeviceMemory
-from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.hardware import DeviceMemory, probe_hardware
+from senselab_core.runtime.profiles import ExecutionProfile, resource_class
 from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_worker.digest import identity_digest
@@ -76,7 +77,7 @@ def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytes
 
     A test marked `gpu` keeps the host's cards.
     """
-    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node, IDLE_GPU, "0")
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node, (IDLE_GPU,), "0")
 
 
 @pytest.fixture
@@ -341,6 +342,44 @@ def test_the_card_the_engine_runs_on_is_the_first_of_its_devices_whatever_the_ot
     assert "--gpu-memory-utilization=0.48" in record["argv"]
     with pytest.raises(vs.VllmOutOfMemory, match="GPU-a has"):
         _server(env, tmp_path, memory=lambda _: (_card(24), _card(80, name="GPU-b"))).__enter__()
+
+
+@pytest.mark.parametrize(
+    ("visible", "totals"), [("1", (80, 24)), ("1", (24, 80)), ("1,0", (24, 80)), ("0,1", (24, 80)), ("GPU-1", (80, 24))]
+)
+def test_placement_and_the_server_size_the_same_card(
+    env: EnvHandle, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, visible: str, totals: tuple[int, int]
+) -> None:
+    """Both read `CUDA_VISIBLE_DEVICES`' first card from the same `nvidia-smi`: each admits it or each refuses it."""
+    cards = [
+        {**IDLE_GPU, "index": str(i), "uuid": f"GPU-{i}", "memory.total": str(t * 1024), "memory.free": str(t * 1024)}
+        for i, t in enumerate(totals)
+    ]
+    hide_host_gpus(monkeypatch, tmp_path / "two-cards", _Marked(), cards, visible)
+    backend = BackendSpec(
+        task="t",
+        name="b",
+        version="1",
+        stack="s",
+        env=Env.host(),
+        devices=("cuda",),
+        batch_invariant=True,
+        worker="senselab_worker.fake",
+        load_stub={},
+        device_memory_bytes=SETTINGS["device_memory_bytes"],
+    )
+    placed = resource_class(backend, ExecutionProfile.load("laptop"), probe_hardware()) is not None
+    try:
+        with _server(env, tmp_path):
+            started = True
+    except vs.VllmOutOfMemory:
+        started = False
+    assert placed == started == (totals[int(visible.split(",", maxsplit=1)[0].replace("GPU-", ""))] >= 40)
+
+
+class _Marked:
+    def get_closest_marker(self, name: str) -> object | None:
+        return None
 
 
 def test_the_bytes_a_server_needs_are_in_its_attested_configuration_and_no_share_is_a_setting() -> None:
