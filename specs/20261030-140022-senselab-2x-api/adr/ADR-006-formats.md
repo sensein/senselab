@@ -1103,14 +1103,14 @@ while its class bodies did not move (Task 11a review). The baseline is the commi
 ## Amendment 2026-12-23: clock frames in fragments, events and entry records (ADR-002 amendment of this date)
 
 - `plan-fragment@11.0`: an `UpstreamRef` carries `clocks` (`ValueClocks`: the clock ids the stored value carries and,
-  for a recording or video, its identity and origin) and `frame` (the value's live anchors, a `ClockFrame`).
-  `plan-fragment@10` is retired.
+  for a recording or video, its identity and origin), `frame` (the value's live anchors, a `ClockFrame`) and `unbound`
+  (the clocks the jobs that gave the value bind differently, served canonical). `plan-fragment@10` is retired.
 - `run-event@11.0`: a `finished` or `cache_hit` event carries the `port_frames` and `element_frames` its result is
   served on and its `unbound_clocks`; no other event does. `run-event@9` and `@10` are retired.
 - The recorded `senselab` section of an entry gains `port_clocks` (`{port: ValueClocks}`) and `element_clocks`
   (`{port: [ValueClocks, ...]}`); both are in `RECORDED_PORTS`, and an entry lacking either is replaced at its own
   address and run again. An origin is an offset within content in int64 ns. No frame and no absolute start is recorded
   in an entry, so no stored integer is a wall-clock time.
-- `PortRef.clocks`, `ElementRef.clocks`, `UpstreamRef.frame`, `ResultRef.port_frames`, `element_frames` and
-  `unbound_clocks` are outside every registered digest. A frame's `absolute_start_ns` is an int64 carried exactly by
+- `PortRef.clocks`, `ElementRef.clocks`, `UpstreamRef.frame` and `unbound`, `ResultRef.port_frames`, `element_frames`
+  and `unbound_clocks` are outside every registered digest. A frame's `absolute_start_ns` is an int64 carried exactly by
   the fragment and event encodings (JSON integers, not the I-JSON canonical form), past 2^53.

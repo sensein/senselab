@@ -496,8 +496,10 @@ gave.
    `finished` and `cache_hit` events, outside every registered digest, and are never written into an entry or looked up
    by entry address: twins share an entry and differ in frames.
    - A twin pydra settles as shared is given its own frames when it is settled (`runner._shared`), before any reader of
-     it is formed. A read pydra resolves through a nested workflow takes the frames of the job that gave the entry in
-     the reader's record; with no one such job, the givers' frames merge by 4b.
+     it is formed; a twin whose clocks refuse it, or that reads a failed result, is settled failed, for pydra too, and
+     fails its own element alone. A read pydra resolves through a nested workflow names no producer, so it is read on
+     the frames of every job that gave its entry merged by 4b; the clocks so dropped travel on the read
+     (`UpstreamRef.unbound`) and are named on the reader's result.
 6. **One serve rule.** Each port is served on its frame and each list item on its own (`frame.to_live`), at
    `calls.call`, at `ResultSet.outputs` (from the event's frames) and, composed with rules 1 and 2, at a job's reads. A
    port whose frames bind nothing is returned undecoded.
