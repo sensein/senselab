@@ -28,9 +28,11 @@ LIVE = TimeAnchor(clock_id="session", absolute_start_ns=None)
 def _value(kind: str, port: str) -> object:
     """Return the generated value of a port of type `kind`; a series is a recording, which carries a clock."""
     held = WIRE_INPUTS["Audio" if kind in RECORDINGS else kind]("a", port)
-    forms = held if isinstance(held, list) else [held]
-    values = [from_wire_form(f) for f in forms if isinstance(f, Mapping)]
-    return values if isinstance(held, list) else values[0]
+    return [_read(f) for f in held] if isinstance(held, list) else _read(held)
+
+
+def _read(form: object) -> object:
+    return from_wire_form(form) if isinstance(form, Mapping) else form
 
 
 def _clocked(spec: TaskSpec) -> dict[str, object]:
