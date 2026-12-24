@@ -1,7 +1,8 @@
 """`launch`: a launched process inherits the declared families of ambient variables, never the Python-path ones."""
 
 import pytest
-from senselab_core.runtime.launch import ISOLATED, launch, launch_environment
+from senselab_core.kernel.declare import BackendSpec, Env
+from senselab_core.runtime.launch import ISOLATED, launch, launch_environment, worker_variables
 
 pytestmark = pytest.mark.logic
 
@@ -55,3 +56,27 @@ def test_declared_variables_pass_and_are_recorded() -> None:
 def test_a_worker_runs_isolated_with_no_import_path_of_the_caller() -> None:
     """Every worker runs `-I -m`; no launch carries the caller's import path."""
     assert launch("/env/bin/python").module("m", "a") == ["/env/bin/python", "-I", "-m", "m", "a"]
+
+
+def _isolated(variables: dict[str, str]) -> BackendSpec:
+    return BackendSpec(
+        task="t.measure",
+        name="b",
+        version="1",
+        stack="fake",
+        env=Env.isolated("e"),
+        devices=("cuda",),
+        batch_invariant=True,
+        worker="senselab_worker.fake",
+        load_stub={},
+        launch_variables=variables,
+    )
+
+
+def test_a_backends_declared_variables_reach_its_worker_and_its_launch_digest() -> None:
+    """The worker of a backend runs with the profile's variables and its own; its own enter the launch digest."""
+    spawn = _isolated({"VLLM_WORKER_MULTIPROC_METHOD": "spawn"})
+    given = worker_variables(spawn, {"HTTPS_PROXY": "http://proxy"})
+    assert given == {"HTTPS_PROXY": "http://proxy", "VLLM_WORKER_MULTIPROC_METHOD": "spawn"}
+    started, plain = launch("/env/bin/python", given), launch("/env/bin/python", worker_variables(_isolated({}), {}))
+    assert started.variables["VLLM_WORKER_MULTIPROC_METHOD"] == "spawn" and started.digest != plain.digest

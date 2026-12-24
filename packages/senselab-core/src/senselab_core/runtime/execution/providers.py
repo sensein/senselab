@@ -43,7 +43,7 @@ from senselab_core.runtime.execution.workers import (
     worker_init,
 )
 from senselab_core.runtime.host_worker import HostWorker
-from senselab_core.runtime.launch import launch
+from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
@@ -371,7 +371,8 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
         procgroup.process_baseline().take()
 
         def start() -> WorkerClient:
-            group = worker_group(found.env.python, found.backend.worker, network_variables(profile.network))
+            variables = worker_variables(found.backend, network_variables(profile.network))
+            group = worker_group(found.env.python, found.backend.worker, variables)
             try:
                 return _client(group, init, load_timeout=profile.timeouts.load_s, settings=profile.worker)
             except WorkerLost as exc:

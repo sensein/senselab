@@ -22,6 +22,9 @@ class cuda:
     @staticmethod
     def is_available():
         return {available!r}
+    @staticmethod
+    def is_initialized():
+        return False
 class backends:
     class mps:
         @staticmethod
@@ -78,3 +81,29 @@ def test_the_worker_reports_the_mismatch_as_its_fatal_before_loading(
     error = json.loads(tx.getvalue().splitlines()[-1])["error"]
     assert code == EXIT_FATAL and loads == []
     assert (error["type"], error["fault"], error["gap"]) == ("DeviceUnusable", "resource", False)
+
+
+NVML_TORCH = """
+import os
+__version__ = "2.13.0+cu130"
+class version:
+    cuda = "13.0"
+class cuda:
+    @staticmethod
+    def is_available():
+        return os.environ.get("PYTORCH_NVML_BASED_CUDA_CHECK") == "1"
+    @staticmethod
+    def is_initialized():
+        return False
+"""
+
+
+def test_the_cuda_check_asks_nvml_so_a_later_fork_is_safe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check runs torch's NVML-based availability test, which leaves CUDA's driver untouched for a forked child."""
+    root = tmp_path / "site"
+    (root / "torch").mkdir(parents=True)
+    (root / "torch" / "__init__.py").write_text(NVML_TORCH)
+    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.delenv("PYTORCH_NVML_BASED_CUDA_CHECK", raising=False)
+    monkeypatch.syspath_prepend(str(root))
+    require_device("cuda")

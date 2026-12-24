@@ -16,9 +16,13 @@ Meter = Callable[[Callable[[], T]], tuple[T, tuple[int, int] | None]]
 
 
 def cuda_in_use() -> Any | None:  # noqa: ANN401 - torch.cuda, which is never imported here
-    """Return `torch.cuda` when this process has imported torch and initialised CUDA; else None."""
+    """Return `torch.cuda` when this process has imported torch and initialised CUDA; else None.
+
+    Whether CUDA is initialised is asked first: asking whether it is available would initialise its driver, and a
+    process that later forks would give its child a CUDA it cannot use.
+    """
     cuda = getattr(sys.modules.get("torch"), "cuda", None)
-    if cuda is None or not cuda.is_available() or not cuda.is_initialized():
+    if cuda is None or not cuda.is_initialized() or not cuda.is_available():
         return None
     return cuda
 

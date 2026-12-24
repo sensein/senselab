@@ -502,7 +502,8 @@ class BackendSpec(Frozen):
     by input port, the concrete kernel type it reads through a port the task declares as a protocol. `supports`
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
-    packaged files its implementation reads (`DataPath`).
+    packaged files its implementation reads (`DataPath`). `launch_variables` are environment variables its worker's
+    process is started with, over the profile's (`launch.worker_variables`), and so enter the worker's launch digest.
     """
 
     task: NonEmptyStr
@@ -527,8 +528,17 @@ class BackendSpec(Frozen):
     reads_clips: bool = False
     input_types: StrMap = FrozenMapping({})
     supports: Supports = FrozenMapping({})
+    launch_variables: StrMap = FrozenMapping({})
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
+
+    @field_validator("launch_variables")
+    @classmethod
+    def _check_launch_variables(cls, v: Mapping[str, str]) -> Mapping[str, str]:
+        bad = sorted(n for n in v if re.fullmatch(r"[A-Z][A-Z0-9_]*", n) is None)
+        if bad:
+            raise ValueError(f"launch_variables names {bad}, which are not environment variable names")
+        return v
 
     @field_validator("output_affecting")
     @classmethod

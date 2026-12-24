@@ -10,6 +10,7 @@ from typing import Any, cast
 
 from senselab_worker.digest import identity_digest
 
+from senselab_core.kernel.declare import BackendSpec
 from senselab_core.runtime.execution.supervisor import Supervisor, current
 from senselab_core.runtime.storage import load_policy_values
 
@@ -124,3 +125,8 @@ def launch(python: str | os.PathLike[str], declared: Mapping[str, str] | None = 
         digest=identity_digest(LAUNCH_TAG, sorted([k, v] for k, v in recorded.items())),
         measured={k: v for k, v in recorded.items() if any(k in f.measured for f in families.values())},
     )
+
+
+def worker_variables(backend: BackendSpec, declared: Mapping[str, str]) -> dict[str, str]:
+    """Return the variables `backend`'s worker is launched with: the profile's `declared`, then its own."""
+    return {**declared, **backend.launch_variables}

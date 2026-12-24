@@ -68,6 +68,7 @@ class VllmParams(BackendParams):
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     reads_clips=True,
+    launch_variables={"VLLM_WORKER_MULTIPROC_METHOD": "spawn"},
     worker=WORKER_MODULE,
     worker_sources=worker_sources(
         WORKER_MODULE, FRAMES, "senselab.video.tasks.localize_events.reply", "senselab.signal.tasks.windowing"

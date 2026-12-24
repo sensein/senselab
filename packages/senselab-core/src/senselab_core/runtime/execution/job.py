@@ -36,7 +36,7 @@ from senselab_core.runtime.execution.outputs import (
 from senselab_core.runtime.execution.workers import PRECISION
 from senselab_core.runtime.hardware import host_token, numerics_class
 from senselab_core.runtime.keys import Call, Placement
-from senselab_core.runtime.launch import launch
+from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
@@ -294,4 +294,5 @@ def env_fields(
     fields = env.context_fields()
     if backend.env.kind == "host":
         return fields
-    return {**fields, "driver": {**fields["driver"], "launch_env": launch(env.python, declared).digest}}
+    started = launch(env.python, worker_variables(backend, declared))
+    return {**fields, "driver": {**fields["driver"], "launch_env": started.digest}}

@@ -854,3 +854,13 @@ def test_a_port_name_starting_with_an_underscore_is_reserved_and_refused_at_decl
     with pytest.raises(ValidationError, match="reserved"):
         _task(**ports)
     assert _task() is not None
+
+
+@pytest.mark.logic
+def test_a_backend_declares_the_variables_its_worker_is_launched_with() -> None:
+    """`launch_variables` are environment variables of the worker's process; a name that is not one is refused."""
+    spec = _backend(env=Env.isolated("e"), launch_variables={"VLLM_WORKER_MULTIPROC_METHOD": "spawn"})
+    assert dict(spec.launch_variables) == {"VLLM_WORKER_MULTIPROC_METHOD": "spawn"}
+    for bad in ({"lower": "x"}, {"A-B": "x"}, {"": "x"}):
+        with pytest.raises(ValidationError, match="launch_variables"):
+            _backend(env=Env.isolated("e"), launch_variables=bad)
