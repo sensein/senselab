@@ -159,7 +159,7 @@ def test_an_entry_recorded_without_spans_is_a_miss_that_runs_again(tmp_path: Pat
     }
     whole = {**current, **{k: {} for k in portable.RECORDED_PORTS}}
     stale = {k: v for k, v in whole.items() if k not in (portable.ELEMENT_SPANS, portable.PORT_SPANS)}
-    assert not hook._unrecorded(_Candidate(store.path, {portable.JOB: whole}))  # noqa: SLF001
+    assert not portable.unrecorded({portable.JOB: whole})
     assert hook.decide(_Candidate(store.path, {portable.JOB: stale}), run, "k", None) == _reuse.Verdict.REPLACE
     with pytest.raises(ValueError, match="span"):
         portable.recorded_ports({portable.JOB: {k: {} for k in portable.RECORDED_PORTS if k != portable.ELEMENT_SPANS}})

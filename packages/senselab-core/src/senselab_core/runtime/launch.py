@@ -20,6 +20,9 @@ LAUNCH_TAG = "launch-env@1"
 LAUNCH_ENVIRONMENT_FORMAT = "launch-environment@2.0"
 """The format of `data/launch_environment.yaml`, the families of ambient variables a launched process inherits."""
 
+DEVICE_ORDER = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
+"""Set on every launch and recorded: CUDA numbers the cards as `nvidia-smi` does, so `cuda:0` is its first card."""
+
 ISOLATED = {"PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"}
 """Set on every launch: a console script, which runs without `-I`, gets no user site and no script directory."""
 
@@ -125,7 +128,7 @@ def launch(python: str | os.PathLike[str], declared: Mapping[str, str] | None = 
         passed[name] = value
         if family.recorded:
             ambient[name] = value
-    recorded = {**ambient, **(declared or {})}
+    recorded = {**ambient, **(declared or {}), **DEVICE_ORDER}
     python = os.path.abspath(python)
     return Launch(
         python=python,

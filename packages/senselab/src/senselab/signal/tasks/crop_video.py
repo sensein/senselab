@@ -79,9 +79,6 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
     def crop(item: dict[str, Any]) -> dict[str, Any]:
         video, spans = item["inputs"]["series"], item["inputs"]["spans"]
         require_video(video)
-        clocks = {video["anchor"]["clock_id"], video["identity"]}
-        if spans["clock_id"] not in clocks:
-            raise ContentFault(f"spans are on clock {spans['clock_id']!r}, the video on {sorted(clocks)}")
         line = state.timeline(video)
         require_grid(line)
         ranges, starts, ends = plan_cut(line, numpy.asarray(spans["start_ns"]), numpy.asarray(spans["end_ns"]), pad_ns)

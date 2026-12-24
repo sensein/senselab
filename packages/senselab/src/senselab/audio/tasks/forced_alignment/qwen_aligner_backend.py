@@ -19,7 +19,7 @@ _WORKER_SOURCES = {
 @backend(
     task="audio.align",
     name="qwen-aligner",
-    version="1",
+    version="3",
     models=(MODEL_ID,),
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,

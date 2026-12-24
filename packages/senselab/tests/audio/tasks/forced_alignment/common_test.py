@@ -65,7 +65,7 @@ def test_a_kernel_transcript_reads_as_its_wire_form_does() -> None:
 
 
 @pytest.mark.logic
-def test_words_are_placed_by_their_regions_offset_and_the_segment_spans_the_placed_ones() -> None:
+def test_words_are_placed_by_their_regions_offset_and_the_segment_keeps_its_own_span() -> None:
     """A word at samples 100..200 of a region starting at 1600 is at 1700..1800; unplaced words have no span."""
     found = [Region("x y z", 1600, 8000)]
     words = [[Word("x", 100, 200, 0.5), Word("y", None, None), Word("z", 300, 400, None, (Word("z1", 300, 400),))]]
@@ -76,14 +76,57 @@ def test_words_are_placed_by_their_regions_offset_and_the_segment_spans_the_plac
     x, y, z = segment.children
     assert (x.span.start_ns, x.span.end_ns) == (ns_of(1700, RATE), ns_of(1800, RATE))  # type: ignore[union-attr]
     assert y.span is None and z.children[0].span == z.span and x.confidence == 0.5
-    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (x.span.start_ns, z.span.end_ns)  # type: ignore[union-attr]
+    assert segment.span is not None
+    assert (segment.span.start_ns, segment.span.end_ns) == (ns_of(1600, RATE), ns_of(8000, RATE))
 
 
 @pytest.mark.logic
-def test_a_segment_with_no_placed_word_has_no_span() -> None:
-    """Unplaced words give no segment span, and the transcript is still valid."""
-    out = from_wire_form(aligned([Region("x", 0, 100)], [[Word("x", None, None)]], 16000, RATE, CLOCK, 20_000_000))
-    assert isinstance(out, Transcript) and out.segments[0].span is None
+def test_an_untimed_segment_spans_all_the_audio_it_was_placed_in_whatever_words_are_placed() -> None:
+    """With no span given the segment spans its whole region, never the hull of the words placed in it."""
+    for words in ([Word("x", 100, 200), Word("y", 300, 400), Word("z", None, None)], [Word("x", None, None)], []):
+        out = from_wire_form(aligned([Region("x y z", 0, 8000, False)], [words], 16000, RATE, CLOCK, 20_000_000))
+        assert isinstance(out, Transcript) and out.segments[0].span is not None
+        assert (out.segments[0].span.start_ns, out.segments[0].span.end_ns) == (0, ns_of(8000, RATE))
+
+
+@pytest.mark.logic
+def test_an_untimed_segment_whose_edge_word_is_unplaced_spans_the_whole_audio() -> None:
+    """`call` is placed and `me Smith` collapsed: the segment has no span from the transcript and spans the audio."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        return "call me Smith", [Word("call", 1600, 6400), Word("me", 19200, 19200), Word("Smith", 19200, 19200)]
+
+    result = _serve(fx.segment("call me Smith"), place=place, kind="aligner")
+    [segment] = fx.read(result).segments
+    assert [w.span is None for w in segment.children] == [False, True, True]
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (0, 2 * fx.NS)
+
+
+@pytest.mark.logic
+def test_a_segment_with_a_span_keeps_it_whatever_words_are_placed() -> None:
+    """A segment's given span is never shrunk to the placed words: none placed, one placed or an edge word unplaced."""
+    region = Region("call me Smith", 1600, 8000)
+    for words in (
+        [Word("call", None, None), Word("me", None, None), Word("Smith", None, None)],
+        [Word("call", 100, 400), Word("me", None, None), Word("Smith", None, None)],
+        [Word("call", 100, 400), Word("me", 4000, 4400), Word("Smith", None, None)],
+    ):
+        [segment] = from_wire_form(aligned([region], [words], 16000, RATE, CLOCK, 20_000_000)).segments  # type: ignore[attr-defined]
+        assert segment.span is not None
+        assert (segment.span.start_ns, segment.span.end_ns) == (ns_of(1600, RATE), ns_of(8000, RATE))
+
+
+@pytest.mark.logic
+def test_a_word_crossing_the_segments_edge_leaves_the_segment_span_whole() -> None:
+    """A word that reaches across the edge has no span after `serve`, and the segment still spans the region."""
+
+    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+        return "call me", [Word("call", 1000, 1400), Word("me", region.end - 100, region.end + 300)]
+
+    result = _serve(fx.segment("call me", (0, fx.NS // 2)), place=place, kind="aligner")
+    [segment] = fx.read(result).segments
+    assert [w.span is None for w in segment.children] == [False, True]
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (0, fx.NS // 2)
 
 
 @pytest.mark.logic
@@ -123,9 +166,8 @@ def test_a_segment_that_cannot_be_placed_keeps_its_words_unplaced_and_the_others
     result = _serve(fx.segment("good one", (0, fx.NS)), fx.segment("bad", (fx.NS, 2 * fx.NS)), place=place)
     first, second = fx.read(result).segments
     assert first.span is not None and all(w.span is not None for w in first.children)
-    assert (
-        second.text == "bad" and second.span is None and [(w.text, w.span) for w in second.children] == [("bad", None)]
-    )
+    assert second.text == "bad" and [(w.text, w.span) for w in second.children] == [("bad", None)]
+    assert second.span is not None and (second.span.start_ns, second.span.end_ns) == (fx.NS, 2 * fx.NS)
 
 
 @pytest.mark.logic
@@ -172,7 +214,8 @@ def test_a_segment_with_no_span_over_the_limit_fails_the_item_telling_to_segment
     result = _serve(fx.segment("long"), place=place)
     assert isinstance(result["error"], ContentFault) and "segment the audio first" in str(result["error"])
     spanned = _serve(fx.segment("good", (0, fx.NS)), fx.segment("long", (fx.NS, 2 * fx.NS)), place=place)
-    assert fx.read(spanned).segments[1].span is None
+    long = fx.read(spanned).segments[1]
+    assert long.span is not None and (long.span.start_ns, long.span.end_ns) == (fx.NS, 2 * fx.NS)
 
 
 @pytest.mark.logic
@@ -324,7 +367,8 @@ def test_an_item_with_a_placed_segment_that_left_a_word_without_a_span_succeeds_
     )
     assert "outputs" in result
     short, placed = fx.read(result).segments
-    assert short.span is None and [(w.text, w.span is None) for w in placed.children] == [("in", False), ("out", True)]
+    assert short.span is not None and (short.span.start_ns, short.span.end_ns) == (0, 10_000_000)
+    assert [(w.text, w.span is None) for w in placed.children] == [("in", False), ("out", True)]
     assert [n["segment"] for n in result["notes"]] == [0, 1]
 
 

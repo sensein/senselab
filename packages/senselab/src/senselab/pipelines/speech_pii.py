@@ -1,0 +1,124 @@
+"""`speech_pii`: the personally identifying speech in a video's soundtrack, masked in the soundtrack.
+
+`build(config)` takes one `Video` (`video`) and gives `audio` (the masked soundtrack, as demuxed), `masked` (the
+`Intervals` that were masked), `spans` (`TextSpans` over the transcript's text) and `transcript` (words placed on the
+video's clock): `multimodal.demux`; a mono copy (`signal.channels`) resampled to the ASR model's rate
+(`signal.resample`); `audio.speech_to_text` at segment level; `audio.align`, which places the words of its segments;
+`text.pii_spans` over the aligned transcript; `audio.redact` of the demuxed audio by those spans. The run config's
+`pipelines.speech_pii` mapping gives `pad_s` and `fill` (required) and may give `bleep_hz` (with `fill` `bleep`),
+`language`, `family`, `asr_model` and `align_model`; the aligner defaults to `data/pipelines/speech_pii.yaml`'s and the
+ASR model to the catalogue's. The execution profile picks each node's backend, `text.pii_spans` included.
+"""
+
+from importlib import resources
+from typing import Any
+
+from senselab_core.kernel.pipeline import Pipeline, PipelineError
+from senselab_core.runtime.catalogue import UnknownModel
+from senselab_core.runtime.config import load_yaml
+from senselab_core.runtime.layers import LoadedProfile
+
+import senselab as sl
+from senselab._api.call import ApiError
+from senselab._api.packaged import CATALOGUE
+from senselab.pipelines import run_config_section
+
+NAME = "speech_pii"
+REQUIRED = ("pad_s", "fill")
+OPTIONAL = ("bleep_hz", "language", "family", "asr_model", "align_model")
+SETTINGS = (*REQUIRED, *OPTIONAL)
+"""The keys of `pipelines.speech_pii` that `build` reads."""
+EXAMPLE = {"pipelines": {NAME: {"pad_s": 0.0, "fill": "silence"}}}
+"""Run-config overrides `packaged_pipelines` builds the listing from: the margin and the fill have no default."""
+SETTINGS_FILE = "speech_pii.yaml"
+SETTINGS_FORMAT = "pipeline-settings@1.0"
+
+
+def packaged_settings() -> dict[str, Any]:
+    """Return the packaged settings: the `align_model` the aligner defaults to.
+
+    Raises:
+        ValueError: if the file is not a `pipeline-settings@1.0`; the message names the tag it has.
+    """
+    raw = load_yaml(resources.files("senselab").joinpath("data", "pipelines", SETTINGS_FILE), SETTINGS_FILE)
+    if raw.get("format") != SETTINGS_FORMAT:
+        raise ValueError(f"{SETTINGS_FILE} is tagged {raw.get('format')!r}, not the {SETTINGS_FORMAT} this build reads")
+    return {k: v for k, v in raw.items() if k != "format"}
+
+
+def settings(config: LoadedProfile | None) -> dict[str, Any]:
+    """Return `pipelines.speech_pii` of the run config `config`, the packaged aligner filled in.
+
+    Raises:
+        PipelineError: `config` is no run config, the section is missing or no mapping, it lacks `pad_s` or `fill`, it
+            has another key, or a model is not text.
+    """
+    found = run_config_section(config, NAME, REQUIRED, SETTINGS)
+    for key in ("asr_model", "align_model"):
+        if key in found and not isinstance(found[key], str):
+            raise PipelineError(f"pipelines.{NAME}.{key} of the run config is text, not {type(found[key]).__name__}")
+    return {**packaged_settings(), **found}
+
+
+def _model(model: str | None, key: str) -> tuple[str | None, str]:
+    """Return the pinned reference of `model` and its catalogue id; with none, None and the ASR default's id."""
+    if model is None:
+        return None, CATALOGUE.default("audio.speech_to_text").id
+    model_id = model.split("@", 1)[0]
+    try:
+        entry = CATALOGUE.entry(model_id)
+    except UnknownModel as err:
+        raise PipelineError(f"pipelines.{NAME}.{key}: {err}") from err
+    return (model if "@" in model else f"{model_id}@{entry.revision}"), model_id
+
+
+def _rate(asr_id: str, align_id: str) -> int:
+    """Return the sampling rate the ASR model takes, which the aligner must take too."""
+    targets = CATALOGUE.input_targets(asr_id)
+    if "audio_rate" not in targets:
+        raise PipelineError(f"the catalogue states no audio_rate for {asr_id}")
+    limit = CATALOGUE.entry(align_id).max_input
+    if limit is None or limit.sampling_rate != targets["audio_rate"]:
+        raise PipelineError(f"{align_id} does not take the {targets['audio_rate']} Hz of {asr_id}")
+    rate: int = targets["audio_rate"]
+    return rate
+
+
+def build(config: LoadedProfile | None = None) -> Pipeline:
+    """Return the pipeline over `video`, its settings read from `config` (`settings`).
+
+    Raises:
+        PipelineError: as `settings` reads `config`, a model is not in the catalogue or the aligner does not take the
+            ASR model's rate, or a node's params refuse the settings.
+    """
+    given = settings(config)
+    asr, asr_id = _model(given.get("asr_model"), "asr_model")
+    align, align_id = _model(given["align_model"], "align_model")
+    rate = _rate(asr_id, align_id)
+    try:
+        redact = sl.audio.Redact(pad_s=given["pad_s"], fill=given["fill"], bleep_hz=given.get("bleep_hz"))
+    except ApiError as err:
+        raise PipelineError(f"pipelines.{NAME}: {err}") from err
+    pipeline = Pipeline(NAME)
+    sound = pipeline.add(sl.multimodal.Demux(), id="demux", video=pipeline.input("video", "Video"))
+    mono = pipeline.add(sl.signal.Channels(op="mean"), id="mono", series=sound.out.audio)
+    resampled = pipeline.add(sl.signal.Resample(target_rate=rate), id="rate", series=mono.out.channels)
+    heard = pipeline.add(
+        sl.audio.SpeechToText(asr, language=given.get("language"), timestamps="segment"),
+        id="asr",
+        audio=resampled.out.series,
+    )
+    placed = pipeline.add(
+        sl.audio.Align(align, language=given.get("language")),
+        id="align",
+        audio=resampled.out.series,
+        transcript=heard.out.transcript,
+    )
+    found = pipeline.add(sl.text.PiiSpans(family=given.get("family")), id="pii", text=placed.out.transcript)
+    masked = pipeline.add(
+        redact, id="redact", audio=sound.out.audio, spans=found.out.spans, transcript=placed.out.transcript
+    )
+    pipeline.output(
+        audio=masked.out.audio, masked=masked.out.masked, spans=found.out.spans, transcript=placed.out.transcript
+    )
+    return pipeline

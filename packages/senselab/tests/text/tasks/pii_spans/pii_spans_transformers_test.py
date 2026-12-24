@@ -190,7 +190,8 @@ def test_profile_edit_changes_the_key() -> None:
     spec = REGISTRY.spec("text.pii_spans")
     backend = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "transformers")
     entry = CATALOGUE.entry(worker.MODEL_ID)
-    placed = resolve_execution(spec, entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE)
+    only = ExecutionProfile.load("laptop", {"stack_preferences": {"text.pii_spans": ["transformers"]}})
+    placed = resolve_execution(spec, entry, only, HOST, REGISTRY, CATALOGUE)
 
     def key(profile: dict[str, Any]) -> Any:  # noqa: ANN401
         params = spec.params.model_validate({"profile": profile})
@@ -210,10 +211,10 @@ def test_backend_serves_the_catalogue_model_and_declares_its_isolated_env() -> N
     entry = CATALOGUE.entry(worker.MODEL_ID)
     assert list(entry.backends) == ["transformers", "vllm"] and spec.stack in entry.stacks
     assert list(entry.default_for) == ["text.pii_spans"]
-    placed = resolve_execution(
-        REGISTRY.spec("text.pii_spans"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE
-    )
+    only = ExecutionProfile.load("laptop", {"stack_preferences": {"text.pii_spans": ["transformers"]}})
+    placed = resolve_execution(REGISTRY.spec("text.pii_spans"), entry, only, HOST, REGISTRY, CATALOGUE)
     assert placed.backend.name == "transformers"
+    assert spec.device_memory_bytes == 73079 * 2**20
 
 
 @pytest.mark.contract

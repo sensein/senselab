@@ -213,16 +213,6 @@ def test_eer_is_invariant_to_a_monotone_rescoring() -> None:
     ("module", "inputs", "params"),
     [
         (wer, {"reference": transcript(""), "hypothesis": transcript("a")}, {}),
-        (
-            der,
-            {
-                "reference": turns(("A", 0, 1)),
-                "hypothesis": Intervals(
-                    start_ns=[0], end_ns=[1], label=numpy.array(["x"]), clock_id="other", time_step_ns=STEP_NS
-                ),
-            },
-            {},
-        ),
         (der, {"reference": turns(("A", 3, 3)), "hypothesis": turns(("x", 0, 1))}, {}),
         (eer, {"trials": trials([0.9, 0.8], [True, True])}, {}),
         (
@@ -238,7 +228,6 @@ def test_eer_is_invariant_to_a_monotone_rescoring() -> None:
     ],
     ids=[
         "wer-empty",
-        "der-clock",
         "der-silent",
         "eer-one-kind",
         "span-f1-text",

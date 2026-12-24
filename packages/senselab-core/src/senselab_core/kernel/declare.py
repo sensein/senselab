@@ -191,7 +191,11 @@ def _check_plain(t: object, where: str, seen: set[type[BaseModel]]) -> None:
 
 
 class InputsAgree(Frozen):
-    """The two input ports `ports` hold values with equal `property`."""
+    """The two input ports `ports` hold values with equal `property`; one list port named twice, its members.
+
+    For `clock_id`, a recording's clock and every clock any other value carries (`clocks_in`) are one live clock in the
+    run, which the runtime checks from references before a job is looked up.
+    """
 
     kind: Literal["inputs_agree"] = "inputs_agree"
     ports: tuple[str, str]
@@ -352,13 +356,13 @@ class TaskSpec(Frozen):
         return self
 
     def check_inputs(self, values: Mapping[str, object]) -> None:
-        """Check each `InputsAgree` constraint against the input values by port.
+        """Check each `InputsAgree` constraint but clock agreement, which the runtime checks by reference, on `values`.
 
         Raises:
             InconsistentInputs: two inputs differ in a property the task declares they share.
         """
         for c in self.constraints:
-            if isinstance(c, InputsAgree):
+            if isinstance(c, InputsAgree) and c.property != "clock_id":
                 first, second = (getattr(values[p], c.property) for p in c.ports)
                 if first != second:
                     raise InconsistentInputs(
@@ -514,8 +518,10 @@ class BackendSpec(Frozen):
     by input port, the concrete kernel type it reads through a port the task declares as a protocol. `supports`
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
-    packaged files its implementation reads (`DataPath`). `launch_variables` are environment variables its worker's
-    process is started with, over the profile's (`launch.worker_variables`), and so enter the worker's launch digest.
+    packaged files its implementation reads (`DataPath`). `device_memory_bytes` is the device memory, in bytes, a GPU
+    must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
+    much. `launch_variables` are environment variables its worker's process is started with, over the profile's
+    (`launch.worker_variables`), and so enter the worker's launch digest.
     """
 
     task: NonEmptyStr
@@ -543,6 +549,7 @@ class BackendSpec(Frozen):
     launch_variables: StrMap = FrozenMapping({})
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
+    device_memory_bytes: int | None = Field(default=None, gt=0)
 
     @field_validator("launch_variables")
     @classmethod

@@ -37,13 +37,12 @@ from senselab_core.kernel.graph import (
     node_splits,
     order,
 )
-from senselab_core.kernel.identity import IdentityPolicy, InputIdentity, ReusePolicy
+from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.kernel.rounds import at_round, loop_round, round_of
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import (
     ABSENT_SETTLED,
-    absent_read,
     from_pydra,
     refuse_absent_nodes,
     settled_absent,
@@ -51,7 +50,6 @@ from senselab_core.runtime.execution.absence import (
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.compiler import (
     compile_plan,
-    feeds,
     graph_node,
     hoisted_paths,
     job_node,
@@ -59,14 +57,12 @@ from senselab_core.runtime.execution.compiler import (
 )
 from senselab_core.runtime.execution.events import EventKind, EventLog, LoopEnd, run_dir_of
 from senselab_core.runtime.execution.executor import (
-    ElementRef,
     EntryAddress,
     FaultRecord,
     JobRef,
     NoProgress,
     PlanFragment,
     QueueHeld,
-    Read,
     ResultRef,
     RunCancelled,
     Unplaced,
@@ -77,7 +73,6 @@ from senselab_core.runtime.execution.fragments import (
     fragment_jobs,
     job_units,
     node_fragment,
-    upstream_ref,
 )
 from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale, used
 from senselab_core.runtime.execution.nodes import (
@@ -87,10 +82,9 @@ from senselab_core.runtime.execution.nodes import (
     input_refs,
     plan_config,
     plan_keys,
-    port_input,
 )
 from senselab_core.runtime.execution.outcomes import ref_of
-from senselab_core.runtime.execution.outputs import HELD_VALUE, held_form
+from senselab_core.runtime.execution.outputs import HELD_VALUE, JobClocks, framed, held_form
 from senselab_core.runtime.execution.portable import (
     CarriedJob,
     JobCarry,
@@ -102,6 +96,7 @@ from senselab_core.runtime.execution.portable import (
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
+from senselab_core.runtime.execution.reads import failed_read, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, read_held
@@ -113,7 +108,6 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import attempt_scope
 from senselab_core.runtime.storage import PRIVATE_DIR, StorageDir, private_dir
 from senselab_core.vendor.pydra.compose.workflow import WorkflowTask
-from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.context import job_context as pydra_context
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
@@ -338,49 +332,6 @@ def element_of(index: object) -> tuple[int, ...]:
     return () if index is None else (int(cast(int, index)),)
 
 
-def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs and the results they read
-    placed: Plan,
-    node: str,
-    graph: GraphRunner,
-    jobs: Mapping[tuple[int, ...], Job],
-    refs: Mapping[Job, ResultRef],
-    entries: Mapping[EntryAddress, ResultRef],
-    policy: IdentityPolicy,
-) -> dict[tuple[int, ...], dict[str, list[Read]]]:
-    """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
-
-    The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order,
-    each read at the port and item of the reference it resolved to (a list's in order). An input pydra reads through a
-    nested workflow (a pipeline's input or output, or a route's merged output), or whose absent members its mode
-    dropped, reads the result `entries` holds of each reference. An accepted `Absent` is read as itself, its identity
-    under `policy`, naming the output identity of the job that gave it when one did (`absent_read`).
-    """
-    ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
-    found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
-    for element, job in jobs.items():
-        upstream = graph.upstream(job) if ports else {}
-        read: dict[str, list[Read]] = {}
-        for port in ports:
-            field = port_input(port)
-            resolved = getattr(job.task, field)
-            held = resolved if isinstance(resolved, list) else [resolved]
-            named = upstream.get(field) or []
-            paired = len(named) == len(held) and all(j in refs for j, _ in named)
-            read[port] = [
-                absent_read(r, policy, refs[named[i][0]].output_identity if paired else None)
-                if isinstance(r, PydraAbsent)
-                else upstream_ref(refs[named[i][0]] if paired else entries[r.entry], r.port, _item(r))
-                for i, r in enumerate(held)
-            ]
-        found[element] = read
-    return found
-
-
-def _item(resolved: object) -> int | None:
-    """Return the item a resolved reference reads: an `ElementRef`'s index, else None for the whole port."""
-    return resolved.index if isinstance(resolved, ElementRef) else None
-
-
 def graph_result(store: SenselabStore, job: Job, outputs: Mapping[str, object]) -> Result:
     """Return the graph runner's result of `job` holding `outputs`, recorded in `store`."""
     result = Result(
@@ -540,7 +491,7 @@ class _Driver:
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
         self.refs: dict[Job, ResultRef] = {}
-        self.entries: dict[EntryAddress, ResultRef] = {}
+        self.entries: dict[EntryAddress, dict[JobRef, ResultRef]] = {}
         self.first: dict[tuple[str, str], ResultRef] = {}
         self.twins: dict[str, dict[tuple[int, ...], Job]] = {}
         self.held: list[tuple[str, str]] = []
@@ -609,7 +560,7 @@ class _Driver:
         while True:
             self._check_cancel()
             rnd = graph.ready()
-            progressed = self._settle_round(rnd)
+            progressed = self._settle_round(graph, rnd)
             progressed = self._dispatch(graph, rnd.dispatch) or progressed
             if progressed:
                 self.moved = time.monotonic()
@@ -640,7 +591,7 @@ class _Driver:
                 with contextlib.suppress(Exception):
                     self.session.pool.cancel(handle)
 
-    def _settle_round(self, rnd: Round) -> bool:
+    def _settle_round(self, graph: GraphRunner, rnd: Round) -> bool:
         """Take what pydra settled: twins, absent jobs and nodes, unrunnable elements and the loops that ended.
 
         A twin of a failed job fails, of a cancelled one is cancelled, else it is served with the round.
@@ -654,7 +605,7 @@ class _Driver:
             record_loop_end(job, end, run_dir_of(self.placed.hash, self.session.run_root))
         for settled in rnd.settled:
             if settled.how == "shared":
-                self._shared(settled.job)
+                self._shared(graph, settled.job)
             elif settled.how in ABSENT_SETTLED:
                 held = from_pydra(settled_absent(settled))
                 for leaf, element in settled_leaves(settled.job, self.placed.graph, self.hoisted):
@@ -691,21 +642,46 @@ class _Driver:
             else:
                 self._cancelled(leaf, element, upstream)
 
-    def _shared(self, job: Job) -> None:
+    def _shared(self, graph: GraphRunner, job: Job) -> None:
+        """Hold a twin pydra settled as shared as the first job's result on the twin's own clocks (`_own_clocks`).
+
+        Its readers are formed from this reference, possibly before the twin's served batch. A twin that reads a
+        failed result, or whose clocks refuse it, is settled failed, for pydra too, so it fails its own element alone.
+        """
         node, element = _senselab(job)
         if node is None:
             return
         if job.slot in self.withdrawn:
             self._cancelled(node, element)
             return
-        ref = _at(self.first[job.slot], node, element)
+        first = _at(self.first[job.slot], node, element)
+        own = failed_read(self.placed, node, graph, job, self.refs) or self._own_clocks(graph, node, element, job)
+        refused = isinstance(own, FaultRecord) and first.failure is None
+        ref = (
+            ResultRef(job=first.job, key_digest=first.key_digest, failure=own)
+            if isinstance(own, FaultRecord)
+            else framed(first, own)
+        )
         self.refs[job] = ref
+        if ref.entry is not None:
+            self.entries.setdefault(ref.entry, {})[ref.job] = ref
         if element in self.results.get(node, {}) or element in self.twins.get(node, {}):
             return  # the same senselab job: a gather's copy of its node
-        if ref.failure is not None:
-            self.settle(node, ref)
-        else:
+        if ref.failure is None:
             self.twins.setdefault(node, {})[element] = job
+            return
+        self.settle(node, ref)
+        if refused:
+            graph.complete(job, Failed(ElementFailed(ref.failure)))
+
+    def _own_clocks(self, graph: GraphRunner, node: str, element: tuple[int, ...], job: Job) -> JobClocks | FaultRecord:
+        """Return the clocks of `job` (`fragment_jobs`), or the fault that refuses them (`job_clocks`)."""
+        reads = upstream_reads(
+            self.placed, node, graph, {element: job}, self.refs, self.entries, self.run.identity_policy
+        )
+        fragment = node_fragment(self.placed, node, reads=reads, elements=[element])
+        [formed], _ = fragment_jobs(fragment, self.placed, self.values)
+        return formed.clocks
 
     def _dispatch(self, graph: GraphRunner, jobs: Sequence[Job]) -> bool:
         """Send `jobs` and the twins to serve as one round to the pool; return whether any job was settled here."""
@@ -760,6 +736,17 @@ class _Driver:
         refusal = next((getattr(type(j.task), "senselab_refusal", None) for j in batch.jobs.values()), None)
         if refusal is not None:
             self._unsent(graph, batch, list(batch.jobs), refusal)
+            return []
+        for element, job in list(batch.jobs.items()):
+            failure = failed_read(self.placed, batch.node, graph, job, self.refs)
+            if failure is not None:
+                self._given(
+                    graph,
+                    batch,
+                    ResultRef(job=self._job_ref(batch.node, element), key_digest=job.checksum, failure=failure),
+                )
+                del batch.jobs[element]
+        if not batch.jobs:
             return []
         try:
             fragment = node_fragment(
@@ -840,7 +827,8 @@ class _Driver:
         record_reuse(
             CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, stored, self.session.run_root
         )
-        return first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
+        served = first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
+        return framed(served, carry.job.clocks if isinstance(carry.job.clocks, JobClocks) else JobClocks())
 
     def _stopped(self) -> bool:
         """Whether no job is sent any more: the run is cancelled, or the pool held its jobs."""
@@ -900,9 +888,9 @@ class _Driver:
         batch.given.add(element)
         self.settle(batch.node, ref)
         self.first.setdefault(job.slot, ref)
+        self.refs[job] = ref
         if batch.served:
             return
-        self.refs[job] = ref
         if ref.failure is not None:
             graph.complete(job, Failed(ElementFailed(ref.failure)))
             return
@@ -944,7 +932,7 @@ class _Driver:
         """Hold `ref` as its element's result and log it `failed`, `cache_hit` or `finished`."""
         self.results.setdefault(node, {})[ref.job.element] = ref
         if ref.entry is not None:
-            self.entries.setdefault(ref.entry, ref)
+            self.entries.setdefault(ref.entry, {})[ref.job] = ref
         kind: EventKind = "failed" if ref.failure is not None else "cache_hit" if ref.served else "finished"
         self.log(
             kind,
@@ -954,6 +942,7 @@ class _Driver:
             failure=ref.failure,
             output=ref.output_identity,
             entry=ref.entry,
+            served_on=ref if ref.entry else None,
             reuse=ref.served,
         )
         for note in ref.notes:
@@ -969,6 +958,7 @@ class _Driver:
         failure: FaultRecord | None = None,
         output: str | None = None,
         entry: EntryAddress | None = None,
+        served_on: ResultRef | None = None,
         reuse: str | None = None,
         upstream: tuple[str, ...] = (),
         absent: Absent | None = None,
@@ -986,6 +976,7 @@ class _Driver:
             env=placement.env,
             output=output,
             entry=entry,
+            served_on=served_on,
             reuse=reuse,
             upstream=upstream,
             absent=absent,
@@ -1015,9 +1006,10 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
 
     `nodes` are the graph runner's jobs of the compiled node, in the fragment's order, whose checksum each `JobCarry`
     names. No input is read: each job's graph inputs are held once per identity by `inputs` and located by port, and
-    its upstream inputs are references. The backend's env is opened and its license checked once; each job's stamps
-    are checked, its formation picked by its length and its lookup context built: the context of running it when the
-    session's workers run on this host (`PoolSession.here`), else the declared one. The coordinator looks a job up
+    its upstream inputs are references. A job its clocks refuse (`job_clocks`) fails here, before any lookup. The
+    backend's env is opened and its license checked once; each job's stamps are checked, its formation picked by its
+    length and its lookup context built: the context of running it when the session's workers run on this host
+    (`PoolSession.here`), else the declared one. The coordinator looks a job up
     (`JobCarry.lookup`) in the first case, or under a `tolerant` policy with no verify sampling, the one rule no
     measured numerics decide.
 
@@ -1039,7 +1031,8 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
         picked, unrecorded = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
         gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))
-        failure = gap or stale(job) or keyed_lock_fault(given.ref, node.task, env)
+        refused = job.clocks if isinstance(job.clocks, FaultRecord) else None
+        failure = refused or gap or stale(job) or keyed_lock_fault(given.ref, node.task, env)
         if failure is not None:
             made.append(failure)
             continue

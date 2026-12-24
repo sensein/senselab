@@ -1,0 +1,4 @@
+# Packaged settings of the `speech_pii` pipeline; the derivation of each is in config-derivations.md.
+format: pipeline-settings@1.0
+# The model that places the words of the ASR's segments before redaction; no catalogue model is the default of audio.align.
+align_model: Qwen/Qwen3-ForcedAligner-0.6B

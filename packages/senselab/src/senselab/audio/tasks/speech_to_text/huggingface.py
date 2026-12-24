@@ -59,7 +59,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="3",
+    version="7",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -272,10 +272,11 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
 ) -> Transcript:
     """Return the `Transcript` of one pipeline output at the `timestamps` level, its times on a `time_step_ns` grid.
 
-    `word` gives one segment dividing into words, `segment` one node per timed chunk, `none` one untimed segment; an
-    empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the transcript carries
-    `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when the captured tokens
-    divide into exactly the pipeline's words, and none otherwise.
+    `word` gives one segment spanning the audio and dividing into words, `segment` one node per timed chunk (never
+    shorter than the pipeline timed it; a chunk with no duration spans the gap between its neighbours), `none` one
+    untimed segment; an empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the
+    transcript carries `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when
+    the captured tokens divide into exactly the pipeline's words, and none otherwise.
     """
     extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
     over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns)
@@ -293,12 +294,52 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
         timed.append((str(chunk["text"]).strip(), span))
         floor = span.end_ns
     if timestamps == "segment":
-        segments = tuple(TranscriptNode(text=t, span=s, confidence=mean if len(timed) == 1 else None) for t, s in timed)
+        spans = _segment_spans([c["timestamp"] for c in chunks], clock_id, duration_ns)
+        texts = [t for t, _ in timed]
+        segments = tuple(
+            TranscriptNode(text=t, span=sp, confidence=mean if len(texts) == 1 else None) for t, sp in zip(texts, spans)
+        )
         return over(segments=segments)
     scores = _word_scores(block, decode, special_token_ids, len(timed))
     words = tuple(TranscriptNode(text=t, span=s, confidence=c) for (t, s), c in zip(timed, scores))
-    whole = Span(start_ns=timed[0][1].start_ns, end_ns=timed[-1][1].end_ns, clock_id=clock_id)
-    return over(segments=(TranscriptNode(text=text, span=whole, confidence=mean, children=words),))
+    return over(segments=(TranscriptNode(text=text, span=extent, confidence=mean, children=words),))
+
+
+def _segment_spans(stamps: Sequence[Sequence[float | None]], clock_id: str, duration_ns: int) -> list[Span]:
+    """Return the span of each chunk of `stamps` (the pipeline's `(start, end)` in seconds), never shorter than it says.
+
+    A chunk with a duration, in order or overlapping the one before, keeps its own times; a missing start is the end
+    of the chunks before, a missing end the audio's end. A chunk that starts before the end of the chunks before it and
+    ends no later, or ends no later than it starts (the model did not time its speech), lies after the end of the
+    chunks before it and before the next chunk that starts in order, or the audio's end: it spans that gap, from its
+    own start when that is earlier and to its own start when that is later. A chunk with no duration in order and no gap
+    around it keeps its span of no length.
+    """
+    raw: list[tuple[int, int]] = []
+    floors: list[int] = []
+    floor = 0
+    for start_s, end_s in stamps:
+        a = floor if start_s is None else min(duration_ns, max(0, round(start_s * NS_PER_S)))
+        b = duration_ns if end_s is None else min(duration_ns, max(0, round(end_s * NS_PER_S)))
+        raw.append((a, b))
+        floors.append(floor)
+        if b > a:
+            floor = max(floor, b)
+    spans: list[Span] = []
+    for i, (a, b) in enumerate(raw):
+        before = floors[i]
+        after = next((a2 for j, (a2, b2) in enumerate(raw[i + 1 :], i + 1) if b2 > a2 >= floors[j]), duration_ns)
+        gap_end = max(before, after)
+        if b > a and (a >= before or b > before):
+            lo, hi = a, b
+        elif b > a:
+            lo, hi = a, max(b, gap_end)
+        elif a >= before:
+            lo, hi = (before, max(gap_end, a)) if gap_end > before else (a, a)
+        else:
+            lo, hi = a, gap_end
+        spans.append(Span(start_ns=lo, end_ns=hi, clock_id=clock_id))
+    return spans
 
 
 def _word_scores(

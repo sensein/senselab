@@ -101,17 +101,13 @@ def aligned(  # noqa: PLR0913 - the regions and their words, the audio's length,
 ) -> dict[str, Any]:
     """Return the `transcript@3.0` wire form with a segment per region, dividing into its `words`.
 
-    A word's samples are relative to its region; the segment spans its first placed word's start to its last's end,
-    and has none when no word is placed. The extent is the whole audio on its clock, the times on a `step_ns` grid.
+    A word's samples are relative to its region. A segment spans its region: the span the transcript gave it, or all
+    the audio it was placed in when it gave none, and never the hull of the words placed in it, so a word left without
+    a span is still inside it. The extent is the whole audio on its clock, the times on a `step_ns` grid.
     """
     segments = []
     for region, placed in zip(regions_, words, strict=True):
-        times = [(w.start, w.end) for w in placed if w.start is not None and w.end is not None]
-        whole = (
-            None
-            if not times
-            else _span(min(s for s, _ in times), max(e for _, e in times), region.start, rate, clock_id)
-        )
+        whole = _span(0, region.end - region.start, region.start, rate, clock_id) if region.end > region.start else None
         segments.append(node(region.text, whole, None, [_node(w, region.start, rate, clock_id) for w in placed]))
     return doc(segments, extent=span(0, ns_of(total, rate), clock_id), step_ns=step_ns)
 

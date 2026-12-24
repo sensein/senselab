@@ -651,11 +651,15 @@ def test_constraints_name_declared_ports_and_params_and_are_checked_as_data() ->
     spec = _task(
         inputs={"audio": "Audio", "other": "Audio"},
         params=_Bounds,
-        constraints=(InputsAgree(ports=("audio", "other"), property="clock_id"), ParamsOrdered(low="lo", high="hi")),
+        constraints=(
+            InputsAgree(ports=("audio", "other"), property="sampling_rate"),
+            InputsAgree(ports=("audio", "other"), property="clock_id"),
+            ParamsOrdered(low="lo", high="hi"),
+        ),
     )
-    spec.check_inputs({"audio": SimpleNamespace(clock_id="a"), "other": SimpleNamespace(clock_id="a")})
-    with pytest.raises(InconsistentInputs, match="differ in clock_id"):
-        spec.check_inputs({"audio": SimpleNamespace(clock_id="a"), "other": SimpleNamespace(clock_id="b")})
+    spec.check_inputs({"audio": SimpleNamespace(sampling_rate=1), "other": SimpleNamespace(sampling_rate=1)})
+    with pytest.raises(InconsistentInputs, match="differ in sampling_rate"):
+        spec.check_inputs({"audio": SimpleNamespace(sampling_rate=1), "other": SimpleNamespace(sampling_rate=2)})
     spec.check_params(_Bounds(lo=1, hi=2))
     spec.check_params(_Bounds(lo=3))
     with pytest.raises(InconsistentInputs, match="exceeds"):

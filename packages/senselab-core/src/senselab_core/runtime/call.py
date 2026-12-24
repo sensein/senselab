@@ -6,6 +6,7 @@ and no env opens.
 """
 
 import functools
+import os
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -50,7 +51,7 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownMo
 from senselab_core.runtime.compare import RunConfigFile, Thresholds
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.executor import EntryAddress
-from senselab_core.runtime.hardware import HardwareInfo, probe_hardware
+from senselab_core.runtime.hardware import HardwareInfo, probe_hardware, with_visible
 from senselab_core.runtime.identity_policies import config_policy
 from senselab_core.runtime.keys import Placement, request_components
 from senselab_core.runtime.licenses import LicensePolicy, LockRecords, backend_license
@@ -531,6 +532,15 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
 
 
 @functools.cache
+def _probed(timeout_s: float | None, path: str | None, visible: str | None) -> HardwareInfo:
+    return with_visible(probe_hardware(timeout_s=timeout_s))
+
+
 def host_hardware(timeout_s: float | None = None) -> HardwareInfo:
-    """Return this host's hardware, probed once per process and bound, within `timeout_s` (`sizing.device_query_s`)."""
-    return probe_hardware(timeout_s=timeout_s)
+    """Return this host's hardware, probed within `timeout_s` (`sizing.device_query_s`) once per process and bound.
+
+    The probe is kept per `PATH` and `CUDA_VISIBLE_DEVICES`, the variables that decide what it reads, so a probe made
+    under another `nvidia-smi` or another set of visible cards is not this one. It lists the visible cards
+    (`with_visible`), resolved here once.
+    """
+    return _probed(timeout_s, os.environ.get("PATH"), os.environ.get("CUDA_VISIBLE_DEVICES"))

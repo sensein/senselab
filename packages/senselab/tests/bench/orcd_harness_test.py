@@ -825,6 +825,38 @@ def test_profile_refuses_a_class_whose_time_passes_its_partition(
 
 
 @pytest.mark.logic
+def test_profile_puts_the_checked_classes_on_the_partition_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`--partition` moves each checked class to that partition and leaves the others where the site put them."""
+    sinfo = tmp_path / "bin" / "sinfo"
+    sinfo.parent.mkdir()
+    sinfo.write_text("#!/bin/sh\necho 01:00:00\n")
+    sinfo.chmod(sinfo.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{sinfo.parent}{os.pathsep}{os.environ['PATH']}")
+    src = tmp_path / "site.yaml"
+    src.write_text(
+        "resource_classes:\n  cpu:\n    partition: site\n    time_s: 60\n  gpu:\n    partition: site\n    time_s: 60\n"
+    )
+    out = tmp_path / "profile.yaml"
+    assert _drive("profile", "--src", str(src), "--out", str(out), "--classes", "cpu", "--partition", "free") == 0
+    classes = orcd_driver.load_yaml(out, "profile")["resource_classes"]
+    assert (classes["cpu"]["partition"], classes["gpu"]["partition"]) == ("free", "site")
+
+
+@pytest.mark.logic
+def test_pool_prefixes_name_each_pool_under_a_root_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """`pool-prefixes` prints the Slurm name prefix of every pool whose `pool.json` lies under the root, sorted."""
+    for where, pool_id in (("a/x", "p2"), ("b/y/z", "p1"), ("c", "p1")):
+        (tmp_path / where).mkdir(parents=True)
+        (tmp_path / where / "pool.json").write_text(json.dumps({"pool_id": pool_id}))
+    assert _drive("pool-prefixes", "--root", str(tmp_path)) == 0
+    assert capsys.readouterr().out.split() == ["pydra-p1-", "pydra-p2-"]
+    assert _drive("pool-prefixes", "--root", str(tmp_path / "none")) == 0
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.logic
 def test_profile_refuses_an_unset_variable_naming_its_key_and_writes_the_copy_expanded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

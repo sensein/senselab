@@ -7,6 +7,7 @@ from senselab_worker.faults import ContentFault
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import Attestation, EnvLock, ModelIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
+from senselab_core.kernel.time import ClockFrame, TimeAnchor
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.events import Event, LoopEnd, PlacementRecord, PoolHold
 from senselab_core.runtime.execution.executor import (
@@ -25,6 +26,7 @@ from senselab_core.runtime.execution.executor import (
     Unplaced,
     UpstreamRef,
     Validation,
+    ValueClocks,
     WorkerSpec,
 )
 from senselab_core.runtime.execution.services import ServiceEntry
@@ -68,6 +70,17 @@ def register_execution_samples(register: Register) -> None:
     """Register the samples of every type here through `register` (`values.register_samples`)."""
     grids = (BucketGrid.load_default(), BucketGrid(id="g", edges_ns=(5,)))
     register(BucketGrid, lambda: list(grids), invalid_updates=[{"id": ""}, {"edges_ns": ()}, {"edges_ns": (2, 1)}])
+    live = TimeAnchor(clock_id="s", absolute_start_ns=2**60).model_dump()
+    register(
+        ClockFrame,
+        lambda: [ClockFrame(), ClockFrame.of({"a": TimeAnchor(clock_id="s", absolute_start_ns=2**60)})],
+        invalid_updates=[{"pairs": (("b", live), ("a", live))}, {"pairs": (("a", live), ("a", live))}],
+    )
+    register(
+        ValueClocks,
+        lambda: [ValueClocks(), ValueClocks(names=("a", "b"), recording="a")],
+        invalid_updates=[{"names": ("",)}, {"recording": ""}],
+    )
     jobs = (JobRef(plan_hash=_PLAN, node="n", element=(0,)), JobRef(plan_hash=_PLAN, node="n", element=(1,)))
     register(JobRef, lambda: list(jobs), invalid_updates=[{"plan_hash": "x"}, {"element": (-1,)}, {"node": "a.b"}])
     faults = (
@@ -120,7 +133,7 @@ def register_execution_samples(register: Register) -> None:
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@11.0"},
+            {"format": "plan-fragment@12.0"},
             {"format": "plan-fragment@4.0"},
             {"inputs": ()},
             {"jobs": ()},
@@ -396,7 +409,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
             ),
         ],
         invalid_updates=[
-            {"format": "run-event@10.0"},
+            {"format": "run-event@12.0"},
             {"entry": _OTHER_ENTRY.model_dump()},
             {"kind": "other"},
             {"attempt": ""},

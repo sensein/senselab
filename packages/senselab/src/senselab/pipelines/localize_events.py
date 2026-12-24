@@ -11,13 +11,13 @@ the model's rate (`signal.resample`), `signal.windows` of its frames, `signal.cr
 `video/data/localize_events.yaml`'s.
 """
 
-from collections.abc import Mapping
 from typing import Any
 
-from senselab_core.kernel.pipeline import Pipeline, PipelineError
+from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
+from senselab.pipelines import run_config_section
 from senselab.video.tasks.localize_events.api import packaged_settings
 
 NAME = "localize_events"
@@ -43,18 +43,7 @@ def settings(config: LoadedProfile | None) -> dict[str, Any]:
         PipelineError: `config` is no run config, the section is missing or no mapping, it lacks `instruction` or
             `labels`, or it has another key.
     """
-    if config is None or config.kind != "run":
-        raise PipelineError(f"{NAME} reads a run config giving pipelines.{NAME}.instruction and labels")
-    section = config.document.get("pipelines")
-    found = section.get(NAME) if isinstance(section, Mapping) else None
-    if not isinstance(found, Mapping):
-        raise PipelineError(f"pipelines.{NAME} of the run config is a mapping with {list(REQUIRED)}")
-    unknown, missing = sorted(set(found) - set(SETTINGS)), [k for k in REQUIRED if k not in found]
-    if unknown or missing:
-        raise PipelineError(
-            f"pipelines.{NAME} of the run config lacks {missing} or has unknown {unknown}; its keys are "
-            f"{list(SETTINGS)}"
-        )
+    found = run_config_section(config, NAME, REQUIRED, SETTINGS)
     packaged = packaged_settings()
     defaults = {
         "length_s": packaged.window.length_s,

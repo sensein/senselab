@@ -25,7 +25,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.job import read_inputs
-from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port
+from senselab_core.runtime.execution.outputs import OutputTypeMismatch, read_port, value_clocks
 from senselab_core.runtime.planner import Plan, plan
 
 BYTES = RunConfig(config=RunConfigFile.load({"identity": {"policy": "bytes"}}))
@@ -73,6 +73,7 @@ def _split_result(placed: Plan) -> ResultRef:
         port_hashers={"segments": EXACT_SLICE},
         element_identities={"segments": identities},
         element_hashers={"segments": (EXACT_SLICE,) * len(identities)},
+        element_clocks={"segments": tuple(value_clocks(segment(letter, i)) for i, letter in enumerate(LETTERS))},
     )
 
 

@@ -90,11 +90,34 @@ def slurm_limit_s(partition: str) -> float | None:
     return int(days or 0) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
 
 
+def _fitted(classes: dict[str, Any], args: argparse.Namespace) -> list[str]:
+    """Apply `--worker-time-s` to every class and `--partition` to the checked ones; return why a checked one fails."""
+    chosen = set(args.classes.split(",")) if args.classes else set(classes)
+    refused = []
+    for name, spec in classes.items():
+        if args.worker_time_s is not None:
+            spec["time_s"] = min(spec["time_s"], args.worker_time_s)
+        if name not in chosen:
+            continue
+        if args.partition:
+            spec["partition"] = args.partition
+        partition = str(spec.get("partition") or "")
+        if not partition:
+            refused.append(f"{name} names no partition")
+            continue
+        limit = slurm_limit_s(partition)
+        print(f"class {name}: time_s {spec['time_s']}, partition {partition!r}, partition limit {limit}")
+        if limit is not None and spec["time_s"] > limit:
+            refused.append(f"{name} asks {spec['time_s']} s of a partition that allows {limit:.0f} s")
+    return refused
+
+
 def cmd_profile(args: argparse.Namespace) -> int:
     """Copy the site profile to `--out`, variables expanded; refuse an unset one and a class over its partition's limit.
 
-    A checked class is one `--classes` names. `--substrate local` makes the copy's workers processes of this job (its
-    Slurm keys dropped); `--no-progress-s` sets the copy's `pool.no_progress_s`.
+    A checked class is one `--classes` names; `--partition` puts every checked class on that partition. `--substrate
+    local` makes the copy's workers processes of this job (its Slurm keys dropped); `--no-progress-s` sets the copy's
+    `pool.no_progress_s`.
     """
     from senselab_core.kernel._base import thawed  # noqa: PLC0415
     from senselab_core.runtime.execution_settings import CACHE_ROOT_VARIABLE  # noqa: PLC0415
@@ -115,22 +138,7 @@ def cmd_profile(args: argparse.Namespace) -> int:
         }
     if args.no_progress_s is not None:
         document["pool"]["no_progress_s"] = args.no_progress_s
-    classes = document["resource_classes"]
-    chosen = set(args.classes.split(",")) if args.classes else set(classes)
-    refused = []
-    for name, spec in classes.items():
-        if args.worker_time_s is not None:
-            spec["time_s"] = min(spec["time_s"], args.worker_time_s)
-        if name not in chosen:
-            continue
-        partition = str(spec.get("partition") or "")
-        if not partition:
-            refused.append(f"{name} names no partition")
-            continue
-        limit = slurm_limit_s(partition)
-        print(f"class {name}: time_s {spec['time_s']}, partition {partition!r}, partition limit {limit}")
-        if limit is not None and spec["time_s"] > limit:
-            refused.append(f"{name} asks {spec['time_s']} s of a partition that allows {limit:.0f} s")
+    refused = _fitted(document["resource_classes"], args)
     if refused:
         print("REFUSED: " + "; ".join(refused) + "; set WORKER_TIME_S to a value the partition allows", file=sys.stderr)
         return 2
@@ -618,6 +626,14 @@ def cmd_watch(args: argparse.Namespace) -> int:
     return done.status
 
 
+def cmd_pool_prefixes(args: argparse.Namespace) -> int:
+    """Print the Slurm name prefix of every pool whose `pool.json` lies under `--root`, once each, sorted."""
+    found = {json.loads(p.read_text(encoding="utf-8"))["pool_id"] for p in args.root.rglob("pool.json")}
+    for pool_id in sorted(found):
+        print(f"pydra-{pool_id}-")
+    return 0
+
+
 def cmd_prefix(args: argparse.Namespace) -> int:
     """Print the start of the name of every Slurm job of Step 4's run `--hash`."""
     import exitlib  # noqa: PLC0415 - found through the checkout
@@ -722,6 +738,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("--worker-time-s", {"type": float}),
         ("--substrate", {"choices": ["local"]}),
         ("--no-progress-s", {"type": float}),
+        ("--partition", {}),
     )
     add(
         "identity",
@@ -800,6 +817,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("--timeout-s", {"type": float, "default": 60.0}),
         ("argv_rest", {"nargs": argparse.REMAINDER}),
     )
+    add("pool-prefixes", cmd_pool_prefixes, ("--root", path))
     add("prefix", cmd_prefix, ("--work", path), ("--profile", path), ("--hash", {"required": True}))
     add("get", cmd_get, ("--file", path), ("--key", {"required": True}))
     add("tree", cmd_tree, ("--out", path), ("--items", status), ("--seed", {"type": int, "default": 0}))

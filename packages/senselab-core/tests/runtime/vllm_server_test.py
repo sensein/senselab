@@ -7,20 +7,21 @@ import stat
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from lease_clock_fixture import ManualClock
 from lease_time_fixture import install
+from senselab_core.kernel.declare import BackendSpec, Env
 from senselab_core.kernel.identity import Attestation, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.runtime import locks
 from senselab_core.runtime import vllm_server as vs
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.hardware import DeviceMemory
-from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.gpus import hide_host_gpus
+from senselab_core.runtime.hardware import DeviceMemory, probe_hardware, with_visible
+from senselab_core.runtime.profiles import ExecutionProfile, resource_class
+from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_worker.digest import identity_digest
 from senselab_worker.faults import ResourceFault
@@ -32,7 +33,8 @@ MODEL = ResolvedModel(ref=ModelRef.parse(f"org/model@{SHA}"), identity=SHA)
 SETTINGS: dict[str, Any] = {
     "max_model_len": 4096,
     "max_num_seqs": 4,
-    "gpu_memory_utilization": 0.9,
+    "device_memory_bytes": 40 * 2**30,
+    "unbudgeted_bytes": 2 * 2**30,
     "kv_cache_dtype": "auto",
     "generation_config": "vllm",
     "limit_mm_per_prompt": {"image": 0},
@@ -60,7 +62,9 @@ from senselab_core.runtime.profiles import ExecutionProfile
 base = ExecutionProfile.packaged()
 lease = base.lease.model_copy(update={"stale_after_s": 30, "renew_fraction": 0.1, "attribute_delay_s": 0})
 vllm = base.vllm.model_copy(update={"startup_s": 30})
-kwargs = {"start_lock_dir": Path(locks), "vllm": vllm, "start_margin_s": 1, "lease": lease}
+from senselab_core.runtime.hardware import DeviceMemory
+card = DeviceMemory("GPU-a", 80 * 2**30, 80 * 2**30)
+kwargs = {"start_lock_dir": Path(locks), "vllm": vllm, "start_margin_s": 1, "lease": lease, "memory": lambda _: (card,)}
 with VllmServer(env, model, __import__("json").loads(settings), **kwargs):
     print("up", flush=True)
     threading.Event().wait()
@@ -69,11 +73,11 @@ with VllmServer(env, model, __import__("json").loads(settings), **kwargs):
 
 @pytest.fixture(autouse=True)
 def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`).
+    """The fake server runs on no GPU of this host; the host's cards read as one idle card (`hide_host_gpus`).
 
     A test marked `gpu` keeps the host's cards.
     """
-    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node)
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node, (IDLE_GPU,), "0")
 
 
 @pytest.fixture
@@ -145,7 +149,15 @@ def test_attestation_enters_context(env: EnvHandle, tmp_path: Path) -> None:
             engine_version="0.31.0",
             served_model="org/model",
             model_identity=SHA,
-            config_digest=identity_digest(vs.CONFIG_TAG, [*server.args, "VLLM_USE_FLASHINFER_SAMPLER=0"]),
+            config_digest=identity_digest(
+                vs.CONFIG_TAG,
+                [
+                    *server.args,
+                    f"device_memory_bytes={SETTINGS['device_memory_bytes']}",
+                    f"unbudgeted_bytes={SETTINGS['unbudgeted_bytes']}",
+                    "VLLM_USE_FLASHINFER_SAMPLER=0",
+                ],
+            ),
         )
         driver = _context(server.context_fields()).driver
         assert {k: driver[k] for k in attestation.driver()} == attestation.driver()
@@ -272,21 +284,113 @@ def test_a_start_failure_names_an_error_of_its_log_and_the_log(
         _server(env, tmp_path).__enter__()
 
 
-def test_a_device_short_of_free_memory_is_refused_before_the_launch(env: EnvHandle, tmp_path: Path) -> None:
-    """A device with less free memory than gpu_memory_utilization of its total is a resource fault; nothing starts."""
-    gib = 2**30
+GIB = 2**30
 
-    def short(devices: Sequence[str] | None) -> tuple[DeviceMemory, ...]:
-        assert devices is None
-        return (DeviceMemory("GPU-a", 80 * gib, 80 * gib), DeviceMemory("GPU-b", 8 * gib, 80 * gib))
 
-    with pytest.raises(vs.VllmOutOfMemory, match=f"GPU-b has {8 * gib} of {80 * gib} bytes free") as raised:
-        _server(env, tmp_path, memory=short).__enter__()
+def _card(total: int, free: int | None = None, name: str = "GPU-a") -> DeviceMemory:
+    return DeviceMemory(name, (total if free is None else free) * GIB, total * GIB)
+
+
+@pytest.mark.parametrize(("card_gib", "share"), [(80, "0.48"), (48, "0.8"), (40, "0.95")])
+def test_a_server_takes_the_share_of_the_card_it_starts_on_that_its_budgeted_bytes_are(
+    env: EnvHandle, tmp_path: Path, card_gib: int, share: str
+) -> None:
+    """The share is the bytes less the unbudgeted ones over the card's total, rounded up to 0.01."""
+    with _server(env, tmp_path, memory=lambda _: (_card(card_gib),)):
+        pass
+    [record] = _records(tmp_path)
+    assert f"--gpu-memory-utilization={share}" in record["argv"]
+
+
+def test_a_card_too_small_for_the_bytes_a_server_needs_is_refused_before_the_launch(
+    env: EnvHandle, tmp_path: Path
+) -> None:
+    """A card whose total is under the bytes needed is a resource fault naming both; nothing starts."""
+    with pytest.raises(vs.VllmOutOfMemory, match=f"needs {40 * GIB} bytes.*{24 * GIB}") as raised:
+        _server(env, tmp_path, memory=lambda _: (_card(24),)).__enter__()
+    assert isinstance(raised.value, ResourceFault) and _records(tmp_path) == []
+
+
+def test_a_card_short_of_free_memory_for_the_share_and_the_unbudgeted_bytes_is_refused(
+    env: EnvHandle, tmp_path: Path
+) -> None:
+    """The server asks for its share of the card and the unbudgeted bytes beside it; 8 GiB free is refused."""
+    with pytest.raises(vs.VllmOutOfMemory, match=f"{8 * GIB} of {80 * GIB} bytes free") as raised:
+        _server(env, tmp_path, memory=lambda _: (_card(80, 8),)).__enter__()
     assert raised.value.kind == "memory" and isinstance(raised.value, ResourceFault) and _records(tmp_path) == []
-    with _server(env, tmp_path, memory=lambda _: (DeviceMemory("GPU-a", 72 * gib, 80 * gib),)) as server:
+    with _server(env, tmp_path, memory=lambda _: (_card(80, 41),)) as server:
         assert server.url is not None
-    with _server(env, tmp_path, memory=lambda _: None) as server:
-        assert server.url is not None
+
+
+@pytest.mark.parametrize(("cards", "match"), [(None, "could not be read"), ((), "no device")])
+def test_a_card_that_cannot_be_read_is_a_typed_error_and_nothing_starts(
+    env: EnvHandle, tmp_path: Path, cards: tuple[DeviceMemory, ...] | None, match: str
+) -> None:
+    """With the bytes declared and no card read there is no share to give the engine; the start is refused."""
+    with pytest.raises(vs.VllmStartError, match=match) as raised:
+        _server(env, tmp_path, memory=lambda _: cards).__enter__()
+    assert raised.value.kind == "memory" and not isinstance(raised.value, ResourceFault) and _records(tmp_path) == []
+
+
+def test_the_card_the_engine_runs_on_is_the_first_of_its_devices_whatever_the_others_hold(
+    env: EnvHandle, tmp_path: Path
+) -> None:
+    """On an 80 GiB first card the share is 0.48 though a 48 GiB card follows; a 24 GiB first card is refused."""
+    with _server(env, tmp_path, memory=lambda _: (_card(80), _card(48, name="GPU-b"))):
+        pass
+    [record] = _records(tmp_path)
+    assert "--gpu-memory-utilization=0.48" in record["argv"]
+    with pytest.raises(vs.VllmOutOfMemory, match="GPU-a has"):
+        _server(env, tmp_path, memory=lambda _: (_card(24), _card(80, name="GPU-b"))).__enter__()
+
+
+@pytest.mark.parametrize(
+    ("visible", "totals"), [("1", (80, 24)), ("1", (24, 80)), ("1,0", (24, 80)), ("0,1", (24, 80)), ("GPU-1", (80, 24))]
+)
+def test_placement_and_the_server_size_the_same_card(
+    env: EnvHandle, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, visible: str, totals: tuple[int, int]
+) -> None:
+    """Both read `CUDA_VISIBLE_DEVICES`' first card from the same `nvidia-smi`: each admits it or each refuses it."""
+    cards = [
+        {**IDLE_GPU, "index": str(i), "uuid": f"GPU-{i}", "memory.total": str(t * 1024), "memory.free": str(t * 1024)}
+        for i, t in enumerate(totals)
+    ]
+    hide_host_gpus(monkeypatch, tmp_path / "two-cards", _Marked(), cards, visible)
+    backend = BackendSpec(
+        task="t",
+        name="b",
+        version="1",
+        stack="s",
+        env=Env.host(),
+        devices=("cuda",),
+        batch_invariant=True,
+        worker="senselab_worker.fake",
+        load_stub={},
+        device_memory_bytes=SETTINGS["device_memory_bytes"],
+    )
+    placed = resource_class(backend, ExecutionProfile.load("laptop"), with_visible(probe_hardware())) is not None
+    try:
+        with _server(env, tmp_path):
+            started = True
+    except vs.VllmOutOfMemory:
+        started = False
+    assert placed == started == (totals[int(visible.split(",", maxsplit=1)[0].replace("GPU-", ""))] >= 40)
+
+
+class _Marked:
+    def get_closest_marker(self, name: str) -> object | None:
+        return None
+
+
+def test_the_bytes_a_server_needs_are_in_its_attested_configuration_and_no_share_is_a_setting() -> None:
+    """Other bytes, needed or unbudgeted, attest other configurations; a share of the card is not a setting."""
+    base = vs.config_digest(SETTINGS)
+    assert base != vs.config_digest({**SETTINGS, "device_memory_bytes": SETTINGS["device_memory_bytes"] + 1})
+    assert base != vs.config_digest({**SETTINGS, "unbudgeted_bytes": SETTINGS["unbudgeted_bytes"] + 1})
+    with pytest.raises(ValueError, match="gpu_memory_utilization"):
+        vs.server_args({**SETTINGS, "gpu_memory_utilization": 0.9})
+    with pytest.raises(ValueError, match="unbudgeted_bytes"):
+        vs.server_args({**SETTINGS, "unbudgeted_bytes": SETTINGS["device_memory_bytes"]})
 
 
 @pytest.mark.parametrize(

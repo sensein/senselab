@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import RegularSeries
 from senselab_worker.faults import ContentFault
@@ -45,7 +45,13 @@ class ImputeParams(TaskParams):
     )
 
 
-@task(name="signal.impute", version="1", kind="transform", like={"imputed": "series"})
+@task(
+    name="signal.impute",
+    version="1",
+    kind="transform",
+    like={"imputed": "series"},
+    constraints=(InputsAgree(ports=("series", "gaps"), property="clock_id"),),
+)
 class Impute:
     """A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
 
@@ -95,11 +101,8 @@ def _runs(gaps: Intervals, source: Any, by_channel: bool) -> dict[int, tuple[num
     """Return each channel's gaps as joined sample ranges, `[first, stop)`, by channel index.
 
     Raises:
-        ContentFault: the gaps are on another clock than `source`'s, or run beyond it, or a label names no channel.
+        ContentFault: the gaps run beyond the series, or a label names no channel.
     """
-    clocks = series.clocks_of(source)
-    if clocks and gaps.clock_id not in clocks:
-        raise ContentFault(f"gaps are on clock {gaps.clock_id!r}, the series on {sorted(clocks)}")
     rate, channels = source.sampling_rate, len(source.channels)
     duration_ns = Fraction(source.frames) * NS_PER_S / Fraction(rate)
     if gaps.start_ns.size and (gaps.start_ns.min() < 0 or gaps.end_ns.max() > duration_ns):

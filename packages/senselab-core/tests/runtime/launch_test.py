@@ -1,5 +1,7 @@
 """`launch`: a launched process inherits the declared families of ambient variables, never the Python-path ones."""
 
+import sys
+
 import pytest
 from senselab_core.kernel.declare import BackendSpec, Env, reserved_variable
 from senselab_core.runtime.launch import ISOLATED, launch, launch_environment, worker_variables
@@ -107,3 +109,13 @@ def test_the_reserved_names_cover_the_never_family_and_the_isolation_flags() -> 
     assert all(reserved_variable(name) for name in ISOLATED)
     assert all(reserved_variable(name) for name in NEVER.names)
     assert all(reserved_variable(prefix + "X") for prefix in NEVER.prefixes)
+
+
+def test_a_launch_numbers_the_cards_by_pci_bus_whatever_the_ambient_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`cuda:0` of a launched engine is the first card `nvidia-smi` lists; the order is in the digest."""
+    monkeypatch.delenv("CUDA_DEVICE_ORDER", raising=False)
+    plain = launch(sys.executable)
+    assert plain.variables["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID"
+    monkeypatch.setenv("CUDA_DEVICE_ORDER", "FASTEST_FIRST")
+    other = launch(sys.executable)
+    assert other.variables["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID" and other.digest == plain.digest

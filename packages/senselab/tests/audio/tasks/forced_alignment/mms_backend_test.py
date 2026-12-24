@@ -388,8 +388,9 @@ def test_one_unplaceable_segment_leaves_the_others_placed() -> None:
     [result] = _run([wire])
     good, digits, short = fx.read(result).segments
     assert good.span is not None and [w.span is not None for w in good.children] == [True, True]
-    assert digits.span is None and [w.span for w in digits.children] == [None]
-    assert short.span is None and [w.span for w in short.children] == [None]
+    assert digits.span is not None and (digits.span.start_ns, digits.span.end_ns) == (fx.NS, 2 * fx.NS)
+    assert short.span is not None and (short.span.start_ns, short.span.end_ns) == (2 * fx.NS, 2 * fx.NS + 10_000_000)
+    assert [w.span for w in digits.children] == [None] and [w.span for w in short.children] == [None]
 
 
 @pytest.mark.logic
@@ -437,7 +438,7 @@ def test_a_word_the_segment_cuts_or_that_is_wholly_in_its_context_keeps_its_text
     ab, cd, ef = segment.children
     assert (ab.text, ab.span, cd.text, ef.text, ef.span) == ("ab", None, "cd", "ef", None)
     assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_800_000_000)
-    assert segment.span is not None and segment.span.start_ns == 1_400_000_000
+    assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (1_000_000_000, 2_000_000_000)
     assert segment.text == "ab cd ef"
 
 
@@ -472,11 +473,11 @@ def test_the_reason_a_segment_was_not_placed_is_an_event_of_the_planned_run(
     try:
         audio = fx.tone(3.0)
         segments = (
-            TranscriptNode(text="hello world", span=Span(start_ns=0, end_ns=fx.NS, clock_id="c")),
-            TranscriptNode(text="1999", span=Span(start_ns=fx.NS, end_ns=2 * fx.NS, clock_id="c")),
+            TranscriptNode(text="hello world", span=Span(start_ns=0, end_ns=fx.NS, clock_id=audio.anchor.clock_id)),
+            TranscriptNode(text="1999", span=Span(start_ns=fx.NS, end_ns=2 * fx.NS, clock_id=audio.anchor.clock_id)),
         )
         transcript = Transcript(
-            segments=segments, extent=Span(start_ns=0, end_ns=3 * fx.NS, clock_id="c"), time_step_ns=1
+            segments=segments, extent=Span(start_ns=0, end_ns=3 * fx.NS, clock_id=audio.anchor.clock_id), time_step_ns=1
         )
         call = sl.audio.Align(f"{mms.MODEL_ID}@{CATALOGUE.entry(mms.MODEL_ID).revision}").call(audio, transcript)
         placed = sl.plan(call)

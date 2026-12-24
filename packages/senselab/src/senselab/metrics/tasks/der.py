@@ -86,9 +86,8 @@ def diarization_error(ref: Intervals, hyp: Intervals, params: DerParams) -> tupl
     """Return the seconds of error of `hyp` against `ref` and the seconds of reference speech scored.
 
     Raises:
-        ContentFault: if the clocks differ or the reference has no speech.
+        ContentFault: if the reference has no speech.
     """
-    _worker.require_same("clock", ref.clock_id, hyp.clock_id)
     edges = _scored_edges(ref, hyp, params)
     mid, width = (edges[:-1] + edges[1:]) / 2.0, numpy.diff(edges)
     ref_labels, hyp_labels = numpy.unique(ref.label), numpy.unique(hyp.label)
