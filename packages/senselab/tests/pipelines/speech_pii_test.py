@@ -467,3 +467,59 @@ def test_a_name_in_speech_the_asr_gave_no_duration_is_masked_over_the_gap_it_lie
         2 * NS_PER_S - step <= a and b <= 20 * NS_PER_S + step
         for a, b in zip(masked.start_ns, masked.end_ns, strict=True)
     )
+
+
+class _NameFirst:
+    """An aligner whose words are placed in the window it is given: `4721` first, 0.5 s to 2.5 s into it."""
+
+    step_ns = 20_000_000
+
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+        words = text.split()
+        if words[0] == "4721":
+            return [("4721", 0.5, 2.5), *[(w, 2.5 + 0.2 * i, 2.7 + 0.2 * i) for i, w in enumerate(words[1:])]]
+        return [(w, 0.5 + 0.5 * i, 1.0 + 0.5 * i) for i, w in enumerate(words)]
+
+
+@pytest.mark.logic
+def test_a_name_timed_inside_the_chunk_before_it_is_masked_where_it_was_timed() -> None:
+    """The name's chunk is stamped `(1, 3)` after `(0, 10)`: backwards. It is masked at 1 to 3 s."""
+    nodes = _nodes()
+    seconds = 30
+    audio = Audio.from_array(
+        numpy.random.default_rng(1).uniform(-0.3, 0.3, (1, seconds * 16_000)).astype(numpy.float32), 16_000.0
+    )
+    wire = wire_form(audio, READER)
+    chunks: list[dict[str, Any]] = [
+        {"text": "hello there", "timestamp": (0.0, 10.0)},
+        {"text": "4721 is my number", "timestamp": (1.0, 3.0)},
+        {"text": "goodbye now", "timestamp": (20.0, 22.0)},
+    ]
+    output = {"text": " ".join(c["text"] for c in chunks), "chunks": chunks}
+    heard = asr_worker.transcript(output, "segment", audio.anchor.clock_id, seconds * NS_PER_S, time_step_ns=20_000_000)
+    placed = _handle(
+        aligner_worker,
+        State(_NameFirst()),
+        {"audio": wire, "transcript": wire_form(heard)},
+        nodes["align"].params,
+    )
+    transcript = from_wire_form(placed["transcript"])
+    assert isinstance(transcript, Transcript)
+    text = as_declared(_spec("text.pii_spans"), {"text": transcript})["text"]
+    found = _handle(
+        pii_worker,
+        pii_worker.load({"stub": True, "device": "cpu"}),
+        {"text": wire_form(cast(Frozen, text))},
+        {"profile": packaged_profile().model_dump(mode="json"), "family": None},
+    )
+    done = _handle(
+        redact_worker,
+        None,
+        {"audio": wire, "spans": found["spans"], "transcript": placed["transcript"]},
+        nodes["redact"].params,
+    )
+    masked = from_wire_form(done["masked"])
+    assert isinstance(masked, Intervals)
+    assert any(a <= 1 * NS_PER_S and 3 * NS_PER_S <= b for a, b in zip(masked.start_ns, masked.end_ns, strict=True)), (
+        list(zip(masked.start_ns, masked.end_ns, strict=True))
+    )

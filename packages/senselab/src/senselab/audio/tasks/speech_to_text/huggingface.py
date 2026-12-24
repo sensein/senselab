@@ -59,7 +59,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="6",
+    version="7",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -312,7 +312,8 @@ def _segment_spans(stamps: Sequence[Sequence[float | None]], clock_id: str, dura
     of the chunks before, a missing end the audio's end. A chunk that starts before the end of the chunks before it and
     ends no later, or ends no later than it starts (the model did not time its speech), lies after the end of the
     chunks before it and before the next chunk that starts in order, or the audio's end: it spans that gap, from its
-    own start when that is earlier. A chunk with no duration in order and no gap around it keeps its span of no length.
+    own start when that is earlier and to its own start when that is later. A chunk with no duration in order and no gap
+    around it keeps its span of no length.
     """
     raw: list[tuple[int, int]] = []
     floors: list[int] = []
@@ -334,7 +335,7 @@ def _segment_spans(stamps: Sequence[Sequence[float | None]], clock_id: str, dura
         elif b > a:
             lo, hi = a, max(b, gap_end)
         elif a >= before:
-            lo, hi = (before, gap_end) if gap_end > before else (a, a)
+            lo, hi = (before, max(gap_end, a)) if gap_end > before else (a, a)
         else:
             lo, hi = a, gap_end
         spans.append(Span(start_ns=lo, end_ns=hi, clock_id=clock_id))

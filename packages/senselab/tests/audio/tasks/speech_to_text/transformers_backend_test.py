@@ -150,6 +150,13 @@ def test_the_chunks_whisper_timed_around_68_s_of_the_usecase_clip_are_each_cover
 
 
 @pytest.mark.logic
+def test_a_chunk_with_no_duration_stamped_after_the_next_chunks_start_still_covers_its_own_time() -> None:
+    """`Z (15, 15)` before `c (12, 14)` spans from the end of the chunk before it to 15 s, not only to 12 s."""
+    got = _segments_of([(0.0, 10.0), (15.0, 15.0), (12.0, 14.0), (20.0, 22.0)])
+    assert got == [(0, 10 * NS), (10 * NS, 15 * NS), (12 * NS, 14 * NS), (20 * NS, 22 * NS)]
+
+
+@pytest.mark.logic
 def test_a_chunk_that_starts_before_the_end_of_the_chunk_before_it_and_ends_after_keeps_its_own_times() -> None:
     """`(8, 12)` after `(0, 10)` overlaps it and is not shortened to `(10, 12)`."""
     assert _segments_of([(0.0, 10.0), (8.0, 12.0), (20.0, 22.0)]) == [
