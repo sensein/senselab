@@ -108,10 +108,11 @@ def launch(python: str | os.PathLike[str], declared: Mapping[str, str] | None = 
     """Return the launch of `python` with `declared` set over the ambient variables its families pass.
 
     Raises:
-        ValueError: a declared variable is reserved (`reserved_variable`), never passed, or one `ISOLATED` sets.
+        ValueError: a declared variable is reserved (`reserved_variable`, which holds every `ISOLATED` key) or one
+            the launch never passes.
     """
     _, never = launch_environment()
-    refused = sorted(n for n in declared or {} if reserved_variable(n) or never.holds(n) or n in ISOLATED)
+    refused = sorted(n for n in declared or {} if reserved_variable(n) or never.holds(n))
     if refused:
         raise ValueError(f"declared launch variables {refused} would undo the launch's isolation; they are reserved")
     families, never = launch_environment()

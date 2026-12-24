@@ -14,6 +14,7 @@ import tempfile
 import threading
 import uuid
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from pathlib import Path
 from types import TracebackType
@@ -36,6 +37,7 @@ from senselab_worker.codec import (
     wire_size,
 )
 from senselab_worker.faults import (
+    MAX_TEXT_CHARS,
     ArrayIntegrityError,
     FaultClass,
     InfrastructureFault,
@@ -44,6 +46,7 @@ from senselab_worker.faults import (
     ValueTooLarge,
     at_load,
     error_record,
+    wire_escape,
     wire_text,
 )
 from senselab_worker.ownership import ARRAY_FILE, remove_owned
@@ -666,6 +669,7 @@ class WorkerClient:
         """Read one result line per item, in request order, then `done`."""
         replies = []
         shared: dict[str, numpy.ndarray] = {}
+        tail = RequestTail(lambda: self._caught_up_tail(deadline))
         for item in request["items"]:
             reply = self._receive(deadline, "running the request", "result")
             if (reply["id"], reply["item"]) != (request["id"], item["id"]):
@@ -673,7 +677,7 @@ class WorkerClient:
                     f"expected the result of item {item['id']!r} of request {request['id']!r}, "
                     f"got item {reply['item']!r} of request {reply['id']!r}"
                 )
-            replies.append(self._decode_result(reply, deadline, shared))
+            replies.append(self._decode_result(reply, deadline, shared, tail))
         done = self._receive(deadline, "running the request", "done")
         if (done["id"], done["done"]) != (request["id"], len(request["items"])):
             raise ProtocolError(
@@ -686,12 +690,12 @@ class WorkerClient:
         return replies
 
     def _decode_result(
-        self, result: dict[str, Any], deadline: Deadline, shared: dict[str, numpy.ndarray]
+        self, result: dict[str, Any], deadline: Deadline, shared: dict[str, numpy.ndarray], tail: "RequestTail"
     ) -> dict[str, Any]:
         if "error" in result:
             error = result["error"]
             if error.get("fault") == FaultClass.INFRASTRUCTURE.value:
-                error = {**error, "message": f"{error.get('message')}\nworker {self._caught_up_tail(deadline)}"}
+                error = {**error, "message": with_tail(str(error.get("message")), tail())}
             return item_error(result["item"], error)
         try:
             outputs = from_wire(
@@ -909,6 +913,30 @@ def _request_line(
         return kept, dump([wire for _, wire in kept])
     except LineTooLarge as exc:
         raise ValueTooLarge(f"request of {len(kept)} items does not fit one line; send fewer items: {exc}") from exc
+
+
+class RequestTail:
+    """The worker's output tail for one request: read on first use, then the same text for every item that asks."""
+
+    def __init__(self, read: Callable[[], str]) -> None:
+        """Read the tail with `read`, at most once."""
+        self._read = read
+        self._text: str | None = None
+
+    def __call__(self) -> str:
+        """Return the tail, reading it the first time."""
+        if self._text is None:
+            self._text = self._read()
+        return self._text
+
+
+def with_tail(message: str, tail: str) -> str:
+    """Return an item's error `message` and the worker's output `tail` as one wire text of at most `MAX_TEXT_CHARS`.
+
+    The message keeps at most half the bound; the tail fills the rest from its end, where the root cause is.
+    """
+    head = wire_text(message)[: MAX_TEXT_CHARS // 2] + "\nworker "
+    return head + wire_escape(tail)[-(MAX_TEXT_CHARS - len(head)) :]
 
 
 def item_error(item_id: str, record: dict[str, Any]) -> dict[str, Any]:
