@@ -1,8 +1,7 @@
 """The check a worker makes before it loads: that the env's torch can use the device the worker was granted.
 
 `require_device` imports torch only for a `cuda` or `mps` device, and only when the env has torch; a torch-free env,
-and a `cpu` device, pass unchecked. CUDA's availability is asked through NVML (`PYTORCH_NVML_BASED_CUDA_CHECK`), which
-leaves the CUDA driver uninitialised: a backend that later forks (vLLM's engine core) gets a child that can use CUDA.
+and a `cpu` device, pass unchecked.
 """
 
 import importlib
@@ -36,7 +35,6 @@ def require_device(device: object) -> None:
             "from a CPU wheel index: rebuild it for a cuda resource class, or set the execution profile's "
             "envs.torch_index to a CUDA index"
         )
-    os.environ["PYTORCH_NVML_BASED_CUDA_CHECK"] = "1"
     if not torch.cuda.is_available():
         visible = os.environ.get("CUDA_VISIBLE_DEVICES", "<unset>")
         raise DeviceUnusable(

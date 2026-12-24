@@ -481,6 +481,18 @@ def _non_empty(name: str, values: tuple[SupportedValue, ...]) -> tuple[Supported
 ModuleName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")]
 
 
+RESERVED_VARIABLE_NAMES = frozenset({"PATH", "VIRTUAL_ENV"})
+"""Variables a declaration never sets: the executable search path and an outer env's root."""
+RESERVED_VARIABLE_PREFIXES = ("PYTHON", "LD_", "DYLD_", "CONDA_")
+"""Prefixes of variables a declaration never sets: the interpreter's path and isolation flags, the dynamic loader's
+search and preloads, and an outer env's."""
+
+
+def reserved_variable(name: str) -> bool:
+    """Return whether `name` is reserved: a declared launch variable of that name would undo a worker's isolation."""
+    return name in RESERVED_VARIABLE_NAMES or name.startswith(RESERVED_VARIABLE_PREFIXES)
+
+
 class BackendSpec(Frozen):
     """A declared implementation of a task.
 
@@ -538,6 +550,11 @@ class BackendSpec(Frozen):
         bad = sorted(n for n in v if re.fullmatch(r"[A-Z][A-Z0-9_]*", n) is None)
         if bad:
             raise ValueError(f"launch_variables names {bad}, which are not environment variable names")
+        reserved = sorted(n for n in v if reserved_variable(n))
+        if reserved:
+            raise ValueError(
+                f"launch_variables names {reserved}, which a worker's launch reserves (`reserved_variable`)"
+            )
         return v
 
     @field_validator("output_affecting")

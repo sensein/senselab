@@ -914,11 +914,12 @@ def _comparable(value: object) -> object:
 @contextlib.contextmanager
 def _stub_worker(backend: BackendSpec, scratch: Path) -> Iterator[WorkerClient]:
     """Yield the backend's worker, loaded once on its stub with arrays under `scratch`; stop it on exit."""
-    from senselab_core.runtime.execution.providers import open_worker  # noqa: PLC0415 - pydra, imported on use
+    from senselab_core.runtime.execution.providers import open_backend_worker  # noqa: PLC0415 - pydra, on use
 
-    with open_worker(
+    with open_backend_worker(
         source_tree_python(),
-        backend.worker,
+        backend,
+        {},
         init=thawed(backend.load_stub),
         array_parent=scratch,
         load_timeout=WORKER_TIMEOUT_S,

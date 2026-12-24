@@ -689,7 +689,10 @@ class WorkerClient:
         self, result: dict[str, Any], deadline: Deadline, shared: dict[str, numpy.ndarray]
     ) -> dict[str, Any]:
         if "error" in result:
-            return item_error(result["item"], result["error"])
+            error = result["error"]
+            if error.get("fault") == FaultClass.INFRASTRUCTURE.value:
+                error = {**error, "message": f"{error.get('message')}\nworker {self._caught_up_tail(deadline)}"}
+            return item_error(result["item"], error)
         try:
             outputs = from_wire(
                 result["outputs"],
@@ -727,10 +730,18 @@ class WorkerClient:
         if isinstance(exc, WorkerLost) and exc.returncode is None:
             exc.returncode = self.returncode
         if isinstance(exc, (InfrastructureFault, TimeoutError)):
-            exc.add_note(
-                f"worker exit code {_code_text(self.returncode)}; stderr, last {len(self._stderr)} lines:\n"
-                + "\n".join(self._stderr)
-            )
+            exc.add_note(f"worker exit code {_code_text(self.returncode)}; {self._output_tail()}")
+
+    def _output_tail(self) -> str:
+        """Return the worker's last output lines (its stdout and stderr, one pipe), as a fault's note names them."""
+        return f"stderr, last {len(self._stderr)} lines:\n" + "\n".join(self._stderr)
+
+    def _caught_up_tail(self, deadline: Deadline) -> str:
+        """Return `_output_tail` once the worker's output pipe holds nothing unread, or once `deadline` passes."""
+        pump = self._pumps[1]
+        while not pump.caught_up() and not deadline.expired():
+            pump.ended.wait(self._settings.exit_poll_s)
+        return self._output_tail()
 
     def _typed(self, exc: BaseException) -> BaseException:
         """Return the resource fault a host timeout is, its notes kept."""

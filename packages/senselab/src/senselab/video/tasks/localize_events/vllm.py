@@ -11,10 +11,8 @@ the engine starts at the first request, with the request's engine settings. `vll
 there.
 """
 
-import collections
 import os
 import re
-import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -106,89 +104,6 @@ def engine_request(processor: Any, window: Window, audio_rate: int) -> dict[str,
     return {"prompt": text, "multi_modal_data": data, "mm_processor_kwargs": kwargs}
 
 
-class StderrTee:
-    """fd 2 through a pipe: every byte still reaches the original stderr, and the last `lines` lines are kept.
-
-    vLLM's engine core runs in a child process that inherits fd 2, so its error at start is in the tail.
-    """
-
-    def __init__(self, lines: int = 200) -> None:
-        """Keep the last `lines` lines once started."""
-        self._kept: collections.deque[str] = collections.deque(maxlen=lines)
-        self._lock = threading.Lock()
-        self._marker = f"senselab-stderr-mark-{os.getpid()}-{id(self)}".encode()
-        self._marked = threading.Event()
-        self._saved = -1
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> None:
-        """Point fd 2 at the pipe; a thread copies what arrives to the original stderr and keeps its lines."""
-        read, write = os.pipe()
-        self._saved = os.dup(2)
-        os.dup2(write, 2)
-        os.close(write)
-        self._thread = threading.Thread(target=self._pump, args=(read,), daemon=True)
-        self._thread.start()
-
-    def _pump(self, read: int) -> None:
-        partial = b""
-        while chunk := os.read(read, 65536):
-            *lines, partial = (partial + chunk).split(b"\n")
-            if self._marker in lines:
-                lines.remove(self._marker)
-                self._marked.set()
-            os.write(self._saved, b"".join(line + b"\n" for line in lines))
-            with self._lock:
-                self._kept.extend(line.decode(errors="replace") for line in lines)
-        with self._lock:
-            if partial:
-                self._kept.append(partial.decode(errors="replace"))
-        os.close(read)
-
-    def stop(self) -> None:
-        """Point fd 2 back at the original stderr and wait for the pipe's last writer to close it."""
-        os.dup2(self._saved, 2)
-        if self._thread is not None:
-            self._thread.join()
-        os.close(self._saved)
-
-    def __enter__(self) -> "StderrTee":
-        """Start the tee."""
-        self.start()
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        """Stop the tee."""
-        self.stop()
-
-    def tail(self) -> str:
-        """Return the kept lines, oldest first."""
-        with self._lock:
-            return "\n".join(self._kept)
-
-    def settled(self) -> str:
-        """Return the tail once every byte written to fd 2 before the call is read: a marker line passes after them.
-
-        The marker is neither kept nor written on.
-        """
-        self._marked.clear()
-        os.write(2, self._marker + b"\n")
-        self._marked.wait()
-        return self.tail()
-
-
-_TEE: StderrTee | None = None
-
-
-def engine_stderr() -> StderrTee:
-    """Return the worker's one stderr tee, started on first use and kept for the worker's life."""
-    global _TEE  # noqa: PLW0603 - one tee per process, as fd 2 is one per process
-    if _TEE is None:
-        _TEE = StderrTee()
-        _TEE.start()
-    return _TEE
-
-
 class StubEngine:
     """The fake stack's engine: refuses more than `STUB_MAX_FRAMES` frames; else one item per label over the window.
 
@@ -230,14 +145,7 @@ class Engine:
         self.temporal_patch = int(config.thinker_config.vision_config.temporal_patch_size)
         self.audio_rate = int(self.processor.feature_extractor.sampling_rate)
         engine = {k: v for k, v in settings.items() if k != "flashinfer_sampler"}
-        tee = engine_stderr()
-        try:
-            self.llm = LLM(model=name, revision=commit, tokenizer_revision=commit, seed=0, **engine)
-        except Exception as error:
-            raise EngineStartFailed(
-                f"the engine of {name}@{commit} did not start: {type(error).__name__}: {error}\n"
-                f"its stderr, last lines:\n{tee.settled()}"
-            ) from error
+        self.llm = LLM(model=name, revision=commit, tokenizer_revision=commit, seed=0, **engine)
 
     def answer(self, window: Window) -> str:
         """Return the engine's reply to `window`.
@@ -280,7 +188,9 @@ class State:
 
         Raises:
             ValueError: if `settings` differ from those it started with: a worker holds one engine.
-            EngineStartFailed: if the engine does not start, with the model and the error that stopped it.
+            ValueError: if the engine refuses its settings (a request's fault, not the infrastructure's).
+            EngineStartFailed: if the engine does not start for any other reason, naming the model and the error; the
+                host adds the worker's last output (its engine core's log among it).
         """
         if self.engine is None:
             if self.model is None:
@@ -288,7 +198,7 @@ class State:
             else:
                 try:
                     self.engine = Engine(self.model, settings)
-                except EngineStartFailed:
+                except ValueError:
                     raise
                 except Exception as error:
                     raise EngineStartFailed(

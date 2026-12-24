@@ -10,7 +10,7 @@ from typing import Any, cast
 
 from senselab_worker.digest import identity_digest
 
-from senselab_core.kernel.declare import BackendSpec
+from senselab_core.kernel.declare import BackendSpec, reserved_variable
 from senselab_core.runtime.execution.supervisor import Supervisor, current
 from senselab_core.runtime.storage import load_policy_values
 
@@ -105,7 +105,15 @@ class Launch:
 
 
 def launch(python: str | os.PathLike[str], declared: Mapping[str, str] | None = None) -> Launch:
-    """Return the launch of `python` with `declared` set over the ambient variables its families pass."""
+    """Return the launch of `python` with `declared` set over the ambient variables its families pass.
+
+    Raises:
+        ValueError: a declared variable is reserved (`reserved_variable`), never passed, or one `ISOLATED` sets.
+    """
+    _, never = launch_environment()
+    refused = sorted(n for n in declared or {} if reserved_variable(n) or never.holds(n) or n in ISOLATED)
+    if refused:
+        raise ValueError(f"declared launch variables {refused} would undo the launch's isolation; they are reserved")
     families, never = launch_environment()
     passed: dict[str, str] = {}
     ambient: dict[str, str] = {}
