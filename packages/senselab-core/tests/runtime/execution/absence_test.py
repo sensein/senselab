@@ -31,6 +31,7 @@ CONTENT = (
     "out-of-protocol",
     "not-measured",
     "no-video",
+    "no-audio",
     "no-frames",
     "unreadable",
     "too-short",
