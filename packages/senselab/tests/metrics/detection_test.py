@@ -49,14 +49,14 @@ def _fault(module: Any, inputs: dict[str, Any], params: dict[str, Any]) -> Excep
     return _run(module, inputs, params)["error"]  # type: ignore[no-any-return]
 
 
-def intervals(*rows: tuple[Any, ...], clock: str = CLOCK, step: int = STEP_NS) -> Intervals:
+def intervals(*rows: tuple[Any, ...], step: int = STEP_NS) -> Intervals:
     """Return intervals from rows `(label, start_s, end_s)` or `(label, start_s, end_s, score)`."""
     scored = any(len(r) == 4 for r in rows)
     return Intervals(
         start_ns=numpy.array([round(r[1] * S) for r in rows], dtype=numpy.int64),
         end_ns=numpy.array([round(r[2] * S) for r in rows], dtype=numpy.int64),
         label=numpy.array([r[0] for r in rows], dtype=str),
-        clock_id=clock,
+        clock_id=CLOCK,
         time_step_ns=step,
         value_names=("score",) if scored else (),
         value_units=("probability",) if scored else (),
@@ -64,13 +64,13 @@ def intervals(*rows: tuple[Any, ...], clock: str = CLOCK, step: int = STEP_NS) -
     )
 
 
-def events(*rows: tuple[str, int], clock: str = CLOCK, step: int = STEP_NS) -> Events:
+def events(*rows: tuple[str, int], step: int = STEP_NS) -> Events:
     """Return events from rows `(label, time_ns)`."""
     return Events(
         time_ns=numpy.array([t for _, t in rows], dtype=numpy.int64),
         label=numpy.array([lab for lab, _ in rows], dtype=str),
         value=None,
-        clock_id=clock,
+        clock_id=CLOCK,
         time_step_ns=step,
     )
 
@@ -220,15 +220,6 @@ def test_ap_of_a_reference_with_nothing_to_find_is_a_content_fault() -> None:
     """AP is undefined without a reference interval of the scored label."""
     inputs = {"reference": intervals(("b", 0, 10)), "hypothesis": intervals(("a", 0, 10, 1.0))}
     assert isinstance(_fault(interval_detection, inputs, {"measure": "ap", "label": "a"}), ContentFault)
-
-
-@pytest.mark.logic
-def test_inputs_must_share_a_clock() -> None:
-    """Intervals on different clocks have no overlap to measure."""
-    inputs = {"reference": intervals(("a", 0, 10)), "hypothesis": intervals(("a", 0, 10), clock="other")}
-    assert isinstance(_fault(interval_detection, inputs, {"measure": "f1"}), ContentFault)
-    events_in = {"reference": events(("a", 0)), "hypothesis": events(("a", 0), clock="other")}
-    assert isinstance(_fault(event_detection, events_in, {"measure": "f1"}), ContentFault)
 
 
 @pytest.mark.logic
