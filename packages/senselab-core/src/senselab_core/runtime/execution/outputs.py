@@ -58,6 +58,7 @@ class InputClocks:
 
     clocks: ValueClocks
     frame: ClockFrame = ClockFrame()
+    unbound: frozenset[str] = frozenset()
 
     @classmethod
     def held(cls, value: object) -> "InputClocks":
@@ -71,6 +72,12 @@ class InputClocks:
     def of_port(cls, value: object) -> list["InputClocks"]:
         """Return a graph input port's values (each member of a list) as `held` gives them."""
         return [cls.held(v) for v in (value if isinstance(value, list) else [value])]
+
+    def read_unbound(self) -> frozenset[str]:
+        """Return the clocks the worker sees this value on that its givers left unbound."""
+        recording, names = self.clocks.recording, self.clocks.names
+        own = {recording} if recording is not None and names and names[0] in self.unbound else set()
+        return self.unbound | own
 
     def as_read(self) -> tuple[tuple[str, ...], ClockFrame]:
         """Return the clocks the worker sees this value on (a recording on its identity) and their live anchors."""
@@ -141,7 +148,8 @@ def job_clocks(spec: TaskSpec, inputs: Mapping[str, Sequence[InputClocks]]) -> J
         strict.joined(own.restricted(strict.anchors))
     merged, dropped = ClockFrame.merged(loose)
     frame = ClockFrame.of({**merged.anchors, **strict.anchors})
-    return JobClocks(frame, {p: dict(m) for p, m in relabel.items() if m}, dropped - set(strict.anchors))
+    unbound = dropped.union(*(v.read_unbound() for values in inputs.values() for v in values)) - set(frame.anchors)
+    return JobClocks(frame, {p: dict(m) for p, m in relabel.items() if m}, unbound)
 
 
 def value_frames(

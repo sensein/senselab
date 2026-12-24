@@ -130,11 +130,13 @@ def absent_source(job: JobRef, port: str) -> str:
     return f"{job.node}{list(job.element)}.{port}"
 
 
-def upstream_ref(ref: ResultRef, port: str, item: int | None, frame: ClockFrame | None = None) -> UpstreamRef:
+def upstream_ref(
+    ref: ResultRef, port: str, item: int | None, frame: ClockFrame | None = None, unbound: tuple[str, ...] = ()
+) -> UpstreamRef:
     """Return where output port `port` of the upstream result `ref`, or its element `item`, is stored.
 
-    The read carries the clocks the value carries and their live anchors: `frame` when given (the reading job's
-    resolved reference's), else those of `ref`'s own frame.
+    The read carries the clocks the value carries and their live anchors: `frame` and the clocks left `unbound` when
+    given (`reads.read_given`), else those of `ref`'s own frame.
 
     Raises:
         ValueError: the result failed, or records no such port or element.
@@ -157,6 +159,7 @@ def upstream_ref(ref: ResultRef, port: str, item: int | None, frame: ClockFrame 
         length_ns=ref.lengths_ns.get(port) if item is None else _item_length(ref, port, item),
         clocks=ref.clocks_of(port, item),
         frame=own if frame is None else frame,
+        unbound=unbound,
     )
 
 
@@ -315,7 +318,7 @@ def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, U
     inputs = {
         **{p: InputClocks.of_port(v) for p, v in held.items()},
         **{
-            p: [InputClocks(r.clocks, r.frame) for r in up.refs if isinstance(r, UpstreamRef)]
+            p: [InputClocks(r.clocks, r.frame, frozenset(r.unbound)) for r in up.refs if isinstance(r, UpstreamRef)]
             for p, up in upstream.items()
         },
     }

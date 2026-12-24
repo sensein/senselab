@@ -3,6 +3,7 @@
 Records hold lists of different lengths (`ROWS`), so every element split is a partial node keyed `(row, item)`.
 """
 
+import ast
 import importlib
 import inspect
 import pkgutil
@@ -207,6 +208,14 @@ def test_no_positional_element_derivation() -> None:
         assert not gone & set(vars(module)), info.name
     assert "upstream" not in inspect.signature(fragments.node_fragment).parameters
     assert not hasattr(runner._Driver, "_upstream")
+    tree = ast.parse(inspect.getsource(reads))
+    indexed = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Subscript)
+        and (getattr(n.value, "id", None) == "element" or getattr(n.value, "attr", None) == "element")
+    ]
+    assert not indexed, [ast.unparse(n) for n in indexed]
 
 
 @pytest.mark.contract

@@ -245,7 +245,8 @@ class UpstreamRef(Frozen):
     identity of what is read and `port_hasher` the digest of the hashers it was taken under (`ResultRef.port_identities`
     and `port_hashers`, or `element_identities` and `element_hashers` for an item); `length_ns` is the span of the
     port's value when it is a recording (`ResultRef.lengths_ns`), else None. `clocks` are the clocks the stored value
-    carries and `frame` the producing job's live anchor of each of them in this run, unkeyed.
+    carries and `frame` the producing job's live anchor of each of them in this run, unkeyed; `unbound` the clocks
+    the jobs that gave the value bind differently, served canonical.
     """
 
     entry: EntryAddress
@@ -257,6 +258,7 @@ class UpstreamRef(Frozen):
     length_ns: SpanNs | None = None
     clocks: ValueClocks = ValueClocks()
     frame: ClockFrame = ClockFrame()
+    unbound: tuple[NonEmptyStr, ...] = ()
 
 
 class AbsentRead(Frozen):

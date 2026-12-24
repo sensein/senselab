@@ -96,7 +96,7 @@ from senselab_core.runtime.execution.portable import (
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
-from senselab_core.runtime.execution.reads import upstream_reads
+from senselab_core.runtime.execution.reads import failed_read, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, read_held
@@ -645,7 +645,8 @@ class _Driver:
     def _shared(self, graph: GraphRunner, job: Job) -> None:
         """Hold a twin pydra settled as shared as the first job's result on the twin's own clocks (`_own_clocks`).
 
-        Its readers are formed from this reference, possibly before the twin's served batch.
+        Its readers are formed from this reference, possibly before the twin's served batch. A twin that reads a
+        failed result, or whose clocks refuse it, is settled failed, for pydra too, so it fails its own element alone.
         """
         node, element = _senselab(job)
         if node is None:
@@ -653,28 +654,34 @@ class _Driver:
         if job.slot in self.withdrawn:
             self._cancelled(node, element)
             return
-        ref = framed(_at(self.first[job.slot], node, element), self._own_clocks(graph, node, element, job))
+        first = _at(self.first[job.slot], node, element)
+        own = failed_read(self.placed, node, graph, job, self.refs) or self._own_clocks(graph, node, element, job)
+        refused = isinstance(own, FaultRecord) and first.failure is None
+        ref = (
+            ResultRef(job=first.job, key_digest=first.key_digest, failure=own)
+            if isinstance(own, FaultRecord)
+            else framed(first, own)
+        )
         self.refs[job] = ref
         if ref.entry is not None:
             self.entries.setdefault(ref.entry, {})[ref.job] = ref
         if element in self.results.get(node, {}) or element in self.twins.get(node, {}):
             return  # the same senselab job: a gather's copy of its node
-        if ref.failure is not None:
-            self.settle(node, ref)
-        else:
+        if ref.failure is None:
             self.twins.setdefault(node, {})[element] = job
+            return
+        self.settle(node, ref)
+        if refused:
+            graph.complete(job, Failed(ElementFailed(ref.failure)))
 
-    def _own_clocks(self, graph: GraphRunner, node: str, element: tuple[int, ...], job: Job) -> JobClocks:
-        """Return the clocks of `job` (`fragment_jobs`); none bound when they cannot be formed (its batch fails)."""
-        try:
-            reads = upstream_reads(
-                self.placed, node, graph, {element: job}, self.refs, self.entries, self.run.identity_policy
-            )
-            fragment = node_fragment(self.placed, node, reads=reads, elements=[element])
-            [formed], _ = fragment_jobs(fragment, self.placed, self.values)
-        except Exception:  # noqa: BLE001 - the twin's batch raises it again
-            return JobClocks()
-        return formed.clocks if isinstance(formed.clocks, JobClocks) else JobClocks()
+    def _own_clocks(self, graph: GraphRunner, node: str, element: tuple[int, ...], job: Job) -> JobClocks | FaultRecord:
+        """Return the clocks of `job` (`fragment_jobs`), or the fault that refuses them (`job_clocks`)."""
+        reads = upstream_reads(
+            self.placed, node, graph, {element: job}, self.refs, self.entries, self.run.identity_policy
+        )
+        fragment = node_fragment(self.placed, node, reads=reads, elements=[element])
+        [formed], _ = fragment_jobs(fragment, self.placed, self.values)
+        return formed.clocks
 
     def _dispatch(self, graph: GraphRunner, jobs: Sequence[Job]) -> bool:
         """Send `jobs` and the twins to serve as one round to the pool; return whether any job was settled here."""
@@ -729,6 +736,17 @@ class _Driver:
         refusal = next((getattr(type(j.task), "senselab_refusal", None) for j in batch.jobs.values()), None)
         if refusal is not None:
             self._unsent(graph, batch, list(batch.jobs), refusal)
+            return []
+        for element, job in list(batch.jobs.items()):
+            failure = failed_read(self.placed, batch.node, graph, job, self.refs)
+            if failure is not None:
+                self._given(
+                    graph,
+                    batch,
+                    ResultRef(job=self._job_ref(batch.node, element), key_digest=job.checksum, failure=failure),
+                )
+                del batch.jobs[element]
+        if not batch.jobs:
             return []
         try:
             fragment = node_fragment(

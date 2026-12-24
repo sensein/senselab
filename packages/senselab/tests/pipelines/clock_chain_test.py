@@ -3,6 +3,7 @@
 Each job runs on canonical clocks and its results are served on the clocks its inputs carry in that run.
 """
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,11 @@ import pytest
 import soundfile
 from senselab._api.facade import session
 from senselab_core.kernel.content import input_identity
+from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.audio_io import open_audio
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -26,6 +29,8 @@ SECONDS = 3
 SESSION = TimeAnchor(clock_id="session", absolute_start_ns=10**15)
 """A caller's clock for a recording: a session's, with a known absolute start inside the I-JSON range."""
 OTHER = TimeAnchor(clock_id="other-session", absolute_start_ns=2 * 10**15)
+SITE_PROFILE = "SENSELAB_TEST_PROFILE"
+"""A site profile to run these pipelines on (its pool, across nodes); unset, the packaged laptop profile."""
 PRESENT = 1_700_000_000 * 10**9
 """A present-day absolute start in ns since the epoch, past 2**53."""
 
@@ -66,7 +71,8 @@ def _mapped(pipeline: sl.Pipeline) -> Any:  # noqa: ANN401 - a pipeline input
 
 def _run(pipeline: sl.Pipeline, store: Path, rows: list[dict[str, Any]], *held: object, **inputs: object) -> ResultSet:
     """Run `pipeline` over `rows` and the broadcast `inputs`, each file of `held` read on the anchor it holds."""
-    execution = ExecutionProfile.load("laptop", {"devices": ["cpu"]})
+    site = os.environ.get(SITE_PROFILE)
+    execution = ExecutionProfile.load(Path(site) if site else "laptop", {"devices": ["cpu"]})
     with sl.use(execution=execution, store=store):
         placed = sl.plan(pipeline, sl.Dataset.from_records(rows), inputs=inputs)
         values = {**placed.live, **{input_identity(v): v for v in held}} if held else None
@@ -315,10 +321,14 @@ def _unbound(results: ResultSet, node: str) -> set[str]:
 
 
 @pytest.mark.logic
-def test_a_node_downstream_of_a_twin_in_a_nested_pipeline_reads_the_twins_own_clock(
+def test_a_reader_of_a_nested_pipelines_twins_never_takes_one_twins_clock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two files with one mono mix: the twin's reader, outside the pipeline holding it, is on the twin's recording."""
+    """Two files with one mono mix: outside the pipeline holding the twins, their reader's clock is left unbound.
+
+    pydra names no producer for a value resolved through a nested pipeline, so the twins' frames are merged; with one
+    record the reader is on that record's recording.
+    """
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     inner = sl.Pipeline("inner")
     mono = inner.add(sl.signal.Channels(op="mean"), series=inner.input("audio", "Audio"))
@@ -331,8 +341,11 @@ def test_a_node_downstream_of_a_twin_in_a_nested_pipeline_reads_the_twins_own_cl
     a, b = _wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav", swap=True)
     rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(b)}}]
     results = _ran(outer, tmp_path / "store", rows)
-    for record, wav in (("a", a), ("b", b)):
-        assert _clocks(_outputs(results, record)["windows"]) == {open_audio(str(wav)).identity}
+    served = [_clocks(_outputs(results, record)["windows"]) for record in ("a", "b")]
+    assert served[0] == served[1] and served[0] <= _unbound(results, "windows")
+    assert not served[0] & {open_audio(str(a)).identity, open_audio(str(b)).identity}
+    alone = _ran(outer, tmp_path / "alone", rows[:1])
+    assert _clocks(_outputs(alone, "a")["windows"]) == {open_audio(str(a)).identity}
 
 
 @pytest.mark.logic
@@ -399,3 +412,25 @@ def test_identical_clips_each_keep_their_own_absolute_start_through_a_map_and_a_
     )
     assert [s for _, s in framed] == starts
     assert _unbound(results, "spans") == {out["clips"][0]["identity"]}
+
+
+@pytest.mark.logic
+def test_a_twin_refused_by_clock_agreement_fails_its_own_record_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One mono mix: record a on the spans' session, b on its own clock. b's crop and its reader fail; a is served."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    pipeline = sl.Pipeline("refused")
+    mono = pipeline.add(sl.signal.Channels(op="mean"), series=_mapped(pipeline))
+    rated = pipeline.add(sl.signal.Resample(target_rate=16_000), series=mono.out.channels)
+    clips = pipeline.add(sl.signal.Crop(), series=rated.out.series, spans=pipeline.input("spans", "Intervals"))
+    union = pipeline.add(sl.signal.Spans(op="union", label="u"), spans=[clips.out.extents])
+    pipeline.output(union=union.out.spans)
+    a, b = _wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav", swap=True)
+    rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(b)}}]
+    spans = Intervals(start_ns=[0], end_ns=[10**9], label=["w"], clock_id="session", time_step_ns=1)
+    results = _run(pipeline, tmp_path / "store", rows, _on(a, SESSION), open_audio(str(b)), spans=spans)
+    assert _clocks(_outputs(results, "a")["union"]) == {"session"}
+    [(record, failure)] = results.failures
+    assert isinstance(record, Record) and record.id == "b"
+    assert isinstance(failure, FaultRecord) and failure.type == "InconsistentInputs"

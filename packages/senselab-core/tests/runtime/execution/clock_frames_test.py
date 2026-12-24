@@ -7,6 +7,7 @@ from senselab_core.kernel.declare import InconsistentInputs, InputsAgree, TaskPa
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.time import AmbiguousClock, ClockFrame, TimeAnchor
+from senselab_core.runtime.execution import reads
 from senselab_core.runtime.execution.events import Event
 from senselab_core.runtime.execution.executor import (
     ElementRef,
@@ -14,6 +15,7 @@ from senselab_core.runtime.execution.executor import (
     JobRef,
     PlanFragment,
     PortRef,
+    ResultRef,
     UpstreamRef,
     ValueClocks,
 )
@@ -232,3 +234,30 @@ def test_fragments_and_events_keep_an_absolute_start_beyond_two_to_the_53() -> N
     assert PlanFragment.model_validate_json(fragment.model_dump_json()) == fragment
     read_back = Event.model_validate_json(event.model_dump_json())
     assert (read_back.port_frames, read_back.element_frames) == ({"p": frame}, {"q": (frame, ClockFrame())})
+
+
+@pytest.mark.logic
+def test_a_read_of_one_entry_given_by_several_jobs_merges_their_frames() -> None:
+    """Jobs of two records gave one entry and bind its clock differently: a read leaves it unbound, never one's."""
+    entry = EntryAddress(checksum="python-" + "2" * 64, fingerprint="3" * 64)
+    other = TimeAnchor(clock_id="other", absolute_start_ns=None)
+
+    def given(record: int, live: TimeAnchor) -> ResultRef:
+        return ResultRef(
+            job=JobRef(plan_hash="5" * 64, node="n", element=(record,)),
+            key_digest=entry.checksum,
+            entry=entry,
+            output_identity="output:" + "4" * 64,
+            port_identities={"p": RATED},
+            port_hashers={"p": EXACT_SLICE},
+            port_clocks={"p": ValueClocks(names=(RATED,))},
+            port_frames={"p": ClockFrame.of({RATED: live})},
+        )
+
+    for order in ((given(0, SESSION), given(1, other)), (given(1, other), given(0, SESSION))):
+        read = reads.read_given({r.job: r for r in order}, "p", None)
+        assert read.frame == ClockFrame() and read.unbound == (RATED,)
+    alone = reads.read_given({given(1, other).job: given(1, other)}, "p", None)
+    assert alone.frame == ClockFrame.of({RATED: other}) and alone.unbound == ()
+    clocks = job_clocks(_spec(), {"spans": [InputClocks(read.clocks, read.frame, frozenset(read.unbound))]})
+    assert clocks.unbound == {RATED}
