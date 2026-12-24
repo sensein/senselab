@@ -238,7 +238,7 @@ def test_segments_and_points_are_relative_to_the_item_and_split_by_point_labels(
     ]
     assert (points.label.tolist(), points.time_ns.tolist(), points.value) == (["tone"], [200_000_000], None)
     assert result["notes"] == [
-        {"backend": "vllm", "counts": dict.fromkeys((*reply.COUNT_KEYS, worker.AUDIO_FILLED), 0)}
+        {"backend": "vllm", "counts": dict.fromkeys((*reply.COUNT_KEYS, worker.AUDIO_FILLED, worker.AUDIO_ABSENT), 0)}
     ]
 
 
@@ -314,6 +314,17 @@ def test_the_engine_request_names_fps_as_a_scalar_and_the_audio_as_the_videos_ow
     assert request["multi_modal_data"]["audio"][1] == RATE and request["multi_modal_data"]["video"] is frames
     silent = worker.engine_request(_Template(), worker.Window("x", {}, frames, Fraction(2), None, 8), RATE)
     assert silent["mm_processor_kwargs"] == {"fps": 2.0} and "audio" not in silent["multi_modal_data"]
+
+
+@logic
+def test_a_video_with_no_audio_is_localized_alone_and_its_absence_counted() -> None:
+    """An `Absent` audio (demux's `no-audio`) sends the video alone and sets `audio_absent` 1 in the validation note."""
+    [result] = _run(
+        [_item(_video(10), {"format": "absent@1.0", "cause_class": "content", "cause": "no-audio"})], fps="5"
+    )
+    assert result["notes"][0]["counts"][worker.AUDIO_ABSENT] == 1
+    [heard] = _run([_item(_video(10), _audio(0.4))], fps="5")
+    assert heard["notes"][0]["counts"][worker.AUDIO_ABSENT] == 0
 
 
 @logic

@@ -75,7 +75,7 @@
         "senselab.multimodal.backend": "cebbdd16e6337e6496025d51543e4f3f2477123d0a116adad46521557bc9bce8",
         "senselab.multimodal.frames": "9c74045343b4f3a406d009d393b8508886499ec07da73571580dafaeead4f6d3",
         "senselab.multimodal.tasks.demux.declaration": "340235a6f0e16074ed5bd4430bdcbd7c939b9a9134687a1878cae0d3fd558554",
-        "senselab.multimodal.tasks.demux.pyav": "d121d3177469661f40e74980ef529e1a34636365e4d7bd2db21cfcd92aa90b6e",
+        "senselab.multimodal.tasks.demux.pyav": "524a664514dd6cf4ef5143d19cb1250667ad362cec01bac81f613a8d6b1485eb",
         "senselab.multimodal.tasks.demux.pyav_backend": "6b8ca13d0828a4c7e556be2faa33883b5fb8d019ffd21a16ef30aa865e4580b3",
         "senselab.signal.tasks.activity": "845e8ea2164a34fc38688328220e1ac67097fe97e815ef74e74dda9f2aec50b7",
         "senselab.signal.tasks.channels": "bd4bd2ee05d09eab32ad647b2ac6cde8963ec68634cead73beaa2494fbb95244",
@@ -113,7 +113,7 @@
         "senselab.video.tasks.embeddings.transformers_backend": "5417cc01e7db5fb3f03c4d50ecfdea6896e62af76ceaebffc26aa764afa96caa",
         "senselab.video.tasks.localize_events.api": "bd8a6b929f06186ecffe30d9df1c5177a59648eb338e88146ca460951e4d24d4",
         "senselab.video.tasks.localize_events.reply": "322c14cd5b17bdb34d842f42c27f5a9717a473dd737f555846770a7ac47ffb83",
-        "senselab.video.tasks.localize_events.vllm": "450d4af50446ee41930b506c192802d5fb6e2c806ca1b4795344ee594f4aec6a",
+        "senselab.video.tasks.localize_events.vllm": "7f7b837babe53f53ca05c47328f159a0f02be210e8bcd99996f0b488d01ec924",
         "senselab.video.tasks.localize_events.vllm_backend": "11ea8eb0056b634afbc5d098d039bdba355a7c497f4baec798fe79a34ba333a0",
         "senselab.video.tasks.rate": "045aa2d3806e201048baca5c368e3a5194ad9ee1af82b0e2de24a971533f89bb",
         "senselab.video.tasks.standardize.api": "bbece1886e38f85f58152095591f03600ddec4ec7044e6674390e63292ccdd65",
@@ -1876,7 +1876,7 @@
             ]
         },
         "multimodal.demux": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.multimodal.tasks.demux.declaration",
                 "senselab_core.kernel._base",
@@ -1902,7 +1902,7 @@
             ]
         },
         "multimodal.demux/pyav": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",

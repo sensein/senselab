@@ -1445,6 +1445,8 @@ imports no container library). `exclude_newer` is the day the lock was compiled.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (Task 29h)
 
+`no-audio`: a video with no audio stream, of `multimodal.demux`. The item cannot have an audio, so the absence is a result: a task that accepts an `Absent` audio (`video.localize_events`) reads the video alone, and one that does not propagates it. Before this a silent video was a content fault of the whole record; the public clip of the `localize_events` usecase (`Big_Buck_Bunny_360_10s_1MB.mp4`) has a video stream only (ORCD jobs 34499488, 34499532). No silence is made up for it.
+
 ### content
 
 `too-long`: a clip that `video.localize_events`' engine refuses as too long for its context even at the shortest window

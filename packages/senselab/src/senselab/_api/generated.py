@@ -1946,7 +1946,7 @@ class multimodal:
     """The `multimodal.*` tasks."""
 
     class Demux(ConfiguredTask):
-        """The configured, immutable task multimodal.demux v1 (transform): video -> audio."""
+        """The configured, immutable task multimodal.demux v2 (transform): video -> audio."""
 
         name = "multimodal.demux"
 

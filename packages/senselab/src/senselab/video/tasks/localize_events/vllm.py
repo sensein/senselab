@@ -32,6 +32,8 @@ from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, p
 WORKER_MODULE = "senselab.video.tasks.localize_events.vllm"
 QWEN3_OMNI = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
 AUDIO_FILLED = "audio_filled_samples"
+AUDIO_ABSENT = "audio_absent"
+"""The validation count that is 1 when the item had no audio (an `Absent` audio) and the video was sent alone."""
 """The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
@@ -370,10 +372,11 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
         stride, fps = _fps(line, params["fps"])
-        counts = counted[str(item["id"])] = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED), 0)
+        counts = counted[str(item["id"])] = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT), 0)
         audio, counts[AUDIO_FILLED] = clip_audio(
             item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])
         )
+        counts[AUDIO_ABSENT] = int(audio is None)
         answered = _Item(
             state,
             engine,
