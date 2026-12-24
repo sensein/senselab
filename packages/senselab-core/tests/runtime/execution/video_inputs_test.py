@@ -82,27 +82,24 @@ def test_a_job_with_a_video_names_no_host_decoder(tmp_path: Path) -> None:
 
 
 def test_a_video_on_a_callers_clock_is_read_on_its_identity_clock_and_served_on_the_callers(tmp_path: Path) -> None:
-    """A worker reads a video on its identity clock with the caller's absolute start; the frame serves the caller's."""
+    """A worker reads a video on its identity clock at time 0; the frame serves the caller's anchor."""
     video = synth_video(tmp_path / "a.avi", frames=FRAMES)
     mine = TimeAnchor(clock_id="mine", absolute_start_ns=7)
     moved = Video.model_validate(video.model_dump() | {"anchor": mine})
     frame = InputClocks.held(moved).frame
-    assert presented(video, InputClocks.held(video).frame, {}) is video
-    seen = presented(moved, frame, {})
-    assert isinstance(seen, Video) and seen.anchor == TimeAnchor(clock_id=video.identity, absolute_start_ns=7)
+    seen = presented(moved, {})
+    assert isinstance(seen, Video) and seen.anchor == TimeAnchor(clock_id=video.identity, absolute_start_ns=0)
     assert frame.to_live(seen.anchor) == mine
 
 
 def test_a_stored_audio_of_a_video_is_on_the_identity_clock(tmp_path: Path) -> None:
     """An output audio on the video's identity clock is stored there with no absolute start."""
     video = synth_video(tmp_path / "a.avi", frames=FRAMES)
-    mine = TimeAnchor(clock_id="mine", absolute_start_ns=7)
-    moved = Video.model_validate(video.model_dump() | {"anchor": mine})
     seen = TimeAnchor(clock_id=video.identity, absolute_start_ns=7)
     audio = Audio.model_validate(
         Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000.0).model_dump() | {"anchor": seen}
     )
-    _, stored = as_stored(LIKE, as_wire({"audio": audio}), InputClocks.held(moved).frame)
+    _, stored = as_stored(LIKE, as_wire({"audio": audio}))
     assert stored["audio"]["anchor"] == {"clock_id": video.identity, "absolute_start_ns": None}  # type: ignore[index]
 
 

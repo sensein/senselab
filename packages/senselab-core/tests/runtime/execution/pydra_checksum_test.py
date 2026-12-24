@@ -745,13 +745,13 @@ def test_a_retired_format_is_refused_typed(model: Any, record: dict[str, object]
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("retired", ["run-event@2.3", "run-event@7.0", "run-event@8.0", "run-event@9.0"])
+@pytest.mark.parametrize("retired", ["run-event@2.3", "run-event@8.0", "run-event@9.0", "run-event@10.0"])
 def test_a_run_directory_of_retired_events_is_refused(tmp_path: Path, retired: str) -> None:
-    """An event file of a retired `run-event` (`@2`, `@7`, `@8`, `@9`) is refused, not quarantined as corrupt."""
+    """An event file of a retired `run-event` (`@2`, `@8`, `@9`, `@10`) is refused, not quarantined as corrupt."""
     (tmp_path / "events").mkdir()
     line = {"format": retired, "kind": "queued", "attempt": "a", "ordinal": 1, "writer": "w", "seq": 0}
     (tmp_path / "events" / "w.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
-    with pytest.raises(FormatRetired, match="run-event@10"):
+    with pytest.raises(FormatRetired, match="run-event@11"):
         read_events(tmp_path)
 
 

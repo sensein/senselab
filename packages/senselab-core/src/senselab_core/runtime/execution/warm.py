@@ -47,6 +47,7 @@ from senselab_core.runtime.execution.outputs import (
     as_stored,
     as_wire,
     held_value,
+    recordings_in,
     result_identities,
     value_clocks,
     wire_formats_in,
@@ -246,12 +247,13 @@ def _settled(
         wired = as_wire(result["outputs"])
         if incoming is not None:
             wired = blobs.keep_ports(job.call.task, store, incoming, wired)
-        read, outputs = as_stored(job.call.task, wired, job.frame)
+        read, outputs = as_stored(job.call.task, wired)
         identities = result_identities(job.call.task, outputs, policy)
         outputs = blobs.as_entry(store, outputs)
     except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
+    sources = recordings_in(job.values.values())
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
         ELEMENT_LENGTHS: {
@@ -259,9 +261,10 @@ def _settled(
             for p in lists
             if all(recording_span_ns(v) is not None for v in typing.cast(list[object], read[p]))
         },
-        PORT_CLOCKS: {p: value_clocks(v).model_dump(mode="json") for p, v in read.items()},
+        PORT_CLOCKS: {p: value_clocks(v, sources).model_dump(mode="json") for p, v in read.items()},
         ELEMENT_CLOCKS: {
-            p: [value_clocks(v).model_dump(mode="json") for v in typing.cast(list[object], read[p])] for p in lists
+            p: [value_clocks(v, sources).model_dump(mode="json") for v in typing.cast(list[object], read[p])]
+            for p in lists
         },
     }
     absent = {p: v.model_dump(mode="json") for p, v in read.items() if isinstance(v, Absent)}

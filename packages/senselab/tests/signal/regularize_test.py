@@ -11,7 +11,10 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Accelerometry, ChannelInfo, IrregularGroup, Recording, RegularGroup
 from senselab_core.kernel.time import TimeAnchor, TimeMap
+from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime.execution.outputs import presented
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.clock_samples import stored_clocks
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
 from senselab_worker.faults import ContentFault, UnsupportedInput
@@ -181,3 +184,15 @@ def test_params_name_a_rate_and_a_longest_gap() -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and backend satisfy the generated contract."""
     case()
+
+
+@pytest.mark.logic
+def test_a_stored_regularized_series_holds_no_absolute_start_and_records_its_offset() -> None:
+    """The series starts at the first timestamp: stored with no start, that offset recorded as a fact."""
+    recording = _recording([3600.0, 3600.5, 3601.0], [1.0, 2.0, 3.0], absolute_start_ns=7)
+    seen = presented(recording, {})
+    assert isinstance(seen, Recording)
+    item = {"id": "a", "inputs": {"recording": wire_form(seen)}}
+    [result] = regularize.handle(None, [item], {"rate": 10.0, "max_gap_s": 0.5, "backend_params": {}})
+    starts, clocks = stored_clocks(REGISTRY.spec("signal.regularize"), result["outputs"], recording.identity)
+    assert starts == [] and clocks["regular"][0].origin == (recording.identity, 3600 * NS)

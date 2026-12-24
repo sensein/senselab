@@ -313,10 +313,7 @@ def fragment_jobs(
 def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, Upstream]) -> JobClocks | FaultRecord:
     """Return a job's clocks from its graph inputs and its reads, or the fault that refuses it (`job_clocks`)."""
     inputs = {
-        **{
-            p: [InputClocks.held(v) for v in (value if isinstance(value, list) else [value])]
-            for p, value in held.items()
-        },
+        **{p: InputClocks.of_port(v) for p, v in held.items()},
         **{
             p: [InputClocks(r.clocks, r.frame) for r in up.refs if isinstance(r, UpstreamRef)]
             for p, up in upstream.items()

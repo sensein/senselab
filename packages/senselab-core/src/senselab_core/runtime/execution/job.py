@@ -18,7 +18,7 @@ from senselab_core.kernel.identity import Attestation, ExecutionContext, Identit
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import FileStamp, Recording, StaleSource, UndecodableSource
-from senselab_core.kernel.time import AmbiguousClock, ClockFrame
+from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io, video_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
@@ -80,11 +80,6 @@ class Job:
     values: Mapping[str, object]
     clocks: JobClocks | FaultRecord = field(default_factory=JobClocks)
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
-
-    @property
-    def frame(self) -> ClockFrame:
-        """The job's clock frame in the run; none for a job its clocks refuse."""
-        return ClockFrame() if isinstance(self.clocks, FaultRecord) else self.clocks.frame
 
 
 def code_license(run: RunConfig, placement: Placement, call: Call) -> License | None:
@@ -179,7 +174,7 @@ def read_inputs(
                 return gap
             values[port] = found if up.gathered else found[0]
             check_accepted(job.call.task, port, values[port])
-        values = {p: presented(v, clocks.frame, clocks.relabel.get(p, {})) for p, v in values.items()}
+        values = {p: presented(v, clocks.relabel.get(p, {})) for p, v in values.items()}
         job.call.task.check_inputs(values)
     except (OutputTypeMismatch, InconsistentInputs, AmbiguousClock, AbsentNotAccepted) as exc:
         return FaultRecord.from_exception(exc)
@@ -208,7 +203,8 @@ def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy:
         )
     except WireFormatRetired as exc:
         return FaultRecord.gap_of("WireFormatRetired", f"input {port!r} reads {ref.outputs}: {exc}")
-    if (content_identity(value, policy), value_clocks(value)) != ((ref.port_identity, ref.port_hasher), ref.clocks):
+    carried = ref.clocks.model_copy(update={"origin": None})
+    if (content_identity(value, policy), value_clocks(value)) != ((ref.port_identity, ref.port_hasher), carried):
         return FaultRecord.gap_of(
             IdentitiesMismatch.__name__,
             f"input {port!r} reads {ref.outputs} port {ref.port!r}, which is no longer {ref.port_identity}",

@@ -140,6 +140,17 @@ class ClockFrame(Frozen):
                 raise AmbiguousClock(f"clock {clock} is bound to two anchors in one job; pass one anchor")
         return ClockFrame.of(found)
 
+    @staticmethod
+    def merged(frames: Iterable["ClockFrame"]) -> tuple["ClockFrame", frozenset[str]]:
+        """Return the pairs every frame binding a clock agrees on, and the clocks two frames bind differently."""
+        found: dict[str, TimeAnchor] = {}
+        dropped: set[str] = set()
+        for frame in frames:
+            for clock, anchor in frame.pairs:
+                if found.setdefault(clock, anchor) != anchor:
+                    dropped.add(clock)
+        return ClockFrame.of({c: a for c, a in found.items() if c not in dropped}), frozenset(dropped)
+
 
 def relabelled(value: T, names: Mapping[str, str]) -> T:
     """Return `value` with each clock `names` maps renamed to its target; no time moves."""

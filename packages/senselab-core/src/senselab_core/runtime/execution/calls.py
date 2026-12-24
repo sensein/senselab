@@ -58,7 +58,7 @@ def call(
     bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
     values = {port: value for port, (_, value) in bound.items()}
     spec.check_inputs(values)
-    job_clocks(spec, {p: [InputClocks.held(v) for v in (v if isinstance(v, list) else [v])] for p, v in values.items()})
+    job_clocks(spec, {p: InputClocks.of_port(v) for p, v in values.items()})
     bound_call = TaskCall(
         task=task.task,
         task_version=task.task_version,
@@ -80,10 +80,11 @@ def call(
         raise CallFailed(FaultRecord.gap_of("NotRun", f"the call was {given.kind}"))
     assert isinstance(given, Output)
     fragment = node_fragment(placed)
-    [job], placement = fragment_jobs(fragment, placed, held)
+    placement = fragment_jobs(fragment, placed, held)[1]
     entry, identity = next(iter(given.entries.values())), next(iter(given.identities.values()))
     found = run.entry(entry, identity)
     if found is None:
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
-    outputs = served(spec, found[0], job.frame)
+    [event] = [e for e in run.events() if e.entry == entry and e.kind in ("finished", "cache_hit")][-1:]
+    outputs = served(spec, found[0], event.port_frames, event.element_frames)
     return Result(outputs, identity, entry.checksum, entry, found[1], placement, run.reused(entry.checksum))

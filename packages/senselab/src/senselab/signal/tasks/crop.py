@@ -34,7 +34,7 @@ class CropParams(TaskParams):
 
 @task(
     name="signal.crop",
-    version="3",
+    version="4",
     kind="transform",
     like={"clips": "series"},
     constraints=(InputsAgree(ports=("series", "spans"), property="clock_id"),),

@@ -10,7 +10,6 @@ import pytest
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, TaskSpec
 from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, ReusePolicy
-from senselab_core.kernel.time import ClockFrame
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import absence
@@ -118,7 +117,7 @@ def test_an_invalid_absence_anywhere_in_the_outputs_is_a_content_fault(outputs: 
 def test_the_same_absence_from_two_nodes_has_one_stored_identity() -> None:
     """`source` is provenance: stored outputs drop it, so two node names give one output identity."""
     identities = {
-        output_identity(as_stored(SPEC, {"v": _form("content", "unfitted", source), "j": 1}, ClockFrame())[1])
+        output_identity(as_stored(SPEC, {"v": _form("content", "unfitted", source), "j": 1})[1])
         for source in ("node/1", "node/2", None)
     }
     assert len(identities) == 1

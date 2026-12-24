@@ -26,6 +26,8 @@ SECONDS = 3
 SESSION = TimeAnchor(clock_id="session", absolute_start_ns=10**15)
 """A caller's clock for a recording: a session's, with a known absolute start inside the I-JSON range."""
 OTHER = TimeAnchor(clock_id="other-session", absolute_start_ns=2 * 10**15)
+PRESENT = 1_700_000_000 * 10**9
+"""A present-day absolute start in ns since the epoch, past 2**53."""
 
 
 def _wav(path: Path, swap: bool = False) -> Path:
@@ -250,11 +252,6 @@ def test_one_key_co_timed_in_one_run_and_independent_in_another_is_refused_only_
 
 
 @pytest.mark.logic
-@pytest.mark.xfail(
-    strict=True,
-    reason="a crop's clip holds the absolute start of the run that computed it, under a content key; a second "
-    "session of the same content is served the first session's (owner decision pending)",
-)
 def test_a_clip_of_one_content_in_a_second_session_has_that_sessions_absolute_start(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -267,19 +264,138 @@ def test_a_clip_of_one_content_in_a_second_session_has_that_sessions_absolute_st
     assert _kinds(second, "crop") == ["cache_hit"]
     assert sorted(_absolute(_outputs(first)["clips"]))[0] == SESSION.absolute_start_ns
     assert sorted(_absolute(_outputs(second)["clips"]))[0] == OTHER.absolute_start_ns
+    assert not [s for s in _absolute(_stored(second)) if s is not None]
 
 
 @pytest.mark.logic
-@pytest.mark.xfail(
-    strict=True,
-    reason="a crop's clip holds its absolute start in the entry, and a present-day time (past 2**53 ns since the "
-    "epoch) is outside the I-JSON range an entry is written in, so the crop fails (owner decision pending)",
-)
 def test_a_crop_of_a_recording_with_a_present_day_absolute_start_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A recording anchored at a present-day absolute time is cropped like any other."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     wav = _wav(tmp_path / "a.wav")
-    present = TimeAnchor(clock_id="session", absolute_start_ns=1_700_000_000 * 10**9)
-    _ran(_chain(_mapped), tmp_path / "store", _one(wav), _on(wav, present))
+    present = TimeAnchor(clock_id="session", absolute_start_ns=PRESENT)
+    out = _outputs(_ran(_chain(_mapped), tmp_path / "store", _one(wav), _on(wav, present)))
+    assert sorted(_absolute(out["clips"])) == [PRESENT + s * 10**9 for s in range(SECONDS)]
+
+
+def _tiled(path: Path) -> Path:
+    """Write a stereo recording of one second of a tone repeated `SECONDS` times: its one-second clips are one value."""
+    t = numpy.arange(RATE) / RATE
+    block = numpy.stack([0.3 * numpy.sin(2 * numpy.pi * 440 * t), 0.2 * numpy.sin(2 * numpy.pi * 660 * t)], axis=1)
+    soundfile.write(path, numpy.tile(block, (SECONDS, 1)).astype(numpy.float32), RATE, subtype="FLOAT")
+    return path
+
+
+def _union(pipeline: sl.Pipeline, windows: Any) -> None:  # noqa: ANN401 - a node's output
+    union = pipeline.add(sl.signal.Spans(op="union", label="w"), spans=pipeline.gather(windows))
+    pipeline.output(union=union.out.spans)
+
+
+def _gathered() -> sl.Pipeline:
+    """Return mono, resampled, windows per record, and the union of every record's windows."""
+    pipeline = sl.Pipeline("gathered")
+    mono = pipeline.add(sl.signal.Channels(op="mean"), series=_mapped(pipeline))
+    rated = pipeline.add(sl.signal.Resample(target_rate=16_000), series=mono.out.channels)
+    windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=1.0), series=rated.out.series)
+    pipeline.output(rated=rated.out.series)
+    _union(pipeline, windows.out.windows)
+    return pipeline
+
+
+def _shared(results: ResultSet, name: str) -> Mapping[str, Any]:
+    found = results.shared[name]
+    assert isinstance(found, Output), found
+    return found.outputs
+
+
+def _unbound(results: ResultSet, node: str) -> set[str]:
+    assert results.run is not None
+    return {c for e in results.run.events() if e.node == node for c in e.unbound_clocks}
+
+
+@pytest.mark.logic
+def test_a_node_downstream_of_a_twin_in_a_nested_pipeline_reads_the_twins_own_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two files with one mono mix: the twin's reader, outside the pipeline holding it, is on the twin's recording."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    inner = sl.Pipeline("inner")
+    mono = inner.add(sl.signal.Channels(op="mean"), series=inner.input("audio", "Audio"))
+    rated = inner.add(sl.signal.Resample(target_rate=16_000), series=mono.out.channels)
+    inner.output(rated=rated.out.series)
+    outer = sl.Pipeline("outer")
+    nested = outer.add(inner, audio=_mapped(outer))
+    windows = outer.add(sl.signal.Windows(length_s=1.0, hop_s=1.0), series=nested.out.rated)
+    outer.output(windows=windows.out.windows)
+    a, b = _wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav", swap=True)
+    rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(b)}}]
+    results = _ran(outer, tmp_path / "store", rows)
+    for record, wav in (("a", a), ("b", b)):
+        assert _clocks(_outputs(results, record)["windows"]) == {open_audio(str(wav)).identity}
+
+
+@pytest.mark.logic
+def test_a_gather_of_twins_on_two_sessions_leaves_their_shared_clock_unbound_on_any_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One mono mix on two sessions' clocks: the union runs, on the mix's own clock, named unbound, store or none."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    a, b = _wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav", swap=True)
+    rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(b)}}]
+    served = []
+    for store in ("one", "one", "two"):
+        results = _ran(_gathered(), tmp_path / store, rows, _on(a, SESSION), _on(b, OTHER))
+        canonical = _outputs(results, "a")["rated"]["identity"]
+        assert _outputs(results, "b")["rated"]["identity"] == canonical
+        assert _clocks(_shared(results, "union")["union"]) == {canonical} == _unbound(results, "spans")
+        served.append(_shared(results, "union")["union"])
+    assert _clocks(served) == {served[0]["clock_id"]}
+
+
+@pytest.mark.logic
+def test_a_gather_of_one_file_twice_under_one_anchor_is_served_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two records of one file on one session's clock bind its clocks alike: the union is served on the session's."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    a = _wav(tmp_path / "a.wav")
+    rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(a)}}]
+    results = _ran(_gathered(), tmp_path / "store", rows, _on(a, SESSION))
+    assert _clocks(_shared(results, "union")["union"]) == {"session"} and _unbound(results, "spans") == set()
+
+
+@pytest.mark.logic
+def test_identical_clips_each_keep_their_own_absolute_start_through_a_map_and_a_gather(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Clips of one value at three starts of a present-day recording are each served at their own start.
+
+    So is each element job's result; the entry holds no start; a gather of per-clip results leaves the clip unbound.
+    """
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    wav = _tiled(tmp_path / "a.wav")
+    pipeline = sl.Pipeline("clips")
+    audio = _mapped(pipeline)
+    windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=1.0), series=audio)
+    clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+    each = pipeline.add(sl.signal.Windows(length_s=0.5, hop_s=0.5), series=pipeline.map(clips.out.clips))
+    pipeline.output(clips=clips.out.clips)
+    _union(pipeline, each.out.windows)
+    present = TimeAnchor(clock_id="session", absolute_start_ns=PRESENT)
+    results = _ran(pipeline, tmp_path / "store", _one(wav), _on(wav, present))
+    out = _outputs(results)
+    assert len({c["identity"] for c in out["clips"]}) == 1
+    starts = [PRESENT + s * 10**9 for s in range(SECONDS)]
+    assert [c["anchor"]["absolute_start_ns"] for c in out["clips"]] == starts
+    assert not [s for s in _absolute(_stored(results)) if s is not None]
+    assert results.run is not None
+    framed = sorted(
+        (e.job.element, a.absolute_start_ns)
+        for e in results.run.events()
+        if e.node == "windows_2" and e.job is not None and e.kind in {"finished", "cache_hit"}
+        for f in e.port_frames.values()
+        for _, a in f.pairs
+    )
+    assert [s for _, s in framed] == starts
+    assert _unbound(results, "spans") == {out["clips"][0]["identity"]}

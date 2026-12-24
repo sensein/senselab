@@ -23,7 +23,7 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode, leaf_graph, node_s
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution import compiler, fragments, runner
+from senselab_core.runtime.execution import compiler, fragments, reads, runner
 from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.nodes import input_refs, port_input
@@ -194,8 +194,8 @@ def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
     job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
     named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
     refs = {"own": own, "other": other}
-    reads = runner.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, RunConfig().identity_policy)
-    assert reads == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
+    found = reads.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, RunConfig().identity_policy)
+    assert found == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
 
 
 @pytest.mark.logic

@@ -283,3 +283,14 @@ def test_a_frame_keeps_an_absolute_start_beyond_two_to_the_53_through_json() -> 
     """A frame's absolute start survives its JSON form exactly, past the doubles' integer range."""
     frame = ClockFrame.of({"a": _anchor("s", 2**53 + 1)})
     assert ClockFrame.model_validate_json(frame.model_dump_json()) == frame
+
+
+@pytest.mark.logic
+def test_merged_frames_drop_a_clock_two_frames_bind_differently_and_keep_the_rest() -> None:
+    """A clock the frames agree on stays bound; one they bind to two anchors is dropped for all, never first-wins."""
+    one = ClockFrame.of({"a": _anchor("s", 1), "c": _anchor("x")})
+    other = ClockFrame.of({"a": _anchor("t", 2), "c": _anchor("x"), "d": _anchor("y")})
+    for order in ((one, other), (other, one)):
+        merged, dropped = ClockFrame.merged(order)
+        assert merged == ClockFrame.of({"c": _anchor("x"), "d": _anchor("y")}) and dropped == {"a"}
+    assert ClockFrame.merged([]) == (ClockFrame(), frozenset())

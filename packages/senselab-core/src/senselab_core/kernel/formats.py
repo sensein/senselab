@@ -89,7 +89,7 @@ RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
 )
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
-RUN_EVENT_FORMAT = "run-event@10.0"
+RUN_EVENT_FORMAT = "run-event@11.0"
 RETIRED_RUN_EVENT_FORMATS = frozenset(
     {
         "run-event@2",
@@ -100,6 +100,7 @@ RETIRED_RUN_EVENT_FORMATS = frozenset(
         "run-event@7",
         "run-event@8",
         "run-event@9",
+        "run-event@10",
     }
 )
 """Run-event formats 2.x no longer reads, as `<name>@<major>`."""

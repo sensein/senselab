@@ -1,6 +1,8 @@
 """A job's clocks in one run: the frame its references carry, agreement checked by reference, refusals at formation."""
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from senselab_core.kernel.declare import InconsistentInputs, InputsAgree, TaskParams, TaskSpec
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.results import Intervals
@@ -16,7 +18,7 @@ from senselab_core.runtime.execution.executor import (
     ValueClocks,
 )
 from senselab_core.runtime.execution.hashing import register_identity_digests
-from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, presented
+from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, presented, value_frames
 from senselab_core.testing.execution_samples import _placement
 from senselab_core.testing.synth import tone
 
@@ -59,7 +61,7 @@ def test_co_timed_spans_are_relabelled_onto_the_recordings_identity() -> None:
     )
     assert clocks.relabel == {"spans": {RATED: AUDIO.identity}}
     assert clocks.frame == ClockFrame.of({AUDIO.identity: AUDIO.anchor, RATED: AUDIO.anchor})
-    assert presented(_windows(RATED), clocks.frame, clocks.relabel["spans"]) == _windows(AUDIO.identity)
+    assert presented(_windows(RATED), clocks.relabel["spans"]) == _windows(AUDIO.identity)
 
 
 @pytest.mark.logic
@@ -88,13 +90,91 @@ def test_one_list_port_named_twice_agrees_among_its_members() -> None:
 
 
 @pytest.mark.logic
-def test_one_content_on_two_anchors_in_one_job_is_refused() -> None:
-    """Two inputs binding one canonical clock to two live anchors have no one clock to be served on."""
+def test_an_agreement_group_binding_one_clock_to_two_anchors_is_refused() -> None:
+    """Values the task says share a clock must: one canonical clock on two live anchors is refused at formation."""
+    spec = _spec(("series", "spans"))
+    with pytest.raises(AmbiguousClock):
+        job_clocks(spec, {"series": [InputClocks.held(AUDIO)], "spans": [_read(AUDIO.identity, SESSION)]})
+
+
+@pytest.mark.logic
+def test_undeclared_values_binding_one_clock_to_two_anchors_leave_it_unbound() -> None:
+    """Outside an agreement the clock is dropped from the frame and named unbound, never resolved by order."""
     moved = AUDIO.model_copy(update={"anchor": SESSION})
+    for order in (
+        [InputClocks.held(AUDIO), InputClocks.held(moved)],
+        [InputClocks.held(moved), InputClocks.held(AUDIO)],
+    ):
+        clocks = job_clocks(_spec(), {"more": order})
+        assert clocks.frame == ClockFrame() and clocks.unbound == {AUDIO.identity}
+
+
+@pytest.mark.logic
+def test_a_clock_bound_by_an_agreement_and_otherwise_elsewhere_is_refused() -> None:
+    """A declared placement and an undeclared one of one clock would mix in the output: refused."""
+    spec = _spec(("series", "spans"))
+    inputs = {
+        "series": [InputClocks.held(AUDIO)],
+        "spans": [_read(RATED, AUDIO.anchor)],
+        "more": [_read(RATED, SESSION)],
+    }
     with pytest.raises(AmbiguousClock):
-        job_clocks(_spec(), {"series": [InputClocks.held(AUDIO)], "spans": [_read(AUDIO.identity, SESSION)]})
-    with pytest.raises(AmbiguousClock):
-        job_clocks(_spec(), {"series": [InputClocks.held(AUDIO), InputClocks.held(moved)]})
+        job_clocks(spec, inputs)
+
+
+@pytest.mark.logic
+def test_downstream_of_an_unbound_clock_an_agreement_holds_only_with_that_content() -> None:
+    """Spans on content c's clock, unbound upstream, agree with a recording of c and with no other recording."""
+    spec = _spec(("series", "spans"))
+    other = tone(660.0, duration_s=0.01).model_copy(update={"anchor": SESSION})
+    on_audio = AUDIO.model_copy(update={"anchor": SESSION})
+    job_clocks(spec, {"series": [InputClocks.held(on_audio)], "spans": [_read(AUDIO.identity, None)]})
+    with pytest.raises(InconsistentInputs):
+        job_clocks(spec, {"series": [InputClocks.held(other)], "spans": [_read(AUDIO.identity, None)]})
+
+
+ANCHORS = st.sampled_from(
+    [SESSION, TimeAnchor(clock_id="t", absolute_start_ns=None), TimeAnchor(clock_id="x", absolute_start_ns=3)]
+)
+MEMBERS = st.lists(st.dictionaries(st.sampled_from(["a", "b", "c"]), ANCHORS, max_size=3), min_size=1, max_size=4)
+
+
+@pytest.mark.logic
+@settings(max_examples=200, deadline=None)
+@given(MEMBERS)
+def test_undeclared_members_never_refuse_and_bind_only_what_every_binder_agrees_on(
+    members: list[dict[str, TimeAnchor]],
+) -> None:
+    """Outside agreement formation never raises, and a bound clock is bound alike by every member that binds it."""
+    reads = [InputClocks(ValueClocks(names=tuple(sorted(m)) or ("z",)), ClockFrame.of(m)) for m in members]
+    clocks = job_clocks(_spec(), {"more": reads})
+    for clock, anchor in clocks.frame.pairs:
+        assert all(m[clock] == anchor for m in members if clock in m)
+    assert clocks.unbound == {c for m in members for c in m if any(n.get(c, m[c]) != m[c] for n in members)}
+
+
+@pytest.mark.logic
+def test_two_identical_clips_each_keep_their_own_absolute_start() -> None:
+    """Items of one identity at two offsets are each bound to their parent's live start plus their own offset."""
+    clip = "content:" + "7" * 64
+    items = [ValueClocks(names=(clip,), recording=clip, origin=(AUDIO.identity, off)) for off in (0, 10**9)]
+    frame = ClockFrame.of({AUDIO.identity: SESSION})
+    ports, elements = value_frames(frame, {"clips": ValueClocks(names=(clip,))}, {"clips": items})
+    start = SESSION.absolute_start_ns
+    assert start is not None
+    assert [f.anchors[clip] for f in elements["clips"]] == [
+        TimeAnchor(clock_id=clip, absolute_start_ns=start + off) for off in (0, 10**9)
+    ]
+    assert ports["clips"] == ClockFrame()
+    unknown = ClockFrame.of({AUDIO.identity: AUDIO.anchor})
+    assert value_frames(unknown, {}, {"clips": items})[1]["clips"] == (ClockFrame(), ClockFrame())
+
+
+@pytest.mark.logic
+def test_a_worker_reads_a_recording_at_time_zero_on_its_identity() -> None:
+    """No live clock and no live absolute start reaches a worker."""
+    seen = presented(AUDIO.model_copy(update={"anchor": SESSION}), {})
+    assert isinstance(seen, type(AUDIO)) and seen.anchor == TimeAnchor(clock_id=AUDIO.identity, absolute_start_ns=0)
 
 
 @pytest.mark.logic
@@ -145,7 +225,10 @@ def test_fragments_and_events_keep_an_absolute_start_beyond_two_to_the_53() -> N
         t_ns=1,
         output="output:" + "4" * 64,
         entry=entry,
-        frame=frame,
+        port_frames={"p": frame},
+        element_frames={"q": (frame, ClockFrame())},
+        unbound_clocks=("c",),
     )
     assert PlanFragment.model_validate_json(fragment.model_dump_json()) == fragment
-    assert Event.model_validate_json(event.model_dump_json()).frame == frame
+    read_back = Event.model_validate_json(event.model_dump_json())
+    assert (read_back.port_frames, read_back.element_frames) == ({"p": frame}, {"q": (frame, ClockFrame())})

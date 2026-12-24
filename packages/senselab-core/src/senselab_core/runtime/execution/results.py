@@ -21,6 +21,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.rounds import round_of
+from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
@@ -350,8 +351,9 @@ class _Reader:
     def gave(self, name: str, scope: _Scope) -> tuple[EntryAddress | None, str | None, object] | Given:
         """Return graph output `name` of `scope` as (entry, output identity, value), or why it is not.
 
-        A job that completed absent gives its kernel `Absent`, from no entry. A value is served on its job's clocks in
-        the run (the event's `frame`), so twins that share an entry are each served on their own.
+        A job that completed absent gives its kernel `Absent`, from no entry. A value is served on its port's frame in
+        the run and each list item on its own (the event's `port_frames` and `element_frames`), so twins that share an
+        entry are each served on their own clocks.
         """
         node, port = split(self.graph.outputs[name])
         event = self.latest.get((node, () if scope.row is None else (scope.row,)))
@@ -367,11 +369,12 @@ class _Reader:
         found = self.held[wanted]
         if found is None or port not in found:
             return FaultRecord.gap_of("MissingOutput", f"output {port!r} of {node!r} is not in the result store")
-        if event.frame is None or not event.frame.pairs:
+        frame, items = event.port_frames.get(port, ClockFrame()), event.element_frames.get(port, ())
+        if not frame.pairs and not any(f.pairs for f in items):
             return event.entry, event.output, found[port]
         task = next(n.task for n in self.graph.nodes if n.id == round_of(self.graph, node)[0])
         declared = packaged().registry.spec(task).outputs[port]
-        return event.entry, event.output, served_form(task, port, declared, found[port], event.frame)
+        return event.entry, event.output, served_form(task, port, declared, found[port], frame, items)
 
     def collect(self, names: Sequence[str], scope: _Scope) -> Given:
         """Return the graph outputs `names` of `scope`, or why it gave none.
