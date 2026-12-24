@@ -9,13 +9,22 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.execution.absence import check_cause, from_pydra
 from senselab_core.runtime.execution.events import UNPLACEABLE
-from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord, JobRef, ResultRef, Unplaced
+from senselab_core.runtime.execution.executor import (
+    EntryAddress,
+    FaultRecord,
+    JobRef,
+    ResultRef,
+    Unplaced,
+    ValueClocks,
+)
 from senselab_core.runtime.execution.nodes import ELEMENTS, SCALAR
-from senselab_core.runtime.execution.outputs import PORTS
+from senselab_core.runtime.execution.outputs import PORTS, framed
 from senselab_core.runtime.execution.portable import (
     ABSENT_PORTS,
+    ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
     LENGTHS,
+    PORT_CLOCKS,
     JobCarry,
     recorded_notes,
     recorded_output,
@@ -60,14 +69,16 @@ def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore
         kept = FaultRecord.gap_of("OutputsNotStored", f"the outputs of {ref} lost its address to another entry")
         return ResultRef(job=ref, key_digest=key, failure=kept)
     served = (carry.run.reuse.value if result.cross_context else ReusePolicy.EXACT.value) if committed.served else None
-    return stored_ref(ref, key, result, committed.entry.fingerprint, served)
+    found = stored_ref(ref, key, result, committed.entry.fingerprint, served)
+    return found if isinstance(carry.job.clocks, FaultRecord) else framed(found, carry.job.clocks)
 
 
 def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: str | None) -> ResultRef:
     """Return the `ResultRef` of job `ref` (checksum `key`) whose entry at `fingerprint` `result` read.
 
     `result` holds the entry's context and its summary outputs alone (`summary_of`); `served` is the reuse it was
-    served under, None when the job ran. A context with no output identity or port identities is a gap.
+    served under, None when the job ran. Its frames are unset (`framed` sets a run's). A context with no output
+    identity or port identities is a gap.
     """
     output = recorded_output(result.context)
     try:
@@ -99,6 +110,10 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         notes=notes,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
+        port_clocks={p: ValueClocks.model_validate(c) for p, c in recorded[PORT_CLOCKS].items()},
+        element_clocks={
+            p: tuple(ValueClocks.model_validate(c) for c in items) for p, items in recorded[ELEMENT_CLOCKS].items()
+        },
     )
 
 

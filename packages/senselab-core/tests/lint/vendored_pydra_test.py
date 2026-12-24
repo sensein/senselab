@@ -328,6 +328,7 @@ ADAPTERS = {
     "senselab_core/runtime/execution/outcomes.py",
     "senselab_core/runtime/execution/compiler.py",
     "senselab_core/runtime/execution/plan_walk.py",
+    "senselab_core/runtime/execution/reads.py",
     "senselab_core/runtime/execution/warm.py",
     "senselab_core/runtime/execution/portable.py",
     "senselab_core/runtime/execution/absence.py",

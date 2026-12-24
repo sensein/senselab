@@ -473,11 +473,11 @@ def test_the_reason_a_segment_was_not_placed_is_an_event_of_the_planned_run(
     try:
         audio = fx.tone(3.0)
         segments = (
-            TranscriptNode(text="hello world", span=Span(start_ns=0, end_ns=fx.NS, clock_id="c")),
-            TranscriptNode(text="1999", span=Span(start_ns=fx.NS, end_ns=2 * fx.NS, clock_id="c")),
+            TranscriptNode(text="hello world", span=Span(start_ns=0, end_ns=fx.NS, clock_id=audio.anchor.clock_id)),
+            TranscriptNode(text="1999", span=Span(start_ns=fx.NS, end_ns=2 * fx.NS, clock_id=audio.anchor.clock_id)),
         )
         transcript = Transcript(
-            segments=segments, extent=Span(start_ns=0, end_ns=3 * fx.NS, clock_id="c"), time_step_ns=1
+            segments=segments, extent=Span(start_ns=0, end_ns=3 * fx.NS, clock_id=audio.anchor.clock_id), time_step_ns=1
         )
         call = sl.audio.Align(f"{mms.MODEL_ID}@{CATALOGUE.entry(mms.MODEL_ID).revision}").call(audio, transcript)
         placed = sl.plan(call)

@@ -191,7 +191,11 @@ def _check_plain(t: object, where: str, seen: set[type[BaseModel]]) -> None:
 
 
 class InputsAgree(Frozen):
-    """The two input ports `ports` hold values with equal `property`."""
+    """The two input ports `ports` hold values with equal `property`; one list port named twice, its members.
+
+    For `clock_id`, a recording's clock and every clock any other value carries (`clocks_in`) are one live clock in the
+    run, which the runtime checks from references before a job is looked up.
+    """
 
     kind: Literal["inputs_agree"] = "inputs_agree"
     ports: tuple[str, str]
@@ -343,13 +347,13 @@ class TaskSpec(Frozen):
         return self
 
     def check_inputs(self, values: Mapping[str, object]) -> None:
-        """Check each `InputsAgree` constraint against the input values by port.
+        """Check each `InputsAgree` constraint but clock agreement, which the runtime checks by reference, on `values`.
 
         Raises:
             InconsistentInputs: two inputs differ in a property the task declares they share.
         """
         for c in self.constraints:
-            if isinstance(c, InputsAgree):
+            if isinstance(c, InputsAgree) and c.property != "clock_id":
                 first, second = (getattr(values[p], c.property) for p in c.ports)
                 if first != second:
                     raise InconsistentInputs(

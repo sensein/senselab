@@ -113,6 +113,10 @@ LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
 """The key of `JOB`'s section holding the span of each item of each list port of recordings (`ResultRef`)."""
+PORT_CLOCKS = "port_clocks"
+"""The key of `JOB`'s section holding the clocks each stored output port carries (`ResultRef.port_clocks`)."""
+ELEMENT_CLOCKS = "element_clocks"
+"""The key of `JOB`'s section holding the clocks each item of each list port carries (`ResultRef.element_clocks`)."""
 ELEMENTS_READ = "elements_read"
 """The key of `JOB`'s section listing each element a job read, by input port (`job.elements_read`)."""
 ELEMENTS_ATTRIBUTE = "senselab:elementsRead"
@@ -317,7 +321,8 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
-    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS` and `ELEMENT_LENGTHS`; `absent` the
+    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS`, `ELEMENT_LENGTHS`, `PORT_CLOCKS` and
+    `ELEMENT_CLOCKS`; `absent` the
     absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
     `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
     `EncodeMode` records; `blobs` the files its entry names, which reuse checks are still there; `formats` the wire
@@ -355,7 +360,8 @@ def noted(checksum: str) -> dict[str, Any]:
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
     nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
-    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, ABSENT_PORTS: {}, NOTES: []})
+    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, PORT_CLOCKS: {}, ELEMENT_CLOCKS: {}})
+    nothing.update({ABSENT_PORTS: {}, NOTES: []})
     return found if found is not None else nothing
 
 
@@ -473,7 +479,7 @@ def refuses(context: Mapping[str, Any]) -> bool:
     return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
-RECORDED_PORTS = (PORTS, LENGTHS, ELEMENT_LENGTHS, ABSENT_PORTS)
+RECORDED_PORTS = (PORTS, LENGTHS, ELEMENT_LENGTHS, ABSENT_PORTS, PORT_CLOCKS, ELEMENT_CLOCKS)
 """What an entry's recorded context holds of its ports (`recorded_ports`)."""
 
 
@@ -483,10 +489,15 @@ def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:
     Raises:
         ValueError: the context records no `senselab` section, or one without them.
     """
+    if unrecorded(context):
+        raise ValueError("the entry's context records no port identities, lengths, absent ports and clocks")
+    return {k: context[JOB][k] for k in RECORDED_PORTS}
+
+
+def unrecorded(context: Mapping[str, Any]) -> bool:
+    """Whether an entry's recorded `context` lacks a section of `RECORDED_PORTS`: its job runs again."""
     section = context.get(JOB)
-    if not isinstance(section, Mapping) or not all(k in section for k in RECORDED_PORTS):
-        raise ValueError("the entry's context records no port identities, lengths and absent ports")
-    return {k: section[k] for k in RECORDED_PORTS}
+    return not isinstance(section, Mapping) or not all(k in section for k in RECORDED_PORTS)
 
 
 def other_slice(context: Mapping[str, Any], policy: IdentityPolicy) -> bool:
@@ -617,7 +628,7 @@ class SenselabReuse:
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
-        if self._lost_blobs(candidate) or self._retired(candidate):
+        if self._lost_blobs(candidate) or self._retired(candidate) or unrecorded(candidate.context):
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         if other_slice(candidate.context, run.identity_policy):

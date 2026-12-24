@@ -1,6 +1,8 @@
 """Time anchors, clock maps and spans."""
 
+import sys
 from fractions import Fraction
+from types import FrameType
 from typing import ClassVar
 
 import numpy
@@ -10,7 +12,17 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab_core.kernel._base import Frozen, Nanoseconds, NonEmptyStr
 from senselab_core.kernel.results import Events, Intervals, Transcript, TranscriptNode
-from senselab_core.kernel.time import Span, TimeAnchor, TimeMap, rebind
+from senselab_core.kernel.time import (
+    AmbiguousClock,
+    ClockFrame,
+    Span,
+    TimeAnchor,
+    TimeMap,
+    clocks_in,
+    rebind,
+    relabelled,
+)
+from senselab_core.testing.synth import tone
 
 
 @pytest.mark.logic
@@ -197,3 +209,88 @@ def test_a_clock_type_declares_its_clock_fields() -> None:
             clock_fields: ClassVar[tuple[str, ...]] = ("onest_ns",)
             onset_ns: Nanoseconds
             clock_id: NonEmptyStr
+
+
+def _anchor(clock: str, start: int | None = None) -> TimeAnchor:
+    return TimeAnchor(clock_id=clock, absolute_start_ns=start)
+
+
+@pytest.mark.logic
+def test_a_frame_moves_each_value_once_when_one_pair_targets_another_pairs_clock() -> None:
+    """Pairs a -> b and b -> c move a value on a to b and one on b to c: a single walk, never a second hop."""
+    frame = ClockFrame.of({"a": _anchor("b"), "b": _anchor("c", 5)})
+    on_a, on_b = Span(start_ns=1, end_ns=2, clock_id="a"), Span(start_ns=3, end_ns=4, clock_id="b")
+    moved = frame.to_live((on_a, on_b, _anchor("a"), [_anchor("b")]))
+    assert moved == (
+        Span(start_ns=1, end_ns=2, clock_id="b"),
+        Span(start_ns=3, end_ns=4, clock_id="c"),
+        _anchor("b"),
+        [_anchor("c", 5)],
+    )
+
+
+@pytest.mark.logic
+def test_frames_join_and_refuse_one_clock_bound_to_two_anchors() -> None:
+    """A join keeps equal pairs once and refuses one canonical clock on two live anchors (`AmbiguousClock`)."""
+    one, other = ClockFrame.of({"a": _anchor("s", 1)}), ClockFrame.of({"b": _anchor("s", 1), "a": _anchor("s", 1)})
+    assert one.joined(other) == ClockFrame.of({"a": _anchor("s", 1), "b": _anchor("s", 1)})
+    assert one.joined(other).restricted({"b", "z"}) == ClockFrame.of({"b": _anchor("s", 1)})
+    with pytest.raises(AmbiguousClock):
+        one.joined(ClockFrame.of({"a": _anchor("s", 2)}))
+    assert one.live_clock("a") == "s" and one.live_clock("q") == "q"
+
+
+@pytest.mark.logic
+def test_clocks_in_names_every_clock_a_value_carries() -> None:
+    """A recording carries its anchor's clock; spans, intervals and transcripts theirs; containers their members'."""
+    audio = tone(440.0, duration_s=0.01)
+    spans = Intervals(start_ns=[0], end_ns=[5], label=["x"], clock_id="w", time_step_ns=1)
+    assert clocks_in(audio) == {audio.identity}
+    assert clocks_in([spans, (Span(start_ns=0, end_ns=1, clock_id="v"),)]) == {"w", "v"}
+    assert clocks_in({"a": 1, "b": "text"}) == frozenset()
+
+
+@pytest.mark.logic
+def test_relabelled_moves_names_and_never_a_time() -> None:
+    """A relabel renames clocks by the mapping and leaves every time as it was."""
+    spans = Intervals(start_ns=[0, 5], end_ns=[5, 9], label=["x", "y"], clock_id="w", time_step_ns=1)
+    out = relabelled(spans, {"w": "a"})
+    assert out == Intervals(start_ns=[0, 5], end_ns=[5, 9], label=["x", "y"], clock_id="a", time_step_ns=1)
+    assert relabelled(spans, {}) is spans
+
+
+@pytest.mark.logic
+def test_moving_a_recordings_anchor_hashes_no_samples() -> None:
+    """Serving a recording on its live anchor digests none of its samples: no `npy_digest` call is made."""
+    audio = tone(440.0, duration_s=0.5)
+    calls: list[str] = []
+
+    def count(frame: FrameType, event: str, _: object) -> None:
+        if event == "call" and frame.f_code.co_name == "npy_digest":
+            calls.append(event)
+
+    sys.setprofile(count)
+    try:
+        moved = ClockFrame.of({audio.identity: _anchor("session", 2**60)}).to_live(audio)
+    finally:
+        sys.setprofile(None)
+    assert moved.anchor == _anchor("session", 2**60) and moved.identity == audio.identity
+    assert calls == []
+
+
+@pytest.mark.logic
+def test_a_frame_keeps_an_absolute_start_beyond_two_to_the_53_through_json() -> None:
+    """A frame's absolute start survives its JSON form exactly, past the doubles' integer range."""
+    frame = ClockFrame.of({"a": _anchor("s", 2**53 + 1)})
+    assert ClockFrame.model_validate_json(frame.model_dump_json()) == frame
+
+
+@pytest.mark.logic
+def test_merged_frames_drop_a_clock_two_frames_bind_differently_and_keep_the_rest() -> None:
+    """A clock the frames agree on stays bound; one they bind to two anchors is dropped for all, never first-wins."""
+    one = ClockFrame.of({"a": _anchor("s", 1), "c": _anchor("x")})
+    other = ClockFrame.of({"a": _anchor("t", 2), "c": _anchor("x"), "d": _anchor("y")})
+    for order in ((one, other), (other, one)):
+        merged, dropped = ClockFrame.merged(order)
+        assert merged == ClockFrame.of({"c": _anchor("x"), "d": _anchor("y")}) and dropped == {"a"}
+    assert ClockFrame.merged([]) == (ClockFrame(), frozenset())

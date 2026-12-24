@@ -21,11 +21,12 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.license import LicenseConflict
+from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
-from senselab_core.runtime.execution.outputs import AmbiguousClock, OutputTypeMismatch
+from senselab_core.runtime.execution.outputs import OutputTypeMismatch
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.keys import MissingProfileSlice

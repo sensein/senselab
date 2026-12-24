@@ -51,7 +51,7 @@ class RegularizeParams(TaskParams):
     )
 
 
-@task(name="signal.regularize", version="1", kind="transform")
+@task(name="signal.regularize", version="2", kind="transform")
 class Regularize:
     """The one irregular group of a recording, linearly interpolated onto a grid at `rate` from its first timestamp.
 

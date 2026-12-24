@@ -31,14 +31,13 @@ def _gaps(
     source: Any,  # noqa: ANN401 - a series
     spans: list[tuple[int, int]],
     labels: list[int] | None = None,
-    clock: str | None = None,
 ) -> Intervals:
     """Return `spans`, in samples of `source`, as intervals on its clock."""
     return Intervals(
         start_ns=[a * STEP_NS for a, _ in spans],
         end_ns=[b * STEP_NS for _, b in spans],
         label=labels if labels is not None else list(range(len(spans))),
-        clock_id=clock or series_helpers.clock_of(source),
+        clock_id=series_helpers.clock_of(source),
         time_step_ns=STEP_NS,
     )
 
@@ -128,11 +127,9 @@ def test_a_label_that_is_no_channel_is_refused_by_channel(refused: Refused) -> N
 
 
 @pytest.mark.logic
-def test_gaps_on_another_clock_or_past_the_series_are_refused(refused: Refused) -> None:
-    """A recording's gaps are on its clock; a gap on another, or ending after the last sample, is a content fault."""
+def test_gaps_past_the_series_are_refused(refused: Refused) -> None:
+    """A gap ending after the last sample is a content fault."""
     recording = Accelerometry.from_group(_group(numpy.arange(8)))
-    elsewhere = _gaps(recording, [(2, 4)], clock="elsewhere")
-    assert isinstance(refused(impute, PARAMS, series=recording, gaps=elsewhere), ContentFault)
     beyond = _gaps(recording, [(2, 12)])
     assert isinstance(refused(impute, PARAMS, series=recording, gaps=beyond), ContentFault)
 

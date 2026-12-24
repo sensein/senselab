@@ -15,7 +15,7 @@ from typing import Any, Literal
 import numpy
 from pydantic import Field, model_validator
 from scipy import signal as scipy_signal
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries, frame_at
 from senselab_core.runtime.config import load_yaml
@@ -119,7 +119,13 @@ class SpectrumParams(TaskParams):
         return self
 
 
-@task(name="signal.spectrum", version="3", kind="transform", data_sources=(_SETTINGS_FILE,))
+@task(
+    name="signal.spectrum",
+    version="3",
+    kind="transform",
+    data_sources=(_SETTINGS_FILE,),
+    constraints=(InputsAgree(ports=("series", "spans"), property="clock_id"),),
+)
 class Spectrum:
     """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
 
@@ -417,9 +423,6 @@ def _gammatone_windows(
 
 
 def _check_spans(source: Any, spans: Intervals) -> tuple[list[int], list[int]]:  # noqa: ANN401
-    clocks = series.clocks_of(source)
-    if clocks and spans.clock_id not in clocks:
-        raise ContentFault(f"windows are on clock {spans.clock_id!r}, the series on {sorted(clocks)}")
     duration = Fraction(source.frames) * NS_PER_S / Fraction(source.sampling_rate)
     for i, (start, end) in enumerate(zip(spans.start_ns.tolist(), spans.end_ns.tolist(), strict=True)):
         if start < 0 or end > duration:

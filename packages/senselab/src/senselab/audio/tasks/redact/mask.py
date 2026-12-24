@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 import numpy
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.kernel.time import Span
@@ -60,7 +60,12 @@ class RedactParams(TaskParams):
         return self
 
 
-@task(name="audio.redact", version="2", kind="transform")
+@task(
+    name="audio.redact",
+    version="2",
+    kind="transform",
+    constraints=(InputsAgree(ports=("audio", "transcript"), property="clock_id"),),
+)
 class Redact:
     """Mask the audio where the words that `spans` touch are spoken, and return where.
 
@@ -76,9 +81,9 @@ class Redact:
     its start and ends after the sample holding its end, in every channel.
 
     A span that cannot be placed fails its item with no audio: one that touches no letter, a touched place with no
-    time, no duration, another clock than the audio's or outside it, words whose times do not follow the text, and
-    spans over another text. The error names offsets, never text. `masked` has one interval per merged mask, on the
-    audio's clock.
+    time, no duration or outside the audio, words whose times do not follow the text, and spans over another text.
+    The error names offsets, never text. A transcript on another clock than the audio's is refused before the item
+    runs. `masked` has one interval per merged mask, on the audio's clock.
     """
 
     inputs = {"audio": Audio, "spans": TextSpans, "transcript": Transcript}
@@ -152,17 +157,15 @@ def _text_places(transcript: Transcript) -> tuple[str, list[Place | None]]:
     return text, at
 
 
-def _reach(place: Place, where: str, clocks: frozenset[str], duration_ns: Fraction) -> tuple[int, int]:
+def _reach(place: Place, where: str, duration_ns: Fraction) -> tuple[int, int]:
     """Return the first and last ns of `place`, which the span `where` touches.
 
     Raises:
-        ContentFault: the place has no time, no duration, a clock the audio does not have, or lies outside the audio.
+        ContentFault: the place has no time, no duration, or lies outside the audio.
     """
     spans = [w for w in place.spans if w is not None]
     if len(spans) < len(place.spans):
         raise ContentFault(f"{where}: a word or segment with no time")
-    if any(w.clock_id not in clocks for w in spans):
-        raise ContentFault(f"{where}: a time on a clock the audio is not on, {sorted(clocks)}")
     low, high = min(w.start_ns for w in spans), max(w.end_ns for w in spans)
     if high <= low:
         raise ContentFault(f"{where}: a word with no duration")
@@ -184,7 +187,7 @@ def _ceil_ns(frame: int, rate: float) -> int:
 
 
 def _masks(
-    spans: TextSpans, at: Sequence[Place | None], widen_ns: int, clocks: frozenset[str], duration_ns: Fraction
+    spans: TextSpans, at: Sequence[Place | None], widen_ns: int, duration_ns: Fraction
 ) -> list[tuple[int, int, str]]:
     """Return, per span, the ns it masks and its label, in span order, each widened by `widen_ns` before padding.
 
@@ -199,7 +202,7 @@ def _masks(
         touched = {id(p): p for p in at[first:last] if p is not None}
         if not touched:
             raise ContentFault(f"{where}: no word to mask")
-        reaches = [_reach(p, where, clocks, duration_ns) for p in touched.values()]
+        reaches = [_reach(p, where, duration_ns) for p in touched.values()]
         found.append((min(a for a, _ in reaches) - widen_ns, max(b for _, b in reaches) + widen_ns, str(label)))
     return found
 
@@ -257,7 +260,7 @@ def _work(inputs: Mapping[str, Any], params: RedactParams) -> dict[str, Any]:
     if spans.text != PlainText(content=text).identity or spans.length != len(text):
         raise ContentFault("the spans are over another text than the transcript's segments joined by one space")
     step = transcript.time_step_ns or 0
-    rows = _masks(spans, at, step if step > series.step_ns(rate) else 0, series.clocks_of(audio), duration_ns)
+    rows = _masks(spans, at, step if step > series.step_ns(rate) else 0, duration_ns)
     ranges = _ranges(_merged(rows, series.seconds_ns(params.pad_s)), rate, frames)
     x = numpy.array(source, dtype=numpy.float32, copy=True)
     for first, stop, _ in ranges:

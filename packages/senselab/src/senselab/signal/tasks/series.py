@@ -29,7 +29,6 @@ __all__ = [
     "SLICES",
     "check_init",
     "clock_of",
-    "clocks_of",
     "declared_slice",
     "host_backend",
     "intervals_of",
@@ -219,11 +218,6 @@ def intervals_of(  # noqa: PLR0913 - one argument per column of the result
         value_units=tuple(u for _, u in columns),
         values=values,
     )
-
-
-def clocks_of(series: Any) -> frozenset[str]:  # noqa: ANN401
-    """Return the clocks `series`' times may name: its anchor's, and its identity's (what a stored result is on)."""
-    return frozenset({series.anchor.clock_id, series.identity}) if isinstance(series, Recording) else frozenset()
 
 
 def check_init(backend: str, init: Mapping[str, Any]) -> None:

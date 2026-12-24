@@ -3,6 +3,7 @@
 Records hold lists of different lengths (`ROWS`), so every element split is a partial node keyed `(row, item)`.
 """
 
+import ast
 import importlib
 import inspect
 import pkgutil
@@ -23,7 +24,7 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode, leaf_graph, node_s
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution import compiler, fragments, runner
+from senselab_core.runtime.execution import compiler, fragments, reads, runner
 from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.nodes import input_refs, port_input
@@ -194,8 +195,8 @@ def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
     job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
     named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
     refs = {"own": own, "other": other}
-    reads = runner.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, RunConfig().identity_policy)
-    assert reads == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
+    found = reads.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, RunConfig().identity_policy)
+    assert found == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
 
 
 @pytest.mark.logic
@@ -207,6 +208,14 @@ def test_no_positional_element_derivation() -> None:
         assert not gone & set(vars(module)), info.name
     assert "upstream" not in inspect.signature(fragments.node_fragment).parameters
     assert not hasattr(runner._Driver, "_upstream")
+    tree = ast.parse(inspect.getsource(reads))
+    indexed = [
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Subscript)
+        and (getattr(n.value, "id", None) == "element" or getattr(n.value, "attr", None) == "element")
+    ]
+    assert not indexed, [ast.unparse(n) for n in indexed]
 
 
 @pytest.mark.contract

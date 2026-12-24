@@ -309,7 +309,6 @@ def test_a_bleep_at_or_above_half_the_sampling_rate_is_refused() -> None:
     ("case", "reason"),
     [
         ("other text", "another text"),
-        ("other clock", "a clock the audio is not on"),
         ("beyond the audio", "a word outside the audio"),
         ("no duration", "a word with no duration"),
         ("untimed segment", "no time"),

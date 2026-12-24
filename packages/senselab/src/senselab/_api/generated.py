@@ -2379,7 +2379,7 @@ class signal:
         )(series)
 
     class Crop(ConfiguredTask):
-        """The configured, immutable task signal.crop v3 (transform): series, spans -> clips, extents."""
+        """The configured, immutable task signal.crop v4 (transform): series, spans -> clips, extents."""
 
         name = "signal.crop"
 
@@ -3470,7 +3470,7 @@ class signal:
         )(series, gaps)
 
     class Regularize(ConfiguredTask):
-        """The configured, immutable task signal.regularize v1 (transform): recording -> regular, gaps, timemap."""
+        """The configured, immutable task signal.regularize v2 (transform): recording -> regular, gaps, timemap."""
 
         name = "signal.regularize"
 

@@ -1,4 +1,4 @@
-"""Job formation: one job's call, inputs and anchors; its code license, staleness, the worker's reads and context.
+"""Job formation: one job's call, inputs and clocks; its code license, staleness, the worker's reads and context.
 
 A key holds the batch formation of the request a job is sent in (`request_components`), which the job alone picks
 (`batching.formation`). A failure is never stored.
@@ -17,7 +17,15 @@ from senselab_core.kernel.declare import InconsistentInputs, TaskSpec
 from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import FileStamp, PlainText, Recording, StaleSource, Text, UndecodableSource
+from senselab_core.kernel.signals import (
+    FileStamp,
+    PlainText,
+    Recording,
+    StaleSource,
+    Text,
+    UndecodableSource,
+)
+from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io, video_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
@@ -25,13 +33,13 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
 from senselab_core.runtime.execution.executor import AbsentRead, ElementRef, EntryAddress, FaultRecord, JobRef, Read
 from senselab_core.runtime.execution.outputs import (
-    AmbiguousClock,
-    Anchors,
     IdentitiesMismatch,
+    JobClocks,
     OutputTypeMismatch,
-    anchors_of,
+    presented,
     read_element,
     read_port,
+    value_clocks,
 )
 from senselab_core.runtime.execution.workers import PRECISION
 from senselab_core.runtime.hardware import host_token, numerics_class
@@ -67,16 +75,17 @@ class Upstream:
 
 @dataclass(frozen=True)
 class Job:
-    """One job: its reference, the call keyed for it, its input values by port and the anchors its outputs re-bind to.
+    """One job: its reference, the call keyed for it, its input values by port and its clocks in the run.
 
     `call.inputs` holds the identity of each input; `values` holds the value of each graph input, and `upstream`
-    names each input read from the result store, which `execute` resolves.
+    names each input read from the result store, which `execute` resolves. `clocks` is the job's `JobClocks`, or the
+    fault that refuses it at formation (`job_clocks`).
     """
 
     ref: JobRef
     call: Call
     values: Mapping[str, object]
-    anchors: Anchors = ()
+    clocks: JobClocks | FaultRecord = field(default_factory=JobClocks)
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
 
 
@@ -173,51 +182,63 @@ def read_inputs(
 
     A graph input is read from its locator in `inputs` through `held` (`read_held_input`). An upstream input is one
     `read` of its ref's entry and port; a ref with an item then reads that item of the list alone (`read_element`).
-    Each value read from the store must have the identity under `policy` its ref names. A held file that cannot be
-    read (`InputUnreadable`), an upstream entry missing from the store or that cannot be read, one stored in a retired
-    wire format, or a value of another identity (`IdentitiesMismatch`, its file or entry replaced since) is an
-    infrastructure gap; an entry that lacks its port or item, holds a value not of its declared type, holds an
-    `Absent` its port does not accept (`check_accepted`), or gives inputs that break the task's constraints is a
-    content fault of this job. A `Text` port holds any `Text` as plain text (`as_declared`).
+    Each value read from the store must have the identity under `policy` its ref names, and carry the clocks it names.
+    Every value is then `presented` on the job's clocks. A held file that cannot be read (`InputUnreadable`), an
+    upstream entry missing from the store or that cannot be read, one stored in a retired wire format, or a value of
+    another identity or clocks (`IdentitiesMismatch`, its file or entry replaced since) is an infrastructure gap; an
+    entry that lacks its port or item, holds a value not of its declared type, holds an `Absent` its port does not
+    accept (`check_accepted`), or gives inputs that break the task's constraints is a content fault of this job.
+    A `Text` port holds any `Text` as plain text (`as_declared`).
     """
+    clocks = job.clocks
+    if isinstance(clocks, FaultRecord):
+        return clocks
     values = _held_values(job, inputs, held)
     if isinstance(values, FaultRecord):
         return values
     try:
         for port, up in job.upstream.items():
-            found: list[object] = []
-            for ref in up.refs:
-                if isinstance(ref, AbsentRead):
-                    found.append(ref.absent)
-                    continue
-                try:
-                    form = read(ref.entry, ref.port)
-                except LookupError as exc:
-                    lacks = f"input {port!r} reads port {ref.port!r}, which {ref.outputs} lacks"
-                    raise OutputTypeMismatch(lacks) from exc
-                except (OSError, ValueError) as exc:
-                    return FaultRecord.gap_of("UpstreamMissing", f"input {port!r} reads {ref.outputs}: {exc}")
-                try:
-                    value = (
-                        read_port(up.task, ref.port, up.declared, form)
-                        if ref.item is None
-                        else read_element(up.task, ref.port, up.declared, form, ref.item)
-                    )
-                except WireFormatRetired as exc:
-                    return FaultRecord.gap_of("WireFormatRetired", f"input {port!r} reads {ref.outputs}: {exc}")
-                if content_identity(value, policy) != (ref.port_identity, ref.port_hasher):
-                    return FaultRecord.gap_of(
-                        IdentitiesMismatch.__name__,
-                        f"input {port!r} reads {ref.outputs} port {ref.port!r}, which is no longer {ref.port_identity}",
-                    )
-                found.append(value)
+            found = [_read_upstream(port, up, ref, read, policy) for ref in up.refs]
+            if gap := next((f for f in found if isinstance(f, FaultRecord)), None):
+                return gap
             values[port] = found if up.gathered else found[0]
             check_accepted(job.call.task, port, values[port])
+        values = {p: presented(v, clocks.relabel.get(p, {})) for p, v in values.items()}
         job.call.task.check_inputs(values)
-        anchors = anchors_of(values.values())
     except (OutputTypeMismatch, InconsistentInputs, AmbiguousClock, AbsentNotAccepted) as exc:
         return FaultRecord.from_exception(exc)
-    return replace(job, values=as_declared(job.call.task, values), anchors=anchors)
+    return replace(job, values=as_declared(job.call.task, values))
+
+
+def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy: IdentityPolicy) -> object:
+    """Return the value `ref` reads for input `port`, or the gap it is (`read_inputs`).
+
+    Raises:
+        OutputTypeMismatch: the entry lacks the port, or holds a value not of its declared type.
+    """
+    if isinstance(ref, AbsentRead):
+        return ref.absent
+    try:
+        form = read(ref.entry, ref.port)
+    except LookupError as exc:
+        raise OutputTypeMismatch(f"input {port!r} reads port {ref.port!r}, which {ref.outputs} lacks") from exc
+    except (OSError, ValueError) as exc:
+        return FaultRecord.gap_of("UpstreamMissing", f"input {port!r} reads {ref.outputs}: {exc}")
+    try:
+        value = (
+            read_port(up.task, ref.port, up.declared, form)
+            if ref.item is None
+            else read_element(up.task, ref.port, up.declared, form, ref.item)
+        )
+    except WireFormatRetired as exc:
+        return FaultRecord.gap_of("WireFormatRetired", f"input {port!r} reads {ref.outputs}: {exc}")
+    carried = ref.clocks.model_copy(update={"origin": None})
+    if (content_identity(value, policy), value_clocks(value)) != ((ref.port_identity, ref.port_hasher), carried):
+        return FaultRecord.gap_of(
+            IdentitiesMismatch.__name__,
+            f"input {port!r} reads {ref.outputs} port {ref.port!r}, which is no longer {ref.port_identity}",
+        )
+    return value
 
 
 def used(job: Job) -> tuple[tuple[str, str], ...]:

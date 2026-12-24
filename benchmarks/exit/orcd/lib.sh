@@ -66,11 +66,13 @@ orcd_setup() {
   [ "$(git rev-parse HEAD)" = "$SHA" ] || { echo "checkout is not $SHA" >&2; exit 2; }
   uv sync ${SYNC_ARGS:---locked --all-extras --group dev --group benchmarks --group test}
   PROFILE="$WORK/profile.yaml"
-  # WORKER_TIME_S caps every class's time_s in the job's copy of the profile (the group's file is not changed); the
-  # time fit refuses, before anything is submitted, a checked class that still asks more than its partition allows.
+  # WORKER_TIME_S caps every class's time_s in the job's copy of the profile (the group's file is not changed), and
+  # WORKER_PARTITION puts the checked classes on a partition `orcd_submit.py --plan` chose; the time fit refuses, before
+  # anything is submitted, a checked class that still asks more than its partition allows.
   uv run --no-sync python "$WORK/checkout/benchmarks/exit/orcd_driver.py" profile --src "$PROFILE_SRC" --out "$PROFILE" \
     ${classes:+--classes "$classes"} ${WORKER_TIME_S:+--worker-time-s "$WORKER_TIME_S"} \
-    ${substrate:+--substrate "$substrate"} ${NO_PROGRESS_S:+--no-progress-s "$NO_PROGRESS_S"}
+    ${substrate:+--substrate "$substrate"} ${NO_PROGRESS_S:+--no-progress-s "$NO_PROGRESS_S"} \
+    ${WORKER_PARTITION:+--partition "$WORKER_PARTITION"}
   export SENSELAB_TEST_PROFILE="$PROFILE"
   # The nfs parametrisation of the lock and work-pool tests runs on this directory (scratch is NFS4); unset, it skips.
   export SENSELAB_WORK_POOL_NFS_DIR="${SENSELAB_WORK_POOL_NFS_DIR:-$WORK/nfs-probe}"
