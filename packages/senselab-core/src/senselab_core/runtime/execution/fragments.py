@@ -9,18 +9,27 @@ from dataclasses import replace
 
 from senselab_worker.units import NS_PER_S
 
-from senselab_core.kernel.declare import Registry, TaskSpec
+from senselab_core.kernel.declare import InconsistentInputs, Registry, TaskSpec
 from senselab_core.kernel.graph import INPUT, Leaf, LeafEdge, group_key, node_splits, order
 from senselab_core.kernel.identity import InputIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.rounds import edges_into, round_of
+from senselab_core.kernel.time import AmbiguousClock, ClockFrame
 from senselab_core.runtime.calibration import UnitKind
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.execution import batching
 from senselab_core.runtime.execution.batching import job_length_ns, job_text_chars
-from senselab_core.runtime.execution.executor import AbsentRead, JobRef, PlanFragment, Read, ResultRef, UpstreamRef
+from senselab_core.runtime.execution.executor import (
+    AbsentRead,
+    FaultRecord,
+    JobRef,
+    PlanFragment,
+    Read,
+    ResultRef,
+    UpstreamRef,
+)
 from senselab_core.runtime.execution.job import Job, Upstream
-from senselab_core.runtime.execution.outputs import anchors_of
+from senselab_core.runtime.execution.outputs import InputClocks, JobClocks, job_clocks
 from senselab_core.runtime.keys import Call, Placement, request_size
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
@@ -121,8 +130,13 @@ def absent_source(job: JobRef, port: str) -> str:
     return f"{job.node}{list(job.element)}.{port}"
 
 
-def upstream_ref(ref: ResultRef, port: str, item: int | None) -> UpstreamRef:
+def upstream_ref(
+    ref: ResultRef, port: str, item: int | None, frame: ClockFrame | None = None, unbound: tuple[str, ...] = ()
+) -> UpstreamRef:
     """Return where output port `port` of the upstream result `ref`, or its element `item`, is stored.
+
+    The read carries the clocks the value carries and their live anchors: `frame` and the clocks left `unbound` when
+    given (`reads.read_given`), else those of `ref`'s own frame.
 
     Raises:
         ValueError: the result failed, or records no such port or element.
@@ -130,10 +144,11 @@ def upstream_ref(ref: ResultRef, port: str, item: int | None) -> UpstreamRef:
     if ref.entry is None or ref.output_identity is None or port not in ref.port_identities:
         raise ValueError(f"result {ref.key_digest} records no output port {port!r}")
     if item is None:
-        identity, hasher = ref.port_identities[port], ref.port_hashers[port]
+        whole = ref.port(port)
+        identity, hasher, own = whole.port_identity, whole.port_hasher, whole.clocks
     else:
         found = ref.element(port, item)
-        identity, hasher = found.element_identity, found.element_hasher
+        identity, hasher, own = found.element_identity, found.element_hasher, found.clocks
     return UpstreamRef(
         entry=ref.entry,
         outputs=ref.output_identity,
@@ -142,6 +157,9 @@ def upstream_ref(ref: ResultRef, port: str, item: int | None) -> UpstreamRef:
         port_identity=identity,
         port_hasher=hasher,
         length_ns=ref.lengths_ns.get(port) if item is None else _item_length(ref, port, item),
+        clocks=ref.clocks_of(port, item),
+        frame=own if frame is None else frame,
+        unbound=unbound,
     )
 
 
@@ -263,6 +281,9 @@ def fragment_jobs(
 ) -> tuple[list[Job], Placement]:
     """Return the jobs of `fragment` of `placed`, with their graph-input `values` and upstream inputs, and placement.
 
+    Each job's clocks are formed from its graph inputs and its reads' references (`job_clocks`); a job they refuse
+    holds the fault.
+
     Raises:
         ValueError: a job names an input no edge of its node feeds, or a graph input with no value.
     """
@@ -288,8 +309,23 @@ def fragment_jobs(
             else:
                 raise ValueError(f"no value is admitted for input {port!r} of {ref}")
         call = replace(base, inputs=dict(identities))
-        jobs.append(Job(ref, call, held, anchors_of(held.values()), upstream))
+        jobs.append(Job(ref, call, held, _clocks(base.task, held, upstream), upstream))
     return jobs, placement_of_record(fragment.placement, base.task, registry)
+
+
+def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, Upstream]) -> JobClocks | FaultRecord:
+    """Return a job's clocks from its graph inputs and its reads, or the fault that refuses it (`job_clocks`)."""
+    inputs = {
+        **{p: InputClocks.of_port(v) for p, v in held.items()},
+        **{
+            p: [InputClocks(r.clocks, r.frame, frozenset(r.unbound)) for r in up.refs if isinstance(r, UpstreamRef)]
+            for p, up in upstream.items()
+        },
+    }
+    try:
+        return job_clocks(spec, inputs)
+    except (InconsistentInputs, AmbiguousClock) as exc:
+        return FaultRecord.from_exception(exc)
 
 
 def _upstream_input(

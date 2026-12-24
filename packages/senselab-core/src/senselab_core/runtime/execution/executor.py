@@ -6,7 +6,7 @@ import pwd
 import re
 import socket
 from collections.abc import Mapping
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal, TypeVar
 
 from pydantic import (
     AfterValidator,
@@ -37,6 +37,7 @@ from senselab_core.kernel.identity import (
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import ReuseName
 from senselab_core.kernel.refused import Refused
+from senselab_core.kernel.time import ClockFrame
 
 logger = logging.getLogger("senselab")
 
@@ -225,13 +226,27 @@ class EntryAddress(Frozen):
     fingerprint: Hex64
 
 
+class ValueClocks(Frozen):
+    """The clocks a stored value carries: their ids (`clocks_in`), and its identity when it is a recording or video.
+
+    `origin` is, for a recording on a clock of its own (a clip), the input recording's identity and the offset in ns
+    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start.
+    """
+
+    names: tuple[NonEmptyStr, ...] = ()
+    recording: NonEmptyStr | None = None
+    origin: tuple[NonEmptyStr, int] | None = None
+
+
 class UpstreamRef(Frozen):
     """Where an upstream input is stored: the upstream result's entry, its output identity, and the port.
 
     `item` is the index of the element read from a list port, None for the whole port. `port_identity` is the content
     identity of what is read and `port_hasher` the digest of the hashers it was taken under (`ResultRef.port_identities`
     and `port_hashers`, or `element_identities` and `element_hashers` for an item); `length_ns` is the span of the
-    port's value when it is a recording (`ResultRef.lengths_ns`), else None.
+    port's value when it is a recording (`ResultRef.lengths_ns`), else None. `clocks` are the clocks the stored value
+    carries and `frame` the producing job's live anchor of each of them in this run, unkeyed; `unbound` the clocks
+    the jobs that gave the value bind differently, served canonical.
     """
 
     entry: EntryAddress
@@ -241,6 +256,9 @@ class UpstreamRef(Frozen):
     port_identity: ContentIdentity
     port_hasher: Hex64
     length_ns: SpanNs | None = None
+    clocks: ValueClocks = ValueClocks()
+    frame: ClockFrame = ClockFrame()
+    unbound: tuple[NonEmptyStr, ...] = ()
 
 
 class AbsentRead(Frozen):
@@ -262,7 +280,8 @@ Read = UpstreamRef | AbsentRead
 class ElementRef(Frozen):
     """One element of a list output port: the result's entry, the port, the item index, its identity and hasher.
 
-    `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`.
+    `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`;
+    `clocks` is the item's frame in the run (`ResultRef.element_frames`), unkeyed.
     """
 
     entry: EntryAddress
@@ -270,18 +289,21 @@ class ElementRef(Frozen):
     index: Annotated[int, Field(ge=0)]
     element_identity: ContentIdentity
     element_hasher: Hex64
+    clocks: ClockFrame = ClockFrame()
 
 
 class PortRef(Frozen):
     """One output port of a result as a compiled node's output: the result's entry, the port, its identity, hasher.
 
-    `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`.
+    `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`; `clocks` is the
+    port's frame in the run (`ResultRef.port_frames`), unkeyed.
     """
 
     entry: EntryAddress
     port: NonEmptyStr
     port_identity: ContentIdentity
     port_hasher: Hex64
+    clocks: ClockFrame = ClockFrame()
 
 
 class WorkerSpec(Frozen):
@@ -345,7 +367,7 @@ order for a gather."""
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@10.0` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@11.0` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
     per job in the same order, where each upstream input's value is stored, by its producer's entry, or the accepted
@@ -414,8 +436,11 @@ class ResultRef(Frozen):
     (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
     port, in item order, and `element_lengths_ns` the span of each item of a port of recordings; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
-    `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. All are taken when
-    the result was given.
+    `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. `port_clocks` and
+    `element_clocks` hold the clocks each stored port and item carries. All are taken when the result was given.
+    `port_frames` and `element_frames` are the live anchors each port and each item is served on in this run, and
+    `unbound_clocks` the clocks the job's inputs bound to two anchors, served canonical: unkeyed, never stored, and a
+    twin's own.
     """
 
     job: JobRef
@@ -445,6 +470,19 @@ class ResultRef(Frozen):
         FrozenMapping({})
     )
     notes: tuple[Unplaced, ...] = ()
+    port_clocks: Annotated[Mapping[str, ValueClocks], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({})
+    )
+    element_clocks: Annotated[
+        Mapping[str, tuple[ValueClocks, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
+    ] = FrozenMapping({})
+    port_frames: Annotated[Mapping[str, ClockFrame], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({})
+    )
+    element_frames: Annotated[
+        Mapping[str, tuple[ClockFrame, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
+    ] = FrozenMapping({})
+    unbound_clocks: tuple[NonEmptyStr, ...] = ()
 
     @model_validator(mode="after")
     def _check_one(self) -> "ResultRef":
@@ -481,6 +519,7 @@ class ResultRef(Frozen):
             port=port,
             port_identity=self.port_identities[port],
             port_hasher=self.port_hashers[port],
+            clocks=self.port_frames.get(port, ClockFrame()),
         )
 
     def element(self, port: str, index: int) -> ElementRef:
@@ -498,7 +537,21 @@ class ResultRef(Frozen):
             index=index,
             element_identity=items[index],
             element_hasher=self.element_hashers[port][index],
+            clocks=_item(self.element_frames.get(port, ()), index, ClockFrame()),
         )
+
+    def clocks_of(self, port: str, item: int | None) -> ValueClocks:
+        """Return the clocks the stored port `port`, or its element `item`, carries; none when not recorded."""
+        if item is None:
+            return self.port_clocks.get(port, ValueClocks())
+        return _item(self.element_clocks.get(port, ()), item, ValueClocks())
+
+
+V = TypeVar("V")
+
+
+def _item(items: tuple[V, ...], index: int, default: V) -> V:
+    return items[index] if index < len(items) else default
 
 
 class QueueHeld(RuntimeError, Refused):

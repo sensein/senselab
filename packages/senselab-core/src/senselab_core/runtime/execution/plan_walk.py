@@ -25,13 +25,13 @@ from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_
 from senselab_core.runtime.execution.outcomes import stored_ref, summary_of
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
+from senselab_core.runtime.execution.reads import upstream_reads
 from senselab_core.runtime.execution.runner import (
     SenselabStore,
     closed_loop,
     graph_result,
     job_element,
     settled_leaves,
-    upstream_reads,
 )
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -128,7 +128,7 @@ class _Walk:
         self.profile, self.envs = profile, envs
         self.graph_inputs = input_refs(placed, values)
         self.grid = BucketGrid.load_default()
-        self.entries: dict[EntryAddress, ResultRef] = {}
+        self.entries: dict[EntryAddress, dict[JobRef, ResultRef]] = {}
         self.readers: dict[str, bool] = {}
         self.hoisted = hoisted_paths(placed)
         self.asked: dict[tuple[str, tuple[int, ...]], _Asked] = {}
@@ -270,7 +270,7 @@ class _Walk:
         self.settled.add((node, element))
         self.first.setdefault(job.checksum, ref)
         if ref.entry is not None:
-            self.entries.setdefault(ref.entry, ref)
+            self.entries.setdefault(ref.entry, {})[ref.job] = ref
         outputs = NodeOutputs.of(node_call(self.placed, node, packaged().registry).task).of_result(ref)
         self.graph.complete(job, graph_result(self.graph.store, job, outputs))
         return True

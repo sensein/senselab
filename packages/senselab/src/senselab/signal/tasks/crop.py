@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Sequenced, SourceReader, frame_at
 from senselab_worker.faults import ContentFault
@@ -32,7 +32,13 @@ class CropParams(TaskParams):
     )
 
 
-@task(name="signal.crop", version="3", kind="transform", like={"clips": "series"})
+@task(
+    name="signal.crop",
+    version="4",
+    kind="transform",
+    like={"clips": "series"},
+    constraints=(InputsAgree(ports=("series", "spans"), property="clock_id"),),
+)
 class Crop:
     """Cut a series or a video at `spans`: one element per interval, in interval order, of the input's class.
 
@@ -76,12 +82,8 @@ def crop_series(
     instant of the sample after its last.
 
     Raises:
-        ContentFault: spans are on another clock than `source`'s, or a span starts before `source`, ends after it
-            or leaves no sample.
+        ContentFault: a span starts before `source`, ends after it or leaves no sample.
     """
-    clocks = series.clocks_of(source)
-    if clocks and spans.clock_id not in clocks:
-        raise ContentFault(f"spans are on clock {spans.clock_id!r}, the series on {sorted(clocks)}")
     rate = Fraction(source.sampling_rate)
     duration_ns = Fraction(source.frames) * NS_PER_S / rate
     pad_ns = round(Fraction(pad_s) * NS_PER_S)

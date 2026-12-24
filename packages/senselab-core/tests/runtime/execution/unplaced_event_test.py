@@ -171,10 +171,10 @@ def _event(kind: str, **fields: Any) -> Event:  # noqa: ANN401 - the fields of a
 
 @pytest.mark.logic
 def test_an_unplaced_event_carries_its_reason_and_no_other_event_does() -> None:
-    """The kind and the payload come together; the line round-trips as `run-event@9.0`."""
+    """The kind and the payload come together; the line round-trips as `run-event@11.0`."""
     reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
     event = _event("unplaced", unplaced=reason)
-    assert event.format == "run-event@9.0"
+    assert event.format == "run-event@11.0"
     assert Event.model_validate(event.model_dump(mode="json")) == event
     with pytest.raises(ValueError, match="unplaced event"):
         _event("unplaced")

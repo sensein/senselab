@@ -17,8 +17,11 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Accelerometry, Audio, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import open_audio
+from senselab_core.runtime.execution.outputs import presented
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.clock_samples import stored_clocks
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
@@ -170,14 +173,6 @@ def test_a_span_the_series_cannot_give_is_a_content_fault(
 
 
 @pytest.mark.logic
-def test_spans_on_another_clock_are_a_content_fault(refused: Refused) -> None:
-    """Spans that name a clock other than the recording's are not its times: refused."""
-    series = Audio.from_array(_noise(1, 1024, 9), RATE)
-    error = refused(cr, {"pad_s": 0.0}, series=series, spans=_spans(_seconds((0.0, 0.25)), "elsewhere"))
-    assert isinstance(error, ContentFault) and "elsewhere" in str(error)
-
-
-@pytest.mark.logic
 def test_a_file_backed_series_decodes_only_the_spans(tmp_path: Path) -> None:
     """Cropping a file reads the frames of each span, never the whole file."""
     calls: list[tuple[int, int]] = []
@@ -320,3 +315,18 @@ def test_pad_is_a_non_negative_number_of_seconds() -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and backend satisfy the generated contract."""
     case()
+
+
+@pytest.mark.logic
+def test_a_stored_crop_holds_no_absolute_start_and_records_each_clips_offset() -> None:
+    """A clip is stored on its own clock with no start; its offset from the input's zero is recorded as a fact."""
+    audio = Audio.from_array(_noise(1, 1024, 9), RATE)
+    spans = _spans(_seconds((0.0, 0.25), (0.5, 0.75)), audio.identity)
+    seen = presented(audio, {})
+    assert isinstance(seen, Audio)
+    item = {"id": "a", "inputs": {"series": wire_form(seen), "spans": wire_form(spans)}}
+    [result] = cr.handle(None, [item], {"pad_s": 0.0, "backend_params": {}})
+    starts, clocks = stored_clocks(REGISTRY.spec("signal.crop"), result["outputs"], audio.identity)
+    extents = from_wire_form(result["outputs"]["extents"])
+    assert isinstance(extents, Intervals) and starts == []
+    assert [c.origin for c in clocks["clips"]] == [(audio.identity, int(s)) for s in extents.start_ns]
