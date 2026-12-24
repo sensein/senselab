@@ -8,6 +8,7 @@ by the senselab community.
 import inspect
 import os
 import traceback
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
@@ -115,6 +116,89 @@ class CppsSettings:
 
 DEFAULT_CPPS_SETTINGS = CppsSettings()
 """The library defaults; the triage path passes ``praat_features.cpps`` instead."""
+
+PitchRangeRule = Literal["narrowing", "binned", "fixed"]
+"""How :func:`extract_pitch_values` turns its wide search into the range every other measure uses.
+
+- ``"narrowing"`` (default): the per-recording percentile rule.
+- ``"binned"``: senselab 1.3's rule. The wide
+  pass's contour is trimmed at ``binned_outlier_z`` standard deviations; if the trimmed mean is
+  below ``binned_threshold_hz`` the low range is used, otherwise the high range.
+- ``"fixed"``: the search range itself, with no narrowing.
+"""
+
+# senselab 1.3's binned rule: threshold, outlier trim and the two ranges (see doc.md).
+DEFAULT_BINNED_THRESHOLD_HZ = 170.0
+DEFAULT_BINNED_OUTLIER_Z = 2.0
+DEFAULT_BINNED_LOW_RANGE_HZ: Tuple[float, float] = (60.0, 250.0)
+DEFAULT_BINNED_HIGH_RANGE_HZ: Tuple[float, float] = (100.0, 500.0)
+
+# Praat's own defaults for ``To Pitch (ac)``; they decide which frames count as voiced. The module doc
+# (doc.md) says when a higher voicing threshold is worth setting.
+DEFAULT_PITCH_VOICING_THRESHOLD = 0.45
+DEFAULT_PITCH_SILENCE_THRESHOLD = 0.03
+
+CppMethod = Literal["frames", "voiced_intervals"]
+"""How the cepstral peak prominence scalars are pooled.
+
+- ``"frames"`` (default): :func:`extract_cpp_descriptors`, every frame of the recording.
+- ``"voiced_intervals"``: senselab 1.3's method, :func:`extract_cpp_descriptors_voiced_intervals`.
+"""
+
+
+@dataclass(frozen=True)
+class VoicedIntervalCppSettings:
+    """Every setting of senselab 1.3's voiced-interval CPP.
+
+    The recording is split into voiced and unvoiced intervals (``To Pitch (ac)`` under the
+    recording's pitch range, ``To PointProcess (cc)``, ``To TextGrid (vuv)``); each voiced interval
+    gets Praat's own ``To PowerCepstrogram`` and ``Get CPPS``, and values at or below
+    ``drop_at_or_below_db`` are discarded before the mean and standard deviation. The defaults are
+    1.3's values.
+
+    Attributes:
+        voicing_threshold: Voicing threshold of the pitch analysis that finds voiced intervals.
+        vuv_max_period_s: ``To TextGrid (vuv)`` maximum period.
+        vuv_mean_period_s: ``To TextGrid (vuv)`` mean period.
+        pitch_floor_hz: ``To PowerCepstrogram`` pitch floor.
+        time_step_s: ``To PowerCepstrogram`` time step.
+        max_frequency_hz: ``To PowerCepstrogram`` maximum frequency.
+        preemphasis_from_hz: ``To PowerCepstrogram`` pre-emphasis corner.
+        time_averaging_s: ``Get CPPS`` time-averaging window.
+        quefrency_averaging_s: ``Get CPPS`` quefrency-averaging window.
+        peak_search_floor_hz: ``Get CPPS`` lowest F0 the peak is searched for.
+        peak_search_ceiling_hz: ``Get CPPS`` highest F0 the peak is searched for.
+        tolerance: ``Get CPPS`` tolerance.
+        interpolation: ``Get CPPS`` peak interpolation.
+        trend_start_s: ``Get CPPS`` lowest quefrency of the trend line.
+        trend_end_s: ``Get CPPS`` highest quefrency of the trend line; ``0.0`` means no bound.
+        line_type: ``Get CPPS`` trend line type.
+        fit_method: ``Get CPPS`` fit method.
+        drop_at_or_below_db: Interval values at or below this are discarded.
+    """
+
+    voicing_threshold: float = 0.3
+    vuv_max_period_s: float = 0.02
+    vuv_mean_period_s: float = 0.1
+    pitch_floor_hz: float = 60.0
+    time_step_s: float = 0.002
+    max_frequency_hz: float = 5000.0
+    preemphasis_from_hz: float = 50.0
+    time_averaging_s: float = 0.01
+    quefrency_averaging_s: float = 0.001
+    peak_search_floor_hz: float = 60.0
+    peak_search_ceiling_hz: float = 330.0
+    tolerance: float = 0.05
+    interpolation: str = "parabolic"
+    trend_start_s: float = 0.001
+    trend_end_s: float = 0.0
+    line_type: str = "Straight"
+    fit_method: str = "Robust"
+    drop_at_or_below_db: float = 4.0
+
+
+DEFAULT_VOICED_INTERVAL_CPP_SETTINGS = VoicedIntervalCppSettings()
+"""senselab 1.3's values."""
 
 
 def get_sound(audio: Union[Path, Audio], sampling_rate: int = 16000) -> parselmouth.Sound:
@@ -437,6 +521,32 @@ def _no_pitch_range(*, failed: float = 0.0) -> Dict[str, float]:
     }
 
 
+def _check_pitch_settings(
+    pitch_range_rule: str,
+    search_floor_hz: float,
+    search_ceiling_hz: float,
+    binned_low_range_hz: Tuple[float, float],
+    binned_high_range_hz: Tuple[float, float],
+    pitch_voicing_threshold: float,
+    pitch_silence_threshold: float,
+) -> None:
+    """Raise ``ValueError`` for a pitch setting no analysis can use, so it is the caller's error, not a NaN."""
+    if pitch_range_rule not in ("narrowing", "binned", "fixed"):
+        raise ValueError(f"unknown pitch_range_rule {pitch_range_rule!r}")
+    ranges = {"search range": (search_floor_hz, search_ceiling_hz)}
+    if pitch_range_rule == "binned":
+        ranges.update({"binned_low_range_hz": binned_low_range_hz, "binned_high_range_hz": binned_high_range_hz})
+    for name, (low, high) in ranges.items():
+        if not 0 < low < high:
+            raise ValueError(f"{name} must satisfy 0 < floor < ceiling, got ({low}, {high})")
+    for name, value in (
+        ("pitch_voicing_threshold", pitch_voicing_threshold),
+        ("pitch_silence_threshold", pitch_silence_threshold),
+    ):
+        if not 0 <= value <= 1:
+            raise ValueError(f"{name} must be between 0 and 1, got {value}")
+
+
 def extract_pitch_values(
     snd: Union[parselmouth.Sound, Path, Audio],
     search_floor_hz: float = 50.0,
@@ -447,8 +557,19 @@ def extract_pitch_values(
     pitch_pinned_percentile: float = DEFAULT_PITCH_PINNED_PERCENTILE,
     pitch_excursion_multiplier: float = DEFAULT_PITCH_EXCURSION_MULTIPLIER,
     pitch_pinned_octave_ratio: float = DEFAULT_PITCH_PINNED_OCTAVE_RATIO,
+    pitch_range_rule: PitchRangeRule = "narrowing",
+    binned_threshold_hz: float = DEFAULT_BINNED_THRESHOLD_HZ,
+    binned_outlier_z: float = DEFAULT_BINNED_OUTLIER_Z,
+    binned_low_range_hz: Tuple[float, float] = DEFAULT_BINNED_LOW_RANGE_HZ,
+    binned_high_range_hz: Tuple[float, float] = DEFAULT_BINNED_HIGH_RANGE_HZ,
+    pitch_voicing_threshold: float = DEFAULT_PITCH_VOICING_THRESHOLD,
+    pitch_silence_threshold: float = DEFAULT_PITCH_SILENCE_THRESHOLD,
 ) -> Dict[str, float]:
     """Derive this recording's own pitch range by narrowing a wide autocorrelation search.
+
+    ``pitch_range_rule`` selects the rule; this paragraph and the next describe ``"narrowing"``,
+    the default. ``"binned"`` is senselab 1.3's rule and ``"fixed"`` returns the search range
+    unchanged; see :data:`PitchRangeRule`.
 
     Runs one wide pass over ``[search_floor_hz, search_ceiling_hz]``, then narrows the floor to
     ``max(search_floor_hz, p5 / pitch_floor_divisor)`` and the ceiling to ``min(search_ceiling_hz,
@@ -473,9 +594,21 @@ def extract_pitch_values(
         pitch_pinned_octave_ratio (float): Multiple of the search floor that percentile must clear
             for the narrowing to be used at all. In triage, read it from
             ``praat_features.pitch_pinned_octave_ratio``.
+        pitch_range_rule (PitchRangeRule): ``"narrowing"`` (default), ``"binned"`` (senselab 1.3) or
+            ``"fixed"`` (the search range as given). The five coefficients above
+            apply to ``"narrowing"`` only.
+        binned_threshold_hz (float): ``"binned"``: trimmed mean below which the low range is used.
+        binned_outlier_z (float): ``"binned"``: frames beyond this many standard deviations are
+            trimmed before the mean.
+        binned_low_range_hz (tuple): ``"binned"``: the range for a trimmed mean below the threshold.
+        binned_high_range_hz (tuple): ``"binned"``: the range otherwise.
+        pitch_voicing_threshold (float): Praat's voicing threshold for the wide pass, under every
+            rule. Defaults to Praat's 0.45.
+        pitch_silence_threshold (float): Praat's silence threshold for the wide pass. Defaults to
+            Praat's 0.03.
 
     Returns:
-        dict: Five float keys, on all three return paths:
+        dict: Five float keys, on every return path:
 
             - pitch_floor (float): The lowest pitch value to use in future pitch extraction algorithms.
             - pitch_ceiling (float): The highest pitch value to use in future pitch extraction algorithms.
@@ -516,18 +649,59 @@ def extract_pitch_values(
         raise ModuleNotFoundError(
             "`parselmouth` is not installed. Please install senselab audio dependencies using `pip install senselab`."
         )
+    _check_pitch_settings(
+        pitch_range_rule,
+        search_floor_hz,
+        search_ceiling_hz,
+        binned_low_range_hz,
+        binned_high_range_hz,
+        pitch_voicing_threshold,
+        pitch_silence_threshold,
+    )
 
     try:
         if not isinstance(snd, parselmouth.Sound):
             snd = get_sound(snd)
 
-        pitch_wide = snd.to_pitch_ac(time_step=0.005, pitch_floor=search_floor_hz, pitch_ceiling=search_ceiling_hz)
+        pitch_wide = snd.to_pitch_ac(
+            time_step=0.005,
+            pitch_floor=search_floor_hz,
+            pitch_ceiling=search_ceiling_hz,
+            voicing_threshold=pitch_voicing_threshold,
+            silence_threshold=pitch_silence_threshold,
+        )
         # Other than values above, I'm using default hyperparamters
         # Details: https://www.fon.hum.uva.nl/praat/manual/Sound__To_Pitch__ac____.html
 
         # the voiced frames of the wide pass; unvoiced frames come back as 0
         pitch_values = pitch_wide.selected_array["frequency"]
         pitch_values = pitch_values[pitch_values != 0]
+
+        if pitch_range_rule == "fixed":
+            # the caller's range is the range; a recording with no voiced frame still gets it
+            return {
+                "pitch_floor": float(search_floor_hz),
+                "pitch_ceiling": float(search_ceiling_hz),
+                "pitch_frames": float(pitch_values.size),
+                "pitch_failed": 0.0,
+                "pitch_range_fell_back": 0.0,
+            }
+        if pitch_range_rule == "binned":
+            # senselab 1.3's rule; no voiced frame, or a one-value contour, gives the high range (doc.md)
+            with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
+                warnings.simplefilter("ignore", RuntimeWarning)
+                pitch_values_z = (pitch_values - np.mean(pitch_values)) / np.std(pitch_values)
+                pitch_values_filtered = pitch_values[abs(pitch_values_z) <= binned_outlier_z]
+                mean_pitch = np.mean(pitch_values_filtered)
+            chosen = binned_low_range_hz if mean_pitch < binned_threshold_hz else binned_high_range_hz
+            return {
+                "pitch_floor": float(chosen[0]),
+                "pitch_ceiling": float(chosen[1]),
+                "pitch_frames": float(pitch_values.size),
+                "pitch_failed": 0.0,
+                "pitch_range_fell_back": 0.0,
+            }
+
         if pitch_values.size == 0:
             return _no_pitch_range()
 
@@ -569,6 +743,8 @@ def extract_pitch_descriptors(
     ceiling: float,
     frame_shift: float = 0.005,
     unit: str = "Hertz",
+    voicing_threshold: float = DEFAULT_PITCH_VOICING_THRESHOLD,
+    silence_threshold: float = DEFAULT_PITCH_SILENCE_THRESHOLD,
 ) -> Dict[str, float]:
     """Extract Pitch Features.
 
@@ -583,6 +759,10 @@ def extract_pitch_descriptors(
             Defaults to 0.005.
         unit (str, optional): The unit in which the pitch is returned. Defaults to "Hertz".
             Could be "semitones".
+        voicing_threshold (float): Praat's voicing threshold: frames whose periodicity falls
+            below it are unvoiced. Defaults to Praat's 0.45.
+        silence_threshold (float): Praat's silence threshold, relative to the loudest part of the
+            sound. Defaults to Praat's 0.03.
 
     Returns:
         dict: A dictionary containing the following keys:
@@ -611,7 +791,13 @@ def extract_pitch_descriptors(
             snd = get_sound(snd)
 
         # Extract pitch object
-        pitch = snd.to_pitch_ac(time_step=frame_shift, pitch_floor=floor, pitch_ceiling=ceiling)
+        pitch = snd.to_pitch_ac(
+            time_step=frame_shift,
+            pitch_floor=floor,
+            pitch_ceiling=ceiling,
+            voicing_threshold=voicing_threshold,
+            silence_threshold=silence_threshold,
+        )
         # Other than values above, I'm using default hyperparameters
         # Details: https://www.fon.hum.uva.nl/praat/manual/Sound__To_Pitch__ac____.html
 
@@ -1049,6 +1235,123 @@ def extract_cpp_descriptors(
         return {"mean_cpp": np.nan, "std_dev_cpp": np.nan, "cpp_frames": 0.0}
 
 
+def extract_cpp_descriptors_voiced_intervals(
+    snd: Union[parselmouth.Sound, Path, Audio],
+    floor: float,
+    ceiling: float,
+    frame_shift: float,
+    settings: VoicedIntervalCppSettings = DEFAULT_VOICED_INTERVAL_CPP_SETTINGS,
+) -> Dict[str, float]:
+    """Extract Cepstral Peak Prominence over voiced intervals: senselab 1.3's method.
+
+    It is kept so ``cepstral_peak_prominence_*`` values computed with senselab 1.3 can be
+    recomputed. The recording is split into voiced and
+    unvoiced intervals under its pitch range; each voiced interval gets Praat's own
+    ``To PowerCepstrogram`` and ``Get CPPS``, values at or below ``settings.drop_at_or_below_db``
+    are discarded, and the rest are pooled. Adapted from https://osf.io/ctwgr and
+    http://phonetics.linguistics.ucla.edu/facilities/acoustic/voiced_extract_auto.txt.
+
+    Args:
+        snd (Union[parselmouth.Sound, Path, Audio]): A Parselmouth Sound object or a file path or an Audio object.
+        floor (float): Pitch floor of the voicing analysis, the recording's range from
+            :func:`extract_pitch_values`.
+        ceiling (float): Pitch ceiling of that analysis.
+        frame_shift (float): Time step of that analysis.
+        settings (VoicedIntervalCppSettings): The method's settings; the defaults are 1.3's.
+
+    Returns:
+        dict: ``mean_cpp`` and ``std_dev_cpp`` over the kept intervals, in dB, and ``cpp_frames``,
+        the number of intervals kept (one value per interval). Both scalars are NaN when none is
+        kept or the analysis raised.
+
+    Raises:
+        ModuleNotFoundError: If parselmouth is not installed.
+
+    Examples:
+        ```python
+        >>> snd = parselmouth.Sound("path_to_audio.wav")
+        >>> extract_cpp_descriptors_voiced_intervals(snd, 60.0, 250.0, 0.005)
+        {'mean_cpp': 10.1, 'std_dev_cpp': 1.2, 'cpp_frames': 14.0}
+        ```
+    """
+    if not PARSELMOUTH_AVAILABLE:
+        raise ModuleNotFoundError(
+            "`parselmouth` is not installed. Please install senselab audio dependencies using `pip install senselab`."
+        )
+
+    try:
+        if not isinstance(snd, parselmouth.Sound):
+            snd = get_sound(snd)
+
+        pitch = snd.to_pitch_ac(
+            time_step=frame_shift,
+            pitch_floor=floor,
+            pitch_ceiling=ceiling,
+            voicing_threshold=settings.voicing_threshold,
+        )
+        pulses = parselmouth.praat.call([snd, pitch], "To PointProcess (cc)")
+        textgrid = parselmouth.praat.call(
+            pulses, "To TextGrid (vuv)", settings.vuv_max_period_s, settings.vuv_mean_period_s
+        )
+        # include line number, time decimals, include tier names, include empty intervals
+        vuv_table = parselmouth.praat.call(textgrid, "Down to Table", "no", 6, "yes", "no")
+
+        cpp_list = []
+        n_intervals = parselmouth.praat.call(vuv_table, "Get number of rows")
+        for i in range(n_intervals):
+            label = parselmouth.praat.call(vuv_table, "Get value", i + 1, "text")
+            if label != "V":
+                continue
+            tmin = parselmouth.praat.call(vuv_table, "Get value", i + 1, "tmin")
+            tmax = parselmouth.praat.call(vuv_table, "Get value", i + 1, "tmax")
+            snd_segment = snd.extract_part(float(tmin), float(tmax))
+            power_cepstrogram = parselmouth.praat.call(
+                snd_segment,
+                "To PowerCepstrogram",
+                settings.pitch_floor_hz,
+                settings.time_step_s,
+                settings.max_frequency_hz,
+                settings.preemphasis_from_hz,
+            )
+            try:
+                cpp_value = parselmouth.praat.call(
+                    power_cepstrogram,
+                    "Get CPPS...",
+                    "no",
+                    settings.time_averaging_s,
+                    settings.quefrency_averaging_s,
+                    settings.peak_search_floor_hz,
+                    settings.peak_search_ceiling_hz,
+                    settings.tolerance,
+                    settings.interpolation,
+                    settings.trend_start_s,
+                    settings.trend_end_s,
+                    settings.line_type,
+                    settings.fit_method,
+                )
+            except Exception as e:
+                current_frame = inspect.currentframe()
+                if current_frame is not None:
+                    current_function_name = current_frame.f_code.co_name
+                    logger.error(f'Error in "{current_function_name}": \n' + str(e))
+                    logger.error(f"Traceback: {traceback.format_exc()}")
+                cpp_value = np.nan
+            if not np.isnan(cpp_value) and cpp_value > settings.drop_at_or_below_db:
+                cpp_list.append(cpp_value)
+
+        if not cpp_list:
+            return {"mean_cpp": np.nan, "std_dev_cpp": np.nan, "cpp_frames": 0.0}
+        cpp_array = np.array(cpp_list)
+        return {"mean_cpp": np.mean(cpp_array), "std_dev_cpp": np.std(cpp_array), "cpp_frames": float(cpp_array.size)}
+    except Exception as e:
+        current_frame = inspect.currentframe()
+        if current_frame is not None:
+            current_function_name = current_frame.f_code.co_name
+            logger.error(f'Error in "{current_function_name}": \n' + str(e))
+            logger.error(f"Traceback: {traceback.format_exc()}")
+        return {"mean_cpp": np.nan, "std_dev_cpp": np.nan, "cpp_frames": 0.0}
+
+
 def measure_f1f2_formants_bandwidths(
     snd: Union[parselmouth.Sound, Path, Audio],
     floor: float,
@@ -1465,6 +1768,15 @@ def extract_praat_parselmouth_features_from_audios(
     pitch_excursion_multiplier: float = DEFAULT_PITCH_EXCURSION_MULTIPLIER,
     pitch_pinned_octave_ratio: float = DEFAULT_PITCH_PINNED_OCTAVE_RATIO,
     cpps: CppsSettings = DEFAULT_CPPS_SETTINGS,
+    pitch_range_rule: PitchRangeRule = "narrowing",
+    binned_threshold_hz: float = DEFAULT_BINNED_THRESHOLD_HZ,
+    binned_outlier_z: float = DEFAULT_BINNED_OUTLIER_Z,
+    binned_low_range_hz: Tuple[float, float] = DEFAULT_BINNED_LOW_RANGE_HZ,
+    binned_high_range_hz: Tuple[float, float] = DEFAULT_BINNED_HIGH_RANGE_HZ,
+    pitch_voicing_threshold: float = DEFAULT_PITCH_VOICING_THRESHOLD,
+    pitch_silence_threshold: float = DEFAULT_PITCH_SILENCE_THRESHOLD,
+    cpp_method: CppMethod = "frames",
+    cpp_voiced_intervals: VoicedIntervalCppSettings = DEFAULT_VOICED_INTERVAL_CPP_SETTINGS,
     speech_rate: bool = True,
     intensity_descriptors: bool = True,
     harmonicity_descriptors: bool = True,
@@ -1498,7 +1810,25 @@ def extract_praat_parselmouth_features_from_audios(
         pitch_pinned_percentile (float): Forwarded to :func:`extract_pitch_values`.
         pitch_excursion_multiplier (float): Forwarded to :func:`extract_pitch_values`.
         pitch_pinned_octave_ratio (float): Forwarded to :func:`extract_pitch_values`.
-        cpps (CppsSettings): Forwarded to :func:`extract_cpp_descriptors`.
+        cpps (CppsSettings): Forwarded to :func:`extract_cpp_descriptors` (``cpp_method="frames"``).
+        pitch_range_rule (PitchRangeRule): Forwarded to :func:`extract_pitch_values`.
+            ``"binned"`` with ``cpp_method="voiced_intervals"`` applies senselab 1.3's Praat rules.
+            ``"binned"`` gives a recording with no voiced frame the high range, not NaN, so the
+            measures that use the range are computed on it; ``pitch_frames`` is then 0.
+        binned_threshold_hz (float): Forwarded to :func:`extract_pitch_values`.
+        binned_outlier_z (float): Forwarded to :func:`extract_pitch_values`.
+        binned_low_range_hz (tuple): Forwarded to :func:`extract_pitch_values`.
+        binned_high_range_hz (tuple): Forwarded to :func:`extract_pitch_values`.
+        pitch_voicing_threshold (float): Praat's voicing threshold for the range's wide pass and for
+            the pass mean and SD F0 come from. Defaults to Praat's 0.45. Jitter, shimmer, formants,
+            harmonicity and spectral moments keep their own pitch analyses.
+        pitch_silence_threshold (float): Praat's silence threshold for those same two passes.
+            Defaults to Praat's 0.03.
+        cpp_method (CppMethod): ``"frames"`` (default, :func:`extract_cpp_descriptors`) or
+            ``"voiced_intervals"`` (senselab 1.3, :func:`extract_cpp_descriptors_voiced_intervals`,
+            under the recording's pitch range and ``time_step``). With ``"voiced_intervals"``,
+            ``cepstral_peak_prominence_frames`` counts voiced intervals, not frames.
+        cpp_voiced_intervals (VoicedIntervalCppSettings): Settings of the ``"voiced_intervals"`` method.
         speech_rate (bool): Whether to extract speech rate. Defaults to True.
         intensity_descriptors (bool): Whether to extract intensity descriptors. Defaults to True.
         harmonicity_descriptors (bool): Whether to extract harmonic descriptors. Defaults to True.
@@ -1544,7 +1874,8 @@ def extract_praat_parselmouth_features_from_audios(
     """
 
     # Utility function to extract features per-audio worker
-    def _extract_one(snd: Audio) -> Dict[str, Any]:
+    def _extract_one(snd: Audio, settings_key: str = "") -> Dict[str, Any]:
+        # settings_key is unused here; it is hashed into the cache key (doc.md)
         # Shared precomputations
         pitch_values_out = extract_pitch_values(
             snd=snd,
@@ -1555,6 +1886,13 @@ def extract_praat_parselmouth_features_from_audios(
             pitch_pinned_percentile=pitch_pinned_percentile,
             pitch_excursion_multiplier=pitch_excursion_multiplier,
             pitch_pinned_octave_ratio=pitch_pinned_octave_ratio,
+            pitch_range_rule=pitch_range_rule,
+            binned_threshold_hz=binned_threshold_hz,
+            binned_outlier_z=binned_outlier_z,
+            binned_low_range_hz=binned_low_range_hz,
+            binned_high_range_hz=binned_high_range_hz,
+            pitch_voicing_threshold=pitch_voicing_threshold,
+            pitch_silence_threshold=pitch_silence_threshold,
         )
         pitch_floor = pitch_values_out["pitch_floor"]
         pitch_ceiling = pitch_values_out["pitch_ceiling"]
@@ -1569,6 +1907,8 @@ def extract_praat_parselmouth_features_from_audios(
                 ceiling=pitch_ceiling,
                 frame_shift=time_step,
                 unit=pitch_unit,
+                voicing_threshold=pitch_voicing_threshold,
+                silence_threshold=pitch_silence_threshold,
             )
             if pitch
             else None
@@ -1627,7 +1967,18 @@ def extract_praat_parselmouth_features_from_audios(
             else None
         )
 
-        cpp_out = extract_cpp_descriptors(snd=snd, settings=cpps) if cpp_descriptors else None
+        if not cpp_descriptors:
+            cpp_out = None
+        elif cpp_method == "voiced_intervals":
+            cpp_out = extract_cpp_descriptors_voiced_intervals(
+                snd=snd,
+                floor=pitch_floor,
+                ceiling=pitch_ceiling,
+                frame_shift=time_step,
+                settings=cpp_voiced_intervals,
+            )
+        else:
+            cpp_out = extract_cpp_descriptors(snd=snd, settings=cpps)
 
         audio_duration_out = extract_audio_duration(snd=snd) if duration else None
 
@@ -1720,14 +2071,34 @@ def extract_praat_parselmouth_features_from_audios(
 
         return feature_data
 
+    _check_pitch_settings(
+        pitch_range_rule,
+        search_floor_hz,
+        search_ceiling_hz,
+        binned_low_range_hz,
+        binned_high_range_hz,
+        pitch_voicing_threshold,
+        pitch_silence_threshold,
+    )
+    if cpp_method not in ("frames", "voiced_intervals"):
+        raise ValueError(f"unknown cpp_method {cpp_method!r}")
+
+    # every setting the closure reads, in the cache key (doc.md)
+    settings_key = repr(
+        {
+            name: value
+            for name, value in locals().items()
+            if name not in ("audios", "n_jobs", "backend", "verbose", "cache_dir", "_extract_one")
+        }
+    )
+
     # optional cache
     memory: Optional[Memory] = Memory(str(cache_dir), verbose=verbose) if cache_dir else None
-    if memory:
-        _extract_one = memory.cache(_extract_one)
+    extract = memory.cache(_extract_one) if memory else _extract_one
 
     # parallel across audios
     return Parallel(
         n_jobs=n_jobs,
         backend=backend,
         verbose=verbose,
-    )(delayed(_extract_one)(a) for a in audios)
+    )(delayed(extract)(a, settings_key) for a in audios)
