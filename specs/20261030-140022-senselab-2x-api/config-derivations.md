@@ -1429,6 +1429,10 @@ The engine of backend `vllm` of `video.localize_events` (Task 29h), vLLM's offli
 - `flashinfer_sampler` false: FlashInfer's sampler compiles a kernel with a CUDA toolkit the env does not carry (job
   27603492, `text.pii_spans`); vLLM's own sampler needs none.
 
+### mm_processor_cache_gb
+
+0: vLLM's multimodal processor cache hands the processor only the items it has not seen. A window whose audio repeats one already processed (silence, a stretch with no tone, the shared prefix of the contract items) reached it as a video with no audio, and with `use_audio_in_video` vLLM 0.32 refuses that ("Video doesn't have audio track with `audio_in_video=True`", `qwen2_5_omni_thinker.py:533`). ORCD job 34496609 logged it on 47 of 119 requests, silent or repeated audio among them. With the cache off every request is processed whole; it is a CPU-side cost of one window's preprocessing.
+
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 29h)
 
 ### envs

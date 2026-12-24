@@ -529,6 +529,29 @@ def test_an_engine_that_does_not_start_is_an_infrastructure_fault(monkeypatch: p
 
 
 @logic
+def test_the_engine_runs_without_the_multimodal_processor_cache() -> None:
+    """The packaged engine sets `mm_processor_cache_gb` 0, and any other value is refused.
+
+    A cached audio would reach the processor without its video.
+    """
+    assert vllm_backend.packaged_engine().mm_processor_cache_gb == 0
+    settings = vllm_backend.packaged_engine().model_dump()
+    with pytest.raises(ValidationError, match="mm_processor_cache_gb"):
+        vllm_backend.EngineSettings.model_validate({**settings, "mm_processor_cache_gb": 4})
+
+
+@logic
+def test_the_contract_probe_asks_for_what_every_contract_item_holds() -> None:
+    """The probe's labels are a picture on screen and the clip's start (a point), so both ports can hold events."""
+    params = probe_request(REGISTRY.spec(TASK), next(iter(REGISTRY.backends(TASK))))
+    assert [lab["name"] for lab in params["labels"]] == ["picture", "clip start"]
+    assert params["point_labels"] == ["clip start"]
+    [result] = worker.handle(worker.load({"stub": True, "device": "cpu"}), [_item(_video(10), _audio(0.4))], params)
+    segments, points = _outputs(result)
+    assert segments.start_ns.size and points.time_ns.size
+
+
+@logic
 def test_one_worker_holds_one_engine() -> None:
     """A request with other engine settings than the started engine's is refused."""
     state = worker.load({"stub": True, "device": "cpu"})

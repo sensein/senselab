@@ -84,18 +84,21 @@ class LocalizeEventsParams(TaskParams):
         min_length=1,
         description="One sentence of what to list, as the prompt states it.",
         examples=["List every interval in which the child shows one of the behaviours below."],
-        json_schema_extra={"contract_probe": "List every interval in which a red square is on screen."},
+        json_schema_extra={"contract_probe": "List when a picture is on screen, and the instant the clip starts."},
     )
     labels: tuple[Label, ...] = Field(
         min_length=1,
         description="The closed label set, label to definition, in prompt order; a mapping is taken in its order.",
         examples=[{"red square": "a red square is on screen"}],
-        json_schema_extra={"contract_probe": {"red square": "a red square is on screen", "tone": "a beep is heard"}},
+        json_schema_extra={
+            "contract_probe": {"picture": "any image is on screen", "clip start": "the first instant of the clip"}
+        },
     )
     point_labels: tuple[str, ...] = Field(
         default=(),
         description="Labels that are instants: their items go to `points` at their start; the rest to `segments`.",
         examples=[["tone"]],
+        json_schema_extra={"contract_probe": ["clip start"]},
     )
     strict: bool = Field(
         default=False,

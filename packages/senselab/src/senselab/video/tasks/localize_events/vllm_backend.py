@@ -25,7 +25,11 @@ class Modalities(DeclaredParams):
 
 
 class EngineSettings(DeclaredParams):
-    """The engine's arguments, each named as vLLM names it; `flashinfer_sampler` is its sampler switch."""
+    """The engine's arguments, each named as vLLM names it; `flashinfer_sampler` is its sampler switch.
+
+    `mm_processor_cache_gb` is 0: a cached audio item is not given to the processor beside its uncached video, which
+    `use_audio_in_video` then refuses, so the cache stays off.
+    """
 
     max_model_len: int = Field(ge=1)
     max_num_seqs: int = Field(ge=1)
@@ -34,6 +38,7 @@ class EngineSettings(DeclaredParams):
     generation_config: Literal["vllm"]
     limit_mm_per_prompt: Modalities
     enable_prefix_caching: bool
+    mm_processor_cache_gb: Literal[0]
     flashinfer_sampler: bool
 
 
