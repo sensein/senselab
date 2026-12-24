@@ -316,3 +316,19 @@ Parity of `video.embeddings` with 1.x's clip loop holds for integer native rates
   halves' items are rebased onto the element's clock. One still refused makes both outputs `Absent`, cause `too-long`.
 - `signal.merge_windows` joins per-window `Intervals` on the windows' clock: `signal.place`'s rebase, then a per-label run
   merge within `gap_s`; an `Absent` element adds nothing, and elements on two time steps are refused.
+
+## Note 2026-12-23: clock frames, and a result's absolute start re-applied per run
+
+- A graph serves each result on the clocks its job's inputs carry in that run (ADR-002 amendment of this date): a job
+  reads a recording on its identity clock and its results are served on the caller's clock, inside a graph as for a
+  call.
+- Owner decision of 2026-12-23, "re-apply per run": a result's absolute start lives only in the run's frames. Supersedes
+  the 2026-12-20 sentence "its absolute start is the input's plus ..." as a stored fact: the start is still the input's
+  plus the result's offset, but it is applied when served, never stored. This covers every task that gives a recording
+  on a clock of its own through `series.recording_of(..., start_ns)`: `signal.crop` (audio and video clips) and
+  `signal.regularize`. A worker reads its input at absolute start 0, so the result's anchor holds its offset, which the
+  entry records as an origin and the run turns into a live start. A crop or regularize of such a result composes the
+  offsets, so no run's time reaches another session (before this, the first session's start reached a second session
+  under the content key, and a present-day start, past 2^53 ns, failed the entry's I-JSON encoding).
+- Two clips of one identity (equal samples or frames) each keep their own start, bound per item in the result's
+  `element_frames`.

@@ -451,3 +451,80 @@ the whole recording's audio and lets the task cut each clip's span, R-391).
   replaced at its own address and run again, never served. `signal.crop` is at version 4 so its earlier entries
   miss. Every reference says whether its span was recorded (`span_recorded`; a graph input's always is), and a
   span-keyed port refuses one whose span was not (`SpanUnrecorded`) instead of keying the clip by its frames.
+
+## Amendment 2026-12-23: clock frames, where a graph consumer's anchor comes from (Phase 4, clock serve)
+
+Supersedes, in the 2026-11-01 log line, "`run_call` ... re-binds them to the caller's anchors on every serve": the serve
+step is now one rule for a call, a run's results and a job's reads. The 2026-11-01 rule stands (no key carries an
+anchor; one computation serves one content under every anchor). What it left unsaid is that in a graph the consumer's
+anchor of a stored value is in neither the store nor the value: it is a fact of the producing job in one run. The graph
+executor stored outputs on identity clocks and never re-bound them, so a result timed on a derived copy (mono,
+resampled) could not be placed on the original inside a graph, and a run's results came back on clocks the caller never
+gave.
+
+**Definitions.**
+- *Canonical clocks* are the clock names stored values carry. A recording's or video's is its identity.
+- A *frame* is ordered pairs `(canonical clock id, live TimeAnchor)` (`kernel.time.ClockFrame`). A pair names one
+  content's start on both sides, so a frame moves names and anchors, never a time.
+- A result's *origin* (`ValueClocks.origin`) is, for a recording on a clock of its own (a clip, a regularized
+  series), its input recording's identity and the offset of its zero from that input's zero: a fact of content.
+
+**Rules.**
+1. **Workers compute on canonical clocks.** Before a worker sees an input, a recording or video is presented on its
+   own identity clock with absolute start 0, whatever anchor it was read or held with. No live clock and no live
+   absolute start reaches a worker; a result on a clock of its own therefore carries its offset from its input's zero.
+2. **Clock agreement is declared and verified before lookup.** A backend compares clocks across ports only where its
+   task declares `InputsAgree(ports, "clock_id")`; one list port named twice means its members. The host checks, from
+   references alone, that every clock the group's values carry is one live clock (a recording's identity counts as its
+   live clock). If not, the job is refused with `InconsistentInputs` at formation, before the store is read. If so,
+   each value that is not a recording is relabelled onto the group's canonical name: the first recording's identity,
+   else the first port's first clock. The relabel is a function of the key's contents, so the key stays sufficient.
+   `TaskSpec.check_inputs` no longer compares clocks, and no backend does.
+3. **Undeclared ports pass through** on their stored names; their anchors join the job's frame by rule 4b.
+4. **One canonical clock, one live anchor, where the worker is told so.**
+   - 4a. Among the values of one agreement group, one canonical clock bound to two anchors is refused at formation
+     (`AmbiguousClock`), and so is a clock the group binds and an undeclared value binds otherwise.
+   - 4b. Everywhere else a clock two values bind to different anchors is dropped from the job's frame
+     (`ClockFrame.merged`). Outputs carrying it are served on the canonical clock with no absolute start: true of every
+     recording of that content, and attributable to no one member. It is never an error and never first-wins.
+   - 4c. The drop is recorded on the job's result (`ResultRef.unbound_clocks`) and its event.
+5. **Frames are per value and a fact of (run, job).** A result carries `port_frames` and `element_frames`: each port's
+   and each list item's frame, the job's frame restricted to the value's recorded clocks, plus, for a value with an
+   origin, its own clock bound to `TimeAnchor(own clock, origin's live absolute start + offset)`. Two items of one
+   identity therefore keep their own starts. One producer (`outputs.value_frames`, through `framed`) serves executed
+   jobs, store hits and twins. Frames travel on `PortRef.clocks`, `ElementRef.clocks`, `UpstreamRef.frame` and the
+   `finished` and `cache_hit` events, outside every registered digest, and are never written into an entry or looked up
+   by entry address: twins share an entry and differ in frames.
+   - A twin pydra settles as shared is given its own frames when it is settled (`runner._shared`), before any reader of
+     it is formed. A read pydra resolves through a nested workflow takes the frames of the job that gave the entry in
+     the reader's record; with no one such job, the givers' frames merge by 4b.
+6. **One serve rule.** Each port is served on its frame and each list item on its own (`frame.to_live`), at
+   `calls.call`, at `ResultSet.outputs` (from the event's frames) and, composed with rules 1 and 2, at a job's reads. A
+   port whose frames bind nothing is returned undecoded.
+7. **No live time in an entry.** Stored outputs hold no absolute start on any anchor; an entry records origins, which
+   are offsets within content. The entry records, per port and per list item, the clocks the value carries, a recording
+   or video's identity and its origin (`ValueClocks`, sections `port_clocks` and `element_clocks`).
+
+**Not changed.** Two records holding the same file, each anchored on its identity, share one live clock by name and
+are co-timed: a file's clock is its identity (ADR-005). Registered (R-402), not changed here.
+
+**Formats.** `plan-fragment@11.0` (reads carry `clocks` and `frame`), `run-event@11.0` (a result's event carries its
+`port_frames`, `element_frames` and `unbound_clocks`). `signal.crop` and `signal.regularize` are at new versions, since
+their stored outputs no longer hold an absolute start. No other key changes. An entry whose record lacks `port_clocks`
+or `element_clocks` is replaced at its own address and run again, never served, so every existing entry recomputes once
+(owner decision, 2026-12-23: no derive-on-first-read path).
+
+### Alternatives rejected
+- **Skipping the store-time re-base.** A `resample` entry keyed by the mono mix would hold an anchor on one of its
+  sources; a second recording with the same mix would be served another recording's clock.
+- **A mapping node.** A conversion node in every pipeline that reads a derived copy's times (P-24); it asserts a
+  zero-offset map from no evidence, and a run's results stay on stored clocks.
+- **A clock equivalence recorded in the store.** Equivalence is transitive and the store is shared: one mono mix of
+  two files would co-time two unrelated recordings, and whether a check passes would depend on what ran before (P-34).
+- **Re-binding upstream values to live clocks in the worker.** A job with no recording input would store a live clock
+  under a key of stored names, and two inputs co-timed in one run and not in another would share a key.
+- **Refusing every collision (rule 4 applied to all reads).** A gather across records fails whenever two records share
+  derived content, and a gather of per-clip results fails on any video with two identical clips (P-34).
+- **One frame per job.** It cannot bind one clip identity to two starts; per-value frames can.
+- **Storing a result's live absolute start.** It leaks one session's time to another under a content key, and a
+  present-day start exceeds the I-JSON range entries are written in.
