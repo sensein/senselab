@@ -1,10 +1,12 @@
 """The `vllm` backend of `text.pii_spans`: the engine over an attested `VllmServer`, selected by the profile alone."""
 
+import dataclasses
 import json
 import os
 import stat
 import sys
 from collections.abc import Callable, Iterator
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,7 @@ from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.results import TextSpans
 from senselab_core.runtime.call import Packaged, Result, TaskCall, use_packaged
+from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.calls import CallFailed, call
 from senselab_core.runtime.execution.providers import Loader, server_of
@@ -28,10 +31,10 @@ from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.execution.workers import WorkerLoadFailed, service_of, start_vllm
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
-from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
-from senselab_core.runtime.vllm_server import AttestationMismatch, VllmServer, config_digest, server_args
+from senselab_core.runtime.profiles import DeviceTooSmall, ExecutionProfile, resolve_execution
+from senselab_core.runtime.vllm_server import AttestationMismatch, VllmServer, config_digest, memory_share, server_args
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.gpus import hide_host_gpus
+from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass
@@ -109,11 +112,11 @@ def _starts(root: Path) -> int:
 
 @pytest.fixture(autouse=True)
 def _no_host_gpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
-    """The fake server runs on no GPU of this host; the host's cards read as one busy card (`hide_host_gpus`).
+    """The fake server runs on no GPU of this host; the host's cards read as one idle card (`hide_host_gpus`).
 
     A test marked `gpu` keeps the host's cards.
     """
-    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node)
+    hide_host_gpus(monkeypatch, tmp_path / "host-bin", request.node, (IDLE_GPU,), "0")
 
 
 @pytest.fixture
@@ -183,7 +186,7 @@ def test_stack_switch_by_profile(tmp_path: Path) -> None:
         chosen[stacks] = (placed.backend.name, placed.backend.env.kind)
     assert chosen[("transformers", "vllm")] == ("transformers", "isolated")
     assert chosen[("vllm", "transformers")] == ("vllm", "server")
-    assert chosen[()] == ("transformers", "isolated")
+    assert chosen[()] == ("vllm", "server")
     assert {b.task for b in REGISTRY.backends("text.pii_spans")} == {spec.name}
 
 
@@ -336,7 +339,7 @@ def test_real_workers_close_and_the_next_start_stop_the_server(
     tmp_path: Path,
 ) -> None:
     """A server backend's worker from `RealWorkers`: `close` stops its server, as does starting another worker."""
-    workers = RealWorkers(_profile(tmp_path, "vllm"))
+    workers = RealWorkers(_profile(tmp_path, "vllm"), device="cpu")
     seen: set[int] = set()
     for stop in (workers.close, lambda: workers("text.pii_spans", "transformers")):
         workers("text.pii_spans", "vllm")
@@ -356,6 +359,54 @@ def test_server_settings_at_the_old_tag_are_refused_naming_both_tags(tmp_path: P
     """A settings file tagged `server-settings@1.0` is refused with the tag it has and the one this build reads."""
     old = tmp_path / "old.yaml"
     old.write_text("format: server-settings@1.0\nstartup_timeout_s: 1800\nsettings: {}\n")
-    with pytest.raises(ValueError, match=r"server-settings@1\.0.*server-settings@2\.0"):
+    with pytest.raises(ValueError, match=r"server-settings@1\.0.*server-settings@3\.0"):
         vllm_backend.server_config(old)
     assert CONFIG.settings
+
+
+@pytest.mark.contract
+def test_the_servers_memory_is_bytes_and_each_card_gives_a_share_that_holds_them() -> None:
+    """The settings hold the bytes, not a share; on an 80 GiB and a 48 GiB card the share leaves two full requests."""
+    raw = load_yaml(resources.files("senselab").joinpath("data", "server_settings", vllm_backend.SETTINGS_FILE), "s")
+    memory, settings = raw["memory"], CONFIG.settings
+    kv_bytes = memory["kv_requests"] * settings["max_model_len"] * memory["kv_bytes_per_token"]
+    budget = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes
+    assert "gpu_memory_utilization" not in settings
+    assert settings["unbudgeted_bytes"] == memory["unbudgeted_bytes"] > 0
+    assert settings["device_memory_bytes"] == budget + memory["unbudgeted_bytes"]
+    for total in (80 * 2**30, 48 * 2**30):
+        share = memory_share(budget, total)
+        assert share * total - memory["weights_bytes"] - memory["overhead_bytes"] >= kv_bytes
+    with pytest.raises(ValueError, match="needs"):
+        memory_share(budget, budget - 1)
+
+
+@pytest.mark.contract
+def test_the_backend_declares_the_full_need_to_placement_and_the_server() -> None:
+    """Placement and the server read one number, the bytes of the budget and of what is held outside it."""
+    spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == "vllm")
+    assert spec.server is not None
+    assert spec.device_memory_bytes == CONFIG.settings["device_memory_bytes"]
+    assert spec.server.settings["device_memory_bytes"] == spec.device_memory_bytes
+
+
+@pytest.mark.contract
+def test_default_placement_picks_vllm_on_an_80_gb_card_and_refuses_transformers_on_a_48_gb_card(tmp_path: Path) -> None:
+    """The declared order puts the server first; the isolated backend declares the 73 GiB it measured."""
+    spec = REGISTRY.spec("text.pii_spans")
+
+    def host(gib: int) -> HardwareInfo:
+        card = GpuInfo(
+            name="GPU", memory_bytes=gib * 2**30, driver=None, index=0, uuid="GPU-0", compute_capability="9.0"
+        )
+        return dataclasses.replace(GPU_HOST, gpus=(card,))
+
+    big = resolve_execution(spec, ENTRY, _profile(tmp_path), host(80), REGISTRY, CATALOGUE)
+    assert (big.backend.name, big.backend.env.kind) == ("vllm", "server")
+    assert resolve_execution(spec, ENTRY, _profile(tmp_path), host(48), REGISTRY, CATALOGUE).backend.name == "vllm"
+    forced = resolve_execution(spec, ENTRY, _profile(tmp_path, "transformers"), host(80), REGISTRY, CATALOGUE)
+    assert forced.backend.name == "transformers"
+    with pytest.raises(DeviceTooSmall, match="transformers"):
+        resolve_execution(spec, ENTRY, _profile(tmp_path, "transformers"), host(48), REGISTRY, CATALOGUE)
+    with pytest.raises(DeviceTooSmall, match="vllm"):
+        resolve_execution(spec, ENTRY, _profile(tmp_path), host(24), REGISTRY, CATALOGUE)

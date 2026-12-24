@@ -166,9 +166,9 @@ def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
 def transcript(decoded: Decoded, timestamps: str, clock_id: str, duration_ns: int, step_ns: int) -> dict[str, Any]:
     """Return the `transcript@3.0` wire form of `decoded` at the `timestamps` level, its times on a `step_ns` grid.
 
-    `word` gives one segment dividing into words, `segment` the same segment without words, `none` one untimed
-    segment; no words give no segment. A word missing a time starts where the previous ended; spans are integer ns
-    clamped to `duration_ns`.
+    `word` gives one segment spanning the audio and dividing into words, `segment` the same segment without words,
+    `none` one untimed segment; no words give no segment. A word missing a time starts where the previous ended;
+    spans are integer ns clamped to `duration_ns`.
     """
     over = functools.partial(doc, extent=_span(0, duration_ns, clock_id), step_ns=step_ns)
     text = " ".join(w for w, _, _ in decoded.words).strip()
@@ -183,7 +183,7 @@ def transcript(decoded: Decoded, timestamps: str, clock_id: str, duration_ns: in
         begin, stop = clamp_ns(start, end, floor, duration_ns)
         children.append(node(word, _span(begin, stop, clock_id), confidence, []))
         floor = stop
-    whole = _span(children[0]["span"]["start_ns"], children[-1]["span"]["end_ns"], clock_id)
+    whole = _span(0, duration_ns, clock_id)
     return over([node(text, whole, mean, children if timestamps == "word" else [])])
 
 

@@ -13,11 +13,18 @@ from typing import Any
 from senselab_worker import WIRE_VERSION
 
 from senselab_core.kernel.content import content_identity, input_identity
-from senselab_core.kernel.declare import InconsistentInputs
+from senselab_core.kernel.declare import InconsistentInputs, TaskSpec
 from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import FileStamp, Recording, StaleSource, UndecodableSource
+from senselab_core.kernel.signals import (
+    FileStamp,
+    PlainText,
+    Recording,
+    StaleSource,
+    Text,
+    UndecodableSource,
+)
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io, video_io
@@ -147,6 +154,27 @@ def _held_values(job: Job, inputs: Mapping[str, Path], held: InputReader) -> dic
     return values
 
 
+def _plain(value: object) -> object:
+    return PlainText(content=value.content) if isinstance(value, Text) and not isinstance(value, PlainText) else value
+
+
+def as_declared(task: TaskSpec, values: Mapping[str, object]) -> dict[str, object]:
+    """Return `values` with the value of each `Text` port, and each member of a `list[Text]` port, held as `PlainText`.
+
+    A `Text` that is not plain text, a transcript, is read by the task as the text its content is.
+    """
+    held: dict[str, object] = {}
+    for port, value in values.items():
+        declared = task.inputs.get(port)
+        if declared == "Text":
+            held[port] = _plain(value)
+        elif declared == "list[Text]" and isinstance(value, list):
+            held[port] = [_plain(v) for v in value]
+        else:
+            held[port] = value
+    return held
+
+
 def read_inputs(
     job: Job, inputs: Mapping[str, Path], read: PortReader, held: InputReader, policy: IdentityPolicy
 ) -> Job | FaultRecord:
@@ -160,6 +188,7 @@ def read_inputs(
     another identity or clocks (`IdentitiesMismatch`, its file or entry replaced since) is an infrastructure gap; an
     entry that lacks its port or item, holds a value not of its declared type, holds an `Absent` its port does not
     accept (`check_accepted`), or gives inputs that break the task's constraints is a content fault of this job.
+    A `Text` port holds any `Text` as plain text (`as_declared`).
     """
     clocks = job.clocks
     if isinstance(clocks, FaultRecord):
@@ -178,7 +207,7 @@ def read_inputs(
         job.call.task.check_inputs(values)
     except (OutputTypeMismatch, InconsistentInputs, AmbiguousClock, AbsentNotAccepted) as exc:
         return FaultRecord.from_exception(exc)
-    return replace(job, values=values)
+    return replace(job, values=as_declared(job.call.task, values))
 
 
 def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy: IdentityPolicy) -> object:

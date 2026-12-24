@@ -174,7 +174,8 @@ def test_attestation_checked_per_reply(registry: ServiceRegistry, starts: list[S
 SETTINGS: dict[str, Any] = {
     "max_model_len": 4096,
     "max_num_seqs": 4,
-    "gpu_memory_utilization": 0.9,
+    "device_memory_bytes": 40 * 2**30,
+    "unbudgeted_bytes": 2 * 2**30,
     "kv_cache_dtype": "auto",
     "generation_config": "vllm",
     "limit_mm_per_prompt": {"image": 0},

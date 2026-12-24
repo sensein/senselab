@@ -17,7 +17,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, Collection, Final, Iterator, Mapping, Optional, Sequence
 
@@ -79,7 +79,10 @@ class HardwareInfo:
     (``gpus`` is then present without capabilities). ``probe_error`` carries a failed memory or chip
     probe; ``memory_bytes`` is 0 and ``chip`` None in that case. ``chip`` is the Apple silicon brand
     string, e.g. ``"Apple M2 Max"``; ``cpu_model`` the CPU's model string, None where the host does not name it.
-    ``cpu_count`` is the CPUs the probing process may run on (``process_cpus``), not the node's.
+    ``cpu_count`` is the CPUs the probing process may run on (``process_cpus``), not the node's. ``visible`` is the
+    GPUs ``CUDA_VISIBLE_DEVICES`` left the probing process, in its order (`with_visible`), the first being the card
+    ``cuda:0`` is; None, as in a host that is described and not probed, is every GPU of ``gpus`` in its order.
+    ``visible_error`` is why that variable named no card, else None.
     """
 
     cpu_count: int
@@ -91,6 +94,8 @@ class HardwareInfo:
     chip: Optional[str] = None
     probe_error: Optional[str] = None
     cpu_model: Optional[str] = None
+    visible: Optional[tuple[GpuInfo, ...]] = None
+    visible_error: Optional[str] = None
 
 
 def _run(cmd: list[str], timeout_s: Optional[float] = None) -> str:
@@ -271,6 +276,17 @@ def visible_gpus(info: HardwareInfo, environ: Optional[Mapping[str, str]] = None
             raise DeviceResolutionError(f"CUDA_VISIBLE_DEVICES entry {entry!r} matches {len(matches)} GPUs")
         visible.append(matches[0])
     return visible
+
+
+def with_visible(info: HardwareInfo, environ: Optional[Mapping[str, str]] = None) -> HardwareInfo:
+    """Return `info` with the GPUs ``CUDA_VISIBLE_DEVICES`` leaves in `environ` (default: this process's) filled in.
+
+    An entry that names no card leaves none, and `visible_error` says which.
+    """
+    try:
+        return replace(info, visible=tuple(visible_gpus(info, environ)), visible_error=None)
+    except DeviceResolutionError as err:
+        return replace(info, visible=(), visible_error=str(err))
 
 
 def visible_devices(info: HardwareInfo, environ: Optional[Mapping[str, str]] = None) -> tuple[str, ...]:

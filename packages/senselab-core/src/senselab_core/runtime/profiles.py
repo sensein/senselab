@@ -51,7 +51,7 @@ from senselab_core.runtime.execution_settings import (
     is_service_class,
     resolve_root,
 )
-from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.layers import expand_document, load_profile, packaged_refs
 from senselab_core.runtime.network import Network
@@ -76,6 +76,10 @@ class NoBackend(LookupError):
 
 class NoDevice(RuntimeError):
     """The chosen backend runs on no device that the profile lists and the node has."""
+
+
+class DeviceTooSmall(NoDevice):
+    """The chosen backend declares more device memory than any card of the node has."""
 
 
 _DROPPED_KEYS: Final = {
@@ -419,25 +423,37 @@ def _check_keys(mapping: Mapping[str, Any], fields: Mapping[str, object], path: 
                     _check_keys(given, ResourceClass.model_fields, f"resource_classes.{name}.")
 
 
-def _has(resource: ResourceClass, hardware: HardwareInfo) -> bool:
+def _cards(hardware: HardwareInfo) -> tuple[GpuInfo, ...]:
+    """Return the GPUs a worker on `hardware` sees, in order: its `visible` list, else all of its `gpus`."""
+    return hardware.gpus if hardware.visible is None else hardware.visible
+
+
+def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None = None) -> bool:
     if resource.device == "cpu":
         return True
     if resource.device == "mps":
         return hardware.apple_silicon
-    wanted = resource.gpu_type
-    return any(wanted is None or wanted.lower() in g.name.lower() for g in hardware.gpus)
+    cards = _cards(hardware)
+    if not cards:
+        return False
+    first, wanted = cards[0], resource.gpu_type
+    return (wanted is None or wanted.lower() in first.name.lower()) and (
+        need_bytes is None or first.memory_bytes >= need_bytes
+    )
 
 
 def resource_class(
-    backend: BackendSpec, profile: ExecutionProfile, hardware: HardwareInfo | None
+    backend: BackendSpec, profile: ExecutionProfile, hardware: HardwareInfo | None, *, sized: bool = True
 ) -> tuple[str, ResourceClass] | None:
     """Return the first resource class of `profile` that runs `backend`, by name, or None.
 
-    Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes in
-    profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
-    host has that device (and GPU type). With `hardware` None the class is not judged against this host, as when a
-    scheduler places the worker. A server backend takes a service class (`svc:<id>`) that runs it before any other
-    class, so its consumers share one registered server; no other backend is placed on a service class.
+    Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes
+    in profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
+    host has that device and the first card `CUDA_VISIBLE_DEVICES` leaves visible, the one the worker runs on, is of
+    that GPU type and, where the backend declares `device_memory_bytes` and `sized` is true, has that much memory.
+    With `hardware` None the class is not judged against this host, as when a scheduler places the worker. A server
+    backend takes a service class (`svc:<id>`) that runs it before any other class, so its consumers share one
+    registered server; no other backend is placed on a service class.
     """
     server = backend.env.kind == "server"
     for services in (True, False) if server else (False,):
@@ -445,14 +461,15 @@ def resource_class(
             if device not in backend.devices:
                 continue
             for name, resource in profile.resource_classes.items():
-                runs = resource.device == device and (hardware is None or _has(resource, hardware))
+                need = backend.device_memory_bytes if sized else None
+                runs = resource.device == device and (hardware is None or _has(resource, hardware, need))
                 if runs and is_service_class(name) == services:
                     return name, resource
     return None
 
 
 def _host_devices(hardware: HardwareInfo) -> str:
-    return f"{'cuda ' if hardware.gpus else ''}{'mps ' if hardware.apple_silicon else ''}cpu"
+    return f"{'cuda ' if _cards(hardware) else ''}{'mps ' if hardware.apple_silicon else ''}cpu"
 
 
 def _chosen(
@@ -497,13 +514,23 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
         UnlistedSource: the model's organisation is neither in `model_sources` nor, when that is None, in `catalogue`.
         NoBackend: no backend serves the task and model under the preferences.
         NoDevice: no resource class runs the chosen backend here; names the host, never falls back to another device.
+        DeviceTooSmall: the host has the device, but no card with the device memory the backend declares.
     """
     if model_entry is not None:
         profile.check_source(model_entry.id, catalogue)
     backend, preferred = _chosen(task, model_entry, profile, registry)
     chosen = resource_class(backend, profile, hardware)
+    if chosen is None and hardware is not None and resource_class(backend, profile, hardware, sized=False) is not None:
+        seen = _cards(hardware)
+        first = seen[0].memory_bytes if seen else 0
+        raise DeviceTooSmall(
+            f"backend {backend.name!r} of {task.name!r} needs {backend.device_memory_bytes} bytes of device memory "
+            f"and the first visible card of node {platform.node()!r}, which the worker runs on, has {first}"
+        )
     if chosen is None:
         here = "" if hardware is None else f" and node {platform.node()!r} has {_host_devices(hardware)}"
+        if hardware is not None and hardware.visible_error:
+            here += f" ({hardware.visible_error})"
         raise NoDevice(
             f"backend {backend.name!r} of {task.name!r} runs on {list(backend.devices)}; profile {profile.name!r} "
             f"lists devices {list(profile.devices)} and resource classes {sorted(profile.resource_classes)}{here}"

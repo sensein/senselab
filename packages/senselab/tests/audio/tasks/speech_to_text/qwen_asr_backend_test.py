@@ -111,6 +111,13 @@ def test_times_asked_for_and_no_word_placed_is_a_content_fault() -> None:
 
 
 @pytest.mark.logic
+def test_a_word_segment_spans_all_the_audio_not_its_placed_words() -> None:
+    """Words placed from 0.25 s to 0.75 s of a second: the segment spans the second at `word` as at `segment`."""
+    wire, _ = qa.transcript(_decoded("a b", [("a", 0.25, 0.5), ("b", 0.5, 0.75)]), "word", "clock", 16000, STEP)
+    assert wire["segments"][0]["span"] == {"start_ns": 0, "end_ns": 1_000_000_000, "clock_id": "clock"}
+
+
+@pytest.mark.logic
 def test_word_times_are_clamped_to_the_audio_and_to_whole_samples() -> None:
     """A word ending past the audio ends with it; seconds round to the nearest sample."""
     wire, left = qa.transcript(_decoded("a b", [("a", 0.0, 0.5), ("b", 0.5, 9.0)]), "word", "clock", 16000, STEP)

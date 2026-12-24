@@ -497,7 +497,9 @@ class BackendSpec(Frozen):
     by input port, the concrete kernel type it reads through a port the task declares as a protocol. `supports`
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
-    packaged files its implementation reads (`DataPath`).
+    packaged files its implementation reads (`DataPath`). `device_memory_bytes` is the device memory, in bytes, a GPU
+    must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
+    much.
     """
 
     task: NonEmptyStr
@@ -524,6 +526,7 @@ class BackendSpec(Frozen):
     supports: Supports = FrozenMapping({})
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
+    device_memory_bytes: int | None = Field(default=None, gt=0)
 
     @field_validator("output_affecting")
     @classmethod

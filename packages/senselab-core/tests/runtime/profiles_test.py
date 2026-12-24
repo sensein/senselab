@@ -11,10 +11,12 @@ from typing import Any
 import pytest
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
-from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
+from senselab_core.runtime.execution_settings import ResourceClass
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, with_visible
 from senselab_core.runtime.keys import call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
+    DeviceTooSmall,
     ExecutionProfile,
     IncompleteProfile,
     NoBackend,
@@ -24,6 +26,7 @@ from senselab_core.runtime.profiles import (
     UnknownProfileKey,
     UnlistedSource,
     WrittenFormsGiven,
+    _has,
     packaged_profiles,
     resolve_execution,
     resource_class,
@@ -48,8 +51,15 @@ GPU = HardwareInfo(
 )
 
 
-def _backend(name: str, stack: str, devices: tuple[str, ...] = ("cpu",), env: Env | None = None) -> BackendSpec:
+def _backend(
+    name: str,
+    stack: str,
+    devices: tuple[str, ...] = ("cpu",),
+    env: Env | None = None,
+    device_memory_bytes: int | None = None,
+) -> BackendSpec:
     return BackendSpec(
+        device_memory_bytes=device_memory_bytes,
         task="t",
         name=name,
         version="1",
@@ -142,6 +152,98 @@ def test_gpu_only_without_gpu_fails() -> None:
     with pytest.raises(NoDevice, match=platform.node()):
         resolve_execution(TASK, _entry(), _profile(), NO_GPU, registry, CAT)
     assert resolve_execution(TASK, _entry(), _profile(), GPU, registry, CAT).device == "cuda"
+
+
+@pytest.mark.logic
+def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declares() -> None:
+    """A declared need the first card of the host, the one a worker runs on, cannot hold is a `DeviceTooSmall`."""
+    gib = 2**30
+    registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=73 * gib))
+
+    def host(*cards: int) -> HardwareInfo:
+        gpus = tuple(GpuInfo(name="GPU", memory_bytes=c * gib, driver="1") for c in cards)
+        return HardwareInfo(cpu_count=1, memory_bytes=1, gpus=gpus, apple_silicon=False, platform="linux-x86_64")
+
+    with pytest.raises(DeviceTooSmall, match=f"{73 * gib}.*{48 * gib}"):
+        resolve_execution(TASK, _entry(), _profile(), host(48), registry, CAT)
+    assert isinstance(DeviceTooSmall("x"), NoDevice)
+    assert resolve_execution(TASK, _entry(), _profile(), host(80), registry, CAT).device == "cuda"
+    with pytest.raises(DeviceTooSmall, match=f"{73 * gib}.*{48 * gib}"):
+        resolve_execution(TASK, _entry(), _profile(), host(48, 80), registry, CAT)
+    assert resolve_execution(TASK, _entry(), _profile(), host(80, 48), registry, CAT).device == "cuda"
+    assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
+
+
+def _cards(*cards: tuple[str, int]) -> HardwareInfo:
+    """A host whose cards are `(name, GiB)`, indexed in order."""
+    gpus = tuple(
+        GpuInfo(name=name, memory_bytes=gib * 2**30, driver="1", index=i, uuid=f"GPU-{i}")
+        for i, (name, gib) in enumerate(cards)
+    )
+    return HardwareInfo(cpu_count=1, memory_bytes=1, gpus=gpus, apple_silicon=False, platform="linux-x86_64")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("visible", "cards", "placed"),
+    [
+        ("1", [("A", 80), ("A", 24)], False),
+        ("1", [("A", 24), ("A", 80)], True),
+        ("1,0", [("A", 24), ("A", 80)], True),
+        ("0,1", [("A", 24), ("A", 80)], False),
+        ("GPU-1", [("A", 80), ("A", 24)], False),
+    ],
+)
+def test_placement_sizes_the_first_visible_card_the_worker_runs_on(
+    monkeypatch: pytest.MonkeyPatch, visible: str, cards: list[tuple[str, int]], placed: bool
+) -> None:
+    """A probed host lists the cards `CUDA_VISIBLE_DEVICES` leaves, in its order; placement tests the first."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
+    registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=40 * 2**30))
+    hardware = with_visible(_cards(*cards))
+    if placed:
+        assert resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT).device == "cuda"
+    else:
+        with pytest.raises(DeviceTooSmall):
+            resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("visible", [None, "0", ""])
+def test_a_described_host_is_placed_as_described_whatever_the_planners_own_visible_devices(
+    monkeypatch: pytest.MonkeyPatch, visible: str | None
+) -> None:
+    """The planner's `CUDA_VISIBLE_DEVICES` (Slurm sets `0`) neither filters nor empties a host it was given."""
+    if visible is None:
+        monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    else:
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", visible)
+    registry = _registry(_backend("b1", "one", devices=("cuda",), device_memory_bytes=40 * 2**30))
+    assert resolve_execution(TASK, _entry(), _profile(), _cards(("A", 80), ("A", 24)), registry, CAT).device == "cuda"
+    with pytest.raises(DeviceTooSmall):
+        resolve_execution(TASK, _entry(), _profile(), _cards(("A", 24), ("A", 80)), registry, CAT)
+
+
+@pytest.mark.logic
+def test_visible_devices_that_name_no_card_leave_no_card_and_placement_says_why_in_a_typed_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An entry no card matches is `NoDevice` naming it, not a `DeviceResolutionError`."""
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "7")
+    registry = _registry(_backend("b1", "one", devices=("cuda",)))
+    hardware = with_visible(_cards(("A", 80)))
+    assert hardware.visible == () and hardware.visible_error is not None
+    with pytest.raises(NoDevice, match="'7'"):
+        resolve_execution(TASK, _entry(), _profile(), hardware, registry, CAT)
+
+
+@pytest.mark.logic
+def test_a_gpu_type_is_tested_on_the_card_the_worker_runs_on_not_on_any_card_of_the_host() -> None:
+    """A class for `H100` does not run on a host whose first visible card is an `L40S`, though another is an H100."""
+    h100 = ResourceClass(device="cuda", gpu_type="H100", max_workers=1)
+    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)))
+    assert _has(h100, _cards(("H100", 80), ("L40S", 48)))
+    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards())
 
 
 @pytest.mark.logic

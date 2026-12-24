@@ -62,8 +62,8 @@ import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
 import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
-import senselab.text.tasks.pii_spans.transformers_backend
 import senselab.text.tasks.pii_spans.vllm_backend
+import senselab.text.tasks.pii_spans.transformers_backend
 
 from collections.abc import Mapping
 from os import PathLike

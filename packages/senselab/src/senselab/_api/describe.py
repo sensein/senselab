@@ -17,6 +17,7 @@ from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fie
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import env_license, input_binding, input_model, packaged
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
+from senselab_core.runtime.layers import load_profile
 
 from senselab._api.call import ApiError, callable_names, task_spec
 
@@ -291,7 +292,8 @@ def validate(
 def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
     """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, listing}`.
 
-    Each module's `build()` is called with no config; `listing` is the pipeline's `listing()`, nothing runs.
+    Each module's `build()` is called with no config, or with the run config of its `EXAMPLE` overrides when it
+    declares one (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
 
     Raises:
         PipelineError: a module's pipeline is not valid.
@@ -299,7 +301,9 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
     root = importlib.import_module(package)
     found = []
     for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
-        built = importlib.import_module(f"{package}.{module.name}").build()
+        found_module = importlib.import_module(f"{package}.{module.name}")
+        example = getattr(found_module, "EXAMPLE", None)
+        built = found_module.build(None if example is None else load_profile("run", "default", overrides=example))
         graph = built.graph()
         found.append(
             {
