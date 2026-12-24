@@ -106,6 +106,61 @@ def test_a_timed_segment_after_no_duration_ones_and_a_final_one_with_no_duration
     assert [_bounds(s)[:2] for s in segments] == [(0, 2 * ns), (2 * ns, 9 * ns)]
 
 
+NS = 1_000_000_000
+
+
+def _segments_of(stamps: list[tuple[float | None, float | None]], seconds: int = 30) -> list[tuple[int, int]]:
+    """Return the `(start, end)` ns of the segments of one chunk per stamp, at segment level over `seconds` of audio."""
+    out = {"text": "x", "chunks": [{"text": f"w{i}", "timestamp": t} for i, t in enumerate(stamps)]}
+    got = hf.transcript(out, "segment", CLOCK, seconds * NS, time_step_ns=WHISPER_FRAME_NS).segments
+    return [_bounds(g)[:2] for g in got]
+
+
+@pytest.mark.logic
+def test_a_chunk_timed_before_the_end_of_the_chunk_before_it_covers_its_raw_speech_and_the_gap() -> None:
+    """`NAME (1, 3)` after `(0, 10)` and before `(20, 22)` is not in 1 to 3 s alone, nor in 10 to 20 s alone: both."""
+    assert _segments_of([(0.0, 10.0), (1.0, 3.0), (20.0, 22.0)]) == [
+        (0, 10 * NS),
+        (1 * NS, 20 * NS),
+        (20 * NS, 22 * NS),
+    ]
+
+
+@pytest.mark.logic
+def test_a_chunk_that_starts_before_the_end_of_the_chunk_before_it_and_ends_after_keeps_its_own_times() -> None:
+    """`(8, 12)` after `(0, 10)` overlaps it and is not shortened to `(10, 12)`."""
+    assert _segments_of([(0.0, 10.0), (8.0, 12.0), (20.0, 22.0)]) == [
+        (0, 10 * NS),
+        (8 * NS, 12 * NS),
+        (20 * NS, 22 * NS),
+    ]
+
+
+@pytest.mark.logic
+def test_a_run_of_chunks_timed_with_no_duration_at_the_start_spans_from_the_start_of_the_audio() -> None:
+    """Nothing before the run: the gap is from 0 to the start of the next chunk."""
+    assert _segments_of([(0.0, 0.0), (0.0, 0.0), (5.0, 6.0)]) == [(0, 5 * NS), (0, 5 * NS), (5 * NS, 6 * NS)]
+
+
+@pytest.mark.logic
+def test_a_chunk_with_no_duration_and_no_gap_around_it_keeps_its_span_of_no_length() -> None:
+    """`(10, 10)` between `(0, 10)` and `(10, 12)` has no room; it stays as it is and redaction refuses its speech."""
+    assert _segments_of([(0.0, 10.0), (10.0, 10.0), (10.0, 12.0)]) == [
+        (0, 10 * NS),
+        (10 * NS, 10 * NS),
+        (10 * NS, 12 * NS),
+    ]
+
+
+@pytest.mark.logic
+def test_a_last_chunk_that_ends_at_none_runs_to_the_end_of_the_audio_and_one_with_no_start_begins_at_the_floor() -> (
+    None
+):
+    """The pipeline's open-ended last chunk, and a chunk with no start, as before."""
+    assert _segments_of([(0.0, 4.0), (6.0, None)], seconds=9) == [(0, 4 * NS), (6 * NS, 9 * NS)]
+    assert _segments_of([(0.0, 4.0), (None, 6.0)]) == [(0, 4 * NS), (4 * NS, 6 * NS)]
+
+
 @pytest.mark.logic
 def test_segment_and_none_levels() -> None:
     """`segment` keeps timed chunks without children; `none` is one untimed segment; empty text has no segment."""
