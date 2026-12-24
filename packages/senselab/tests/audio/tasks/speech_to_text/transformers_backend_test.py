@@ -127,6 +127,29 @@ def test_a_chunk_timed_before_the_end_of_the_chunk_before_it_covers_its_raw_spee
 
 
 @pytest.mark.logic
+def test_the_chunks_whisper_timed_around_68_s_of_the_usecase_clip_are_each_covered() -> None:
+    """A chunk ending before it starts, then two starting before the end of the one before: all speech stays inside.
+
+    These are the stamps of `whisper-large-v3-turbo` on the CC-BY clip of the `speech_pii` usecase, from 48.68 s on.
+    """
+    stamps: list[tuple[float | None, float | None]] = [
+        (48.68, 68.64),
+        (68.64, 65.16),
+        (65.16, 66.16),
+        (66.16, 70.12),
+        (70.12, 75.94),
+        (75.94, 125.78),
+    ]
+    spans = _segments_of(stamps, seconds=130)
+    for (start, end), (low, high) in zip(stamps, spans, strict=True):
+        if start is not None and end is not None and end > start:
+            assert low <= round(start * NS) and high >= round(end * NS), (start, end, low, high)
+    assert spans[1] == (round(68.64 * NS), round(70.12 * NS))
+    assert spans[2] == (round(65.16 * NS), round(70.12 * NS))
+    assert spans[3] == (round(66.16 * NS), round(70.12 * NS))
+
+
+@pytest.mark.logic
 def test_a_chunk_that_starts_before_the_end_of_the_chunk_before_it_and_ends_after_keeps_its_own_times() -> None:
     """`(8, 12)` after `(0, 10)` overlaps it and is not shortened to `(10, 12)`."""
     assert _segments_of([(0.0, 10.0), (8.0, 12.0), (20.0, 22.0)]) == [
