@@ -1,5 +1,6 @@
 """The `localize_events` pipeline: its graph, the run-config settings it reads, and its plan on a GPU node."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,38 @@ def test_the_clips_are_localized_beside_the_recordings_whole_audio() -> None:
     } <= edges
     assert not any(e.source == "demux.audio" and e.target.startswith("localize_events") for e in graph.edges)
     assert (dict(graph.inputs), set(graph.outputs)) == ({"video": "Video"}, {"segments", "points"})
+
+
+def _back(edges: Mapping[str, tuple[str, str]], port: str, through: Mapping[str, str]) -> list[tuple[str, str]]:
+    """Return the edges from `port` back to a graph input: each node is entered by its port of `through`."""
+    path = []
+    while port in edges:
+        source, kind = edges[port]
+        path.append((source, kind))
+        node = source.split(".")[0]
+        if node == "input":
+            break
+        port = f"{node}.{through[node]}"
+    return path
+
+
+@pytest.mark.logic
+def test_every_mapped_job_reads_the_audio_demuxed_from_its_own_records_video() -> None:
+    """Each job's clip and audio come from one record's standardized video.
+
+    The audio arrives by plain edges through demux, mixing and resampling; the clip through the one map over that
+    video's crops.
+    """
+    graph = localize_events.build(_config()).graph()
+    edges = {e.target: (e.source, e.kind) for e in graph.edges}
+    through = {"rate": "series", "mono": "series", "demux": "video", "standardize": "video", "clips": "series"}
+    audio = _back(edges, "localize_events.audio", through)
+    video = _back(edges, "localize_events.video", through)
+    assert [s for s, _ in audio] == [
+        "rate.series", "mono.channels", "demux.audio", "standardize.video", "input.video"
+    ]  # fmt: skip
+    assert [s for s, _ in video] == ["clips.clips", "standardize.video", "input.video"]
+    assert {k for _, k in audio} == {"plain"} and [k for _, k in video] == ["map", "plain", "plain"]
 
 
 @pytest.mark.logic

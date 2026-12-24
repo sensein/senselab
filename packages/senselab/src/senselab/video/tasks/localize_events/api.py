@@ -178,7 +178,8 @@ class LocalizeEvents:
     `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
     `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip
     enters the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent
-    is the span's.
+    is the span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
+    caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
     """
 
     inputs = {"video": Video, "audio": Audio}

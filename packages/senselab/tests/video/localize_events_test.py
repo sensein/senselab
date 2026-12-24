@@ -15,7 +15,7 @@ from senselab.video.tasks.localize_events import reply, vllm_backend
 from senselab.video.tasks.localize_events import vllm as worker
 from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, InconsistentInputs, InputsAgree
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Events, Intervals
 from senselab_core.kernel.signals import Audio
@@ -24,6 +24,7 @@ from senselab_core.runtime import clips, video_io
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.compare import compare
 from senselab_core.runtime.execution.nodes import input_refs, plan_nodes
+from senselab_core.runtime.execution.outputs import InputClocks, job_clocks
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import call_identity_of
@@ -488,6 +489,23 @@ def test_equal_frames_at_two_positions_with_one_audio_are_two_keys(
     audio = synth.tone(440.0, duration_s=1.6)
     keys = [_planned_key(c, audio, tmp_path / str(i), monkeypatch) for i, c in enumerate((here, there, here))]
     assert keys[0] != keys[1] and keys[0] == keys[2]
+
+
+@logic
+def test_declaring_the_clip_and_its_sources_audio_on_one_clock_would_refuse_the_pipelines_job() -> None:
+    """A clip's clock is its own identity, so `InputsAgree(video, audio)` would refuse a clip with its source's audio.
+
+    The task therefore declares no agreement (clock_agreement_test lists it clock-agnostic).
+    """
+    source = _video(40)
+    clip = _clip(source, 20, 30)
+    audio = synth.tone(440.0, duration_s=1.6).model_copy(update={"anchor": source.anchor})
+    agreeing = REGISTRY.spec(TASK).model_copy(
+        update={"constraints": (InputsAgree(ports=("video", "audio"), property="clock_id"),)}
+    )
+    with pytest.raises(InconsistentInputs, match="different clocks"):
+        job_clocks(agreeing, {"video": [InputClocks.held(clip)], "audio": [InputClocks.held(audio)]})
+    assert not REGISTRY.spec(TASK).constraints
 
 
 @logic

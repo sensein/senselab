@@ -16,7 +16,8 @@ from senselab_core.testing.contracts import WIRE_INPUTS
 CLOCK_AGNOSTIC = {
     "signal.place": "maps each element's own clock onto the spans'",
     "signal.merge_windows": "maps each window's elements from their own clocks onto the windows'",
-    "video.localize_events": "cuts the audio by sample index from the source's zero, by the clip's span",
+    "video.localize_events": "cuts the audio by the clip's span from the source's zero; that the audio is the clip's "
+    "source's is the caller's wiring (the pipeline's demux), not a clock",
     "signal.synchronize": "relates two clocks that are not one",
     "metrics.wer": "compares text",
     "metrics.resample_error": "compares samples by position",
