@@ -15,7 +15,7 @@ from senselab_core.runtime import call as runtime_call
 from senselab_core.runtime import clips, stamping
 from senselab_core.runtime.execution import job as jobs
 from senselab_core.runtime.execution.executor import JobRef
-from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire
+from senselab_core.runtime.execution.outputs import InputClocks, as_stored, as_wire, presented
 from senselab_core.testing.synth_video import synth_video, write_avi
 
 pytestmark = pytest.mark.logic
@@ -81,25 +81,28 @@ def test_a_job_with_a_video_names_no_host_decoder(tmp_path: Path) -> None:
     assert jobs.held_decoder([video, io.BytesIO()]) is None
 
 
-def test_outputs_re_bind_between_a_videos_clock_and_its_identity_clock(tmp_path: Path) -> None:
-    """A video on a caller's clock has its outputs stored on its identity clock and read back on the caller's."""
+def test_a_video_on_a_callers_clock_is_read_on_its_identity_clock_and_served_on_the_callers(tmp_path: Path) -> None:
+    """A worker reads a video on its identity clock with the caller's absolute start; the frame serves the caller's."""
     video = synth_video(tmp_path / "a.avi", frames=FRAMES)
     mine = TimeAnchor(clock_id="mine", absolute_start_ns=7)
     moved = Video.model_validate(video.model_dump() | {"anchor": mine})
-    assert anchors_of([video]) == ()
-    stored, reader = anchors_of([moved])[0]
-    assert stored == TimeAnchor(clock_id=video.identity, absolute_start_ns=None) and reader == mine
+    frame = InputClocks.held(moved).frame
+    assert presented(video, InputClocks.held(video).frame, {}) is video
+    seen = presented(moved, frame, {})
+    assert isinstance(seen, Video) and seen.anchor == TimeAnchor(clock_id=video.identity, absolute_start_ns=7)
+    assert frame.to_live(seen.anchor) == mine
 
 
 def test_a_stored_audio_of_a_video_is_on_the_identity_clock(tmp_path: Path) -> None:
-    """An output audio on the caller's clock is stored on the video's identity clock."""
+    """An output audio on the video's identity clock is stored there with no absolute start."""
     video = synth_video(tmp_path / "a.avi", frames=FRAMES)
     mine = TimeAnchor(clock_id="mine", absolute_start_ns=7)
     moved = Video.model_validate(video.model_dump() | {"anchor": mine})
+    seen = TimeAnchor(clock_id=video.identity, absolute_start_ns=7)
     audio = Audio.model_validate(
-        Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000.0).model_dump() | {"anchor": mine}
+        Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000.0).model_dump() | {"anchor": seen}
     )
-    _, stored = as_stored(LIKE, as_wire({"audio": audio}), anchors_of([moved]))
+    _, stored = as_stored(LIKE, as_wire({"audio": audio}), InputClocks.held(moved).frame)
     assert stored["audio"]["anchor"] == {"clock_id": video.identity, "absolute_start_ns": None}  # type: ignore[index]
 
 

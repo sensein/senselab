@@ -26,6 +26,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import RETIRED_RUN_EVENT_FORMATS, RUN_EVENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import LoopStop, NodePath
 from senselab_core.kernel.identity import OutputIdentity
+from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.execution.executor import Checksum, EntryAddress, FaultName, FaultRecord, JobRef, Unplaced
 from senselab_core.runtime.revision import NAMESPACE, cache_root
 from senselab_core.runtime.site_placement import (
@@ -127,7 +128,7 @@ class LoopEnd(Frozen):
 
 
 class Event(Formatted):
-    """A `run-event@9` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
+    """A `run-event@10` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
     A `loop` event is how one element of a loop node ended (`loop`), its `job` the loop's element; it is no job's state.
     An `unplaced` event is one segment of the job's item a backend left without spans, with the reason (`unplaced`), its
@@ -140,7 +141,8 @@ class Event(Formatted):
     failure, `failure` the record of it, `reuse` the policy that served a `cache_hit` (its value), `env` the env the job
     ran in, `replaced` whether a failed job was queued again on a larger resource class (its fault is then not counted
     against the env), `output` the output identity of a `finished` or `cache_hit` job, `entry` the entry its result
-    is stored at, `upstream` the nodes whose failed or cancelled jobs
+    is stored at, `frame` the job's clock frame in the attempt, restricted to its outputs' clocks (what its outputs are
+    served on), `upstream` the nodes whose failed or cancelled jobs
     a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`), `absent` the `Absent` an `absent` job
     completed with, never sent, and `t_ns` the wall-clock nanoseconds of the event.
     """
@@ -164,6 +166,7 @@ class Event(Formatted):
     env: NonEmptyStr | None = None
     output: OutputIdentity | None = None
     entry: EntryAddress | None = None
+    frame: ClockFrame | None = None
     placement: PlacementRecord | None = None
     replaced: bool = False
     upstream: tuple[NodePath, ...] = ()
@@ -225,6 +228,8 @@ class Event(Formatted):
             )
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
+        if self.frame is not None and self.entry is None:
+            raise ValueError("only an event naming the entry of its result names the frame it is served on")
         if self.entry is not None and self.entry.checksum != self.key:
             raise ValueError(f"an event of key {self.key} names the entry of {self.entry.checksum}")
 
@@ -473,6 +478,7 @@ class EventLog:
         env: str | None = None,
         output: str | None = None,
         entry: EntryAddress | None = None,
+        frame: ClockFrame | None = None,
         placement: PlacementRecord | None = None,
         replaced: bool = False,
         upstream: tuple[str, ...] = (),
@@ -501,6 +507,7 @@ class EventLog:
             env=env,
             output=output,
             entry=entry,
+            frame=frame,
             placement=placement,
             replaced=replaced,
             upstream=upstream,

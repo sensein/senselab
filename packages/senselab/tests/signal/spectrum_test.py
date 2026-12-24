@@ -254,12 +254,10 @@ def test_a_window_shorter_than_the_transform_is_one_transform_of_its_own_length(
 
 
 @pytest.mark.logic
-def test_windows_outside_the_series_or_on_another_clock_are_refused(refused: Refused) -> None:
-    """A window past the series' end, or on a clock that is not the series', is a content fault."""
+def test_windows_outside_the_series_are_refused(refused: Refused) -> None:
+    """A window past the series' end is a content fault."""
     audio = _audio(_cos_tone(1000.0, 0.5, RATE, 1.0))
     assert isinstance(refused(spec, {}, series=audio, spans=_spans(audio, (0, 2 * NS))), ContentFault)
-    other = _spans(audio, (0, NS)).model_copy(update={"clock_id": "elsewhere"})
-    assert isinstance(refused(spec, {}, series=audio, spans=other), ContentFault)
 
 
 @pytest.mark.logic

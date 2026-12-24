@@ -10,6 +10,7 @@ import pytest
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, TaskSpec
 from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, ReusePolicy
+from senselab_core.kernel.time import ClockFrame
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import absence
@@ -117,7 +118,7 @@ def test_an_invalid_absence_anywhere_in_the_outputs_is_a_content_fault(outputs: 
 def test_the_same_absence_from_two_nodes_has_one_stored_identity() -> None:
     """`source` is provenance: stored outputs drop it, so two node names give one output identity."""
     identities = {
-        output_identity(as_stored(SPEC, {"v": _form("content", "unfitted", source), "j": 1}, ())[1])
+        output_identity(as_stored(SPEC, {"v": _form("content", "unfitted", source), "j": 1}, ClockFrame())[1])
         for source in ("node/1", "node/2", None)
     }
     assert len(identities) == 1
@@ -181,7 +182,12 @@ def _context(classes: object) -> dict[str, Any]:
     from senselab_core.runtime.execution import portable
 
     policy = policy_record(UNLICENSED_OK.identity_policy, "b")
-    return {**HERE.model_dump(mode="json"), portable.JOB: {portable.ABSENT_SECTION: classes, "identity_policy": policy}}
+    section = {
+        portable.ABSENT_SECTION: classes,
+        "identity_policy": policy,
+        **dict.fromkeys(portable.RECORDED_PORTS, {}),
+    }
+    return {**HERE.model_dump(mode="json"), portable.JOB: section}
 
 
 @pytest.mark.logic
@@ -269,6 +275,21 @@ def test_environment_absent_never_served_and_content_absent_served(
     store = _store(tmp_path, "s")
     _publish(store, classes, _form("environment" if classes == ["environment"] else "content", "unfitted"))
     assert _serves(store) is served
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("section", ["port_clocks", "element_clocks"])
+def test_an_entry_recorded_without_a_clock_section_is_replaced_never_served(tmp_path: Path, section: str) -> None:
+    """An entry whose record lacks the clocks its ports carry is found as `Replace`, so its job runs once again."""
+    reuse = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.reuse")
+    from senselab_core.runtime.execution import portable
+
+    store = _store(tmp_path, "s")
+    context = _context([])
+    context[portable.JOB] = {k: v for k, v in context[portable.JOB].items() if k != section}
+    store.publish(CHECKSUM, RECORD, context, {f"{PORT}v": 1}, None, None)
+    assert not _serves(store)
+    assert isinstance(store.find(SimpleNamespace(checksum=CHECKSUM, context=_context([]), task=_task())), reuse.Replace)
 
 
 def _task() -> Any:  # noqa: ANN401 - a pydra task as the store reads it: its job and its declared outputs

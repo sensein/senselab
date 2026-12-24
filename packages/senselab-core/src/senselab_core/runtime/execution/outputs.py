@@ -4,7 +4,7 @@ import functools
 import importlib
 import re
 import typing
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -13,23 +13,16 @@ from senselab_worker.faults import ContentFault
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import Keyed, content_identity
-from senselab_core.kernel.declare import TaskSpec, kernel_types, list_item
+from senselab_core.kernel.declare import InconsistentInputs, InputsAgree, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import FORMAT_PATTERN, readable
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Recording
-from senselab_core.kernel.time import TimeAnchor, TimeMap, rebind
+from senselab_core.kernel.time import ClockFrame, TimeAnchor, clocks_in, relabelled
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.execution.absence import ABSENT_FORMAT, absences_in, check_cause
-from senselab_core.runtime.execution.executor import scalars_form
-
-Anchors = tuple[tuple[TimeAnchor, TimeAnchor], ...]
-"""Pairs of a recording's identity clock anchor and the anchor the caller's recording carries."""
-
-
-class AmbiguousClock(ContentFault, ValueError):
-    """Two recording inputs of one content carry different anchors: a stored output has no one clock to re-bind to."""
+from senselab_core.runtime.execution.executor import ValueClocks, scalars_form
 
 
 class OutputTypeMismatch(ContentFault, ValueError):
@@ -40,35 +33,122 @@ class IdentitiesMismatch(ValueError):
     """A value read from the store whose content identity is not the one its reference names."""
 
 
-def anchors_of(values: Iterable[object]) -> Anchors:
-    """Return, for each recording or video input not on the clock its identity names, that clock's anchor and its own.
+def value_clocks(value: object) -> ValueClocks:
+    """Return the clocks a stored value carries, and its identity when it is a recording or video."""
+    recording = value.identity if isinstance(value, Recording | Video) else None
+    return ValueClocks(names=tuple(sorted(clocks_in(value))), recording=recording)
+
+
+@dataclass(frozen=True)
+class InputClocks:
+    """One value a job reads, by reference alone: the clocks it carries as stored and their live anchors in the run."""
+
+    clocks: ValueClocks
+    frame: ClockFrame = ClockFrame()
+
+    @classmethod
+    def held(cls, value: object) -> "InputClocks":
+        """Return a graph input's: a recording or video on its identity, bound to the anchor it is given with."""
+        if isinstance(value, Recording | Video):
+            return cls(
+                ValueClocks(names=(value.identity,), recording=value.identity),
+                ClockFrame.of({value.identity: value.anchor}),
+            )
+        return cls(value_clocks(value))
+
+    def as_read(self) -> tuple[tuple[str, ...], ClockFrame]:
+        """Return the clocks the worker sees this value on (a recording on its identity) and their live anchors."""
+        recording, names = self.clocks.recording, self.clocks.names
+        if recording is None:
+            return names, self.frame.restricted(names)
+        live = self.frame.anchors.get(names[0]) if names else None
+        own = ClockFrame() if live is None else ClockFrame.of({recording: live})
+        return (recording,), own.joined(self.frame.restricted(names))
+
+
+@dataclass(frozen=True)
+class JobClocks:
+    """A job's clocks in one run: its frame, and the names each input port's values are relabelled onto."""
+
+    frame: ClockFrame = ClockFrame()
+    relabel: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+
+
+def job_clocks(spec: TaskSpec, inputs: Mapping[str, Sequence[InputClocks]]) -> JobClocks:
+    """Return the clocks of a job of `spec` reading `inputs`, each port's values by reference.
+
+    The frame joins every value's live anchors. Each `InputsAgree(..., "clock_id")` group must sit on one live clock;
+    its values that are not recordings are relabelled onto the group's canonical clock: the first recording's identity,
+    else the first port's first clock.
 
     Raises:
-        AmbiguousClock: two recording inputs of one content carry different anchors.
+        AmbiguousClock: one clock is bound to two live anchors.
+        InconsistentInputs: an agreeing group's values sit on two live clocks.
     """
-    readers: dict[str, TimeAnchor] = {}
-    for v in values:
-        if isinstance(v, Recording | Video) and readers.setdefault(v.identity, v.anchor) != v.anchor:
-            raise AmbiguousClock(f"recording inputs of {v.identity} carry anchors on two clocks; pass one anchor")
-    return tuple(
-        (TimeAnchor(clock_id=identity, absolute_start_ns=None), anchor)
-        for identity, anchor in readers.items()
-        if anchor.clock_id != identity
-    )
+    read = {port: [value.as_read() for value in values] for port, values in inputs.items()}
+    frame = ClockFrame()
+    for values in read.values():
+        for _, own in values:
+            frame = frame.joined(own)
+    relabel: dict[str, dict[str, str]] = {}
+    for c in spec.constraints:
+        if not isinstance(c, InputsAgree) or c.property != "clock_id":
+            continue
+        members = [
+            (port, names, held.clocks.recording)
+            for port in dict.fromkeys(c.ports)
+            for (names, _), held in zip(read.get(port, ()), inputs.get(port, ()), strict=True)
+            if names
+        ]
+        live = {frame.live_clock(n) for _, names, _ in members for n in names}
+        if len(live) > 1:
+            raise InconsistentInputs(
+                f"inputs {c.ports[0]!r} and {c.ports[1]!r} of {spec.name!r} are on different clocks: {sorted(live)}"
+            )
+        if not members:
+            continue
+        recordings = [r for _, _, r in members if r is not None]
+        canonical = recordings[0] if recordings else min(members[0][1])
+        for port, names, recording in members:
+            if recording is None:
+                relabel.setdefault(port, {}).update({n: canonical for n in names if n != canonical})
+    return JobClocks(frame, {p: dict(m) for p, m in relabel.items() if m})
 
 
-def rebound(outputs: dict[str, object], anchors: Anchors) -> dict[str, object]:
-    """Return `outputs`, each value and each item of a list, re-bound from each pair's first anchor to its second.
+def presented(value: object, frame: ClockFrame, names: Mapping[str, str]) -> object:
+    """Return a value as a worker reads it: a recording or video on its identity, any other relabelled by `names`.
 
-    The two anchors of a pair name one content's start.
+    A recording keeps the absolute start of its live anchor (`frame`), or of its own anchor when the frame binds none.
     """
-    for stored, reader in anchors:
-        timemap = TimeMap(source=stored.clock_id, target=reader.clock_id, offset_ns=0)
-        move = functools.partial(rebind, stored_anchor=stored, reader_anchor=reader, timemap=timemap)
-        outputs = {
-            p: [move(v) for v in value] if isinstance(value, list) else move(value) for p, value in outputs.items()
-        }
-    return outputs
+    if isinstance(value, list):
+        return [presented(v, frame, names) for v in value]
+    if isinstance(value, Recording | Video):
+        start = frame.anchors.get(value.identity, value.anchor).absolute_start_ns
+        own = TimeAnchor(clock_id=value.identity, absolute_start_ns=start)
+        return value if value.anchor == own else value.model_copy(update={"anchor": own})
+    return relabelled(value, names)
+
+
+def served(spec: TaskSpec, stored: Mapping[str, object], frame: ClockFrame) -> dict[str, object]:
+    """Return stored outputs of `spec` decoded and on the run's live clocks (`ClockFrame.to_live`).
+
+    Raises:
+        As `decoded`.
+    """
+    return {port: frame.to_live(value) for port, value in decoded(spec, stored).items()}
+
+
+def served_form(task: str, port: str, declared: str, form: object, frame: ClockFrame) -> object:
+    """Return the stored form of output `port` of `task` on the run's live clocks, decoded only when it moves.
+
+    Raises:
+        As `read_port`.
+    """
+    if not frame.pairs:
+        return form
+    value = read_port(task, port, declared, form)
+    live = frame.to_live(value)
+    return form if live is value else _without_provenance(as_wire({port: live})[port])
 
 
 def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
@@ -287,21 +367,23 @@ def as_wire(values: Mapping[str, object]) -> dict[str, object]:
 
 
 def as_stored(
-    spec: TaskSpec, computed: Mapping[str, object], anchors: Anchors
+    spec: TaskSpec, computed: Mapping[str, object], frame: ClockFrame
 ) -> tuple[dict[str, object], dict[str, object]]:
     """Return computed outputs decoded, and as the store holds them.
 
-    Stored outputs are on their identity clocks, as wire forms, without the provenance fields a kernel value leaves out
-    of its digest (`Frozen.digest_excluded`), so the same value from two nodes has one output identity.
+    Stored outputs keep the worker's canonical clocks, with no absolute start on a clock `frame` binds, as wire forms
+    without the provenance fields a kernel value leaves out of its digest (`Frozen.digest_excluded`), so the same value
+    from two nodes has one output identity.
     """
     read = decoded(spec, computed)
-    on_identity_clocks = rebound(read, tuple((reader, stored) for stored, reader in anchors))
-    outputs = {p: _stored_form(v, read[p], computed[p]) for p, v in on_identity_clocks.items()}
-    return read, {p: _without_provenance(v) for p, v in outputs.items()}
+    bare = ClockFrame.of({c: TimeAnchor(clock_id=c, absolute_start_ns=None) for c, _ in frame.pairs})
+    canonical = {p: bare.to_live(v) for p, v in read.items()}
+    outputs = {p: _stored_form(v, read[p], computed[p]) for p, v in canonical.items()}
+    return canonical, {p: _without_provenance(v) for p, v in outputs.items()}
 
 
 def _stored_form(value: object, read: object, computed: object) -> object:
-    """Return the form `value`, re-bound from `read`, is stored as: `computed` where re-binding left it as it was."""
+    """Return the form `value`, moved from `read`, is stored as: `computed` where the move left it as it was."""
     if isinstance(value, list) and isinstance(read, list) and isinstance(computed, list):
         return [_stored_form(v, r, c) for v, r, c in zip(value, read, computed, strict=True)]
     return wire_form(value, READER) if isinstance(value, Frozen) and value is not read else computed

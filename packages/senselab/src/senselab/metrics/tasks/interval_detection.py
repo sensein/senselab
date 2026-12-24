@@ -142,9 +142,8 @@ def score(inputs: Mapping[str, Any], params: IntervalDetectionParams) -> Metric:
     """Return `params.measure` of `inputs["hypothesis"]` against `inputs["reference"]`.
 
     Raises:
-        ContentFault: the clocks differ, a score is missing or `ap` has none to rank by, or `ap` has no reference.
+        ContentFault: a score is missing or `ap` has none to rank by, or `ap` has no reference.
     """
-    _worker.require_same("clock", inputs["reference"].clock_id, inputs["hypothesis"].clock_id)
     ref, hyp = (_of_label(inputs[port], params.label) for port in ("reference", "hypothesis"))
     order = _ranking(hyp, needs_score=params.measure == "ap")
     if params.measure != "ap":

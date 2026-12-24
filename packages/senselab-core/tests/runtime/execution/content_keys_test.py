@@ -49,7 +49,14 @@ from senselab_core.runtime.execution import fragments, runner
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef, UpstreamRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.nodes import input_refs, plan_keys, plan_nodes
-from senselab_core.runtime.execution.outputs import anchors_of, as_stored, as_wire, decoded, port_identities
+from senselab_core.runtime.execution.outputs import (
+    InputClocks,
+    as_stored,
+    as_wire,
+    decoded,
+    port_identities,
+    presented,
+)
 from senselab_core.runtime.execution.plan_walk import StoreCounts
 from senselab_core.runtime.execution.portable import JOB, read_outputs
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity, policy_record
@@ -198,7 +205,8 @@ def test_outputs_independent_of_input_anchor(spec: TaskSpec, task: Any, policy: 
     found = set()
     for anchor in _anchors(5):
         audio = held if anchor is None else Audio(groups=held.groups, anchor=anchor)
-        _, stored = as_stored(spec, as_wire(task(audio)), anchors_of([audio]))
+        frame = InputClocks.held(audio).frame
+        _, stored = as_stored(spec, as_wire(task(presented(audio, frame, {}))), frame)
         found.add(tuple(sorted(port_identities(decoded(spec, stored), identity_policy(policy)).items())))
     assert len(found) == 1
 
@@ -282,7 +290,7 @@ def test_source_through_upstream_port_has_exact_slice(tmp_path: Path) -> None:
     held = Audio.from_array(numpy.sin(numpy.arange(400) / 7).astype(numpy.float32), 8000)
     hashers = {}
     for name, value in (("source", source), ("held", held)):
-        _, stored = as_stored(LIKE, as_wire({"audio": value}), anchors_of([value]))
+        _, stored = as_stored(LIKE, as_wire({"audio": value}), InputClocks.held(value).frame)
         hashers[name] = port_identities(decoded(LIKE, stored), close)["audio"].hasher
     assert hashers["source"] == EXACT_SLICE != hashers["held"]
     identity = "content:" + "0" * 64

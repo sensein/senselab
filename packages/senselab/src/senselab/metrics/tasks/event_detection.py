@@ -87,13 +87,8 @@ def _times(events: Events, label: str | None) -> numpy.ndarray:
 
 
 def score(inputs: Mapping[str, Any], params: EventDetectionParams) -> Metric:
-    """Return `params.measure` of `inputs["hypothesis"]` against `inputs["reference"]`.
-
-    Raises:
-        ContentFault: the clocks differ.
-    """
+    """Return `params.measure` of `inputs["hypothesis"]` against `inputs["reference"]`."""
     ref, hyp = inputs["reference"], inputs["hypothesis"]
-    _worker.require_same("clock", ref.clock_id, hyp.clock_id)
     ref_times, hyp_times = _times(ref, params.label), _times(hyp, params.label)
     matched = matched_pairs(ref_times, hyp_times, params.tolerance_frames * ref.time_step_ns)
     return prf_metric(NAME, params.measure, matched, len(ref_times), len(hyp_times))

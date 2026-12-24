@@ -63,7 +63,6 @@ def words(  # noqa: PLR0913 - one argument per thing a test varies
     frames: int = FRAMES,
     rate: float = RATE,
     word_ms: int = 100,
-    clock: str = CLOCK,
     segment_timed: bool = True,
 ) -> Transcript:
     """Return one segment `text` whose words, each `word_ms` long from 0, are `words` (the tokens of `text`).
@@ -75,11 +74,11 @@ def words(  # noqa: PLR0913 - one argument per thing a test varies
     children = []
     for i, name in enumerate(names):
         when = given.get(name, (i * word_ms * MS, (i + 1) * word_ms * MS))
-        children.append(TranscriptNode(text=name, span=None if when is None else _span(*when, clock)))
+        children.append(TranscriptNode(text=name, span=None if when is None else _span(*when, CLOCK)))
     placed = [c.span for c in children if c.span is not None]
-    whole = _span(min(s.start_ns for s in placed), max(s.end_ns for s in placed), clock) if placed else None
+    whole = _span(min(s.start_ns for s in placed), max(s.end_ns for s in placed), CLOCK) if placed else None
     segment = TranscriptNode(text=text, span=whole if segment_timed else None, children=tuple(children))
-    return _transcript([segment], round(frames / rate * 1e9), step_ns, clock)
+    return _transcript([segment], round(frames / rate * 1e9), step_ns, CLOCK)
 
 
 def segments(*parts: tuple[str, int | None, int | None], step_ns: int = 1) -> Transcript:
@@ -193,7 +192,6 @@ def unplaceable(case: str) -> tuple[Transcript, Spans, str | None]:
     spans = [over(text, SECRET, "NAME")]
     cases: dict[str, tuple[Transcript, str | None]] = {
         "other text": (words(text), text + " and more"),
-        "other clock": (words(text, clock="elsewhere"), None),
         "beyond the audio": (
             words(text, times={SECRET: (3000 * MS, 3100 * MS), "today": (3100 * MS, 3200 * MS)}),
             None,

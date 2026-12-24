@@ -170,14 +170,6 @@ def test_a_span_the_series_cannot_give_is_a_content_fault(
 
 
 @pytest.mark.logic
-def test_spans_on_another_clock_are_a_content_fault(refused: Refused) -> None:
-    """Spans that name a clock other than the recording's are not its times: refused."""
-    series = Audio.from_array(_noise(1, 1024, 9), RATE)
-    error = refused(cr, {"pad_s": 0.0}, series=series, spans=_spans(_seconds((0.0, 0.25)), "elsewhere"))
-    assert isinstance(error, ContentFault) and "elsewhere" in str(error)
-
-
-@pytest.mark.logic
 def test_a_file_backed_series_decodes_only_the_spans(tmp_path: Path) -> None:
     """Cropping a file reads the frames of each span, never the whole file."""
     calls: list[tuple[int, int]] = []

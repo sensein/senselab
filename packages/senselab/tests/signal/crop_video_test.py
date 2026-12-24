@@ -52,9 +52,9 @@ def _anchored(video: Video, absolute: int) -> Video:
     return Video.model_validate(video.model_dump() | {"anchor": {"clock_id": "mine", "absolute_start_ns": absolute}})
 
 
-def _spans(*pairs: tuple[int, int], clock: str | None = None, video: Video | None = None) -> dict[str, Any]:
-    """The wire form of spans of `(first frame, stop frame)` pairs on `clock` (the video's by default)."""
-    on = clock or (video.anchor.clock_id if video else "x")
+def _spans(*pairs: tuple[int, int], video: Video | None = None) -> dict[str, Any]:
+    """The wire form of spans of `(first frame, stop frame)` pairs on the video's clock (`x` with no video)."""
+    on = video.anchor.clock_id if video else "x"
     return wire_form(
         Intervals(
             start_ns=numpy.array([a * STEP for a, _ in pairs], dtype=numpy.int64),
@@ -304,16 +304,6 @@ def test_a_span_with_no_frame_is_an_absent_clip_and_the_item_goes_on() -> None:
     assert clips[1]["format"] == clips[3]["format"] == "video@3.0"
     extents = from_wire_form(result["outputs"]["extents"])
     assert isinstance(extents, Intervals) and len(extents.start_ns) == 4
-
-
-@pytest.mark.logic
-def test_spans_on_another_clock_are_a_content_fault() -> None:
-    """Spans on a clock that is neither the video's anchor nor its identity are refused."""
-    video = _video()
-    [result] = _cut(video, _spans((0, 3), clock="elsewhere"))
-    assert isinstance(result["error"], ContentFault) and "elsewhere" in str(result["error"])
-    [on_identity] = _cut(video, _spans((0, 3), clock=video.identity))
-    assert "outputs" in on_identity
 
 
 @pytest.mark.logic

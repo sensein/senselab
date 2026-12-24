@@ -39,6 +39,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.identity import IdentityPolicy, InputIdentity, ReusePolicy
 from senselab_core.kernel.rounds import at_round, loop_round, round_of
+from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import (
@@ -350,10 +351,11 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
 
     The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order,
-    each read at the port and item of the reference it resolved to (a list's in order). An input pydra reads through a
-    nested workflow (a pipeline's input or output, or a route's merged output), or whose absent members its mode
-    dropped, reads the result `entries` holds of each reference. An accepted `Absent` is read as itself, its identity
-    under `policy`, naming the output identity of the job that gave it when one did (`absent_read`).
+    each read at the port and item of the reference it resolved to (a list's in order), on that job's own clock frame.
+    An input pydra reads through a nested workflow (a pipeline's input or output, or a route's merged output), or whose
+    absent members its mode dropped, reads the result `entries` holds of each reference, on the reference's frame. An
+    accepted `Absent` is read as itself, its identity under `policy`, naming the output identity of the job that gave
+    it when one did (`absent_read`).
     """
     ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
     found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
@@ -369,7 +371,9 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             read[port] = [
                 absent_read(r, policy, refs[named[i][0]].output_identity if paired else None)
                 if isinstance(r, PydraAbsent)
-                else upstream_ref(refs[named[i][0]] if paired else entries[r.entry], r.port, _item(r))
+                else upstream_ref(refs[named[i][0]], r.port, _item(r))
+                if paired
+                else upstream_ref(entries[r.entry], r.port, _item(r), r.clocks)
                 for i, r in enumerate(held)
             ]
         found[element] = read
@@ -840,7 +844,8 @@ class _Driver:
         record_reuse(
             CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, stored, self.session.run_root
         )
-        return first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
+        update = {"job": carry.job.ref, "served": ReusePolicy.EXACT.value, "frame": carry.job.frame}
+        return first.model_copy(update=update)
 
     def _stopped(self) -> bool:
         """Whether no job is sent any more: the run is cancelled, or the pool held its jobs."""
@@ -900,9 +905,9 @@ class _Driver:
         batch.given.add(element)
         self.settle(batch.node, ref)
         self.first.setdefault(job.slot, ref)
+        self.refs[job] = ref
         if batch.served:
             return
-        self.refs[job] = ref
         if ref.failure is not None:
             graph.complete(job, Failed(ElementFailed(ref.failure)))
             return
@@ -954,6 +959,7 @@ class _Driver:
             failure=ref.failure,
             output=ref.output_identity,
             entry=ref.entry,
+            frame=ref.frame.restricted(n for c in ref.port_clocks.values() for n in c.names) if ref.entry else None,
             reuse=ref.served,
         )
         for note in ref.notes:
@@ -969,6 +975,7 @@ class _Driver:
         failure: FaultRecord | None = None,
         output: str | None = None,
         entry: EntryAddress | None = None,
+        frame: ClockFrame | None = None,
         reuse: str | None = None,
         upstream: tuple[str, ...] = (),
         absent: Absent | None = None,
@@ -986,6 +993,7 @@ class _Driver:
             env=placement.env,
             output=output,
             entry=entry,
+            frame=frame,
             reuse=reuse,
             upstream=upstream,
             absent=absent,
@@ -1015,9 +1023,10 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
 
     `nodes` are the graph runner's jobs of the compiled node, in the fragment's order, whose checksum each `JobCarry`
     names. No input is read: each job's graph inputs are held once per identity by `inputs` and located by port, and
-    its upstream inputs are references. The backend's env is opened and its license checked once; each job's stamps
-    are checked, its formation picked by its length and its lookup context built: the context of running it when the
-    session's workers run on this host (`PoolSession.here`), else the declared one. The coordinator looks a job up
+    its upstream inputs are references. A job its clocks refuse (`job_clocks`) fails here, before any lookup. The
+    backend's env is opened and its license checked once; each job's stamps are checked, its formation picked by its
+    length and its lookup context built: the context of running it when the session's workers run on this host
+    (`PoolSession.here`), else the declared one. The coordinator looks a job up
     (`JobCarry.lookup`) in the first case, or under a `tolerant` policy with no verify sampling, the one rule no
     measured numerics decide.
 
@@ -1039,7 +1048,8 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
         picked, unrecorded = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, picked))
         gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))
-        failure = gap or stale(job) or keyed_lock_fault(given.ref, node.task, env)
+        refused = job.clocks if isinstance(job.clocks, FaultRecord) else None
+        failure = refused or gap or stale(job) or keyed_lock_fault(given.ref, node.task, env)
         if failure is not None:
             made.append(failure)
             continue

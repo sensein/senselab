@@ -3,7 +3,7 @@
 from typing import Literal
 
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import ParamsOrdered, TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, ParamsOrdered, TaskParams, task
 from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
 
@@ -98,7 +98,13 @@ class AlignParams(TaskParams):
     language: str | None = None
 
 
-@task(name="audio.align", version="1", kind="transform", data_sources=_PROFILE)
+@task(
+    name="audio.align",
+    version="1",
+    kind="transform",
+    data_sources=_PROFILE,
+    constraints=(InputsAgree(ports=("audio", "transcript"), property="clock_id"),),
+)
 class Align:
     """Place the words of a `Transcript` on its audio: each segment divides into words with spans on the model's grid.
 

@@ -6,7 +6,7 @@ from senselab_core.kernel.declare import TaskSpec
 from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, packaged
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
-from senselab_core.runtime.execution.outputs import anchors_of, decoded, rebound
+from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.planner import plan
@@ -42,13 +42,13 @@ def call(
 
     Each input is bound once (`bind_input`) and its constraints checked. `session` is a `PoolSession` its caller owns,
     whose workers and models stay resident; with none, the process's default session (`default_session`), so one call
-    after another loads its model once. The result's outputs are
-    decoded and re-bound to the inputs' clocks.
+    after another loads its model once. The result's outputs are decoded and served on the inputs' clocks.
 
     Raises:
         UnknownTask, InconsistentInputs: the task is not declared; the inputs contradict a constraint it declares.
         RetiredTask: the task name is retired; names its replacement.
         AmbiguousClock: two recording inputs of one content carry different anchors.
+        InconsistentInputs: inputs the task declares agree in clock are on different clocks.
         UnlistedSource, NoBackend, NoDevice, BackendParamsMismatch, UnsupportedParams, LicenseRefused,
             LicenseConflict, MissingProfileSlice, ModelResolutionError: as `plan`.
         ValueError: the call names another task version or other inputs than the task's.
@@ -58,7 +58,7 @@ def call(
     bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
     values = {port: value for port, (_, value) in bound.items()}
     spec.check_inputs(values)
-    anchors = anchors_of(values.values())
+    job_clocks(spec, {p: [InputClocks.held(v) for v in (v if isinstance(v, list) else [v])] for p, v in values.items()})
     bound_call = TaskCall(
         task=task.task,
         task_version=task.task_version,
@@ -80,10 +80,10 @@ def call(
         raise CallFailed(FaultRecord.gap_of("NotRun", f"the call was {given.kind}"))
     assert isinstance(given, Output)
     fragment = node_fragment(placed)
-    placement = fragment_jobs(fragment, placed, held)[1]
+    [job], placement = fragment_jobs(fragment, placed, held)
     entry, identity = next(iter(given.entries.values())), next(iter(given.identities.values()))
     found = run.entry(entry, identity)
     if found is None:
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
-    outputs = rebound(decoded(spec, found[0]), anchors)
+    outputs = served(spec, found[0], job.frame)
     return Result(outputs, identity, entry.checksum, entry, found[1], placement, run.reused(entry.checksum))
