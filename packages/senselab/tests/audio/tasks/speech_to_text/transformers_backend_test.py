@@ -81,6 +81,32 @@ def test_a_word_segment_spans_the_audio_it_was_decoded_from_not_its_timed_words(
 
 
 @pytest.mark.logic
+def test_a_segment_the_pipeline_timed_with_no_duration_spans_the_gap_between_its_neighbours() -> None:
+    """Chunks timed `(10, 10)` hold speech the model did not time; each spans from the chunk before to the next."""
+    out = {
+        "text": "a b c d",
+        "chunks": [
+            {"text": "a", "timestamp": (0.0, 2.0)},
+            {"text": "b", "timestamp": (10.0, 10.0)},
+            {"text": "c", "timestamp": (10.0, 10.0)},
+            {"text": "d", "timestamp": (20.0, 22.0)},
+        ],
+    }
+    ns = 1_000_000_000
+    segments = hf.transcript(out, "segment", CLOCK, 30 * ns, time_step_ns=WHISPER_FRAME_NS).segments
+    assert [_bounds(s)[:2] for s in segments] == [(0, 2 * ns), (2 * ns, 20 * ns), (2 * ns, 20 * ns), (20 * ns, 22 * ns)]
+
+
+@pytest.mark.logic
+def test_a_timed_segment_after_no_duration_ones_and_a_final_one_with_no_duration_are_bounded_by_the_audio() -> None:
+    """A degenerate chunk with nothing after it runs to the end of the audio."""
+    out = {"text": "a b", "chunks": [{"text": "a", "timestamp": (0.0, 2.0)}, {"text": "b", "timestamp": (5.0, 5.0)}]}
+    ns = 1_000_000_000
+    segments = hf.transcript(out, "segment", CLOCK, 9 * ns, time_step_ns=WHISPER_FRAME_NS).segments
+    assert [_bounds(s)[:2] for s in segments] == [(0, 2 * ns), (2 * ns, 9 * ns)]
+
+
+@pytest.mark.logic
 def test_segment_and_none_levels() -> None:
     """`segment` keeps timed chunks without children; `none` is one untimed segment; empty text has no segment."""
     seg = hf.transcript(PIPE_OUT, "segment", CLOCK, 10**9, time_step_ns=WHISPER_FRAME_NS)

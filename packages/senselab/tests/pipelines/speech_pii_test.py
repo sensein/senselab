@@ -415,3 +415,55 @@ def test_a_pii_word_the_aligner_collapses_in_an_untimed_segment_is_masked_over_a
     assert any(a <= step and b >= whole - step for a, b in zip(masked.start_ns, masked.end_ns, strict=True)), list(
         zip(masked.start_ns, masked.end_ns, strict=True)
     )
+
+
+@pytest.mark.logic
+def test_a_name_in_speech_the_asr_gave_no_duration_is_masked_over_the_gap_it_lies_in() -> None:
+    """Whisper timed two segments `(10, 10)`; their speech lies between the segments around them, and is masked there.
+
+    The mask lies in that gap, widened by the transcript's time step.
+    """
+    nodes = _nodes()
+    seconds = 30
+    audio = Audio.from_array(
+        numpy.random.default_rng(0).uniform(-0.3, 0.3, (1, seconds * 16_000)).astype(numpy.float32), 16_000.0
+    )
+    wire = wire_form(audio, READER)
+    clock = audio.anchor.clock_id
+    chunks: list[dict[str, Any]] = [
+        {"text": "hello there", "timestamp": (0.0, 2.0)},
+        {"text": "my number is 4721", "timestamp": (10.0, 10.0)},
+        {"text": "and again", "timestamp": (10.0, 10.0)},
+        {"text": "goodbye now", "timestamp": (20.0, 22.0)},
+    ]
+    output = {"text": " ".join(c["text"] for c in chunks), "chunks": chunks}
+    heard = asr_worker.transcript(output, "segment", clock, seconds * NS_PER_S, time_step_ns=20_000_000)
+    placed = _handle(
+        aligner_worker,
+        aligner_worker.load({"stub": True, "device": "cpu"}),
+        {"audio": wire, "transcript": wire_form(heard)},
+        nodes["align"].params,
+    )
+    transcript = from_wire_form(placed["transcript"])
+    assert isinstance(transcript, Transcript)
+    text = as_declared(_spec("text.pii_spans"), {"text": transcript})["text"]
+    found = _handle(
+        pii_worker,
+        pii_worker.load({"stub": True, "device": "cpu"}),
+        {"text": wire_form(cast(Frozen, text))},
+        {"profile": packaged_profile().model_dump(mode="json"), "family": None},
+    )
+    done = _handle(
+        redact_worker,
+        None,
+        {"audio": wire, "spans": found["spans"], "transcript": placed["transcript"]},
+        nodes["redact"].params,
+    )
+    masked = from_wire_form(done["masked"])
+    assert isinstance(masked, Intervals)
+    step = transcript.time_step_ns or 0
+    assert masked.start_ns.size
+    assert all(
+        2 * NS_PER_S - step <= a and b <= 20 * NS_PER_S + step
+        for a, b in zip(masked.start_ns, masked.end_ns, strict=True)
+    )

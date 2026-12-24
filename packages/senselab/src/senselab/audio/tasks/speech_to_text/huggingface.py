@@ -59,7 +59,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="4",
+    version="5",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -272,10 +272,11 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
 ) -> Transcript:
     """Return the `Transcript` of one pipeline output at the `timestamps` level, its times on a `time_step_ns` grid.
 
-    `word` gives one segment spanning the audio and dividing into words, `segment` one node per timed chunk, `none` one
-    untimed segment; an empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the
-    transcript carries `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when
-    the captured tokens divide into exactly the pipeline's words, and none otherwise.
+    `word` gives one segment spanning the audio and dividing into words, `segment` one node per timed chunk (a chunk
+    timed with no duration spans the gap between its neighbours), `none` one untimed segment; an empty text gives no
+    segment. Spans are in integer ns on `clock_id`. A segment alone in the transcript carries `exp(avg_logprob)` as
+    its confidence; each word carries its tokens' joint probability when the captured tokens divide into exactly the
+    pipeline's words, and none otherwise.
     """
     extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
     over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns)
@@ -293,11 +294,37 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
         timed.append((str(chunk["text"]).strip(), span))
         floor = span.end_ns
     if timestamps == "segment":
+        timed = _bounded(timed, clock_id, duration_ns)
         segments = tuple(TranscriptNode(text=t, span=s, confidence=mean if len(timed) == 1 else None) for t, s in timed)
         return over(segments=segments)
     scores = _word_scores(block, decode, special_token_ids, len(timed))
     words = tuple(TranscriptNode(text=t, span=s, confidence=c) for (t, s), c in zip(timed, scores))
     return over(segments=(TranscriptNode(text=text, span=extent, confidence=mean, children=words),))
+
+
+def _bounded(timed: list[tuple[str, Span]], clock_id: str, duration_ns: int) -> list[tuple[str, Span]]:
+    """Return `timed` with each run of chunks the pipeline timed with no duration spanning the gap it lies in.
+
+    A chunk whose end is not after its start holds speech the model did not time. It lies after the end of the chunk
+    before the run and before the start of the one after it, or the audio's end; every chunk of the run spans that gap.
+    A run with no gap keeps its spans.
+    """
+    out = list(timed)
+    k = 0
+    while k < len(out):
+        if out[k][1].end_ns > out[k][1].start_ns:
+            k += 1
+            continue
+        m = k
+        while m + 1 < len(out) and out[m + 1][1].end_ns <= out[m + 1][1].start_ns:
+            m += 1
+        low = out[k - 1][1].end_ns if k else 0
+        high = out[m + 1][1].start_ns if m + 1 < len(out) else duration_ns
+        if high > low:
+            gap = Span(start_ns=low, end_ns=high, clock_id=clock_id)
+            out[k : m + 1] = [(text, gap) for text, _ in out[k : m + 1]]
+        k = m + 1
+    return out
 
 
 def _word_scores(
