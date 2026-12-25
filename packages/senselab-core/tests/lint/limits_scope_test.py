@@ -88,6 +88,16 @@ def test_the_subjects_follow_imports_to_source_and_test_side_modules_transitivel
     assert f"{SRC}/other.py" not in ls.scope(tmp_path)
 
 
+def test_a_leaf_directory_is_reached_but_not_walked(tmp_path: Path) -> None:
+    """Under `leaves` a file is reached and its imports are not followed; the walk from several starts is one set."""
+    _tree(tmp_path)
+    starts = [tmp_path / TESTS / "a_test.py", tmp_path / TESTS / "sub" / "b_test.py"]
+    walked = ls.reached(starts, tmp_path)
+    leaf = ls.reached(starts, tmp_path, ("packages/senselab-core/src",))
+    assert walked - leaf == {f"{SRC}/deep.py"}
+    assert walked == ls.subjects(starts[0], tmp_path) | ls.subjects(starts[1], tmp_path)
+
+
 @pytest.mark.parametrize(
     ("changed", "expected"),
     [
