@@ -553,10 +553,13 @@ def test_the_engine_runs_without_the_multimodal_processor_cache() -> None:
 
 @logic
 def test_the_contract_probe_asks_for_what_every_contract_item_holds() -> None:
-    """The probe's labels are a picture on screen and the clip's start (a point), so both ports can hold events."""
+    """The probe asks for a picture on screen and two instants (the clip's start, speech's onset) every item holds.
+
+    Each of the contract items carries speech in its audio, so a point grounded in a stream is there to report.
+    """
     params = probe_request(REGISTRY.spec(TASK), next(iter(REGISTRY.backends(TASK))))
-    assert [lab["name"] for lab in params["labels"]] == ["picture", "clip start"]
-    assert params["point_labels"] == ["clip start"]
+    assert [lab["name"] for lab in params["labels"]] == ["picture", "clip start", "speech onset"]
+    assert params["point_labels"] == ["clip start", "speech onset"]
     [result] = worker.handle(worker.load({"stub": True, "device": "cpu"}), [_item(_video(10), _audio(0.4))], params)
     segments, points = _outputs(result)
     assert segments.start_ns.size and points.time_ns.size

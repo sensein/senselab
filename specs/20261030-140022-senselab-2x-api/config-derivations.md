@@ -1529,3 +1529,22 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 ### device_memory_bytes
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
+
+## packages/senselab/tests/data/localize_events_usecase.yaml
+
+The accuracy the `localize_events` usecase asserts on the synthetic clips, against the clips' reference times (owner,
+2026-12-25: the references are the target; 1.x's counts are a hint only where model and clips are the same).
+
+### tiou
+
+0.5, the tIoU at which #636's table counted a reference matched, so a count here reads like one there.
+
+### min_matched
+
+The count each condition matched in the run of prompt version 2 (ORCD job 34600596, H100, at 8fdb970a), less 2:
+square 13, square-noaudio 18, square + clock 16, square-tone 12, square-tone + clock 15 (asked the square); square-tone
+20, square-tone + clock 18, tone 17, tone + clock 20 (asked the tone). Greedy decoding gave identical counts in three
+runs of prompt version 1 on two partitions (52f16afb; e9f3f96d twice), so the margin is not for run-to-run noise; two
+events (10% of a condition of 20) leave room for the numeric drift of another GPU type or a later vLLM, which no run has
+measured. `cc-square` (a real cartoon with a planted square, 0 of 5 in every run) has no minimum: it measures the model
+on real footage and guards nothing.

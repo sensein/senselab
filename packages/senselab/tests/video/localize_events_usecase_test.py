@@ -4,8 +4,9 @@
 `LOCALIZE_RESULTS` the JSON file the run's counts are written to; unset, the test skips (the ORCD step sets both). The
 pipeline runs once per label asked and frame rate (the run config's `labels` and `fps`) over the clips of the kinds
 that ask it, under the site profile with `signal.windows` and `signal.crop` on `pyav`. A condition is a clip kind and
-the label asked; its matched count is the references matched at tIoU 0.5, as #636's table counts them. The test
-asserts that every clip ran; the counts are evidence, not asserted.
+the label asked; its matched count is the references matched at the tIoU of `tests/data/localize_events_usecase.yaml`.
+The test asserts that every clip ran and that each condition matches at least its minimum there; `cc-square` has none
+(it measures the model on real footage and guards nothing).
 """
 
 import json
@@ -17,6 +18,7 @@ from typing import Any
 
 import numpy
 import pytest
+import yaml
 from senselab.metrics.tasks.interval_detection import IntervalDetectionParams, score
 from senselab.pipelines import localize_events
 from senselab_core.kernel.absent import Absent
@@ -30,8 +32,20 @@ from senselab_worker.units import NS_PER_S
 import senselab as sl
 
 CLIPS, RESULTS = "LOCALIZE_CLIPS", "LOCALIZE_RESULTS"
-TIOU = 0.5
-"""The tIoU at which #636's table counts a reference matched."""
+THRESHOLDS = Path(__file__).resolve().parents[1] / "data" / "localize_events_usecase.yaml"
+"""The tIoU a reference is matched at and each condition's least matched count; derivations in config-derivations.md."""
+UNGUARDED = {"cc-square, asked red square"}
+"""Conditions that are measured and reported, with no minimum."""
+
+
+def thresholds() -> tuple[float, dict[str, int]]:
+    """Return the tIoU and the least matched count of each condition, from `THRESHOLDS`."""
+    raw = yaml.safe_load(THRESHOLDS.read_text("utf-8"))
+    assert raw.get("format") == "localize-events-usecase@1.0", raw.get("format")
+    return float(raw["tiou"]), {str(k): int(v) for k, v in raw["min_matched"].items()}
+
+
+TIOU, MIN_MATCHED = thresholds()
 INSTRUCTION = "List every interval in which one of the labels below occurs."
 ASKED = {
     "red square": "a red square is on the screen",
@@ -112,3 +126,6 @@ def test_localize_events_pipeline_on_the_synthetic_clips(
                 row["clips"] += 1
     Path(out).write_text(json.dumps({"conditions": table}, indent=1, sort_keys=True))
     assert sum(r["clips"] for r in table.values()) == sum(len(CONDITIONS[m["kind"]]) for m in manifest)
+    assert set(MIN_MATCHED) == set(table) - UNGUARDED, sorted(set(MIN_MATCHED) ^ (set(table) - UNGUARDED))
+    short = {c: (table[c]["matched"], least) for c, least in MIN_MATCHED.items() if table[c]["matched"] < least}
+    assert not short, f"conditions below their least matched count (matched, least): {short}"
