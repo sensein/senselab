@@ -22,9 +22,11 @@ SETTINGS_SOURCE = "video/data/localize_events.yaml"
 class PromptTemplate(DeclaredParams):
     """The text around a call's instruction and labels: `head` (or `head_without_audio`), then `rules`.
 
-    Each takes `{win}`, the window's length in seconds; `rules` also takes `{example}`, the first label.
+    Each takes `{win}`, the window's length in seconds; `rules` also takes `{example}`, the first label. `version`
+    numbers the wording, so a changed text is a changed param.
     """
 
+    version: int = Field(ge=1)
     head: str = Field(min_length=1)
     head_without_audio: str = Field(min_length=1)
     rules: str = Field(min_length=1)

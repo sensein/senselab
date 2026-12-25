@@ -1363,6 +1363,14 @@ window-relative time to within 0.1 s. Visual events localize; audio-only tone ev
 given. The model's clock restarts at 0 for every request (Qwen3-Omni's position ids are tied to the clip), so the head
 states that the clip starts at 0.0 s.
 
+`version` 2 adds one rule after the one on the labels, and changes no other word: any stream may be absent, silent,
+frozen or distorted in part or all of the clip, and each label is judged only from the evidence present in the stream it
+refers to. An input is never dropped or altered to spare the model a degraded stream (owner, 2026-12-25); the model is
+told to expect it. The evidence it answers: on version 1, the same four 90 s clips of a red square, asked for the square,
+matched 12 of 20 events at tIoU 0.5 with an all-zero soundtrack sent beside the video and 16 of 20 with no audio track at
+all (ORCD jobs 34593760 and 34593764, identical); the silent track, read as audio interleaved with the video, cost the
+visual timing. The rule's own effect is measured by the usecase run after it.
+
 ### reply_resolution_s
 
 The rules ask for times "with one decimal", so a reply's times are 0.1 s apart at best; the output's `time_step_ns` is

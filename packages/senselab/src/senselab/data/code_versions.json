@@ -111,7 +111,7 @@
         "senselab.video.tasks.embeddings.api": "0dd826905b44cfb6e1520681be4ce49d39fc2681004841461da2acc41c1716dd",
         "senselab.video.tasks.embeddings.transformers": "6414d6702230a81cc95e1feb5f8a79218a83348ec3163196b67a74ad1aebd49f",
         "senselab.video.tasks.embeddings.transformers_backend": "5417cc01e7db5fb3f03c4d50ecfdea6896e62af76ceaebffc26aa764afa96caa",
-        "senselab.video.tasks.localize_events.api": "bd8a6b929f06186ecffe30d9df1c5177a59648eb338e88146ca460951e4d24d4",
+        "senselab.video.tasks.localize_events.api": "59462208d2bed6818686a7bbf662f05bd85665fc4c0e96a8ae3829191c9a7214",
         "senselab.video.tasks.localize_events.reply": "322c14cd5b17bdb34d842f42c27f5a9717a473dd737f555846770a7ac47ffb83",
         "senselab.video.tasks.localize_events.vllm": "7f7b837babe53f53ca05c47328f159a0f02be210e8bcd99996f0b488d01ec924",
         "senselab.video.tasks.localize_events.vllm_backend": "11ea8eb0056b634afbc5d098d039bdba355a7c497f4baec798fe79a34ba333a0",
@@ -137,7 +137,7 @@
         "senselab/signal/data/spectrum.yaml": "37dbcb8da8f091715f4c194b00e3aea0c7ab173c3e7f4351e452690b9f2d9dea",
         "senselab/signal/data/synchronize.yaml": "34c615d3dbf2e98c55105a0109b611cd0d48cad1154e5147f3e98390d299e9ce",
         "senselab/signal/data/units.yaml": "dc9bab358877809756d3d1f584e8d7e3109e4d58f0dde71d5dc625b281f5a405",
-        "senselab/video/data/localize_events.yaml": "1835a70e58b3ad69684cb0dc21d8d05d1f5b05517e465bc46386e3eb02e8694c",
+        "senselab/video/data/localize_events.yaml": "e7630198308c49dafa47bba560890af7530fa070b515ae46aff3962db213dd46",
         "senselab/video/data/standardize.yaml": "7c043e93feab684ad8d667db512abb9525914fc2c908d49790644cdd4b7d433b",
         "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
         "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
@@ -3499,7 +3499,7 @@
             ]
         },
         "video.localize_events/vllm": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",

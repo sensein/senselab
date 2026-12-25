@@ -137,9 +137,15 @@ def test_member_segment_list_schema_parity() -> None:
 
 @pytest.mark.usecase
 def test_member_build_prompt_parity() -> None:
-    """The packaged template with sound gives 1.x `build_prompt`'s text for the same task and labels."""
+    """The packaged template with sound is 1.x `build_prompt`'s text with one rule added: a stream may be degraded.
+
+    Prompt version 2 adds that rule after the one on the labels; every other word is 1.x's.
+    """
     one_x = _one_x()["parsing"]
     template = packaged_settings().prompt
+    assert template.version == 2  # noqa: PLR2004 - the wording this test pins
+    [streams] = [line for line in template.rules.splitlines() if line.startswith("- Any stream")]
+    labels_rule = "- Use only the labels listed above, spelled exactly.\n"
     labels = {"square": "a red square is on screen", "tone": "a beep is heard"}
     family = {"task": "List every interval.", "labels": labels}
     for window_s in (30.0, 12.5, 4.0):
@@ -149,7 +155,8 @@ def test_member_build_prompt_parity() -> None:
             list(labels.items()),
             round(window_s * NS_PER_S),
         )
-        assert new == one_x.build_prompt(family, window_s)
+        expected = one_x.build_prompt(family, window_s).replace(labels_rule, labels_rule + streams + "\n")
+        assert streams in new and new == expected
 
 
 def _intervals(clock: str, rows: list[tuple[str, float, float]]) -> Intervals:

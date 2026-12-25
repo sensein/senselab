@@ -4,7 +4,9 @@ format: localize-events-settings@1.0
 
 # The prompt of one window: `head` (or `head_without_audio` when the item has no audio) and `rules`, around the
 # call's instruction and labels. `{win}` is the window's length in seconds, one decimal; `{example}` the first label.
+# `version` numbers the wording: 1 was 1.x's word for word; 2 adds the rule that a stream may be absent or degraded.
 prompt:
+  version: 2
   head: >-
     You are watching {win} seconds of a recording, with its soundtrack. Time in this clip starts at 0.0 seconds and
     ends at {win} seconds.
@@ -16,6 +18,7 @@ prompt:
     - Report every separate occurrence as its own item; the same label may occur several times, and different labels may occur in the same clip.
     - start_s and end_s are seconds from the start of this clip, between 0.0 and {win}, with one decimal; end_s is after start_s.
     - Use only the labels listed above, spelled exactly.
+    - Any stream may be absent, silent, frozen or distorted in part or all of this clip; judge each label only from the evidence actually present in the stream it refers to, what is seen for something visible and what is heard for a sound.
     - If nothing from the list occurs in this clip, reply with an empty list: []
     Reply with only a JSON list and no other text, for example [{{"label": "{example}", "start_s": 2.5, "end_s": 6.0}}]
 # The resolution the rules ask the reply's times in, in seconds.
