@@ -7,9 +7,9 @@ on:
     branches: [2.x, senselab-2x-api, 2x/**, '!2x/full-matrix/**']
   pull_request:
     branches: [2.x, senselab-2x-api, 2x/**]
-    # `ready_for_review` re-triggers a draft PR marked ready; `labeled` runs only the tier the label adds. The PR body
-    # check is 2x-pr-models.yaml, so an edit to the body re-runs nothing here.
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    # `ready_for_review` re-triggers a draft PR marked ready. Labels and base retargets are 2x-pr-events.yaml, which
+    # calls this file with `label`; the PR body check is 2x-pr-models.yaml.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
   # 2x-nightly.yaml calls this file with `ref`: at 2.x from the default branch, at the same commit from a branch.
   workflow_call:
@@ -17,13 +17,17 @@ on:
       ref:
         type: string
         default: ''
+      # full-matrix: core and lean on the Pythons the label adds; limits: core-limits alone.
+      label:
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
-# A label's run has a group of its own, so it neither cancels nor is cancelled by the code run of the same commit.
+# A call carries its caller's workflow name, and a label call its label, so no call shares the code run's group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}${{ github.event.action == 'labeled' && format('-label-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}${{ inputs.label == 'limits' && '-limits' || inputs.label == 'full-matrix' && '-full-matrix' || '' }}
   cancel-in-progress: true
 
 env:
@@ -31,7 +35,7 @@ env:
 
 jobs:
   # A missing package, or a package without its src/, fails this job and every job that needs it. `core` says whether
-  # the core shards beyond lint run (scripts/ci_scope.py).
+  # the execution shards run (scripts/ci_scope.py).
   detect:
     if: github.event.pull_request.draft != true
     timeout-minutes: 5
@@ -42,19 +46,18 @@ jobs:
     - uses: actions/checkout@v5
       with:
         ref: ${{ inputs.ref }}
-        fetch-depth: 0   # the scope diffs against the base branch or the previous push
+        fetch-depth: 0   # the scope diffs against the merge base on the base or phase branch
     - name: Check the 2.x packages
       run: bash .github/scripts/check-2x-packages.sh
-    - name: Whether the core shards beyond lint run
+    - name: Whether the execution shards run
       id: scope
       env:
         BASE_REF: ${{ github.base_ref }}
-        BEFORE: ${{ github.event.before }}
         CALLED_REF: ${{ inputs.ref }}
       run: python3 scripts/ci_scope.py >> "$GITHUB_OUTPUT"
 
   pre-commit:
-    if: github.event.pull_request.draft != true && github.event.action != 'labeled'
+    if: github.event.pull_request.draft != true && inputs.label == ''
     timeout-minutes: 7
     runs-on: ubuntu-latest
     steps:
@@ -95,20 +98,22 @@ jobs:
       run: uv run --no-sync python scripts/check_vendored_pydra.py --upstream
 
   # The core distributions, the vendored pydra's dependencies included, from uv.lock: every core and worker test, in
-  # shards that together collect each test file once. A change confined to packages/senselab/ runs the lint shard
-  # alone, whose tests read the senselab package's files.
+  # shards that together collect each test file once with one selection. A change confined to packages/senselab/
+  # skips the execution shards while nothing they run reads that tree (ci_scope.py, guarded in the lint shard).
   core:
     needs: detect
-    if: github.event.action != 'labeled' || github.event.label.name == 'full-matrix'
+    if: inputs.label != 'limits'
     name: core (${{ matrix.python-version }}, ${{ matrix.shard }})
-    timeout-minutes: 33
+    timeout-minutes: 34
     continue-on-error: ${{ matrix.python-version == '3.15' }}
     runs-on: ubuntu-latest
+    env:
+      SENSELAB_REQUIRE_NAMESPACES: '1'
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ github.event.action == 'labeled' && fromJSON('["3.11","3.12","3.14","3.15"]') || (inputs.ref != '' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && fromJSON('["3.11","3.12","3.13","3.14","3.15"]') || fromJSON('["3.13"]') }}
-        shard: ${{ needs.detect.outputs.core == 'true' && fromJSON('["lint","other","execution-1","execution-2"]') || fromJSON('["lint"]') }}
+        python-version: ${{ inputs.label == 'full-matrix' && fromJSON('["3.11","3.12","3.14","3.15"]') || (inputs.ref != '' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && fromJSON('["3.11","3.12","3.13","3.14","3.15"]') || fromJSON('["3.13"]') }}
+        shard: ${{ needs.detect.outputs.core == 'true' && fromJSON('["lint","other","execution-1","execution-2"]') || fromJSON('["lint","other"]') }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -126,15 +131,12 @@ jobs:
     # The keeper's hidden-/proc test runs in an unprivileged user and mount namespace, which Ubuntu's AppArmor
     # restricts by default; SENSELAB_REQUIRE_NAMESPACES=1 makes that test fail rather than skip.
     - name: Allow unprivileged user namespaces
-      if: matrix.shard == 'other'
       run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
     - name: Run the lint tests
       if: matrix.shard == 'lint'
       run: .core/bin/pytest packages/senselab-core/tests/lint -m "(logic or contract) and not model" -p no:cacheprovider --timeout=300 -rs --durations=50 --junitxml=junit.xml
     - name: Run the core and worker tests outside lint and execution
       if: matrix.shard == 'other'
-      env:
-        SENSELAB_REQUIRE_NAMESPACES: '1'
       run: .core/bin/pytest packages/senselab-core packages/senselab-worker --ignore=packages/senselab-core/tests/lint --ignore=packages/senselab-core/tests/runtime/execution -m "(logic or contract) and not model" -p no:cacheprovider --timeout=300 -rs --durations=50 --junitxml=junit.xml
     - name: Run the execution tests a-q and re
       if: matrix.shard == 'execution-1'
@@ -160,10 +162,23 @@ jobs:
           uv build --wheel --out-dir "$out/wheel" "$out"/unpacked/*
         done
 
+  # The one check to require for core: it fails unless detect and every shard the scope scheduled succeeded.
+  core-required:
+    needs: [detect, core]
+    if: always() && github.event.pull_request.draft != true && inputs.label != 'limits'
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+    - name: Detect and every scheduled core shard succeeded
+      env:
+        DETECT: ${{ needs.detect.result }}
+        CORE: ${{ needs.core.result }}
+      run: test "$DETECT" = success && test "$CORE" = success
+
   # The root distribution without extras, from uv.lock: the 2.x package imports and runs with no model framework.
   senselab-lean:
     needs: detect
-    if: github.event.action != 'labeled' || github.event.label.name == 'full-matrix'
+    if: inputs.label != 'limits'
     name: senselab-lean (${{ matrix.python-version }})
     timeout-minutes: 19
     continue-on-error: ${{ matrix.python-version == '3.15' }}
@@ -171,7 +186,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ github.event.action == 'labeled' && fromJSON('["3.11","3.12","3.14","3.15"]') || (inputs.ref != '' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && fromJSON('["3.11","3.12","3.13","3.14","3.15"]') || fromJSON('["3.13"]') }}
+        python-version: ${{ inputs.label == 'full-matrix' && fromJSON('["3.11","3.12","3.14","3.15"]') || (inputs.ref != '' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && fromJSON('["3.11","3.12","3.13","3.14","3.15"]') || fromJSON('["3.13"]') }}
     steps:
     - uses: actions/checkout@v5
       with:
@@ -198,13 +213,13 @@ jobs:
     - name: Check import contracts
       run: .lean/bin/lint-imports
 
-  # The model-free limits tier; limits that load a model run on ORCD. It runs on a PR carrying the `limits` label (on a
-  # `labeled` event, only when that label is the one added), on every push to the phase branch (STATE.md), and on a push to another `2x/` branch that changes a limits-marked test,
+  # The model-free limits tier; limits that load a model run on ORCD. It runs on a PR carrying the `limits` label (and
+  # alone when 2x-pr-events.yaml calls with that label), on every push to the phase branch (STATE.md), and on a push to another `2x/` branch that changes a limits-marked test,
   # a module such a test imports, a conftest or the test data (scripts/limits_scope.py derives the set from the tree).
   core-limits:
     needs: detect
     name: core-limits
-    if: (github.event.action == 'labeled' && github.event.label.name == 'limits') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'limits')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/2x/'))
+    if: inputs.label == 'limits' || (inputs.label == '' && contains(github.event.pull_request.labels.*.name, 'limits')) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/2x/'))
     timeout-minutes: 23
     runs-on: ubuntu-latest
     steps:
@@ -240,7 +255,7 @@ jobs:
 
   core-env:
     needs: detect
-    if: github.event.action != 'labeled'
+    if: inputs.label == ''
     name: core-env (release gate)
     timeout-minutes: 12
     runs-on: ubuntu-latest
@@ -271,7 +286,7 @@ jobs:
   # (scripts/data/license_policy.yaml), and so has every native library a wheel bundles.
   licenses:
     needs: detect
-    if: github.event.action != 'labeled'
+    if: inputs.label == ''
     name: licenses
     timeout-minutes: 5
     runs-on: ubuntu-latest
@@ -300,7 +315,7 @@ jobs:
 
   worker-floor:
     needs: detect
-    if: github.event.action != 'labeled'
+    if: inputs.label == ''
     name: worker-floor (3.10)
     timeout-minutes: 17
     runs-on: ubuntu-latest

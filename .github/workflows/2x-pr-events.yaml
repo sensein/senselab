@@ -1,0 +1,29 @@
+name: 2x-pr-events
+
+# The pull request events that are not code changes: an added tier label runs that tier, and a changed base re-runs
+# 2x-tests against it. Each calls 2x-tests.yaml, so its checks carry this file's job names and never replace the code
+# run's. A body edit runs nothing here.
+on:
+  pull_request:
+    branches: [2.x, senselab-2x-api, 2x/**]
+    types: [labeled, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  full-matrix:
+    if: github.event.pull_request.draft != true && github.event.action == 'labeled' && github.event.label.name == 'full-matrix'
+    uses: ./.github/workflows/2x-tests.yaml
+    with:
+      label: full-matrix
+
+  limits:
+    if: github.event.pull_request.draft != true && github.event.action == 'labeled' && github.event.label.name == 'limits'
+    uses: ./.github/workflows/2x-tests.yaml
+    with:
+      label: limits
+
+  retarget:
+    if: github.event.pull_request.draft != true && github.event.action == 'edited' && github.event.changes.base.ref.from != ''
+    uses: ./.github/workflows/2x-tests.yaml
