@@ -10,7 +10,7 @@ Senselab is a Python package for processing and analyzing behavioral data (prima
 
 ```bash
 # Install dependencies (full development setup)
-uv sync --extra articulatory --extra text --extra video --extra senselab-ai --group dev --group docs
+uv sync --extra articulatory --extra text --extra video --group dev --group docs
 
 # Install pre-commit hooks (required before committing)
 uv run pre-commit install
@@ -56,10 +56,9 @@ src/senselab/
 │   └── tasks/            # pose_estimation, target_speaker_extraction, input_output
 ├── text/            # Text processing
 │   └── tasks/            # embeddings_extraction
-├── utils/           # Shared utilities
-│   ├── data_structures/  # SenselabDataset, DeviceType, SenselabModel, Language
-│   └── tasks/            # batching, dimensionality_reduction, pooling, etc.
-└── agentic_interface/    # AI agent for Jupyter notebooks
+└── utils/           # Shared utilities
+    ├── data_structures/  # SenselabDataset, DeviceType, SenselabModel, Language
+    └── tasks/            # batching, dimensionality_reduction, pooling, etc.
 ```
 
 ### Key Design Patterns

@@ -25,12 +25,9 @@ See the **Third-party licenses** section below for details and references.
 | joblib                      | [BSD-3-Clause](https://github.com/joblib/joblib/blob/main/LICENSE.txt)                            |
 | matplotlib                 | [CUSTOM](https://github.com/matplotlib/matplotlib/blob/main/LICENSE)                        |
 | mediapipe                  | [Apache-2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE)                        |
-| nbformat                   | [BSD-3-Clause](https://github.com/jupyter/nbformat/blob/main/LICENSE)                       |
-| nbss-upload                | [BSD-3-Clause](https://github.com/notebook-sharing-space/nbss-upload/blob/main/LICENSE)     |
 | nemo-toolkit               | [Apache-2.0](https://github.com/NVIDIA/NeMo/blob/main/LICENSE)                              |
 | nest-asyncio               | [BSD-2-Clause](https://github.com/erdewit/nest_asyncio/blob/master/LICENSE)                 |
 | nltk                       | [Apache-2.0](https://github.com/nltk/nltk/blob/develop/LICENSE.txt)                         |
-| notebook-intelligence      | [GPL-3.0](https://github.com/notebook-intelligence/notebook-intelligence/blob/main/LICENSE) |
 | opencv-python-headless     | [MIT](https://github.com/opencv/opencv-python/blob/4.x/LICENSE.txt)                         |
 | opensmile                  | [CUSTOM](https://github.com/audeering/opensmile/blob/master/LICENSE)                        |
 | praat-parselmouth          | [GPL-3.0](https://github.com/YannickJadoul/Parselmouth/blob/master/LICENSE)                 |
@@ -58,8 +55,8 @@ For clarity:
 
 * The **core** of this project is licensed under **Apache-2.0**.
 * **Optional** functionality depending on:
-  - **`notebook-intelligence`** (GPL-3.0) and **`praat-parselmouth`** (GPL-3.0)
-    → Using or distributing the project together with these components subjects the combined distribution to GPL-3.0 obligations.
+  - **`praat-parselmouth`** (GPL-3.0)
+    → Using or distributing the project together with this component subjects the combined distribution to GPL-3.0 obligations.
   - **`ultralytics`** (AGPL-3.0)
     → Using or distributing the project together with this component subjects the combined distribution to AGPL-3.0 obligations.
   - **`pycountry`** (LGPL-2.1)

@@ -244,10 +244,10 @@ If you want to install only audio dependencies, you do:
 pip install 'senselab'
 ```
 
-The declared extras are `nlp`, `text`, `video`, `senselab-ai`, and `all` (every one of them).
+The declared extras are `nlp`, `text`, `video`, and `all` (every one of them).
 To pick a subset:
 ```sh
-pip install 'senselab[video,text,senselab-ai]'
+pip install 'senselab[video,text]'
 ```
 
 There is no `articulatory` extra — it was documented here and in `CONTRIBUTING.md` but never declared,
@@ -335,31 +335,6 @@ uv run pdoc src/senselab -t docs_style/pdoc-theme --docformat google
 
 ---
 
-## senselab AI (our AI-based chatbot)
-
-#### Development (with uv)
-
-```bash
-uv sync --extra senselab-ai
-uv run senselab-ai
-```
-
-#### Production (with pip)
-
-```bash
-pip install 'senselab[senselab-ai]'
-senselab-ai
-```
-
-Once started, you can open the provided JupyterLab interface, setup the agent and chat with it, and let it create and execute code for you.
-
-![Example of how senselab-ai works](<tutorials/senselab-ai/resources/Screenshot 2025-09-02 at 8.52.31 PM.png>)
-
-For a walkthrough, see: [`tutorials/senselab-ai/senselab_ai_intro.ipynb`](tutorials/senselab-ai/senselab_ai_intro.ipynb).
-
-
----
-
 ## Contributing
 <ins>We welcome contributions from the community!</ins> Before proceeding with that, please review our [**CONTRIBUTING.md**](https://github.com/sensein/senselab/blob/main/CONTRIBUTING.md).
 
@@ -395,7 +370,5 @@ _text and language processing tools_
 _computer vision and pose estimation_
 * [Pydantic](https://github.com/pydantic/pydantic), [Iso639](https://github.com/janpipek/iso639-python), [PyCountry](https://github.com/pycountry/pycountry), [Nest-asyncio](https://github.com/erdewit/nest_asyncio)
 _validation, and utilities_
-* [Ipywidgets](https://github.com/jupyter-widgets/ipywidgets), [IpKernel](https://github.com/ipython/ipykernel), [Nbformat](https://github.com/jupyter/nbformat), [Nbss-upload](https://github.com/notebook-sharing-space/nbss-upload), [Notebook-intelligence](https://github.com/notebook-intelligence/notebook-intelligence)
-_Jupyter and notebook-related tools_
 
 We are thankful to the open-source community for enabling this project! 🙏
