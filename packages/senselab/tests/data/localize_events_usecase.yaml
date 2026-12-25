@@ -11,7 +11,7 @@ point_tolerance_s: 1.0
 unguarded:
 - cc-square, asked red square
 # The least matched count of each condition (clip kind, label asked), of 20 references: the count of the run of prompt
-# version 2 (ORCD job 34600596) less 2; the point conditions, of prompt version 3 (ORCD job 34607075) less 2.
+# version 2 (ORCD job 34600596) less 2; the point conditions, of prompt version 3 (ORCD job 34613030) less 2.
 min_matched:
   square, asked red square: 11
   square-noaudio, asked red square: 16
@@ -22,5 +22,5 @@ min_matched:
   square-tone + clock, asked tone: 16
   tone, asked tone: 15
   tone + clock, asked tone: 18
-  square, asked red square appears: 13
-  square + clock, asked red square appears: 16
+  square, asked red square appears: 11
+  square + clock, asked red square appears: 17

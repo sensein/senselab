@@ -1566,6 +1566,6 @@ measured. `cc-square` (a real cartoon with a planted square, 0 of 5 in every run
 on real footage and guards nothing.
 
 The point conditions, the square clips asked `red square appears` as a point label (prompt version 3), take the same
-rule from their run (ORCD job 34607075, H100, at 3ea032b7): square 15, square + clock 18 within 1 s of the onsets.
-The interval conditions of that run matched exactly as in the version 2 runs, the prompt of a call without point labels
-being unchanged.
+rule from their run (ORCD job 34613030, H100, at ff2c81ba): square 13, square + clock 19 within 1 s of the onsets
+(15 and 18 with the `points` paragraph before the rules, job 34607075). The interval conditions of both runs matched
+exactly as in the version 2 runs, the prompt of a call without point labels being unchanged.
