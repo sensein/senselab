@@ -20,15 +20,17 @@ SETTINGS_SOURCE = "video/data/localize_events.yaml"
 
 
 class PromptTemplate(DeclaredParams):
-    """The text around a call's instruction and labels: `head` (or `head_without_audio`), then `rules`.
+    """The text around a call's instruction and labels: `head` (or `head_without_audio`), `points`, then `rules`.
 
-    Each takes `{win}`, the window's length in seconds; `rules` also takes `{example}`, the first label. `version`
+    Each takes `{win}`, the window's length in seconds; `rules` also takes `{example}`, the first label, and `points`,
+    given only when a call has point labels, takes `{points}`, their names. `version`
     numbers the wording, so a changed text is a changed param.
     """
 
     version: int = Field(ge=1)
     head: str = Field(min_length=1)
     head_without_audio: str = Field(min_length=1)
+    points: str = Field(min_length=1)
     rules: str = Field(min_length=1)
 
 
@@ -86,9 +88,7 @@ class LocalizeEventsParams(TaskParams):
         min_length=1,
         description="One sentence of what to list, as the prompt states it.",
         examples=["List every interval in which the child shows one of the behaviours below."],
-        json_schema_extra={
-            "contract_probe": "List when a picture is on screen, and the instants the clip starts and speech begins."
-        },
+        json_schema_extra={"contract_probe": "List when a picture is on screen, and the instant it first appears."},
     )
     labels: tuple[Label, ...] = Field(
         min_length=1,
@@ -97,8 +97,7 @@ class LocalizeEventsParams(TaskParams):
         json_schema_extra={
             "contract_probe": {
                 "picture": "any image is on screen",
-                "clip start": "the first instant of the clip",
-                "speech onset": "the instant a person starts to speak, one moment (start_s equal to end_s)",
+                "picture appears": "the moment the first image appears on screen",
             }
         },
     )
@@ -106,7 +105,7 @@ class LocalizeEventsParams(TaskParams):
         default=(),
         description="Labels that are instants: their items go to `points` at their start; the rest to `segments`.",
         examples=[["tone"]],
-        json_schema_extra={"contract_probe": ["clip start", "speech onset"]},
+        json_schema_extra={"contract_probe": ["picture appears"]},
     )
     strict: bool = Field(
         default=False,

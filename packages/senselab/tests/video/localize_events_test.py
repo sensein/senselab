@@ -553,16 +553,39 @@ def test_the_engine_runs_without_the_multimodal_processor_cache() -> None:
 
 @logic
 def test_the_contract_probe_asks_for_what_every_contract_item_holds() -> None:
-    """The probe asks for a picture on screen and two instants (the clip's start, speech's onset) every item holds.
+    """The probe asks for a picture on screen and the instant it first appears, which every contract item shows.
 
-    Each of the contract items carries speech in its audio, so a point grounded in a stream is there to report.
+    Every model reply to a contract item in ORCD job 34605103 put a picture on screen from 0.0 s.
     """
     params = probe_request(REGISTRY.spec(TASK), next(iter(REGISTRY.backends(TASK))))
-    assert [lab["name"] for lab in params["labels"]] == ["picture", "clip start", "speech onset"]
-    assert params["point_labels"] == ["clip start", "speech onset"]
+    assert [lab["name"] for lab in params["labels"]] == ["picture", "picture appears"]
+    assert params["point_labels"] == ["picture appears"]
     [result] = worker.handle(worker.load({"stub": True, "device": "cpu"}), [_item(_video(10), _audio(0.4))], params)
     segments, points = _outputs(result)
     assert segments.start_ns.size and points.time_ns.size
+
+
+@logic
+def test_the_prompt_names_the_point_labels_as_instants_only_when_a_call_has_them() -> None:
+    """With point labels, the template's `points` line names them after the labels; without, the prompt is unchanged."""
+    template = packaged_settings().prompt.model_dump()
+    labels = [("square", "a red square is on screen"), ("beep", "a beep is heard")]
+    plain = reply.prompt(template, "List them.", labels, 30 * NS)
+    pointed = reply.prompt(template, "List them.", labels, 30 * NS, ["beep"])
+    line = template["points"].format(points="beep")
+    assert line in pointed and line not in plain and pointed.replace(f"\n{line}\n", "") == plain
+
+
+@logic
+@pytest.mark.parametrize(("side", "refused"), [(16, True), (55, True), (56, False), (320, False)])
+def test_a_frame_smaller_than_the_processor_reads_unscaled_is_refused(side: int, refused: bool) -> None:
+    """A frame whose smaller side is below 56 px, which the pinned processor would upsample, is refused."""
+    frames = numpy.zeros((2, side, 320, 3), dtype=numpy.uint8)
+    if refused:
+        with pytest.raises(UnsupportedInput, match="56 px"):
+            worker.check_frame_size(frames)
+    else:
+        worker.check_frame_size(frames)
 
 
 @logic

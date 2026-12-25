@@ -1371,6 +1371,12 @@ matched 12 of 20 events at tIoU 0.5 with an all-zero soundtrack sent beside the 
 all (ORCD jobs 34593760 and 34593764, identical); the silent track, read as audio interleaved with the video, cost the
 visual timing. The rule's own effect is measured by the usecase run after it.
 
+`version` 3 adds `points`, one line after the labels, rendered only when a call has point labels, so a call without them
+reads exactly as on version 2. It names those labels as instants, each reported as one item with `start_s` equal to
+`end_s`. Version 2 never told the model a label was an instant: asked on the contract items for a picture on screen and
+for two instants (the clip's start, speech's onset), every one of the 64 replies logged in ORCD job 34605103 gave
+intervals of `picture` only, and no instant, so the `points` port stayed empty.
+
 ### reply_resolution_s
 
 The rules ask for times "with one decimal", so a reply's times are 0.1 s apart at best; the output's `time_step_ns` is
@@ -1538,6 +1544,14 @@ The accuracy the `localize_events` usecase asserts on the synthetic clips, again
 ### tiou
 
 0.5, the tIoU at which #636's table counted a reference matched, so a count here reads like one there.
+
+### point_tolerance_s
+
+1 s: a predicted point within 1 s of a reference event's start matches it (`metrics.event_detection` at a 0.1 s step, 10 steps). The interval boundaries the model gives on these clips sit 0.3 to 1 s from the references (ORCD jobs 34512006 and 34513181), so a point closer than that is as good as the model places a boundary.
+
+### unguarded
+
+`cc-square` measures the model on a real cartoon with a planted square (0 of 5 in every run) and guards nothing. `square, asked red square appears`, the one point-label condition, is new with prompt version 3: it runs with no minimum until a run measures it, then takes one by the rule of `min_matched` if its count holds across runs.
 
 ### min_matched
 

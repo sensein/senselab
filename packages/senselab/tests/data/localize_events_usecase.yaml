@@ -1,12 +1,18 @@
-format: localize-events-usecase@1.0
+format: localize-events-usecase@1.1
 # The usecase run of `video.localize_events` on the synthetic clips: the tIoU at which a reference is matched, and each
 # condition's least matched count. Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this
 # file's path.
 
 # A reference is matched by a prediction overlapping it at this tIoU or more.
 tiou: 0.5
+# A reference point is matched by a predicted point at most this far from it, in seconds.
+point_tolerance_s: 1.0
+# Conditions that are measured and reported with no minimum.
+unguarded:
+- cc-square, asked red square
+- square, asked red square appears
 # The least matched count of each condition (clip kind, label asked), of 20 references: the count of the run of prompt
-# version 2 (ORCD job 34600596) less 2. cc-square has none.
+# version 2 (ORCD job 34600596) less 2.
 min_matched:
   square, asked red square: 11
   square-noaudio, asked red square: 16

@@ -139,11 +139,12 @@ def test_member_segment_list_schema_parity() -> None:
 def test_member_build_prompt_parity() -> None:
     """The packaged template with sound is 1.x `build_prompt`'s text with one rule added: a stream may be degraded.
 
-    Prompt version 2 adds that rule after the one on the labels; every other word is 1.x's.
+    Prompt version 2 adds that rule after the one on the labels; version 3 adds a line only for a call with point
+    labels, which this one has none of. Every other word is 1.x's.
     """
     one_x = _one_x()["parsing"]
     template = packaged_settings().prompt
-    assert template.version == 2  # noqa: PLR2004 - the wording this test pins
+    assert template.version == 3  # noqa: PLR2004 - the wording this test pins
     [streams] = [line for line in template.rules.splitlines() if line.startswith("- Any stream")]
     labels_rule = "- Use only the labels listed above, spelled exactly.\n"
     labels = {"square": "a red square is on screen", "tone": "a beep is heard"}

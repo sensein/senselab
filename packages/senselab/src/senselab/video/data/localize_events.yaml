@@ -4,15 +4,19 @@ format: localize-events-settings@1.0
 
 # The prompt of one window: `head` (or `head_without_audio` when the item has no audio) and `rules`, around the
 # call's instruction and labels. `{win}` is the window's length in seconds, one decimal; `{example}` the first label.
-# `version` numbers the wording: 1 was 1.x's word for word; 2 adds the rule that a stream may be absent or degraded.
+# `version` numbers the wording: 1 was 1.x's word for word; 2 adds the rule that a stream may be absent or degraded;
+# 3 names the point labels as instants (`points`, after the labels, only when a call has point labels).
 prompt:
-  version: 2
+  version: 3
   head: >-
     You are watching {win} seconds of a recording, with its soundtrack. Time in this clip starts at 0.0 seconds and
     ends at {win} seconds.
   head_without_audio: >-
     You are watching {win} seconds of a silent recording. Time in this clip starts at 0.0 seconds and ends at {win}
     seconds.
+  points: >-
+    {points} are instants, not intervals: report each occurrence of them as one item whose start_s equals its
+    end_s, the moment it happens.
   rules: |-
     Rules:
     - Report every separate occurrence as its own item; the same label may occur several times, and different labels may occur in the same clip.

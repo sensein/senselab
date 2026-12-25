@@ -31,15 +31,24 @@ _NONE_REPLY = re.compile(r"(?i)\W*(none|no events?|nothing|\[\s*\])\W*")
 _LISTS = ("segments", "events", "items", "result", "results")
 
 
-def prompt(template: Mapping[str, str], instruction: str, labels: Sequence[tuple[str, str]], window_ns: int) -> str:
+def prompt(
+    template: Mapping[str, str],
+    instruction: str,
+    labels: Sequence[tuple[str, str]],
+    window_ns: int,
+    points: Sequence[str] = (),
+) -> str:
     """Return the prompt of one window of `window_ns`.
 
     `template` holds `head` and `rules`, each with a `{win}` placeholder for the window's length in seconds (one
-    decimal), `rules` also `{example}` for the first label; `labels` are `(label, definition)` in prompt order.
+    decimal), `rules` also `{example}` for the first label; `labels` are `(label, definition)` in prompt order. With
+    `points`, the labels that are instants, `template["points"]` names them after the labels (`{points}`).
     """
     win = f"{window_ns / NS_PER_S:.1f}"
     lines = [template["head"].format(win=win), "", instruction, "", "Labels:"]
     lines += [f"- {name}: {definition}" for name, definition in labels]
+    if points:
+        lines += ["", template["points"].format(points=", ".join(points))]
     lines += ["", template["rules"].format(win=win, example=labels[0][0])]
     return "\n".join(lines)
 

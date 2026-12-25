@@ -9,7 +9,7 @@ from senselab_core.kernel.declare import BackendParams, DeclaredParams, Env, bac
 from senselab_core.runtime.config import load_yaml
 
 from senselab.multimodal.backend import FRAMES, worker_sources
-from senselab.video.tasks.localize_events.vllm import QWEN3_OMNI, WORKER_MODULE
+from senselab.video.tasks.localize_events.vllm import MIN_FRAME_PX, QWEN3_OMNI, WORKER_MODULE
 
 SETTINGS_FILE = "localize_events_vllm.yaml"
 SETTINGS_FORMAT = "server-settings@2.0"
@@ -60,7 +60,7 @@ class VllmParams(BackendParams):
 @backend(
     task="video.localize_events",
     name="vllm",
-    version="2",
+    version="3",
     stack="vllm",
     env=Env.isolated("vllm-video"),
     models=(QWEN3_OMNI,),
@@ -69,6 +69,7 @@ class VllmParams(BackendParams):
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     reads_clips=True,
+    min_frame_px=MIN_FRAME_PX,
     launch_variables={"VLLM_WORKER_MULTIPROC_METHOD": "spawn"},
     worker=WORKER_MODULE,
     worker_sources=worker_sources(

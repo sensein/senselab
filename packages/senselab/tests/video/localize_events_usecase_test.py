@@ -19,10 +19,12 @@ from typing import Any
 import numpy
 import pytest
 import yaml
+from senselab.metrics.tasks.event_detection import EventDetectionParams
+from senselab.metrics.tasks.event_detection import score as score_events
 from senselab.metrics.tasks.interval_detection import IntervalDetectionParams, score
 from senselab.pipelines import localize_events
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Events, Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.layers import load_profile
@@ -34,25 +36,29 @@ import senselab as sl
 CLIPS, RESULTS = "LOCALIZE_CLIPS", "LOCALIZE_RESULTS"
 THRESHOLDS = Path(__file__).resolve().parents[1] / "data" / "localize_events_usecase.yaml"
 """The tIoU a reference is matched at and each condition's least matched count; derivations in config-derivations.md."""
-UNGUARDED = {"cc-square, asked red square"}
-"""Conditions that are measured and reported, with no minimum."""
 
 
-def thresholds() -> tuple[float, dict[str, int]]:
-    """Return the tIoU and the least matched count of each condition, from `THRESHOLDS`."""
+def thresholds() -> tuple[float, float, set[str], dict[str, int]]:
+    """Return the tIoU, the point tolerance, the conditions with no minimum and each other's least matched count."""
     raw = yaml.safe_load(THRESHOLDS.read_text("utf-8"))
-    assert raw.get("format") == "localize-events-usecase@1.0", raw.get("format")
-    return float(raw["tiou"]), {str(k): int(v) for k, v in raw["min_matched"].items()}
+    assert raw.get("format") == "localize-events-usecase@1.1", raw.get("format")
+    least = {str(k): int(v) for k, v in raw["min_matched"].items()}
+    return float(raw["tiou"]), float(raw["point_tolerance_s"]), {str(c) for c in raw["unguarded"]}, least
 
 
-TIOU, MIN_MATCHED = thresholds()
+TIOU, POINT_TOLERANCE_S, UNGUARDED, MIN_MATCHED = thresholds()
+POINT_STEP_NS = NS_PER_S // 10
+"""The time step of a reference point: the 0.1 s the prompt asks reply times in."""
 INSTRUCTION = "List every interval in which one of the labels below occurs."
 ASKED = {
     "red square": "a red square is on the screen",
     "tone": "a pure beep is heard in the soundtrack",
+    "red square appears": "the moment a red square appears on the screen",
 }
+POINTS = frozenset({"red square appears"})
+"""The labels asked as instants (`point_labels`): their references are the events' starts."""
 CONDITIONS = {
-    "square": ("red square",),
+    "square": ("red square", "red square appears"),
     "square-tone": ("red square", "tone"),
     "tone": ("tone",),
     "cc-square": ("red square",),
@@ -77,12 +83,50 @@ def _reference(clock: str, rows: list[list[float]], label: str) -> Intervals:
 
 def _pipeline(asked: str, fps: str) -> sl.Pipeline:
     """Return the pipeline over a list of records' videos, asked for `asked` at `fps`."""
-    settings = {"instruction": INSTRUCTION, "labels": {asked: ASKED[asked]}, "fps": fps}
+    settings = {
+        "instruction": INSTRUCTION,
+        "labels": {asked: ASKED[asked]},
+        "fps": fps,
+        "point_labels": [asked] if asked in POINTS else [],
+    }
     config = load_profile("run", "default", overrides={"pipelines": {localize_events.NAME: settings}})
     outer = sl.Pipeline("localized_clips")
     found = outer.add(localize_events.build(config), video=outer.map(outer.input("video", "list[Video]")))
-    outer.output(segments=found.out.segments)
+    outer.output(segments=found.out.segments, points=found.out.points)
     return outer
+
+
+def _points(clock: str, times: list[float], label: str) -> Events:
+    return Events(
+        time_ns=numpy.array([round(t * NS_PER_S) for t in times], dtype=numpy.int64),
+        label=numpy.array([label] * len(times), dtype=str),
+        value=None,
+        clock_id=clock,
+        time_step_ns=POINT_STEP_NS,
+    )
+
+
+def _matched(entry: dict[str, Any], asked: str, form: Mapping[str, Any], clock: str) -> tuple[int, int]:
+    """Return the references of `entry` matched by its output `form` for `asked`, and how many were predicted."""
+    found = from_wire_form(form)
+    if asked in POINTS:
+        assert isinstance(found, Events | Absent), (entry["file"], found)
+        hyp = found if isinstance(found, Events) else _points(clock, [], asked)
+        tolerance = round(POINT_TOLERANCE_S * NS_PER_S / POINT_STEP_NS)
+        tp = score_events(
+            {"reference": _points(clock, [a for a, _ in entry["events"]], asked), "hypothesis": hyp},
+            EventDetectionParams(measure="precision", tolerance_frames=tolerance),
+        ).numerator
+        assert tp is not None
+        return int(tp), len(hyp.time_ns)
+    assert isinstance(found, Intervals | Absent), (entry["file"], found)
+    hypothesis = found if isinstance(found, Intervals) else _reference(clock, [], asked)
+    tp = score(
+        {"reference": _reference(clock, entry["events"], asked), "hypothesis": hypothesis},
+        IntervalDetectionParams(measure="precision", tiou=TIOU),
+    ).numerator
+    assert tp is not None
+    return int(tp), len(hypothesis.start_ns)
 
 
 @pytest.mark.usecase
@@ -106,23 +150,16 @@ def test_localize_events_pipeline_on_the_synthetic_clips(
             rows = [{"id": e["file"], "inputs": {"video": str(Path(where) / e["file"])}} for e in entries]
             results = sl.run(_pipeline(asked, FPS[rate]), sl.Dataset.from_records(rows))
             assert not results.failures, results.failures
-            found = results.outputs("segments")
+            found = results.outputs("points" if asked in POINTS else "segments")
             for entry in entries:
                 clock = video_io.open_video(Path(where) / entry["file"]).anchor.clock_id
                 form = found[entry["file"]]
                 assert isinstance(form, Mapping), (entry["file"], form)
-                merged = from_wire_form(form)
-                hypothesis = merged if isinstance(merged, Intervals) else _reference(clock, [], asked)
-                assert isinstance(merged, Intervals | Absent), (entry["file"], merged)
-                tp = score(
-                    {"reference": _reference(clock, entry["events"], asked), "hypothesis": hypothesis},
-                    IntervalDetectionParams(measure="precision", tiou=TIOU),
-                ).numerator
-                assert tp is not None
+                tp, predicted = _matched(entry, asked, form, clock)
                 row = table[f"{entry['kind']}{' + clock' if entry['clock'] else ''}, asked {asked}"]
-                row["matched"] += int(tp)
+                row["matched"] += tp
                 row["references"] += len(entry["events"])
-                row["predicted"] += len(hypothesis.start_ns)
+                row["predicted"] += predicted
                 row["clips"] += 1
     Path(out).write_text(json.dumps({"conditions": table}, indent=1, sort_keys=True))
     assert sum(r["clips"] for r in table.values()) == sum(len(CONDITIONS[m["kind"]]) for m in manifest)

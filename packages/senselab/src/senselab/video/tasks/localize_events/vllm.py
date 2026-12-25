@@ -16,11 +16,11 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Any
+from typing import Any, Final
 
 import numpy
 from senselab_worker.fake import injected
-from senselab_worker.faults import ContentFault, InfrastructureFault
+from senselab_worker.faults import ContentFault, InfrastructureFault, UnsupportedInput
 from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S, frame_at
 
@@ -31,6 +31,8 @@ from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, p
 
 WORKER_MODULE = "senselab.video.tasks.localize_events.vllm"
 QWEN3_OMNI = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+MIN_FRAME_PX: Final = 56  # invariant: the side of the pinned processor's min_pixels (3136 = 56 * 56)
+"""The smallest frame side the model reads as given; a smaller frame the processor would upsample."""
 AUDIO_FILLED = "audio_filled_samples"
 """The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 AUDIO_ABSENT = "audio_absent"
@@ -86,6 +88,20 @@ class Window:
     fps: Fraction
     audio: numpy.ndarray | None
     max_new_tokens: int
+
+
+def check_frame_size(frames: numpy.ndarray) -> None:
+    """Refuse frames whose smaller side is below `MIN_FRAME_PX`, which the model's processor would upsample.
+
+    Raises:
+        UnsupportedInput: naming the size and the least side.
+    """
+    height, width = frames.shape[1:3]
+    if min(height, width) < MIN_FRAME_PX:
+        raise UnsupportedInput(
+            f"frames of {width}x{height} px are below the {MIN_FRAME_PX} px side the model reads without upsampling; "
+            "give a larger video"
+        )
 
 
 def engine_request(processor: Any, window: Window, audio_rate: int) -> dict[str, Any]:  # noqa: ANN401 - a processor
@@ -160,6 +176,7 @@ class Engine:
         from vllm.exceptions import VLLMValidationError  # noqa: PLC0415 - as above
         from vllm.sampling_params import StructuredOutputsParams  # noqa: PLC0415 - as above
 
+        check_frame_size(window.frames)
         sampling = SamplingParams(
             temperature=0,
             max_tokens=window.max_new_tokens,
@@ -264,9 +281,9 @@ class _Item:
             audio = self.audio[frame_at(start_ns, rate) : frame_at(end_ns, rate)]
         labels = [(lab["name"], lab["definition"]) for lab in self.params["labels"]]
         head = self.params["prompt"]["head" if audio is not None else "head_without_audio"]
-        template = {"head": head, "rules": self.params["prompt"]["rules"]}
+        template = {"head": head, "rules": self.params["prompt"]["rules"], "points": self.params["prompt"]["points"]}
         window = Window(
-            prompt(template, self.params["instruction"], labels, end_ns - start_ns),
+            prompt(template, self.params["instruction"], labels, end_ns - start_ns, self.params["point_labels"]),
             schema([name for name, _ in labels]),
             self.state.frames.pixels(self.video, chosen),
             self.fps,
