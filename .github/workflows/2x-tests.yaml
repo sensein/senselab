@@ -101,7 +101,7 @@ jobs:
     needs: detect
     if: github.event.action != 'labeled' || github.event.label.name == 'full-matrix'
     name: core (${{ matrix.python-version }}, ${{ matrix.shard }})
-    timeout-minutes: 34
+    timeout-minutes: 33
     continue-on-error: ${{ matrix.python-version == '3.15' }}
     runs-on: ubuntu-latest
     strategy:
