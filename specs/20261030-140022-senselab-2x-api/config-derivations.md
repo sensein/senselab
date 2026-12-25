@@ -1569,3 +1569,14 @@ The point conditions, the square clips asked `red square appears` as a point lab
 rule from their run (ORCD job 34613030, H100, at ff2c81ba): square 13, square + clock 19 within 1 s of the onsets
 (15 and 18 with the `points` paragraph before the rules, job 34607075). The interval conditions of both runs matched
 exactly as in the version 2 runs, the prompt of a call without point labels being unchanged.
+
+## packages/senselab-core/src/senselab_core/testing/contracts.py
+
+### MIN_FILLED
+
+9/10: the batch-invariance case passes only if, on every output port, at least 9 of 10 probe items hold content alone.
+The case proves that an item's output alone equals its output in a batch, for every item; the share keeps it from
+passing vacuously, on outputs that are all empty. Asking every item to fill every port asked more of a generative model
+than it gives: Qwen3-Omni (`video.localize_events/vllm`) filled both ports for 63 of the 64 contract clips, the 64th
+answering only the instant (ORCD jobs 34610828, 34611226, a different clip with each wording). One empty item in ten is
+tolerated; two (80%) fail, as would a backend that answers nothing.

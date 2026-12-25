@@ -480,6 +480,57 @@ def test_batch_invariance_requires_outputs_that_hold_something() -> None:
         case()
 
 
+def _emptied(start: Callable[[TaskSpec, BackendSpec], Any], empty: frozenset[str]) -> Callable[..., Any]:
+    """Return `start` whose worker answers each item in `empty` with an empty `value`, alone and in any batch."""
+
+    @contextlib.contextmanager
+    def emptied(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        with start(task, backend) as worker:
+
+            def run(items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+                results = worker.run(items, params)
+                for item, result in zip(items, results, strict=True):
+                    if item["id"] in empty:
+                        result["outputs"] = {**result["outputs"], "value": ""}
+                return results  # type: ignore[no-any-return]
+
+            yield SimpleNamespace(run=run)
+
+    return emptied
+
+
+@pytest.mark.contract
+def test_batch_invariance_passes_an_item_empty_alone_and_in_its_batches() -> None:
+    """One item of ten empty alone and empty in every batch passes: the guard is per port, over the batch."""
+    start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3"}))
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
+    case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_an_item_empty_only_in_a_batch() -> None:
+    """An item that holds content alone but is empty in a batch differs from its result alone, and fails."""
+    inner = _fake_worker(FakeFaults())
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        with _emptied(inner, frozenset({"i3"}))(task, backend) as emptied, inner(task, backend) as plain:
+            yield SimpleNamespace(run=lambda items, params: (plain if len(items) == 1 else emptied).run(items, params))
+
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
+    with pytest.raises(AssertionError, match="item i3 in a batch of 2 differs"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_a_port_empty_for_more_than_a_tenth_of_the_items() -> None:
+    """Two items of ten empty on a port leave 80% holding content, under the 90% the guard asks, and fail."""
+    start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3", "i7"}))
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
+    with pytest.raises(AssertionError, match="port 'value' is empty for 2 of 10 items"):
+        case()
+
+
 @pytest.mark.contract
 def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
     """Given speech, every audio input is a prefix of it, and the items of a batch differ in length."""
