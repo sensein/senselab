@@ -20,6 +20,7 @@ from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import synth
 from senselab_core.testing.synth_video import scratch_directory, synth_video
+from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
 
@@ -194,3 +195,36 @@ def test_the_pipeline_plans_on_a_gpu_node_with_windows_and_crop_on_pyav(
     stacks = {n.rsplit("/", 1)[-1]: p for n, p in placed.placement.nodes.items()}
     assert stacks["clips"].backend.endswith("pyav") and stacks["windows"].backend.endswith("pyav")
     assert stacks["localize_events"].device == "cuda"
+
+
+@pytest.mark.logic
+def test_a_video_with_no_audio_stream_is_localized_from_its_frames_alone() -> None:
+    """Demux gives `Absent` (`no-audio`), mixing and resampling pass it on, and the task sends the video alone.
+
+    The stub workers of the pipeline's own nodes, in its order: the window the engine is asked has no audio and the
+    request no `use_audio_in_video`; the item's validation note counts the absence. The synthetic video is 25 fps, which
+    5 fps divides.
+    """
+    config = _config(fps="5")
+    graph = localize_events.build(config).graph()
+    nodes = _nodes(config)
+    video = synth_video(scratch_directory() / "silent-30.avi", frames=30)
+    audio = demuxed_silent(video, nodes["demux"].params)["audio"]
+    assert audio["format"].startswith("absent@") and audio["cause"] == "no-audio"
+    assert reached(graph) == {"mono.series": "propagate", "rate.series": "propagate", "localize_events.audio": "accept"}
+    asked: list[localize_worker.Window] = []
+
+    class Recording(localize_worker.StubEngine):
+        def answer(self, window: localize_worker.Window) -> str:
+            asked.append(window)
+            return super().answer(window)
+
+    state = localize_worker.load({"stub": True, "device": "cpu"})
+    params = {**nodes["localize_events"].params, "backend_params": {"settings": packaged_engine().model_dump()}}
+    state.engine, state.settings = Recording(), params["backend_params"]["settings"]
+    [result] = localize_worker.handle(
+        state, [{"id": "a", "inputs": {"video": wire_form(video), "audio": audio}}], params
+    )
+    assert "outputs" in result, result.get("error")
+    assert asked and all(w.audio is None for w in asked)
+    assert result["notes"][0]["counts"][localize_worker.AUDIO_ABSENT] == 1

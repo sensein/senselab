@@ -32,9 +32,9 @@ from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, p
 WORKER_MODULE = "senselab.video.tasks.localize_events.vllm"
 QWEN3_OMNI = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
 AUDIO_FILLED = "audio_filled_samples"
+"""The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 AUDIO_ABSENT = "audio_absent"
 """The validation count that is 1 when the item had no audio (an `Absent` audio) and the video was sent alone."""
-"""The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000

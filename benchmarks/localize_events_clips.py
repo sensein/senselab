@@ -7,8 +7,9 @@ kinds are a red square on a silent video, the square and a tone together, a tone
 three with a burned-in `t=` clock. Video is H.264 (yuv420p) and audio 48 kHz stereo PCM (the tone in both channels),
 in Matroska, so the pipeline's own downmix and resampling to the model's 16 kHz mono are what the model hears. With
 `--cc`, the public clip at CLIP gets the red square planted at five known times (`cc-square.mkv`), its own soundtrack
-kept at its own rate and layout. `OUT_DIR/manifest.json` lists each clip's file, rate, kind and events (label,
-start_s, end_s). Needs `av` and `numpy`; run it in an env that has them.
+kept at its own rate and layout. Each plain `square` clip is also written with no audio track
+(`square-noaudio`), a control for a video read alone. `OUT_DIR/manifest.json` lists each clip's file, rate, kind and
+events (label, start_s, end_s). Needs `av` and `numpy`; run it in an env that has them.
 """
 
 import argparse
@@ -190,9 +191,14 @@ def main() -> None:
                 for seed in SEEDS:
                     name = f"{kind}{'-clock' if clock else ''}-{rate}-{seed}.mkv"
                     found = events(seed, kind, rate)
-                    _write(args.out / name, rate, *clip(kind, rate, clock, found))
+                    frames, audio = clip(kind, rate, clock, found)
+                    _write(args.out / name, rate, frames, audio)
                     entry = {"file": name, "rate": rate, "kind": kind, "clock": clock, "events": found}
                     manifest.append(entry)
+                    if kind == "square" and not clock:
+                        silent = f"square-noaudio-{rate}-{seed}.mkv"
+                        _write(args.out / silent, rate, frames, None)
+                        manifest.append({**entry, "file": silent, "kind": "square-noaudio"})
     if args.cc is not None:
         found = [(1.0, 2.5), (3.5, 4.5), (5.5, 6.5), (7.0, 8.0), (8.5, 9.5)]
         rate = planted(args.cc, args.out / "cc-square.mkv", found)

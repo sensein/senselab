@@ -42,6 +42,7 @@ CONDITIONS = {
     "square-tone": ("red square", "tone"),
     "tone": ("tone",),
     "cc-square": ("red square",),
+    "square-noaudio": ("red square",),
 }
 """The labels asked of each clip kind, one condition each."""
 FPS = {25: "5/2", 30: "2"}
