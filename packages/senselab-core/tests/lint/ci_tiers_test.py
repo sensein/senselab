@@ -1,7 +1,9 @@
 """The CI cadence for the test tiers: what a PR, the `limits` label and the nightly run select; the rest is ORCD."""
 
+import fnmatch
 import json
 import math
+import re
 import shlex
 import tomllib
 from pathlib import Path
@@ -14,6 +16,7 @@ from _pytest.mark.expression import Expression
 REPO = Path(__file__).resolve().parents[4]
 WORKFLOW = REPO / ".github" / "workflows" / "2x-tests.yaml"
 NIGHTLY_WORKFLOW = REPO / ".github" / "workflows" / "2x-nightly.yaml"
+PR_MODELS_WORKFLOW = REPO / ".github" / "workflows" / "2x-pr-models.yaml"
 WORKFLOWS_2X = sorted((REPO / ".github" / "workflows").glob("2x-*.yaml"))
 PYPROJECT = REPO / "pyproject.toml"
 BUDGETS = REPO / "packages" / "senselab" / "tests" / "data" / "tier_budgets.json"
@@ -292,6 +295,8 @@ def test_the_nightly_group_differs_from_the_group_of_the_workflow_it_calls() -> 
 
 PUSH_IF = "github.event_name == 'push' && startsWith(github.ref, 'refs/heads/2x/')"
 SCOPED_IF = "steps.scope.outputs.run == 'true'"
+UNLABELED = "github.event.action != 'labeled'"
+ADDED = "github.event.action == 'labeled' && github.event.label.name == '{}'"
 
 
 def _scope(job: dict[str, Any]) -> dict[str, Any]:
@@ -303,10 +308,10 @@ def _scope(job: dict[str, Any]) -> dict[str, Any]:
 def test_core_limits_runs_on_the_label_and_on_a_push_to_a_2x_branch_and_asks_the_selector() -> None:
     """The label runs the job on a PR, a push to a `2x/` branch reaches the selector, which gates every later step."""
     job = yaml.safe_load(WORKFLOW.read_text())["jobs"]["core-limits"]
-    assert job["if"] == f"{LABEL_IF} || ({PUSH_IF})"
+    assert job["if"] == f"({ADDED.format(LABEL)}) || ({UNLABELED} && {LABEL_IF}) || ({PUSH_IF})"
     assert _scope(job)["run"] == 'python3 scripts/limits_scope.py scope >> "$GITHUB_OUTPUT"'
     later = job["steps"][job["steps"].index(_scope(job)) + 1 :]
-    assert later and all(step.get("if") == SCOPED_IF for step in later)
+    assert later and all(step.get("if") in (SCOPED_IF, f"always() && {SCOPED_IF}") for step in later)
 
 
 @pytest.mark.logic
@@ -503,3 +508,144 @@ def test_a_job_without_a_timeout_or_with_a_short_one_is_found() -> None:
     assert expected_timeout_minutes("job0", planted, budgets, {**timeouts, "measured_s": {"job0": 30}}) == 13
     assert expected_timeout_minutes("job1", planted, budgets, {**timeouts, "measured_s": {"job1": 30}}) == 16
     assert expected_timeout_minutes("job2", planted, budgets, {**timeouts, "measured_s": {"job2": 1}}) == 5
+
+
+CORE_SHARDS = ["lint", "other", "execution-1", "execution-2"]
+SHARD_IF = re.compile(r"^matrix\.shard == '([a-z0-9-]+)'$")
+
+
+def _test_files(roots: list[str]) -> list[str]:
+    """Every ``*_test.py`` under `roots`, relative to the repository, sorted."""
+    return sorted(p.relative_to(REPO).as_posix() for root in roots for p in (REPO / root).rglob("*_test.py"))
+
+
+def _collected(args: list[str]) -> list[str]:
+    """The test files a ``pytest`` argument list collects: its paths and shell globs, less ``--ignore`` and globs."""
+    values = {args[i + 1] for i, a in enumerate(args) if a in ("-m", "-p", "-k") and i + 1 < len(args)}
+    found: list[str] = []
+    for arg in (a for a in args if a.startswith("packages") and a not in values):
+        for match in REPO.glob(arg):
+            rel = match.relative_to(REPO).as_posix()
+            found += [rel] if match.is_file() else _test_files([rel])
+    ignored = [a.split("=", 1)[1] for a in args if a.startswith("--ignore=")]
+    globs = [a.split("=", 1)[1] for a in args if a.startswith("--ignore-glob=")]
+    return [
+        f
+        for f in found
+        if not any(f.startswith(f"{i}/") for i in ignored) and not any(fnmatch.fnmatch(f, g) for g in globs)
+    ]
+
+
+def shard_files(workflow: str, job: str = "core") -> dict[str, list[str]]:
+    """The test files each ``matrix.shard`` step of `job` collects, by shard."""
+    shards: dict[str, list[str]] = {}
+    for step in yaml.safe_load(workflow)["jobs"][job]["steps"]:
+        match = SHARD_IF.match(str(step.get("if", "")))
+        if match is None:
+            continue
+        for argv in _commands(step.get("run", "")):
+            at = next((i for i, a in enumerate(argv) if Path(a).name == "pytest"), None)
+            if at is not None:
+                shards.setdefault(match.group(1), []).extend(_collected(argv[at + 1 :]))
+    return shards
+
+
+def partition_faults(shards: dict[str, list[str]], every: list[str]) -> tuple[list[str], list[str]]:
+    """The files no shard collects, and those more than one does."""
+    counts: dict[str, int] = {}
+    for files in shards.values():
+        for f in files:
+            counts[f] = counts.get(f, 0) + 1
+    return sorted(set(every) - set(counts)), sorted(f for f, n in counts.items() if n > 1)
+
+
+@pytest.mark.logic
+def test_the_core_shards_collect_every_core_and_worker_test_exactly_once() -> None:
+    """The union of the shards is the core and worker tests, and no file runs in two shards."""
+    shards = shard_files(WORKFLOW.read_text())
+    assert list(shards) == CORE_SHARDS and all(shards.values())
+    every = _test_files(["packages/senselab-core", "packages/senselab-worker"])
+    assert partition_faults(shards, every) == ([], [])
+
+
+@pytest.mark.logic
+def test_a_shard_gap_and_an_overlap_are_found() -> None:
+    """A planted split that drops one directory and runs another twice is reported."""
+    lint, runtime = "packages/senselab-core/tests/lint", "packages/senselab-core/tests/runtime"
+    steps = [
+        {"if": "matrix.shard == 'a'", "run": f"pytest {lint} {runtime}/execution/[a-c]*_test.py"},
+        {"if": "matrix.shard == 'b'", "run": f"pytest {runtime} '--ignore-glob={runtime}/execution/[a-b]*_test.py'"},
+    ]
+    shards = shard_files(yaml.safe_dump({"jobs": {"core": {"steps": steps}}}))
+    missing, twice = partition_faults(shards, _test_files(["packages/senselab-core"]))
+    assert missing and all(not f.startswith((lint, runtime)) for f in missing)
+    assert twice and all(re.search(r"/execution/c[^/]*_test\.py$", f) for f in twice)
+
+
+@pytest.mark.logic
+def test_a_senselab_only_change_runs_the_lint_shard_alone() -> None:
+    """The shards come from the detect job's scope: all four when core runs, else lint, which ci_scope.py skips."""
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    shards = json.dumps(CORE_SHARDS, separators=(",", ":"))
+    expected = f"""${{{{ needs.detect.outputs.core == 'true' && fromJSON('{shards}') || fromJSON('["lint"]') }}}}"""
+    assert jobs["core"]["strategy"]["matrix"]["shard"] == expected
+    assert jobs["detect"]["outputs"]["core"] == "${{ steps.scope.outputs.core }}"
+    assert _scope(jobs["detect"])["run"] == 'python3 scripts/ci_scope.py >> "$GITHUB_OUTPUT"'
+    assert 'LINT = "packages/senselab-core/tests/lint"' in (REPO / "scripts" / "ci_scope.py").read_text()
+    assert shard_files(WORKFLOW.read_text())["lint"] == _test_files(["packages/senselab-core/tests/lint"])
+
+
+@pytest.mark.logic
+def test_a_label_reruns_only_the_jobs_it_adds() -> None:
+    """On a `labeled` event only the label's tier runs; every other job, detect aside, waits for a code change."""
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    matrix_label = f"{UNLABELED} || github.event.label.name == 'full-matrix'"
+    assert jobs["core"]["if"] == jobs["senselab-lean"]["if"] == matrix_label
+    for name, job in jobs.items():
+        if name not in ("detect", "core", "senselab-lean", "core-limits"):
+            assert UNLABELED in str(job.get("if", "")), name
+    extra = 'fromJSON(\'["3.11","3.12","3.14","3.15"]\')'
+    prefix = f"${{{{ github.event.action == 'labeled' && {extra} || "
+    assert all(
+        str(jobs[n]["strategy"]["matrix"]["python-version"]).startswith(prefix) for n in ("core", "senselab-lean")
+    )
+
+
+@pytest.mark.logic
+def test_a_labeled_run_does_not_cancel_the_code_run_of_the_same_commit() -> None:
+    """A label's run has its own concurrency group; a code event of the same commit shares one and replaces it."""
+    group = yaml.safe_load(WORKFLOW.read_text())["concurrency"]["group"]
+    assert group == (
+        "${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}"
+        "${{ github.event.action == 'labeled' && format('-label-{0}', github.run_id) || '' }}"
+    )
+
+
+@pytest.mark.logic
+def test_the_pr_body_check_reruns_on_an_edit_and_the_tests_do_not() -> None:
+    """Editing the PR body re-runs only `2x-pr-models.yaml`; the test workflow ignores `edited`."""
+    tests = yaml.safe_load(WORKFLOW.read_text())
+    assert "edited" not in tests.get("on", tests.get(True))["pull_request"]["types"]
+    assert not [n for n, j in tests["jobs"].items() for s in j["steps"] if "check_pr_models" in s.get("run", "")]
+    models = yaml.safe_load(PR_MODELS_WORKFLOW.read_text())
+    on = models.get("on", models.get(True))
+    assert {"edited", "synchronize", "opened"} <= set(on["pull_request"]["types"]) and set(on) == {"pull_request"}
+    assert models["concurrency"]["group"] == "${{ github.workflow }}-${{ github.event.pull_request.number }}"
+    (job,) = models["jobs"].values()
+    assert [s["env"]["PR_BODY"] for s in job["steps"] if "check_pr_models" in s.get("run", "")] == [
+        "${{ github.event.pull_request.body }}"
+    ]
+
+
+@pytest.mark.logic
+def test_every_test_command_records_durations_and_every_test_job_keeps_its_junit() -> None:
+    """Each ``pytest`` under ``packages`` writes ``--durations`` and a JUnit file its job uploads, even on failure."""
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    tested = {name for name, _marker, _if in package_selections(WORKFLOW.read_text())}
+    assert tested
+    for name in tested:
+        commands = [argv for step in jobs[name]["steps"] for argv in _commands(step.get("run", ""))]
+        runs = [argv for argv in commands if any(Path(a).name == "pytest" for a in argv)]
+        assert all("--durations=50" in argv and "--junitxml=junit.xml" in argv for argv in runs), name
+        uploads = [s for s in jobs[name]["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+        assert [(s["if"].split(" && ")[0], s["with"]["path"]) for s in uploads] == [("always()", "junit.xml")], name
