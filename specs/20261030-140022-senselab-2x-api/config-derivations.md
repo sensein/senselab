@@ -1371,9 +1371,11 @@ matched 12 of 20 events at tIoU 0.5 with an all-zero soundtrack sent beside the 
 all (ORCD jobs 34593760 and 34593764, identical); the silent track, read as audio interleaved with the video, cost the
 visual timing. The rule's own effect is measured by the usecase run after it.
 
-`version` 3 adds `points`, one line after the labels, rendered only when a call has point labels, so a call without them
-reads exactly as on version 2. It names those labels as instants, each reported as one item with `start_s` equal to
-`end_s`. Version 2 never told the model a label was an instant: asked on the contract items for a picture on screen and
+`version` 3 adds `points`, a paragraph after the rules, rendered only when a call has point labels, so a call without
+them reads exactly as on version 2. It names those labels as instants, each reported as one item with `start_s` equal
+to `end_s`, with an example. It comes last because the rules say `end_s` is after `start_s`: placed after the labels,
+before that rule, it drew the instant in none of the 64 contract replies (ORCD job 34609340); placed after it, with
+the example, in 11 of 64 with the point label listed second and 63 of 64 listed first (jobs 34609790, 34610199). Version 2 never told the model a label was an instant: asked on the contract items for a picture on screen and
 for two instants (the clip's start, speech's onset), every one of the 64 replies logged in ORCD job 34605103 gave
 intervals of `picture` only, and no instant, so the `points` port stayed empty.
 
@@ -1551,7 +1553,7 @@ The accuracy the `localize_events` usecase asserts on the synthetic clips, again
 
 ### unguarded
 
-`cc-square` measures the model on a real cartoon with a planted square (0 of 5 in every run) and guards nothing. `square, asked red square appears`, the one point-label condition, is new with prompt version 3: it runs with no minimum until a run measures it, then takes one by the rule of `min_matched` if its count holds across runs.
+`cc-square` measures the model on a real cartoon with a planted square (0 of 5 in every run) and guards nothing.
 
 ### min_matched
 
@@ -1562,3 +1564,8 @@ runs of prompt version 1 on two partitions (52f16afb; e9f3f96d twice), so the ma
 events (10% of a condition of 20) leave room for the numeric drift of another GPU type or a later vLLM, which no run has
 measured. `cc-square` (a real cartoon with a planted square, 0 of 5 in every run) has no minimum: it measures the model
 on real footage and guards nothing.
+
+The point conditions, the square clips asked `red square appears` as a point label (prompt version 3), take the same
+rule from their run (ORCD job 34607075, H100, at 3ea032b7): square 15, square + clock 18 within 1 s of the onsets.
+The interval conditions of that run matched exactly as in the version 2 runs, the prompt of a call without point labels
+being unchanged.

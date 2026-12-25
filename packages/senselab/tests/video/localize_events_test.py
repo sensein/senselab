@@ -308,11 +308,11 @@ def test_the_engine_request_names_fps_as_a_scalar_and_the_audio_as_the_videos_ow
     """`fps` is one number for the one video; with audio the processor reads it as the video's, at the model's rate."""
     frames = numpy.zeros((4, 8, 8, 3), dtype=numpy.uint8)
     audio = numpy.zeros(RATE, dtype=numpy.float32)
-    window = worker.Window("List them.", {}, frames, Fraction(5, 2), audio, 8)
+    window = worker.Window("List them.", {}, frames, Fraction(5, 2), audio, 8, frozenset())
     request = worker.engine_request(_Template(), window, RATE)
     assert request["mm_processor_kwargs"] == {"fps": 2.5, "use_audio_in_video": True}
     assert request["multi_modal_data"]["audio"][1] == RATE and request["multi_modal_data"]["video"] is frames
-    silent = worker.engine_request(_Template(), worker.Window("x", {}, frames, Fraction(2), None, 8), RATE)
+    silent = worker.engine_request(_Template(), worker.Window("x", {}, frames, Fraction(2), None, 8, frozenset()), RATE)
     assert silent["mm_processor_kwargs"] == {"fps": 2.0} and "audio" not in silent["multi_modal_data"]
 
 
@@ -555,10 +555,11 @@ def test_the_engine_runs_without_the_multimodal_processor_cache() -> None:
 def test_the_contract_probe_asks_for_what_every_contract_item_holds() -> None:
     """The probe asks for a picture on screen and the instant it first appears, which every contract item shows.
 
-    Every model reply to a contract item in ORCD job 34605103 put a picture on screen from 0.0 s.
+    The point label comes first, where the model attends most: so asked, 63 of the 64 replies to the contract items
+    in ORCD job 34610199 gave both the instant (0.0 s) and the picture; listed second, 11 of 64 gave the instant.
     """
     params = probe_request(REGISTRY.spec(TASK), next(iter(REGISTRY.backends(TASK))))
-    assert [lab["name"] for lab in params["labels"]] == ["picture", "picture appears"]
+    assert [lab["name"] for lab in params["labels"]] == ["picture appears", "picture"]
     assert params["point_labels"] == ["picture appears"]
     [result] = worker.handle(worker.load({"stub": True, "device": "cpu"}), [_item(_video(10), _audio(0.4))], params)
     segments, points = _outputs(result)
@@ -567,13 +568,13 @@ def test_the_contract_probe_asks_for_what_every_contract_item_holds() -> None:
 
 @logic
 def test_the_prompt_names_the_point_labels_as_instants_only_when_a_call_has_them() -> None:
-    """With point labels, the template's `points` line names them after the labels; without, the prompt is unchanged."""
+    """With point labels, the template's `points` line follows the rules and names them; without, it is unchanged."""
     template = packaged_settings().prompt.model_dump()
     labels = [("square", "a red square is on screen"), ("beep", "a beep is heard")]
     plain = reply.prompt(template, "List them.", labels, 30 * NS)
     pointed = reply.prompt(template, "List them.", labels, 30 * NS, ["beep"])
-    line = template["points"].format(points="beep")
-    assert line in pointed and line not in plain and pointed.replace(f"\n{line}\n", "") == plain
+    line = template["points"].format(points="beep", point="beep")
+    assert pointed == f"{plain}\n\n{line}" and '"start_s": 0.4, "end_s": 0.4' in line
 
 
 @logic

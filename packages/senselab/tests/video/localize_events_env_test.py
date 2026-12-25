@@ -33,7 +33,7 @@ config = AutoConfig.from_pretrained(name, revision=revision)
 rate = int(processor.feature_extractor.sampling_rate)
 pixels = numpy.random.default_rng(0).integers(0, 256, (frames, side, side, 3), dtype=numpy.uint8)
 audio = numpy.zeros(seconds * rate, dtype=numpy.float32)
-window = worker.Window("List them.", {}, pixels, worker.Fraction(fps), audio, 8)
+window = worker.Window("List them.", {}, pixels, worker.Fraction(fps), audio, 8, frozenset())
 request = worker.engine_request(processor, window, rate)
 data, kwargs = request["multi_modal_data"], request["mm_processor_kwargs"]
 out = processor(

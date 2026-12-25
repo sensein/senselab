@@ -80,7 +80,10 @@ def too_long(message: str) -> bool:
 
 @dataclass(frozen=True)
 class Window:
-    """What the engine is asked about one window: the prompt, the label schema, frames at `fps`, mono audio."""
+    """What the engine is asked about one window: the prompt, the label schema, frames at `fps`, mono audio.
+
+    `points` are the labels the prompt asks as instants.
+    """
 
     prompt: str
     schema: dict[str, Any]
@@ -88,6 +91,7 @@ class Window:
     fps: Fraction
     audio: numpy.ndarray | None
     max_new_tokens: int
+    points: frozenset[str]
 
 
 def check_frame_size(frames: numpy.ndarray) -> None:
@@ -125,8 +129,8 @@ def engine_request(processor: Any, window: Window, audio_rate: int) -> dict[str,
 class StubEngine:
     """The fake stack's engine: refuses more than `STUB_MAX_FRAMES` frames; else one item per label over the window.
 
-    The first label's item spans the window's first half, every other label's is its midpoint, so replies depend on
-    the window and the labels only.
+    The first label that is not a point label spans the window's first half, every other label's item is its
+    midpoint, so replies depend on the window and the labels only.
     """
 
     temporal_patch = STUB_TEMPORAL_PATCH
@@ -142,8 +146,9 @@ class StubEngine:
             raise Refused(f"{window.frames.shape[0]} frames")
         length = round(float(window.frames.shape[0] / window.fps), 1)
         labels = window.schema["items"]["properties"]["label"]["enum"]
-        items = [{"label": labels[0], "start_s": 0.0, "end_s": round(length / 2, 1)}]
-        items += [{"label": name, "start_s": length / 2, "end_s": length / 2} for name in labels[1:]]
+        spans = [name for name in labels if name not in window.points][:1]
+        items = [{"label": name, "start_s": 0.0, "end_s": round(length / 2, 1)} for name in spans]
+        items += [{"label": name, "start_s": length / 2, "end_s": length / 2} for name in labels if name not in spans]
         return str(items).replace("'", '"')
 
 
@@ -289,6 +294,7 @@ class _Item:
             self.fps,
             audio,
             int(self.params["max_new_tokens"]),
+            frozenset(self.params["point_labels"]),
         )
         try:
             text = self.engine.answer(window)

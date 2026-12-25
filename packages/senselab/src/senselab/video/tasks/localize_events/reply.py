@@ -42,14 +42,15 @@ def prompt(
 
     `template` holds `head` and `rules`, each with a `{win}` placeholder for the window's length in seconds (one
     decimal), `rules` also `{example}` for the first label; `labels` are `(label, definition)` in prompt order. With
-    `points`, the labels that are instants, `template["points"]` names them after the labels (`{points}`).
+    `points`, the labels that are instants, `template["points"]` follows the rules, naming them (`{points}`) and
+    showing the first as an instant (`{point}`).
     """
     win = f"{window_ns / NS_PER_S:.1f}"
     lines = [template["head"].format(win=win), "", instruction, "", "Labels:"]
     lines += [f"- {name}: {definition}" for name, definition in labels]
-    if points:
-        lines += ["", template["points"].format(points=", ".join(points))]
     lines += ["", template["rules"].format(win=win, example=labels[0][0])]
+    if points:
+        lines += ["", template["points"].format(points=", ".join(points), point=points[0])]
     return "\n".join(lines)
 
 

@@ -20,10 +20,10 @@ SETTINGS_SOURCE = "video/data/localize_events.yaml"
 
 
 class PromptTemplate(DeclaredParams):
-    """The text around a call's instruction and labels: `head` (or `head_without_audio`), `points`, then `rules`.
+    """The text around a call's instruction and labels: `head` (or `head_without_audio`), `rules`, then `points`.
 
     Each takes `{win}`, the window's length in seconds; `rules` also takes `{example}`, the first label, and `points`,
-    given only when a call has point labels, takes `{points}`, their names. `version`
+    given only when a call has point labels, takes `{points}`, their names, and `{point}`, the first. `version`
     numbers the wording, so a changed text is a changed param.
     """
 
@@ -96,8 +96,8 @@ class LocalizeEventsParams(TaskParams):
         examples=[{"red square": "a red square is on screen"}],
         json_schema_extra={
             "contract_probe": {
-                "picture": "any image is on screen",
                 "picture appears": "the moment the first image appears on screen",
+                "picture": "any image is on screen",
             }
         },
     )
