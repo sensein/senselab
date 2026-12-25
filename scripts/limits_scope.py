@@ -103,13 +103,20 @@ def _roots(file: Path, root: Path) -> list[Path]:
 
 
 def subjects(test: Path, root: Path = ROOT) -> set[str]:
-    """The in-repo files `test` depends on through imports, transitively, relative to `root`.
+    """The in-repo files `test` depends on through imports, transitively, relative to `root`."""
+    return reached([test], root)
+
+
+def reached(starts: list[Path], root: Path = ROOT, leaves: tuple[str, ...] = ()) -> set[str]:
+    """The in-repo files `starts` depend on through imports, transitively, relative to `root`, the starts excluded.
 
     A dotted name resolves under ``packages/*/src`` and under the importing file's test directories, with the packages
-    it imports through; a relative import resolves from the importing file.
+    it imports through; a relative import resolves from the importing file. A file under one of `leaves` (directories
+    relative to `root`) is reached but its imports are not followed.
     """
-    seen: set[Path] = set()
-    todo = [test]
+    seen: set[Path] = set(starts)
+    todo = list(starts)
+    stops = [root / leaf for leaf in leaves]
     while todo:
         file = todo.pop()
         tree = _parse(file)
@@ -122,10 +129,11 @@ def subjects(test: Path, root: Path = ROOT) -> set[str]:
                 bases = _roots(file, root)
             for base in bases:
                 for found in _module_files(parts, base):
-                    if found not in seen and root in found.parents and found != test:
+                    if found not in seen and root in found.parents:
                         seen.add(found)
-                        todo.append(found)
-    return {_rel(path, root) for path in seen}
+                        if not any(stop in found.parents for stop in stops):
+                            todo.append(found)
+    return {_rel(path, root) for path in seen - set(starts)}
 
 
 def scope(root: Path = ROOT) -> frozenset[str]:

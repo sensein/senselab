@@ -1,0 +1,33 @@
+name: 2x-pr-models
+
+# The PR names an implementer model and a different reviewer model (P-40). Its own workflow, so an edit to the PR body
+# re-checks the body without re-running 2x-tests.yaml.
+on:
+  pull_request:
+    branches: [2.x, senselab-2x-api, 2x/**]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-models:
+    if: github.event.pull_request.draft != true
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 1
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: 0.13.9
+    - name: Check the models in the PR body
+      env:
+        PR_BODY: ${{ github.event.pull_request.body }}
+      run: uv run --no-project --python 3.13 python scripts/check_pr_models.py
