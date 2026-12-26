@@ -1,7 +1,9 @@
 """`video.tiles` and its backend `opencv`: the tiles of synthetic calls, the layout runs, and the declaration."""
 
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import gallery_fixture as gallery
@@ -24,6 +26,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault
+from shown_fixture import Shown
 
 logic = pytest.mark.logic
 TASK = "video.tiles"
@@ -72,8 +75,50 @@ def test_a_strip_narrower_than_the_smallest_tile_is_none() -> None:
 @logic
 def test_a_tile_within_the_tolerance_of_the_largest_is_grown_about_its_centre() -> None:
     """A letterboxed tile takes its neighbour's size; one much smaller, a thumbnail, keeps its own."""
-    assert gutters.equalized([(2, 90, 316, 178), (322, 98, 316, 162)], 0.1)[1] == (322, 90, 316, 178)
-    assert gutters.equalized([(2, 90, 316, 178), (322, 98, 100, 60)], 0.1)[1] == (322, 98, 100, 60)
+    assert gutters.equalized([(2, 90, 316, 178), (322, 98, 316, 162)], (640, 360), 0.1)[1] == (322, 90, 316, 178)
+    assert gutters.equalized([(2, 90, 316, 178), (322, 98, 100, 60)], (640, 360), 0.1)[1] == (322, 98, 100, 60)
+
+
+NARROWER: dict[str, list[Rect]] = {
+    "right": [(0, 182, 636, 356), (680, 182, 600, 356)],
+    "left": [(0, 182, 600, 356), (644, 182, 636, 356)],
+    "lower": [(300, 0, 636, 356), (300, 390, 636, 330)],
+}
+"""Lit areas of calls of 1280 x 720 in which one tile has a dark strip on the side of the other."""
+
+
+@logic
+@pytest.mark.parametrize("name", sorted(NARROWER))
+def test_a_tile_grown_to_its_neighbour_stays_in_the_frame(name: str) -> None:
+    """A tile whose content is dark at one side has its neighbour's size again, and no part of it past an edge."""
+    lit = NARROWER[name]
+    images = []
+    for seed in range(gallery.FRAMES):
+        noise = numpy.random.default_rng(seed)
+        image = numpy.full((720, 1280), gallery.CANVAS, dtype=numpy.uint8)
+        for x, y, w, h in lit:
+            image[y : y + h, x : x + w] = numpy.clip(noise.normal(130, 30, (h, w)), 0, 255)
+        images.append(image)
+    small = [i.reshape(360, 2, 640, 2).mean(axis=(1, 3)).astype(numpy.uint8) for i in images]
+    tiles, _ = opencv.tiles_of(small, images, (1280, 720), SETTINGS, opencv.no_faces)
+    size = tuple(max(r[side] for r in lit) for side in (2, 3))
+    assert [t.rect[2:] for t in tiles] == [size, size]
+    for tile, (x, y, w, h) in zip(tiles, lit, strict=True):
+        left, top, width, height = tile.rect
+        assert 0 <= left <= x and x + w <= left + width <= 1280 and 0 <= top <= y and y + h <= top + height <= 720
+
+
+@logic
+@pytest.mark.parametrize("source", [(960, 540), (854, 2006), (640, 360)])
+def test_a_rectangle_in_the_pixels_of_another_size_stays_in_the_frame(source: tuple[int, int]) -> None:
+    """Rounding the corner and the side does not add up to a pixel past the edge, and each side has its own scale."""
+    width, height = source
+    for target in ((1280, 720), (427, 1003)):
+        for x in range(0, width, 7):
+            for y in (0, 1, 3, height // 3):
+                a, b, w, h = gutters.rescaled((x, y, width - x, height - y), source, target)
+                assert (a, b) == (round(x * target[0] / width), round(y * target[1] / height))
+                assert target[0] - 1 <= a + w <= target[0] and target[1] - 1 <= b + h <= target[1]
 
 
 @logic
@@ -91,6 +136,118 @@ def test_an_edge_that_moves_between_frames_is_no_seam() -> None:
     moving = splits.find_seam([shot(e) for e in (92, 96, 100, 104, 108)], region, (90, 110), SETTINGS)
     assert still is not None and (still.left, still.right) == (100, 100) and still.confidence == 1
     assert moving is None
+
+
+@logic
+def test_a_seam_ends_the_first_tile_and_starts_the_next_past_its_dark_columns() -> None:
+    """The dark columns beside a seam belong to neither tile: they lie between its left and its right."""
+    noise = numpy.random.default_rng(0)
+    images = []
+    for _ in range(5):
+        image = numpy.clip(noise.normal(130, 20, (60, 200)), 60, 255)
+        image[:, 97:103] = gallery.CANVAS
+        images.append(image.astype(numpy.uint8))
+    seam = splits.find_seam(images, (0, 0, 200, 60), (90, 110), SETTINGS)
+    assert seam is not None and (seam.left, seam.right) == (97, 103)
+
+
+FACES_APART: list[Rect] = [(60, 70, 40, 40), (300, 70, 40, 40)]
+"""A face in each half of a rectangle 400 pixels wide and 150 high."""
+
+
+@logic
+@pytest.mark.parametrize("turned", [False, True])
+def test_groups_of_faces_part_a_rectangle_away_from_the_frames_corner(turned: bool) -> None:
+    """Side by side, and one above the other, the cells are in the frame's pixels, and one crossing face costs."""
+    offset, rect = (30, 50), (30, 50, 400, 150)
+    crossing: Rect = (180, 70, 40, 40)
+    frames = [numpy.full((300, 500), 130, dtype=numpy.uint8)] * 10
+    settings = {**SETTINGS, "split": {**SETTINGS["split"], "face_cell_aspects": [0.5, 2.0]}}
+    faces = [[(x + offset[0], y + offset[1], w, h) for x, y, w, h in FACES_APART] for _ in frames]
+    faces[0].append((crossing[0] + offset[0], crossing[1] + offset[1], *crossing[2:]))
+    cells = [(30, 50, 200, 150), (230, 50, 200, 150)]
+    if turned:
+        frames, rect = [f.T for f in frames], (50, 30, 150, 400)
+        faces = [[(y, x, h, w) for x, y, w, h in found] for found in faces]
+        cells = [(y, x, h, w) for x, y, w, h in cells]
+    few = {**settings["split"], "face_gap_widths": 1.0, "aspects": [9.0]}
+    tiles = splits.split(frames, rect, {**settings, "split": few}, lambda *_: faces)
+    assert [(t.rect, t.rule) for t in tiles] == [(c, "face_split") for c in cells]
+    assert [t.confidence for t in tiles] == pytest.approx([20 / 21] * 2)
+
+
+@logic
+def test_the_cut_between_groups_of_faces_is_at_a_seam_when_there_is_one() -> None:
+    """The first cell ends where the dark columns between the faces start, and the next starts where they end."""
+    noise = numpy.random.default_rng(0)
+    frames = []
+    for _ in range(4):
+        image = numpy.clip(noise.normal(130, 20, (150, 400)), 60, 255)
+        image[:, 188:194] = gallery.CANVAS
+        frames.append(image.astype(numpy.uint8))
+    settings = {**SETTINGS, "split": {**SETTINGS["split"], "aspects": [9.0]}}
+    tiles = splits.split(frames, (0, 0, 400, 150), settings, lambda *_: [FACES_APART for _ in frames])
+    assert [t.rect for t in tiles] == [(0, 0, 188, 150), (194, 0, 206, 150)]
+
+
+@logic
+def test_a_face_across_the_line_of_a_grid_lowers_its_confidence() -> None:
+    """Two cells with a face in every frame, and one of 21 faces on the line between them."""
+    frames = [numpy.full((180, 640), 130, dtype=numpy.uint8)] * 10
+    faces: list[list[Rect]] = [[(140, 70, 40, 40), (460, 70, 40, 40)] for _ in frames]
+    faces[0].append((305, 70, 40, 40))
+    tiles = splits.split(frames, (0, 0, 640, 180), SETTINGS, lambda *_: faces)
+    assert [(t.rect, t.rule) for t in tiles] == [((x, 0, 320, 180), "aspect_split") for x in (0, 320)]
+    assert [t.confidence for t in tiles] == pytest.approx([20 / 21] * 2)
+
+
+@logic
+def test_the_name_label_is_at_the_bottom_left_of_its_tile() -> None:
+    """Inside the border the label starts at the left edge and ends at the lowest row."""
+    settings = {
+        **SETTINGS, "border_inset_fraction": 0.1, "label_width_fraction": 0.25, "label_height_fraction": 0.2,
+    }  # fmt: skip
+    box, label = gutters.inside_border((100, 200, 420, 100), settings)
+    assert box == (110, 210, 400, 80) and label == (0, 64, 100, 16)
+
+
+@logic
+def test_faces_are_found_in_the_pixels_of_the_frame(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A face in a scaled part of the frame is given where it is in the frame."""
+
+    class Cascade:
+        def __init__(self, _: str) -> None:
+            self.shapes: list[tuple[int, ...]] = []
+
+        def empty(self) -> bool:
+            return False
+
+        def detectMultiScale(self, image: numpy.ndarray, **_: Any) -> list[Rect]:  # noqa: ANN401, N802
+            self.shapes.append(image.shape)
+            return [(10, 20, 30, 40)]
+
+    fake = SimpleNamespace(
+        data=SimpleNamespace(haarcascades=""),
+        CascadeClassifier=Cascade,
+        INTER_AREA=0,
+        resize=lambda image, size, interpolation: numpy.zeros(size[::-1], image.dtype),  # noqa: ARG005
+    )
+    monkeypatch.setitem(sys.modules, "cv2", fake)
+    held = opencv.HaarFaces()
+    frames = [numpy.zeros((300, 500), numpy.uint8)]
+    found = held.finder({**SETTINGS["split"], "face_width": 100})(frames, (50, 60, 200, 120))
+    assert found == [[(70, 100, 60, 80)]]
+
+
+@logic
+def test_frames_are_scaled_by_their_width_whichever_side_is_longer() -> None:
+    """An upright and a lying frame are both read `analysis_width` across."""
+    for shape in ((32, 64), (64, 32)):
+        reader = Shown([numpy.zeros((*shape, 3), numpy.uint8)] * 4)
+        video = _item("a", 4)["inputs"]["video"]
+        state = opencv.State(reader, None)
+        read = opencv._read(state, video, reader.timeline(video), numpy.array([1]), 16)
+        assert [f.shape for f in read] == [(16 * shape[0] // shape[1], 16)]
 
 
 @logic

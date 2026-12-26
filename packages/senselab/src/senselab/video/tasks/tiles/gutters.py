@@ -109,24 +109,32 @@ def refined(frames: Sequence[numpy.ndarray], coarse: Sequence[Rect], settings: S
     found = frame_layout(numpy.max(numpy.stack(frames), axis=0), settings)
     best = [max(found, key=lambda r, box=box: iou(r, box), default=box) for box in coarse]  # type: ignore[misc]
     kept = [b if iou(b, box) >= settings["refine_iou"] else box for b, box in zip(best, coarse, strict=True)]
-    return equalized(kept, settings["equalize_tolerance"])
+    height, width = frames[0].shape
+    return equalized(kept, (width, height), settings["equalize_tolerance"])
 
 
-def equalized(rects: Sequence[Rect], tolerance: float) -> list[Rect]:
-    """Return `rects` with each at most `tolerance` smaller than the largest grown to its size about its centre."""
+def equalized(rects: Sequence[Rect], size: tuple[int, int], tolerance: float) -> list[Rect]:
+    """Return `rects` with each at most `tolerance` smaller than the largest grown to its size about its center.
+
+    One that would pass an edge of its frame of `size` (width, height) is moved to it.
+    """
     width, height = max(r[2] for r in rects), max(r[3] for r in rects)
-    return [
-        _rect((x + w / 2 - width / 2, y + h / 2 - height / 2, width, height))
-        if w >= (1 - tolerance) * width and h >= (1 - tolerance) * height
-        else (x, y, w, h)
-        for x, y, w, h in rects
-    ]
+
+    def grown(rect: Rect) -> Rect:
+        x, y, w, h = rect
+        if w < (1 - tolerance) * width or h < (1 - tolerance) * height:
+            return rect
+        left, top = x + w / 2 - width / 2, y + h / 2 - height / 2
+        return _rect((min(max(left, 0), size[0] - width), min(max(top, 0), size[1] - height), width, height))
+
+    return [grown(r) for r in rects]
 
 
 def rescaled(rect: Rect, source: tuple[int, int], target: tuple[int, int]) -> Rect:
-    """Return `rect` of a frame of size `source` (width, height) in the pixels of one of size `target`."""
+    """Return `rect` of a frame of size `source` (width, height) in the pixels of one of size `target`, inside it."""
     across, down = target[0] / source[0], target[1] / source[1]
-    return _rect((rect[0] * across, rect[1] * down, rect[2] * across, rect[3] * down))
+    x, y, w, h = _rect((rect[0] * across, rect[1] * down, rect[2] * across, rect[3] * down))
+    return x, y, min(w, target[0] - x), min(h, target[1] - y)
 
 
 def inside_border(rect: Rect, settings: Settings) -> tuple[Rect, Rect]:
