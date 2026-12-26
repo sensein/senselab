@@ -132,3 +132,7 @@ be a future enhancement. the voice dataset is bids-like."
   different recording conditions (from lab to in the wild), a focus for now is to make it easy to bring in an evaluate
   tools." So bringing in and evaluating tools comes before porting more of them.
 - On the open 1.x feature PRs: each is closed, unmerged, once its 2.x version is in.
+- On extra models and the order of evaluation: "yes, use the light path for extra models and put an evaluation pathway
+  before MVP that can test robustness (that it runs), and end-to-end pipeline builds will optimize as appropriate". So
+  before the first release each tool is shown to run on varied recordings; how well it does, and tuning, come with the
+  pipelines that use it. Extra models do not block the first release.

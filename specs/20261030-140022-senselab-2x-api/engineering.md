@@ -367,6 +367,22 @@ The authoritative text of P-27..P-35. `principles.md` keeps their ids and stubs.
   fix round. An opus+opus pairing outside a kernel item is allowed in a fresh context and is recorded in the
   ledger. Owner: "reduce fable usage except for the most important issues".
 
+### Light path for extra models
+
+Owner, 2026-12-26: "use the light path for extra models". An extra model is a backend or model added to a task that
+already ships.
+
+- **It qualifies** when it changes no task, kernel, runtime, key, stored form or shared helper, and does not handle
+  private information, redaction, or the identity of a person. Anything else takes the full process.
+- **It needs:** its declaration, with models pinned by commit, a license record and stated limits; the generated
+  contract tests; one run of the real model on a cluster, compared with 1.x where 1.x has it; the robustness check;
+  and one review in a fresh context.
+- **The review checks** those items and that no result can be silently wrong. A finding of that kind is fixed and
+  checked by the controller. The rest goes to the register. There is no second round.
+- **User scenarios** the core does not meet yet are not checked again per model.
+- **It ships marked "not evaluated"** until results from a comparison exist (`evaluation.md`).
+- **It does not block a release.** One that is not ready waits for the next.
+
 ## Pydra-move fence
 
 `packages/senselab-core/tests/lint/pydra_move_fence_test.py` holds, per module, the senselab names it imports.
