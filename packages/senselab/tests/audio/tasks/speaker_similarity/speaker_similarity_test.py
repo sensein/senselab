@@ -129,7 +129,8 @@ def test_a_small_vector_is_not_served_the_score_of_another() -> None:
     assert expected == pytest.approx(0.609, abs=0.005)
     with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]})):
         same, other = sl.audio.speaker_similarity(left, left), sl.audio.speaker_similarity(left, right)
-    scores = [r.outputs["similarity"].score for r in (same, other)]
+    found = [r.outputs["similarity"] for r in (same, other)]
+    scores = [f.score for f in found if isinstance(f, Annotation)]
     assert scores == pytest.approx([1.0, expected], abs=1e-6)
     assert same.output_identity != other.output_identity
 

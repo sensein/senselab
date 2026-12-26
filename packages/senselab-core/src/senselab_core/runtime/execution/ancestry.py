@@ -1,9 +1,9 @@
 """The recorded lineage of a stored entry: `ancestry` walks it back to its sources, reading recorded contexts alone."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from senselab_core.kernel.absent import AbsentClass
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
@@ -21,12 +21,13 @@ from senselab_core.runtime.execution.portable import (
     JOB,
     LINEAGE,
     READS,
-    read_context,
     recorded_output,
     recorded_sections,
     stored_context,
 )
-from senselab_core.vendor.pydra.engine.portable.store import PortableStore
+
+ReadContext = Callable[[EntryAddress], Mapping[str, Any]]
+"""Returns the recorded context of an entry; raises `FileNotFoundError` when the entry does not exist."""
 
 
 @dataclass(frozen=True)
@@ -118,15 +119,15 @@ class Lineage:
         return not any(isinstance(n, UnrecordedNode) for n in self.nodes)
 
 
-def ancestry(store: PortableStore, result: Stored) -> Lineage:
-    """Return the lineage of `result`, following entries of `store` alone.
+def ancestry(context: ReadContext, result: Stored) -> Lineage:
+    """Return the lineage of `result`, following the entries `context` reads.
 
     An entry is one node, read once, per output identity and lineage digest it is named with.
 
     Raises:
         OSError, ValueError, LookupError: an entry exists and its context cannot be read.
     """
-    walk = _Walk(store)
+    walk = _Walk(context)
     walk.visit(result)
     while walk.open:
         index, reads, edges = walk.open[-1]
@@ -144,8 +145,8 @@ def ancestry(store: PortableStore, result: Stored) -> Lineage:
 class _Walk:
     """The nodes found so far, and the entries whose reads are not all followed yet, the latest last."""
 
-    def __init__(self, store: PortableStore) -> None:
-        self.store = store
+    def __init__(self, context: ReadContext) -> None:
+        self.context = context
         self.nodes: list[Node] = []
         self.seen: dict[Stored | Node, int] = {}
         self.open: list[tuple[int, Iterator[Followed], list[Edge]]] = []
@@ -156,7 +157,7 @@ class _Walk:
             return self.seen[found]
         index = self.seen[found] = len(self.nodes)
         if isinstance(found, Stored):
-            node, reads = _entry(self.store, found)
+            node, reads = _entry(self.context, found)
             if isinstance(node, EntryNode):
                 self.open.append((index, iter(reads), []))
             self.nodes.append(node)
@@ -178,10 +179,10 @@ class _Walk:
         return Edge(read.port, None, None, self.visit(leaf))
 
 
-def _entry(store: PortableStore, named: Stored) -> tuple[EntryNode | UnrecordedNode, tuple[Followed, ...]]:
+def _entry(read: ReadContext, named: Stored) -> tuple[EntryNode | UnrecordedNode, tuple[Followed, ...]]:
     """Return the node of entry `named` and the reads to follow from it, none when it is not the entry named."""
     try:
-        context = read_context(store, named.entry)
+        context = read(named.entry)
     except FileNotFoundError:
         return UnrecordedNode("not-in-store", named.entry), ()
     section = recorded_sections(context)
