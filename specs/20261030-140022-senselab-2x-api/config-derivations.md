@@ -1747,6 +1747,16 @@ this rate on one laptop. Here it is an upper bound, as for the landmarks.
   a floor that is not tested.
 - `mediapipe-face`: `mediapipe` 1.1.1, and `pyfeat`: `py-feat` 2.1.5, 1.x's pins. The other bounds are those of the
   `av` and `video-transformers` envs, with `huggingface-hub` from 1.0; none is tested below the lock.
+- `pyfeat` takes `torchcodec` 0.17.0 in PyTorch's CPU build, by URL on Linux. `py-feat` imports `torchcodec` when it is
+  imported, and the worker never decodes with it. The wheels were read on 2026-12-26 (cp312, Linux):
+  - PyPI's x86_64 wheels from 0.14.0, 1.0.0 included, link CUDA 13 (`libcudart.so.13`, `libnvrtc.so.13`); so do its aarch64
+    wheels of 0.11.1 to 0.13.0. The lock's `torch` 2.11.0 comes from the `cu128` index. With 1.0.0, `import feat` failed on
+    a cluster node.
+  - PyPI's x86_64 wheels of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's shared libraries when it is imported
+    and raises without them. The `cu128` index has nothing after 0.11.1.
+  - The CPU build of 0.17.0 links no CUDA on x86_64 or aarch64, and imports without FFmpeg. The macOS wheel, whose Python
+    files are the same version, was imported with FFmpeg's libraries refused.
+  - TorchCodec's compatibility table gives 0.17 for `torch` 2.11 and later.
 
 ## packages/senselab/tests/video/facial_analysis_env_test.py
 

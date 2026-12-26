@@ -373,11 +373,11 @@ envs:
       version: 1.0.32
     torchcodec:
       expression: BSD-3-Clause
-      source: torchcodec 1.0.0 manual
+      source: torchcodec https://download.pytorch.org/whl/cpu/torchcodec-0.17.0%2Bcpu-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl manual
       verified:
         date: '2026-11-01'
         how: manual
-      version: 1.0.0
+      version: https://download.pytorch.org/whl/cpu/torchcodec-0.17.0%2Bcpu-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
     tqdm:
       expression: MPL-2.0 AND MIT
       source: tqdm 4.70.1 license-field
