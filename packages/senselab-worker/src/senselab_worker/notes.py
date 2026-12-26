@@ -1,5 +1,6 @@
 """The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out or repaired, and why."""
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from senselab_worker.faults import classify, wire_text
@@ -13,6 +14,13 @@ def unplaced(segment: int, backend: str, exc: BaseException) -> dict[str, Any]:
     return {"segment": segment, "backend": backend, "fault": classify(exc).value, "message": wire_text(str(exc))}
 
 
-def validation(backend: str, counts: dict[str, int]) -> dict[str, Any]:
-    """Return the note of what `backend` counted while validating an item's model reply, `counts` by name."""
-    return {"backend": backend, "counts": {str(k): int(v) for k, v in counts.items()}}
+def validation(
+    backend: str, counts: dict[str, int], spans_ns: Mapping[str, Sequence[tuple[int, int]]] | None = None
+) -> dict[str, Any]:
+    """Return the note of what `backend` counted while validating an item's model reply, `counts` by name.
+
+    `spans_ns` says where in the item: the `[start, end)` spans of a count, in ns from the item's start.
+    """
+    spans = {str(k): [[int(start), int(end)] for start, end in v] for k, v in (spans_ns or {}).items() if v}
+    note: dict[str, Any] = {"backend": backend, "counts": {str(k): int(v) for k, v in counts.items()}}
+    return {**note, "spans_ns": spans} if spans else note
