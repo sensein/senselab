@@ -120,6 +120,8 @@ be a future enhancement. the voice dataset is bids-like."
   be supported in the sense that any core task that pipeline used should be in 2.x, any reusable targeted pipeline built
   using the tasks can be the next step, and full blown pipelines that reuse tasks and other pipelines can be b1." And:
   "not all pipelines are in 1.x", so the tasks are read from the pipelines in use, not from 1.x alone.
+- On deciding whether a task belongs: "perhaps ask the question could the pipeline benefit from a task being included
+  (for comparison, etc)". So a task or backend counts when a pipeline would gain from it, not only when one calls it.
 - On a record per model of the ages, conditions and languages it was tested on, its accuracy and its cost: it "will
   require a lot of benchmarking and extra work that's likely to change. instead for now it should simply have a docs page
   that points to benchmarks that exist rather than running it."
