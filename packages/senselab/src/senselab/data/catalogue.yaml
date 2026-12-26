@@ -273,8 +273,19 @@ entries:
     source: facebook/vjepa2-vitg-fpc64-256 README.md at 875c192b7b704b87d1e1d99345769632dd5f739a (license apache-2.0)
     verified: {date: 2026-12-22, how: hf-card}
     gated: false
+- id: Qwen/Qwen3-Omni-30B-A3B-Instruct
+  revision: 26291f793822fb6be9555850f06dfe95f2d7e695
+  tasks: [video.localize_events]
+  backends: [vllm]
+  stacks: [vllm]
+  default_for: [video.localize_events]
+  license:
+    expression: Apache-2.0
+    source: Qwen/Qwen3-Omni-30B-A3B-Instruct README.md at 26291f793822fb6be9555850f06dfe95f2d7e695 (license other, license_name apache-2.0; the repository ships no license file)
+    verified: {date: 2026-12-22, how: hf-card}
+    gated: false
 batch_invariance:
-- {backend: audio.embeddings/transformers, backend_version: '3', model: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: b49df608c07fdc12cfa1c06b731378613ee0e427, job: '33744538', verdict: pass}
+- {backend: audio.embeddings/transformers, backend_version: '4', model: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: e31d2d86fa9dc60dacc42513f44ef99a3959cba0, job: '34629642', verdict: pass}
 - {backend: audio.classify/transformers, backend_version: '1', model: f826b80d28226b62986cc218e5cec390b1096902, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: f5e4f31ff199092ec5046f13e2624d4f7bcaae8ebfa9ecf84e1cb440794f7aae, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}
 - {backend: yamnet, backend_version: '1', model: da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7, env_lock: 601499963264d893cbb7211314cf6dc48b589ba33413da05af19e7adea781f66, device: cpu, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}
 - {backend: sepformer, backend_version: '2', model: 90b3c5c3ffe3e04387b566715ab5fff36ec7b9d9, env_lock: 2b4332ca38bbd73c6d6ad5cefaadeaa8ac3470720d4baf68c7da1057039bf27e, device: cuda, backend_params: fc86ca3c01914e38811cec8a3dbee7ee0c67230c0dae455d8848509b6d8e3f41, sha: 631f66e79b8ccd12eb3b9b94f9d91a14c5a3e175, job: '33718896', verdict: pass}

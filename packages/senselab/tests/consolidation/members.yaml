@@ -25,10 +25,10 @@ groups:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
     replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
-    line: 154
+    line: 157
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: f5c186bc922eb18f04675fdf989d789c5ebf1667cf1e4a5e88ad110a9b256581
+    sha256: c9776a9ca6e1ff3c163474efb70801ff7541026de10be0eb4941757846764ff4
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,10 +1158,10 @@ groups:
     backend: transformers
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
-    line: 87
+    line: 90
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: f5c186bc922eb18f04675fdf989d789c5ebf1667cf1e4a5e88ad110a9b256581
+    sha256: c9776a9ca6e1ff3c163474efb70801ff7541026de10be0eb4941757846764ff4
     owner: 1b
     status: open
     former_defaults: {}
@@ -2109,10 +2109,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 130
+    line: 133
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: f5c186bc922eb18f04675fdf989d789c5ebf1667cf1e4a5e88ad110a9b256581
+    sha256: c9776a9ca6e1ff3c163474efb70801ff7541026de10be0eb4941757846764ff4
     owner: 1b
     status: open
     former_defaults: {}
@@ -3744,3 +3744,145 @@ groups:
     status: ported
     former_defaults:
       by_label: 'False'
+- id: C-53
+  replacement: video.localize_events
+  version: '1'
+  owner: 29h
+  status: closed
+  members:
+  - name: localize_events
+    task: video.localize_events
+    params: {}
+    backend: vllm
+    model: Qwen/Qwen3-Omni-30B-A3B-Instruct
+    replaces: src/senselab/video/tasks/event_localization/api.py:localize_events
+    line: 41
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/api.py
+    sha256: 1a3603e2ad4c12cd6164e4c6041a69a2fad9ea9850b32491bfdb05afec0b4129
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults:
+      win_s: '30.0'
+      stride_s: '20.0'
+      gap_s: '1.0'
+      point_labels: ()
+      min_win_s: '4.0'
+      strict: 'False'
+  - name: build_prompt
+    task: video.localize_events
+    params: {}
+    backend: vllm
+    model: Qwen/Qwen3-Omni-30B-A3B-Instruct
+    replaces: src/senselab/video/tasks/event_localization/parsing.py:build_prompt
+    line: 41
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/parsing.py
+    sha256: 1c61e2a0e5bfa93d2d05815f4cbd8d2ee668ee8a44aaa9b882f97ef9052ed5c8
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults: {}
+  - name: segment_list_schema
+    task: video.localize_events
+    params: {}
+    backend: vllm
+    model: Qwen/Qwen3-Omni-30B-A3B-Instruct
+    replaces: src/senselab/video/tasks/event_localization/parsing.py:segment_list_schema
+    line: 63
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/parsing.py
+    sha256: 1c61e2a0e5bfa93d2d05815f4cbd8d2ee668ee8a44aaa9b882f97ef9052ed5c8
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults:
+      extra: None
+      max_items: None
+  - name: parse_reply
+    task: video.localize_events
+    params: {}
+    backend: vllm
+    model: Qwen/Qwen3-Omni-30B-A3B-Instruct
+    replaces: src/senselab/video/tasks/event_localization/parsing.py:parse_reply
+    line: 147
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/parsing.py
+    sha256: 1c61e2a0e5bfa93d2d05815f4cbd8d2ee668ee8a44aaa9b882f97ef9052ed5c8
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults:
+      aliases: None
+      point_labels: ()
+      strict: 'False'
+  - name: split_window
+    task: video.localize_events
+    params: {}
+    backend: vllm
+    model: Qwen/Qwen3-Omni-30B-A3B-Instruct
+    replaces: src/senselab/video/tasks/event_localization/windows.py:split_window
+    line: 54
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/windows.py
+    sha256: daaed74c4475fc06d70c770db234e6af97d28c2fe3ab275b49d8abad4ea956aa
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults:
+      parts: '2'
+  - name: plan_windows
+    task: signal.windows
+    params:
+      tail: pin
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/windows.py:plan_windows
+    line: 11
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/windows.py
+    sha256: daaed74c4475fc06d70c770db234e6af97d28c2fe3ab275b49d8abad4ea956aa
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults:
+      win_s: '30.0'
+      stride_s: '20.0'
+      min_tail_s: '5.0'
+- id: C-54
+  replacement: signal.merge_windows
+  version: '1'
+  owner: 29h
+  status: closed
+  members:
+  - name: merge_windows
+    task: signal.merge_windows
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/merge.py:merge_windows
+    line: 17
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/merge.py
+    sha256: aac8ee5a852a0783c86ea0cec563e2053ecdcc3d1736878f413d27f4f73a12c9
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults:
+      gap_s: '1.0'
+      min_len_s: '0.0'
+  - name: shift_segments
+    task: signal.merge_windows
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/video/tasks/event_localization/windows.py:shift_segments
+    line: 61
+    mark: 7dbff3ae70cbec217cc8ddc3d6b433add48bba8f
+    source: src/senselab/video/tasks/event_localization/windows.py
+    sha256: daaed74c4475fc06d70c770db234e6af97d28c2fe3ab275b49d8abad4ea956aa
+    pool_sha256:
+    owner: 29h
+    status: ported
+    former_defaults: {}

@@ -36,7 +36,10 @@ __all__ = [
     "require_grid",
     "require_video",
     "rgb_of",
+    "native_rate",
     "sample",
+    "stride",
+    "stride_or_refuse",
     "timeline_of",
 ]
 
@@ -154,6 +157,89 @@ def sample(times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | No
     count = (Fraction(end - first) * rate / NS_PER_S).__floor__()
     instants = numpy.array([first + round(Fraction(k * NS_PER_S) / rate) for k in range(count)], dtype=numpy.int64)
     return numpy.maximum(numpy.searchsorted(times, instants, side="right") - 1, 0).astype(numpy.int64)
+
+
+DIVISORS = 6  # invariant: how many divisors of the native rate a refusal lists, as examples
+REPRODUCE_NS = 2 * TIME_GRID_NS  # invariant: a clip's times carry two roundings to the grid, of up to half a cell each
+
+
+def mean_step(line: Timeline) -> float:
+    """Return the mean spacing of the item's frames in ns (its median step for one frame): grid rounding spares it."""
+    times = line.times_ns
+    return float(times[-1] - times[0]) / (times.size - 1) if times.size > 1 else float(line.step_ns)
+
+
+def reproduces(times: numpy.ndarray, rate: Fraction) -> bool:
+    """Return whether frames at `rate` from the first one's time lie within `REPRODUCE_NS` of every frame time."""
+    ideal = times[0] + numpy.arange(times.size) * (NS_PER_S / float(rate))
+    return bool(numpy.abs(times - ideal).max() <= REPRODUCE_NS)
+
+
+def is_standard(rate: Fraction) -> bool:
+    """Return whether `rate` is a whole rate or a whole rate over `RATE_DENOMINATOR_MAX` (the broadcast family)."""
+    return rate.denominator == 1 or (rate * RATE_DENOMINATOR_MAX) % 1000 == 0
+
+
+def native_rate(line: Timeline) -> Fraction | None:
+    """Return the item's frame rate as a ratio that reproduces every frame time, or None.
+
+    The candidates are the stream's stated ratio and, from the mean spacing, the whole rate and the whole number of
+    1000/1001 nearest it; only those that reproduce the times stay. A stated standard rate is kept. A stated rate that
+    is no standard rate (a container deriving it from coarse timestamps) gives way to the standard rate that
+    reproduces the times and lies nearest it, and is kept when none does. Without a stated rate, two standard rates
+    that both reproduce cannot be told apart.
+    """
+    times = line.times_ns
+    stated = line.declared_rate if line.declared_rate is not None and reproduces(times, line.declared_rate) else None
+    if stated is not None and is_standard(stated):
+        return stated
+    measured = NS_PER_S / mean_step(line)
+    near = {Fraction(round(measured)), Fraction(round(measured * 1.001) * 1000, RATE_DENOMINATOR_MAX)}
+    standard = [r for r in near if r > 0 and times.size > 1 and reproduces(times, r)]
+    if stated is not None:
+        return min(standard, key=lambda r: abs(r - stated), default=stated)
+    return standard[0] if len(standard) == 1 else None
+
+
+def stride(line: Timeline, fps: Fraction) -> int | None:
+    """Return the whole number `d` of frames between the instants of `fps`, or None when `fps` is no divisor.
+
+    `fps` divides the item's rate (`native_rate`) when `fps * d` is that rate for a whole `d`, exactly. None when the
+    rate cannot be recovered.
+    """
+    rate = native_rate(line)
+    if rate is None:
+        return None
+    ratio = rate / fps
+    return int(ratio) if ratio.denominator == 1 else None
+
+
+def stride_or_refuse(line: Timeline, fps: Fraction) -> int:
+    """Return `stride(line, fps)`.
+
+    Raises:
+        UnsupportedInput: when `fps` is no divisor of the item's frame rate, or the rate cannot be recovered.
+    """
+    found = stride(line, fps)
+    if found is None:
+        raise UnsupportedInput(refusal(line, fps))
+    return found
+
+
+def refusal(line: Timeline, fps: Fraction) -> str:
+    """Return the refusal of a sampling rate that is no divisor of the item's frame rate, naming the rates that are."""
+    rate = native_rate(line)
+    if rate is None:
+        measured = NS_PER_S / mean_step(line)
+        return (
+            f"{fps} fps cannot be taken: the item's frame rate is not a ratio its frame times tell, measured "
+            f"{measured:.5g} fps; give no fps, or resample the video to a constant rate first"
+        )
+    rates = ", ".join(str(rate / d) for d in range(1, DIVISORS + 1))
+    return (
+        f"{fps} fps is no exact divisor of the item's frame rate, {rate} fps; give the native rate or one that divides "
+        f"it exactly, as a fraction ({rates}, ...): a clip holds only its span's frames"
+    )
 
 
 class FrameDigest:

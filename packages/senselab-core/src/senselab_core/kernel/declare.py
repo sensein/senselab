@@ -239,7 +239,8 @@ class TaskSpec(Frozen):
     `data_sources` names the packaged files its implementation reads (`DataPath`). `slice_checks` maps a declared
     slice to the `module:function` that checks its value at plan time: `function(value, params)` raises `LookupError`
     for a value the slice lacks and `ValueError` for one it should not have. `bounded_by_input` names the params that
-    are durations in seconds the model's `max_input` bounds, which a plan refuses above it.
+    are durations in seconds the model's `max_input` bounds, which a plan refuses above it. `span_keyed` names the
+    `Video` input ports whose clip enters the key by its span on its source's clock as well as by its frames.
     """
 
     name: NonEmptyStr
@@ -255,6 +256,14 @@ class TaskSpec(Frozen):
     data_sources: tuple[DataPath, ...] = ()
     slice_checks: StrMap = FrozenMapping({})
     bounded_by_input: tuple[NonEmptyStr, ...] = ()
+    span_keyed: tuple[NonEmptyStr, ...] = ()
+
+    @model_validator(mode="after")
+    def _span_keyed_names_video_inputs(self) -> "TaskSpec":
+        wrong = sorted(p for p in self.span_keyed if self.inputs.get(p) != "Video")
+        if wrong:
+            raise ValueError(f"{self.name}: span_keyed names {wrong}, which are not Video input ports")
+        return self
 
     @model_validator(mode="after")
     def _ports_are_not_reserved(self) -> "TaskSpec":
@@ -476,6 +485,18 @@ def _non_empty(name: str, values: tuple[SupportedValue, ...]) -> tuple[Supported
 ModuleName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")]
 
 
+RESERVED_VARIABLE_NAMES = frozenset({"PATH", "VIRTUAL_ENV"})
+"""Variables a declaration never sets: the executable search path and an outer env's root."""
+RESERVED_VARIABLE_PREFIXES = ("PYTHON", "LD_", "DYLD_", "CONDA_")
+"""Prefixes of variables a declaration never sets: the interpreter's path and isolation flags, the dynamic loader's
+search and preloads, and an outer env's."""
+
+
+def reserved_variable(name: str) -> bool:
+    """Return whether `name` is reserved: a declared launch variable of that name would undo a worker's isolation."""
+    return name in RESERVED_VARIABLE_NAMES or name.startswith(RESERVED_VARIABLE_PREFIXES)
+
+
 class BackendSpec(Frozen):
     """A declared implementation of a task.
 
@@ -492,14 +513,17 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum);
-    `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum); `reads_clips` whether
+    `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum);
+    `empty_outputs_allowed` how many of the batch-invariance case's items may leave an output port empty (every item
+    fills every port by default); `reads_clips` whether
     it reads a clip (a `Video` with a span) as its span, which the runtime refuses it otherwise. `input_types` names,
     by input port, the concrete kernel type it reads through a port the task declares as a protocol. `supports`
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
     packaged files its implementation reads (`DataPath`). `device_memory_bytes` is the device memory, in bytes, a GPU
     must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
-    much.
+    much. `launch_variables` are environment variables its worker's process is started with, over the profile's
+    (`launch.worker_variables`), and so enter the worker's launch digest.
     """
 
     task: NonEmptyStr
@@ -521,12 +545,27 @@ class BackendSpec(Frozen):
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
     min_frame_px: int | None = Field(default=None, gt=0)
+    empty_outputs_allowed: int = Field(default=0, ge=0)
     reads_clips: bool = False
     input_types: StrMap = FrozenMapping({})
     supports: Supports = FrozenMapping({})
+    launch_variables: StrMap = FrozenMapping({})
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
     device_memory_bytes: int | None = Field(default=None, gt=0)
+
+    @field_validator("launch_variables")
+    @classmethod
+    def _check_launch_variables(cls, v: Mapping[str, str]) -> Mapping[str, str]:
+        bad = sorted(n for n in v if re.fullmatch(r"[A-Z][A-Z0-9_]*", n) is None)
+        if bad:
+            raise ValueError(f"launch_variables names {bad}, which are not environment variable names")
+        reserved = sorted(n for n in v if reserved_variable(n))
+        if reserved:
+            raise ValueError(
+                f"launch_variables names {reserved}, which a worker's launch reserves (`reserved_variable`)"
+            )
+        return v
 
     @field_validator("output_affecting")
     @classmethod
@@ -824,6 +863,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     data_sources: tuple[str, ...] = (),
     slice_checks: Mapping[str, str] = FrozenMapping({}),
     bounded_by_input: tuple[str, ...] = (),
+    span_keyed: tuple[str, ...] = (),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -832,7 +872,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     input port to the mode it takes an `Absent` in (`TaskSpec.absent`); `like` maps an output port to the input port
     whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`);
     `data_sources` the packaged files it reads (`TaskSpec.data_sources`); `slice_checks` the plan-time checks of its
-    slices (`TaskSpec.slice_checks`); `bounded_by_input` the params bounded by the model's input (`TaskSpec`).
+    slices (`TaskSpec.slice_checks`); `bounded_by_input` the params bounded by the model's input (`TaskSpec`);
+    `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -858,6 +899,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             data_sources=data_sources,
             slice_checks=slice_checks,
             bounded_by_input=bounded_by_input,
+            span_keyed=span_keyed,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

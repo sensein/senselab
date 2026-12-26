@@ -13,6 +13,7 @@ import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.crop_pyav_backend
 import senselab.signal.tasks.place
+import senselab.signal.tasks.merge_windows
 import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
@@ -57,6 +58,8 @@ import senselab.video.tasks.standardize.api
 import senselab.video.tasks.standardize.ffmpeg_backend
 import senselab.video.tasks.embeddings.api
 import senselab.video.tasks.embeddings.transformers_backend
+import senselab.video.tasks.localize_events.api
+import senselab.video.tasks.localize_events.vllm_backend
 import senselab.labels.tasks.membership
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
@@ -72,6 +75,7 @@ from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.pii_spans.profile import PiiProfile
+from senselab.video.tasks.localize_events.api import Label, PromptTemplate
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
@@ -1942,7 +1946,7 @@ class multimodal:
     """The `multimodal.*` tasks."""
 
     class Demux(ConfiguredTask):
-        """The configured, immutable task multimodal.demux v1 (transform): video -> audio."""
+        """The configured, immutable task multimodal.demux v2 (transform): video -> audio."""
 
         name = "multimodal.demux"
 
@@ -2544,6 +2548,100 @@ class signal:
             model,
             backend_params=backend_params,
         )(elements, spans)
+
+    class MergeWindows(ConfiguredTask):
+        """The configured, immutable task signal.merge_windows v1 (transform): elements, windows -> merged."""
+
+        name = "signal.merge_windows"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            gap_s: float,
+            min_duration_s: float = 0.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "gap_s": gap_s,
+                    "min_duration_s": min_duration_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            gap_s: float = UNSET,
+            min_duration_s: float = UNSET,
+        ) -> "signal.MergeWindows":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "gap_s": gap_s,
+                    "min_duration_s": min_duration_s,
+                },
+            )
+
+        def call(
+            self,
+            elements: object,
+            windows: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "elements": elements,
+                    "windows": windows,
+                },
+            )
+
+        def __call__(
+            self,
+            elements: object,
+            windows: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "elements": elements,
+                    "windows": windows,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def merge_windows(
+        elements: object,
+        windows: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        gap_s: float,
+        min_duration_s: float = 0.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.MergeWindows` on the inputs: exactly `signal.MergeWindows(model, **params)(...)`."""
+        return _signal_MergeWindows(
+            model,
+            gap_s=gap_s,
+            min_duration_s=min_duration_s,
+            backend_params=backend_params,
+        )(elements, windows)
 
     class Envelope(ConfiguredTask):
         """The configured, immutable task signal.envelope v2 (transform): series -> envelope."""
@@ -3958,6 +4056,148 @@ class video:
             backend_params=backend_params,
         )(video)
 
+    class LocalizeEvents(ConfiguredTask):
+        """The configured, immutable task video.localize_events v1 (transform): video, audio -> segments, points."""
+
+        name = "video.localize_events"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            instruction: str,
+            labels: tuple[Label, ...],
+            point_labels: tuple[str, ...] = (),
+            strict: bool = False,
+            fps: int | float | str | None = UNSET,
+            prompt: PromptTemplate = UNSET,
+            reply_resolution_s: float = UNSET,
+            min_window_s: float = UNSET,
+            max_new_tokens: int = UNSET,
+            audio_tolerance_s: float = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "instruction": instruction,
+                    "labels": labels,
+                    "point_labels": point_labels,
+                    "strict": strict,
+                    "fps": fps,
+                    "prompt": prompt,
+                    "reply_resolution_s": reply_resolution_s,
+                    "min_window_s": min_window_s,
+                    "max_new_tokens": max_new_tokens,
+                    "audio_tolerance_s": audio_tolerance_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            instruction: str = UNSET,
+            labels: tuple[Label, ...] = UNSET,
+            point_labels: tuple[str, ...] = UNSET,
+            strict: bool = UNSET,
+            fps: int | float | str | None = UNSET,
+            prompt: PromptTemplate = UNSET,
+            reply_resolution_s: float = UNSET,
+            min_window_s: float = UNSET,
+            max_new_tokens: int = UNSET,
+            audio_tolerance_s: float = UNSET,
+        ) -> "video.LocalizeEvents":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "instruction": instruction,
+                    "labels": labels,
+                    "point_labels": point_labels,
+                    "strict": strict,
+                    "fps": fps,
+                    "prompt": prompt,
+                    "reply_resolution_s": reply_resolution_s,
+                    "min_window_s": min_window_s,
+                    "max_new_tokens": max_new_tokens,
+                    "audio_tolerance_s": audio_tolerance_s,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def localize_events(
+        video: Video | str | PathLike[str],
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        instruction: str,
+        labels: tuple[Label, ...],
+        point_labels: tuple[str, ...] = (),
+        strict: bool = False,
+        fps: int | float | str | None = UNSET,
+        prompt: PromptTemplate = UNSET,
+        reply_resolution_s: float = UNSET,
+        min_window_s: float = UNSET,
+        max_new_tokens: int = UNSET,
+        audio_tolerance_s: float = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.LocalizeEvents` on the inputs: exactly `video.LocalizeEvents(model, **params)(...)`."""
+        return _video_LocalizeEvents(
+            model,
+            instruction=instruction,
+            labels=labels,
+            point_labels=point_labels,
+            strict=strict,
+            fps=fps,
+            prompt=prompt,
+            reply_resolution_s=reply_resolution_s,
+            min_window_s=min_window_s,
+            max_new_tokens=max_new_tokens,
+            audio_tolerance_s=audio_tolerance_s,
+            backend_params=backend_params,
+        )(video, audio)
+
 
 _audio_Align = audio.Align
 _audio_Classify = audio.Classify
@@ -3988,6 +4228,7 @@ _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_Impute = signal.Impute
+_signal_MergeWindows = signal.MergeWindows
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize
@@ -4000,4 +4241,5 @@ _signal_Synchronize = signal.Synchronize
 _signal_Windows = signal.Windows
 _text_PiiSpans = text.PiiSpans
 _video_Embeddings = video.Embeddings
+_video_LocalizeEvents = video.LocalizeEvents
 _video_Standardize = video.Standardize

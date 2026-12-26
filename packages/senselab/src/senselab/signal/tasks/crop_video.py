@@ -1,7 +1,7 @@
 """Worker of backend `pyav` of `signal.crop`: the clips of a `video@3.0` item and their extents, or its typed fault.
 
 `load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. A clip is a span of the item's source, named by
-the root of its frames and audio packets; nothing is written. Imports are stdlib, numpy, `senselab_worker`, and
+the root of its frames; nothing is written. Imports are stdlib, numpy, `senselab_worker`, and
 `senselab.item_faults`, `senselab.multimodal.frames` and `senselab.signal.tasks.windowing`; `av` loads when a container
 is first read.
 """

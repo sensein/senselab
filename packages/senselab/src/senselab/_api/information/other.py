@@ -119,7 +119,7 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Analysing the speech in video recordings with the audio tasks.",
-        limits=("A video with no audio stream gives no output.",),
+        limits=("A video with no audio stream gives an `Absent` audio, marked with its cause.",),
         backends={"pyav": "The only backend: PyAV, in its own environment."},
     ),
     "video.standardize": About(
@@ -138,6 +138,32 @@ ABOUT: dict[str, About] = {
             "libx264": "Encodes on the CPU, the default.",
             "nvenc": "Encodes on an NVIDIA GPU, faster for many videos.",
         },
+    ),
+    "video.localize_events": About(
+        questions=("events-in-video",),
+        outputs={
+            "segments": Output(
+                measures="When each event of a label set you give occurs in a clip, as a video-language model "
+                "answers from its frames and sound: one interval per event.",
+                units="`start_ns`/`end_ns`, integer nanoseconds from the clip's start; your labels.",
+                resolution="The coarser of the model's frame grid at `fps` and `reply_resolution_s`; recorded on the "
+                "output.",
+            ),
+            "points": Output(
+                measures="The instants of the labels you declare as points, such as an onset.",
+                units="`time_ns`, integer nanoseconds from the clip's start; your labels.",
+                resolution="As `segments`.",
+            ),
+        },
+        use="Annotating behaviour in video with a label set written for the study, as a first pass for review.",
+        limits=(
+            "The answers come from a language model: they are not validated measurements, and can miss or invent "
+            "events; check them against human annotation before use.",
+            "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
+            "pipeline does this).",
+            "Needs a GPU served by vLLM.",
+        ),
+        backends={"vllm": "Qwen3-Omni 30B served by vLLM, in its own environment; the only backend."},
     ),
     "video.embeddings": About(
         questions=("events-in-video",),
@@ -184,6 +210,24 @@ PIPELINES: dict[str, PipelineAbout] = {
         },
         steps="Takes the soundtrack of each video, transcribes it, places every word in time, finds the words "
         "that identify a person, and silences them. Needs a GPU for the identifier model.",
+    ),
+    "localize_events": PipelineAbout(
+        questions=("events-in-video",),
+        need="Find when the events of a label set written for the study happen across a whole video.",
+        steps="Standardises the video, takes its soundtrack, cuts the video into overlapping windows, asks the "
+        "video-language model for the events in each window, and joins the answers on the video's timeline.",
+        outputs={
+            "segments": Output(
+                measures="When each labelled event occurs over the whole video.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
+                resolution="As `video.localize_events`.",
+            ),
+            "points": Output(
+                measures="The instants of the labels declared as points.",
+                units="`time_ns`, integer nanoseconds on the video's clock.",
+                resolution="As `video.localize_events`.",
+            ),
+        },
     ),
     "voice_activity": PipelineAbout(
         questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),

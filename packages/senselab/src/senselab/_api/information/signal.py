@@ -68,6 +68,18 @@ ABOUT: dict[str, About] = {
         limits=("An interval outside the recording is refused.",),
         backends={"numpy": "Cuts a series in memory.", "pyav": _PYAV},
     ),
+    "signal.merge_windows": About(
+        questions=("events-in-video", "preparing-recordings"),
+        outputs={
+            "merged": _spans(
+                "Intervals or events found in overlapping windows, joined into one result on the whole recording's "
+                "timeline: spans of one label that overlap or lie close are chained into one."
+            )
+        },
+        use="Combining event detections made clip by clip on a long recording into one list.",
+        limits=("Spans of one label closer than `gap_s` are merged, so two nearby events may become one.",),
+        backends=_NO_MODEL,
+    ),
     "signal.place": About(
         questions=("preparing-recordings",),
         outputs={

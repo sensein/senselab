@@ -22,6 +22,9 @@ class cuda:
     @staticmethod
     def is_available():
         return {available!r}
+    @staticmethod
+    def is_initialized():
+        return False
 class backends:
     class mps:
         @staticmethod

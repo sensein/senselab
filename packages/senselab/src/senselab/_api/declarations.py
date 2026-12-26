@@ -18,6 +18,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.signal.tasks.crop",
     "senselab.signal.tasks.crop_pyav_backend",
     "senselab.signal.tasks.place",
+    "senselab.signal.tasks.merge_windows",
     "senselab.signal.tasks.envelope",
     "senselab.signal.tasks.windows",
     "senselab.signal.tasks.windows_pyav_backend",
@@ -62,6 +63,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.standardize.ffmpeg_backend",
     "senselab.video.tasks.embeddings.api",
     "senselab.video.tasks.embeddings.transformers_backend",
+    "senselab.video.tasks.localize_events.api",
+    "senselab.video.tasks.localize_events.vllm_backend",
     "senselab.labels.tasks.membership",
     "senselab.audio.tasks.speaker_enrollment.centroid",
     "senselab.audio.tasks.speaker_similarity.similarity",
@@ -160,7 +163,7 @@ class EmbeddingsParams(TaskParams):
 class Embeddings:
     """Embed mono speech in the space of the model that produced it.
 
-    The output layer mean-pooled is one `Embedding`, and `layer_embeddings` is `Absent` (`not-measured`). Any other
+    The output layer mean-pooled is one `Embedding`, and `layer_embeddings` is `Absent` (`not-requested`). Any other
     choice of `layers` and `pool` is one `LayerEmbeddings`, a stack of layers by frames, and `embedding` is `Absent`.
     A backend that does not give a choice refuses it at plan time. `layers="all"` runs the model with every hidden
     layer held, so its items are limited in length (a content fault names the limit).

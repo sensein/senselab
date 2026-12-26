@@ -13,11 +13,11 @@ groups:
     X11, HPND, HPND-sell-variant, MIT-open-group, bzip2-1.0.6, zlib-acknowledgement, IJG, TCL and AFL-2.1 are
     permission notices of the same kind: use, copy, modify and sell are permitted with the notice kept, and
     zlib-acknowledgement and IJG ask for a credit in documentation. LicenseRef-libglvnd is the libglvnd LICENSE,
-    a collection of MIT-style notices.
+    a collection of MIT-style notices. BSL-1.0 (Boost) asks for the notice in source copies only, and has no copyleft.
   commercial_use: true
   copyleft: none
   attribution: true
-  ids: [MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, PSF-2.0, Python-2.0, CC-BY-4.0, MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, BSD-3-Clause-Clear, BSD-2-Clause-Patent, FTL, X11, HPND, HPND-sell-variant, MIT-open-group, bzip2-1.0.6, zlib-acknowledgement, IJG, TCL, AFL-2.1, LicenseRef-libglvnd]
+  ids: [MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, ISC, PSF-2.0, Python-2.0, CC-BY-4.0, MIT-CMU, CNRI-Python, Apache-2.0 WITH LLVM-exception, LicenseRef-repoze-bsd-derived, BSD-3-Clause-Clear, BSD-2-Clause-Patent, FTL, X11, HPND, HPND-sell-variant, MIT-open-group, bzip2-1.0.6, zlib-acknowledgement, IJG, TCL, AFL-2.1, LicenseRef-libglvnd, BSL-1.0]
 - derivation: >-
     Public-domain dedications and licenses with no notice condition on redistribution in binary form: commercial
     use is allowed and nothing has to be reproduced. The SQLite `blessing` is such a dedication.
