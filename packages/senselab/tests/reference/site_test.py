@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import os
 import re
 import sys
 import typing
@@ -417,6 +418,9 @@ def test_a_failed_or_missing_record_shows_no_output(tmp_path: Path) -> None:
     assert "not been recorded" in _site.recorded_output(tmp_path / "absent.json", "src", "a" * 40)
 
 
+REQUIRE_RENDERER = "SENSELAB_REQUIRE_DOCS_RENDERER"
+"""Set by the docs preview job, where the render test must run: without pdoc it fails instead of skipping."""
+
 HOSTILE = "[y](javascript:alert(2)) ![i](http://e.x/a.png) *z* <script>alert(1)</script> <img src=x onerror=1> ``"
 """Markdown and HTML that must stay text wherever a record field is shown."""
 
@@ -428,7 +432,10 @@ def test_markup_in_any_record_field_renders_inert_through_the_docs_renderer(tmp_
     The page's markdown is also the `.md` copy and part of `llms-full.txt`, so it is checked rendered as well; it holds
     the text itself, not HTML entities.
     """
-    pdoc_html = pytest.importorskip("pdoc.render_helpers")
+    if os.environ.get(REQUIRE_RENDERER):
+        import pdoc.render_helpers as pdoc_html  # noqa: PLC0415 - required where the docs build runs
+    else:
+        pdoc_html = pytest.importorskip("pdoc.render_helpers")
     path = _record(
         tmp_path,
         "src",
