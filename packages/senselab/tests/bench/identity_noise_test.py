@@ -9,7 +9,7 @@ import numpy
 import pytest
 from senselab_core.kernel.content import content_identity, input_identity, source_identity
 from senselab_core.kernel.identity import Grid, buckets
-from senselab_core.kernel.results import Embedding, Metric, Transcript, TranscriptNode
+from senselab_core.kernel.results import Embedding, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
 from senselab_core.runtime.identity_policies import identity_policy
@@ -29,15 +29,22 @@ def _module() -> ModuleType:
     return module
 
 
-def _metric_record(noise: Any, value: float) -> dict[str, Any]:  # noqa: ANN401 - the module
-    held = Metric(name="m", value=value, unit="u", items=1)
+def _spans_record(noise: Any, score: float) -> dict[str, Any]:  # noqa: ANN401 - the module
+    held = TextSpans(
+        text="content:" + "0" * 64,
+        length=4,
+        start=numpy.array([0]),
+        end=numpy.array([4]),
+        label=numpy.array(["l"]),
+        score=numpy.array([score]),
+    )
     return {
-        "task": "metrics.wer",
+        "task": "text.pii_spans",
         "backend": "b",
         "fixture": "u1",
-        "port": "value",
+        "port": "spans",
         "device": "cpu",
-        "type": "metric@2",
+        "type": "text-spans@1",
         "bytes": input_identity(held),
         "close": content_identity(held, identity_policy("close")).identity,
         "form": noise.encode(wire_form(held)),
@@ -71,10 +78,10 @@ def test_noise_within_tolerance_is_one_close_digest_and_no_flag() -> None:
     [row] = [
         line
         for line in noise.table(
-            _document(noise, [_metric_record(noise, 0.25)], stored),
-            _document(noise, [_metric_record(noise, near)], stored),
+            _document(noise, [_spans_record(noise, 0.25)], stored),
+            _document(noise, [_spans_record(noise, near)], stored),
         )
-        if line.startswith("| metric@2")
+        if line.startswith("| text-spans@1")
     ]
     assert row.split(" | ")[1:4] == ["1", "1", "1.000"] and "FLAG" not in row
 
