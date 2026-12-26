@@ -251,6 +251,25 @@ def test_a_label_named_as_a_metric_keeps_its_reason() -> None:
     assert "- auroc, pr_auc: no score for 1 row" in text and "- auroc: never predicted" in text
 
 
+def test_a_note_is_printed_only_where_it_holds() -> None:
+    """The ranking of scores is mentioned with an AUROC, pooling with several folds, dependence with a shared group."""
+    columns = {"group": list("ppqqrr"), "fold": [1, 1, 2, 2, 3, 3]}
+    predicted = ["a", None, "a", "b", "b", "b"]
+    pooled = _table("ababab", predicted, score=[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], **columns)
+    together = classification_report(pooled, "unseen_group").notes
+    alone = classification_report(pooled, "unseen_group", fold=1).notes
+    unscored = _table("ababab", predicted, score=[0.1, None, 0.3, 0.4, 0.5, 0.6], **columns)
+    undefined = classification_report(unscored, "unseen_group").notes
+    ranked, scale = "but auroc and pr_auc, which read its score", "The scores of all 3 folds are ranked together"
+    assert [any(ranked in note for note in notes) for notes in (together, alone, undefined)] == [True, True, False]
+    assert [any(scale in note for note in notes) for notes in (together, alone, undefined)] == [True, False, False]
+    single = classification_report(_table("abab", "abab"), "unseen_group").notes
+    assert [any("not independent" in note for note in notes) for notes in (together, single)] == [True, False]
+    one = "Every scored row has one label, so no metric can be above chance."
+    assert one not in together
+    assert one in classification_report(_table("bb", "ba"), "unseen_group").notes
+
+
 def test_the_digest_follows_the_values_scored() -> None:
     """Two reports of equal rows have one digest; another prediction gives another."""
     one, same, other = (classification_report(_table("abab", p), "unseen_group") for p in ("abab", "abab", "abaa"))
@@ -268,6 +287,8 @@ def test_each_table_is_a_data_frame() -> None:
     assert counts["rows"].sum() == report.rows
     unanswered = counts[(counts["label"] == "yes") & counts["predicted"].isna()]
     assert unanswered["rows"].tolist() == [1]
+    scores = classification_report(_table("ab", score=[0.1, 0.9]), "unseen_group").to_frame("confusion")
+    assert (len(scores), list(scores.columns)) == (0, ["label", "predicted", "rows"])
     with pytest.raises(ValueError, match="the tables are metrics, labels, confusion"):
         report.to_frame("tools")
 
@@ -276,7 +297,7 @@ def test_a_label_counts_its_groups_and_the_largest_group_is_named() -> None:
     """A group with two rows of a label is one group of it, and its share of the rows is printed."""
     report = classification_report(_table("aabb", "aabb", group=["p", "p", "p", "q"]), "unseen_group")
     assert {name: (s.examples, s.groups) for name, s in report.labels.items()} == {"a": (2, 1), "b": (2, 2)}
-    assert "The largest group has 75% of the rows." in report.notes
+    assert "The largest group has 3 of 4 rows." in report.notes
 
 
 PRINTED = """\
@@ -299,8 +320,8 @@ Notes
 - The chance of f1_positive is that of always answering 'yes'.
 - No prediction for 1 of 6 rows: a miss in every metric but auroc and pr_auc, which read its score. Leaving an answer
   out can score better than a wrong one.
-- The largest group has 33% of the rows.
-- No intervals yet: rows of one group are not independent, so a value is less certain than its rows suggest.
+- The largest group has 2 of 6 rows.
+- No intervals yet: rows of a group are not independent, so a value is less certain than its rows suggest.
 """
 
 

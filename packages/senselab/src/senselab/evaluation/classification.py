@@ -132,12 +132,21 @@ class ClassificationReport:
         return data_frame(
             name,
             {
-                "metrics": ({"metric": metric} | _with_lifts(score) for metric, score in self.metrics.items()),
-                "labels": ({"label": label} | plain(score) for label, score in self.labels.items()),
+                "metrics": (
+                    ("metric", "value", "chance", "reason", "lift", "normalized_lift"),
+                    ({"metric": metric} | _with_lifts(score) for metric, score in self.metrics.items()),
+                ),
+                "labels": (
+                    ("label", *(f.name for f in fields(LabelScore))),
+                    ({"label": label} | plain(score) for label, score in self.labels.items()),
+                ),
                 "confusion": (
-                    {"label": label, "predicted": answer, "rows": rows}
-                    for label, row in counts
-                    for answer, rows in zip(answers, row, strict=True)
+                    ("label", "predicted", "rows"),
+                    (
+                        {"label": label, "predicted": answer, "rows": rows}
+                        for label, row in counts
+                        for answer, rows in zip(answers, row, strict=True)
+                    ),
                 ),
             },
         )
@@ -182,12 +191,13 @@ def _undefined(scores: Sequence[tuple[str, Score | LabelScore]]) -> list[str]:
 
 
 def _notes(report: ClassificationReport) -> Iterator[str]:
+    ranks = "auroc" in report.metrics and report.metrics["auroc"].value is not None
     if report.evidence == "declared":
         yield "Nothing was checked: the table has no split= or fold= column, so every row is scored."
     if "f1_positive" in report.metrics:
         yield f"The chance of f1_positive is that of always answering {report.positive!r}."
     if report.without_prediction:
-        ranked = " but auroc and pr_auc, which read its score" if "auroc" in report.metrics else ""
+        ranked = " but auroc and pr_auc, which read its score" if ranks else ""
         yield (
             f"No prediction for {report.without_prediction} of {_count(report.rows, 'row')}: a miss in every metric"
             f"{ranked}. Leaving an answer out can score better than a wrong one."
@@ -198,8 +208,14 @@ def _notes(report: ClassificationReport) -> Iterator[str]:
         yield f"No scored examples of {absent} of {labels}: left out of the means and of their chance."
     if len(report.labels) - absent == 1:
         yield "Every scored row has one label, so no metric can be above chance."
-    yield f"The largest group has {report.largest_group / report.rows:.0%} of the rows."
-    yield ("No intervals yet: rows of one group are not independent, so a value is less certain than its rows suggest.")
+    if ranks and report.folds > 1:
+        yield (
+            f"The scores of all {report.folds} folds are ranked together: folds with scores on different scales lower "
+            "auroc and pr_auc."
+        )
+    yield f"The largest group has {report.largest_group} of {_count(report.rows, 'row')}."
+    if report.largest_group > 1:
+        yield "No intervals yet: rows of a group are not independent, so a value is less certain than its rows suggest."
 
 
 def classification_report(table: Table, protocol: Protocol, *, fold: object = None) -> ClassificationReport:
