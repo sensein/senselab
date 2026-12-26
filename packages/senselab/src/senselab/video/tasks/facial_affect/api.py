@@ -24,9 +24,10 @@ class FacialAffect:
     `face` says which face is measured: the largest in each frame, or each (`all`), when rows of a tile overlap in time.
     With two people in a tile the largest can be another person from one frame to the next. `video.face_landmarks`
     follows a face by default, which need not be the largest, so the two tasks may measure different people in the same
-    frame. Whenever a result under the default has frames with more than one face, its record says in how many
-    (`frames_with_several_faces`, under `senselab:validation`). With `largest` in both tasks they take the same face of
-    a tile when both find it.
+    frame. Whenever a result under the default has frames with more than one face in a tile, its record says in how many
+    (`frames_with_several_faces`, under `senselab:validation`), also when `largest` was asked for. In those frames the
+    expression here and the head pose there can be of two people, so do not join the two results by tile and time alone,
+    unless both took the `largest`. With `largest` in both tasks they take the same face of a tile when both find it.
 
     The columns are `face_present`, `n_faces`, `face` (the rank of the measured one by the size of its box in that
     frame, 0 the largest; a rank is not a person), `face_score` (the detector's, 0 to 1), the box of the square crop the

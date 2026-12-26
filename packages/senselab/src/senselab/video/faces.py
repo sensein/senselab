@@ -14,7 +14,8 @@ FACES = "senselab.video.faces"
 TRACKED, LARGEST, ALL = "tracked", "largest", "all"
 """The faces to measure: the one a tracker follows, the largest in each frame, or each."""
 SEVERAL = "frames_with_several_faces"
-"""The name of the note's count."""
+"""The name of the note's count: the frames in which some tile had more than one face. In them the landmarks and the
+affect of a tile can be of two people, as each task has its own default choice of face."""
 
 
 def by_size(sizes: Sequence[float], face: str) -> list[int]:

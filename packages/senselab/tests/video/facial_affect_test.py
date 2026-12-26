@@ -1,9 +1,12 @@
 """`video.facial_affect` and its backend `pyfeat`: the expression of the largest face in each tile, frame by frame."""
 
 from collections.abc import Sequence
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 
 import numpy
+import pandas
 import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
@@ -164,6 +167,35 @@ def test_no_tile_and_no_rate() -> None:
     assert _affect(_run([_item("a", [])], model)[0]).label.size == 0 and model.batches == []
     item = _item("b", [("T0", (0, 25 * STEP), (0, 0, 16, 16))], frames=25)
     assert _affect(_run([item], fps=None)[0]).label.size == SETTINGS["max_fps"] == 2
+
+
+class _Finder:
+    """py-feat's detection in one crop: its own `detection_threshold` first, then the one given; faces of set scores."""
+
+    detection_threshold = 0.5
+    nms_threshold = 0.4
+    scores = (0.2, 0.4, 0.7)
+
+    def __init__(self) -> None:
+        self.face_detector = self
+
+    def detect_faces(self, _: Any, face_detection_threshold: float) -> list[dict[str, numpy.ndarray]]:  # noqa: ANN401
+        bar = max(self.detection_threshold, face_detection_threshold)
+        return [{"scores": numpy.array([s for s in self.scores if s >= bar])}]
+
+    def forward(self, faces: list[dict[str, numpy.ndarray]], _: Any) -> pandas.DataFrame:  # noqa: ANN401
+        return pandas.DataFrame(dict.fromkeys(worker.DETECTED, faces[0]["scores"]))
+
+
+@logic
+@pytest.mark.parametrize(("threshold", "faces"), [(0.1, 3), (0.3, 2), (0.5, 1), (0.9, 0)])
+def test_the_detection_threshold_acts_below_the_one_py_feat_applies_itself(threshold: float, faces: int) -> None:
+    """The faces found are those of the threshold asked for, on either side of py-feat's own 0.5."""
+    detector = worker.Detector.__new__(worker.Detector)
+    detector._torch, detector._library, detector._detector = MagicMock(), SimpleNamespace(), _Finder()
+    settings = SETTINGS | {"face_detection_threshold": threshold}
+    [found] = detector.detect([numpy.zeros((4, 4, 3), dtype=numpy.uint8)], settings)
+    assert len(found) == faces
 
 
 @logic

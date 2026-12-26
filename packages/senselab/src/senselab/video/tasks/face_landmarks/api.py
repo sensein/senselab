@@ -25,18 +25,21 @@ class FaceLandmarks:
     stays on the face it found first while that one is seen, even beside a larger one, and then takes another without a
     sign but its box. So with a parent and a child in one tile it may measure either, and `video.facial_affect`, whose
     default is the largest face, may measure the other in the same frame. Whenever a result under the default has frames
-    with more than one face, its record says in how many (`frames_with_several_faces`, under `senselab:validation`).
-    With `largest` in both tasks they take the same face of a tile when both find it: this model misses small faces that
-    the other finds, as said below, and looks for at most `num_faces` (2).
+    with more than one face in a tile, its record says in how many (`frames_with_several_faces`, under
+    `senselab:validation`). In those frames the head pose here and the expression there can be of two people, so do not
+    join the two results by tile and time alone. A result without that count can still have two people in view: a face
+    the model could not find is not counted. With `largest` in both tasks they take the same face of a tile when both
+    find it: this model misses small faces that the other finds, as said below, and looks for at most `num_faces` (2).
 
-    The columns are `face_present`; `n_faces`, the faces found in the tile whether measured or not, so that a row with
-    `face_present` 0 can have some; `face`, the rank of the measured one by the size of its box in that frame, 0 the
-    largest, missing with `tracked`; `motion_energy` (the tile's mean change in brightness since its frame
-    before, 0 to 1), the head's `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right)
-    in degrees and position `head_x`, `head_y`, `head_z` in cm, the face's box as shares of the tile's sides, the iris
-    offset in eye widths (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over
-    width), and the model's 52 blendshapes, 0 to 1, by their own names. The rank is not a person: two people
-    who change size change rank. With `all`, rows of a tile overlap in time, one for each face measured.
+    The columns are `face_present`; `n_faces`, the number of faces the model could find in the tile, measured or not, so
+    that 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `face`, the rank of
+    the measured one by the size of its box in that frame, 0 the largest, missing with `tracked`; `motion_energy` (the
+    tile's mean change in brightness since its frame before, 0 to 1), the head's `head_pitch` (up), `head_yaw` (to the
+    person's right) and `head_roll` (to their right) in degrees and position `head_x`, `head_y`, `head_z` in cm, the
+    face's box as shares of the tile's sides, the iris offset in eye widths (`eye_horizontal` to the image's right,
+    `eye_vertical` down), `mouth_aspect` (opening over width), and the model's 52 blendshapes, 0 to 1, by their own
+    names. The rank is not a person: two people who change size change rank. With `all`, rows of a tile overlap in time,
+    one for each face measured.
 
     Limit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign. One
     photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's
