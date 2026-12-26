@@ -1,9 +1,8 @@
-"""What the `audio.classify` workers share: the label names of a model and the wire form of its windows' scores.
+"""What the `audio.classify` workers share: the wire form of a model's scores over its windows.
 
 Imports are stdlib and numpy, so an isolated backend's env needs nothing else.
 """
 
-from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
@@ -11,19 +10,6 @@ import numpy
 
 SCORE_UNIT = "1"
 """The unit of a score: a probability, or a dimensionless logit."""
-
-
-def check_names(names: Sequence[str], who: str) -> tuple[str, ...]:
-    """Return `names` as a tuple, each a column of the scores.
-
-    Raises:
-        ValueError: when there is none, or a name repeats (two columns could not be told apart).
-    """
-    kept = tuple(names)
-    repeated = sorted(name for name, count in Counter(kept).items() if count > 1)
-    if not kept or repeated:
-        raise ValueError(f"{who} needs distinct label names, got {len(kept)} with repeats {repeated}")
-    return kept
 
 
 def scores_wire(  # noqa: PLR0913 - the windows' times, their scores and names, the clock and the time step

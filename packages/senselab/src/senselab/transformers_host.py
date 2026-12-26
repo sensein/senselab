@@ -1,4 +1,4 @@
-"""The declaration fields every audio backend `transformers` shares: the host env, its devices and requirements."""
+"""The declaration fields the `transformers` backends share: the host env, its devices and requirements."""
 
 from typing import Any
 
@@ -14,4 +14,4 @@ TRANSFORMERS_HOST: dict[str, Any] = {
     "batch_invariant": True,
     "requirements": ("transformers>=5.8", "torch>=2.4", "numpy"),
 }
-"""The fields of a transformers audio backend on the host; each adds `task`, `models`, `worker` and its own."""
+"""The fields of a transformers backend on the host; each adds `task`, `models`, `worker` and its own."""

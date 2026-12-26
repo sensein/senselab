@@ -35,7 +35,9 @@ environments.
   CSV and Parquet files open as series (`open_series`), regular ones stamped and read lazily, timed ones held with
   their timestamps. `audio.classify` scores each window of a recording against a model's labels (AST and emotion
   models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each
-  window; changing `top_k` never reruns the model. `audio.enhance` returns speech with its noise suppressed in the
+  window; changing `top_k` never reruns the model. `text.classify` scores a text against a model's labels
+  (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
+  `text.valence` reduces sentiment scores to one signed number per span. `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its

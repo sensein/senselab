@@ -11,11 +11,12 @@ BACKENDS = {backend_label(REGISTRY, b): b for t in REGISTRY.tasks() for b in REG
 RECORDED = {
     "audio.embeddings/transformers",
     "audio.classify/transformers",
+    "text.classify/transformers",
     "yamnet",
     "sepformer",
     "video.embeddings/transformers",
 }
-"""The backends whose batch-invariance case passed on an H100 in the Task 14b, 16, 17, 29f and 29h ORCD runs."""
+"""The backends whose batch-invariance case passed on an H100 in its ORCD run."""
 
 
 @pytest.mark.logic

@@ -304,10 +304,21 @@ def _trials(item: str, port: str) -> dict[str, Any]:
 
 
 def _text_spans(item: str, port: str) -> dict[str, Any]:
-    """Return the wire form of spans over the item's text, the second span's label set by the port."""
+    """Return the wire form of two spans over the item's text, each scored as `call` and `phone`.
+
+    The second span has a third label, set by the port.
+    """
     text = PlainText(content=_probe_text(item))
     label = "name" if _digits(item, port) % 2 else "person"
-    return wire_form(TextSpans.over(text, start=[0, 3], end=[1, 9], label=numpy.array([label, "phone"])))
+    return wire_form(
+        TextSpans.over(
+            text,
+            start=[0, 0, 3, 3, 3],
+            end=[1, 1, 9, 9, 9],
+            label=numpy.array(["call", "phone", "call", "phone", label]),
+            score=[0.25, 0.75, 0.5, 0.25, 0.25],
+        )
+    )
 
 
 def _embedding(item: str, port: str) -> dict[str, Any]:

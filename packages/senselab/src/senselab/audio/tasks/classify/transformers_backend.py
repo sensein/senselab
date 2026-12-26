@@ -9,8 +9,8 @@ from senselab.audio.tasks.classify.transformers import (
     WORKER_MODULE,
     TransformersParams,
 )
-from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
+from senselab.transformers_host import TRANSFORMERS_HOST
 
 
 @backend(
