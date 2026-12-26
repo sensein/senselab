@@ -319,6 +319,15 @@ def test_a_task_the_user_declares_is_not_in_the_catalogue() -> None:
 
 
 @pytest.mark.contract
+def test_the_evaluation_question_links_to_the_evaluation_reference() -> None:
+    """A reader asking how well a model does finds `senselab.evaluation` and its reference page."""
+    section = _pages()["index.html"].markdown.split('<a id="evaluating-models"></a>')[1].split("<a id=")[0]
+    assert "`sl.evaluation`" in section
+    assert "(api/senselab/reference/evaluation.html)" in section
+    assert importlib.util.find_spec("senselab.reference.evaluation") is not None
+
+
+@pytest.mark.contract
 def test_samples_name_path_inputs_and_every_example_pins_the_one_dataset_commit() -> None:
     """A sample feeds a declared path input; every docs example downloads `EXAMPLE_DATASET` at its revision only."""
     for task, ports in SAMPLES.items():

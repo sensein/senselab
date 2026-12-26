@@ -79,7 +79,9 @@ QUESTIONS = (
         id="evaluating-models",
         question="How well does a model do on my data?",
         answer="Standard error measures against a reference: word error rate, diarization error rate, equal error "
-        "rate, span F1 and interval and event detection scores.",
+        "rate, span F1 and interval and event detection scores. For predictions made anywhere, such as a classifier "
+        "of your own, `sl.evaluation` checks the split and reports the scores beside chance "
+        "([evaluation reference](api/senselab/reference/evaluation.html)).",
     ),
 )
 """The questions the docs are organized by, in reading order."""
