@@ -33,7 +33,7 @@ import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.resample_error
-import senselab.metrics.tasks.asr_accuracy_estimate
+import senselab.metrics.tasks.asr_agreement
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speech_to_text.qwen_asr_backend
@@ -72,7 +72,6 @@ import senselab.text.tasks.pii_spans.transformers_backend
 from collections.abc import Mapping
 from os import PathLike
 from senselab._api.call import ConfiguredTask, UNSET
-from senselab.metrics.tasks.asr_accuracy import AccuracyCalibration, Recognizer
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
@@ -1944,19 +1943,18 @@ class metrics:
             backend_params=backend_params,
         )(reference, hypothesis)
 
-    class AsrAccuracyEstimate(ConfiguredTask):
-        """The configured, immutable task metrics.asr_accuracy_estimate v1 (transform): primary, secondary, spans -> recording, by_span."""
+    class AsrAgreement(ConfiguredTask):
+        """The configured, immutable task metrics.asr_agreement v1 (transform): primary, secondary, spans -> recording, by_span."""
 
-        name = "metrics.asr_accuracy_estimate"
+        name = "metrics.asr_agreement"
 
         def __init__(
             self,
             model: ModelRef | str | None = None,
             *,
             resolution: Literal["recording", "spans"] = "recording",
-            calibration: AccuracyCalibration = UNSET,
-            primary_recognizer: Recognizer | None = None,
-            secondary_recognizer: Recognizer | None = None,
+            filler_words: tuple[str, ...] = UNSET,
+            low_confidence_threshold: float = UNSET,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1964,9 +1962,8 @@ class metrics:
                 model,
                 {
                     "resolution": resolution,
-                    "calibration": calibration,
-                    "primary_recognizer": primary_recognizer,
-                    "secondary_recognizer": secondary_recognizer,
+                    "filler_words": filler_words,
+                    "low_confidence_threshold": low_confidence_threshold,
                 },
                 backend_params,
             )
@@ -1975,17 +1972,15 @@ class metrics:
             self,
             *,
             resolution: Literal["recording", "spans"] = UNSET,
-            calibration: AccuracyCalibration = UNSET,
-            primary_recognizer: Recognizer | None = UNSET,
-            secondary_recognizer: Recognizer | None = UNSET,
-        ) -> "metrics.AsrAccuracyEstimate":
+            filler_words: tuple[str, ...] = UNSET,
+            low_confidence_threshold: float = UNSET,
+        ) -> "metrics.AsrAgreement":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "resolution": resolution,
-                    "calibration": calibration,
-                    "primary_recognizer": primary_recognizer,
-                    "secondary_recognizer": secondary_recognizer,
+                    "filler_words": filler_words,
+                    "low_confidence_threshold": low_confidence_threshold,
                 },
             )
 
@@ -2033,25 +2028,23 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
-    def asr_accuracy_estimate(
+    def asr_agreement(
         primary: Transcript | str | PathLike[str],
         secondary: Transcript | str | PathLike[str],
         spans: Intervals | Absent | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         resolution: Literal["recording", "spans"] = "recording",
-        calibration: AccuracyCalibration = UNSET,
-        primary_recognizer: Recognizer | None = None,
-        secondary_recognizer: Recognizer | None = None,
+        filler_words: tuple[str, ...] = UNSET,
+        low_confidence_threshold: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.AsrAccuracyEstimate` on the inputs: exactly `metrics.AsrAccuracyEstimate(model, **params)(...)`."""
-        return _metrics_AsrAccuracyEstimate(
+        """Run `metrics.AsrAgreement` on the inputs: exactly `metrics.AsrAgreement(model, **params)(...)`."""
+        return _metrics_AsrAgreement(
             model,
             resolution=resolution,
-            calibration=calibration,
-            primary_recognizer=primary_recognizer,
-            secondary_recognizer=secondary_recognizer,
+            filler_words=filler_words,
+            low_confidence_threshold=low_confidence_threshold,
             backend_params=backend_params,
         )(primary, secondary, spans)
 
@@ -4327,7 +4320,7 @@ _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
-_metrics_AsrAccuracyEstimate = metrics.AsrAccuracyEstimate
+_metrics_AsrAgreement = metrics.AsrAgreement
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection

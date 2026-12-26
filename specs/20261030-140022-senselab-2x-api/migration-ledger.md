@@ -98,9 +98,9 @@ Unported in Task 9b, at `36aa9615:src/senselab/utils/vllm_server.py`: `ensure_vl
 
 | 1.x module (alpha commit) | Moved to | Task |
 |---|---|---|
-| `src/senselab/audio/tasks/speech_to_text_evaluation/accuracy_estimate.py`, `data/accuracy_calibration.yaml` (`156acfc2`) | rewritten, not ported: `packages/senselab/src/senselab/metrics/tasks/` (`asr_accuracy.py`, `asr_accuracy_estimate.py`, `_edits.py`) and `metrics/data/asr_accuracy.yaml`; task `metrics.asr_accuracy_estimate`, result `accuracy-estimate@1` | #799 |
+| `src/senselab/audio/tasks/speech_to_text_evaluation/accuracy_estimate.py`, `data/accuracy_calibration.yaml` (`156acfc2`) | the measures, rewritten: `packages/senselab/src/senselab/metrics/tasks/` (`asr_agreement.py`, `_agreement.py`, `_edits.py`) and `metrics/data/asr_agreement.yaml`; task `metrics.asr_agreement`, result `recognizer-agreement@1`. The predicted error rate is withheld | #799 |
 
-Unported from that package, at `156acfc2`: `utils.py` `calculate_wer`, `calculate_mer`, `calculate_wil`, `calculate_wip` and `calculate_cer` (C-39; `metrics.wer` has the word error rate only). `exclude_fillers=False` is a calibration with no `filler_words`, and `calibration_path` is the `calibration` param. 1.x estimates whatever recognisers wrote the transcripts; the task withholds the estimate unless they are the ones of the fit. The mark of `src/senselab/audio/tasks/` above does not move: only this module was reconciled.
+Unported from that package, at `156acfc2`: `utils.py` `calculate_wer`, `calculate_mer`, `calculate_wil`, `calculate_wip` and `calculate_cer` (C-39; `metrics.wer` has the word error rate only). `exclude_fillers=False` is `filler_words: []`. Also unported: `predict_wer`, `load_calibration`, `calibration_path` and the fitted map, which holds only for the recognisers it was fitted on, while the task cannot read which call produced a transcript. Restoring them needs #850, #849 and #832. The mark of `src/senselab/audio/tasks/` above does not move: only this module was reconciled.
 
 ## Open 1.x work (2026-11-28, at Phase 4 planning)
 

@@ -1,13 +1,13 @@
-"""Write what 1.x estimates on random synthetic words, the golden of `metrics.asr_accuracy_estimate`.
+"""Write what 1.x measures on random synthetic words, the golden of `metrics.asr_agreement`.
 
 Usage, in the environment of a synced 1.x checkout of alpha `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`::
 
-    python benchmarks/asr_accuracy_golden_1x.py OUT.json
+    python benchmarks/asr_agreement_golden_1x.py OUT.json
 
 Each of `CASES` pairs is a primary of random words of `VOCABULARY` and a secondary that drops and replaces some of them,
 drawn from `random.Random(SEED)`. Every fourth primary has no confidences; in the others a word in ten has none. The
 record holds the words (text, start and end in seconds, confidence), three spans (the first third, the rest and one past
-the end), and 1.x's measures and estimates over the whole and over each span.
+the end), and 1.x's measures over the whole and over each span.
 """
 
 import argparse
@@ -40,9 +40,6 @@ COLUMNS = (
     "mean_confidence",
     "min_confidence",
     "low_confidence_fraction",
-    "estimated_wer",
-    "estimated_wer_low",
-    "estimated_wer_high",
 )
 SOURCE = (
     "senselab 1.x estimate_transcript_accuracy at 156acfc2a3befcca4d38fb44d240e61bd89c0ca5, "
@@ -83,7 +80,7 @@ def _line(rows: list[Row]) -> Any:  # noqa: ANN401 - 1.x's `ScriptLine`
 
 
 def main(out: Path) -> None:
-    """Estimate every case with 1.x and write the record to `out`."""
+    """Measure every case with 1.x and write the record to `out`."""
     from senselab.audio.tasks.speech_to_text_evaluation.accuracy_estimate import (  # noqa: PLC0415 - 1.x
         estimate_transcript_accuracy,
     )

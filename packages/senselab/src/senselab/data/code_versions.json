@@ -1,7 +1,7 @@
 {
     "format": "code-versions@2",
     "modules": {
-        "senselab._api.declarations": "7f1cde4007898f58a28bee23ed2efa3b2ad64c6dd8ed440daf9ed2d217fd2e4d",
+        "senselab._api.declarations": "286f954e7cdd3d9a99b138ee2cecc7108870c770fa3dc3a1b0c78c63fd3e0635",
         "senselab.audio.tasks.classify.common": "e288a76ee6afa29185247c986e5419b337202c363e74bc31f809bf0d3030ee85",
         "senselab.audio.tasks.classify.transformers": "9a4ef1184a527448882fad56a9cb66b66e8fa03baf926aaab6a9d51b0f1d236f",
         "senselab.audio.tasks.classify.transformers_backend": "8ef4d72e4ec617c9a56cf71b0b2a439f6828bbba9dfbd69e98b49c509874bcc1",
@@ -63,11 +63,11 @@
         "senselab.item_faults": "1b4cee15055bd7f0d75051ccde06bf1c2752c68f05ee97e49d19223b10b81fea",
         "senselab.labels.tasks.membership": "afe64aa770ba70c9c37a976c29e2d1d04822c34200dcd73ef81ca2b27cfee08f",
         "senselab.metrics.open_asr.normalizer": "35ccafe02983740e5190f6aa492e252fc224d33b50e50b2d63bf5a281f81a0fa",
+        "senselab.metrics.tasks._agreement": "8d9646b0206e99b2d726bd3c0fde0b7df4f2da64615c5f165610dd68b5f78128",
         "senselab.metrics.tasks._detection": "dc1a6a8be5c40e7734cc1aafb2320416ac50d5fac3a358b9170bcc83554f58f8",
         "senselab.metrics.tasks._edits": "ca3d952017013bc29c7539f68e13f9784110e073336ea5b0ba144a24cd6e4e1f",
         "senselab.metrics.tasks._worker": "9951b3b4fc66ea2dd28028c87c95efa0e61a18b5dc8025fd90141f6772255b9d",
-        "senselab.metrics.tasks.asr_accuracy": "2ff2bdde09d4c04156d42bdce755830ceee87497ab41545334e92446c3c0eeff",
-        "senselab.metrics.tasks.asr_accuracy_estimate": "2f879f7e9e757ecde18d8603b88bb736a5606476240c341fd8a39a2a3282f0c6",
+        "senselab.metrics.tasks.asr_agreement": "e8b7fe9a6f8bc9d66691de497e054d261f34bce10842940b5a1caf5026ab78ad",
         "senselab.metrics.tasks.der": "196253ba22aa40b27046695bda4e1b005bb706175ad884bc579eaa68f74f9903",
         "senselab.metrics.tasks.eer": "65ed279c54ffec14487693c54db430c1f413bc1cfd16ce2904ae3dee8da4f822",
         "senselab.metrics.tasks.event_detection": "8ec8f74dced0d5324b6040ff93e88f3a41b29bc3a812bb7112d3a470259440ec",
@@ -131,7 +131,7 @@
         "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
         "senselab/data/server_settings/localize_events_vllm.yaml": "5b0d08e7dd425de45d97b72fe05a1b1eb6e7f1f897b6fb7d832771edc7a8fd10",
         "senselab/data/server_settings/pii_spans_vllm.yaml": "73a7365b251442b9f91dec63c287956fdf452c93fbc44ee4c1298eec9d286aba",
-        "senselab/metrics/data/asr_accuracy.yaml": "beb9584d3452a5f91b4082ac33c2efc3f12fcbd453e60f9208e1e37994c434f5",
+        "senselab/metrics/data/asr_agreement.yaml": "8d58b09d93025b86099eb7a64685b48907be90013487d449ce62dcb16e6d7ebe",
         "senselab/metrics/data/detection.yaml": "b83b889b1fadd27a6ecb4322ac26123e6f9574246e1daec8ee0b8cc7e062c477",
         "senselab/metrics/data/open_asr_english.json": "6b42696b7c9bda7a4735e2d0e3440eac2b4d0b7f2c80d846ccf12573221d2262",
         "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
@@ -159,10 +159,10 @@
         "senselab_core.kernel.plan": "9588953af1068e782ea8f42afb8c80337d476b330fbe46ed16b69b19abcceef2",
         "senselab_core.kernel.prov": "b7b95324564999f3e754ea1146cfaedca10be5b17990016a9788c66c2ecd0f47",
         "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
-        "senselab_core.kernel.results": "2bdd09764a091c73a77e70e92c4af0d6d3e204e302cecffa1f53de99d916fedd",
+        "senselab_core.kernel.results": "1ed36749343486ec18b08f3ae9e285c84555888bee9557c7aebd6c866d516622",
         "senselab_core.kernel.signals": "d324d49869c6f81d6e01c23cbaf391e69f50b2f83c2af44068ddfd2c8db8e5a8",
         "senselab_core.kernel.time": "d9dd11f73b42245997d7e506d56fd0bbd81a0c8a221ec1cc7e486afc21853be0",
-        "senselab_core.kernel.wire": "ba3095094db61dd0bccc7611a4141eabe78ba3d378a9f1e0be2a37c786960e30",
+        "senselab_core.kernel.wire": "7a688e9174f484360e9b15ed1d0ea01e2fbb3c3b74e8c7058515c760769194b1",
         "senselab_core.runtime.audio_io": "413ee8b8739cfda9f3df1e8cdf0c76080fe6f4b2dc143e8f15b89163ba2984b7",
         "senselab_core.runtime.bep028": "e85a9691a954eb5615587c440eab2b7a2e0c09d538e47f31793b7252e5a1ec17",
         "senselab_core.runtime.calibration": "c6a9cc7512f50d2e6d9e66abd3e9c7d24198395b4b712aa6d98dab64e46e2dd6",
@@ -1359,18 +1359,18 @@
                 "senselab_worker.units"
             ]
         },
-        "metrics.asr_accuracy_estimate": {
+        "metrics.asr_agreement": {
             "version": "1",
             "sources": [
                 "senselab.item_faults",
+                "senselab.metrics.tasks._agreement",
                 "senselab.metrics.tasks._edits",
                 "senselab.metrics.tasks._worker",
-                "senselab.metrics.tasks.asr_accuracy",
-                "senselab.metrics.tasks.asr_accuracy_estimate",
+                "senselab.metrics.tasks.asr_agreement",
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",
                 "senselab.untimed",
-                "senselab/metrics/data/asr_accuracy.yaml",
+                "senselab/metrics/data/asr_agreement.yaml",
                 "senselab_core.kernel._base",
                 "senselab_core.kernel.absent",
                 "senselab_core.kernel.dataset_profile",
@@ -1401,18 +1401,18 @@
                 "senselab_worker.units"
             ]
         },
-        "metrics.asr_accuracy_estimate/numpy-asr-accuracy-estimate": {
+        "metrics.asr_agreement/numpy-asr-agreement": {
             "version": "1",
             "sources": [
                 "senselab.item_faults",
+                "senselab.metrics.tasks._agreement",
                 "senselab.metrics.tasks._edits",
                 "senselab.metrics.tasks._worker",
-                "senselab.metrics.tasks.asr_accuracy",
-                "senselab.metrics.tasks.asr_accuracy_estimate",
+                "senselab.metrics.tasks.asr_agreement",
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",
                 "senselab.untimed",
-                "senselab/metrics/data/asr_accuracy.yaml",
+                "senselab/metrics/data/asr_agreement.yaml",
                 "senselab_core.kernel._base",
                 "senselab_core.kernel.absent",
                 "senselab_core.kernel.dataset_profile",

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
-    "AsrAccuracyEstimate",
+    "AsrAgreement",
     "Der",
     "Eer",
     "EventDetection",
@@ -18,7 +18,7 @@ __all__ = [
     "ResampleError",
     "SpanF1",
     "Wer",
-    "asr_accuracy_estimate",
+    "asr_agreement",
     "der",
     "eer",
     "event_detection",
@@ -31,7 +31,7 @@ __all__ = [
 if TYPE_CHECKING:
     from senselab._api.generated import metrics as _namespace
 
-    AsrAccuracyEstimate = _namespace.AsrAccuracyEstimate
+    AsrAgreement = _namespace.AsrAgreement
     Der = _namespace.Der
     Eer = _namespace.Eer
     EventDetection = _namespace.EventDetection
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     ResampleError = _namespace.ResampleError
     SpanF1 = _namespace.SpanF1
     Wer = _namespace.Wer
-    asr_accuracy_estimate = _namespace.asr_accuracy_estimate
+    asr_agreement = _namespace.asr_agreement
     der = _namespace.der
     eer = _namespace.eer
     event_detection = _namespace.event_detection

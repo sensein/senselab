@@ -1,7 +1,7 @@
-"""Result types: annotations, embeddings, intervals, accuracy, events, transcripts, text spans, trials and metrics."""
+"""Result types: annotations, embeddings, intervals, agreement, events, transcripts, text spans, trials and metrics."""
 
 from collections.abc import Iterator
-from typing import Annotated, ClassVar, Literal, Protocol, runtime_checkable
+from typing import Annotated, ClassVar, Protocol, runtime_checkable
 
 import numpy
 from pydantic import BeforeValidator, Field, Strict, model_validator
@@ -188,46 +188,16 @@ class Intervals(Formatted):
         return self
 
 
-RecognizerMatch = Literal["as-fitted", "not-as-fitted", "undeclared"]
-"""How the declared recognisers compare with those a calibration was fitted on."""
+class RecognizerAgreement(Formatted):
+    """How far two recognisers' transcripts of one recording agree, over each of some spans.
 
-
-class AccuracyBasis(Frozen):
-    """What an accuracy estimate rests on: its `calibration`, the interval's nominal coverage, and `recognizers`."""
-
-    calibration: NonEmptyStr
-    interval_coverage: Annotated[FiniteFloat, Field(gt=0, lt=1)]
-    recognizers: RecognizerMatch
-
-
-class AccuracyEstimate(Formatted):
-    """The accuracy of a transcript predicted without a reference, over each of some spans, with its `basis`.
-
-    `measures` are what was measured: how two recognisers disagree, and their confidences. `estimate` is the error rate
-    the calibration predicts from them and its interval, over the same spans. It is a prediction, not a measured error
-    rate, and is `Absent` unless `basis.recognizers` is `as-fitted`.
+    `measures` are what was measured, a row per span. `estimate` says why no error rate is predicted from them.
     """
 
-    format: FormatTag = "accuracy-estimate@1.0"
+    format: FormatTag = "recognizer-agreement@1.0"
 
     measures: Intervals
-    estimate: Intervals | Absent
-    basis: AccuracyBasis
-
-    @model_validator(mode="after")
-    def _predicts_when_fitted(self) -> "AccuracyEstimate":
-        withheld = isinstance(self.estimate, Absent)
-        if withheld == (self.basis.recognizers == "as-fitted"):
-            raise ValueError(
-                f"an estimate is given for recognizers as fitted and only them; these are {self.basis.recognizers!r}"
-            )
-        if not isinstance(self.estimate, Absent) and _spans_of(self.estimate) != _spans_of(self.measures):
-            raise ValueError("the estimate and the measures are over different spans")
-        return self
-
-
-def _spans_of(held: Intervals) -> tuple[object, ...]:
-    return held.start_ns.tolist(), held.end_ns.tolist(), held.label.tolist(), held.clock_id, held.time_step_ns
+    estimate: Absent
 
 
 class Events(Formatted):

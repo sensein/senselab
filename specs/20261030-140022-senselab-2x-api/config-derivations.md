@@ -416,7 +416,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
-`accuracy-estimate@1` is not listed, so every policy hashes it exact: it has no `close` field of its own, only values nested in it that do. The cost is a miss, never a wrong hit.
+`recognizer-agreement@1` is not listed, so every policy hashes it exact: it has no `close` field of its own, only values nested in it that do. The cost is a miss, never a wrong hit.
 
 A frame tolerance (`{close: frames, frames: n}` in comparison.yaml, or the run config's `thresholds.<type>.frames`)
 becomes a `FrameGrid` of `n` frames, resolved per value to the `Grid` of step `n * time_step_ns` and `relative` 0;
@@ -477,7 +477,7 @@ The step a backend writes is read from its model, never written as a literal:
 
 No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
 
-`accuracy-estimate@1` compares its basis `exact`: a calibration, a nominal coverage and a match are chosen or decided, not computed. Its tables compare as the `intervals@3` they are.
+`recognizer-agreement@1` compares only its format by a rule of its own; its measures compare as the `intervals@3` and its `estimate` as the `absent@1` they are.
 
 `accelerometry@1` compares its samples `exact`, not under the run config's `samples` threshold: that threshold is audio's, in full-scale units, and means a different physical tolerance in `g` and in `m/s^2` (see identity_policies.yaml, R-346).
 
@@ -742,59 +742,28 @@ The temporal IoU at which precision, recall and F1 count a detection as a match 
 
 How many frames of the reference's `time_step_ns` two events may be apart and still match when a call gives none: 1, the slack `runtime/data/comparison.yaml` grants a model's event times (`time_ns: {close: frames, frames: 1}`). 1.x's `event_prf` has no default (`tol_s` is required); a call states the tolerance it means.
 
-## packages/senselab/src/senselab/metrics/data/asr_accuracy.yaml
+## packages/senselab/src/senselab/metrics/data/asr_agreement.yaml
 
-**Every value is inherited from 1.x** (`src/senselab/audio/tasks/speech_to_text_evaluation/` at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; derived in `specs/20261017-104000-asr-apple-silicon/design.md` section 5, commit `31b5e8f1a8c0bb83b457424961bc1324ecdd3a06`). **None is fitted, or checked, on a transcript of a 2.x backend.** `metrics.asr_accuracy_estimate` therefore withholds the estimate unless the caller declares exactly the recognisers below.
+Both values are inherited from 1.x (`src/senselab/audio/tasks/speech_to_text_evaluation/data/accuracy_calibration.yaml` at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; derived in `specs/20261017-104000-asr-apple-silicon/design.md` section 5, commit `31b5e8f1a8c0bb83b457424961bc1324ecdd3a06`). **Neither is fitted, or checked, on a transcript of a 2.x backend.**
 
-Limits of the 1.x fit: two meetings of one corpus in four speaking conditions, and some left-out recordings share content with others, so leaving one out holds out a condition, not a corpus. 1.x advises reading the estimate as a ranking until it is checked on hand-transcribed minutes of the target recordings.
-
-### name
-
-The pair and the corpus of the fit, as 1.x names it; `basis.calibration` carries it.
-
-### version
-
-1: the 1.x fit, unchanged. A refit takes a new version.
-
-### primary
-
-The recogniser whose error rate was fitted, run through 1.x on an Apple M1 Pro. `revision` is empty because the fit loaded the model without one and recorded none. In `runtime` the device, dtype and windows are the 1.x spec's; the package versions are those of the 1.x venv lock at the spec's commit, as the run recorded none.
-
-The 2.x `crisperwhisper` backend does not count as this recogniser: same versions, engine and strategy, but its weights (`de0369c8a68025b7f6e86387b6eb5a3b369787c8`) are not established to be the fit's.
-
-### secondary
-
-The recogniser compared with it, from the same run; `revision` and `runtime` as for `primary`.
-
-The 2.x `qwen-asr` backend does not count as this recogniser: it runs in float32 and does not cut audio into 30 s chunks. The 1.x spec measured WER 0.517 with 180 s chunks against 0.220 with 30 s, and disagreement is the main term of the map.
+The rest of that 1.x file, a linear map from these measures to an error rate, is not packaged. It was fitted on two recognisers as 1.x ran them, the task cannot read which call produced a transcript, and no 2.x backend is established to run as they did. `metrics.asr_agreement` therefore predicts no error rate. Restoring it needs #850 (a port that declares a read of its producing call's provenance), #849 (workers record their real precision) and #832 (the refit).
 
 ### filler_words
 
-Hesitations, removed from both transcripts and from the reference in the fit, since one recogniser writes them and the other leaves them out inconsistently. The list is a choice of 1.x, not fitted. It belongs to the calibration because the map holds only for words counted as the fit counted them.
+Hesitations, removed from both transcripts, since one recogniser writes them and another leaves them out inconsistently. The list is a choice of 1.x, not fitted.
 
 ### low_confidence_threshold
 
-0.45: the highest confidence on a 0.05 grid below which the primary's words were wrong at least half the time (51 % below 0.45, 47 % below 0.50), over the fit's 18,082 words. It sets `low_confidence_fraction` only, not the estimate. That measure is reported for every recogniser, so for any but the fit's the threshold is unfitted.
+0.45: the highest confidence on a 0.05 grid below which the words of 1.x's CrisperWhisper 2.0 turbo were wrong at least half the time (51 % below 0.45, 47 % below 0.50), over 18,082 words of AMI meetings. It sets `low_confidence_fraction` only, and is unfitted for any other recogniser.
 
-### with_confidence
+## packages/senselab/tests/metrics/asr_agreement_test.py
 
-Word-weighted least squares on 285 windows of about 30 s from six recordings (3.5 h) made from the AMI test meetings EN2002a and EN2002b: all speakers, the two most talkative, all with pink noise at 5 dB, two with pink noise at 10 dB. True window WER was 0.01 to 1.00, median 0.47. Leaving one recording out: Pearson r 0.949, mean absolute error 0.067. `residual_quantile` is the 80th percentile of the absolute left-out residual times the square root of the word count. That the interval narrows as one over that root was checked on windows, not on whole recordings or on spans of a few words.
-
-### confidence_free
-
-The same windows and method without the confidence term, for a primary that has no word confidences: r 0.948, error 0.067.
-
-### interval_coverage
-
-0.8: nominal, the percentile `residual_quantile` is taken at; a choice. The 1.x spec's 0.789, leaving one recording out, was measured with the narrower in-sample quantiles (0.807 and 0.827, `fit_calibration.py`), not with the 0.831 and 0.857 shipped here. Those are the 80th percentile of the left-out residuals themselves, so on the same windows they cover 0.8 by construction; no independent recording has checked them.
-
-## packages/senselab/tests/metrics/asr_accuracy_test.py
-
-- **Golden cases** (`data/asr_accuracy_1x.json`, written by `benchmarks/asr_accuracy_golden_1x.py` in a 1.x checkout at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; a rerun gives the same bytes): 12 pairs, 1.x's output on random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. The script's vocabulary, gaps, word lengths and shares of words dropped, replaced and scored are choices, not measured: enough to give both maps (every fourth pair has no confidences), spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
+- **Golden cases** (`data/asr_agreement_1x.json`, written by `benchmarks/asr_agreement_golden_1x.py` in a 1.x checkout at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; a rerun gives the same bytes): 12 pairs, 1.x's measures of random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. The script's vocabulary, gaps, word lengths and shares of words dropped, replaced and scored are choices, not measured: enough to give primaries with and without confidences, spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
 - **`abs=1e-12`** on them: both sides do the same double-precision arithmetic on values of at most a few units or on exact counts, so the bound allows rounding only. It is not a measured tolerance.
 - **`max_size=80`** of the edit-distance property: past 64, so that the bit-parallel row is longer than one machine word.
 - **`extent_s` 1000**: longer than every synthetic transcript, so every word lies in the extent. `PRIMARY`, `SECONDARY` and the span bounds are invented, chosen so that the counts can be checked by hand.
-- **The pinned calibration values** are 1.x's, restated so that an edit of the data file fails a test.
+- **The property that no estimate is given** draws up to 6 words and 3 spans, inside the first 10 s: small choices, enough to give empty, unscored and overlapping cases.
+- **The pinned defaults** are 1.x's, restated so that an edit of the data file fails a test.
 
 ## benchmarks/exit/exit.yaml
 
@@ -876,7 +845,7 @@ Three synthetic sentences carrying a name, a phone number, an address and a card
 
 ### content
 
-The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted, or a calibration not fitted for the recognisers a call declares), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). `no-video` (the file has no video stream), `no-frames` (its video stream decodes no frame) and `unreadable` (`ffprobe` cannot read the container), of `video.standardize`: the item cannot have the value, so the absence is a result and is reused. They are the 1.x error codes of those names; `empty-file`, `no-pts`, `encode-failed` and `timeout` are content faults, a failure of the call and not a property of the item, and `ffmpeg-missing` is the env's (an infrastructure fault). A new content cause is a new entry here, not a string a task invents.
+The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `no-verified-producer` (a prediction holds only for the models it was fitted on, and the task cannot read which call produced its input: the `estimate` of `metrics.asr_agreement`), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). `no-video` (the file has no video stream), `no-frames` (its video stream decodes no frame) and `unreadable` (`ffprobe` cannot read the container), of `video.standardize`: the item cannot have the value, so the absence is a result and is reused. They are the 1.x error codes of those names; `empty-file`, `no-pts`, `encode-failed` and `timeout` are content faults, a failure of the call and not a property of the item, and `ffmpeg-missing` is the env's (an infrastructure fault). A new content cause is a new entry here, not a string a task invents.
 
 ### environment
 
