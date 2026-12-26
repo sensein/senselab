@@ -9,12 +9,14 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from senselab_core.testing.pools import worker_peaks
+from senselab_core.testing.pools import Poller, worker_peaks
+from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 
 pytestmark = pytest.mark.logic
 
 SCRIPT = Path(__file__).resolve().parents[4] / "benchmarks" / "scale" / "warm_pool.py"
-POLL_S, FIRST_S, SMALL, LARGE, JOBS, RATIO, POLLS = 30.0, 0.25, 100, 10000, 8, 1.2, 8.0
+POLL_S, SMALL, LARGE, JOBS, RATIO = 30.0, 100, 10000, 8, 1.2
+ON_TIME = {"polls": 2, "scheduled": 3, "waits": [[0.25, 0.25, 0.1], [2.0, 0.5, 2.0]]}
 
 
 def _module() -> ModuleType:
@@ -39,18 +41,18 @@ def _doc(items: int, jobs: int, measured: tuple[float, int, float], iqr: float) 
     }
 
 
-def _calls(wait: float) -> dict[str, Any]:
-    pool = {"poll_s": POLL_S, "first_poll_s": FIRST_S}
-    return {"task": "fake.echo", "calls": SMALL, "pool": pool, "wait_s": {"n": SMALL - 1, "median": wait, "iqr": 0.0}}
+def _calls(report: dict[str, Any]) -> dict[str, Any]:
+    polls = [{"claim": ON_TIME, "report": ON_TIME}, {"claim": ON_TIME, "report": report}]
+    return {"task": "fake.echo", "calls": SMALL, "wait_s": {"n": 2, "median": POLL_S, "iqr": 0.0}, "polls": polls}
 
 
-def _rows(docs: list[dict[str, Any]], wait: float = POLLS * FIRST_S) -> dict[str, bool]:
-    found = _module().verdict([*docs, _calls(wait)], SMALL, LARGE, JOBS, RATIO, POLLS)
+def _rows(docs: list[dict[str, Any]], report: dict[str, Any] = ON_TIME) -> dict[str, bool]:
+    found = _module().verdict([*docs, _calls(report)], SMALL, LARGE, JOBS, RATIO)
     return {r["row"]: r["pass"] for r in found["rows"]}
 
 
 def test_every_row_passes_inside_its_bound() -> None:
-    """A wait of `POLLS` first polls, a peak within the ratio and a slope under the spread pass all three rows."""
+    """Calls found on schedule, however many seconds that took, a peak within the ratio and a slope under the spread."""
     docs = [_doc(SMALL, 1, (1.0, 100, 0.010), 0.004), _doc(LARGE, 1, (1.0, 110, 0.010), 0.004)]
     docs.append(_doc(SMALL, JOBS, (1.0, 100, 0.010 + 0.0001 * (JOBS - 1)), 0.004))
     assert _rows(docs) == {"wait": True, "peak": True, "slope": True}
@@ -73,11 +75,32 @@ def test_a_row_past_its_bound_fails_alone(
     assert rows[row] is False and all(v for k, v in rows.items() if k != row)
 
 
-def test_a_wait_of_half_the_longest_poll_fails_its_row_alone() -> None:
-    """The time a warm call spends outside its own work is held to the first poll, not to `poll_s`."""
-    docs = [_doc(SMALL, 1, (1.0, 100, 0.01), 0.004), _doc(LARGE, 1, (1.0, 100, 0.01), 0.004)]
-    docs.append(_doc(SMALL, JOBS, (1.0, 100, 0.01), 0.004))
-    assert _rows(docs, POLL_S / 2) == {"wait": False, "peak": True, "slope": True}
+@pytest.mark.parametrize(
+    "late", [{"polls": 4}, {"waits": [[0.25, 0.25, 0.1], [2.1, 0.5, 2.0]]}], ids=["a-poll-too-many", "a-wait-too-long"]
+)
+def test_a_call_off_its_poll_schedule_fails_the_wait_row_alone(late: dict[str, Any]) -> None:
+    """One part of one call past its scheduled polls, or with a wait past its step and its listing cost's, fails."""
+    docs = [_doc(items, jobs, (1.0, 100, 0.01), 0.004) for items, jobs in ((SMALL, 1), (LARGE, 1), (SMALL, JOBS))]
+    assert _rows(docs, {**ON_TIME, **late}) == {"wait": False, "peak": True, "slope": True}
+
+
+def test_the_polls_of_a_call_count_from_the_progress_before_it_was_found() -> None:
+    """Waits of 1, 2 and 4 s: what is there at 2.5 s is found by the third poll, one spare; a fifth is late."""
+    module = _module()
+    poller = Poller(PoolSettings(first_poll_s=1.0, poll_s=60.0))
+
+    def found_after(waits: list[float]) -> dict[str, Any]:
+        at = 100.0
+        poller.log = [(50.0, "progress", 0.0), (60.0, "poll", 0.0), (at, "progress", 0.0)]
+        for wait in waits:
+            poller.log += [(at + 0.01, "step", wait), (at + 0.02, "wait", wait), (at + wait, "poll", 0.0)]
+            at += wait
+        poller.log[-1] = (at, "progress", 0.0)
+        return dict(module.polled(poller, ready=102.5, by=at + 1.0))
+
+    third, fifth = found_after([1.0, 2.0, 4.0]), found_after([1.0, 2.0, 4.0, 8.0, 16.0])
+    assert third == {"polls": 3, "scheduled": 3, "waits": [[1.0, 1.0, 0.0], [2.0, 2.0, 0.0], [4.0, 4.0, 0.0]]}
+    assert module.on_schedule(third) and fifth["polls"] == 5 and not module.on_schedule(fifth)
 
 
 def test_a_missing_or_unfinished_run_fails_its_rows() -> None:
