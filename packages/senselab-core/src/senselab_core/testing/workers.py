@@ -13,6 +13,7 @@ from senselab_core.runtime.execution.workers import PRECISION, Server, expected_
 from senselab_core.runtime.hardware import probe_hardware, visible_gpus
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.licenses import license_record
+from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 
@@ -97,9 +98,12 @@ class RealWorkers:
             if server.attestation != expected:
                 raise ValueError(f"the server of {server.label} attests other than its lock declares")
             return server_worker(backend, init, server)
-        from senselab_core.runtime.execution.providers import open_worker  # noqa: PLC0415 - pydra, imported on use
+        from senselab_core.runtime.execution.providers import open_backend_worker  # noqa: PLC0415 - pydra, on use
 
-        worker = open_worker(env.python, backend.worker, init=init, request_timeout=self.profile.timeouts.request_s)
+        declared = network_variables(self.profile.network)
+        worker = open_backend_worker(
+            env.python, backend, declared, init=init, request_timeout=self.profile.timeouts.request_s
+        )
         self.started.append(worker)
         return worker
 

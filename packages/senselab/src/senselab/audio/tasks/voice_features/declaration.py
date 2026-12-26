@@ -54,7 +54,7 @@ class VoiceFeaturesParams(TaskParams):
 class VoiceFeatures:
     """Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column of each.
 
-    Under `output="track"`, `features` is `Absent` (`not-measured`) and `tracks` is one recording of irregular groups,
+    Under `output="track"`, `features` is `Absent` (`not-requested`) and `tracks` is one recording of irregular groups,
     one per analysis, at its frame times, a missing frame NaN; under `summary`, `tracks` is `Absent`. A feature the
     recording leaves undefined is NaN (a missing value). `praat` takes mono 16 kHz audio, so resample first, and is the
     default backend; `opensmile` is not for commercial use. Measure spans of a recording by cropping it first.

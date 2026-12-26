@@ -30,10 +30,13 @@ CONTENT = (
     "no-speech",
     "out-of-protocol",
     "not-measured",
+    "not-requested",
     "no-video",
+    "no-audio",
     "no-frames",
     "unreadable",
     "too-short",
+    "too-long",
 )
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]

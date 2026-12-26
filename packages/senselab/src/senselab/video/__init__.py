@@ -11,8 +11,10 @@ from senselab._api.namespaces import generated_attribute
 
 __all__ = [
     "Embeddings",
+    "LocalizeEvents",
     "Standardize",
     "embeddings",
+    "localize_events",
     "standardize",
 ]
 
@@ -20,8 +22,10 @@ if TYPE_CHECKING:
     from senselab._api.generated import video as _namespace
 
     Embeddings = _namespace.Embeddings
+    LocalizeEvents = _namespace.LocalizeEvents
     Standardize = _namespace.Standardize
     embeddings = _namespace.embeddings
+    localize_events = _namespace.localize_events
     standardize = _namespace.standardize
 
 

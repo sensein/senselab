@@ -23,7 +23,7 @@ from senselab.audio.tasks.voice_features.common import (
     duration_ns,
     intervals_wire,
 )
-from senselab.item_faults import NOT_MEASURED, raise_injected, wire_audio
+from senselab.item_faults import NOT_REQUESTED, raise_injected, wire_audio
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.opensmile"
 HARMONIC = "H"
@@ -201,7 +201,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                         "features": intervals_wire(
                             features, [UNITS[f] for f in features], values, clock_id, length, round(NS_PER_S / rate)
                         ),
-                        "tracks": NOT_MEASURED,
+                        "tracks": NOT_REQUESTED,
                     }
                 }
             )

@@ -203,6 +203,17 @@
             "rdfs:comment": "How the activity's video encoder produced its output: the mode (remux, audio-only or encode) and the encoder."
         },
         {
+            "@id": "senselab:validation",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "What the activity's backend counted while validating its model's reply: the backend and each count by name (items dropped, repaired or refused)."
+        },
+        {
             "@id": "senselab:nodeId",
             "@type": "rdf:Property",
             "rdfs:domain": {

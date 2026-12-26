@@ -17,9 +17,10 @@ from scipy import signal as scipy_signal
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import ChannelInfo, RegularSeries, frame_at
+from senselab_core.kernel.signals import ChannelInfo, RegularSeries
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import UnsupportedInput
+from senselab_worker.units import frame_at
 
 from senselab.signal.tasks import rescale, series
 from senselab.signal.tasks.floor import FLOOR_AMPLITUDE, FLOOR_DBFS

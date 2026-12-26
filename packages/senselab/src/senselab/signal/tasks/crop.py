@@ -11,9 +11,9 @@ import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Sequenced, SourceReader, frame_at
+from senselab_core.kernel.signals import Sequenced, SourceReader
 from senselab_worker.faults import ContentFault
-from senselab_worker.units import NS_PER_S
+from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab.signal.tasks import series
 
@@ -52,7 +52,8 @@ class Crop:
 
     A video is cut by the `pyav` backend, and nothing is written: a clip is its source file with a span on the
     source's clock, and a clip of a clip is a span of the same source. A clip's identity is the root of its source's
-    frames and audio packets in the span, so clips of equal frames cut from two containers are one value.
+    frames in the span, so clips of equal frames cut from two containers, or at two spans, are one value; its audio
+    is not in it, and a task that reads the span's audio keys the span as well (`TaskSpec.span_keyed`).
     """
 
     inputs = {"series": Sequenced, "spans": Intervals}

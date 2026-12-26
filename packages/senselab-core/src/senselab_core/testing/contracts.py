@@ -44,6 +44,7 @@ from senselab_worker.files import OUTPUT_DIR_KEY
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
     BackendSpec,
@@ -64,7 +65,7 @@ from senselab_core.runtime.licenses import LockRecords, backend_license, check_l
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.synth_video import VIDEO_ALIGN, contract_outputs, contract_video
+from senselab_core.testing.synth_video import AVI_FPS, VIDEO_ALIGN, contract_frames, contract_outputs, contract_video
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
@@ -183,6 +184,20 @@ def _video(item: str, port: str) -> dict[str, Any]:
 
 def _digits(item: str, port: str) -> int:
     return int(identity_digest("contract-probe@1", [item, port])[:4], 16)
+
+
+def video_frames(item: str, port: str) -> int:
+    """Return the frame count of the contract video of `item` on `port`."""
+    return contract_frames(_digits(item, port))
+
+
+def _recording_audio(inputs: dict[str, Any], types: Mapping[str, str], item: str) -> dict[str, Any]:
+    """Return `inputs` with each audio beside a video replaced by a tone as long as the longest video: one recording."""
+    videos = [p for p, t in types.items() if t == "Video"]
+    if not videos:
+        return inputs
+    frames = -(-max(video_frames(item, p) for p in videos) * AUDIO_RATE // AVI_FPS)
+    return {p: _audio(item, p, frames) if types[p] == "Audio" else v for p, v in inputs.items()}
 
 
 CONTRACT_STEP_NS = 1  # invariant: a nanosecond grid holds any time a contract value carries
@@ -434,6 +449,10 @@ def contract_cases(
 Start = Callable[[TaskSpec, BackendSpec], AbstractContextManager[Any]]
 """Starts a worker of a backend for a task and stops it on exit: what `batch_invariance_cases` runs requests on."""
 
+NOT_REQUESTED: Final = "not-requested"
+"""The `Absent` cause of an output the call's params chose not to compute (`absent_causes.yaml`)."""
+ABSENT_FORMAT: Final = Absent.model_fields["format"].default
+"""The format tag of an `Absent` wire form."""
 LENGTH_CYCLE: Final = 4  # invariant: item i's audio is (1 + i % 4) contract lengths, so every batch mixes lengths
 """How many audio lengths the items of a batch-invariance case cycle through."""
 
@@ -457,8 +476,10 @@ def batch_invariance_cases(
     starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
     runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`), each request carrying the
     backend's default params as a pool call sends them (`backend_params`; its evidence records their
-    `catalogue.backend_params_digest`). Every item must succeed alone with every output port holding content
-    (`compare.holds_content`), and its batched outputs must agree with them under `thresholds` (the packaged run
+    `catalogue.backend_params_digest`). Every item must succeed alone and fill an output port, and every port must
+    hold content (`compare.holds_content`) on all but the backend's `empty_outputs_allowed` items, a port every item
+    answers `Absent` of cause `not-requested` being satisfied; its batched outputs must agree with them under
+    `thresholds` (the packaged run
     config's when None) by `compare`. An audio input is a prefix of `speech` (mono samples at `AUDIO_RATE`), the
     items' lengths cycling through `LENGTH_CYCLE` fractions of it; without `speech`, a tone of that many
     `AUDIO_FRAMES`.
@@ -504,9 +525,40 @@ def _batch_items(
         return WIRE_INPUTS[kind](f"i{i}", port)
 
     return [
-        {"id": f"i{i}", "inputs": _on_one_clock({p: _formed(task, p, value(i, p, kind)) for p, kind in types.items()})}
+        {
+            "id": f"i{i}",
+            "inputs": _on_one_clock(
+                _recording_audio(
+                    {port: _formed(task, port, value(i, port, kind)) for port, kind in types.items()}, types, f"i{i}"
+                )
+            ),
+        }
         for i in range(count)
     ]
+
+
+def _not_requested(value: object) -> bool:
+    """Whether wire form `value` is an `Absent` of cause `NOT_REQUESTED`: an output the params chose not to compute."""
+    return isinstance(value, Mapping) and value.get("format") == ABSENT_FORMAT and value.get("cause") == NOT_REQUESTED
+
+
+def _check_filled(outputs: Sequence[Mapping[str, Any]], allowed: int) -> None:
+    """Check that each item fills a port, and that every port is filled on all but `allowed` of the items' `outputs`.
+
+    A port that every item answers `NOT_REQUESTED` is satisfied; any other `Absent` is empty.
+
+    Raises:
+        AssertionError: naming the item that fills no port, or the port and how many items left it empty.
+    """
+    for port in sorted({port for one in outputs for port in one}):
+        if all(_not_requested(one.get(port)) for one in outputs):
+            continue
+        empty = sum(1 for one in outputs if not holds_content(one.get(port)))
+        assert empty <= allowed, (
+            f"port {port!r} is empty for {empty} of {len(outputs)} items alone; the backend allows {allowed}"
+        )
+    for i, one in enumerate(outputs):
+        assert any(holds_content(value) for value in one.values()), f"item i{i} fills no output port alone"
 
 
 def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's settings
@@ -526,8 +578,7 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
         alone = [worker.run([item], params)[0] for item in items]
         for item, one in zip(items, alone, strict=True):
             assert "outputs" in one, f"item {item['id']} failed alone: {one.get('error')}"
-            hollow = sorted(port for port, value in one["outputs"].items() if not holds_content(value))
-            assert not hollow, f"item {item['id']} gives empty output ports {hollow} alone"
+        _check_filled([one["outputs"] for one in alone], backend.empty_outputs_allowed)
         for size in sizes:
             batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
             for item, one, many in zip(items, alone, batched, strict=True):
@@ -854,14 +905,17 @@ def contract_items(
     """Return one contract item per id of `ids`, holding a wire value for each input port of `task`.
 
     A port is of the type `backend` reads it as (`BackendSpec.inputs_for`). An item with one anchored recording has
-    every other input on the recording's clock, as inputs of one recording are.
+    every other input on the recording's clock, as inputs of one recording are; an audio beside a video lasts as long
+    as the video (`_recording_audio`).
     """
     types = task.inputs if backend is None else backend.inputs_for(task)
     missing = sorted(set(types.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
     items = []
     for i in ids:
-        inputs = {port: _formed(task, port, WIRE_INPUTS[t](i, port)) for port, t in types.items()}
+        inputs = _recording_audio(
+            {port: _formed(task, port, WIRE_INPUTS[t](i, port)) for port, t in types.items()}, types, i
+        )
         items.append({"id": i, "inputs": _on_one_clock(inputs)})
     return items
 
@@ -957,11 +1011,12 @@ def _comparable(value: object) -> object:
 @contextlib.contextmanager
 def _stub_worker(backend: BackendSpec, scratch: Path) -> Iterator[WorkerClient]:
     """Yield the backend's worker, loaded once on its stub with arrays under `scratch`; stop it on exit."""
-    from senselab_core.runtime.execution.providers import open_worker  # noqa: PLC0415 - pydra, imported on use
+    from senselab_core.runtime.execution.providers import open_backend_worker  # noqa: PLC0415 - pydra, on use
 
-    with open_worker(
+    with open_backend_worker(
         source_tree_python(),
-        backend.worker,
+        backend,
+        {},
         init=thawed(backend.load_stub),
         array_parent=scratch,
         load_timeout=WORKER_TIMEOUT_S,

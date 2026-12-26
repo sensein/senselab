@@ -64,15 +64,24 @@ def on_video_clock(placed: Placed) -> numpy.ndarray:
     return numpy.concatenate([numpy.zeros((channels, pad), dtype=numpy.float32), placed.samples], axis=1)
 
 
+class NoAudioStream(ContentFault):
+    """The video has no audio stream: its audio is `Absent` (`no-audio`), a result, not a failure of the call."""
+
+
+NO_AUDIO: dict[str, Any] = {"format": "absent@1.0", "cause_class": "content", "cause": "no-audio", "source": None}
+"""The wire form of the audio of a video with no audio stream."""
+
+
 def choose_audio(streams: Sequence[Mapping[str, Any]], stream: int | None) -> Mapping[str, Any]:
     """Return the audio stream `stream` names, or the first when None.
 
     Raises:
-        ContentFault: if there is no audio stream, or `stream` is not the index of one.
+        NoAudioStream: if there is no audio stream and `stream` names none.
+        ContentFault: if `stream` is not the index of an audio stream.
     """
     audio = [s for s in streams if s["kind"] == "audio"]
-    if not audio:
-        raise ContentFault("the video has no audio stream")
+    if not audio and stream is None:
+        raise NoAudioStream("the video has no audio stream")
     if stream is None:
         return audio[0]
     found = [s for s in audio if s["index"] == stream]
@@ -154,7 +163,10 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         video = item["inputs"]["video"]
         if video.get("span") is not None:
             raise UnsupportedInput(CLIP)
-        placed = state.engine.audio(video, params.get("stream"))
+        try:
+            placed = state.engine.audio(video, params.get("stream"))
+        except NoAudioStream:
+            return {"audio": NO_AUDIO}
         return {"audio": audio_wire(on_video_clock(placed), placed.sampling_rate, video["anchor"])}
 
     return per_item(items, injected(params), audio)

@@ -124,3 +124,10 @@ envs:
     - transformers>=5.8
     - torch>=2.8
     - torchvision
+  vllm-video:
+    python: '3.12'
+    max_cuda: [13, 0]
+    exclude_newer: '2026-12-22T00:00:00Z'
+    requirements:
+    - vllm==0.32.0
+    - av>=19.0.2,<20

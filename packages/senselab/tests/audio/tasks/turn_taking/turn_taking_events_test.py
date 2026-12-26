@@ -191,9 +191,9 @@ def test_the_dyad_s_row_scores_shift_against_hold() -> None:
 
 @pytest.mark.logic
 def test_frames_without_backchannel_columns_leave_the_opportunities_absent() -> None:
-    """Nothing was predicted, so opportunities are not measured, not none; what was produced is still listed."""
+    """Nothing was predicted, so opportunities are absent, not none; what was produced is still listed."""
     out = _read(_frames(), backchannels=fx.intervals(("b", 1.0, 1.3)))
-    assert isinstance(out["opportunities"], Absent) and out["opportunities"].cause == "not-measured"
+    assert isinstance(out["opportunities"], Absent) and out["opportunities"].cause == "not-requested"
     assert fx.column(out["speakers"], "backchannels") == [0, 1]
     assert all(math.isnan(v) for v in fx.column(out["speakers"], "opportunities"))
     assert math.isnan(fx.column(out["backchannels"], "p_bc_at_onset")[0])

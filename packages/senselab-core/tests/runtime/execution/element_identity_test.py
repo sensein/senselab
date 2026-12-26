@@ -27,7 +27,13 @@ from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
-from senselab_core.runtime.execution.executor import ElementRef, EntryAddress, FaultRecord, ResultRef
+from senselab_core.runtime.execution.executor import (
+    ELEMENT_SPAN_FIELDS,
+    ElementRef,
+    EntryAddress,
+    FaultRecord,
+    ResultRef,
+)
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.job import read_inputs
@@ -151,7 +157,10 @@ def test_element_jobs_record_the_element_they_read(tmp_path: Path) -> None:
         for a in ProvStore.read(run_dir).activities()
         if "senselab:elementsRead" in a.node()
     ]
-    expected = [["audio", split.element(port="segments", index=i).model_dump(mode="json")] for i in range(3)]
+    expected = [
+        ["audio", split.element(port="segments", index=i).model_dump(mode="json", exclude=set(ELEMENT_SPAN_FIELDS))]
+        for i in range(3)
+    ]
     assert sorted(map(canonical, read)) == sorted(canonical([e]) for e in expected)
 
 

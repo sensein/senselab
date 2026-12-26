@@ -18,7 +18,7 @@ _WORKER_SOURCES = {
 @backend(
     task="audio.embeddings",
     name="speechbrain",
-    version="2",
+    version="3",
     stack="speechbrain",
     env=Env.isolated("speechbrain"),
     models=(MODEL_ID,),

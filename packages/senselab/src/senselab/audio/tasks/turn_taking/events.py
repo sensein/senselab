@@ -25,7 +25,7 @@ from senselab.audio.tasks.turn_taking.summary import (
     Row,
     Unit,
 )
-from senselab.item_faults import NOT_MEASURED
+from senselab.item_faults import NOT_REQUESTED
 from senselab.signal.tasks import series
 
 __all__ = ["WORKER_MODULE", "TurnTakingEvents", "TurnTakingEventsParams", "handle", "load", "peaks"]
@@ -267,7 +267,7 @@ def _work(inputs: Mapping[str, Any], params: TurnTakingEventsParams) -> dict[str
     return {
         "shifts": table(shifts, SHIFT_COLUMNS, found.speakers),
         "pauses": table(pauses, PAUSE_COLUMNS, found.speakers),
-        "opportunities": table(opportunities, OPPORTUNITY_COLUMNS, found.speakers) if predicted else NOT_MEASURED,
+        "opportunities": table(opportunities, OPPORTUNITY_COLUMNS, found.speakers) if predicted else NOT_REQUESTED,
         "backchannels": table(produced, BACKCHANNEL_COLUMNS, found.speakers),
         "speakers": table(speakers, summary.SPEAKER_COLUMNS, found.speakers),
         "dyad": table([Row(0, *extent, counted.dyad())], summary.DYAD_COLUMNS, ("dyad",)),
