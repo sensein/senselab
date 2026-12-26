@@ -27,7 +27,7 @@ from senselab.evaluation.conditions import SETTINGS, Condition, Kind, conditions
 from senselab.evaluation.outputs import difference, kernel_values
 from senselab.evaluation.plausibility import FlagRow, Ranges, duration_s, implausible, listed, same_answer
 from senselab.evaluation.time_limit import TimeLimitReached, can_limit
-from senselab.evaluation.tools import Answer, AnyTool, Ran, Reading, ToolRow, check_bound, prepare
+from senselab.evaluation.tools import Answer, AnyTool, Ran, Reading, ToolRow, prepare, refuse_unbound
 
 Status = Literal["ran", "refused", "absent", "failed", "stopped"]
 """What became of a tool on a recording.
@@ -188,7 +188,7 @@ def check_robustness(
         records = tuple(dataset.records())
         if not records:
             raise ValueError("a check needs at least one recording")
-        check_bound(tools, settings.bind, records)
+        refuse_unbound(tools, settings.bind, records)
         reading = Reading(records, dataset, settings.bind, None, lambda _: True, _read, True, settings.time_limit_s)
         runs = ("first", "second") if settings.repeat else ("first",)
         prepared = [

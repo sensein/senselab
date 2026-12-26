@@ -160,7 +160,7 @@ class Reading:
     session: Session | None = None
 
 
-def check_bound(tools: Mapping[str, AnyTool], shared: Mapping[str, str], records: Sequence[Record]) -> None:
+def refuse_unbound(tools: Mapping[str, AnyTool], shared: Mapping[str, str], records: Sequence[Record]) -> None:
     """Refuse a `bind`, `shared` or of one of `tools`, that names an input a record does not have.
 
     Raises:
