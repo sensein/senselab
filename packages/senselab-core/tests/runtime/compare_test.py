@@ -9,6 +9,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab_core.kernel._base import thawed
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import TIME_STEP_FIELD, index_free
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording
@@ -454,6 +455,14 @@ def test_a_value_holds_content_by_its_types_holds_rule() -> None:
     assert not holds_content({"t": _transcript()})
     assert not holds_content({"t": _transcript("")})
     assert holds_content({"x": 1.0}) and not holds_content({"x": ""})
+
+
+@pytest.mark.logic
+def test_an_absent_holds_no_content_wherever_it_lies() -> None:
+    """An `Absent` is empty at the root and under a key; a value beside it still holds content."""
+    gone = wire_form(Absent(cause_class="content", cause="no-audio"))
+    assert not holds_content(gone) and not holds_content({"a": gone})
+    assert holds_content({"a": gone, "x": 1.0})
 
 
 def _recording(frames: int, channels: int = 1) -> object:

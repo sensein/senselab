@@ -6,7 +6,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 from senselab_core.kernel.declare import REGISTRY, Env
 from senselab_core.runtime.licenses import HOST_ENV, lock_records_from, packaged_lock_records
 
@@ -18,7 +17,7 @@ lic = importlib.util.module_from_spec(_spec)
 sys.modules["check_licenses"] = lic
 _spec.loader.exec_module(lic)
 LOCK_RECORDS = packaged_lock_records("senselab")
-RECORDS = yaml.safe_load(lic.ENV_LICENSES.read_text())
+RECORDS = {"envs": lic.env_licenses(lic.ENV_LICENSES)}
 
 
 @pytest.mark.contract

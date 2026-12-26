@@ -17,16 +17,16 @@ class DemuxParams(TaskParams):
     )
 
 
-@task(name="multimodal.demux", version="1", kind="transform")
+@task(name="multimodal.demux", version="2", kind="transform")
 class Demux:
     """The audio of a video, on the video's clock.
 
     The audio keeps its stream's sampling rate and channels, as float32 full scale, and carries the video's anchor:
     its time zero is the container's start, the earliest start of any stream. An audio stream that starts later than
     the container is preceded by silence for the difference, rounded half to even to whole samples, so sample `k` is
-    `k / sampling_rate` seconds after the container's start. A video with no audio stream, or a `stream` that is not
-    an audio stream of it, is a content fault. Resampling and mixing down are `signal.resample` and
-    `signal.channels`.
+    `k / sampling_rate` seconds after the container's start. A video with no audio stream has an `Absent` audio
+    (`no-audio`), which a task that accepts one reads as a silent video; a `stream` that is not an audio stream of it
+    is a content fault. Resampling and mixing down are `signal.resample` and `signal.channels`.
     """
 
     inputs = {"video": Video}

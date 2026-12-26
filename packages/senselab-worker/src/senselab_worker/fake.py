@@ -6,6 +6,7 @@ object of the fields of `FakeFaults`; a worker's `load` binds none.
 
 import json
 import os
+import subprocess
 import sys
 import time
 from collections.abc import Mapping
@@ -17,7 +18,7 @@ import numpy
 from senselab_worker.canonical import MAX_SAFE_INT
 from senselab_worker.codec import MAX_LINE_BYTES
 from senselab_worker.digest import identity_digest, npy_digest
-from senselab_worker.faults import ContentFault, ResourceFault
+from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault
 
 FAULT_KEY = "_fault"
 """The request param that carries the faults to inject; reserved, never a task or backend param."""
@@ -38,6 +39,10 @@ class FakeFaults:
         latency_s: seconds spent per item.
         oversize_items: item ids whose value is a string longer than the wire line budget.
         unprintable_items: item ids that fail with `UnprintableFault`, a `ContentFault` that cannot be printed.
+        infrastructure_items: item ids that fail with `InfrastructureFault` after a child process writes a line to its
+            inherited stdout and one to its stderr, as an engine that did not start does.
+        crash_noise_bytes: bytes written to stderr before a `crash_after` exit, then its last line.
+        engine_log_lines: lines the child of an `infrastructure_items` item writes to stdout before its last two.
     """
 
     fail_items: frozenset[str] = frozenset()
@@ -48,6 +53,9 @@ class FakeFaults:
     latency_s: float = 0.0
     oversize_items: frozenset[str] = frozenset()
     unprintable_items: frozenset[str] = frozenset()
+    infrastructure_items: frozenset[str] = frozenset()
+    crash_noise_bytes: int = 0
+    engine_log_lines: int = 0
 
     @classmethod
     def from_json(cls, value: object) -> "FakeFaults":
@@ -62,7 +70,7 @@ class FakeFaults:
         return cls(**fields)
 
 
-_ID_SETS = ("fail_items", "oom_items", "oversize_items", "unprintable_items")
+_ID_SETS = ("fail_items", "oom_items", "oversize_items", "unprintable_items", "infrastructure_items")
 
 
 class OutOfMemoryError(ResourceFault):
@@ -122,18 +130,22 @@ def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -
 
     `params["_fault"]` is excluded from the digest; a batch adds `"batch"` and `nondeterministic` a random `"nonce"`.
     Arrays enter it as `npy_digest("npy@1", array)`, integers outside the I-JSON range as their decimal text. A
-    non-empty `params["outputs_json"]` is instead returned, parsed, as every item's outputs.
+    non-empty `params["outputs_json"]` is instead returned, parsed, as every item's outputs, and a non-empty
+    `params["environ"]` names a variable whose value in this process is every item's `value`.
     """
     if not isinstance(state, _State):
         raise TypeError("state must come from load")
     if params.get("outputs_json"):
         return [{"outputs": json.loads(params["outputs_json"])} for _ in items]
+    if params.get("environ"):
+        return [{"outputs": {"value": os.environ.get(params["environ"], "")}} for _ in items]
     faults = injected(params)
     rest = _identity_view(without_fault(params))
     batch = [_identity_view(item["inputs"]) for item in items] if faults.batch_coupled else None
     results = []
     for item in items:
         if faults.crash_after is not None and state.handled >= faults.crash_after:
+            os.write(2, b"n" * faults.crash_noise_bytes + b"\n")
             print(f"fake crash after {state.handled} items", file=sys.stderr, flush=True)
             os._exit(EXIT_CRASH)
         state.handled += 1
@@ -153,6 +165,13 @@ def _one(item: dict[str, Any], params: object, faults: FakeFaults, batch: list[o
         return {"error": OutOfMemoryError(f"fake out of memory for item {item_id}")}
     if item_id in faults.unprintable_items:
         return {"error": UnprintableFault()}
+    if item_id in faults.infrastructure_items:
+        engine = (
+            "import sys; [print('fake engine noise', i) for i in range(int(sys.argv[1]))]; "
+            "print('fake engine log on stdout', flush=True); print('fake engine error on stderr', file=sys.stderr)"
+        )
+        subprocess.run([sys.executable, "-c", engine, str(faults.engine_log_lines)], check=True)
+        return {"error": InfrastructureFault(f"fake engine of item {item_id} did not start")}
     if item_id in faults.oversize_items:
         return {"outputs": {"value": "x" * (MAX_LINE_BYTES + 1)}}
     payload = {"inputs": _identity_view(item["inputs"]), "params": params}

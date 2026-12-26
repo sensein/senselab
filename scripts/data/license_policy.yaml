@@ -50,6 +50,9 @@ distributions:
   env-lock/av:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
+  env-lock/vllm-video:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
+    allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
   env-lock/praat:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
   env-lock/opensmile:

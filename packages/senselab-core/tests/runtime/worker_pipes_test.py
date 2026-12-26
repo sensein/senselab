@@ -10,7 +10,8 @@ from collections.abc import Callable
 
 import pytest
 from lease_clock_fixture import Called, ManualClock
-from senselab_core.runtime.worker_pipes import Lines, WakeEvent
+from senselab_core.runtime.worker_pipes import Lines, Pump, WakeEvent
+from senselab_core.testing.waits import until
 from senselab_worker.codec import Deadline
 
 LINE = b"reply\n"
@@ -211,3 +212,28 @@ def test_a_closed_wake_event_keeps_its_flag_and_never_blocks() -> None:
     event.clear()
     assert not event.is_set() and event.wait(DEADLINE_S) is False
     assert _open_fds() == before
+
+
+@pytest.mark.logic
+def test_a_pump_is_caught_up_only_once_every_byte_written_has_reached_its_sink() -> None:
+    """While a line is unread or still being passed on, the pump is not caught up; after it is, the line is kept."""
+    read, write = os.pipe()
+    held, kept = threading.Event(), []
+
+    def sink(line: bytes | None) -> None:
+        held.wait()
+        kept.append(line)
+
+    pump = Pump(read, 1024, sink, keep_partial=True)
+    try:
+        os.write(write, b"the root cause\n")
+        assert not pump.caught_up()
+        held.set()
+        until(pump.caught_up, "the pump has passed the line on", poll_s=0.01)
+        assert kept == [b"the root cause\n"]
+    finally:
+        held.set()
+        os.close(write)
+        pump.ended.wait()
+        pump.close()
+        os.close(read)

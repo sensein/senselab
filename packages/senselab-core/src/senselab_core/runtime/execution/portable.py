@@ -52,7 +52,7 @@ from senselab_core.runtime.equivalence import (
 from senselab_core.runtime.equivalence import split as split_class
 from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef
+from senselab_core.runtime.execution.executor import ELEMENT_SPAN_FIELDS, EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, elements_read, job_context
 from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
 from senselab_core.runtime.execution.nodes import PORT, port_references
@@ -103,16 +103,26 @@ NOTES = "notes"
 """The key of `JOB`'s section listing the segments the job's item left unplaced, as `Unplaced` records."""
 ENCODING = "encoding"
 """The key of `JOB`'s section listing how a video encoder produced the job's output, as `EncodeMode` records."""
+VALIDATION = "validation"
+"""The key of `JOB`'s section listing what the job's backend counted validating a model reply, as `Validation`."""
 FORMATS = "formats"
 """The key of `JOB`'s section listing the wire format tags the job's outputs hold (`outputs.wire_formats_in`)."""
 BLOBS = "blobs"
 """The key of `JOB`'s section listing the blobs the job's entry names, each `{blob, size}` (`blobs.listed`)."""
 ENCODING_ATTRIBUTE = "senselab:encoding"
 """The attribute of an execution whose item reported how it encoded its output."""
+VALIDATION_ATTRIBUTE = "senselab:validation"
+"""The attribute of an execution whose item reported the counts of validating a model reply."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
 """The key of `JOB`'s section holding the span of each item of each list port of recordings (`ResultRef`)."""
+ELEMENT_SPANS = "element_spans_ns"
+"""The key of `JOB`'s section holding the span on its source's clock of each item of each list port, None for one
+that is not a clip (`ResultRef.element_spans_ns`)."""
+PORT_SPANS = "port_spans_ns"
+"""The key of `JOB`'s section holding the span on its source's clock of each other port's value, None for one that is
+not a clip (`ResultRef.port_spans_ns`)."""
 PORT_CLOCKS = "port_clocks"
 """The key of `JOB`'s section holding the clocks each stored output port carries (`ResultRef.port_clocks`)."""
 ELEMENT_CLOCKS = "element_clocks"
@@ -280,7 +290,10 @@ class CarriedJob:
 
 def elements_read_form(job: Job) -> list[list[object]]:
     """Return each element `job` reads as a record lists it: `[port, ElementRef]`, in port order."""
-    return [[port, element.model_dump(mode="json")] for port, element in elements_read(job)]
+    return [
+        [port, element.model_dump(mode="json", exclude=set(ELEMENT_SPAN_FIELDS))]
+        for port, element in elements_read(job)
+    ]
 
 
 def doc_of(task: object) -> CarriedJob:
@@ -316,6 +329,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     notes: Sequence[Mapping[str, object]] = (),
     *,
     encodings: Sequence[Mapping[str, object]] = (),
+    validations: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
     formats: Sequence[str] = (),
 ) -> None:
@@ -325,7 +339,8 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     `ELEMENT_CLOCKS`; `absent` the
     absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
     `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
-    `EncodeMode` records; `blobs` the files its entry names, which reuse checks are still there; `formats` the wire
+    `EncodeMode` records; `validations` what its backend counted validating a model reply, as `Validation` records;
+    `blobs` the files its entry names, which reuse checks are still there; `formats` the wire
     formats its outputs hold, which reuse refuses once one is retired.
     """
     with _RAN_LOCK:
@@ -339,6 +354,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             ABSENT_PORTS: dict(absent_ports or {}),
             NOTES: [dict(n) for n in notes],
             ENCODING: [dict(n) for n in encodings],
+            VALIDATION: [dict(n) for n in validations],
             BLOBS: [dict(b) for b in blobs],
             FORMATS: list(formats),
         }
@@ -360,7 +376,8 @@ def noted(checksum: str) -> dict[str, Any]:
     with _RAN_LOCK:
         found = _RAN.pop(checksum, None)
     nothing: dict[str, Any] = {"started": _now(), "ended": _now(), "output": None, ABSENT_SECTION: []}
-    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, PORT_CLOCKS: {}, ELEMENT_CLOCKS: {}})
+    nothing.update({PORTS: {}, LENGTHS: {}, ELEMENT_LENGTHS: {}, ELEMENT_SPANS: {}, PORT_SPANS: {}})
+    nothing.update({PORT_CLOCKS: {}, ELEMENT_CLOCKS: {}})
     nothing.update({ABSENT_PORTS: {}, NOTES: []})
     return found if found is not None else nothing
 
@@ -479,7 +496,7 @@ def refuses(context: Mapping[str, Any]) -> bool:
     return not isinstance(classes, list) or ENVIRONMENT in classes
 
 
-RECORDED_PORTS = (PORTS, LENGTHS, ELEMENT_LENGTHS, ABSENT_PORTS, PORT_CLOCKS, ELEMENT_CLOCKS)
+RECORDED_PORTS = (PORTS, LENGTHS, ELEMENT_LENGTHS, ELEMENT_SPANS, PORT_SPANS, ABSENT_PORTS, PORT_CLOCKS, ELEMENT_CLOCKS)
 """What an entry's recorded context holds of its ports (`recorded_ports`)."""
 
 
@@ -490,7 +507,7 @@ def recorded_ports(context: Mapping[str, Any]) -> dict[str, Any]:
         ValueError: the context records no `senselab` section, or one without them.
     """
     if unrecorded(context):
-        raise ValueError("the entry's context records no port identities, lengths, absent ports and clocks")
+        raise ValueError("the entry's context records no port identities, lengths, spans, absent ports and clocks")
     return {k: context[JOB][k] for k in RECORDED_PORTS}
 
 
@@ -516,8 +533,17 @@ def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
 
 def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:
     """Return the encoding records an entry's recorded `context` holds (`ran`): none for an entry that recorded none."""
+    return _recorded(context, ENCODING)
+
+
+def recorded_validations(context: Mapping[str, Any]) -> list[Any]:
+    """Return the validation records an entry's recorded `context` holds (`ran`): none for one that recorded none."""
+    return _recorded(context, VALIDATION)
+
+
+def _recorded(context: Mapping[str, Any], key: str) -> list[Any]:
     section = context.get(JOB)
-    found = section.get(ENCODING) if isinstance(section, Mapping) else None
+    found = section.get(key) if isinstance(section, Mapping) else None
     return found if isinstance(found, list) else []
 
 
@@ -622,8 +648,10 @@ class SenselabReuse:
     def decide(self, candidate: Candidate, run: RunConfig, key: str, here: ExecutionContext) -> Verdict:
         """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
-        An entry that `refuses` is replaced. One recorded under another slice of the run's identity policy
-        (`other_slice`) is replaced when it is at the job's own address (rank 0 in this store's root), else skipped.
+        An entry that `refuses` is replaced. One with lost blobs, a retired wire format or a record without
+        `RECORDED_PORTS` (`unrecorded`) is replaced at the job's own address, else skipped. One recorded under another
+        slice of the run's identity policy (`other_slice`) is replaced when it is at the job's own address (rank 0 in
+        this store's root), else skipped.
         One whose license the run refuses is refused; a sampled hit is verified; any other is served.
         """
         if refuses(candidate.context):
@@ -731,6 +759,8 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
         attributes[UNPLACED_ATTRIBUTE] = notes
     if encodings := recorded_encodings(context):
         attributes[ENCODING_ATTRIBUTE] = encodings
+    if validations := recorded_validations(context):
+        attributes[VALIDATION_ATTRIBUTE] = validations
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies

@@ -33,6 +33,7 @@ from senselab_core.kernel.identity import (
     InputIdentity,
     ReusePolicy,
 )
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import lock_file_sha
 from senselab_core.runtime.execution.absence import to_pydra
@@ -308,10 +309,35 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
     )
 
 
+class SpanUnrecorded(ValueError, Refused):
+    """A span-keyed port was given a reference whose value's span was never recorded: it is never keyed by frames."""
+
+
+def span_keyed(value: object) -> object:
+    """Return a port input of a span-keyed port (`TaskSpec.span_keyed`): a clip's reference keyed by its span.
+
+    A reference whose recorded span is None (a whole video), an `Absent` and any other value are returned unchanged.
+
+    Raises:
+        SpanUnrecorded: a reference whose result or binding recorded no span for its value.
+    """
+    if isinstance(value, InputRef | ElementRef | PortRef):
+        if not value.span_recorded:
+            raise SpanUnrecorded(
+                f"a span-keyed port reads {type(value).__name__} {value.model_dump(mode='json')} whose span was never "
+                "recorded; its result predates span records, so run its producer again"
+            )
+        span = {InputRef: "input_span_ns", ElementRef: "element_span_ns", PortRef: "port_span_ns"}[type(value)]
+        if getattr(value, span) is not None:
+            return value.model_copy(update={"span_keyed": True})
+    return value
+
+
 def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN401 - a pydra task class
     """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are.
 
-    Each port input takes an `Absent` in the mode its task declares for the port (`TaskSpec.absent`). The class
+    Each port input takes an `Absent` in the mode its task declares for the port (`TaskSpec.absent`), and a
+    span-keyed port's clip is keyed by its span (`span_keyed`). The class
     declares its batched call (`run_nodes`) and each job's units (`node_units`); `senselab_unbatched` is the class
     without them, which a job is submitted through when its backend is not batched (`warm.batched`).
     """
@@ -322,7 +348,12 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
         "worker": Annotated[WorkerSpec | dict, ProvidedBy(given.provider, keyed=False)],
         "call": CallIdentity,
         "carried": python.arg(type=Any, keyed=False),
-        **{port_input(p): python.arg(type=Any, absent=spec.absent.get(p)) for p in sorted(ports)},
+        **{
+            port_input(p): python.arg(
+                type=Any, absent=spec.absent.get(p), converter=span_keyed if p in spec.span_keyed else None
+            )
+            for p in sorted(ports)
+        },
     }
     if given.environment is not None:
         inputs[ENVIRONMENT] = EnvLock
@@ -456,8 +487,15 @@ def row_inputs(placed: Plan, row: int, refs: InputRefs) -> dict[str, object]:
     return {f"{GRAPH_INPUT}{g}": refs[held[g]] for g in graph_inputs(placed)}
 
 
+def _spanned(form: dict[str, object], span_ns: tuple[int, int] | None, ref: InputRef | ElementRef | PortRef) -> object:
+    """Return `form` with the span a span-keyed reference is keyed by, as `span_ns`."""
+    return {**form, "span_ns": list(span_ns)} if ref.span_keyed and span_ns is not None else form
+
+
 def reference_form(value: object) -> object:
     """Return a node input's reference as a record reads it: `{identity, hasher}`, or a list of them for a gather.
+
+    A clip keyed by its span (`span_keyed`) adds its `span_ns`.
 
     An accepted `Absent` is `{absent: <cause>}`, its pydra cause.
     """
@@ -466,11 +504,13 @@ def reference_form(value: object) -> object:
     if isinstance(value, PydraAbsent):
         return {"absent": value.cause}
     if isinstance(value, InputRef):
-        return {"identity": value.input_identity, "hasher": value.input_hasher}
+        return _spanned({"identity": value.input_identity, "hasher": value.input_hasher}, value.input_span_ns, value)
     if isinstance(value, PortRef):
-        return {"identity": value.port_identity, "hasher": value.port_hasher}
+        return _spanned({"identity": value.port_identity, "hasher": value.port_hasher}, value.port_span_ns, value)
     if isinstance(value, ElementRef):
-        return {"identity": value.element_identity, "hasher": value.element_hasher}
+        return _spanned(
+            {"identity": value.element_identity, "hasher": value.element_hasher}, value.element_span_ns, value
+        )
     raise TypeError(f"a node's port input is a reference, got {type(value).__name__}")
 
 

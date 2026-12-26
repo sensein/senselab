@@ -17,6 +17,7 @@ __all__ = [
     "Envelope",
     "Filter",
     "Impute",
+    "MergeWindows",
     "Place",
     "Qc",
     "Regularize",
@@ -34,6 +35,7 @@ __all__ = [
     "envelope",
     "filter",
     "impute",
+    "merge_windows",
     "place",
     "qc",
     "regularize",
@@ -56,6 +58,7 @@ if TYPE_CHECKING:
     Envelope = _namespace.Envelope
     Filter = _namespace.Filter
     Impute = _namespace.Impute
+    MergeWindows = _namespace.MergeWindows
     Place = _namespace.Place
     Qc = _namespace.Qc
     Regularize = _namespace.Regularize
@@ -73,6 +76,7 @@ if TYPE_CHECKING:
     envelope = _namespace.envelope
     filter = _namespace.filter
     impute = _namespace.impute
+    merge_windows = _namespace.merge_windows
     place = _namespace.place
     qc = _namespace.qc
     regularize = _namespace.regularize
