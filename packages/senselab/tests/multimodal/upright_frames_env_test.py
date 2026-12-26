@@ -113,6 +113,29 @@ except UnsupportedInput as error:
 print(json.dumps(found))
 """
 )
+CUT = """
+import json
+import sys
+
+import numpy
+from senselab.multimodal import frames
+from senselab.signal.tasks import crop_video, windows_video
+
+form, spans, reader = json.loads(sys.argv[1]), json.loads(sys.argv[2]), frames.PyAvFrames()
+crop = {"id": "a", "inputs": {"series": form, "spans": {**spans, "clock_id": form["anchor"]["clock_id"]}}}
+length = {"length_s": 0.5, "hop_s": None, "tail": "keep", "min_tail_s": 0.0, "align": "frames"}
+[cropped] = crop_video.handle(reader, [crop], {"pad_s": 0.0, "backend_params": {}})
+[windowed] = windows_video.handle(reader, [{"id": "a", "inputs": {"series": form}}], {**length, "backend_params": {}})
+found = {"errors": [str(r.get("error", "")) for r in (cropped, windowed)]}
+if "outputs" in cropped:
+    [clip] = cropped["outputs"]["clips"]
+    pixels = reader.pixels({**clip, "stamp": form["stamp"]}, numpy.array([0]))
+    found |= {"root": clip["frames_root"], "size": [pixels.shape[2], pixels.shape[1]]}
+if "outputs" in windowed:
+    found["windows"] = numpy.asarray(windowed["outputs"]["windows"]["start_ns"]).tolist()
+print(json.dumps(found))
+"""
+"""Cuts one clip and lists the windows of a video, and reads the clip again."""
 TASKS: dict[tuple[str, str], tuple[Any, str]] = {
     ("video.sample_frames", "pyav"): (
         SampleFramesParams(),
@@ -255,3 +278,20 @@ def test_each_task_over_frames_gets_them_upright(
     mirrored = _video(maker, tmp_path / "b.mp4", UNTURNED["mirrored"])
     refused = json.loads(_in_env(python, LOOK + script + TOLD, mirrored, given))
     assert not refused["ok"] and not refused["seen"] and "display matrix" in refused["error"]
+
+
+def test_a_clip_of_a_rotated_video_is_told_from_the_upright_ones(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """Its root differs and it is read again upright; windows are the same times; a mirrored video fails both tasks."""
+    maker = _python(real_worker, "video.sample_frames")
+    assert {_python(real_worker, task) for task in ("signal.crop", "signal.windows")} == {maker}
+    spans = json.dumps({"start_ns": [200_000_000], "end_ns": [800_000_000], "label": [0]})
+    found = {
+        name: json.loads(_in_env(maker, CUT, _video(maker, tmp_path / f"{i}.mp4", matrix), spans))
+        for i, (name, matrix) in enumerate(
+            [("plain", MATRICES[0]), ("turned", MATRICES[90]), ("no", UNTURNED["mirrored"])]
+        )
+    }
+    plain, turned = found["plain"], found["turned"]
+    assert plain["size"] == [64, 48] and turned["size"] == [48, 64], found
+    assert plain["root"] != turned["root"] and plain["windows"] == turned["windows"]
+    assert all("display matrix" in error for error in found["no"]["errors"])
