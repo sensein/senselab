@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from senselab.video.tasks.standardize import ffmpeg as worker
 from senselab.video.tasks.standardize import ffmpeg_backend  # noqa: F401 - declares the backends
 from senselab.video.tasks.standardize.api import StandardizeParams
@@ -110,6 +111,18 @@ def test_the_ffmpeg_env_records_the_gpl_of_its_build_and_a_policy_refuses_it_at_
 
 
 @logic
+def test_one_setting_is_changed_by_naming_it_alone() -> None:
+    """The other settings are the packaged ones; an unknown profile is refused with the declared ones."""
+    model = _backend("libx264").params
+    changed = model.model_validate({"settings": {"profiles": {"transient": {"crf": 20}}}})
+    packaged = packaged_settings().model_dump()
+    packaged["profiles"]["transient"]["crf"] = 20
+    assert changed.model_dump()["settings"] == packaged
+    with pytest.raises(ValidationError, match="'transiant'; did you mean 'transient'.*known profiles: \\['archival'"):
+        model.model_validate({"settings": {"profiles": {"transiant": {"crf": 20}}}})
+
+
+@pytest.mark.logic
 def test_the_packaged_settings_are_the_declared_ones() -> None:
     """The settings are the packaged file's, typed, with both profiles and the NVENC preset on `transient` only."""
     settings = packaged_settings()
