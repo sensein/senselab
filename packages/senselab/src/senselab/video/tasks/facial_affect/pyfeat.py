@@ -63,7 +63,7 @@ def check_names(emotions: Sequence[str], action_units: Sequence[str]) -> None:
 
 def batch_of(shape: Sequence[int], settings: Mapping[str, Any]) -> int:
     """Return how many crops of `shape` (height, width) are one batch: at least 1, else within both bounds."""
-    return max(1, min(settings["batch_size"], settings["batch_pixels"] // (shape[0] * shape[1])))
+    return max(1, min(int(settings["batch_size"]), int(settings["batch_pixels"]) // (shape[0] * shape[1])))
 
 
 def rows_of(found: numpy.ndarray, shape: tuple[int, ...], face: str) -> list[list[float]]:

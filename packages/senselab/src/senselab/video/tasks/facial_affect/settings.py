@@ -4,9 +4,8 @@ from functools import cache
 from importlib import resources
 
 from pydantic import ConfigDict, Field
-from senselab_core.kernel.declare import DeclaredParams
 
-from senselab.video.tasks.packaged import packaged_defaults, video_settings
+from senselab.video.tasks.packaged import SampledSettings, packaged_defaults, video_settings
 
 _FILE = resources.files("senselab").joinpath("video", "data", "facial_affect.yaml")
 SETTINGS_FORMAT = "facial-affect-settings@1.0"
@@ -14,19 +13,11 @@ SETTINGS_SOURCE = "video/data/facial_affect.yaml"
 """The packaged file's path under `senselab`, as a declaration's `data_sources` names it."""
 
 
-class AffectSettings(DeclaredParams):
+class AffectSettings(SampledSettings):
     """What shapes the measures: `max_fps`, `tile_width`, `batch_size`, and how faces are found and cropped."""
 
     model_config = ConfigDict(json_schema_extra=packaged_defaults(_FILE))
 
-    max_fps: float = Field(
-        gt=0,
-        description="The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
-    )
-    tile_width: int = Field(
-        ge=2,
-        description="The width in pixels that the widest tile is scaled down to; none is enlarged.",
-    )
     batch_size: int = Field(
         ge=1,
         description="The most tiles in one forward pass; only tiles of one item and of one size share a pass.",

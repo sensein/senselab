@@ -4,9 +4,8 @@ from functools import cache
 from importlib import resources
 
 from pydantic import ConfigDict, Field
-from senselab_core.kernel.declare import DeclaredParams
 
-from senselab.video.tasks.packaged import packaged_defaults, video_settings
+from senselab.video.tasks.packaged import SampledSettings, packaged_defaults, video_settings
 
 _FILE = resources.files("senselab").joinpath("video", "data", "face_landmarks.yaml")
 SETTINGS_FORMAT = "face-landmarks-settings@1.0"
@@ -14,19 +13,11 @@ SETTINGS_SOURCE = "video/data/face_landmarks.yaml"
 """The packaged file's path under `senselab`, as a declaration's `data_sources` names it."""
 
 
-class LandmarksSettings(DeclaredParams):
+class LandmarksSettings(SampledSettings):
     """What shapes the measures: `max_fps`, the tile widths and the Face Landmarker's options."""
 
     model_config = ConfigDict(json_schema_extra=packaged_defaults(_FILE))
 
-    max_fps: float = Field(
-        gt=0,
-        description="The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
-    )
-    tile_width: int = Field(
-        ge=2,
-        description="The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
-    )
     motion_width: int = Field(
         ge=1,
         description="The width in pixels, about, that each tile is thinned to for `motion_energy`.",

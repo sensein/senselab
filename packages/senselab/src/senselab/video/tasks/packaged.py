@@ -4,10 +4,24 @@ from collections.abc import Callable
 from importlib.resources.abc import Traversable
 from typing import Any, TypeVar
 
+from pydantic import Field
 from senselab_core.kernel.declare import DeclaredParams
 from senselab_core.runtime.config import load_yaml
 
 Settings = TypeVar("Settings", bound=DeclaredParams)
+
+
+class SampledSettings(DeclaredParams):
+    """The settings of every task that measures tiles frame by frame."""
+
+    max_fps: float = Field(
+        gt=0,
+        description="The frames analyzed per second when the call gives no `fps`; every frame of a slower video.",
+    )
+    tile_width: int = Field(
+        ge=2,
+        description="The width in pixels that the widest tile is scaled down to for the model; none is enlarged.",
+    )
 
 
 def packaged_defaults(path: Traversable, *within: str) -> Callable[[dict[str, Any]], None]:
