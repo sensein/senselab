@@ -2151,6 +2151,20 @@ had both edges within 1 s. At 640x360 (20 s) 6 of 6 did, and at 320x240 (7 to 40
 the height at every size, and every frame sent was the right one. So the judged silent videos are 640x360. Those of 1280x720 stay: their split is asserted and
 their events are counted without a mark until #883 is settled.
 
+Job 34689406 asked the same of vLLM and of transformers, on silent clips of 7 and 14 s at 2 fps with one square of 3 s, 12 for each size. The inputs were
+the same in both, and so was the result:
+
+| Size | vLLM, both edges within 1 s | transformers |
+|---|---|---|
+| 320x240 | 11 of 12 | 11 of 12 |
+| 640x360 | 11 of 12 | 11 of 12 |
+| 960x544 | 2 of 12 | 3 of 12 |
+| 1152x640 | 1 of 12 | 2 of 12 |
+| 1152x672 | 1 of 12 | 1 of 12 |
+| 1280x720 | 2 of 12 | 2 of 12 |
+
+From 960x544 up, 86 of the 96 replies started at 3.6 to 3.8 s. Sizes between 640x360 and 960x544 are not measured.
+
 Job 34688372 measured the halves of three candidates at 640x360, each half as a whole video in one window with the test's own events, on one H100:
 
 | Rate | Whole, halves | First half | Second half | Near the split |
@@ -2161,7 +2175,8 @@ Job 34688372 measured the halves of three candidates at 640x360, each half as a 
 
 6 fps was taken: 4 fps meets the mark with nothing to spare and 2 fps misses it. At 2 fps, all 10 events that begin 29 s or
 more into the window were placed 1.1 to 2.6 s early, and 10 of the 11 before 20 s were within 1 s. Rate and length changed together, so which of them
-matters is not known. The rate was picked on the clips the test uses, so the test shows that splitting works, not how accurate the task is. One of the eight replies at
+matters is not known. The rate was picked on the clips the test uses, so the test shows that splitting works, not how accurate the task is. The packaged setting, 2 fps
+with windows of 30 s, was not measured for the drift. One of the eight replies at
 6 fps also held an event that was not there, 18.5 to 20.1 s. The test asks for the true events and does not count extra ones.
 
 ## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)

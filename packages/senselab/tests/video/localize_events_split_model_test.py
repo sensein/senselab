@@ -3,6 +3,7 @@
 The engine runs with its packaged settings, and its own refusal causes the split (`localize_split_fixture`). Each video
 has an event at, across, or within one period of its frames sent of the cut. The model does not place what is seen in
 large frames, so the silent videos of 1280x720 show the split alone; their events are counted, not judged.
+A reply's extra events are ignored: the test shows that splitting works, not how accurate the task is.
 `LOCALIZE_SPLIT_RESULTS` names a JSON file the replies and counts are written to, when set.
 """
 

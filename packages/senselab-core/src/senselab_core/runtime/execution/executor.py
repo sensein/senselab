@@ -127,7 +127,7 @@ def _ordered(span: tuple[int, int]) -> tuple[int, int]:
 class Validation(Frozen):
     """What a backend counted while validating an item's model reply: each count by name (dropped, repaired).
 
-    `spans_ns` holds the `[start, end)` spans of a count, in ns from the item's start; it is serialised only when it
+    `spans_ns` holds the `[start, end)` spans of a count, in ns from the item's start; it is serialized only when it
     holds one.
     """
 

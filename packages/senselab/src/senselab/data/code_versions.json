@@ -157,7 +157,7 @@
         "senselab.video.tasks.frame_metrics.api": "59a13d429630377254895d2fea3f25885fd1f89dee1977ba8c2976d27ee58902",
         "senselab.video.tasks.frame_metrics.pyav": "7a917c7007f791b957300a8b0cc26e9aced6e480aa8e64d596b16cc7af1d8ac4",
         "senselab.video.tasks.frame_metrics.pyav_backend": "69055ebc6760e0635137b9c969c9126f5c19cfa0639ece73130327984160682c",
-        "senselab.video.tasks.localize_events.api": "7ab3a93400f95c42f30f209419300ea0e608172491788b917ca36a5c70d1ab39",
+        "senselab.video.tasks.localize_events.api": "319f5a8f4e76c3c26ceafb98cb6e96d77e632b04b547d443c9df25481ef7992f",
         "senselab.video.tasks.localize_events.reply": "8aa88d7202543ec579c1f52502bf873f18dfe58156258143281a1be15fda4c11",
         "senselab.video.tasks.localize_events.vllm": "1e5381eb4d17ed1b5c13e96a1793970c1d01d847f0c5cb13e665725ce9f9f71f",
         "senselab.video.tasks.localize_events.vllm_backend": "1fde259c20d6a16f12bea2772702a5bc58b7b6d642982da257de7f510e73ca92",
