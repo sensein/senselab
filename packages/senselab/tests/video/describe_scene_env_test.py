@@ -102,14 +102,15 @@ NEAR_TIES = ("i5", "i6", "i7", "i16", "i61", "i62")
 
 
 def _asked(worker: Any, items: list[dict[str, Any]], *, deterministic: bool = True, **given: Any) -> dict[str, str]:  # noqa: ANN401
-    """Return a digest of each item's outputs, by id, from one request."""
+    """Return a digest of each item's outputs, by id, from one request; `absent` for one without a valid reply."""
     params = DescribeSceneParams.model_validate(given).model_dump(mode="json")
     results = worker.run(items, {**params, "backend_params": {"deterministic": deterministic}})
     found = {}
     for item, result in zip(items, results, strict=True):
         assert "outputs" in result, result.get("error")
         text = json.dumps(result["outputs"], sort_keys=True, default=lambda array: array.tolist())
-        found[str(item["id"])] = hashlib.sha256(text.encode()).hexdigest()
+        absent = isinstance(from_wire_form(result["outputs"]["scene"]), Absent)
+        found[str(item["id"])] = "absent" if absent else hashlib.sha256(text.encode()).hexdigest()
     return found
 
 
@@ -141,7 +142,7 @@ def test_transformers_gives_one_reply_to_one_frame_alone_and_in_a_batch(real_wor
             if _asked(worker, [item])[item["id"]] != first[item["id"]]:
                 changed.append((turn, "after a request in the other mode", item["id"]))
     print(_host_and(first))
-    assert not changed
+    assert not changed and set(first.values()) != {"absent"}
 
 
 @pytest.mark.gpu
@@ -156,4 +157,4 @@ def test_transformers_gives_one_reply_to_a_large_frame(real_worker: RealWorkers,
         worker = real_worker("video.describe_scene", "transformers")
         found += [_asked(worker, request, long_side_px=1920)["large"] for request in requests]
     print(_host_and({"large": found[0]}))
-    assert len(set(found)) == 1
+    assert len(set(found)) == 1 and found[0] != "absent"
