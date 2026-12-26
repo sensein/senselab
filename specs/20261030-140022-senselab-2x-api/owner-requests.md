@@ -108,3 +108,19 @@ be a future enhancement. the voice dataset is bids-like."
   videos being scientifically useful: "ok with treating any embeddings in a shared rule".
 - On ports that break a user scenario: they may merge when the gap is stated in the task's limits and tracked by an
   MVP-blocking issue.
+
+## 2026-12-26 (use cases, release order and benchmarks)
+
+- The use cases that drive the plan: audio recordings from an experimental session (triage), video conversations between
+  individuals, health metrics from audio, video and text, event detection and causal modelling, knowing which ages and
+  conditions a model is good for, new kinds of analysis, and bringing in new models and toolkits. Also continuity for
+  1.x users: "don't bring something to them that's not useful or makes them want to continue to use 1.x"; "the simplest
+  thing is to bring tasks over". And what a toolkit for an agent should have built in and qualified.
+- On the order, naming triage, the analysis of home videos and conversational analysis as the important ones: "all should
+  be supported in the sense that any core task that pipeline used should be in 2.x, any reusable targeted pipeline built
+  using the tasks can be the next step, and full blown pipelines that reuse tasks and other pipelines can be b1." And:
+  "not all pipelines are in 1.x", so the tasks are read from the pipelines in use, not from 1.x alone.
+- On a record per model of the ages, conditions and languages it was tested on, its accuracy and its cost: it "will
+  require a lot of benchmarking and extra work that's likely to change. instead for now it should simply have a docs page
+  that points to benchmarks that exist rather than running it."
+- An early test build, `2.0.0.dev1`, "is reasonable". The tag itself is still asked for when it is ready.
