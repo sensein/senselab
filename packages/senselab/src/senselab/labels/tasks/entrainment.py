@@ -60,7 +60,7 @@ class EntrainmentParams(TaskParams):
 class Entrainment:
     """Compare each turn's measurements with those of the turn by another speaker just before it.
 
-    A row of `turns` is a turn, labelled with its speaker, and each value column a measurement of it, such as its mean
+    A row of `turns` is a turn, labeled with its speaker, and each value column a measurement of it, such as its mean
     pitch. A row holding 1 in a column `embedded` or `backchannel` is left out, and a missing value leaves its turn
     out for that measurement. `entrainment` has a row `all` and one per responding speaker, over the span of the
     turns, and for each measurement `<name>.<statistic>`: `pairs` (turns that answer another speaker's),
@@ -71,7 +71,7 @@ class Entrainment:
     the share of them that reach it, `*_p`: one-sided for proximity, two-sided for the correlations. NaN is a
     statistic with too few turns.
 
-    Limits: every statistic covers the turns with a value only, so a turn without one is passed over and its neighbours
+    Limits: every statistic covers the turns with a value only, so a turn without one is passed over and its neighbors
     are paired as if they followed each other. Every row is held in memory, so memory use grows with their number.
     """
 

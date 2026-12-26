@@ -1,0 +1,70 @@
+name: 2x Docs Examples
+
+permissions:
+  contents: read
+
+on:
+  # Records the outputs of the docs' CPU question examples; the 2.x docs preview shows the last successful record.
+  pull_request:
+    branches: [2.x, 2x/**]
+    paths:
+    - docs_site/examples/**
+    - packages/senselab/src/**
+    - packages/senselab-core/src/**
+    - packages/senselab-worker/src/**
+    - uv.lock
+    - scripts/record_example_outputs.py
+    - .github/workflows/2x-docs-examples.yaml
+  push:
+    branches: [2.x, 2x/phase-*]
+    paths:
+    - docs_site/examples/**
+    - packages/senselab/src/**
+    - packages/senselab-core/src/**
+    - packages/senselab-worker/src/**
+    - uv.lock
+    - scripts/record_example_outputs.py
+    - .github/workflows/2x-docs-examples.yaml
+  workflow_dispatch:
+
+concurrency:
+  group: docs-examples-2x-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0   # hatch-vcs derives the package versions from tags
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: 0.13.9
+    - name: Install the 2.x packages with torch, from uv.lock
+      env:
+        UV_PROJECT_ENVIRONMENT: .docs
+      run: uv sync --locked --python 3.13 --no-default-groups --group docs --extra torch
+    - name: Restore the model and backend env caches
+      # Keyed on what decides their content: the pinned model commits, the env locks and the lockfile.
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/senselab
+          ~/.cache/huggingface
+        key: docs-examples-${{ hashFiles('packages/senselab/src/senselab/data/catalogue.yaml', 'packages/senselab/src/senselab/data/env_locks/**', 'uv.lock') }}
+    - name: Record the CPU question examples on the example dataset
+      # Each example has 900 s, the slowest observed cold run (597 s, a transcription with its model download) with
+      # margin; six CPU examples bound the step at 90 min, and the step allows 95.
+      timeout-minutes: 95
+      env:
+        HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: .docs/bin/python scripts/record_example_outputs.py --runs-on cpu --timeout-s 900
+    - name: Keep the records
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: example-outputs
+        path: docs_site/example_outputs/

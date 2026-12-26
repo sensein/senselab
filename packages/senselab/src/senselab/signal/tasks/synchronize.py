@@ -55,7 +55,7 @@ class Synchronize:
     """The `TimeMap` from the clock of `other` to the clock of `reference`, with its uncertainty.
 
     The reference is cut into windows of `window_s`, each at least `max_offset_s` from the series' ends. Each window
-    is cross-correlated with `other` over lags of at most `max_offset_s`, normalised by `other`'s energy under the
+    is cross-correlated with `other` over lags of at most `max_offset_s`, normalized by `other`'s energy under the
     window, and its peak, refined by a parabola through it, is that window's lag. A window counts only when the lag is
     unambiguous, which `data/synchronize.yaml` bounds: its peak is inside the search range and not at its end, its
     correlation is at least `MIN_CORRELATION`, the lags reaching `MAX_SIDELOBE_RATIO` of the peak are one stretch, and

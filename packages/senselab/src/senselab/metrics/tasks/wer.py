@@ -21,7 +21,7 @@ _NORMALISER: Callable[[str], str] = EnglishTextNormalizer()  # type: ignore[no-u
 
 
 class WerParams(TaskParams):
-    """Params of `metrics.wer`: `normalise` is `open_asr` (the leaderboard's English normaliser) or `none`."""
+    """Params of `metrics.wer`: `normalise` is `open_asr` (the leaderboard's English normalizer) or `none`."""
 
     normalise: Literal["open_asr", "none"] = "open_asr"
 
