@@ -259,13 +259,13 @@ def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People
     """
     items = list(columns[0])
     if not items:
-        return Estimate(None, None, None, "no recording has a value", 0, 0)
+        return Estimate(None, None, None, "no recording has a value", 0, 0, None)
     codes, groups = group_codes([people.of[i] for i in items])
     flat = [[m for i in items for m in column[i]] for column in columns]
     try:
         held = parts([m for column in flat for m in column], by_items=False)
     except MixedRatios as error:
-        return Estimate(None, None, None, str(error), groups, len(items))
+        return Estimate(None, None, None, str(error), groups, len(items), None)
     sums = []
     for column, own in zip(columns, numpy.split(held, numpy.cumsum([len(f) for f in flat])[:-1]), strict=True):
         sums.append(numpy.zeros((groups, 2)))
@@ -277,13 +277,20 @@ def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People
 
     value = float(pooled([s.sum(axis=0) for s in sums]))
     if numpy.isnan(value):
-        return Estimate(None, None, None, "the recordings have nothing to count", groups, len(items))
+        return Estimate(None, None, None, "the recordings have nothing to count", groups, len(items), None)
     bounds = (
         interval(pooled(sums), lambda drawn: pooled([s[drawn].sum(axis=1) for s in sums]), people.how)
         if people.known
         else Interval(None, None, people.ask)
     )
-    return Estimate(value, bounds.low, bounds.high, bounds.reason, groups, len(items))
+    share = _largest_share(sums[0]) if people.known and len(columns) == 1 and flat[0][0].numerator is not None else None
+    return Estimate(value, bounds.low, bounds.high, bounds.reason, groups, len(items), share)
+
+
+def _largest_share(sums: numpy.ndarray) -> float | None:
+    """Return the largest group's share of the summed numerators in `sums`, None when they add up to 0."""
+    total = float(sums[:, 0].sum())
+    return float(sums[:, 0].max()) / total if total else None
 
 
 def _valued(tool: str, scores: Scores, people: _People) -> dict[str, list[Metric]]:

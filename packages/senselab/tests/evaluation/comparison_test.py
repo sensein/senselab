@@ -455,3 +455,16 @@ def test_the_recordings_of_one_batch_are_timed_once() -> None:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     ends = [(start, 2), (start, 3), (start + timedelta(seconds=10), 11)]
     assert request_time((began, start + timedelta(seconds=end)) for began, end in ends) == 4.0
+
+
+def test_the_share_of_the_errors_one_group_makes_stands_beside_the_interval() -> None:
+    """Three of four errors are one person's, whether or not there is an interval; without a group nobody is named."""
+    tools = {"a": _says(r0="x x c d", r1="e x", r2="x h"), "right": TEXTS}
+    a, right = (few := _compare(tools, settings=CompareSettings())).scores
+    assert a.own.largest_share == a.shared.largest_share == 0.75 and a.own.low is None
+    assert right.own.largest_share is None and few.differences[0].largest_share is None
+    assert "75%" in str(few) and "largest group: the part of a tool's errors" in str(few)
+    unnamed = _compare(tools, group=None)
+    assert unnamed.scores[0].own.largest_share is None and "largest group" not in str(unnamed)
+    plain = _compare(tools, metric=lambda reference, output: float(reference != output))
+    assert plain.scores[0].own.largest_share is None and "largest group" not in str(plain)

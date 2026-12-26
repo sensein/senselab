@@ -55,7 +55,9 @@ class ItemRow:
 class Estimate:
     """A value pooled over `items` recordings of `groups` people, and its interval, or the `reason` one of them is None.
 
-    Without `group`, each recording counts as a group.
+    Without `group`, each recording counts as a group. `largest_share` is the part of the metric's numerator that one
+    group makes: with .38, one person makes 38 % of a tool's errors. It is None without `group`, for a metric with no
+    numerator, for a sum of 0 and for a difference.
     """
 
     value: float | None
@@ -64,6 +66,7 @@ class Estimate:
     reason: str
     groups: int
     items: int
+    largest_share: float | None
 
 
 @dataclass(frozen=True)
@@ -234,26 +237,36 @@ def _table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
 def _scores_text(rows: Sequence[ScoreRow]) -> str:
     """Return the scores: over the recordings every tool scored first and, where these are fewer, over each own."""
     shown = [c for c in OUTCOMES if c == "scored" or any(getattr(r, c) for r in rows)]
-    counts = {r.tool: [str(getattr(r, c)) for c in shown] for r in rows}
-    names = [c.replace("_", " ") for c in shown]
-    alike = all(r.shared.items == r.own.items for r in rows if r.own.items)
-    if alike:
-        return _table(
-            ["tool", "value", "interval", *names],
-            ([r.tool, _number(r.own.value), _bounds(r.own), *counts[r.tool]] for r in rows),
-        )
+    shares = any(r.own.largest_share is not None for r in rows)
     shared = max(r.shared.items for r in rows)
+    alike = all(r.shared.items == r.own.items for r in rows if r.own.items)
+    titles = ["value"] if alike else [f"on the {shared} all scored", "on its own"]
+    header = [name for title in titles for name in (title, "interval", *(["largest group"] if shares else []))]
     table = _table(
-        ["tool", f"on the {shared} all scored", "interval", "on its own", "interval", *names],
+        ["tool", *header, *(c.replace("_", " ") for c in shown)],
         (
-            [r.tool, _number(r.shared.value), _bounds(r.shared), _number(r.own.value), _bounds(r.own), *counts[r.tool]]
+            [r.tool]
+            + [cell for e in ([r.own] if alike else [r.shared, r.own]) for cell in _estimate_cells(e, shares=shares)]
+            + [str(getattr(r, c)) for c in shown]
             for r in rows
         ),
     )
-    return (
-        f"{table}\nThe tools scored different recordings. Compare them on the {shared} that all scored; a value on its "
-        "own recordings leaves out those the tool has no value for."
+    said = (
+        []
+        if alike
+        else [
+            f"The tools scored different recordings. Compare them on the {shared} that all scored; a value on its own "
+            "recordings leaves out those the tool has no value for."
+        ]
     )
+    if shares:
+        said.append("largest group: the part of a tool's errors that one group makes (of the metric's numerator).")
+    return "\n".join([table, *said])
+
+
+def _estimate_cells(row: Estimate, *, shares: bool) -> list[str]:
+    share = "-" if row.largest_share is None else f"{row.largest_share:.0%}"
+    return [_number(row.value), _bounds(row), *([share] if shares else [])]
 
 
 def _outcomes_text(items: Sequence[ItemRow]) -> str:

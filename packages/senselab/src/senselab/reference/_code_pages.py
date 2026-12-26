@@ -115,8 +115,10 @@ Without `references` the tools are compared with each other only. {AGREEMENT_CAV
 
 `group` names the person of each recording. An interval says how far the value could move with other people, so without
 `group` there is none; if every recording is of a different person, say `group=sl.evaluation.ONE_RECORDING_EACH`.
-There is none either for too few people, or when too few of them differ. An interval cannot know of people it has not
-seen: if a tool fails badly on one person in fifty, expect it to be too narrow below about 300 people.
+There is none either for too few people, or when too few of them differ. An interval cannot know of people who are not
+in your data: when a tool fails badly on one person in fifty and makes small errors on everybody else, a 95 % interval
+held the true value only 7 times in 10 with 60 people, and 9 times in 10 with about 200. Look at `largest group` in
+the print: it is the part of a tool's errors that one person makes.
 
 A function runs in your own process, one recording at a time, on a copy of the inputs. A tool that fails on a recording,
 or that this host cannot run, is counted beside its value and does not stop the others. A function that never returns
