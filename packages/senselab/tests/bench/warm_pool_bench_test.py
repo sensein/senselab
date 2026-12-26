@@ -14,7 +14,7 @@ from senselab_core.testing.pools import worker_peaks
 pytestmark = pytest.mark.logic
 
 SCRIPT = Path(__file__).resolve().parents[4] / "benchmarks" / "scale" / "warm_pool.py"
-POLL_S, SMALL, LARGE, JOBS, RATIO = 30.0, 100, 10000, 8, 1.2
+POLL_S, FIRST_S, SMALL, LARGE, JOBS, RATIO, POLLS = 30.0, 0.25, 100, 10000, 8, 1.2, 8.0
 
 
 def _module() -> ModuleType:
@@ -39,13 +39,18 @@ def _doc(items: int, jobs: int, measured: tuple[float, int, float], iqr: float) 
     }
 
 
-def _rows(docs: list[dict[str, Any]]) -> dict[str, bool]:
-    found = _module().verdict(docs, SMALL, LARGE, JOBS, RATIO)
+def _calls(wait: float) -> dict[str, Any]:
+    pool = {"poll_s": POLL_S, "first_poll_s": FIRST_S}
+    return {"task": "fake.echo", "calls": SMALL, "pool": pool, "wait_s": {"n": SMALL - 1, "median": wait, "iqr": 0.0}}
+
+
+def _rows(docs: list[dict[str, Any]], wait: float = POLLS * FIRST_S) -> dict[str, bool]:
+    found = _module().verdict([*docs, _calls(wait)], SMALL, LARGE, JOBS, RATIO, POLLS)
     return {r["row"]: r["pass"] for r in found["rows"]}
 
 
 def test_every_row_passes_inside_its_bound() -> None:
-    """A wait under `poll_s`, a peak within the ratio and a slope under the spread pass all three rows."""
+    """A wait of `POLLS` first polls, a peak within the ratio and a slope under the spread pass all three rows."""
     docs = [_doc(SMALL, 1, (1.0, 100, 0.010), 0.004), _doc(LARGE, 1, (1.0, 110, 0.010), 0.004)]
     docs.append(_doc(SMALL, JOBS, (1.0, 100, 0.010 + 0.0001 * (JOBS - 1)), 0.004))
     assert _rows(docs) == {"wait": True, "peak": True, "slope": True}
@@ -54,11 +59,10 @@ def test_every_row_passes_inside_its_bound() -> None:
 @pytest.mark.parametrize(
     ("row", "small", "large", "many"),
     [
-        ("wait", (POLL_S, 100, 0.010), (1.0, 100, 0.010), 0.010),
         ("peak", (1.0, 100, 0.010), (1.0, 121, 0.010), 0.010),
         ("slope", (1.0, 100, 0.010), (1.0, 100, 0.010), 0.010 + 0.005 * (JOBS - 1)),
     ],
-    ids=["wait-at-poll", "peak-over-ratio", "slope-over-spread"],
+    ids=["peak-over-ratio", "slope-over-spread"],
 )
 def test_a_row_past_its_bound_fails_alone(
     row: str, small: tuple[float, int, float], large: tuple[float, int, float], many: float
@@ -67,6 +71,13 @@ def test_a_row_past_its_bound_fails_alone(
     docs = [_doc(SMALL, 1, small, 0.004), _doc(LARGE, 1, large, 0.004), _doc(SMALL, JOBS, (1.0, 100, many), 0.004)]
     rows = _rows(docs)
     assert rows[row] is False and all(v for k, v in rows.items() if k != row)
+
+
+def test_a_wait_of_half_the_longest_poll_fails_its_row_alone() -> None:
+    """The time a warm call spends outside its own work is held to the first poll, not to `poll_s`."""
+    docs = [_doc(SMALL, 1, (1.0, 100, 0.01), 0.004), _doc(LARGE, 1, (1.0, 100, 0.01), 0.004)]
+    docs.append(_doc(SMALL, JOBS, (1.0, 100, 0.01), 0.004))
+    assert _rows(docs, POLL_S / 2) == {"wait": False, "peak": True, "slope": True}
 
 
 def test_a_missing_or_unfinished_run_fails_its_rows() -> None:

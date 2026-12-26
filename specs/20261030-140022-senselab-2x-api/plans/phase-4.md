@@ -256,8 +256,9 @@ pydra's protocol members.
   embeddings worker at request sizes 1, 4, 16, 64 and under pydra's `probe_batch`; every output equal to the record's
   size-1 output under the run-config thresholds. Record the table in `execution.md` amendment "route-B S4".
 - [ ] **Step 5 (ORCD, CPU, same campaign):** `fake.echo` and `signal.resample` at 10² and 10⁴ items on the warm pool,
-  recording queue-to-claim wait (R-233), each pool worker's peak RSS (R-235) and per-item time for items of 1 and 8 jobs
-  (R-264). Must show, for each row to close: median wait under one `poll_s` at 10² (R-233); peak RSS at 10⁴ within 1.2×
+  recording the time a warm call spends outside its own work (R-233), each pool worker's peak RSS (R-235) and per-item
+  time for items of 1 and 8 jobs (R-264). Must show, for each row to close: that time's median over 10² calls within
+  8 `first_poll_s` (R-233, #844); peak RSS at 10⁴ within 1.2×
   of 10² (R-235); per-job slope below the per-item spread (R-264). A row that fails becomes pydra follow-up F7, F8 or F9
   with the numbers.
 - [ ] **Step 6:** mark #662 ready; merge `--no-ff` into `2.x`; cut `2x/phase-4` from that head. Spec commit on
