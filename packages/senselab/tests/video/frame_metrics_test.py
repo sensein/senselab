@@ -2,6 +2,7 @@
 
 import json
 import math
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -138,7 +139,7 @@ def test_an_uneven_video_is_measured_at_the_frames_own_times_and_a_gap_adds_no_r
 
         def visit(self, video: Any, see: frames.See) -> frames.Timeline:  # noqa: ANN401
             for index, t in enumerate(times):
-                see(index, t, frames._Rgb(still))  # noqa: SLF001 - the stub's decoded frame
+                see(index, t, frames._Rgb(still), Fraction(0))  # noqa: SLF001 - the stub's decoded frame
             return self.timeline(video)
 
     video = {"anchor": {"clock_id": "v"}}

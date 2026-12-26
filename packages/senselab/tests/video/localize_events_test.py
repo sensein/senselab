@@ -47,7 +47,7 @@ STEP = NS // AVI_FPS
 RATE = worker.STUB_AUDIO_RATE
 LABELS = {"square": "a red square is on screen", "tone": "a beep is heard"}
 WINDOW_NS = 10 * NS
-COUNTS = (*reply.COUNT_KEYS, worker.AUDIO_FILLED, worker.AUDIO_ABSENT, worker.HELD_FRAMES)
+COUNTS = (*reply.COUNT_KEYS, worker.AUDIO_FILLED, worker.AUDIO_ABSENT, worker.HELD_FRAMES, worker.LATE_FRAMES)
 
 
 def _video(count: int, name: str = "a") -> Video:
@@ -447,6 +447,16 @@ def test_a_rate_that_does_not_divide_the_frame_rate_is_taken_by_the_frames_times
     """6 fps of 25 takes the first frame at or after each sixth of a second, none repeated."""
     [window], result = _sent(frames.timeline_of([i * STEP for i in range(25)], Fraction(25)), "6")
     assert window.frames.tolist() == [0, 5, 9, 13, 17, 21] and result["notes"][0]["counts"][worker.HELD_FRAMES] == 0
+
+
+@logic
+def test_an_instant_whose_frame_may_be_one_too_late_is_recorded() -> None:
+    """The note names the instant and the frame sent for it: 200.6 ms, after a frame that reads 200 ms on 1 ms ticks."""
+    times = [t * MS for t in (0, 100, 200, 301, 402)]
+    _, result = _sent(frames.timeline_of(times, None, tick_ns=MS), "5000/1003")
+    [note] = result["notes"]
+    assert note["counts"][worker.LATE_FRAMES] == 1 and note["counts"][worker.HELD_FRAMES] == 0
+    assert note["spans_ns"] == {worker.LATE_FRAMES: [[200_600_000, 301 * MS]]}
 
 
 @logic

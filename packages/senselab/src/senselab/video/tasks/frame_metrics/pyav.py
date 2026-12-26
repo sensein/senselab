@@ -143,7 +143,7 @@ class Measurer:
     rows: list[list[float]] = field(default_factory=list)
     tiles: list[list[float]] = field(default_factory=list)
 
-    def see(self, index: int, t_ns: int, frame: Any) -> bool:  # noqa: ANN401, ARG002 - a frame reader's `See`
+    def see(self, index: int, t_ns: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG002 - a frame reader's `See`
         """Measure the frame when it is one of the taken."""
         if self.wanted is None or index in self.wanted:
             image = rgb(frame, self.params["long_side_px"])

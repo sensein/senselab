@@ -52,13 +52,52 @@ out.close()
 """
 """Writes a lossless video of the synthetic frames, so the frames read back are the ones 1.x was measured on."""
 
+TICKS = """
+import json
+import sys
+from fractions import Fraction
+from pathlib import Path
+
+import av
+import numpy
+
+from senselab.multimodal.frames import PyAvFrames, at_rate
+from senselab_worker.files import video_wire
+
+path, codec, tick, times, fps = sys.argv[1], sys.argv[2], Fraction(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5]
+out = av.open(path, "w")
+stream = out.add_stream(codec, rate=25)
+stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+stream.time_base = stream.codec_context.time_base = tick
+for t in times:
+    frame = av.VideoFrame.from_ndarray(numpy.full((48, 64, 3), 90, dtype=numpy.uint8), format="rgb24")
+    frame.pts, frame.time_base = t, tick
+    out.mux(stream.encode(frame))
+out.mux(stream.encode())
+out.close()
+video = video_wire(Path(path), {"clock_id": "c", "absolute_start_ns": None})
+stat = Path(path).stat()
+video["stamp"].update({"mtime_ns": stat.st_mtime_ns, "inode": stat.st_ino, "device": stat.st_dev})
+line, early = PyAvFrames().timeline(video), []
+PyAvFrames().visit(video, lambda i, t, frame, early_ns: early.append(int(early_ns)) or True)
+print(json.dumps({
+    "times": line.times_ns.tolist(), "early": int(line.early_ns), "shown": early[-1],
+    "taken": at_rate(line, Fraction(fps)).frames.tolist(),
+}))
+"""
+"""Writes frames at the given ticks and reads their times, the tolerance and the frames taken at a rate."""
+
+
+def _python(real_worker: RealWorkers) -> str:
+    [backend] = REGISTRY.backends("video.sample_frames")
+    return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
+
 
 def _video(real_worker: RealWorkers, directory: Path, kind: str) -> Video:
-    [backend] = REGISTRY.backends("video.sample_frames")
-    python = packaged().open_env(backend, real_worker.profile, real_worker.device).python
+    python = _python(real_worker)
     path = directory / f"{kind}.mkv"
     done = subprocess.run(
-        [str(python), "-I", "-c", MAKE, str(HERE), kind, str(path)], capture_output=True, text=True, check=False
+        [python, "-I", "-c", MAKE, str(HERE), kind, str(path)], capture_output=True, text=True, check=False
     )
     assert done.returncode == 0, done.stderr[-4000:]
     return video_io.open_video(path)
@@ -116,3 +155,22 @@ def test_the_sampled_frames_are_cut_into_clips_of_one_frame(real_worker: RealWor
         found = _run(real_worker, "video.frame_metrics", "video", held, given)["measures"]
         assert isinstance(found, Intervals) and found.values is not None and len(found.values) == 1
         assert found.values[0].tolist() == pytest.approx(metrics.measures(frames[start], given), rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("name", "codec", "tick", "times", "fps", "early", "taken"),
+    [
+        ("rounded.mkv", "ffv1", "1/1000", [0, 33, 80, 133, 200, 233], "30", 500_000, [0, 1, 2, 3, 4, 5]),
+        ("frames.avi", "ffv1", "1/25", [i for i in range(30) if i != 20], "2", 100_000, [0, 13, 24]),
+    ],
+)
+def test_the_tolerance_is_the_rounding_error_of_the_containers_times(  # noqa: PLR0913 - the file and what it gives
+    real_worker: RealWorkers, tmp_path: Path, name: str, codec: str, tick: str, times: list[int], fps: str,
+    early: int, taken: list[int],
+) -> None:  # fmt: skip
+    """Uneven frames on 1 ms ticks may read half a tick early; an AVI's times count frames and are exact."""
+    argv = [_python(real_worker), "-I", "-c", TICKS, str(tmp_path / name), codec, tick, json.dumps(times), fps]
+    done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=600)
+    assert done.returncode == 0, done.stderr[-4000:]
+    found = json.loads(done.stdout.strip().splitlines()[-1])
+    assert (found["early"], found["shown"], found["taken"]) == (early, early, taken), found

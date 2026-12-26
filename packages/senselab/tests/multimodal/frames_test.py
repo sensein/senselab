@@ -32,7 +32,7 @@ def _line(rate: Fraction, count: int, tick: Fraction | None, first: int = 0, dec
     """The timeline of `count` frames at `rate` from frame `first`, each time rounded to the container's `tick`."""
     exact = [i * NS / rate for i in range(first, first + count)]
     times = [round(t) if tick is None else round(round(t / (tick * NS)) * tick * NS) for t in exact]
-    return frames.timeline_of(times, rate if declared else None)
+    return frames.timeline_of(times, rate if declared else None, tick_ns=1 if tick is None else tick * NS)
 
 
 UNEVEN = {
@@ -99,6 +99,69 @@ def test_an_exact_third_of_ntsc_is_every_third_frame_only_where_the_times_confir
     assert frames.native_rate(line) == Fraction(30000, 1001) and frames.native_rate(almost) is None
     taken = frames.at_rate(almost, Fraction(10000, 1001)).frames.tolist()
     assert taken[:5] == [0, 3, 7, 10, 13]
+
+
+@pytest.mark.parametrize("asked", [Fraction(30), Fraction(30000, 1001)], ids=str)
+@pytest.mark.parametrize("rate", [Fraction(30), Fraction(30000, 1001)], ids=str)
+def test_a_short_video_on_millisecond_ticks_that_states_no_rate_loses_no_frame(rate: Fraction, asked: Fraction) -> None:
+    """Over 10 frames 1 ms ticks cannot tell 30 fps from 30000/1001, and no frame is lost silently.
+
+    30000/1001 is the slower rate, so of true 30 fps frames it passes one over, and instant 7 has none.
+    """
+    line = _line(rate, 10, TICKS["ms"], declared=False)
+    assert frames.native_rate(line) is None and line.early_ns == MS // 2
+    taken = frames.at_rate(line, asked)
+    passed = [7] if (rate, asked) == (Fraction(30), Fraction(30000, 1001)) else []
+    assert taken.frames.tolist() == [i for i in range(10) if i not in passed] and taken.late.size == 0
+    assert taken.instants.tolist() == taken.frames.tolist()
+    exact = frames.at_rate(line._replace(early_ns=Fraction(frames.EARLY_NS)), asked)
+    assert len(exact.frames) < 10, "frames read more than 0.1 ms early"
+
+
+TICK_CASES = {
+    "an AVI's tick is one frame": (Fraction(1, 25), Fraction(25), [0, 1, 2, 5, 6], False),
+    "a field tick is half a frame": (Fraction(1, 50), Fraction(25), [0, 2, 4, 10, 12], False),
+    "whole frames on 1 ms ticks": (Fraction(1, 1000), Fraction(25), [0, 40, 80, 240], False),
+    "uneven on 1 ms ticks, stating 25 fps": (Fraction(1, 1000), Fraction(25), [0, 40, 80, 93, 240], True),
+    "uneven on 10 ms ticks, stating 25 fps": (Fraction(1, 100), Fraction(25), [0, 4, 8, 13, 17], True),
+    "30000/1001 on 1 ms ticks": (Fraction(1, 1000), Fraction(30000, 1001), [0, 33, 67, 100], True),
+    "no stated rate": (Fraction(1, 1000), None, [0, 40, 80], True),
+    "a 90 kHz tick": (Fraction(1, 90000), Fraction(25), [0, 3601, 7207], False),
+}
+"""The tick, the stated rate, the frames in ticks, and whether half a tick is the tolerance."""
+
+
+@pytest.mark.parametrize("case", sorted(TICK_CASES))
+def test_the_tolerance_is_half_a_tick_unless_every_frame_is_whole_periods_of_the_stated_rate_on(case: str) -> None:
+    """Times that are all whole frames apart carry no rounding; one that is not shows the tick rounds."""
+    tick, rate, ticks, half = TICK_CASES[case]
+    expected = tick * NS / 2 if half else frames.EARLY_NS
+    times = [round(t * tick * NS) for t in ticks]
+    assert frames.timeline_of(times, rate, tick_ns=tick * NS).early_ns == expected
+    assert frames.clip_timeline(times, (times[0], times[-1] + 1), rate=rate, tick_ns=tick * NS).early_ns == expected
+    shown: list[Fraction] = []
+
+    def see(index: int, t_ns: int, frame: object, early_ns: Fraction) -> bool:  # noqa: ARG001 - a frame reader's `See`
+        shown.append(early_ns)
+        return True
+
+    frames._shown([(t, None) for t in times], see, tick * NS, rate)  # noqa: SLF001 - the pass, without a container
+    assert shown[-1] == expected
+
+
+def test_half_a_second_of_an_avi_with_a_dropped_frame_is_the_frame_after_it() -> None:
+    """At 2 fps of 25 the frame at 0.52 s is taken, not the one at 0.48 s, which half the 40 ms tick would let in."""
+    ticks = [i for i in range(40) if i != 30]
+    line = frames.timeline_of([i * 40 * MS for i in ticks], Fraction(25), tick_ns=40 * MS)
+    assert frames.native_rate(line) is None
+    assert [ticks[i] for i in frames.at_rate(line, Fraction(2)).frames] == [0, 13, 25, 38]
+
+
+def test_an_instant_whose_frame_may_be_one_too_late_is_named() -> None:
+    """On 1 ms ticks a frame that reads 0.6 ms before its instant is passed over, and the instant is named."""
+    line = frames.timeline_of([t * MS for t in (0, 100, 200, 301, 402)], None, tick_ns=MS)
+    taken = frames.at_rate(line, Fraction(5000, 1003))
+    assert taken.frames.tolist() == [0, 3, 4] and taken.late.tolist() == [1]
 
 
 def test_a_rate_above_the_frame_rate_takes_every_frame_once() -> None:

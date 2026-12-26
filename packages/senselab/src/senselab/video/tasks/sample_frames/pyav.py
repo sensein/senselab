@@ -70,12 +70,15 @@ class Sampler:
             bins=int(params["comparison"]["bins"]),
         )
 
-    def see(self, index: int, t_ns: int, frame: Any) -> bool:  # noqa: ANN401 - a decoded frame
-        """Take the frame at `t_ns`; False once the frame after the last wanted one has been seen."""
+    def see(self, index: int, t_ns: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401 - a decoded frame
+        """Take the frame that reads `t_ns`, by up to `early_ns` before its instant.
+
+        False once the frame after the last wanted one has been seen.
+        """
         if self.max_frames is not None and len(self.kept) == self.max_frames:
             return False
         found = self._distance(t_ns, frame)
-        if self.regular.takes(t_ns) is not None:
+        if self.regular.takes(t_ns, early_ns) is not None:
             self._keep(index, t_ns, INTERVAL, found)
         elif self._is_cut(t_ns, found):
             self._keep(index, t_ns, SCENE_CUT, found)

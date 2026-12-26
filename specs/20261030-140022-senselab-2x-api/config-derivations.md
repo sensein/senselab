@@ -1718,15 +1718,43 @@ from its planes, without row padding. Layouts PyAV does convert are read as befo
 One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after
 each instant `k / fps` by the frame's own time, no frame twice.
 
-`EARLY_NS`: 0.1 ms, 1.x's tolerance. A frame's time is rounded to the container's tick and then to a nanosecond, so a frame that
-belongs to an instant can read before it: by up to 5.6 us at the 90 kHz of MPEG streams. 0.1 ms covers that many times over, and is
-a fortieth of the 4.2 ms between frames at 240 fps, so it takes no frame of the instant before. 1.x applied its tolerance once in
-seconds and once in steps, so a frame a little early could be followed by a second one for the same instant; here both are the same
-0.1 ms.
+The early tolerance is max(0.1 ms, the timestamps' rounding error). Where times are rounded to a tick, the error is half a tick.
+Where the container counts frames (AVI, MXF), times are exact and the error is zero, and so it is for any tick that is a whole
+fraction of a frame, such as 1/50 s at 25 fps. Half the 40 ms tick of a 25 fps AVI would take the frame at 0.48 s for the instant
+0.5 s, whose frame is the one at 0.52 s.
 
-Coarser ticks round by more: half of 1 ms in Matroska, half of 1/600 s (0.83 ms) in some MP4 files, and a clip's times are on the
-1 ms grid. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms, its instant, and reads 200 ms; by the time
-read, frame 7 would be taken. So where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time
+The tick and the stated rate alone cannot tell the two apart: 1 ms divides the 40 ms of 25 fps, and an uneven video on 1 ms ticks can
+state 25 fps. The times can. They count as exact when every frame is a whole number of stated frame periods after the first (`on_period`,
+to the ns times are kept in); one frame off its period shows that the tick rounds. A task that reads a video in one pass
+(`video.sample_frames`) counts them exact until the first such frame. A stream whose stated period is itself one tick although its frames
+are not that regular (a 60000/1001 GIF states 100 fps on 10 ms ticks) reads as exact.
+
+`EARLY_NS`, the 0.1 ms, is 1.x's tolerance, and covers the 90 kHz ticks of MPEG streams (error 5.6 us). It is a fortieth of the
+4.2 ms between frames at 240 fps, so it takes no frame of the instant before. 1.x applied it once in seconds and once in steps, so a
+frame a little early could be followed by a second one for the same instant; here both are the same.
+
+Read back from 8 s files written by ffmpeg 9.0.2 and PyAV 17.0.1 at 24000/1001, 24, 30000/1001, 30 and 60000/1001 fps (GIF, WMV and MXF
+by ffmpeg alone; Ogg not tried, for want of an encoder):
+
+| Container | Tick | Error in ticks, least and most |
+| --- | --- | --- |
+| Matroska, WebM, FLV, WMV | 1 ms | -0.48, +0.50 |
+| GIF | 10 ms | -0.50, +0.50 |
+| MP4, MOV, 3GP, NUT | 0.016 to 0.08 ms, a whole fraction of a frame | 0, 0 |
+| MPEG-TS | 1/90000 s | -0.25, +0.50 |
+| MPEG-PS, ffmpeg | 1/90000 s | -2 (0.02 ms), +0.50; some frames of 60000/1001 one frame late |
+| MPEG-PS, PyAV | 1/90000 s | -9.25 (0.103 ms), +0.50; some frames one frame late |
+| AVI by ffmpeg, MXF | one frame | 0, 0 |
+| AVI, PyAV | one frame | -2, +1 whole frames |
+
+Every 1 ms and 10 ms tick rounds to the nearest; none truncates. The whole-frame errors of the MPEG-PS and AVI files are not rounding, and
+MPEG-PS is the one container whose small errors pass half a tick; the largest, 0.103 ms, is just over the 0.1 ms. An instant is counted from the first
+frame, whose time is rounded too, so two errors can add up to a whole tick. An instant whose frame before reads within twice the
+tolerance of it, but not within the tolerance, may therefore have a frame one too late; `Taken.late` names it and
+`video.localize_events` records it (`late_frames`).
+
+A confirmed constant rate needs no tolerance for rounding. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms,
+its instant, and reads 200 ms. Where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time
 stands for. Confirmed means `native_rate` finds a rate: one ratio, the stream's stated one or a standard rate, puts every frame of the
 item within 2 ms (`REPRODUCE_NS`, two roundings to the 1 ms grid) of its place counted from the first frame, and without a stated
 rate only one standard rate does. One frame further off, or two rates the times cannot tell apart, and every frame is taken by the
@@ -1746,5 +1774,5 @@ are, so a mostly frozen recording can be told from a normal one.
 
 ## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
 
-Version 2: a regular frame may come 0.1 ms before its instant, the shared chooser's tolerance, where version 1 allowed 1 us. A frame
-between the two is now kept; version 1 kept the next frame.
+Version 2: a regular frame may read before its instant by the shared chooser's tolerance, 0.1 ms or half a tick, where version 1
+allowed 1 us. A frame between the two is now kept; version 1 kept the next frame.

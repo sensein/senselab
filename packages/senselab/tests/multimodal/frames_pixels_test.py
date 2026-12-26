@@ -1,6 +1,7 @@
 """`multimodal.frames` pixels: the RGB frames of a video or a clip at given positions, decoded from the span alone."""
 
 from collections.abc import Iterator
+from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -128,7 +129,7 @@ def _visited(video: dict[str, Any], stop: int | None = None) -> tuple[list[tuple
     seen: list[tuple[int, int]] = []
     shown: list[numpy.ndarray] = []
 
-    def see(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
+    def see(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001
         seen.append((index, t))
         shown.append(frames.rgb(frame))
         return index != stop

@@ -37,6 +37,7 @@ __all__ = [
     "clip_timeline",
     "declared",
     "digested",
+    "early_of",
     "load",
     "on_grid",
     "require_grid",
@@ -60,11 +61,37 @@ Span = tuple[int, int]
 """A clip's `[start, end)` in ns on its source container's clock."""
 Range = tuple[int, int]
 """The frames `[first, stop)` of a timeline."""
-See = Callable[[int, int, Any], bool]
-"""What `visit` calls with each frame's index, its time in ns from the video's zero and the decoded frame (`rgb` reads
-it); False stops the pass."""
+See = Callable[[int, int, Any, Fraction], bool]
+"""What `visit` calls with each frame's index, its time in ns from the video's zero, the decoded frame (`rgb` reads
+it) and how long before an instant it may read and be its frame (`early_of`); False stops the pass."""
 Frame = tuple[int, str, tuple[int, int], numpy.ndarray]
 """A decoded frame: its time in ns on the container's clock, pixel layout, (width, height) and pixels."""
+
+
+EARLY_NS: Final = 100_000  # invariant: derivation in config-derivations.md, under multimodal/frames.py (#841)
+"""The least time, in ns, by which a frame may read before an instant and still be its frame."""
+
+
+def on_period(elapsed_ns: int, rate: Fraction | None) -> bool:
+    """Return whether `elapsed_ns` is a whole number of frames at `rate`, to the ns; False for no rate."""
+    if rate is None:
+        return False
+    frames = round(elapsed_ns * rate / NS_PER_S)
+    return abs(elapsed_ns - frames * NS_PER_S / rate) <= 1
+
+
+def early_of(tick_ns: Fraction | int, exact: bool) -> Fraction:
+    """Return how long before an instant a frame may read and be its frame: the times' rounding error, or `EARLY_NS`.
+
+    The larger of the two. The error is half of `tick_ns`, the container's tick, and zero for `exact` times: those all
+    whole frames of the stream's stated rate apart (`on_period`).
+    """
+    return Fraction(EARLY_NS) if exact else max(Fraction(EARLY_NS), Fraction(tick_ns) / 2)
+
+
+def _early(times: numpy.ndarray, tick_ns: Fraction | int, rate: Fraction | None) -> Fraction:
+    """Return `early_of` for frames at `times` of a stream that states `rate`."""
+    return early_of(tick_ns, all(on_period(t, rate) for t in (times - times[0]).tolist()))
 
 
 class Timeline(NamedTuple):
@@ -86,6 +113,8 @@ class Timeline(NamedTuple):
     """A clip's span on its source container's clock; None for a whole video."""
     declared_rate: Fraction | None = None
     """The video stream's declared frame rate as the exact ratio it states; None when it declares none."""
+    early_ns: Fraction = Fraction(EARLY_NS)
+    """How long before an instant a frame may read and be its frame (`early_of` the container's tick)."""
 
     def on_source(self) -> tuple[numpy.ndarray, Span]:
         """Return the frame times and the span on the source container's clock."""
@@ -103,9 +132,15 @@ def declared(rate: Fraction | float | None) -> Fraction | None:
 
 
 def timeline_of(
-    times_ns: Sequence[int] | numpy.ndarray, rate: Fraction | float | None, origin_ns: int = 0, stream: int = 0
+    times_ns: Sequence[int] | numpy.ndarray,
+    rate: Fraction | float | None,
+    origin_ns: int = 0,
+    stream: int = 0,
+    tick_ns: Fraction | int = 0,
 ) -> Timeline:
     """Return the timeline of frames at `times_ns`; a lone frame takes its step from the declared `rate`.
+
+    `tick_ns` is the container's tick, which the times are rounded to; 0 for exact times.
 
     Raises:
         ContentFault: if there is no frame, or one frame and no rate.
@@ -119,8 +154,10 @@ def timeline_of(
         raise ContentFault("a video of one frame has no frame step: its stream declares no frame rate")
     else:
         step = round(Fraction(NS_PER_S) / Fraction(rate))
-    step = max(step, 1)
-    return Timeline(times, step, int(times[-1]) + step, origin_ns, stream, None, None, declared(rate))
+    step, stated = max(step, 1), declared(rate)
+    return Timeline(
+        times, step, int(times[-1]) + step, origin_ns, stream, None, None, stated, _early(times, tick_ns, stated)
+    )
 
 
 def on_grid(t_ns: int) -> int:
@@ -128,14 +165,19 @@ def on_grid(t_ns: int) -> int:
     return (t_ns + TIME_GRID_NS // 2) // TIME_GRID_NS * TIME_GRID_NS
 
 
-def clip_timeline(
-    source_ns: Sequence[int], span: Span, origin_ns: int = 0, stream: int = 0, rate: Fraction | float | None = None
+def clip_timeline(  # noqa: PLR0913 - the clip, and what its container states of the stream
+    source_ns: Sequence[int],
+    span: Span,
+    origin_ns: int = 0,
+    stream: int = 0,
+    rate: Fraction | float | None = None,
+    tick_ns: Fraction | int = 0,
 ) -> Timeline:
     """Return the timeline of a clip whose frames are at `source_ns` on its source's clock, over `span`.
 
     The clip's zero is its span's start; times and the end are taken on the grid, then from the zero, as the digest
     takes them. The step is the median spacing, or the clip's length for one frame. `rate` is the stream's declared
-    frame rate.
+    frame rate and `tick_ns` the container's tick.
 
     Raises:
         ContentFault: if the span holds no frame.
@@ -147,7 +189,8 @@ def clip_timeline(
     times = numpy.array([on_grid(int(t)) - zero for t in raw], dtype=numpy.int64)
     end = on_grid(span[1]) - zero
     step = round(float(numpy.median(numpy.diff(times)))) if times.size > 1 else end
-    return Timeline(times, max(step, 1), end, origin_ns, stream, raw, span, declared(rate))
+    stated = declared(rate)
+    return Timeline(times, max(step, 1), end, origin_ns, stream, raw, span, stated, _early(raw, tick_ns, stated))
 
 
 REPRODUCE_NS = 2 * TIME_GRID_NS  # invariant: a clip's times carry two roundings to the grid, of up to half a cell each
@@ -191,14 +234,10 @@ def native_rate(line: Timeline) -> Fraction | None:
     return standard[0] if len(standard) == 1 else None
 
 
-EARLY_NS: Final = 100_000  # invariant: derivation in config-derivations.md, under multimodal/frames.py (#841)
-"""How long before an instant a frame may come and still be its frame, in ns."""
-
-
 class Regular:
     """Chooses frames at a constant rate by their own times: the first at or after each instant `start + k / fps`.
 
-    A frame up to `EARLY_NS` before an instant is at it. A frame is chosen once: one that comes after several instants
+    A frame up to `early_ns` before an instant is at it. A frame is chosen once: one that comes after several instants
     is the frame of the last of them, and the others have none.
     """
 
@@ -211,16 +250,16 @@ class Regular:
         if not fps > 0:
             raise ContentFault(f"the frame rate must be positive, got {fps}")
         self._per_ns = fps / NS_PER_S
-        self._start = start_ns - EARLY_NS
+        self._start = start_ns
         self._next = 0
 
-    def reached(self, t_ns: Fraction | int) -> int:
-        """Return the last instant at or before `t_ns`."""
-        return math.floor((t_ns - self._start) * self._per_ns)
+    def reached(self, t_ns: Fraction | int, early_ns: Fraction | int = EARLY_NS) -> int:
+        """Return the last instant at or before `t_ns`, or up to `early_ns` after it."""
+        return math.floor((t_ns + early_ns - self._start) * self._per_ns)
 
-    def takes(self, t_ns: Fraction | int) -> int | None:
-        """Return the instant the frame at `t_ns` is chosen for, or None; frames come in time order."""
-        instant = self.reached(t_ns)
+    def takes(self, t_ns: Fraction | int, early_ns: Fraction | int = EARLY_NS) -> int | None:
+        """Return the instant the frame that reads `t_ns` is chosen for, or None; frames come in time order."""
+        instant = self.reached(t_ns, early_ns)
         if instant < self._next:
             return None
         self._next = instant + 1
@@ -236,28 +275,33 @@ class Taken(NamedTuple):
     """The instant of each, counted from the first frame: `k` is `k / fps` after it. A gap skips instants."""
     whole: int
     """How many periods of `1 / fps` fit between the first frame and the end."""
+    late: numpy.ndarray
+    """The instants whose frame may be one too late: the frame before reads before the instant by more than the
+    tolerance and by no more than twice it, which two rounded times can differ by."""
 
 
 def at_rate(line: Timeline, fps: Fraction) -> Taken:
     """Return the frames `Regular` chooses from `line` at `fps`, instant 0 at its first frame.
 
     Frames at a constant rate (`native_rate`) are at the exact times their rounded ones stand for, so a rate that
-    divides it takes every `d`th; other frames are at the times read from the container. A rate above the frames' own
-    takes every frame.
+    divides it takes every `d`th; other frames are at the times read from the container, early by up to
+    `line.early_ns`. A rate above the frames' own takes every frame.
 
     Raises:
         ContentFault: if `fps` is not positive.
     """
     rate, (read, (_, stop)) = native_rate(line), line.on_source()
-    times: Iterable[Fraction | int]
+    times: Sequence[Fraction | int]
     if rate is None:
-        times, end = (read - read[0]).tolist(), Fraction(int(stop - read[0]))
+        times, end, early = (read - read[0]).tolist(), Fraction(int(stop - read[0])), line.early_ns
     else:
-        times, end = (i * NS_PER_S / rate for i in range(read.size)), read.size * NS_PER_S / rate
+        times, end = [i * NS_PER_S / rate for i in range(read.size)], read.size * NS_PER_S / rate
+        early = Fraction(EARLY_NS)
     regular = Regular(fps)
-    found = [(index, instant) for index, t in enumerate(times) if (instant := regular.takes(t)) is not None]
+    found = [(index, instant) for index, t in enumerate(times) if (instant := regular.takes(t, early)) is not None]
+    late = [k for i, k in found if i and times[i] >= (at := k * NS_PER_S / fps) + 1 and at - times[i - 1] <= 2 * early]
     taken = numpy.array(found, dtype=numpy.int64)
-    return Taken(taken[:, 0], taken[:, 1], regular.reached(end))
+    return Taken(taken[:, 0], taken[:, 1], regular.reached(end, early), numpy.array(late, dtype=numpy.int64))
 
 
 class FrameDigest:
@@ -416,18 +460,22 @@ def rgb_of(
     return numpy.stack([held[i] for i in wanted.tolist()]) if wanted.size else numpy.zeros((0, 0, 0, 3), numpy.uint8)
 
 
-def _shown(decoded: Iterable[tuple[int, Any]], see: See) -> list[int]:
+def _shown(decoded: Iterable[tuple[int, Any]], see: See, tick_ns: Fraction | int, rate: Fraction | None) -> list[int]:
     """Show `see` each `(time_ns, frame)` of `decoded` until it returns False, and return the times shown.
+
+    The times are rounded to `tick_ns` and the stream states `rate`; they count as exact until a frame is off a period.
 
     Raises:
         ContentFault: if the times do not ascend.
     """
     times: list[int] = []
+    exact = True
     for t, frame in decoded:
         if times and t < times[-1]:
             raise ContentFault(NOT_ASCENDING)
         times.append(t)
-        if not see(len(times) - 1, t, frame):
+        exact = exact and on_period(t - times[0], rate)
+        if not see(len(times) - 1, t, frame, early_of(tick_ns, exact)):
             break
     return times
 
@@ -517,9 +565,9 @@ class StubFrames:
         span = _span(video)
         if span is not None:
             line = self.timeline(video)
-            _shown(_within(decoded, span, line.times_ns), see)
+            _shown(_within(decoded, span, line.times_ns), see, TIME_GRID_NS, line.declared_rate)
             return line
-        return timeline_of(_shown(decoded, see), line.declared_rate)
+        return timeline_of(_shown(decoded, see, 0, line.declared_rate), line.declared_rate)
 
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
         """Return the timeline of the checked file `video` names, or of its span for a clip, whose root is checked.
@@ -609,12 +657,11 @@ class PyAvFrames:
         if span is not None:
             [(times, root)], found, origin = through_checked(video, lambda file: _spans_of(file, [span]))
             _check_root(video, root)
-            return clip_timeline(times, span, origin, found["index"], found["frame_rate"])
-        streams = through_checked(video, container.probe)
-        found = _video_stream(streams)
-        origin = _origin(streams)
-        times = through_checked(video, lambda file: _times(file, found["index"], origin))
-        return timeline_of(times, found["frame_rate"], origin, found["index"])
+            return clip_timeline(times, span, origin, found["index"], found["frame_rate"], found[TICK])
+        times, found, origin = through_checked(
+            video, lambda file: _visited(file, None, lambda frames, _: [t for t, _ in frames])
+        )
+        return timeline_of(times, found["frame_rate"], origin, found["index"], found[TICK])
 
     def visit(self, video: Mapping[str, Any], see: See) -> Timeline:
         """Show `see` the frames of the checked file `video` names, or of its span for a clip, in order; one is held.
@@ -630,13 +677,22 @@ class PyAvFrames:
             line = self.timeline(video)
             through_checked(
                 video,
-                lambda file: _visited(file, span, lambda frames: _shown(_within(frames, span, line.times_ns), see)),
+                lambda file: _visited(
+                    file,
+                    span,
+                    lambda frames, _: _shown(
+                        _within(frames, span, line.times_ns), see, TIME_GRID_NS, line.declared_rate
+                    ),
+                ),
             )
             return line
         times, found, origin = through_checked(
-            video, lambda file: _visited(file, None, lambda frames: _shown(frames, see))
+            video,
+            lambda file: _visited(
+                file, None, lambda frames, of: _shown(frames, see, of[TICK], declared(of["frame_rate"]))
+            ),
         )
-        return timeline_of(times, found["frame_rate"], origin, found["index"])
+        return timeline_of(times, found["frame_rate"], origin, found["index"], found[TICK])
 
     def roots(self, video: Mapping[str, Any], spans: Sequence[Span]) -> list[tuple[list[int], str | None]]:
         """Return the frame times and root of each span of the source of the checked file `video` names.
@@ -661,6 +717,10 @@ class PyAvFrames:
         return through_checked(video, lambda file: _rgb_frames(file, span, indices, long_side))
 
 
+TICK = "tick_ns"
+"""The key, in a decoded video stream's plain form, of its time base in ns."""
+
+
 def _video_stream(streams: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
     found = next((s for s in streams if s["kind"] == "video"), None)
     if found is None:
@@ -671,17 +731,6 @@ def _video_stream(streams: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
 def _origin(streams: Sequence[Mapping[str, Any]]) -> int:
     """Return the container's start: the earliest stream's."""
     return min(int(s["start_ns"]) for s in streams)
-
-
-def _times(source: BinaryIO, stream: int, origin_ns: int) -> list[int]:
-    """Return the times of the frames the stream decodes to, from `origin_ns`.
-
-    Raises:
-        ContentFault: if a frame carries no time.
-    """
-    av = container.load_av()
-    with container.open_container(av, source) as opened:
-        return [t for t, _ in _decoded(opened, opened.streams[stream], origin_ns)]
 
 
 def _decoded(opened: Any, stream: Any, origin_ns: int) -> Iterator[tuple[int, Any]]:  # noqa: ANN401 - av objects
@@ -723,6 +772,7 @@ def _spans_of(
         found = _video_stream(streams)
         origin = _origin(streams)
         video = opened.streams[found["index"]]
+        found = {**found, TICK: Fraction(video.time_base) * NS_PER_S}
 
         def frames() -> Iterator[Frame]:
             _seek(opened, video, origin, lo)
@@ -736,11 +786,12 @@ def _spans_of(
 
 
 def _visited(
-    source: BinaryIO, span: Span | None, read: Callable[[Iterator[tuple[int, Any]]], Read]
+    source: BinaryIO, span: Span | None, read: Callable[[Iterator[tuple[int, Any]], Mapping[str, Any]], Read]
 ) -> tuple[Read, Mapping[str, Any], int]:
     """Return `read` of the decoded frames of `source`'s video stream, from a seek to `span`'s start when given.
 
-    The other two are the video stream's plain form and the container's start.
+    `read` is also given the video stream's plain form with its `TICK`, which is returned next, then the container's
+    start.
     """
     av = container.load_av()
     with container.open_container(av, source) as opened:
@@ -748,11 +799,12 @@ def _visited(
         found = _video_stream(streams)
         origin = _origin(streams)
         video = opened.streams[found["index"]]
+        found = {**found, TICK: Fraction(video.time_base) * NS_PER_S}
         if span is not None:
             _seek(opened, video, origin, span[0])
-        return read(_decoded(opened, video, origin)), found, origin
+        return read(_decoded(opened, video, origin), found), found, origin
 
 
 def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray, long_side: int | None) -> numpy.ndarray:
     """Return the RGB frames at `indices` of the video stream of `source`, or of `span` of it."""
-    return _visited(source, span, lambda frames: rgb_of(frames, span, indices, long_side))[0]
+    return _visited(source, span, lambda frames, _: rgb_of(frames, span, indices, long_side))[0]

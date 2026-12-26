@@ -41,6 +41,9 @@ AUDIO_ABSENT = "audio_absent"
 HELD_FRAMES = "held_frames"
 """The count of the instants sent the frame on screen because no frame falls in them; the note's spans of this name
 say which."""
+LATE_FRAMES = "late_frames"
+"""The count of the instants whose frame may be one too late, by the rounding of the frame times (`Taken.late`); the
+note's spans of this name run from each instant to its frame."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
@@ -195,10 +198,11 @@ class Shown(NamedTuple):
     """The index of the frame of each instant; an instant without one repeats the frame on screen."""
     times_ns: numpy.ndarray
     """The time of each: the frame's own, or the instant's for a repeated one, in ns from the item's start."""
-    held: int
-    """How many are repeated."""
-    held_ns: list[tuple[int, int]]
-    """The spans of consecutive repeated ones, each from its first instant to the next instant that has a frame."""
+    counts: dict[str, int]
+    """How many are repeated (`HELD_FRAMES`) and how many may be a frame late (`LATE_FRAMES`)."""
+    spans_ns: dict[str, list[tuple[int, int]]]
+    """Where: consecutive repeated ones from the first instant to the next that has a frame; each late one from its
+    instant to its frame."""
 
 
 def fill(line: Timeline, fps: Fraction) -> Shown:
@@ -221,7 +225,15 @@ def fill(line: Timeline, fps: Fraction) -> Shown:
     held[taken.instants] = False
     edges = numpy.flatnonzero(numpy.diff(held, prepend=False, append=False)).reshape(-1, 2)
     spans = [(int(line.times_ns[0] + after[a]), int(line.times_ns[0] + after[b])) for a, b in edges]
-    return Shown(numpy.maximum.accumulate(frames), times[:-1], int(held.sum()), spans)
+    late = [
+        (int(line.times_ns[0] + after[k]), int(line.times_ns[0] + source[frames[k]] - source[0])) for k in taken.late
+    ]
+    return Shown(
+        numpy.maximum.accumulate(frames),
+        times[:-1],
+        {HELD_FRAMES: int(held.sum()), LATE_FRAMES: len(late)},
+        {HELD_FRAMES: spans, LATE_FRAMES: late},
+    )
 
 
 @dataclass
@@ -349,15 +361,15 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     engine = state.started(settings_of(params))
     points = set(params["point_labels"])
     counted: dict[str, dict[str, int]] = {}
-    held: dict[str, list[tuple[int, int]]] = {}
+    where: dict[str, dict[str, list[tuple[int, int]]]] = {}
 
     def localize(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
         fps = _fps(line, params["fps"])
         shown = fill(line, fps)
-        counts = counted[str(item["id"])] = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT, HELD_FRAMES), 0)
-        counts[HELD_FRAMES], held[str(item["id"])] = shown.held, shown.held_ns
+        counts = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT), 0) | shown.counts
+        counted[str(item["id"])], where[str(item["id"])] = counts, shown.spans_ns
         audio, counts[AUDIO_FILLED] = clip_audio(
             item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])
         )
@@ -378,5 +390,5 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     for item, result in zip(items, results, strict=True):
         if "outputs" in result:
             key = str(item["id"])
-            result["notes"] = [validation(BACKEND, counted[key], {HELD_FRAMES: held[key]})]
+            result["notes"] = [validation(BACKEND, counted[key], where[key])]
     return results
