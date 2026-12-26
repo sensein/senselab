@@ -16,6 +16,10 @@ class Tiles:
     `face_split` (groups of faces apart from each other) or `whole_frame` (no tile was found; confidence 0 and no
     label).
 
+    A rotation that the file states, as many phone videos do, is applied: frames are upright, and boxes are in the
+    pixels of the upright frame. A file that states a mirroring, an angle that is no multiple of 90 degrees or a
+    rotation that changes is refused.
+
     `layout` has one row per run of sampled frames with one arrangement: `reference` (the tiles), `subset` (some of
     them) or `different`, with the `n_tiles` seen and the `samples` in the run. A change is timed to the sample that
     first shows it.

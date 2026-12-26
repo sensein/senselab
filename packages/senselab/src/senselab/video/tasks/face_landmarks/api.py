@@ -42,6 +42,10 @@ class FaceLandmarks:
     names. The rank is not a person: two people who change size change rank. With `all`, rows of a tile overlap in time,
     one for each face measured.
 
+    A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
+    are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
+    that changes is refused.
+
     Limit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign. One
     photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's
     longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.

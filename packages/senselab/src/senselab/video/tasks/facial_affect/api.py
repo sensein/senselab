@@ -37,6 +37,10 @@ class FacialAffect:
     `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score what a face
     shows, as raters labelled other faces; they do not measure what a person feels.
 
+    A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
+    are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
+    that changes is refused.
+
     Limit: a small face is missed. One photograph, at five places in a tile of 480 pixels, was always found when the
     face was 17 pixels wide (3.5 % of the tile's width), and never at 13. The landmarks need a face three times as wide.
 
