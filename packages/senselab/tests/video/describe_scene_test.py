@@ -372,6 +372,14 @@ def test_both_stub_workers_give_one_answer() -> None:
         transformers_worker.handle(transformers_worker.load(init), [item], {**_params(), **settings})
 
 
+@logic
+@pytest.mark.parametrize("ends", [7, [7, 8]])
+def test_a_transformers_answer_ran_out_when_its_last_token_ends_nothing(ends: int | list[int]) -> None:
+    """An answer of as many tokens as allowed ran out unless the last one is an end token."""
+    assert transformers_worker.ran_out([1, 2, 3], 3, ends)
+    assert not transformers_worker.ran_out([1, 2, 7], 3, ends) and not transformers_worker.ran_out([1, 7], 3, ends)
+
+
 class _Processor:
     """A processor whose chat template is the content's types."""
 
