@@ -66,7 +66,8 @@ QUESTIONS = (
         "words silenced or bleeped, with the masked intervals.",
         note="The lines above the JSON are the model's spans, in senselab's categories (`DATE_TIME`, `CONTACT`, "
         "`LOCATION`). The JSON is not model output: it is the dataset's reference annotation, which uses finer labels "
-        "(`DATE`, `DATE_OF_BIRTH`, `PHONE`) and can mark as one span, such as an address, what the model marks as two.",
+        "(`DATE`, `DATE_OF_BIRTH`, `PHONE`) and marks the address as one span; "
+        "the model marks it as two and leaves out the state, `MA`.",
     ),
     Question(
         id="preparing-recordings",

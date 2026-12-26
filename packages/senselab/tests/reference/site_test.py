@@ -288,8 +288,17 @@ def test_a_questions_note_is_under_its_example() -> None:
     """The private-information example says why its two lists name and split the spans differently."""
     (question,) = [q for q in QUESTIONS if q.id == "private-information"]
     assert "reference annotation" in question.note
+    assert "leaves out the state, `MA`" in question.note
     section = _pages()["index.html"].markdown.split(f'<a id="{question.id}"></a>')[1].split("<a id=")[0]
     assert section.index("Example (`docs_site/examples/") < section.index(question.note)
+
+
+@pytest.mark.contract
+def test_the_video_pipeline_example_reduces_the_frames_first() -> None:
+    """The `localize_events` example reduces each video, as its limits say, and gives the pipeline the reduced one."""
+    page = _pages()["pipelines.html"].markdown.split("## `localize_events`")[1].split("\n## ")[0]
+    assert 'sl.video.Standardize(profile="transient", resolution=640), video=' in page
+    assert "video=small.out.video" in page
 
 
 @pytest.mark.contract

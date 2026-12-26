@@ -32,13 +32,14 @@ _ROTATED = (
     "down: run `video.standardize` first ([#921](https://github.com/sensein/senselab/issues/921))."
 )
 _SILENT = (
-    "On silent video, times were mostly wrong with frames of 960x544 or more, without a warning; at 640x360 they were "
-    "mostly right, though a reply can still be made up, and sizes between were not measured "
-    "([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter against the video."
+    "Measured on made-up clips, not on real video: without sound, times were mostly wrong with frames of 960x544 or "
+    "more, without a warning; at 640x360 they were mostly right, though a reply can still be made up, and sizes "
+    "between were not measured ([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter "
+    "against the video."
 )
 _DRIFT = (
-    "In long windows, what is seen late in a window is placed too early, by a few seconds; the packaged rate and "
-    "window length were not measured for this."
+    "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
+    "few seconds; the packaged rate and window length were not measured for this."
 )
 _REDUCE = 'Reduce a larger video first with `sl.video.standardize(video, profile="transient", resolution=640)`.'
 

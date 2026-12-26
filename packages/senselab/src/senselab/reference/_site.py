@@ -542,7 +542,7 @@ The graph it builds:
 def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
     """Return the packaged pipeline run over a folder of files: nested in a pipeline that maps the recordings.
 
-    Audio recordings are first mixed to mono and resampled to 16 kHz.
+    Audio recordings are first mixed to mono and resampled to 16 kHz, and videos reduced to fit 640 pixels.
     """
     name = pipeline["name"]
     example = getattr(importlib.import_module(f"senselab.pipelines.{name}"), "EXAMPLE", None)
@@ -558,6 +558,9 @@ def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
             "rated = batch.add(sl.signal.Resample(target_rate=16000), series=mono.out.channels)\n"
         )
         mapped = "rated.out.series"
+    else:
+        converted = f'small = batch.add(sl.video.Standardize(profile="transient", resolution=640), video={mapped})\n'
+        mapped = "small.out.video"
     outputs = ", ".join(f"{out}=found.out.{out}" for out in pipeline["outputs"])
     first = next(iter(pipeline["outputs"]))
     return (
