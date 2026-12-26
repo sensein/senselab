@@ -144,7 +144,9 @@ class PoolSettings(Frozen):
     """How pool workers claim and yield, and how a coordinator polls: the quantum ceilings and the polls.
 
     `quantum_items` and `quantum_s` bound the quantum `size` derives; a worker stays on a class for at most that many
-    jobs or seconds. `poll_s` is a worker's empty-queue poll and the pool coordinator's poll. `admit_threads` bounds the
+    jobs or seconds. `poll_s` is the longest wait between two polls, a worker's for a claim and the coordinator's for
+    outcomes. After progress the waits start at `first_poll_s` and double up to `poll_s`; a wait is at least
+    `poll_cost_factor` times the seconds the last poll spent listing, up to `poll_s`. `admit_threads` bounds the
     threads that ask the result store which jobs it would serve, for a plan's counts. A worker exits once its queues
     stayed empty for `idle_polls` polls of `poll_s`; a following coordinator checks its cancel event every
     `cancel_check_s`; `Run.wait` reads the event log of a run another process drives every `event_poll_s`. A run with
@@ -157,6 +159,8 @@ class PoolSettings(Frozen):
     quantum_items: PositiveInt
     quantum_s: PositiveSeconds
     poll_s: PositiveSeconds
+    first_poll_s: PositiveSeconds
+    poll_cost_factor: Annotated[float, Field(gt=0)]
     admit_threads: PositiveInt
     idle_polls: PositiveInt
     cancel_check_s: PositiveSeconds
@@ -164,6 +168,12 @@ class PoolSettings(Frozen):
     no_progress_s: PositiveSeconds
     start_deadline_s: PositiveSeconds
     start_deadline_failures: PositiveInt
+
+    @model_validator(mode="after")
+    def _check_first_poll(self) -> "PoolSettings":
+        if self.first_poll_s > self.poll_s:
+            raise ValueError(f"first_poll_s {self.first_poll_s:g} exceeds poll_s {self.poll_s:g}; lower it with poll_s")
+        return self
 
 
 class SizingSettings(Frozen):
