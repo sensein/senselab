@@ -58,6 +58,11 @@ def _placed(run: Run, elements: list[Any], spans: Intervals) -> Any:  # noqa: AN
     return run(pl, {}, elements=elements, spans=spans)["placed"]
 
 
+def _absent(out: dict[str, Any]) -> list[tuple[int, int, str]]:
+    found = out["absent"]
+    return list(zip(found.start_ns.tolist(), found.end_ns.tolist(), found.label.tolist(), strict=True))
+
+
 @pytest.mark.logic
 def test_place_rebases_by_span(run: Run) -> None:
     """Each element's times move by its span's start onto the span's clock, and the elements are joined in order."""
@@ -72,14 +77,24 @@ def test_place_rebases_by_span(run: Run) -> None:
 
 
 @pytest.mark.logic
-def test_an_absent_element_adds_nothing_and_all_absent_is_the_first_absence(run: Run) -> None:
-    """The elements around an `Absent` one keep their own spans; with none present the result is the first absence."""
+def test_an_absent_element_is_named_by_its_span_and_cause_and_all_absent_is_the_first_absence(run: Run) -> None:
+    """The elements around an `Absent` one keep their own spans; with none present the result is the first absence.
+
+    `absent` holds the absent elements' spans on the spans' clock, each labelled with its class and cause.
+    """
     spans = _spans([0, 100, 200], [10, 110, 210])
     refused_reply = Absent(cause_class="content", cause="invalid-reply")
     late = Absent(cause_class="content", cause="too-long")
-    placed = _placed(run, [_intervals("e0", [(0, 5)]), refused_reply, _intervals("e2", [(1, 5)])], spans)
-    assert isinstance(placed, Intervals) and placed.start_ns.tolist() == [0, 201]
-    assert _placed(run, [refused_reply, late, late], spans) == refused_reply
+    present = _intervals("e0", [(0, 5)]), _intervals("e2", [(1, 5)])
+    out = run(pl, {}, elements=[present[0], refused_reply, present[1]], spans=spans)
+    assert isinstance(out["placed"], Intervals) and out["placed"].start_ns.tolist() == [0, 201]
+    assert _absent(out) == [(100, 110, "content:invalid-reply")]
+    assert (out["absent"].clock_id, out["absent"].time_step_ns) == (PARENT, STEP)
+    every = run(pl, {}, elements=[refused_reply, late, late], spans=spans)
+    assert every["placed"] == refused_reply
+    causes = ["content:invalid-reply", "content:too-long", "content:too-long"]
+    assert _absent(every) == [(0, 10, causes[0]), (100, 110, causes[1]), (200, 210, causes[2])]
+    assert _absent(run(pl, {}, elements=[*present, present[0]], spans=spans)) == []
 
 
 @pytest.mark.logic

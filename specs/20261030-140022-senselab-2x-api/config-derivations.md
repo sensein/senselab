@@ -1701,8 +1701,9 @@ and the only model its backends serve.
 ## packages/senselab/src/senselab/signal/tasks/place.py (#828)
 
 Version 3 leaves `Absent` elements out. A frame with no valid description is `Absent`, so before this one such frame made the whole
-recording's joined result impossible. The elements that are present keep their own spans, so what is missing shows as a gap in
-time. With every element absent the result is the first absence, which carries a cause.
+recording's joined result impossible. The joined rows alone do not show what is missing: an absent clipping and a measured one that
+found none both add no row. The second output, `absent`, holds the spans of the absent elements, each labelled with its cause. With
+every element absent the joined result is the first absence, and `absent` holds every span.
 
 ## packages/senselab/src/senselab/signal/tasks/summarize.py (#828)
 

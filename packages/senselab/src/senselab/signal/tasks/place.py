@@ -1,6 +1,7 @@
 """`signal.place`: timed results of cropped elements put back on the clock of the spans they were cropped at.
 
-The backend `numpy` and its worker (`load`, `handle`) are this module; `place` is the join of results.
+The backend `numpy` and its worker (`load`, `handle`) are this module; `place` is the join of results
+and `absent_spans` names the spans of those that are absent.
 """
 
 from collections.abc import Mapping, Sequence
@@ -33,14 +34,16 @@ class Place:
     """Join timed results, one per span of `spans`, with each result's times moved by its span's start.
 
     `spans` are the `extents` of `signal.crop`. The `i`th element is placed at the start of the `i`th span and its
-    times become times on the spans' clock. The
-    joined result is on the coarsest `time_step_ns` of its elements, of the elements' type: `Intervals`, `Events` or
-    `Transcript`, whose extent covers every element's. A result with no times is joined as it is. An
-    `Absent` element adds nothing; with every element absent the result is the first's absence.
+    times become times on the spans' clock. The joined result `placed` is on the coarsest `time_step_ns` of its
+    elements, of the elements' type: `Intervals`, `Events` or `Transcript`, whose extent covers every element's. A
+    result with no times is joined as it is. An `Absent` element adds nothing to `placed`, as an element that found
+    nothing adds nothing: `absent` tells them apart. It holds the spans whose element is absent, each labelled
+    `<class>:<cause>` (`content:not-measured`), and is empty when none is. With every element absent `placed` is the
+    first's absence.
     """
 
     inputs = {"elements": list[Timed], "spans": Intervals}
-    outputs = {"placed": Timed}
+    outputs = {"placed": Timed, "absent": Intervals}
     Params = PlaceParams
 
 
@@ -115,10 +118,23 @@ def _joined_transcript(moved: Sequence[Transcript], clock: str, step: int | None
     return Transcript(segments=tuple(s for e in moved for s in e.segments), extent=extent, time_step_ns=step)
 
 
+def absent_spans(elements: Sequence[Any], spans: Intervals) -> Intervals:
+    """Return the spans of `spans` whose element, the `i`th of `elements`, is `Absent`, labelled `<class>:<cause>`."""
+    missing = [(i, f"{e.cause_class}:{e.cause}") for i, e in enumerate(elements) if isinstance(e, Absent)]
+    rows = numpy.array([i for i, _ in missing], dtype=numpy.int64)
+    return Intervals(
+        start_ns=spans.start_ns[rows],
+        end_ns=spans.end_ns[rows],
+        label=numpy.array([cause for _, cause in missing], dtype=str),
+        clock_id=spans.clock_id,
+        time_step_ns=spans.time_step_ns,
+    )
+
+
 def place(elements: Sequence[Any], spans: Intervals) -> Any:  # noqa: ANN401
     """Return `elements` joined, the `i`th moved by the start of the `i`th span of `spans` onto its clock.
 
-    An `Absent` element is left out; with every element absent the result is the first.
+    An `Absent` element is left out (`absent_spans` names it); with every element absent the result is the first.
 
     Raises:
         ContentFault: there is no element, their count is not the spans', they are not of one type of
@@ -158,9 +174,10 @@ def load(init: dict[str, Any]) -> None:
 
 def _work(inputs: Mapping[str, Any], params: PlaceParams) -> dict[str, Any]:
     elements = [series.series_of(e) for e in inputs["elements"]]
-    return {"placed": place(elements, series.series_of(inputs["spans"]))}
+    spans = series.series_of(inputs["spans"])
+    return {"placed": place(elements, spans), "absent": absent_spans(elements, spans)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"placed": <wire form>}}` per item, or its error."""
+    """Return one `{"outputs": {"placed": <wire form>, "absent": <wire form>}}` per item, or its error."""
     return series.run_items(items, params, PlaceParams, _work)
