@@ -8,6 +8,7 @@ for the stub model and frame reader; `handle` takes the settings in `params["bac
 
 import contextlib
 import hashlib
+import importlib.metadata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
@@ -21,6 +22,8 @@ from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.tile_frames import Sample, Sampling, each
 
 WORKER_MODULE = "senselab.video.tasks.face_landmarks.mediapipe"
+RELEASE = "0.10.33"
+"""The release of `mediapipe` this worker runs on, and no other: later ones report their use to Google."""
 MODEL_ID = "litert-community/MediaPipe-FaceLandmarker"
 MODEL_FILE = "face_landmarker.task"
 MESH = 478  # invariant: the points of the face mesh, iris included
@@ -177,12 +180,35 @@ class _LandmarkerTracker:
         self._landmarker.close()
 
 
+def check_release() -> None:
+    """Refuse any installed `mediapipe` but `RELEASE`.
+
+    Raises:
+        RuntimeError: another release is installed, or none is.
+    """
+    try:
+        found = importlib.metadata.version("mediapipe")
+    except importlib.metadata.PackageNotFoundError:
+        found = "none"
+    if found != RELEASE:
+        raise RuntimeError(
+            f"video.face_landmarks runs on mediapipe {RELEASE} only, and this env has {found}: later releases send "
+            f"usage figures to Google. {RELEASE} has no wheel for Linux on aarch64, so the task does not run there"
+        )
+
+
 class Landmarker:
     """The Face Landmarker bundle at its pinned commit, from which trackers are made."""
 
     def __init__(self, model: Mapping[str, Any]) -> None:
-        """Fetch the bundle of the hub model `model` (`id`, `identity` a 40-hex commit)."""
+        """Fetch the bundle of the hub model `model` (`id`, `identity` a 40-hex commit).
+
+        Raises:
+            RuntimeError: as `check_release`.
+        """
         import huggingface_hub  # noqa: PLC0415 - loads with the model
+
+        check_release()
 
         self._path = huggingface_hub.hf_hub_download(model["id"], MODEL_FILE, revision=model["identity"])
 
@@ -221,6 +247,7 @@ def load(init: dict[str, Any]) -> State:
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        RuntimeError: `mediapipe` is not the release `RELEASE`.
     """
     model = init_model(init, _INIT_KEYS, "mediapipe")
     return State(StubModel(), StubFrames()) if model is None else State(Landmarker(model), PyAvFrames())

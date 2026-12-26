@@ -1774,8 +1774,21 @@ this rate on one laptop. Here it is an upper bound, as for the landmarks.
 
 - `opencv`: `opencv-python-headless` below 5, because OpenCV 5 moves the Haar cascades out of the main package; from 4.10,
   a floor that is not tested.
-- `mediapipe-face`: `mediapipe` 1.1.1, and `pyfeat`: `py-feat` 2.1.5, 1.x's pins. The other bounds are those of the
+- `pyfeat`: `py-feat` 2.1.5, 1.x's pin. `mediapipe-face`: `mediapipe` 0.10.33, not 1.x's 1.1.1 (next item). The other bounds are those of the
   `av` and `video-transformers` envs, with `huggingface-hub` from 1.0; none is tested below the lock.
+- `mediapipe` is held at 0.10.33 because later releases report their use to Google. **Do not raise it without repeating
+  this check.** Read and measured on 2026-12-26:
+  - The Linux x86_64 and macOS arm64 wheels on PyPI from 0.10.35 to 1.5.0 hold a client that posts to
+    `play.googleapis.com/log`. Those from 0.10.30 to 0.10.33 hold none of it, only upstream's `TasksDummyLogger`, whose
+    methods are empty. The Linux library of 0.10.33 names no socket function.
+  - On macOS, 1.1.1 with the network denied tried to connect when a landmarker closed. In one captured request the body
+    was 231 bytes: the version of Python, times, frame counts and codes, with nothing of the video. 0.10.33 tried no
+    connection in the same test, open for 45 s and then closed.
+  - On macOS, over 300 frames of a photograph (270 with a face), both releases gave identical landmarks, blendshapes and
+    faces, and head matrices within 9e-5.
+  - No opt-out was found in the package.
+  - 0.10.33 has no wheel for Linux on aarch64. The requirement leaves it out there, and the worker refuses to load, as it
+    does with any other release.
 - `pyfeat` takes `torchcodec` 0.17.0 in PyTorch's CPU build, by URL on Linux. `py-feat` imports `torchcodec` when it is
   imported, and the worker never decodes with it. The wheels were read on 2026-12-26 (cp312, Linux):
   - PyPI's x86_64 wheels from 0.14.0, 1.0.0 included, link CUDA 13 (`libcudart.so.13`, `libnvrtc.so.13`); so do its aarch64
@@ -1788,6 +1801,14 @@ this rate on one laptop. Here it is an upper bound, as for the landmarks.
   - TorchCodec's compatibility table gives 0.17 for `torch` 2.11 and later.
 
 ## packages/senselab/tests/video/facial_analysis_env_test.py
+
+### The connections of the landmark worker
+
+A tracker is held open for 40 s and the process stays 5 s after it closes. MediaPipe 1.1.1 sends when it closes, and its
+captured report had entries near 30 s and 40 s. The kernel kills the process at the first IPv4 or IPv6 socket any of its
+code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. Sockets that were open
+before the filter are not covered. A second run opens one from C code towards 192.0.2.1, an address reserved for
+documentation, and must be killed: that shows the filter catches one.
 
 ### The call
 
@@ -1826,7 +1847,9 @@ A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames gi
 `urllib`, and uv's CPython found no roots on a cluster node (`CERTIFICATE_VERIFY_FAILED`). The workers of this package
 download through `huggingface_hub`, which brings its own. 1.x's `pyfeat` lock holds `torchcodec` 0.17.0 from PyPI, which
 links CUDA 13 beside a `cu128` torch, so the step replaces it in 1.x's env with the CPU build of the same version. 1.x
-does not decode with it either.
+does not decode with it either. 1.x's `mediapipe-face` env gets `mediapipe` 0.10.33 in place of 1.1.1, so that the run
+reports nothing to Google; the landmarks are the same (see `mediapipe` under the env inputs above). `HF_HUB_DISABLE_TELEMETRY`
+stops the Hub client's reports on its transfers.
 
 3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
 as a **placeholder**: neither run has been made.
@@ -1868,8 +1891,8 @@ torchcodec's are those of its CPU wheel.
   for it. The repository was read at its main branch unless the URL names a tag, so it may differ from the bundled version.
 - FFmpeg in the two OpenCV wheels is LGPL-2.1-or-later by the license string in the libraries themselves. It has no x264 or
   x265, unlike `av`'s.
-- `mediapipe` is recorded by its wheel's own license. `libmediapipe.so` links other projects statically; their notices are
-  in the wheel's `NOTICE`, and they have no records of their own.
+- `mediapipe` is recorded by its wheel's own license. `libmediapipe.so` links other projects statically; the 0.10.33 wheel
+  names none of them, and they have no records of their own.
 - `nccl` keeps the license its package declares, `LicenseRef-NVIDIA-Proprietary`, though the wheel ships a BSD text.
 
 ### manual

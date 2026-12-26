@@ -1,6 +1,8 @@
 """`video.face_landmarks` and its backend `mediapipe`: the measures of a face, and a row per tile and analysed frame."""
 
+import importlib.metadata
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy
@@ -13,11 +15,14 @@ from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.envs import read_lock_inputs
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, UnsupportedInput
+
+import senselab
 
 logic = pytest.mark.logic
 TASK = "video.face_landmarks"
@@ -207,6 +212,32 @@ def test_the_task_the_backend_and_the_model_are_declared() -> None:
     assert backend.models == (entry.id,) and len(entry.revision) == 40
     assert entry.license.expression == "Apache-2.0" and not entry.license.gated
     assert len(worker.BLENDSHAPES) == 52 and len(set(NAMES)) == len(NAMES)
+
+
+@logic
+@pytest.mark.parametrize("installed", ["1.1.1", "0.10.35", None])
+def test_a_release_that_may_report_use_is_refused(installed: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any release but the pinned one, or none where it has no wheel, stops the worker before a model is fetched."""
+
+    def version(name: str) -> str:
+        if installed is None:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return installed
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    model = {"source": "hf", "id": worker.MODEL_ID, "identity": "0" * 40}
+    with pytest.raises(RuntimeError, match=r"0\.10\.33.*usage figures to Google.*Linux on aarch64"):
+        worker.load({"model": model, "device": "cpu"})
+
+
+@pytest.mark.contract
+def test_the_env_locks_the_release_the_worker_asks_for() -> None:
+    """The env's inputs and its lock name `RELEASE` exactly, and nothing for Linux on aarch64."""
+    locks = Path(senselab.__file__).parent / "data" / "env_locks"
+    asked = [r for r in read_lock_inputs(locks / "inputs.yaml")["mediapipe-face"].requirements if "mediapipe" in r]
+    assert asked == [f"mediapipe=={worker.RELEASE} ; sys_platform != 'linux' or platform_machine != 'aarch64'"]
+    pins = [line for line in (locks / "mediapipe-face.txt").read_text().splitlines() if line.startswith("mediapipe")]
+    assert len(pins) == 1 and pins[0].startswith(f"mediapipe=={worker.RELEASE} ;") and "aarch64" in pins[0]
 
 
 @pytest.mark.contract

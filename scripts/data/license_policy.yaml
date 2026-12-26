@@ -382,7 +382,7 @@ bundled_libraries:
   mediapipe:
     mediapipe:
       expression: Apache-2.0
-      source: mediapipe 1.1.1 wheel licenses/LICENSE; licenses/NOTICE lists the libraries linked into it
+      source: mediapipe 0.10.33 wheel licenses/LICENSE; the wheel lists none of the libraries linked into it
       verified: {date: '2026-12-26', how: manual}
   h5py:
     aec:

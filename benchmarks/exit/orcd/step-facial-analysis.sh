@@ -28,6 +28,8 @@ source "$SCRIPTS_DIR/lib.sh"
 orcd_need REF_1X_SHA
 [[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
 TIER="${TIER:?TIER is cpu or gpu}"
+export HF_HUB_DISABLE_TELEMETRY=1
+MEDIAPIPE_1X=mediapipe==0.10.33
 TORCHCODEC_1X=https://download.pytorch.org/whl/cpu/torchcodec-0.17.0%2Bcpu-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 case "$TIER" in
   cpu) orcd_setup facial-analysis-cpu "" local ;;
@@ -50,8 +52,9 @@ set +e
 } 2>&1 | tee "$OUT/sync-1x.log"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "the 1.x checkout did not sync" >&2; exit 3; }
 # 1.x runs through a wrapper that gives it alone certifi's root certificates (it downloads with urllib, and uv's CPython
-# finds none on some nodes) and its own env directory, where its torchcodec, linked with CUDA 13 beside a CUDA 12.8
-# torch, is replaced by the CPU build (neither version decodes with it).
+# finds none on some nodes) and its own env directory, where two packages are replaced. Its torchcodec, linked with CUDA
+# 13 beside a CUDA 12.8 torch, becomes the CPU build (neither version decodes with it). Its mediapipe 1.1.1, which sends
+# usage figures to Google, becomes the release 2.x runs on.
 PYTHON_1X="$WORK/checkout-1x/.venv/bin/python"
 export VIDEO_FACIAL_1X_PYTHON="$WORK/python-1x"
 cat > "$VIDEO_FACIAL_1X_PYTHON" <<WRAPPER
@@ -61,13 +64,21 @@ export SENSELAB_VENV_CACHE="$WORK/venvs-1x"
 exec "$PYTHON_1X" "\$@"
 WRAPPER
 chmod +x "$VIDEO_FACIAL_1X_PYTHON"
-PYFEAT_1X=$("$VIDEO_FACIAL_1X_PYTHON" -c '
+ENVS_1X=$("$VIDEO_FACIAL_1X_PYTHON" -c '
 from senselab.utils.subprocess_venv import ensure_venv, venv_python
 from senselab.video.tasks.facial_analysis import backends as b
 
-print(venv_python(ensure_venv(b.PYFEAT_VENV, b.PYFEAT_REQUIREMENTS, python_version=b.PYFEAT_PYTHON)))
-' | tail -n 1) && uv pip install --python "$PYFEAT_1X" --no-deps "$TORCHCODEC_1X" ||
-  { echo "the pyfeat env of 1.x was not built" >&2; exit 3; }
+for name, needs, python in (
+    (b.PYFEAT_VENV, b.PYFEAT_REQUIREMENTS, b.PYFEAT_PYTHON),
+    (b.MEDIAPIPE_VENV, b.MEDIAPIPE_REQUIREMENTS, b.MEDIAPIPE_PYTHON),
+):
+    print("env", venv_python(ensure_venv(name, needs, python_version=python)))
+' | sed -n "s/^env //p")
+{ read -r PYFEAT_1X; read -r LANDMARKS_1X; } <<< "$ENVS_1X"
+uv pip install --python "$PYFEAT_1X" --no-deps "$TORCHCODEC_1X" &&
+  uv pip install --python "$LANDMARKS_1X" --no-deps "$MEDIAPIPE_1X" &&
+  "$LANDMARKS_1X" -c 'import importlib.metadata as m, sys; sys.exit(m.version("mediapipe") != sys.argv[1])' "${MEDIAPIPE_1X#*==}" ||
+  { echo "the envs of 1.x were not made as this step needs them" >&2; exit 3; }
 VIDEO=packages/senselab/tests/video
 TESTS=("$VIDEO"/{tile_rows,tile_frames,tiles,face_landmarks,gaze,facial_affect,facial_analysis_env}_test.py
   packages/senselab/tests/multimodal/frames_scan{,_env}_test.py packages/senselab/tests/signal/crop_video_runtime_test.py

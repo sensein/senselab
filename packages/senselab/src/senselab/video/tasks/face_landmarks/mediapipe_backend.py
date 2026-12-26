@@ -26,4 +26,10 @@ class MediapipeParams(BackendParams):
     params=MediapipeParams,
 )
 class Mediapipe:
-    """The Face Landmarker tracking the face of each tile through the video, on the CPU."""
+    """The Face Landmarker tracking the face of each tile through the video, on the CPU.
+
+    It runs on `mediapipe` 0.10.33 only. Releases of MediaPipe from 0.10.35 on send figures about their use to Google
+    when a landmarker closes: how many frames, how long they took, the version of Python. They do not send the video
+    or what was found in it, but Google also sees the network address. 0.10.33 has no code that sends anything, and
+    another release is refused. It has no build for Linux on aarch64 (ARM), so the backend is refused there.
+    """

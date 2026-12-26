@@ -1,11 +1,11 @@
 # senselab env lock: mediapipe-face
-# identity-digest: env-lock@1 2d98019384959399e5b0bda454c78011c57e766e945cf11a7f14c34744918532
+# identity-digest: env-lock@1 6cb1d9554e47712dfe3ed0a9d7a226e1aac8a43f73e94bdfb3b5112130f00246
 # python: 3.12
 # torch: none
 # torch-index: none
 # exclude-newer: 2026-12-15T00:00:00Z
-# uv: uv 0.13.9 (x86_64-unknown-linux-gnu)
-absl-py==2.5.1 \
+# uv: uv 0.11.3 (Homebrew 2026-04-01 aarch64-apple-darwin)
+absl-py==2.5.1 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:286e71c82c1a38e75bbcf185f9b37d0305ad7786535107cb49bf4df9ff2e1f95 \
     --hash=sha256:721200f2f0e9960f2ca9dc3a2a706b201f5f75d812c158f059cbbe29eeafbdb8
     # via mediapipe
@@ -34,11 +34,7 @@ av==19.1.0 \
     --hash=sha256:e4fb20a760c25339253716d4b5e726bbd5a6d0738116a97cc944378f42086940 \
     --hash=sha256:e92c78db0059ae11956c4f54c9e6109e382c848c3989eec648988a36159881c5
     # via -r requirements.in
-certifi==2026.11.20 \
-    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
-    --hash=sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
-    # via mediapipe
-cffi==2.1.1 \
+cffi==2.1.1 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:046bfc24911b37851ee1b51aab8bffe713d89c68c6a057b09484ce9fd5f69b4e \
     --hash=sha256:06c72bb76605a4b0cd0aad6930b69d4baf7dd5d806cfc409b824191099700e66 \
     --hash=sha256:0beceaabe56af686895136a2de78db54ecd8e4046b236b8fd6d6cb61389e9bf2 \
@@ -148,7 +144,7 @@ colorama==0.4.6 ; sys_platform == 'win32' \
     --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
     --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
     # via tqdm
-contourpy==1.4.0 \
+contourpy==1.4.0 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:018227e134b73090b06f911e773a526c77c9af426be29065500ce096a5accd4c \
     --hash=sha256:072a702e2e178f4fcf96f04775d0c059e4c917925abf0d3208ebb6865df3c23d \
     --hash=sha256:0c7a4c2716a4e98342221954416a836cca77c996c14ddbf22b5f01d5d93ca09c \
@@ -220,7 +216,7 @@ contourpy==1.4.0 \
     --hash=sha256:fa1b787362a3856e63dd2b89449f6c384d55ee1beb8f94f4bcc871b40f02462c \
     --hash=sha256:fc9feef8f1f001c5b87decadc67c4a5d1eebb62ca39c4763d1237ff62cf2b707
     # via matplotlib
-cycler==0.12.1 \
+cycler==0.12.1 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30 \
     --hash=sha256:88bb128f02ba341da8ef447245a9e138fae777f6a23943da4540077d3601eb1c
     # via matplotlib
@@ -228,10 +224,10 @@ filelock==4.6.0 \
     --hash=sha256:2551a23c23cc31420d022ffcbba97c6fc6999a1abb40a2ddeda38a72b91028c5 \
     --hash=sha256:3ace890db0e3a1ac9491681fc86467f5f48cef4c90ffb82a2692aedd52f6fb15
     # via huggingface-hub
-flatbuffers==25.12.19 \
+flatbuffers==25.12.19 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4
     # via mediapipe
-fonttools==4.69.1 \
+fonttools==4.69.1 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:017ef6361db599dd1f16c6508cc929607d690abdb66824997582819a21457b9d \
     --hash=sha256:02f39e7bafb18cdf77aa918501d8176c7abb085cf5caa8c6700daf37f80405a3 \
     --hash=sha256:0bac72578753c83e902f44be7c881b8b415569da7ce815a192603729ef30eba8 \
@@ -347,7 +343,7 @@ idna==3.22 \
     # via
     #   anyio
     #   httpx2
-kiwisolver==1.5.1 \
+kiwisolver==1.5.1 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:007a5553dfc4f4e8d184f588a0200e2cd4b63a59cc8796df3c39909e679dc7a0 \
     --hash=sha256:0324cd2567259b7a095f6cf18a52b0ffc6f3de9e69528ff1bc0e7a37bd43ff1a \
     --hash=sha256:0627b9bceb9c3cdcf12b8a18655eedfed2692b038df27423383c120d0b7dc2d6 \
@@ -490,7 +486,7 @@ kiwisolver==1.5.1 \
     --hash=sha256:fc271a6f0a2126958f4090e5507b9da5848927dae331f8f763bd4aa642b3d2cd \
     --hash=sha256:febcce10f2bcdbb80b4ea919238a6a4ac13dbc4c7cadbe8d5d75c3682f8b5404
     # via matplotlib
-matplotlib==3.11.2 \
+matplotlib==3.11.2 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:01dc8eaaab5a9fce9ff615eca82345728f289e4715b186ee10c6d85272fc26bb \
     --hash=sha256:02329432ae5c6af87cf208ee575b701d698bdf0b1a3bb28cc6d53c36e967e575 \
     --hash=sha256:07d9b9fa60cd4c393692f50d0bb03123242ddf61c99bb0e95e75feb354e7c1a8 \
@@ -545,12 +541,10 @@ matplotlib==3.11.2 \
     --hash=sha256:f2ac30cf5eb5dff1b584627ae0b0e1186551a4f69ae3c75073911da497a29170 \
     --hash=sha256:fea03cf56568cc1cba08b470be6a0559e71c3a5b688d54b7179bb35ba23d0821
     # via mediapipe
-mediapipe==1.1.1 \
-    --hash=sha256:24696a4bc54554821067b7cc4f7a347c4384ddee7ff0025bff02592b1497d7e7 \
-    --hash=sha256:a4b27829e808cd659e7cf481cbbbfc31917092a1ebcb7eafed2395dbabcd2499 \
-    --hash=sha256:b22892847fbc6201959d20b2b9a1c9c34cda991e072f58ab0c38008dc789d4b1 \
-    --hash=sha256:cbb54f6411d8d254f7151ff92cbfea29413be92f802be46a520cc7316319c3cc \
-    --hash=sha256:d3226908bd2ee2b4962f9cb77b9fdad5b10ff86945e7664f9da80780d67d11c2
+mediapipe==0.10.33 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
+    --hash=sha256:25c336c1697d51dddde99dd4568f2a22a1ac46f3f28f5a5bf583a4edf55a282d \
+    --hash=sha256:410e796215d9eb2cf1fdd6aecbf416abab6e74a5eea5572f4b6da94658c764d9 \
+    --hash=sha256:f8dd00affe7d02479cb2e5af8ca5899d2618d6cbc316507a56d41cf62cdbc4d2
     # via -r requirements.in
 numpy==2.5.5 \
     --hash=sha256:08f1b9abf1707fa89c125aaa17e78389c063fb20ce37a141b47821e996f4a1db \
@@ -625,7 +619,7 @@ numpy==2.5.5 \
     #   matplotlib
     #   mediapipe
     #   opencv-contrib-python
-opencv-contrib-python==5.1.0.95 \
+opencv-contrib-python==5.1.0.95 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:04f1856774cbff865c73412a057f8489ca91770a716a5a2bf5f0312067847cec \
     --hash=sha256:327eb8c6399eb4bf71868c8fc0431c3b984bb444962d5ed958656d8c7b4bdbf6 \
     --hash=sha256:3b8d5fd3f7fc8a896f26ab64fb1c8dc45f28c36d22ec0a8016d2788dddf920bf \
@@ -643,7 +637,7 @@ packaging==26.4 \
     # via
     #   huggingface-hub
     #   matplotlib
-pillow==13.0.0 \
+pillow==13.0.0 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:02464da86f561f410e13b061ec37c3068a9cb557a095494157742d07b3c24a27 \
     --hash=sha256:04a63720f79e22fd54d897c233a68314c50ca0603360f54ce2bd5db8f0f43782 \
     --hash=sha256:05cd2cd39055d0b9650060e4513ef4a9a0aea870083950bd046a0d6490f93a22 \
@@ -728,15 +722,15 @@ pillow==13.0.0 \
     --hash=sha256:ff3fe9eb621fbb9db4c4be33ab946f6bac5f98ab50ca8d3260503653656c961b \
     --hash=sha256:ffea6b2986a797c84b6d1d27d4f43e0b83c73fc16281a930891cd237cf0d08fe
     # via matplotlib
-pycparser==3.12 ; implementation_name != 'PyPy' \
+pycparser==3.12 ; (implementation_name != 'PyPy' and platform_machine != 'aarch64') or (implementation_name != 'PyPy' and sys_platform != 'linux') \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
     # via cffi
-pyparsing==3.3.3 \
+pyparsing==3.3.3 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:928ae7e20211f3b6f3915a72f06a0cfd29ab9d24279dd6346b6b1a7146397d36 \
     --hash=sha256:ece8c00a69cf01b45d0b1dedabb469c90d8caf996d4fda40f147627a122849a4
     # via matplotlib
-python-dateutil==4.0.0 \
+python-dateutil==4.0.0 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c \
     --hash=sha256:d7295ff14fdc0f92f662100bfb6c551d160ca090f2939f1ec5b9794265c03f06
     # via matplotlib
@@ -817,7 +811,7 @@ pyyaml==6.0.4 \
     --hash=sha256:f5c410f9e2ffc9286279a46f2e8c107edaf3b1123510af59c828a9c15b23c9db \
     --hash=sha256:f617e4e5c619fef5284335b24e3af3a77ce08dc5c389ff4b25033bb2749032b7
     # via huggingface-hub
-sounddevice==0.5.6 \
+sounddevice==0.5.6 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:7f4162f514f007b0bf25a3ccfed3f1705bc2ec311888a90232729eec4f57a4f4 \
     --hash=sha256:8ec9fbfde2e32f020b167e348f3ab3bac6625a5f15af524d790108ac7147a410 \
     --hash=sha256:b36b807eb02abd257198bf84b2af05e4fea199a9d2f0019014169c7136d45e9c \
@@ -842,7 +836,7 @@ typing-extensions==4.16.0 \
     #   anyio
     #   httpx2
     #   huggingface-hub
-tzdata==2026.6 \
+tzdata==2026.6 ; platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec \
     --hash=sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d
     # via python-dateutil

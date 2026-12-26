@@ -5,7 +5,10 @@ last third the second tile is plain gray, a camera turned off. Each task runs on
 """
 
 import pickle
+import platform
+import signal
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -96,6 +99,80 @@ assert "feat" in sys.modules
 print("easing_functions" in sys.modules)
 """
 """Runs the affect worker's functions on one item, and says whether the env's GPL package was imported."""
+REPORTERS = """
+import importlib.metadata
+import re
+
+marks = (
+    rb"play\\.googleapis\\.com|clearcut|HttpLoggingClient|TasksStats\\w*Logger"
+    rb"|TasksDummyLogger|curl_easy_|NSURLSession"
+)
+found = set()
+for file in importlib.metadata.files("mediapipe"):
+    found |= {mark.decode().lower() for mark in re.findall(marks, file.locate().read_bytes(), re.IGNORECASE)}
+print(*sorted(found))
+"""
+"""Prints which marks of MediaPipe's reporting code are in the files of the installed package."""
+OFFLINE = """
+import ctypes
+import errno
+import pickle
+import struct
+import sys
+import time
+from pathlib import Path
+
+import numpy
+from senselab.video.tasks.face_landmarks import mediapipe as worker
+
+LOAD, EQUAL, AT_LEAST, RETURN = 0x20, 0x15, 0x35, 0x06
+KILL, ALLOW, REFUSE = 0x80000000, 0x7FFF0000, 0x00050000 | errno.EACCES
+FILTER = [
+    (LOAD, 0, 0, 4),  # the architecture: another than x86_64 is killed
+    (EQUAL, 1, 0, 0xC000003E),
+    (RETURN, 0, 0, KILL),
+    (LOAD, 0, 0, 0),  # the system call: one of the x32 table, or io_uring_setup, is killed
+    (AT_LEAST, 7, 0, 0x40000000),
+    (EQUAL, 2, 0, 41),
+    (EQUAL, 5, 0, 425),
+    (RETURN, 0, 0, ALLOW),
+    (LOAD, 0, 0, 16),  # socket(): IPv4 and IPv6 are killed, any other family refused
+    (EQUAL, 2, 0, 2),
+    (EQUAL, 1, 0, 10),
+    (RETURN, 0, 0, REFUSE),
+    (RETURN, 0, 0, KILL),
+]
+
+
+class Program(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_ushort), ("filter", ctypes.c_char_p)]
+
+
+init, item, params = pickle.loads(Path(sys.argv[1]).read_bytes())
+hold_s, attempt = float(sys.argv[2]), sys.argv[3] == "attempt"
+state = worker.load(init)
+assert "mediapipe" not in sys.modules
+libc = ctypes.CDLL(None, use_errno=True)
+code = b"".join(struct.pack("HBBI", *line) for line in FILTER)
+assert libc.prctl(38, 1, 0, 0, 0) == 0  # PR_SET_NO_NEW_PRIVS
+assert libc.syscall(317, 1, 1, ctypes.byref(Program(len(FILTER), code))) == 0, ctypes.get_errno()  # on every thread
+
+[result] = worker.handle(state, [item], params)
+assert "outputs" in result, result
+tracker = state.model.tracker(params["backend_params"]["settings"])
+tracker.detect(numpy.zeros((360, 640, 3), numpy.uint8), 0)
+time.sleep(hold_s)
+tracker.detect(numpy.zeros((360, 640, 3), numpy.uint8), 60_000)
+tracker.close()
+time.sleep(5)
+print("closed", flush=True)
+if attempt:
+    address = struct.pack("=H2s4s8x", 2, (443).to_bytes(2, "big"), bytes([192, 0, 2, 1]))
+    libc.connect(libc.socket(2, 1, 0), address, len(address))
+print("finished", flush=True)
+"""
+"""Runs the landmark worker's functions on one item, then holds a tracker open; the kernel kills the process at
+the first internet socket any of its code opens. With `attempt`, C code then opens one."""
 Measured = dict[str, dict[str, numpy.ndarray]]
 
 
@@ -109,6 +186,18 @@ def _in_env(python: str, code: str, *args: object) -> str:
     done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
     assert done.returncode == 0, done.stderr[-2000:]
     return done.stdout
+
+
+def _given(runs: "Runs", task: str, directory: Path) -> Path:
+    """A file of what the worker of `task` gets: its init, an item of the call, and params of one frame a second."""
+    [backend] = REGISTRY.backends(task)
+    entry = packaged().catalogue.backend_entry(backend)
+    assert entry is not None
+    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": runs.real_worker.device}
+    params = {"fps": "1", "backend_params": backend.params().model_dump(mode="json")}
+    given = directory / "given.pickle"
+    given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": runs.inputs}, params)))
+    return given
 
 
 def _outputs(real_worker: RealWorkers, task: str, inputs: dict[str, Any], **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401
@@ -252,15 +341,27 @@ def test_the_face_of_each_tile_is_measured(task: str, port: str, runs: Runs) -> 
 @pytest.mark.model
 def test_the_affect_worker_does_not_import_the_gpl_package(runs: Runs, tmp_path: Path) -> None:
     """A model load and one item leave `easing_functions`, which a drawing helper of py-feat uses, unloaded."""
-    [backend] = REGISTRY.backends("video.facial_affect")
-    entry = packaged().catalogue.backend_entry(backend)
-    assert entry is not None
-    device = runs.real_worker.device
-    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": device}
-    params = {"fps": "1", "backend_params": backend.params().model_dump(mode="json")}
-    given = tmp_path / "given.pickle"
-    given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": runs.inputs}, params)))
+    given = _given(runs, "video.facial_affect", tmp_path)
     assert _in_env(_python(runs.real_worker, "video.facial_affect"), IMPORTED, given).split()[-1] == "False"
+
+
+@pytest.mark.env
+def test_no_file_of_mediapipe_holds_its_reporting_client(real_worker: RealWorkers) -> None:
+    """Of the marks, only the logger that drops every event is there, which also shows that the library was read."""
+    assert _in_env(_python(real_worker, "video.face_landmarks"), REPORTERS).split() == ["tasksdummylogger"]
+
+
+@pytest.mark.env
+@pytest.mark.model
+@pytest.mark.skipif((sys.platform, platform.machine()) != ("linux", "x86_64"), reason="the filter is Linux x86_64's")
+@pytest.mark.parametrize(("hold_s", "ends"), [("40", "finished"), ("0", "attempt")])
+def test_the_landmark_worker_opens_no_connection(hold_s: str, ends: str, runs: Runs, tmp_path: Path) -> None:
+    """Past the times MediaPipe 1.1.1 reports at, no internet socket was opened; one that is opened is caught."""
+    given = _given(runs, "video.face_landmarks", tmp_path)
+    command = [_python(runs.real_worker, "video.face_landmarks"), "-I", "-c", OFFLINE, str(given), hold_s, ends]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
+    printed, status = (["closed"], -signal.SIGSYS) if ends == "attempt" else (["closed", "finished"], 0)
+    assert (done.returncode, done.stdout.split()) == (status, printed), done.stderr[-2000:]
 
 
 @pytest.mark.usecase

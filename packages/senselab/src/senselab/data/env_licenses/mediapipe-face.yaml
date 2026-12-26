@@ -266,13 +266,6 @@ envs:
         date: '2026-12-20'
         how: manual
       version: 19.1.0
-    certifi:
-      expression: MPL-2.0
-      source: certifi 2026.11.20 license-field
-      verified:
-        date: '2026-12-26'
-        how: license-field
-      version: 2026.11.20
     cffi:
       expression: MIT-0
       source: cffi 2.1.1 License-Expression
@@ -401,18 +394,18 @@ envs:
       version: 3.11.2
     mediapipe:
       expression: Apache-2.0
-      source: mediapipe 1.1.1 license-field
+      source: mediapipe 0.10.33 license-field
       verified:
         date: '2026-12-26'
         how: license-field
-      version: 1.1.1
+      version: 0.10.33
     mediapipe bundles mediapipe:
       expression: Apache-2.0
-      source: mediapipe 1.1.1 wheel licenses/LICENSE; licenses/NOTICE lists the libraries linked into it
+      source: mediapipe 0.10.33 wheel licenses/LICENSE; the wheel lists none of the libraries linked into it
       verified:
         date: '2026-12-26'
         how: manual
-      version: 1.1.1
+      version: 0.10.33
     numpy:
       expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
       source: numpy 2.5.5 License-Expression
