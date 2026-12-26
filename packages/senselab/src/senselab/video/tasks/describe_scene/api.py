@@ -101,10 +101,10 @@ class DescribeScene:
     `setting.<value>`, `background_type.<value>`, `lighting.<value>`, `head_framing.<value>` and
     `distraction.<value>`. `notes` is the model's remark in one sentence. So the mean of a flag over frames
     (`signal.summarize`) is the fraction of frames that show it. The values are the model's judgement and carry no
-    confidence. A reply that is not valid is sent back once for correction; a frame with no valid reply is `Absent`
-    (`invalid-reply`) in every output, never filled in, and one the model refuses as too long is `too-long`. A valid
-    reply without a remark leaves `notes` `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies
-    are in the result's provenance.
+    confidence. A reply that is not valid is sent back once for correction, unless it lists more tiles than it counts;
+    a frame with no valid reply is `Absent` (`invalid-reply`) in every output, never filled in, and one the model
+    refuses as too long is `too-long`. A valid reply without a remark leaves `notes` `Absent` (`not-stated`). The
+    counts of invalid, repaired and cut-off replies are in the result's provenance.
     """
 
     inputs = {"video": Video}

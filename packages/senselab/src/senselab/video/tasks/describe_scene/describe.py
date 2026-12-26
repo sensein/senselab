@@ -21,6 +21,7 @@ from senselab.video.tasks.describe_scene.reply import (
     SCENE_COLUMNS,
     TILE_CHOICES,
     TILE_COLUMNS,
+    Contradiction,
     InvalidReply,
     describe_prompt,
     limits_of,
@@ -96,7 +97,10 @@ def messages(prompt: str, with_image: bool) -> list[dict[str, Any]]:
 def _described(
     model: Describer, image: numpy.ndarray, params: Mapping[str, Any], counts: dict[str, int]
 ) -> dict[str, Any] | str:
-    """Return the description of `image`, or the cause it has none; an invalid reply is sent back once, as text."""
+    """Return the description of `image`, or the cause it has none; an invalid reply is sent back once, as text.
+
+    A `Contradiction` is not: a correction made without the frame would pick a side.
+    """
     template, limits = params["prompt"], limits_of(params)
 
     def asked(prompt: str, about: numpy.ndarray | None) -> str:
@@ -110,6 +114,9 @@ def _described(
         return "too-long"
     try:
         return parse(text, limits)
+    except Contradiction:
+        counts[INVALID] += 1
+        return "invalid-reply"
     except InvalidReply as error:
         counts[INVALID] += 1
         repair = repair_prompt(template, text, str(error))

@@ -20,7 +20,17 @@ TILE_CHOICES: Mapping[str, tuple[str, ...]] = {
 }
 """A tile's fields that take one value of a closed set."""
 _FLAGS = ("camera_on", "other_people_present")
-_TILE_KEYS = frozenset({*_FLAGS, "n_people_visible", "distractions", *TILE_CHOICES})
+_TILE_KEYS = (
+    "camera_on",
+    "n_people_visible",
+    "setting",
+    "background_type",
+    "lighting",
+    "other_people_present",
+    "distractions",
+    "head_framing",
+)
+"""A tile's keys in the prompt's order, in which a constrained model has to write them."""
 _KEYS = frozenset({"layout", "n_tiles", "tiles", "notes"})
 _FENCE = re.compile(r"```(?:json)?", re.IGNORECASE)
 _SEPARATORS = re.compile(r"[\s\-]+")
@@ -42,6 +52,10 @@ def limits_of(params: Mapping[str, Any]) -> Limits:
     return Limits(int(params["max_tiles"]), int(params["max_notes_chars"]))
 
 
+class Contradiction(InvalidReply):
+    """A reply at odds with itself: only the frame could tell which part is right, so its text cannot be corrected."""
+
+
 def describe_prompt(template: Mapping[str, Any]) -> str:
     """Return the prompt sent with a frame: `template["describe"]` with its `{schema}`."""
     return str(template["describe"]).replace("{schema}", str(template["schema_text"]))
@@ -60,13 +74,13 @@ def repair_prompt(template: Mapping[str, Any], text: str, error: str) -> str:
 def schema(limits: Limits) -> dict[str, Any]:
     """Return the JSON schema a reply is constrained to; `parse` checks the counts, whose range grammars skip."""
     distractions = {"type": "string", "enum": [*DISTRACTIONS, NO_DISTRACTION]}
-    tile: dict[str, Any] = {
-        "camera_on": {"type": "boolean"},
+    fields: dict[str, Any] = {
+        **{name: {"type": "boolean"} for name in _FLAGS},
         "n_people_visible": {"type": "integer"},
         **{name: {"type": "string", "enum": list(values)} for name, values in TILE_CHOICES.items()},
-        "other_people_present": {"type": "boolean"},
         "distractions": {"type": "array", "items": distractions, "maxItems": len(DISTRACTIONS)},
     }
+    tile = {name: fields[name] for name in _TILE_KEYS}
     return _object(
         {
             "layout": {"type": "string", "enum": list(LAYOUTS)},
@@ -116,7 +130,7 @@ def _flag(value: object, where: str) -> bool:
 
 
 def _tile(value: object, where: str) -> dict[str, Any]:
-    tile = _keys(value, _TILE_KEYS, frozenset(), where)
+    tile = _keys(value, frozenset(_TILE_KEYS), frozenset(), where)
     listed = tile["distractions"]
     if not isinstance(listed, list):
         raise InvalidReply(f"{where}.distractions: not a list")
@@ -138,6 +152,7 @@ def parse(text: str, limits: Limits) -> dict[str, Any]:
 
     Raises:
         InvalidReply: naming the first field that is not as `schema` states it.
+        Contradiction: if it lists more tiles than its `n_tiles`.
     """
     body = _FENCE.sub("", text)
     first, last = body.find("{"), body.rfind("}")
@@ -157,10 +172,14 @@ def parse(text: str, limits: Limits) -> dict[str, Any]:
         raise InvalidReply(f"notes: {notes!r} is not text")
     if notes is not None and len(notes) > limits.max_notes_chars:
         raise InvalidReply(f"notes: {len(notes)} characters, at most {limits.max_notes_chars}")
+    layout, n_tiles = _choice(found["layout"], LAYOUTS, "layout"), _count(found["n_tiles"], "n_tiles")
+    tiles = [_tile(tile, f"tiles[{i}]") for i, tile in enumerate(found["tiles"])]
+    if len(tiles) > n_tiles:
+        raise Contradiction(f"tiles: {len(tiles)} listed, n_tiles is {n_tiles}")
     return {
-        "layout": _choice(found["layout"], LAYOUTS, "layout"),
-        "n_tiles": _count(found["n_tiles"], "n_tiles"),
-        "tiles": [_tile(tile, f"tiles[{i}]") for i, tile in enumerate(found["tiles"])],
+        "layout": layout,
+        "n_tiles": n_tiles,
+        "tiles": tiles,
         "notes": notes if notes and notes.strip() else None,
     }
 
