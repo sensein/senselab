@@ -130,6 +130,7 @@ video.gaze: |
   mine = gaze.label == "T0"
 
   # A stretch in which this person is known to look at the camera: here the first 10 seconds.
+  # It must have the same label as the rows that are scored: another tile is another camera and another place.
   stretch = mine & (gaze.start_ns < 10 * 1_000_000_000)
   looks = gaze.values[stretch, :2]  # gaze_pitch, gaze_yaw
   looks = looks[~numpy.isnan(looks).any(axis=1)]
