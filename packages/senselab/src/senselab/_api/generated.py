@@ -102,7 +102,7 @@ import senselab.text.tasks.valence
 
 from collections.abc import Mapping
 from os import PathLike
-from senselab._api.call import ConfiguredTask, UNSET
+from senselab._api.call import ConfiguredTask, UNSET, with_example
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
@@ -662,6 +662,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("audio.speaker_enrollment")
     def speaker_enrollment(
         embeddings: object,
         *,
@@ -821,6 +822,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("audio.embedding_mean")
     def embedding_mean(
         embeddings: object,
         *,
@@ -3361,6 +3363,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.place")
     def place(
         elements: object | Absent,
         spans: Intervals | str | PathLike[str],
@@ -3451,6 +3454,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.merge_windows")
     def merge_windows(
         elements: object | Absent,
         windows: Intervals | str | PathLike[str],
@@ -3976,6 +3980,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.spans")
     def spans(
         spans: object,
         *,
@@ -4633,6 +4638,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.detect_peaks")
     def detect_peaks(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -6180,6 +6186,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("video.face_landmarks")
     def face_landmarks(
         video: Video | str | PathLike[str],
         tiles: Intervals | str | PathLike[str],
@@ -6381,6 +6388,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("video.facial_affect")
     def facial_affect(
         video: Video | str | PathLike[str],
         tiles: Intervals | str | PathLike[str],
