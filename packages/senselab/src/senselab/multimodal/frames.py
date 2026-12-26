@@ -705,7 +705,11 @@ def load(init: Mapping[str, Any]) -> "StubFrames | PyAvFrames":
 
 
 class PyAvFrames:
-    """PyAV over the checked container: decoded frame times for a timeline, a seek and a decode of a span for a clip."""
+    """PyAV over the checked container: decoded frame times for a timeline, a seek and a decode of a span for a clip.
+
+    Frames are given as they are stored. A rotation that the file states, as many phone videos do, is not applied and
+    not reported, so such a video is read sideways or upside down unless `video.standardize` has turned it upright.
+    """
 
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
         """Return the timeline of the first video stream of the checked file `video` names, or of a clip's span.

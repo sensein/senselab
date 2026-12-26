@@ -200,6 +200,9 @@ class LocalizeEvents:
     At 320x240 (7 to 40 s) the replies followed the square, usually 0.5 to 1 s early, with both edges within 1 s in 23
     of 41. Sizes between 640x360 and 1280x720 are not measured. Reduce a larger video first (`video.standardize` with
     `resolution=640`). A tone was placed within 1 s in 20 of 21 cases at 1280x720.
+
+    A rotation that the file states, as many phone videos do, is not applied: turn such a
+    video upright first (`video.standardize`).
     """
 
     inputs = {"video": Video, "audio": Audio}

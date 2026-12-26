@@ -39,6 +39,9 @@ class Embeddings:
     fewer, as a gap in its frame times leaves, is `Absent` (`too-short`); one with more is refused (`UnsupportedInput`).
     A longer video is windowed and cropped first, one clip per item. A clip, a `Video` with a span, is read from its
     span alone.
+
+    A rotation that the file states, as many phone videos do, is not applied: turn such a
+    video upright first (`video.standardize`).
     """
 
     inputs = {"video": Video}
