@@ -1957,6 +1957,9 @@ Memory for 600 s of audio on a Linux node (ORCD job 34677254): the peak resident
 and multiprocessing's tracker sum to 1.9 GB. That is an upper bound: pages the processes share are counted in each, and
 the peaks need not fall together. With one CPU there are no helpers.
 
+An item that fails ends the helpers, so that no result of it is left for the next. The cost is that the next item with
+helper passes starts them again and they load their models again. That time was not measured.
+
 On a GPU the passes run in turn in the worker's process. The memory the pool counts as held does include a worker's
 child processes (`nvidia-smi`, by process), but the device peak of a request, which batch sizes are fitted to, is read
 from torch in the worker's process alone, so it would miss what helpers use. This costs time: for 600 s of audio on an H100 (ORCD
@@ -1969,6 +1972,10 @@ for 1.x and 76.8 s for 2.x, which was faster in every pair. Three runs each on a
 
 The worker reads the whole recording, and each helper process receives a copy, so memory grows with the length of the
 recording. Only one length was measured, so the rate of growth is not known. Reading in bounded windows is #821.
+
+The pinned checkpoints are the English ones trained only on MaAI's Online Conversation Dataset, by the package's
+`readme/vap.md` (`en_kyoto`) and `readme/vap_bc.md` (`en`); the model cards name no language. The encoder's Libri-light
+is English audiobooks. No other language was tried.
 
 ## benchmarks/turn_taking_speed.py
 

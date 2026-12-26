@@ -82,6 +82,10 @@ class Maai:
     """MaAI's streaming models at 10 frames per second with 20 s of context, run over the whole recording.
 
     On the CPU its three passes run at once, each on one thread in a process with models of its own, up to the threads
-    torch would use (`OMP_NUM_THREADS`, else the CPUs). On a GPU they run in turn. The whole recording is read into
-    memory, so memory grows with its length; the models' own state does not.
+    torch would use (`OMP_NUM_THREADS`, else the CPUs). On a GPU they run in turn, which for now is no faster than
+    a CPU with 8 cores. The whole recording is read into memory, so memory grows with its length; the models' own state
+    does not.
+
+    The models were trained on English conversations. Audio in another language is projected all the same: nothing
+    checks or warns, and the result does not record the language.
     """
