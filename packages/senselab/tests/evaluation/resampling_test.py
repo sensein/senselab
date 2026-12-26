@@ -3,7 +3,7 @@
 import numpy
 import pytest
 from senselab.evaluation import resampling
-from senselab.evaluation.resampling import Resampling, differing, group_codes, group_draws, interval
+from senselab.evaluation.resampling import Resampling, differing, group_codes, group_draws, interval, worst_coverage
 
 pytestmark = pytest.mark.logic
 
@@ -30,19 +30,28 @@ def test_the_interval_is_the_percentiles_of_the_drawn_statistic() -> None:
     """With the group's number as its value, the bounds are percentiles of the draws' means, and a seed fixes them."""
     settings = Resampling(min_groups=2, draws=500, confidence=0.9)
     means = numpy.concatenate(list(group_draws(30, settings))).mean(axis=1)
-    found = interval(30, lambda drawn: drawn.mean(axis=1), settings)
+    found = interval(numpy.arange(30), lambda drawn: drawn.mean(axis=1), settings)
     assert (found.low, found.high) == pytest.approx(tuple(numpy.percentile(means, [5, 95])))
-    assert found.withheld is None and found == interval(30, lambda drawn: drawn.mean(axis=1), settings)
+    assert found.reason == "" and found == interval(numpy.arange(30), lambda drawn: drawn.mean(axis=1), settings)
 
 
 def test_too_few_groups_have_no_interval_and_draw_nothing() -> None:
-    """The bounds are NaN with the count and the minimum as the reason."""
+    """There are no bounds, with the count and the minimum as the reason."""
 
     def never(drawn: numpy.ndarray) -> numpy.ndarray:
         raise AssertionError(drawn)
 
-    found = interval(4, never, Resampling(min_groups=5))
-    assert numpy.isnan([found.low, found.high]).all() and found.withheld == "4 groups, below the minimum of 5"
+    found = interval(numpy.arange(4), never, Resampling(min_groups=5))
+    assert (found.low, found.high, found.reason) == (None, None, "4 groups, below the minimum of 5")
+    few = numpy.array([0, 0, 0, 1])
+    found = interval(few, never, Resampling(min_groups=4, min_differing=2))
+    assert found.reason == "only 1 of 4 groups differ from the rest, below the minimum of 2"
+
+
+@pytest.mark.parametrize(("groups", "measured"), [(2, 5), (20, 20), (24, 20), (59, 40)])
+def test_the_worst_coverage_is_that_of_the_nearest_number_measured(groups: int, measured: int) -> None:
+    """It is never that of more groups than there are, unless none were measured."""
+    assert worst_coverage(groups) == (measured, resampling.DEFAULTS["worst_coverage"][measured])
 
 
 @pytest.mark.parametrize(("undefined", "given"), [(5, True), (6, False)])
@@ -54,9 +63,9 @@ def test_an_interval_is_withheld_when_too_many_draws_have_no_value(undefined: in
         values[:undefined] = numpy.nan
         return values
 
-    found = interval(10, statistic, Resampling(min_groups=2, draws=100, max_undefined=0.05))
-    assert (found.withheld is None) == given and numpy.isfinite(found.low) == given
-    assert given or found.withheld == "no value in 6% of the draws"
+    found = interval(numpy.arange(10), statistic, Resampling(min_groups=2, draws=100, max_undefined=0.05))
+    assert (found.reason == "") == given and (found.low is not None) == given
+    assert given or found.reason == "no value in 6% of the draws"
 
 
 @pytest.mark.parametrize(

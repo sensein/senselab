@@ -2,14 +2,14 @@
 
 import platform
 import sys
+import wave
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from senselab._api.call import ConfiguredTask
-from senselab.evaluation import CompareSettings, Tool, compare
-from senselab.evaluation.resampling import Resampling
+from senselab._api.call import ApiError, ConfiguredTask
+from senselab.evaluation import CompareSettings, Resampling, Tool, compare
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.runtime.call import Packaged, use_packaged
@@ -23,23 +23,27 @@ import senselab as sl
 pytestmark = pytest.mark.contract
 
 TEXTS = {"r0": "red green blue pink", "r1": "oak elm", "r2": "salt rice"}
-FEW = CompareSettings(intervals=Resampling(min_groups=2, draws=50))
+FEW = CompareSettings(intervals=Resampling(min_groups=2, min_differing=0, draws=50))
 
 
 class NoParams(TaskParams):
     """No params."""
 
 
-TALK, GPU_TALK = (
+TALK, GPU_TALK, LISTEN = (
     TaskSpec(
         name=name,
         version="1",
         kind="transform",
-        inputs={"payload": "json"},
+        inputs=inputs,
         outputs={"transcript": "Transcript"},
         params=NoParams,
     )
-    for name in ("comparison_test.talk", "comparison_test.gpu_talk")
+    for name, inputs in (
+        ("comparison_test.talk", {"payload": "json"}),
+        ("comparison_test.gpu_talk", {"payload": "json"}),
+        ("comparison_test.listen", {"series": "Sequenced"}),
+    )
 )
 
 
@@ -59,12 +63,13 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str) -> BackendSpe
 
 
 TOYS = Registry()
-for _spec in (TALK, GPU_TALK, *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der"))):
+for _spec in (TALK, GPU_TALK, LISTEN, *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der"))):
     TOYS.add_task(_spec)
 for _backend_spec in (
     _backend(TALK, "one", "cpu", "talker_fixture"),
     _backend(TALK, "two", "cpu", "zwei_talker_fixture"),
     _backend(GPU_TALK, "one", "cuda", "talker_fixture"),
+    _backend(LISTEN, "one", "cpu", "listener_fixture"),
     *(b for name in ("metrics.wer", "metrics.der") for b in REGISTRY.backends(name)),
 ):
     TOYS.add_backend(_backend_spec)
@@ -85,6 +90,12 @@ class GpuTalk(Talk):
     """`comparison_test.gpu_talk`, whose one backend needs a GPU."""
 
     name = GPU_TALK.name
+
+
+class Listen(Talk):
+    """`comparison_test.listen`."""
+
+    name = LISTEN.name
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
@@ -121,31 +132,30 @@ def test_a_task_a_function_and_given_outputs_are_scored_by_a_metric_task() -> No
         references=TEXTS,
         settings=FEW,
     )
-    assert {s.tool: (s.value, s.scored, s.failed) for s in result.scores} == {
+    assert {s.tool: (s.own.value, s.scored, s.failed) for s in result.scores} == {
         "task": (0, 2, 1),
         "function": (0.125, 3, 0),
         "given": (0, 3, 0),
     }
     [failed] = [i for i in result.items if i.outcome == "failed"]
-    assert (failed.tool, failed.item, failed.stage) == ("task", "r1", "tool") and "asked to fail" in failed.message
+    assert (failed.tool, failed.item) == ("task", "r1") and "asked to fail" in failed.message
     task, function, given = result.tools
     assert (task.kind, function.kind, given.kind) == ("task", "function", "outputs")
-    assert task.what == "comparison_test.talk@1" and task.wall_s is not None and given.wall_s is None
-    timed = {(i.tool, i.item) for i in result.items if i.seconds is not None}
-    assert timed == {("task", "r0"), ("task", "r2"), *(("function", i) for i in TEXTS)}
+    assert task.what == "comparison_test.talk@1" and task.compute_s is not None and given.compute_s is None
+    assert (task.computed, function.computed, given.computed) == (2, 3, 0)
 
 
 def test_two_stacks_of_one_task_are_two_tools_and_a_stored_result_has_no_time() -> None:
-    """Each stack's own output is scored; compared again, every item is marked reused and has neither time nor wall."""
+    """Each stack's own output is scored; compared again, every item is marked reused and takes no time."""
     tools = {name: Tool(Talk(), stack=name) for name in ("one", "two")}
     first, again = (
         compare(tools, _recordings(), metric=sl.metrics.Wer(), references=TEXTS, settings=FEW) for _ in range(2)
     )
-    assert [s.value for s in first.scores] == [0.0, 3 / 8] == [s.value for s in again.scores]
+    assert [s.own.value for s in first.scores] == [0.0, 3 / 8] == [s.own.value for s in again.scores]
     assert [t.backend for t in first.tools] == ["talk-cpu-one@1", "talk-cpu-two@1"]
-    assert all(i.seconds is not None and not i.reused for i in first.items)
-    assert all(i.seconds is None and i.reused for i in again.items)
-    assert [(t.wall_s, t.reused) for t in again.tools] == [(None, 3), (None, 3)] and first.digest == again.digest
+    assert [(t.computed, t.reused) for t in first.tools] == [(3, 0), (3, 0)]
+    assert [(t.computed, t.reused, t.compute_s) for t in again.tools] == [(0, 3, None), (0, 3, None)]
+    assert first.digest == again.digest
 
 
 def test_a_tool_this_host_cannot_run_is_refused_and_the_others_go_on() -> None:
@@ -154,7 +164,7 @@ def test_a_tool_this_host_cannot_run_is_refused_and_the_others_go_on() -> None:
         {"gpu": GpuTalk(), "cpu": Talk()}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS, settings=FEW
     )
     gpu, cpu = result.scores
-    assert (gpu.refused, gpu.value, cpu.scored) == (3, None, 3)
+    assert (gpu.refused, gpu.own.value, cpu.scored) == (3, None, 3)
     assert "cuda" in (result.tools[0].refusal or "") and "cuda" in str(result)
 
 
@@ -173,6 +183,38 @@ def test_times_given_on_another_clock_are_read_on_the_recordings() -> None:
         references={"r0": turns("labels", 100), "r1": turns("labels", 100)},
         settings=FEW,
     )
-    assert result.scores[0].value == 0.5
+    assert result.scores[0].own.value == 0.5
     [failed] = [i for i in result.items if i.outcome == "failed"]
-    assert (failed.item, failed.stage) == ("r1", "tool") and "Intervals" in failed.message
+    assert failed.item == "r1" and "Intervals" in failed.message
+
+
+def test_a_file_that_cannot_be_read_fails_alone(tmp_path: Path) -> None:
+    """The task runs on the other recordings, and what it gave for them is scored."""
+    good, lost = tmp_path / "good.wav", tmp_path / "lost.wav"
+    with wave.open(str(good), "wb") as file:
+        file.setparams((1, 2, 16000, 0, "NONE", ""))
+        file.writeframes(bytes(3200))
+    rows = sl.Dataset.from_mapping({i: {"series": str(lost if i == "r0" else good)} for i in TEXTS})
+    result = compare({"task": Listen(), "given": TEXTS}, rows, metric=sl.metrics.Wer(), references=TEXTS)
+    task, given = result.scores
+    assert (task.scored, task.failed, task.own.value, given.scored) == (2, 1, 0.5, 3)
+    assert {i.fault_type for i in result.items if i.outcome == "failed"} == {"InputUnreadable"}
+    assert str(tmp_path) not in str(result)
+
+
+def test_a_value_the_metric_task_cannot_take_loses_only_its_own_score() -> None:
+    """Text that cannot be encoded has no score; the other recordings are scored in the one run."""
+    odd = {**TEXTS, "r0": "half a pair \ud800"}
+    result = compare({"odd": odd, "good": TEXTS}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS)
+    assert [(s.scored, s.failed + s.not_scorable) for s in result.scores] == [(2, 1), (3, 0)]
+
+
+def test_a_metric_that_cannot_run_here_is_refused_before_any_tool() -> None:
+    """No tool's work is spent on a comparison that cannot be scored."""
+
+    def never(payload: object) -> str:
+        raise AssertionError(payload)
+
+    use_packaged(Packaged(Catalogue(entries=()), _this_interpreter, Registry(), mit_lock_records))
+    with pytest.raises(ApiError, match="metrics.wer"):
+        compare({"a": never}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS)

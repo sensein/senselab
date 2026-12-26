@@ -28,7 +28,7 @@ import senselab
 from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
-from senselab.evaluation.results import AGREEMENT_CAVEAT, DisagreementRow, ItemRow, PairRow, ScoreRow
+from senselab.evaluation.results import AGREEMENT_CAVEAT, DisagreementRow, Estimate, ItemRow, PairRow, ScoreRow
 from senselab.evaluation.tools import ToolRow
 from senselab.reference import _api
 from senselab.reference._render import BADGES, _require_root, exit_checks, table
@@ -83,7 +83,7 @@ def evaluation_page() -> str:
     """Return the evaluation reference: `compare`, its settings and its result."""
     rows = "\n".join(
         f"### `{row.__name__}`\n\n{_api.doc(row)}\n\nFields: {_api.field_names(row)}.\n"
-        for row in (ScoreRow, PairRow, DisagreementRow, ItemRow, ToolRow)
+        for row in (ScoreRow, Estimate, PairRow, DisagreementRow, ItemRow, ToolRow)
     )
     return f"""{BADGES["2x"]}
 
@@ -113,8 +113,33 @@ result.to_frame("disagreements")  # the recordings to listen to first
 
 Without `references` the tools are compared with each other only. {AGREEMENT_CAVEAT}
 
-A function runs in your own process, one recording at a time. A tool that fails on a recording, or that this host cannot
-run, is counted beside its value and does not stop the others.
+`group` names the person of each recording. An interval says how far the value could move with other people, so without
+`group` there is none; if every recording is of a different person, say `group=sl.evaluation.ONE_RECORDING_EACH`.
+There is none either for too few people, or when too few of them differ. An interval cannot know of people it has not
+seen: if a tool fails badly on one person in fifty, expect it to be too narrow below about 300 people.
+
+A function runs in your own process, one recording at a time, on a copy of the inputs. A tool that fails on a recording,
+or that this host cannot run, is counted beside its value and does not stop the others. A function that never returns
+cannot be stopped from outside: give it a time limit of its own, or press Ctrl-C, which ends the comparison.
+
+A failed recording is left out of a tool's value, and tools are compared on the recordings all of them scored. To count
+a failure as an empty output instead, wrap the tool:
+
+```python
+def strict(audio):
+    with contextlib.suppress(Exception): return my_function(audio)
+    return ""
+```
+
+What a metric does not show is for you to look at. `Wer` divides by the words of the reference, so it has no value for a
+recording where nobody speaks: words a tool invents on silence are not in it.
+
+The print shows the types of errors, not their messages, which can hold paths or text; those are in `items`. The outputs
+are in `outputs`. When the metric is a task, the references and outputs it read are also written as plain text under
+`runs/<hash>/private/` in the senselab cache, in a directory only you can open, whatever `store` is set to.
+
+The time in `tools` is that of computing, without loading a task's model, and depends on how many recordings were
+computed at once. It is not a speed test.
 
 ## Comparing
 
@@ -133,7 +158,7 @@ run, is counted beside its value and does not stop the others.
 
 {_api.doc(evaluation.Comparison)}
 
-{_api.members(evaluation.Comparison, ("to_frame",))}
+{_api.members(evaluation.Comparison, ("to_dict", "to_frame"))}
 {rows}"""
 
 

@@ -2041,19 +2041,50 @@ it a few times that. A block is never less than one draw.
 
 ### min_groups
 
-`per_recording` is PROVISIONAL. `benchmarks/evaluation_coverage.py` simulates people with an error rate each and counts how often
-the interval holds the true value. Its small run (400 datasets of 500 draws, standard error 1.5 % at .90):
+60, from `benchmarks/evaluation_coverage.py groups`: 5000 simulated datasets of 2000 draws per cell, one seed. Each person has an
+error rate; in one case the people are alike, in the other a few hard speakers carry most of the errors, as with disordered
+speech. Each has 1 or 10 recordings, and the interval is of a tool's value or of the difference between two tools. The table is the
+share of intervals that hold the true value:
 
-| data | 10 groups | 20 | 30 | 40 | 60 |
-|---|---|---|---|---|---|
-| people alike, one recording each, a tool's value | .905 | .925 | .938 | .933 | .940 |
-| people alike, ten each, a tool's value | .898 | .923 | .925 | .928 | .928 |
-| a few hard speakers, one each, a tool's value | .713 | .835 | .853 | .900 | .890 |
-| a few hard speakers, ten each, a tool's value | .678 | .840 | .858 | .903 | .918 |
-| a few hard speakers, ten each, a difference | .895 | .858 | .860 | .913 | .938 |
+| data | 10 groups | 20 | 30 | 40 | 60 | 100 | 200 |
+|---|---|---|---|---|---|---|---|
+| people alike, one recording each, a tool's value | .890 | .926 | .927 | .931 | .941 | .947 | .942 |
+| people alike, ten each, a tool's value | .898 | .920 | .942 | .932 | .944 | .943 | .947 |
+| a few hard speakers, one each, a tool's value | .715 | .814 | .859 | .890 | .911 | .921 | .935 |
+| a few hard speakers, ten each, a tool's value | .723 | .842 | .885 | .902 | .920 | .930 | .940 |
+| a few hard speakers, ten each, a difference | .880 | .880 | .886 | .902 | .924 | .928 | .941 |
 
-20 groups are enough when people are alike, and 40 when a few speakers carry most of the errors, as with disordered speech. Nothing
-in a small sample tells the two apart, so the minimum is the larger. The full study (5000 datasets of 2000 draws) replaces it.
+The rule, written before the run: the smallest number of groups from which on, in every cell, the coverage less 1.645 standard
+errors is at least .90. 40 misses it (.890) and 60 meets it (.911). Nothing in a small sample tells people who are alike from
+people who are not, so the worst case sets the minimum.
+
+### min_differing
+
+2, from `benchmarks/evaluation_coverage.py differing`: 5000 datasets of 2000 draws per cell. 2 % or 5 % of people fail badly (error
+rate about .8) and nobody else makes an error, so the interval rests on a few people. A group differs when its value is not the most
+common one. The rule, written before the run: the smallest number for which, in every cell, (a) the share of all datasets that get
+an interval and one that misses the true value, plus 1.645 standard errors, is at most .10, and (b) where at least half the datasets
+get an interval, the share of those that hold the true value, less 1.645 standard errors, is at least .90. With 1, six cells fail;
+with 2, none. The coverage of the intervals given with 2, and how many datasets get one:
+
+| data | 60 groups | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|---|
+| 2 % fail, 1 recording each, a tool's value | .990 (34 %) | .978 (60 %) | .953 (81 %) | .946 (91 %) | .920 (98 %) | .930 (100 %) |
+| 2 % fail, 1 recording each, a difference | .981 (50 %) | .958 (76 %) | .923 (93 %) | .916 (97 %) | .910 (100 %) | .928 (100 %) |
+| 2 % fail, 10 recordings each, a tool's value | .993 (35 %) | .990 (61 %) | .991 (79 %) | .980 (92 %) | .942 (98 %) | .936 (100 %) |
+| 2 % fail, 10 recordings each, a difference | .976 (51 %) | .953 (80 %) | .928 (94 %) | .916 (98 %) | .918 (100 %) | .933 (100 %) |
+| 5 % fail, 1 recording each, a tool's value | .963 (81 %) | .930 (96 %) | .922 (100 %) | .938 (100 %) | .935 (100 %) | .939 (100 %) |
+| 5 % fail, 1 recording each, a difference | .936 (92 %) | .912 (99 %) | .919 (100 %) | .924 (100 %) | .941 (100 %) | .944 (100 %) |
+| 5 % fail, 10 recordings each, a tool's value | .989 (81 %) | .953 (97 %) | .938 (100 %) | .935 (100 %) | .940 (100 %) | .940 (100 %) |
+| 5 % fail, 10 recordings each, a difference | .931 (93 %) | .916 (99 %) | .937 (100 %) | .934 (100 %) | .943 (100 %) | .945 (100 %) |
+
+What it cannot see: when everybody else makes a few errors too (rate .03), every group differs and an interval is always given. With
+2 % of people failing, an interval of a tool's value then holds the true value .69 to .71 of the time at 60 groups, .80 to .86 at 100,
+.89 to .90 at 200 and .91 to .93 at 300; with 5 % failing, .86 to .89 at 60 and .90 to .92 at 100. A difference stays at .89 or more.
+
+### worst_coverage
+
+The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
 
 ## packages/senselab/src/senselab/audio/data/turn_taking.yaml
 

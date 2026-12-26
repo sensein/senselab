@@ -10,7 +10,18 @@ seed: 0
 max_undefined: 0.05
 # The most group numbers held at once.
 block_cells: 1000000
-# The fewest groups an interval is given for, per kind of metric.
-min_groups:
-  # Metrics scored per recording. PROVISIONAL: from a small run of benchmarks/evaluation_coverage.py; the full study replaces it.
-  per_recording: 40
+# The fewest groups an interval is given for.
+min_groups: 60
+# The fewest groups with another value than the most common one an interval is given for.
+min_differing: 2
+# The lowest coverage measured of a nominal 95 % interval, by number of groups, below min_groups.
+worst_coverage:
+  5: 0.573
+  8: 0.676
+  10: 0.715
+  12: 0.752
+  15: 0.785
+  20: 0.814
+  25: 0.853
+  30: 0.859
+  40: 0.890

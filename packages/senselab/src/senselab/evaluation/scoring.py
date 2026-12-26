@@ -1,12 +1,15 @@
 """One interface over a metric task and a metric function: the metric of many pairs of values, in one run."""
 
+import copy
+import functools
+import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import TypeVar, cast
 
 import numpy
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.declare import InconsistentInputs, kernel_types
+from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.results import Metric, Transcript, TranscriptNode
 from senselab_core.kernel.time import clocks_in, relabelled
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -17,6 +20,7 @@ from senselab_core.runtime.execution.results import NotRun, Output
 from senselab._api.call import ConfiguredTask, reraise
 from senselab._api.facade import plan_map, results_on, session
 
+T = TypeVar("T")
 K = TypeVar("K")
 
 AnyMetric = ConfiguredTask | Callable[..., Metric | float]
@@ -26,6 +30,16 @@ REFERENCE, OUTPUT = "reference", "hypothesis"
 """The input ports of a metric task a comparison can use."""
 
 
+def guarded(call: Callable[[], T]) -> T | FaultRecord:
+    """Return what `call` returns, or whatever it raises as a fault, `SystemExit` too. Ctrl-C is raised."""
+    try:
+        return call()
+    except KeyboardInterrupt:
+        raise
+    except BaseException as error:  # noqa: BLE001 - one recording's error stops no other recording and no other tool
+        return FaultRecord.from_exception(error)
+
+
 @dataclass(frozen=True)
 class Scorer:
     """A metric of one item's reference and output: a configured `metrics.*` task, or a function of the two."""
@@ -33,12 +47,14 @@ class Scorer:
     metric: AnyMetric
 
     def __post_init__(self) -> None:
-        """Refuse a task that does not score one item's output against its reference.
+        """Refuse what cannot score one item's output against its reference.
 
         Raises:
             ValueError: the task is no such metric; the message names what to use instead.
+            TypeError: the function does not take two arguments.
         """
         if not isinstance(self.metric, ConfiguredTask):
+            _check_signature(self.metric)
             return
         spec = self.metric.spec
         if set(spec.inputs) != {REFERENCE, OUTPUT} or list(spec.outputs.values()) != ["Metric"]:
@@ -78,29 +94,58 @@ class Scorer:
 
         Raises:
             TypeError: `value` is of another type.
+            RecursionError: `value` holds itself.
         """
+        value = kernel_value(value)
+        clocks_in(value)
         if self.kind is Transcript and isinstance(value, str):
             return Transcript(segments=(TranscriptNode(text=value),))
         if self.kind is not None and not isinstance(value, self.kind):
             raise TypeError(f"{self.name} takes a {self.kind.__name__}, got a {type(value).__name__}")
         return value
 
+    def check(self, reference: object) -> None:
+        """Score `reference` against itself, so that a metric task that cannot run here is refused now.
+
+        Raises:
+            ApiError: the metric's run is refused.
+        """
+        if isinstance(self.metric, ConfiguredTask):
+            try:
+                _run(self.metric, {0: self._row(reference, reference)})
+            except Exception as error:
+                reraise(error)
+
     def score(self, pairs: Mapping[K, tuple[object, object]]) -> dict[K, Metric | FaultRecord]:
         """Return, by key, the metric of each pair of a reference and an output, or why it has none.
 
-        A task scores every pair in one run; a function is called in this process.
+        A task scores every pair in one run; a function is called in this process, with copies.
         """
         if not isinstance(self.metric, ConfiguredTask):
-            return {key: _called(self.metric, *pair) for key, pair in pairs.items()}
-        spec = self.metric.spec
-        found: dict[K, Metric | FaultRecord] = {}
-        for key, (reference, output) in pairs.items():
-            try:
-                spec.check_inputs({REFERENCE: reference, OUTPUT: output})
-            except InconsistentInputs as error:
-                found[key] = FaultRecord.from_exception(error)
-        left = [key for key in pairs if key not in found]
-        return {**found, **(_run(self.metric, {key: pairs[key] for key in left}) if left else {})}
+            return {key: guarded(functools.partial(_called, self.metric, *pair)) for key, pair in pairs.items()}
+        found = {key: guarded(functools.partial(self._row, *pair)) for key, pair in pairs.items()}
+        ready = {key: row for key, row in found.items() if not isinstance(row, FaultRecord)}
+        scored = guarded(functools.partial(_run, self.metric, ready)) if ready else {}
+        if isinstance(scored, FaultRecord):
+            scored = dict.fromkeys(ready, scored)
+        return {key: row if isinstance(row, FaultRecord) else scored[key] for key, row in found.items()}
+
+    def _row(self, reference: object, output: object) -> dict[str, object]:
+        """Return the inputs of the metric task for one pair, as JSON values.
+
+        Raises:
+            InconsistentInputs: the pair is none the task takes.
+        """
+        assert isinstance(self.metric, ConfiguredTask)
+        given = {REFERENCE: reference, OUTPUT: output}
+        self.metric.spec.check_inputs(given)
+        return {port: _json(wire_form(cast(Frozen, value))) for port, value in given.items()}
+
+
+def kernel_value(value: object) -> object:
+    """Return the kernel value a mapping with a wire format holds, else `value`."""
+    named = value.get("format") if isinstance(value, Mapping) else None
+    return from_wire_form(cast(Mapping[str, object], value)) if isinstance(named, str) and "@" in named else value
 
 
 def on_clock(value: object, clock: str) -> object:
@@ -109,25 +154,29 @@ def on_clock(value: object, clock: str) -> object:
     return relabelled(value, {next(iter(found)): clock}) if len(found) == 1 else value
 
 
-def _called(function: Callable[..., Metric | float], reference: object, output: object) -> Metric | FaultRecord:
+def _check_signature(function: Callable[..., object]) -> None:
     try:
-        given = function(reference, output)
-        if isinstance(given, Metric):
-            return given
-        return Metric(name=getattr(function, "__name__", "metric"), value=float(given), unit="1", items=1)
-    except Exception as error:  # noqa: BLE001 - whatever a user's metric raises is this item's fault
-        return FaultRecord.from_exception(error)
+        signature = inspect.signature(function)
+    except ValueError:  # a builtin without one
+        return
+    try:
+        signature.bind(None, None)
+    except TypeError as error:
+        raise TypeError(f"a metric function is called with (reference, output): {error}") from None
 
 
-def _run(metric: ConfiguredTask, pairs: Mapping[K, tuple[object, object]]) -> dict[K, Metric | FaultRecord]:
-    keys = {f"{index:09d}": key for index, key in enumerate(pairs)}
-    rows = {row: dict(zip((REFERENCE, OUTPUT), map(_json_form, pairs[key]), strict=True)) for row, key in keys.items()}
-    current = session()
-    try:
-        results = results_on(current, plan_map(current, metric, from_mapping(rows), None))
-    except Exception as error:
-        reraise(error)
+def _called(function: Callable[..., Metric | float], reference: object, output: object) -> Metric:
+    given = function(copy.deepcopy(reference), copy.deepcopy(output))
+    if isinstance(given, Metric):
+        return given
+    return Metric(name=getattr(function, "__name__", "metric"), value=float(given), unit="1", items=1)
+
+
+def _run(metric: ConfiguredTask, rows: Mapping[K, Mapping[str, object]]) -> dict[K, Metric | FaultRecord]:
+    keys = {f"{index:09d}": key for index, key in enumerate(rows)}
+    current, dataset = session(), from_mapping({row: rows[key] for row, key in keys.items()})
     [port] = metric.spec.outputs
+    results = results_on(current, plan_map(current, metric, dataset, None))
     return {keys[record.id]: _metric(given, port) for record, given in results}
 
 
@@ -136,15 +185,10 @@ def _metric(given: Output | FaultRecord | NotRun, port: str) -> Metric | FaultRe
         return given.because or FaultRecord.gap_of("NotRun", f"the metric's job is {given.kind}")
     if isinstance(given, FaultRecord):
         return given
-    value = given.outputs[port]
-    value = from_wire_form(value) if isinstance(value, Mapping) else value
+    value = kernel_value(given.outputs[port])
     if isinstance(value, Metric):
         return value
     return FaultRecord.gap_of("NoMetric", f"the metric gave a {type(value).__name__}")
-
-
-def _json_form(value: object) -> object:
-    return _json(wire_form(cast(Frozen, value)))
 
 
 def _json(value: object) -> object:

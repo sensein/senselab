@@ -1,9 +1,10 @@
 """`compare`: several tools on the same recordings, by one metric, with every recording accounted for."""
 
+import enum
 import itertools
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from importlib.metadata import version
 from typing import Annotated
 
@@ -15,13 +16,29 @@ from senselab_core.kernel.results import Metric
 from senselab_core.kernel.time import clocks_in
 from senselab_core.runtime.execution.executor import FaultRecord
 
-from senselab.evaluation.pooling import declared_empty, parts, ratio
-from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, group_codes, interval
-from senselab.evaluation.results import Comparison, DisagreementRow, ItemRow, PairRow, ScoreRow
+from senselab.evaluation.pooling import MixedRatios, declared_empty, parts, ratio
+from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, group_codes, interval, worst_coverage
+from senselab.evaluation.results import (
+    OUTCOMES,
+    Comparison,
+    DisagreementRow,
+    Estimate,
+    ItemRow,
+    PairRow,
+    ScoreRow,
+)
 from senselab.evaluation.scoring import AnyMetric, Scorer, on_clock
 from senselab.evaluation.tools import Answer, AnyTool, Reading, ToolRow, prepare
 
-MIN_GROUPS: int = DEFAULTS["min_groups"]["per_recording"]
+
+class Grouping(enum.Enum):
+    """What `group` can be other than a name."""
+
+    ONE_RECORDING_EACH = "one recording each"
+
+
+ONE_RECORDING_EACH = Grouping.ONE_RECORDING_EACH
+"""Given as `group`: every recording is of a different person."""
 
 
 class CompareSettings(Frozen):
@@ -30,30 +47,38 @@ class CompareSettings(Frozen):
     Attributes:
         bind: The record input each port of a task, or argument of a function, reads; by name when empty.
         port: The output of the tasks to judge, when the metric could take several.
-        failure_value: The value of a recording the tool failed on; it weighs as much as its reference scored against
-            itself. None leaves failures out of the value, counted beside it.
         between_tools: Whether to run the metric between the tools' outputs too, for `agreement` and `disagreements`.
-            It takes one more metric per recording and ordered pair of tools.
+            It takes one more metric per recording and ordered pair of tools. None: only without references.
         intervals: How the intervals are made, the fewest groups one is given for among it (`Resampling`).
     """
 
     bind: Annotated[Mapping[str, str], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
     port: str | None = None
-    failure_value: float | None = None
-    between_tools: bool = True
-    intervals: Resampling = Resampling(min_groups=MIN_GROUPS)
+    between_tools: bool | None = None
+    intervals: Resampling = Resampling()
 
 
 @dataclass(frozen=True)
 class _Pair:
-    """One metric to compute: `output`'s value for `item` against `reference`'s; None is the reference itself."""
+    """One metric to compute: `output`'s value for `item` against `reference`'s, a tool's or None for the one given."""
 
     item: str
     reference: str | None
-    output: str | None
+    output: str
 
 
 Scores = Mapping[_Pair, Metric | FaultRecord]
+
+
+@dataclass(frozen=True)
+class _People:
+    """The group of each recording by id, `named` when `group` gave it; without `known`, `ask` says how to."""
+
+    of: Mapping[str, str]
+    known: bool
+    named: bool
+    ask: str
+    how: Resampling
 
 
 def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references, the grouping and the settings
@@ -61,7 +86,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     recordings: Dataset,
     metric: AnyMetric,
     references: Mapping[str, object] | None = None,
-    group: str | None = None,
+    group: str | Grouping | None = None,
     settings: CompareSettings | None = None,
 ) -> Comparison:
     """Run every tool on every recording and compare them by `metric`.
@@ -77,69 +102,82 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
             `(reference, output) -> Metric | float`.
         references: The right output of each recording by record id. Without it only the agreement between tools is
             given, which is not accuracy.
-        group: The entity or sidecar field naming the person of a recording. Intervals resample whole groups. With
-            none, each recording is its own group.
+        group: The entity or sidecar field naming the person of a recording, or `ONE_RECORDING_EACH` when every
+            recording is of a different person. Intervals resample whole people; without `group` there are none.
         settings: The rest; see `CompareSettings`.
 
     Raises:
-        ValueError, TypeError, ApiError: the comparison cannot be made as asked; raised before any tool runs, except
-            for a metric whose own run is refused.
+        ValueError, TypeError, ApiError: the comparison cannot be made as asked. Raised before any tool runs.
     """
     settings, judged = settings or CompareSettings(), references is not None
+    between = not judged if settings.between_tools is None else settings.between_tools
     scorer, records = Scorer(metric), tuple(recordings.records())
-    _check(tools, references, settings, records)
-    groups = _groups(records, group)
+    _check(tools, settings, records, judged=judged, between=between)
+    people = _people(records, group, settings.intervals)
     known = _references(references, records, scorer)
-    reading = Reading(records, recordings, settings.bind, settings.port, scorer.accepts)
+    reading = Reading(records, recordings, settings.bind, settings.port, scorer.accepts, scorer.read)
     prepared = [prepare(name, tool, reading) for name, tool in tools.items()]
+    if known:
+        scorer.check(next(iter(known.values())))
     ran = [run() for run in prepared]
-    rows, answers = [row for row, _ in ran], _readable({row.tool: given for row, given in ran}, scorer)
+    rows, answers = [row for row, _ in ran], {row.tool: given for row, given in ran}
     values, known = _on_one_clock(rows, answers, known)
-    scores = scorer.score(_pairs(values, known, settings, judged=judged))
-    items, valued = _items(answers, known, scores, groups, settings)
-    names = list(tools)
-    pairs = list(itertools.combinations(names, 2))
+    scores = scorer.score(_pairs(values, known, between=between))
+    items = _items(rows, answers, known, scores, people)
+    names, pairs = list(tools), list(itertools.combinations(tools, 2))
+    disagreements, ordered = _disagreements(names, values, scores, scorer, people) if between else ((), True)
+    estimated = _scores(names, items, scores, people) if judged else ()
+    differences = tuple(_difference(p, scores, people) for p in pairs) if judged else ()
+    agreement = tuple(_agreement(p, scores, people) for p in pairs) if between else ()
+    estimates = [*(e for s in estimated for e in (s.shared, s.own)), *differences, *agreement]
     return Comparison(
         metric=scorer.name,
         metric_params=scorer.params,
-        scores=tuple(_score_row(n, items, valued[n], groups, settings) for n in names) if judged else (),
-        differences=tuple(_difference(p, valued, groups, settings) for p in pairs) if judged else (),
-        agreement=tuple(_agreement(p, scores, groups, settings) for p in pairs) if settings.between_tools else (),
-        disagreements=_disagreements(names, scores, groups) if settings.between_tools and pairs else (),
+        scores=estimated,
+        differences=differences,
+        agreement=agreement,
+        disagreements=disagreements,
         items=tuple(items),
         tools=tuple(rows),
-        settings=thawed(settings.model_dump(mode="json")) | {"group": group},
+        outputs={tool: {i: a.value for i, a in given.items() if a.none is None} for tool, given in answers.items()},
+        settings=thawed(settings.model_dump(mode="json"))
+        | {"group": group.value if isinstance(group, Grouping) else group},
         versions={name: version(name) for name in ("senselab", "senselab-core", "senselab-worker")},
-        notes=_notes(group, settings, references, records, rows),
+        notes=_notes(settings.intervals, estimates, references, people, rows, ordered=ordered),
     )
 
 
 def _check(
-    tools: Mapping[str, AnyTool],
-    references: Mapping[str, object] | None,
-    settings: CompareSettings,
-    records: Sequence[Record],
+    tools: Mapping[str, AnyTool], settings: CompareSettings, records: Sequence[Record], *, judged: bool, between: bool
 ) -> None:
     if not tools or not records:
         raise ValueError("a comparison needs at least one tool and one recording")
-    if references is None and (len(tools) < 2 or not settings.between_tools):  # noqa: PLR2004 - a pair
+    if not judged and (len(tools) < 2 or not between):  # noqa: PLR2004 - a pair
         raise ValueError("without references a comparison is between at least two tools (`between_tools`)")
-    if references is None and settings.failure_value is not None:
-        raise ValueError("failure_value stands for a score, and without references there is none")
     for wanted in settings.bind.values():
-        if lacking := [r.id for r in records if wanted not in r.inputs]:
-            raise ValueError(f"{len(lacking)} recordings have no input {wanted!r}, {lacking[0]!r} among them")
+        if lacking := sum(wanted not in r.inputs for r in records):
+            raise ValueError(f"{lacking} of {len(records)} recordings have no input {wanted!r}")
 
 
-def _groups(records: Sequence[Record], group: str | None) -> dict[str, str]:
-    if group is None:
-        return {r.id: r.id for r in records}
+def _people(records: Sequence[Record], group: str | Grouping | None, how: Resampling) -> _People:
+    if not isinstance(group, str):
+        entities = sorted({name for r in records for name in r.entities})
+        named = f" (these recordings have {', '.join(entities)})" if entities else ""
+        ask = f"name the person of each recording with `group`{named}, or say `group=ONE_RECORDING_EACH`"
+        return _People({r.id: r.id for r in records}, group is not None, False, ask, how)
     found = {r.id: r.entities.get(group, r.sidecar.get(group)) for r in records}
-    if lacking := [i for i, value in found.items() if value is None]:
-        raise ValueError(
-            f"{len(lacking)} recordings have no entity or sidecar field {group!r}, {lacking[0]!r} among them"
-        )
-    return {i: str(value) for i, value in found.items()}
+    if lacking := sum(value is None for value in found.values()):
+        raise ValueError(f"{lacking} of {len(records)} recordings have no entity or sidecar field {group!r}")
+    return _People({i: str(value) for i, value in found.items()}, True, True, "", how)
+
+
+def _loosely(name: str) -> str:
+    """Return `name` without case and spaces, and a number in its shortest form."""
+    text = "".join(name.casefold().split())
+    try:
+        return f"{float(text):g}"
+    except ValueError:
+        return text
 
 
 def _references(
@@ -151,20 +189,6 @@ def _references(
     if not known:
         raise ValueError("none of the references is of a recording; they are given by record id")
     return known
-
-
-def _readable(answers: Mapping[str, Mapping[str, Answer]], scorer: Scorer) -> dict[str, dict[str, Answer]]:
-    """Return the answers with each value as the metric takes it; a value of another type is a failure of the tool."""
-
-    def read(given: Answer) -> Answer:
-        if given.none is not None:
-            return given
-        try:
-            return replace(given, value=scorer.read(given.value))
-        except TypeError as error:
-            return replace(given, value=None, none="failed", fault=FaultRecord.from_exception(error))
-
-    return {tool: {item: read(a) for item, a in given.items()} for tool, given in answers.items()}
 
 
 Values = dict[str, dict[str, object]]
@@ -191,160 +215,111 @@ def _on_one_clock(
     return values, references
 
 
-def _pairs(
-    values: Values, known: Mapping[str, object], settings: CompareSettings, *, judged: bool
-) -> dict[_Pair, tuple[object, object]]:
+def _pairs(values: Values, known: Mapping[str, object], *, between: bool) -> dict[_Pair, tuple[object, object]]:
     """Return every metric the comparison needs, so that they are computed in one run."""
     found: dict[_Pair, tuple[object, object]] = {}
     for item, held in values.items():
-        if judged and item in known:
+        if item in known:
             found |= {_Pair(item, None, tool): (known[item], value) for tool, value in held.items()}
-            if settings.failure_value is not None:
-                found[_Pair(item, None, None)] = (known[item], known[item])
-        if settings.between_tools:
+        if between:
             found |= {_Pair(item, a, b): (held[a], held[b]) for a, b in itertools.permutations(held, 2)}
-    if settings.between_tools:
-        itself = next(((item, tool, value) for item, held in values.items() for tool, value in held.items()), None)
-        if itself is not None:
-            item, tool, value = itself
-            found[_Pair(item, tool, tool)] = (value, value)
     return found
 
 
 def _items(
+    rows: Sequence[ToolRow],
     answers: Mapping[str, Mapping[str, Answer]],
     known: Mapping[str, object],
     scores: Scores,
-    groups: Mapping[str, str],
-    settings: CompareSettings,
-) -> tuple[list[ItemRow], dict[str, dict[str, Metric]]]:
-    """Return the row of every tool and recording, and by tool the metric of each recording that has a value."""
-    rows = []
-    valued: dict[str, dict[str, Metric]] = {}
-    for tool, given in answers.items():
-        valued[tool] = {}
-        for item, answer in given.items():
-            scored = scores.get(_Pair(item, None, tool)) if item in known else None
-            if answer.none == "failed" and settings.failure_value is not None:
-                scored = _failure(scores.get(_Pair(item, None, None)), settings.failure_value)
-            row = _item_row(tool, item, groups[item], answer, scored)
-            rows.append(row)
-            if isinstance(scored, Metric):
-                valued[tool][item] = scored
-    return rows, valued
-
-
-def _failure(itself: Metric | FaultRecord | None, value: float) -> Metric | None:
-    """Return `value` as the metric of a failed recording, weighing as its reference against itself (`itself`) does."""
-    if not isinstance(itself, Metric):
-        return None
-    if itself.denominator is None:
-        return itself.model_copy(update={"value": value})
-    return itself.model_copy(update={"value": value, "numerator": value * itself.denominator})
+    people: _People,
+) -> list[ItemRow]:
+    return [
+        _item_row(row.tool, item, people.of[item], answer, scores.get(_Pair(item, None, row.tool)))
+        for row in rows
+        for item, answer in answers[row.tool].items()
+    ]
 
 
 def _item_row(tool: str, item: str, group: str, answer: Answer, scored: Metric | FaultRecord | None) -> ItemRow:
-    fault = scored if isinstance(scored, FaultRecord) else answer.fault
-    failed_by_metric = isinstance(scored, FaultRecord)
-    metric = scored if isinstance(scored, Metric) else None
+    if isinstance(scored, Metric):
+        return ItemRow(tool, item, group, "scored", scored.value, scored.numerator, scored.denominator)
+    fault = scored if scored is not None else answer.fault
+    outcome = answer.none or ("unscored" if scored is None else "not_scorable")
+    if fault is None:
+        return ItemRow(tool, item, group, outcome, message=answer.reason)
     return ItemRow(
-        tool=tool,
-        item=item,
-        group=group,
-        outcome=answer.none or ("failed" if failed_by_metric else "scored" if metric else "unscored"),
-        value=None if metric is None else metric.value,
-        numerator=None if metric is None else metric.numerator,
-        denominator=None if metric is None else metric.denominator,
-        seconds=answer.seconds,
-        reused=answer.reused,
-        stage=None if fault is None else "metric" if failed_by_metric else "tool",
-        fault=None if fault is None else fault.fault,
-        fault_type=None if fault is None else fault.type,
-        message=answer.reason if fault is None else fault.message,
+        tool, item, group, outcome, fault=fault.fault, fault_type=fault.type, message=answer.reason or fault.message
     )
 
 
-def _estimate(
-    columns: Sequence[Sequence[Metric]], labels: Sequence[str], settings: CompareSettings
-) -> tuple[float | None, Interval, int]:
-    """Return the pooled value of one column, or the first's minus the second's, its interval and the groups in it.
+def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People) -> Estimate:
+    """Return the pooled value of one column of metrics by item, or the first's minus the second's, and its interval.
 
-    Row `i` of every column is of group `labels[i]`, and a draw of groups is the same for both columns.
+    All columns are of the same items, and a draw of people is the same for both.
     """
-    codes, groups = group_codes(labels)
-    sums = [numpy.zeros((groups, 2)) for _ in columns]
-    for held, column in zip(sums, columns, strict=True):
-        numpy.add.at(held, codes, parts(column))
+    items = list(columns[0])
+    if not items:
+        return Estimate(None, None, None, "no recording has a value", 0, 0)
+    codes, groups = group_codes([people.of[i] for i in items])
+    flat = [[m for i in items for m in column[i]] for column in columns]
+    try:
+        held = parts([m for column in flat for m in column], by_items=False)
+    except MixedRatios as error:
+        return Estimate(None, None, None, str(error), groups, len(items))
+    sums = []
+    for column, own in zip(columns, numpy.split(held, numpy.cumsum([len(f) for f in flat])[:-1]), strict=True):
+        sums.append(numpy.zeros((groups, 2)))
+        numpy.add.at(sums[-1], numpy.repeat(codes, [len(column[i]) for i in items]), own)
 
-    def pooled(drawn: numpy.ndarray) -> numpy.ndarray:
-        values = [ratio(s[drawn].sum(axis=1), declared_empty(c)) for s, c in zip(sums, columns, strict=True)]
-        return values[0] if len(values) == 1 else values[0] - values[1]
+    def pooled(tools: Sequence[numpy.ndarray]) -> numpy.ndarray:
+        values = [ratio(tool, declared_empty(metrics)) for tool, metrics in zip(tools, flat, strict=True)]
+        return numpy.asarray(values[0] if len(values) == 1 else values[0] - values[1])
 
-    value = float(pooled(numpy.arange(groups)[None])[0])
-    return None if numpy.isnan(value) else value, interval(groups, pooled, settings.intervals), groups
+    value = float(pooled([s.sum(axis=0) for s in sums]))
+    if numpy.isnan(value):
+        return Estimate(None, None, None, "the recordings have nothing to count", groups, len(items))
+    bounds = (
+        interval(pooled(sums), lambda drawn: pooled([s[drawn].sum(axis=1) for s in sums]), people.how)
+        if people.known
+        else Interval(None, None, people.ask)
+    )
+    return Estimate(value, bounds.low, bounds.high, bounds.reason, groups, len(items))
 
 
-def _score_row(
-    tool: str,
-    items: Sequence[ItemRow],
-    valued: Mapping[str, Metric],
-    groups: Mapping[str, str],
-    settings: CompareSettings,
-) -> ScoreRow:
-    mine = [i for i in items if i.tool == tool]
-    value, bounds, count = _estimate([list(valued.values())], [groups[i] for i in valued], settings)
-    outcomes = Counter(i.outcome for i in mine)
-    times = [i.seconds for i in mine if i.seconds is not None]
-    return ScoreRow(
-        tool=tool,
-        value=value,
-        low=bounds.low,
-        high=bounds.high,
-        withheld=bounds.withheld,
-        groups=count,
-        valued=len(valued),
-        scored=outcomes["scored"],
-        failed=outcomes["failed"],
-        refused=outcomes["refused"],
-        absent=outcomes["absent"],
-        not_run=outcomes["not_run"],
-        missing=outcomes["missing"],
-        unscored=outcomes["unscored"],
-        faults=dict(Counter(i.fault for i in mine if i.fault is not None)),
-        seconds=sum(times) if times else None,
-        timed=len(times),
+def _valued(tool: str, scores: Scores, people: _People) -> dict[str, list[Metric]]:
+    found = {i: scores.get(_Pair(i, None, tool)) for i in people.of}
+    return {i: [m] for i, m in found.items() if isinstance(m, Metric)}
+
+
+def _scores(names: Sequence[str], items: Sequence[ItemRow], scores: Scores, people: _People) -> tuple[ScoreRow, ...]:
+    valued = {name: _valued(name, scores, people) for name in names}
+    shared = [i for i in people.of if all(i in held for held in valued.values() if held)]
+    outcomes = Counter((i.tool, i.outcome) for i in items)
+    return tuple(
+        ScoreRow(
+            name,
+            _estimate([{i: held[i] for i in shared if held}], people),
+            _estimate([held], people),
+            **{o: outcomes[name, o] for o in OUTCOMES},
+        )
+        for name, held in valued.items()
     )
 
 
-def _pair_row(
-    pair: tuple[str, str],
-    columns: Sequence[Sequence[Metric]],
-    labels: Sequence[str],
-    counts: tuple[int, int],
-    settings: CompareSettings,
-) -> PairRow:
-    value, bounds, groups = _estimate(columns, labels, settings)
-    items, total = counts
-    return PairRow(*pair, value, bounds.low, bounds.high, bounds.withheld, groups, items, total - items)
+def _pair_row(pair: tuple[str, str], columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People) -> PairRow:
+    found = _estimate(columns, people)
+    return PairRow(**vars(found), first=pair[0], second=pair[1], left_out=len(people.of) - found.items)
 
 
-def _difference(
-    pair: tuple[str, str],
-    valued: Mapping[str, Mapping[str, Metric]],
-    groups: Mapping[str, str],
-    settings: CompareSettings,
-) -> PairRow:
-    shared = [i for i in groups if all(i in valued[tool] for tool in pair)]
-    columns = [[valued[tool][i] for i in shared] for tool in pair]
-    return _pair_row(pair, columns, [groups[i] for i in shared], (len(shared), len(groups)), settings)
+def _difference(pair: tuple[str, str], scores: Scores, people: _People) -> PairRow:
+    first, second = (_valued(tool, scores, people) for tool in pair)
+    shared = [i for i in first if i in second]
+    return _pair_row(pair, [{i: held[i] for i in shared} for held in (first, second)], people)
 
 
-def _agreement(pair: tuple[str, str], scores: Scores, groups: Mapping[str, str], settings: CompareSettings) -> PairRow:
-    both = {i: _between(i, [pair, pair[::-1]], scores) for i in groups}
-    shared = {i: found for i, found in both.items() if len(found) == len(pair)}
-    column = [m for found in shared.values() for m in found]
-    labels = [groups[i] for i, found in shared.items() for _ in found]
-    return _pair_row(pair, [column], labels, (len(shared), len(groups)), settings)
+def _agreement(pair: tuple[str, str], scores: Scores, people: _People) -> PairRow:
+    both = {i: _between(i, [pair, pair[::-1]], scores) for i in people.of}
+    return _pair_row(pair, [{i: found for i, found in both.items() if len(found) == len(pair)}], people)
 
 
 def _between(item: str, pairs: Iterable[tuple[str, str]], scores: Scores) -> list[Metric]:
@@ -352,36 +327,57 @@ def _between(item: str, pairs: Iterable[tuple[str, str]], scores: Scores) -> lis
     return [m for m in held if isinstance(m, Metric)]
 
 
-def _disagreements(names: Sequence[str], scores: Scores, groups: Mapping[str, str]) -> tuple[DisagreementRow, ...]:
-    """Return a row per recording, those whose mean metric between tools is furthest from full agreement first."""
+def _disagreements(
+    names: Sequence[str], values: Values, scores: Scores, scorer: Scorer, people: _People
+) -> tuple[tuple[DisagreementRow, ...], bool]:
+    """Return a row per recording and whether they are ordered, the furthest from full agreement first."""
     pairs = list(itertools.permutations(names, 2))
-    itself = (
-        m for p, m in scores.items() if p.output is not None and p.output == p.reference and isinstance(m, Metric)
-    )
-    agreed = next((m.value for m in itself), 0.0)
     rows = []
-    for item, group in groups.items():
+    for item, group in people.of.items():
         found = [m.value for m in _between(item, pairs, scores)]
         rows.append(DisagreementRow(item, group, sum(found) / len(found) if found else None, len(found), len(pairs)))
-    return tuple(sorted(rows, key=lambda r: (r.value is None, 0.0 if r.value is None else -abs(r.value - agreed))))
+    agreed = _full_agreement(values, scorer)
+    if agreed is None:
+        return tuple(rows), False
+    return tuple(
+        sorted(rows, key=lambda r: (r.value is None, 0.0 if r.value is None else -abs(r.value - agreed)))
+    ), True
 
 
-def _notes(
-    group: str | None,
-    settings: CompareSettings,
+def _full_agreement(values: Values, scorer: Scorer) -> float | None:
+    """Return the metric of the first output that has one against itself; None when no recording's first output has."""
+    firsts = [value for held in values.values() for value in list(held.values())[:1]]
+    for tried in (firsts[:1], firsts[1:]):
+        for found in scorer.score(dict(enumerate((value, value) for value in tried))).values():
+            if isinstance(found, Metric) and found.denominator != 0:
+                return found.value
+    return None
+
+
+def _notes(  # noqa: PLR0913 - what each note reads
+    how: Resampling,
+    estimates: Sequence[Estimate],
     references: Mapping[str, object] | None,
-    records: Sequence[Record],
+    people: _People,
     rows: Sequence[ToolRow],
+    *,
+    ordered: bool,
 ) -> tuple[str, ...]:
-    ids = {r.id for r in records}
-    asked = settings.intervals.min_groups
-    stray = 0 if references is None else len(references.keys() - ids)
+    stray = 0 if references is None else len(references.keys() - people.of.keys())
+    names = set(people.of.values())
+    alike = len(names) - len({_loosely(name) for name in names}) if people.named else 0
+    fewest = min((e.groups for e in estimates if e.low is not None), default=DEFAULTS["min_groups"])
+    near, held = worst_coverage(fewest)
+    asked, usual = how.min_differing, DEFAULTS["min_differing"]
     notes = [
-        group is None and "each recording is its own group; if a person was recorded twice, name them with `group`",
-        asked < MIN_GROUPS
-        and f"the minimum number of groups was lowered from {MIN_GROUPS} to {asked}, so an interval "
-        "may hold the true value less often than it says",
-        settings.failure_value is not None and f"a failed recording has the value {settings.failure_value}, as asked",
+        fewest < DEFAULTS["min_groups"]
+        and f"with {near} groups, such 95 % intervals held the true value {held:.0%} of the time in the worst case "
+        "measured",
+        asked < usual and f"the fewest groups that must differ was lowered from {usual} to {asked}",
+        not ordered and "the disagreements are not ordered: the metric has no value for an output against itself",
+        alike
+        and f"{alike} groups have the name of another but for case, spaces or the form of a number; if they are the "
+        "same person, the intervals are too narrow",
         stray and f"{stray} references are of no recording",
         *(row.unused and f"{row.unused} outputs of {row.tool} are of no recording" for row in rows),
     ]

@@ -124,8 +124,10 @@ def measure(cell: Cell) -> tuple[numpy.ndarray, numpy.ndarray]:
         def statistic(drawn: numpy.ndarray, sums: numpy.ndarray = sums) -> numpy.ndarray:
             return value([tool[drawn].sum(axis=1) for tool in sums])  # noqa: B023 - called within this iteration
 
-        found = interval(groups, statistic, Resampling(min_groups=2, draws=draws, seed=dataset))
-        differ[dataset], held[dataset] = differing(value(list(sums))), found.low <= case.truth <= found.high
+        own = value(list(sums))
+        found = interval(own, statistic, Resampling(min_groups=2, min_differing=0, draws=draws, seed=dataset))
+        assert found.low is not None and found.high is not None
+        differ[dataset], held[dataset] = differing(own), found.low <= case.truth <= found.high
     return differ, held
 
 

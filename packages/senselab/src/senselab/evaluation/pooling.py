@@ -39,19 +39,23 @@ class MixedRatios(ValueError):
     """Rows to pool some of which carry a numerator and denominator and some of which do not."""
 
 
-def parts(rows: Sequence[Scored]) -> numpy.ndarray:
+def parts(rows: Sequence[Scored], *, by_items: bool = True) -> numpy.ndarray:
     """Return `(rows, 2)`: what each row adds to the numerator and to the denominator of the pooled value.
 
-    A row that is not a ratio of sums adds its value times its `items`, and its `items`.
+    A row that is not a ratio of sums adds its value times its weight, and its weight: its `items`, or 1 without
+    `by_items`.
 
     Raises:
         MixedRatios: some rows are ratios of sums and some are not.
     """
     if len({r.numerator is None for r in rows}) > 1:
-        raise MixedRatios("the rows mix ratio parts and none, so they have no pooled value")
+        raise MixedRatios(
+            "some rows have a numerator and denominator (they mix ratio parts and none), so there is no pooled value"
+        )
+    weights = [(r.items or 0) if by_items else 1 for r in rows]
     held = [
-        ((r.value or 0.0) * (r.items or 0), r.items or 0) if r.numerator is None else (r.numerator, r.denominator or 0)
-        for r in rows
+        ((r.value or 0.0) * weight, weight) if r.numerator is None else (r.numerator, r.denominator or 0)
+        for r, weight in zip(rows, weights, strict=True)
     ]
     return numpy.array(held, dtype=numpy.float64).reshape(-1, 2)
 

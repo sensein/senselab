@@ -1,8 +1,9 @@
 """The three kinds of tool a comparison takes, each run over a dataset to one `Answer` per record."""
 
+import copy
 import functools
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -12,23 +13,24 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, FileInput, Record
 from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime.execution.events import Event, terminal_events
+from senselab_core.runtime.call import InputUnreadable
+from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.execution.events import terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.licenses import LicenseRefused
-from senselab_core.runtime.models import ModelResolutionError
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, UnlistedSource
 
 from senselab._api.call import ConfiguredTask, reraise
 from senselab._api.facade import Session, plan_map, results_on, session
+from senselab.evaluation.scoring import guarded, kernel_value
 
 NoValue = Literal["failed", "refused", "absent", "not_run", "missing"]
 """Why a tool gave no value for a record."""
 
-REFUSALS = (LicenseRefused, LicenseConflict, NoBackend, NoDevice, UnlistedSource, ModelResolutionError)
+REFUSALS = (LicenseRefused, LicenseConflict, NoBackend, NoDevice, UnlistedSource)
 """The errors that say this host, profile or license policy cannot run a tool that is itself rightly given."""
 
 
@@ -58,8 +60,6 @@ class Answer:
     none: NoValue | None = None
     fault: FaultRecord | None = None
     reason: str = ""
-    seconds: float | None = None
-    reused: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,7 @@ class ToolRow:
     Attributes:
         tool: The name it was given.
         kind: `task`, `function` or `outputs`.
-        what: The task and version, or the function's name.
+        what: The task and version, or the function's name. Two versions of a function look the same here.
         model: The model that ran, the task's default when none was given.
         weights: What identifies the weights that ran: the commit of a hub model, else their digest.
         params: The task's params, as given or by default.
@@ -77,9 +77,9 @@ class ToolRow:
         run: The run's id, the name of its directory.
         refusal: Why the whole tool could not run here.
         reused: How many recordings were read from the result store, not computed again.
-        wall_s: Seconds from the first job sent to the last one back, model loading included; None when all was reused.
-        gpu_hours: GPU hours, None where the run did not record them.
-        device_peak_bytes: Peak device memory, None where the run did not record it.
+        computed: How many recordings `compute_s` is over.
+        compute_s: Seconds of computing, those of a batch counted once. Loading a task's model is not included; a
+            function's time includes whatever it loads.
         unused: How many given outputs are of no record.
     """
 
@@ -93,9 +93,8 @@ class ToolRow:
     run: str | None = None
     refusal: str | None = None
     reused: int = 0
-    wall_s: float | None = None
-    gpu_hours: float | None = None
-    device_peak_bytes: int | None = None
+    computed: int = 0
+    compute_s: float | None = None
     unused: int = 0
 
 
@@ -108,7 +107,7 @@ class Reading:
     """What of a record a tool reads, and which output of a task is judged.
 
     `bind` maps a task's port, or a function's argument, to the record input it reads. `port` names the output; with
-    none it is the task's one output of a type `accepts` takes.
+    none it is the task's one output of a type `accepts` takes. `read` returns an output as the metric takes it.
     """
 
     records: tuple[Record, ...]
@@ -116,6 +115,7 @@ class Reading:
     bind: Mapping[str, str]
     port: str | None
     accepts: Callable[[str], bool]
+    read: Callable[[object], object]
 
 
 def prepare(name: str, tool: AnyTool, reading: Reading) -> Callable[[], Ran]:
@@ -124,7 +124,7 @@ def prepare(name: str, tool: AnyTool, reading: Reading) -> Callable[[], Ran]:
     Raises:
         TypeError: `tool` is none of the three kinds.
         ValueError: a mapping holds outputs of no record; the output to judge is ambiguous.
-        ApiError: the task cannot be bound to the records.
+        ApiError: the task cannot be bound to the records, or its model is not found.
     """
     if isinstance(tool, ConfiguredTask):
         return prepare(name, Tool(tool), reading)
@@ -137,21 +137,26 @@ def prepare(name: str, tool: AnyTool, reading: Reading) -> Callable[[], Ran]:
     raise TypeError(f"tool {name!r} is a {type(tool).__name__}; give a configured task, a function or a mapping")
 
 
-def answer(value: object, seconds: float | None = None) -> Answer:
-    """Return the `Answer` of an output as a run's results or a caller give it."""
+def _answer(give: Callable[[], object], reading: Reading) -> Answer:
+    """Return the `Answer` of what `give` returns, as a run's results, a function or a caller give it.
+
+    This is the one place an output is obtained and read: whatever is raised is a failure of this record alone.
+    """
+
+    def given() -> object:
+        value = give()
+        return value if value is None or isinstance(value, FaultRecord | NotRun | Absent) else reading.read(value)
+
+    value = guarded(given)
     if value is None:
-        return Answer(none="missing", seconds=seconds)
+        return Answer(none="missing")
     if isinstance(value, FaultRecord):
-        return Answer(none="failed", fault=value, seconds=seconds)
+        return Answer(none="failed", fault=value)
     if isinstance(value, NotRun):
         return Answer(none="not_run", fault=value.because, reason=value.kind)
     if isinstance(value, Absent):
-        return Answer(none="absent", reason=value.cause, seconds=seconds)
-    return Answer(value=_kernel(value), seconds=seconds)
-
-
-def _kernel(value: object) -> object:
-    return from_wire_form(value) if isinstance(value, Mapping) and "format" in value else value
+        return Answer(none="absent", reason=value.cause)
+    return Answer(value=value)
 
 
 def _prepare_outputs(name: str, given: Mapping[str, object], reading: Reading) -> Callable[[], Ran]:
@@ -159,36 +164,42 @@ def _prepare_outputs(name: str, given: Mapping[str, object], reading: Reading) -
     unused = len(given.keys() - ids)
     if given and unused == len(given):
         raise ValueError(f"none of the outputs of {name!r} is of a record; they are given by record id")
-    return lambda: (ToolRow(name, "outputs", unused=unused), {r.id: answer(given.get(r.id)) for r in reading.records})
+
+    def run() -> Ran:
+        answers = {r.id: _answer(functools.partial(given.get, r.id), reading) for r in reading.records}
+        return ToolRow(name, "outputs", unused=unused), answers
+
+    return run
 
 
 def _arguments(record: Record, reading: Reading) -> dict[str, object]:
+    """Return copies of what a function reads of `record`, so that it cannot change what the next tool is given."""
     names = reading.bind or {name: name for name in record.inputs}
     held = {argument: record.inputs[name] for argument, name in names.items()}
     return {
-        argument: Path(reading.dataset.locate(ref.path)) if isinstance(ref, FileInput) else _kernel(ref.value)
+        argument: Path(reading.dataset.locate(ref.path))
+        if isinstance(ref, FileInput)
+        else kernel_value(copy.deepcopy(ref.value))
         for argument, ref in held.items()
     }
 
 
 def _run_function(name: str, function: Callable[..., object], reading: Reading) -> Ran:
-    answers = {}
-    started = time.perf_counter()
-    for record in reading.records:
+    spent = 0.0
+
+    def call(record: Record) -> object:
+        nonlocal spent
         arguments = _arguments(record, reading)
         began = time.perf_counter()
         try:
             given = function(*arguments.values()) if len(arguments) == 1 else function(**arguments)
-        except Exception as error:  # noqa: BLE001 - whatever a user's function raises is this record's fault
-            given = FaultRecord.from_exception(error)
-        answers[record.id] = answer(given, time.perf_counter() - began)
-    row = ToolRow(
-        name,
-        "function",
-        what=getattr(function, "__qualname__", type(function).__qualname__),
-        wall_s=time.perf_counter() - started,
-    )
-    return row, answers
+        finally:
+            spent += time.perf_counter() - began
+        return copy.deepcopy(given)
+
+    answers = {r.id: _answer(functools.partial(call, r), reading) for r in reading.records}
+    what = getattr(function, "__qualname__", type(function).__qualname__)
+    return ToolRow(name, "function", what=what, computed=len(answers), compute_s=spent), answers
 
 
 def _output_port(tool: Tool, reading: Reading) -> str:
@@ -228,13 +239,46 @@ def _prepare_task(name: str, tool: Tool, reading: Reading) -> Callable[[], Ran]:
     )
     bind = {p: source for p, source in reading.bind.items() if p in spec.inputs}
     try:
-        planned = plan_map(current, tool.task, reading.dataset, bind)
+        planned, unread = _plan_readable(functools.partial(plan_map, current, tool.task, bind=bind), reading)
     except REFUSALS as error:
         refusal = _message(error)
         return lambda: _refused(row, refusal, reading)
     except Exception as error:
         reraise(error)
-    return functools.partial(_run_task, _planned(row, planned), planned, current, port, reading)
+    if planned is None:
+        return lambda: (row, unread)
+    run = functools.partial(_run_task, _planned(row, planned), planned, current, port, reading)
+
+    def run_all() -> Ran:
+        ran, answers = run()
+        return ran, {r.id: unread.get(r.id) or answers[r.id] for r in reading.records}
+
+    return run_all
+
+
+def _plan_readable(plan: Callable[[Dataset], Plan], reading: Reading) -> tuple[Plan | None, dict[str, Answer]]:
+    """Return the plan over the records whose files can be read, None for none, and the failure of each other one.
+
+    Records are planned one by one only when the plan over all of them finds a file it cannot read.
+    """
+    try:
+        return plan(reading.dataset), {}
+    except InputUnreadable:
+        pass
+    kept: list[Record] = []
+    unread: dict[str, Answer] = {}
+    for record in reading.records:
+        inputs = {
+            name: FileInput(path=reading.dataset.locate(ref.path)) if isinstance(ref, FileInput) else ref
+            for name, ref in record.inputs.items()
+        }
+        located = Record(id=record.id, entities=record.entities, inputs=inputs, sidecar=record.sidecar)
+        try:
+            plan(RecordSet([located]))
+            kept.append(located)
+        except InputUnreadable as error:
+            unread[record.id] = Answer(none="failed", fault=FaultRecord.from_exception(error))
+    return plan(RecordSet(kept)) if kept else None, unread
 
 
 def _planned(row: ToolRow, planned: Plan) -> ToolRow:
@@ -260,53 +304,51 @@ def _refused(row: ToolRow, refusal: str, reading: Reading) -> Ran:
 def _run_task(row: ToolRow, planned: Plan, current: Session, port: str, reading: Reading) -> Ran:
     try:
         results = results_on(current, planned)
+    except KeyboardInterrupt:
+        raise
     except (*REFUSALS, Refused) as error:
         return _refused(row, _message(error), reading)
-    except Exception as error:  # noqa: BLE001 - the run stopped: every record failed, and the other tools go on
-        stopped = FaultRecord.from_exception(error)
-        return row, {r.id: Answer(none="failed", fault=stopped) for r in reading.records}
+    except BaseException as error:  # noqa: BLE001 - this tool's run stops no other tool
+        fault = FaultRecord.from_exception(error)
+        return row, {r.id: Answer(none="failed", fault=fault) for r in reading.records}
     assert results.run is not None
-    events = results.run.events()
-    answers = _task_answers(results, results.run, events, port)
-    row = replace(row, reused=sum(a.reused for a in answers.values()))
-    return row if row.reused == len(answers) else _with_cost(row, events), answers
+    answers = {record.id: _answer(functools.partial(_output, given, port), reading) for record, given in results}
+    return _with_time(row, results, results.run, port), answers
 
 
-def _task_answers(results: ResultSet, run: Run, events: list[Event], port: str) -> dict[str, Answer]:
-    ended = {element: event for (_, element), event in terminal_events(events).items()}
-    answers = {}
-    for index, (record, given) in enumerate(results):
-        if not isinstance(given, Output):
-            answers[record.id] = answer(given)
+def _output(given: Output | FaultRecord | NotRun, port: str) -> object:
+    return given.outputs[port] if isinstance(given, Output) else given
+
+
+def _with_time(row: ToolRow, results: ResultSet, run: Run, port: str) -> ToolRow:
+    """Return `row` with how many outputs were computed or reused, and the time that took."""
+    ended = {element: event.kind for (_, element), event in terminal_events(run.events()).items()}
+    requests = []
+    reused = 0
+    for index, (_, given) in enumerate(results):
+        if not isinstance(given, Output) or port not in given.entries:
             continue
-        reused = ended[(index,)].kind == "cache_hit"
-        entry = given.entries.get(port)
-        seconds = None if reused or entry is None else _seconds(run, entry)
-        answers[record.id] = replace(answer(given.outputs[port], seconds), reused=reused)
-    return answers
+        if ended[(index,)] == "cache_hit":
+            reused += 1
+        else:
+            requests.append(_worked(run, given.entries[port]))
+    return replace(row, reused=reused, computed=len(requests), compute_s=request_time(requests) if requests else None)
 
 
-def _seconds(run: Run, entry: EntryAddress) -> float:
-    """Return how long the job that wrote `entry` worked, as the entry records it; jobs of one batch share a time."""
+def request_time(outputs: Iterable[tuple[datetime, datetime]]) -> float:
+    """Return the seconds of the requests that gave `outputs`, each with the start and end of its own.
+
+    The outputs of one batch share the start of their request, which lasts to the last of their ends.
+    """
+    requests: dict[datetime, datetime] = {}
+    for start, end in outputs:
+        requests[start] = max(end, requests.get(start, end))
+    return sum((end - start).total_seconds() for start, end in requests.items())
+
+
+def _worked(run: Run, entry: EntryAddress) -> tuple[datetime, datetime]:
+    """Return when the request that wrote `entry` started and ended."""
     from senselab_core.runtime.execution.portable import JOB, read_context  # noqa: PLC0415 - needs pydra
 
     job: Mapping[str, Any] = read_context(run.store(), entry)[JOB]
-    return (datetime.fromisoformat(job["ended"]) - datetime.fromisoformat(job["started"])).total_seconds()
-
-
-def _with_cost(row: ToolRow, events: list[Event]) -> ToolRow:
-    """Return `row` with what the run's latest attempt recorded as it closed."""
-    latest = max(e.ordinal for e in events)
-    closings = [e.placement.closing for e in events if e.placement is not None and e.ordinal == latest]
-    closed = [c for c in closings if c is not None]
-    return replace(
-        row,
-        wall_s=_total([c.wall_s for c in closed]),
-        gpu_hours=_total([c.gpu_hours for c in closed]),
-        device_peak_bytes=max((c.device_peak_bytes for c in closed if c.device_peak_bytes is not None), default=None),
-    )
-
-
-def _total(figures: list[float | None]) -> float | None:
-    known = [f for f in figures if f is not None]
-    return sum(known) if known else None
+    return datetime.fromisoformat(job["started"]), datetime.fromisoformat(job["ended"])

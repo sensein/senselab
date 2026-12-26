@@ -1,13 +1,18 @@
 """`compare` with functions, given outputs and a metric function: what is counted, pooled, paired and ordered."""
 
-import math
-from collections.abc import Mapping
+import json
+import wave
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
-from senselab.evaluation import CompareSettings, Comparison, Tool, compare
-from senselab.evaluation.resampling import Resampling
+from senselab._api.call import ApiError
+from senselab.evaluation import ONE_RECORDING_EACH, CompareSettings, Comparison, Resampling, Tool, compare
+from senselab.evaluation.tools import request_time
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.results import Metric
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import NotRun
@@ -18,7 +23,8 @@ pytestmark = pytest.mark.logic
 
 TEXTS = {"r0": "a b c d", "r1": "e f", "r2": "g h", "r3": "i j"}
 SPEAKERS = {"r0": "ann", "r1": "ann", "r2": "bob", "r3": "bob"}
-FEW = CompareSettings(intervals=Resampling(min_groups=2, draws=200))
+FEW = CompareSettings(intervals=Resampling(min_groups=2, min_differing=0, draws=200))
+NO_PAIRS = FEW.model_copy(update={"between_tools": False})
 RECORDINGS = sl.Dataset.from_records(
     {"id": i, "entities": {"speaker": SPEAKERS[i]}, "inputs": {"text": t}, "sidecar": {"site": i[-1]}}
     for i, t in TEXTS.items()
@@ -36,17 +42,17 @@ def _says(**changed: object) -> dict[str, object]:
 
 
 def _compare(tools: Mapping[str, Any], **given: Any) -> Comparison:  # noqa: ANN401 - arguments of `compare`
-    return compare(
-        tools, RECORDINGS, metric=_errors, **{"references": TEXTS, "group": "speaker", "settings": FEW, **given}
-    )
+    held = {"metric": _errors, "references": TEXTS, "group": "speaker", "settings": FEW, **given}
+    return compare(tools, RECORDINGS, **held)
 
 
 def test_scores_pool_as_the_ratio_of_sums_with_an_interval_over_groups() -> None:
     """One wrong word of ten is .1 though its recording's rate is .25; the bounds are the two speakers' own rates."""
     result = _compare({"given": _says(r0="x b c d"), "echo": lambda text: text})
     given, echo = result.scores
-    assert (given.tool, given.scored, given.groups) == ("given", 4, 2) and given.value == pytest.approx(0.1)
-    assert (given.low, given.high) == pytest.approx((0.0, 1 / 6)) and (echo.value, echo.high) == (0.0, 0.0)
+    assert (given.tool, given.scored, given.own.groups) == ("given", 4, 2) and given.own.value == pytest.approx(0.1)
+    assert (given.own.low, given.own.high) == pytest.approx((0.0, 1 / 6)) and given.shared == given.own
+    assert (echo.own.value, echo.own.high) == (0.0, 0.0)
     assert [(i.item, i.group, i.value, i.numerator, i.denominator) for i in result.items if i.tool == "given"] == [
         ("r0", "ann", 0.25, 1, 4),
         ("r1", "ann", 0, 0, 2),
@@ -74,31 +80,12 @@ def test_every_way_to_give_no_value_is_counted_beside_the_score() -> None:
     fragile_row, given_row = result.scores
     assert (fragile_row.scored, fragile_row.failed, fragile_row.unscored) == (2, 1, 1)
     assert (given_row.absent, given_row.failed, given_row.not_run, given_row.missing) == (1, 1, 1, 1)
-    assert given_row.value is None and given_row.faults == {"infrastructure": 1}
+    assert given_row.own.value is None and given_row.own.items == 0
     [failed] = [i for i in result.items if i.tool == "fragile" and i.outcome == "failed"]
-    assert (failed.item, failed.stage, failed.fault_type) == ("r1", "tool", "RuntimeError")
-    assert "cannot read this one" in failed.message and "cannot read this one" in str(result)
+    assert (failed.item, failed.fault_type, failed.message) == ("r1", "RuntimeError", "cannot read this one")
+    assert "fragile failed on 1: RuntimeError" in str(result) and "cannot read this one" not in str(result)
     assert {t.tool: t.unused for t in result.tools} == {"fragile": 0, "given": 1}
     assert len(result.items) == 8
-
-
-def test_a_value_the_metric_cannot_score_is_a_failure_of_that_item() -> None:
-    """The metric's own error is kept with its stage, and the other items are scored."""
-    [row] = (result := _compare({"given": _says(r2="too many words")})).scores
-    [failed] = [i for i in result.items if i.outcome == "failed"]
-    assert (row.scored, row.failed, failed.item, failed.stage) == (3, 1, "r2", "metric")
-
-
-def test_a_failure_value_is_given_only_when_stated_and_weighs_as_the_recording() -> None:
-    """A failed four-word recording at 1.0 adds four errors of ten words; without the setting it adds nothing."""
-    tools = {"given": _says(r0=FaultRecord.gap_of("Lost", "gone"))}
-    [left_out], [counted] = (
-        _compare(tools, settings=FEW.model_copy(update={"failure_value": value})).scores for value in (None, 1.0)
-    )
-    assert (left_out.value, left_out.failed, left_out.valued) == (0.0, 1, 3)
-    assert (counted.failed, counted.valued, counted.scored) == (1, 4, 3) and counted.value == pytest.approx(0.4)
-    with pytest.raises(ValueError, match="failure_value"):
-        _compare({**tools, "b": TEXTS}, references=None, settings=FEW.model_copy(update={"failure_value": 1.0}))
 
 
 def test_a_difference_is_over_the_items_both_scored_with_the_same_draws() -> None:
@@ -132,31 +119,12 @@ def test_disagreements_of_a_metric_where_more_is_better_start_at_the_lowest() ->
     assert [d.item for d in result.disagreements][:2] == ["r2", "r1"]
 
 
-def test_too_few_groups_have_no_interval_and_the_result_says_why() -> None:
-    """Two speakers are below the packaged minimum; a lowered minimum gives bounds and is named in the notes."""
-    [withheld] = (default := _compare({"a": TEXTS}, settings=CompareSettings())).scores
-    assert math.isnan(withheld.low) and "2 groups, below the minimum" in (withheld.withheld or "")
-    assert "2 groups, below the minimum" in str(default)
-    [given] = (lowered := _compare({"a": TEXTS})).scores
-    assert given.withheld is None and any("lowered" in note for note in lowered.notes)
-    assert not any("lowered" in note for note in default.notes)
-
-
-@pytest.mark.parametrize(("group", "groups"), [("speaker", 2), ("site", 4), (None, 4)])
-def test_groups_are_an_entity_a_sidecar_field_or_each_recording(group: str | None, groups: int) -> None:
-    """With no group each recording is its own, and the notes say so."""
-    result = _compare({"a": TEXTS}, group=group)
-    assert result.scores[0].groups == groups
-    assert any("its own group" in note for note in result.notes) == (group is None)
-
-
 def test_the_digest_is_of_the_values_and_not_of_the_time() -> None:
     """Two runs of one comparison have one digest, another output another."""
     first, again, other = (
         _compare({"a": lambda text, end=end: text[:-1] + end if end else text}) for end in ("", "", "x")
     )
     assert first.digest == again.digest != other.digest
-    assert all(i.seconds is not None for i in first.items)
 
 
 def test_a_function_reads_several_inputs_by_name_and_bind_renames_them() -> None:
@@ -169,7 +137,7 @@ def test_a_function_reads_several_inputs_by_name_and_bind_renames_them() -> None
         return near
 
     for tool, how in ((both, FEW), (lambda text: text, settings)):
-        assert compare({"a": tool}, rows, metric=_errors, references=TEXTS, settings=how).scores[0].value == 0
+        assert compare({"a": tool}, rows, metric=_errors, references=TEXTS, settings=how).scores[0].own.value == 0
 
 
 @pytest.mark.parametrize(
@@ -177,6 +145,8 @@ def test_a_function_reads_several_inputs_by_name_and_bind_renames_them() -> None
     [
         ({"tools": {}}, "at least one tool"),
         ({"references": None}, "two tools"),
+        ({"references": None, "tools": {"a": TEXTS, "b": TEXTS}, "settings": NO_PAIRS}, "between_tools"),
+        ({"metric": lambda reference: 0.0}, "called with"),
         ({"references": {"other": "x"}}, "none of the references"),
         ({"tools": {"a": {"other": "x"}}}, "none of the outputs of 'a'"),
         ({"tools": {"a": 3}}, "a configured task, a function or a mapping"),
@@ -190,6 +160,8 @@ def test_a_function_reads_several_inputs_by_name_and_bind_renames_them() -> None
     ids=[
         "no_tools",
         "one_alone",
+        "nothing_asked",
+        "metric_arguments",
         "references",
         "outputs",
         "kind",
@@ -208,8 +180,9 @@ def test_a_comparison_that_cannot_be_made_is_refused_first(given: Mapping[str, A
         raise AssertionError(text)
 
     arguments = {"tools": {"a": never}, "metric": _errors, "references": TEXTS, "group": "speaker", **given}
-    with pytest.raises((ValueError, TypeError), match=message):
+    with pytest.raises((ValueError, TypeError), match=message) as raised:
         compare(arguments.pop("tools"), RECORDINGS, **arguments)
+    assert not any(i in str(raised.value) for i in TEXTS)
 
 
 def test_a_tool_names_a_stack_of_its_task() -> None:
@@ -223,6 +196,262 @@ def test_rows_become_a_data_frame() -> None:
     """Each table of the result is one data frame, a row per row."""
     pytest.importorskip("pandas")
     result = _compare({"a": TEXTS, "b": TEXTS})
-    assert len(result.to_frame("items")) == 8 and list(result.to_frame("scores")["tool"]) == ["a", "b"]
+    scores = result.to_frame("scores")
+    assert len(result.to_frame("items")) == 8 and list(scores["tool"]) == ["a", "b"]
+    assert list(scores["own_value"]) == [0.0, 0.0] and {"shared_low", "own_reason"} <= set(scores.columns)
     with pytest.raises(ValueError, match="scores"):
         result.to_frame("score")
+
+
+def test_tools_that_scored_different_recordings_are_compared_on_those_all_scored() -> None:
+    """A tool that fails on the hard recording looks best on its own ones; the shared value, printed first, is not."""
+    hard = {i: "x x x x" if i == "r0" else t for i, t in TEXTS.items()}
+    result = _compare({"steady": hard, "picky": _says(r0=FaultRecord.gap_of("Lost", "gone"), r3="x x"), "none": {}})
+    steady, picky, none = result.scores
+    assert (steady.own.value, picky.own.value) == pytest.approx((0.4, 1 / 3))
+    assert (steady.shared.value, picky.shared.value) == pytest.approx((0.0, 1 / 3))
+    assert (steady.shared.items, picky.shared.items, none.shared.items) == (3, 3, 0)
+    table = str(result).splitlines()
+    assert table[2].startswith("tool    on the 3 all scored  interval") and "on its own" in table[2]
+    assert "The tools scored different recordings" in str(result)
+    assert "on the" not in str(_compare({"a": TEXTS, "b": TEXTS})).splitlines()[2]
+
+
+def _exit(value: object) -> object:
+    raise SystemExit(value)
+
+
+def _endless(value: object) -> object:
+    return _endless(value)
+
+
+@pytest.mark.parametrize("breaks", [_exit, _endless], ids=["exit", "recursion"])
+@pytest.mark.parametrize("where", ["tool", "metric"])
+def test_nothing_one_recording_raises_stops_another(breaks: Callable[[object], object], where: str) -> None:
+    """Leaving the program and endless recursion are one recording's failure, in a tool as in a metric function."""
+
+    def tool(text: str) -> object:
+        return breaks(text) if where == "tool" and text == TEXTS["r1"] else text
+
+    def metric(reference: str, output: str) -> object:
+        return breaks(output) if where == "metric" and output == TEXTS["r1"] else _errors(reference, output)
+
+    broken, given = _compare({"broken": tool, "given": _says(r1="x y")}, metric=metric).scores
+    assert (broken.scored, broken.failed, broken.not_scorable) == (3, where == "tool", where == "metric")
+    assert given.scored == 4
+
+
+def test_ctrl_c_stops_the_comparison() -> None:
+    """It is the person's own wish, not a tool's failure."""
+
+    def stopped(text: str) -> str:
+        raise KeyboardInterrupt(text)
+
+    with pytest.raises(KeyboardInterrupt):
+        _compare({"a": stopped})
+
+
+def test_an_output_that_holds_itself_fails_alone() -> None:
+    """It cannot be read; the tool's other outputs and the other tools are scored."""
+    knot: list[object] = []
+    knot.append(knot)
+    result = compare({"a": _says(r0=knot), "b": TEXTS}, RECORDINGS, metric=lambda r, o: 0.0, references=TEXTS)
+    assert [(s.scored, s.failed) for s in result.scores] == [(3, 1), (4, 0)]
+
+
+def test_an_output_the_metric_cannot_score_is_not_the_tools_failure() -> None:
+    """It has an outcome of its own, with the metric's error, and the output is kept."""
+    result = _compare({"given": _says(r2="too many words")})
+    [row], [refused] = result.scores, [i for i in result.items if i.outcome == "not_scorable"]
+    assert (row.scored, row.not_scorable, row.failed) == (3, 1, 0)
+    assert (refused.item, refused.fault_type) == ("r2", "ValueError")
+    assert "given gave an output the metric cannot score on 1: ValueError" in str(result)
+    assert result.outputs["given"]["r2"] == "too many words"
+
+
+def test_rows_that_do_not_pool_lose_only_their_value() -> None:
+    """A metric that gives ratio parts for some recordings only has a stated reason instead of a value."""
+
+    def mixed(reference: str, output: str) -> Metric | float:
+        return 0.0 if output == TEXTS["r1"] else _errors(reference, output)
+
+    result = _compare({"a": TEXTS, "b": _says(r1=None)}, metric=mixed)
+    a, b = result.scores
+    assert a.own.value is None and "numerator" in a.own.reason and b.own.value == 0.0
+    assert len(result.items) == 8 and result.outputs["a"] == TEXTS
+
+
+def test_every_call_gets_its_own_copy() -> None:
+    """A tool or metric that changes what it is given changes nothing for the next one, nor the dataset."""
+    rows = sl.Dataset.from_records({"id": i, "inputs": {"words": t.split()}} for i, t in TEXTS.items())
+    kept: list[str] = []
+
+    def greedy(words: list[str]) -> list[str]:
+        kept[:] = words
+        words.clear()
+        return kept
+
+    def metric(reference: list[str], output: list[str]) -> float:
+        wrong = float(reference != output)
+        reference.clear()
+        output.clear()
+        return wrong
+
+    tools = {"greedy": greedy, "after": lambda words: words, "again": lambda words: words}
+    references = {i: t.split() for i, t in TEXTS.items()}
+    result = compare(tools, rows, metric=metric, references=references)
+    assert [s.own.value for s in result.scores] == [0.0, 0.0, 0.0]
+    assert references == {i: t.split() for i, t in TEXTS.items()} == dict(result.outputs["greedy"])
+
+
+def test_a_mean_metric_weighs_every_recording_alike() -> None:
+    """A metric without ratio parts is averaged over recordings, whatever number of items it reports."""
+
+    def share(reference: str, output: str) -> Metric:
+        return Metric(name="share", value=float(reference != output), unit="1", items=len(reference.split()))
+
+    [row] = _compare({"a": _says(r0="x")}, metric=share).scores
+    assert row.own.value == 0.25
+
+
+def test_a_file_that_is_missing_reaches_the_function_as_a_path(tmp_path: Path) -> None:
+    """A function opens its own files, so one that is missing is that recording's failure."""
+    (tmp_path / "r0.txt").write_text(TEXTS["r0"])
+    rows = sl.Dataset.from_mapping({i: {"text": str(tmp_path / f"{i}.txt")} for i in ("r0", "r1")})
+    result = compare({"a": lambda text: Path(text).read_text()}, rows, metric=_errors, references=TEXTS)
+    assert (result.scores[0].scored, result.scores[0].failed) == (1, 1)
+    assert str(tmp_path) not in str(result) and "FileNotFoundError" in str(result)
+
+
+def test_agreement_is_asked_for_when_there_are_references() -> None:
+    """With references it is left out unless asked for; asked for, it is printed beside the scores."""
+    tools = {"a": TEXTS, "b": _says(r1="e x")}
+    alone, both = (_compare(tools, settings=FEW.model_copy(update={"between_tools": how})) for how in (None, True))
+    assert not alone.agreement and not alone.disagreements and "Agreement" not in str(alone)
+    assert len(both.agreement) == 1 and both.disagreements[0].item == "r1" and "Agreement" in str(both)
+    assert both.scores == alone.scores
+
+
+def test_the_order_of_disagreements_does_not_hang_on_the_first_output() -> None:
+    """Full agreement is read from the first output with a value against itself; with none, record order is kept."""
+
+    def picky(reference: str, output: str) -> float:
+        if "a" in reference + output:
+            raise ValueError("no a")
+        return 1.0 - _errors(reference, output).value
+
+    def never(reference: str, output: str) -> float:
+        if reference == output:
+            raise ValueError("alike")
+        return 1.0
+
+    tools = {"a": TEXTS, "b": _says(r1="x x", r2="g x")}
+    ordered, plain = (_compare(tools, references=None, metric=m) for m in (picky, never))
+    assert [d.item for d in ordered.disagreements] == ["r1", "r2", "r3", "r0"]
+    assert [d.item for d in plain.disagreements] == list(TEXTS)
+    assert any("not ordered" in n for n in plain.notes) and not any("not ordered" in n for n in ordered.notes)
+
+
+def _people(values: Mapping[str, Mapping[str, str]]) -> Dataset:
+    return sl.Dataset.from_records(
+        {"id": i, "entities": {"speaker": who}, "inputs": {"text": text}}
+        for who, texts in values.items()
+        for i, text in texts.items()
+    )
+
+
+def test_a_difference_and_an_agreement_resample_people_not_recordings() -> None:
+    """Of two people, one is wrong in all three recordings: a draw of people has 0, 3 of 4 or all words wrong.
+
+    Person one has three one-word recordings, person two one. A 90 % interval of 200 draws of two people reaches both
+    0 (two drawn twice, one draw in four) and 1. Of four recordings, all right has a chance of 1 in 256.
+    """
+    texts = {"p1": "a", "p2": "b", "p3": "c", "q1": "d"}
+    rows = _people({"one": {i: t for i, t in texts.items() if i[0] == "p"}, "two": {"q1": "d"}})
+    how = Resampling(min_groups=2, min_differing=1, draws=200, confidence=0.9)
+    settings = CompareSettings(intervals=how, between_tools=True)
+    wrong = {i: "x" if i[0] == "p" else t for i, t in texts.items()}
+    result = compare({"wrong": wrong, "right": texts}, rows, _errors, texts, "speaker", settings)
+    for row in (*result.differences, *result.agreement):
+        assert (row.value, row.low, row.high, row.groups, row.items) == (0.75, 0.0, 1.0, 2, 4)
+
+
+def test_without_a_group_there_is_no_interval() -> None:
+    """The result asks for the group by the names the recordings have; one person per recording can be stated."""
+    how = CompareSettings(intervals=Resampling(min_groups=4, min_differing=1, draws=50))
+    tools = {"a": _says(r0="x b c d")}
+    unnamed, stated = (_compare(tools, group=group, settings=how) for group in (None, ONE_RECORDING_EACH))
+    [asked], [given] = unnamed.scores, stated.scores
+    assert (asked.own.low, asked.own.high) == (None, None)
+    assert "speaker" in asked.own.reason and "ONE_RECORDING_EACH" in str(unnamed)
+    assert given.own.reason == "" and given.own.groups == 4
+
+
+@pytest.mark.parametrize(("group", "groups"), [("speaker", 2), ("site", 4)])
+def test_groups_are_an_entity_or_a_sidecar_field(group: str, groups: int) -> None:
+    """Either names the person of a recording."""
+    assert _compare({"a": TEXTS}, group=group).scores[0].own.groups == groups
+
+
+def test_too_few_people_or_too_few_who_differ_have_no_interval() -> None:
+    """The reason is printed; a lowered minimum gives bounds, and the notes say how such intervals did."""
+    default = _compare({"a": TEXTS}, settings=CompareSettings())
+    assert default.scores[0].own.reason == "2 groups, below the minimum of 60" and "minimum of 60" in str(default)
+    one_wrong = _compare(
+        {"a": _says(r0="x b c d")}, settings=CompareSettings(intervals=Resampling(min_groups=2, min_differing=2))
+    )
+    assert "only 1 of 2 groups differ" in one_wrong.scores[0].own.reason
+    lowered = _compare({"a": TEXTS})
+    assert lowered.scores[0].own.reason == ""
+    assert any("with 5 groups" in note and "57%" in note for note in lowered.notes) and not default.notes
+
+
+def test_the_time_is_with_the_tools_and_not_in_the_print() -> None:
+    """A function's calls are counted with their time, once each."""
+    result = _compare({"a": lambda text: text, "b": TEXTS})
+    function, given = result.tools
+    assert function.computed == 4 and function.compute_s is not None
+    assert (given.computed, given.compute_s) == (0, None)
+    assert str(result).splitlines()[2].split() == ["tool", "value", "interval", "scored"]
+
+
+def test_the_digest_leaves_out_what_an_error_says() -> None:
+    """A message may hold a path or a time; two runs that fail alike have one digest."""
+    first, second = (_compare({"a": _says(r0=FaultRecord.gap_of("Lost", said))}) for said in ("one", "two"))
+    assert first.digest == second.digest
+
+
+def test_a_model_that_is_not_found_is_the_callers_mistake(tmp_path: Path) -> None:
+    """It is raised before any tool runs, not counted as a tool this host cannot run."""
+    with wave.open(str(tmp_path / "r0.wav"), "wb") as file:
+        file.setparams((1, 2, 16000, 0, "NONE", ""))
+        file.writeframes(bytes(3200))
+    rows = sl.Dataset.from_mapping({"r0": {"series": str(tmp_path / "r0.wav")}})
+    with pytest.raises(ApiError, match="does not exist"):
+        compare({"a": sl.audio.SpeechToText("local:/nowhere/at/all")}, rows, metric=sl.metrics.Wer(), references=TEXTS)
+
+
+def test_one_person_under_two_names_is_noted() -> None:
+    """The note gives how many, and no name; other people are not taken for one."""
+    names = {"r0": "Ann B", "r1": "ann b ", "r2": "7", "r3": "7.0"}
+    rows = sl.Dataset.from_records(
+        {"id": i, "entities": {"speaker": names[i]}, "inputs": {"text": t}} for i, t in TEXTS.items()
+    )
+    [note] = compare({"a": TEXTS}, rows, _errors, TEXTS, "speaker").notes
+    assert note.startswith("2 groups have the name of another") and "nn" not in note.replace("cannot", "")
+    assert not _compare({"a": TEXTS}, settings=CompareSettings()).notes
+
+
+def test_a_comparison_is_plain_json_with_a_reason_for_every_missing_value() -> None:
+    """No NaN and no object is in it, and a tool without a value says why."""
+    result = _compare({"a": TEXTS, "none": {}}, group=None)
+    held = json.loads(json.dumps(result.to_dict(), allow_nan=False))
+    assert held["digest"] == result.digest and held["scores"][0]["own_value"] == 0.0
+    assert held["scores"][1]["own_value"] is None and held["scores"][1]["own_reason"] == "no recording has a value"
+
+
+def test_the_recordings_of_one_batch_are_timed_once() -> None:
+    """Two outputs of one request take the time to the last of their ends; another request adds its own."""
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    ends = [(start, 2), (start, 3), (start + timedelta(seconds=10), 11)]
+    assert request_time((began, start + timedelta(seconds=end)) for began, end in ends) == 4.0
