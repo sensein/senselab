@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The controller's only sync of the shared local .venv: install the locked set and record uv.lock's digest, which
+# Sync the .venv to the locked set and record uv.lock's digest beside it, which
 # packages/conftest.py compares with the uv.lock under test (STALE VENV).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
