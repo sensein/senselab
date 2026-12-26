@@ -48,7 +48,11 @@ class AsrAccuracyEstimate:
     `Absent` (`unfitted`), and the measures only rank recordings.
 
     No backend of senselab 2.x runs as the packaged calibration's recognisers did, so with their transcripts the
-    estimate needs a `calibration` fitted on them.
+    estimate needs a `calibration` fitted on them. A transcript does not record its recogniser, so a declaration is
+    taken as given and not checked.
+
+    Limits: both transcripts are held whole, so memory grows about linearly with their words: 84 MB at the peak for
+    10,000 words in each.
     """
 
     inputs = {"primary": Transcript, "secondary": Transcript, "spans": Intervals}
