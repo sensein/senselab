@@ -1484,15 +1484,19 @@ may be up to half a period of `fps` shorter.
 2048: a reply of five events per label is about 25 tokens an event, so the bound is far above any reply of a 30 s
 window; it only stops a runaway reply, which `parse` then salvages.
 
-### runaway_items, whole_window_share
+### runaway_items
 
-The two signs of a made-up reply that the validation note counts (#883): in one window, 8 or more answers of one label
-that all have one length and lie one time apart, and an answer over 0.9 of the window. Both values were set before
-their measurement. In made-up clips, 7 of 16 windows with an event in progress at the start gave 8 rows or more, and
-none of 44 without one. Lengths and gaps are equal when they differ by at most `reply_resolution_s`, as times written
-in steps of 0.1 s round an even spacing by up to a step. #883's rule decides the count: it may flag at most 2 % of the
-windows answered right, and is raised until it does. The answers are kept, because an event may recur evenly or last a
-whole window.
+One of two signs of a made-up reply that the validation note counts (#883): in one window, 8 or more answers of one label
+that all have one length and lie one time apart. The count was set before its measurement. In made-up clips, 7 of 16
+windows with an event in progress at the start gave 8 rows or more, and none of 44 without one. Lengths and gaps are
+equal when they differ by at most `reply_resolution_s`, as times written in steps of 0.1 s round an even spacing by up
+to a step. #883's rule decides the count: it may flag at most 2 % of the windows answered right, and is raised until it
+does. The answers are kept, because an event may recur evenly.
+
+### whole_window_share
+
+The other sign: an answer over 0.9 of its window, #883's rule. The packaged value is a choice made before its measurement.
+The answer is kept, because an event may last a whole window.
 
 ### window
 
