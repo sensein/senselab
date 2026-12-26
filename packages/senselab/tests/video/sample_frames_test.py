@@ -159,7 +159,7 @@ def test_decoding_stops_after_the_last_frame_wanted() -> None:
     seen: list[int] = []
 
     class Counting(frames.StubFrames):
-        def visit(self, video: Any, see: frames.See) -> frames.Timeline:  # noqa: ANN401
+        def visit(self, video: Any, see: frames.See, line: Any = None) -> frames.Timeline:  # noqa: ANN401, ARG002
             def counted(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
                 seen.append(index)
                 return see(index, t, frame)
