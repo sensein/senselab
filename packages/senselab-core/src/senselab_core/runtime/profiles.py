@@ -90,7 +90,7 @@ _DROPPED_KEYS: Final = {
     ),
     "execution-profile@5": (
         "; drop substrate.{start_backoff_first_s,start_backoff_max_s,stop_grace_s} and"
-        " pool.{first_poll_s,presence_refresh_s,segment_items}, which nothing reads since the pool is pydra's"
+        " pool.{presence_refresh_s,segment_items}, which nothing reads since the pool is pydra's"
     ),
     "execution-profile@6": (
         "; it adds `extends`, `resource_classes.<name>.workers_per_device` and exclusion lists that add across layers,"
@@ -104,7 +104,7 @@ _DROPPED_KEYS: Final = {
 
 
 class ProfileFormatRetired(ValueError, Refused):
-    """A profile in a retired format; it is rewritten as `execution-profile@8.0`."""
+    """A profile in a retired format; it is rewritten as `execution-profile@8.1`."""
 
     def __init__(self, found: str) -> None:
         """Name the declared format, and the keys a newer major dropped from it."""
