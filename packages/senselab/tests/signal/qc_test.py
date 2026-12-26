@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from senselab.signal.tasks import qc
+from senselab.signal.tasks import place, qc
 from senselab.signal.tasks import series as series_helpers
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.absent import Absent
@@ -271,15 +271,25 @@ def test_clipping_is_refused_off_audio_where_a_resting_gravity_axis_would_read_a
 def test_absent_clipping_is_a_cause_of_the_vocabulary_and_a_reader_of_it_propagates() -> None:
     """The cause is in the content vocabulary and pydra carries it as `content:not-measured`.
 
-    The readers of `clipping` take no absence, so the runtime completes them absent without running them.
+    `signal.spans` and `signal.summarize` take no absence, so the runtime completes them absent without running them.
     """
     absent = Absent(cause_class="content", cause="not-measured")
     assert absence.check_cause(absent) is absent
     assert absence.to_pydra(absent).cause == "content:not-measured"
-    for name in ("signal.spans", "signal.summarize", "signal.place"):
+    for name in ("signal.spans", "signal.summarize"):
         assert REGISTRY.spec(name).absent == {}
     with pytest.raises(absence.UnknownCause):
         absence.check_cause(Absent(cause_class="environment", cause="not-measured"))
+
+
+@pytest.mark.logic
+def test_placing_clippings_that_were_not_measured_gives_that_absence_and_its_cause(run: Run) -> None:
+    """`signal.place` reads an absent clipping; with every one absent the result is that absence, not no clipping."""
+    absent = Absent(cause_class="content", cause="not-measured")
+    starts = numpy.array([0, 100], dtype=numpy.int64)
+    label = numpy.array(["span"] * 2)
+    spans = Intervals(start_ns=starts, end_ns=starts + 10, label=label, clock_id="recording", time_step_ns=1)
+    assert run(place, {}, elements=[absent, absent], spans=spans)["placed"] == absent
 
 
 @pytest.mark.logic
