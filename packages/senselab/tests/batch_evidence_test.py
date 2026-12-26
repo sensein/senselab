@@ -11,7 +11,6 @@ BACKENDS = {backend_label(REGISTRY, b): b for t in REGISTRY.tasks() for b in REG
 RECORDED = {
     "audio.embeddings/transformers",
     "audio.classify/transformers",
-    "text.classify/transformers",
     "yamnet",
     "sepformer",
     "video.embeddings/transformers",

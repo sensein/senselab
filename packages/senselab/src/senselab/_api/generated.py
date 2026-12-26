@@ -3845,7 +3845,7 @@ class text:
             model: ModelRef | str | None = None,
             *,
             long_text: Literal["window", "truncate"] = "window",
-            overlap_tokens: int = 64,
+            overlap_tokens: int | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -3862,7 +3862,7 @@ class text:
             self,
             *,
             long_text: Literal["window", "truncate"] = UNSET,
-            overlap_tokens: int = UNSET,
+            overlap_tokens: int | None = UNSET,
         ) -> "text.Classify":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -3913,7 +3913,7 @@ class text:
         *,
         model: ModelRef | str | None = None,
         long_text: Literal["window", "truncate"] = "window",
-        overlap_tokens: int = 64,
+        overlap_tokens: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `text.Classify` on the inputs: exactly `text.Classify(model, **params)(...)`."""

@@ -1591,3 +1591,48 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/text/tasks/classify/api.py
+
+### long_text
+
+`window`; 1.x defaulted to `truncate`. Every character is scored unless the caller asks otherwise. A text within the
+model's limit is one window and scores the same under both. `scores` is the mean of the windows' probabilities weighted
+by their tokens, special tokens included, as in 1.x, so a token two windows share counts twice. 2.x scores the canonical
+form of the text (`PlainText`) where 1.x scored the string as given; they differ only for a string that is not canonical.
+
+### overlap_tokens
+
+64 (`OVERLAP_TOKENS`), the default of 1.x's `window_stride`, which stated no reason for it. It is not fitted. It gives a
+sentence cut by a window's end up to 64 tokens of context in the next window, at a cost of 64 / 510 = 13% more tokens
+read on a long text, and it changes nothing for a text within the limit. No labelled long texts were at hand to fit it on,
+and keeping it keeps parity with 1.x; a change needs a comparison on such texts. Under `truncate` it is None: a value
+given there is refused, and the resolved params stay valid when a worker reads them again.
+
+## packages/senselab/src/senselab/text/data/classify.yaml
+
+### windows_per_pass
+
+32 windows of one text in a forward pass, 1.x's default `batch_size`. It bounds a pass at 32 x 512 = 16 384 tokens however
+long the text is. It shapes speed and memory, not scores: short windows are padded on the right and masked, and one pass
+against one window per pass differed by under 1e-6 on both models on CPU (11 windows of a LibriSpeech transcript), where
+the run config's `probability` threshold is 0.01. Windows of different texts never share a pass. The time and the peak
+memory of a full pass are not measured, so 32 is not fitted to a device.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (text.classify)
+
+### entries
+
+The two models 1.x's `analyze_sentiment` and `classify_text_emotions` load by default, each pinned by the commit whose card
+was read on 2026-12-26. `cardiffnlp/twitter-roberta-base-sentiment-latest` at `3216a57f` is CC-BY-4.0 on its card and is the
+task's default. `j-hartmann/emotion-english-distilroberta-base` at `0e1cd914` states no license in its card's metadata or
+text or in its files, and a request for one on the hub (discussion 10, opened 2023) has no answer from its author; the
+record is `LicenseRef-none-stated`, commercial use unknown. Neither is gated. Neither has a `max_input`, which counts
+audio samples: a text model's limit is read from its position table, 514 positions less the 2 up to the padding index,
+512 tokens for both, 510 of them text.
+
+## packages/senselab/tests/text/tasks/classify/classify_text_parity_test.py
+
+`CHAPTERS` 3 LibriSpeech test-clean chapters, each read as its first utterance and as its whole transcript, so each model
+is compared on six texts under both `long_text` rules. One chapter exceeds 512 tokens, which the test asserts, so the
+windows, their mean and the cut are compared, not only single windows. More chapters repeat the same two cases.

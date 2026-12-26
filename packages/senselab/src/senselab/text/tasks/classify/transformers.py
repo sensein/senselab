@@ -1,13 +1,15 @@
 """Worker of backend `transformers` of `text.classify`: a transformers sequence classifier scoring each token window.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers the scores of
-the text and of each window as `text-spans@1.0` wire forms, or one typed fault, per item. Each window is scored alone,
-so its scores do not depend on the batch. `torch` and `transformers` load when the classifier is built.
+the text and of each window as `text-spans@1.0` wire forms, or one typed fault, per item. The windows of one text share
+forward passes, and texts never do, so a text's scores do not depend on the batch. `torch` and `transformers` load when
+the classifier is built.
 """
 
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from importlib import resources
 from typing import Any
 
 import numpy
@@ -15,6 +17,7 @@ from senselab_core.kernel.declare import BackendParams
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import Text
 from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime.config import load_yaml
 from senselab_worker.fake import injected, without_fault
 
 from senselab.item_faults import per_item
@@ -31,6 +34,11 @@ EMOTION_MODEL = "j-hartmann/emotion-english-distilroberta-base"
 MULTI_LABEL = "multi_label_classification"
 """The `problem_type` of a transformers config whose labels do not exclude each other."""
 STUB_LABELS = 3
+SETTINGS_FILE = "text/data/classify.yaml"
+"""The packaged settings' path under `senselab`, as the backend's `data_sources` names it."""
+_SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), SETTINGS_FILE)
+WINDOWS_PER_PASS: int = _SETTINGS["windows_per_pass"]
+"""The most windows of one text scored in one forward pass."""
 
 
 @dataclass(frozen=True)
@@ -52,10 +60,11 @@ class StubModel:
         """Return one window over all of `text`, a token per character."""
         return [Window(0, len(text), tuple(map(ord, text)))]
 
-    def logits(self, ids: Sequence[int]) -> numpy.ndarray:
-        """Return `STUB_LABELS` finite logits seeded by the digest of `ids`."""
-        seed = int.from_bytes(hashlib.sha256(numpy.array(ids, dtype=numpy.int64).tobytes()).digest()[:8], "big")
-        return numpy.random.default_rng(seed).standard_normal(STUB_LABELS).astype(numpy.float32)
+    def logits(self, windows: Sequence[Window]) -> numpy.ndarray:
+        """Return `(windows, STUB_LABELS)` finite logits, each row seeded by the digest of its window's tokens."""
+        digests = [hashlib.sha256(numpy.array(w.ids, dtype=numpy.int64).tobytes()).digest() for w in windows]
+        rows = [numpy.random.default_rng(int.from_bytes(d[:8], "big")).standard_normal(STUB_LABELS) for d in digests]
+        return numpy.stack(rows).astype(numpy.float32)
 
 
 def token_limit(model: Any, tokenizer: Any) -> int:  # noqa: ANN401 - transformers objects
@@ -72,7 +81,7 @@ def token_limit(model: Any, tokenizer: Any) -> int:  # noqa: ANN401 - transforme
 
 
 class Classifier:
-    """A transformers sequence classifier and its fast tokenizer on one device, scoring one window at a time."""
+    """A transformers sequence classifier and its fast tokenizer on one device, scoring the windows of a text."""
 
     def __init__(self, model: Any, tokenizer: Any, device: str) -> None:  # noqa: ANN401 - transformers objects
         """Put `model` on `device` in eval mode, name its labels by id and find how much text it takes.
@@ -128,14 +137,16 @@ class Classifier:
             found[-1] = replace(found[-1], end=len(text))
         return found
 
-    def logits(self, ids: Sequence[int]) -> numpy.ndarray:
-        """Return the model's float32 logits over the labels for one window of token `ids`."""
+    def logits(self, windows: Sequence[Window]) -> numpy.ndarray:
+        """Return the model's `(windows, labels)` float32 logits from one pass, shorter windows padded and masked."""
         import torch  # noqa: PLC0415 - loads when the classifier is built
 
-        given = torch.tensor([list(ids)], device=self.device)
+        given = self.tokenizer.pad(
+            {"input_ids": [list(w.ids) for w in windows]}, padding_side="right", return_tensors="pt"
+        ).to(self.device)
         with torch.inference_mode():
-            out = self.model(input_ids=given, attention_mask=torch.ones_like(given))
-        return out.logits[0].float().cpu().numpy()  # type: ignore[no-any-return]
+            out = self.model(input_ids=given["input_ids"], attention_mask=given["attention_mask"])
+        return out.logits.float().cpu().numpy()  # type: ignore[no-any-return]
 
 
 def load(init: dict[str, Any]) -> State:
@@ -168,7 +179,9 @@ def _outputs(model: Any, text: Text, overlap: int, truncate: bool) -> dict[str, 
     if not windows:
         none = numpy.empty((0, len(model.names)))
         return {port: _spans(text, [], model.names, none) for port in ("scores", "windows")}
-    each = numpy.stack([apply_function(model.logits(w.ids), "softmax") for w in windows]).astype(numpy.float64)
+    passes = [windows[i : i + WINDOWS_PER_PASS] for i in range(0, len(windows), WINDOWS_PER_PASS)]
+    logits = numpy.concatenate([model.logits(one) for one in passes])
+    each = numpy.stack([apply_function(row, "softmax") for row in logits]).astype(numpy.float64)
     mean = numpy.average(each, axis=0, weights=[len(w.ids) for w in windows])
     return {
         "scores": _spans(text, [Window(0, windows[-1].end, ())], model.names, mean),
@@ -187,7 +200,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     task = TextClassifyParams.model_validate({k: v for k, v in without_fault(params).items() if k != "backend_params"})
     BackendParams.model_validate(params.get("backend_params", {}))
     truncate = task.long_text == "truncate"
-    overlap, body = 0 if truncate else task.overlap_tokens, state.model.body_tokens
+    overlap, body = task.overlap_tokens or 0, state.model.body_tokens
     if body is not None and overlap >= body:
         raise ValueError(f"overlap_tokens={overlap} must be under the {body} tokens of text the model takes")
     return per_item(

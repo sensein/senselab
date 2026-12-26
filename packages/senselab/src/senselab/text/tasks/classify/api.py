@@ -1,11 +1,15 @@
 """The task `text.classify`: the scores of a text over a model's labels."""
 
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import Text
+
+OVERLAP_TOKENS = 64
+"""The tokens consecutive windows share when a call names none."""
 
 
 class TextClassifyParams(TaskParams):
@@ -19,16 +23,27 @@ class TextClassifyParams(TaskParams):
         ),
         examples=["truncate"],
     )
-    overlap_tokens: int = Field(
-        default=64,
+    overlap_tokens: int | None = Field(
+        default=None,
         ge=0,
-        description="Tokens each window shares with the one before it; under the tokens the model takes.",
+        description=(
+            f"Tokens each window shares with the one before it, {OVERLAP_TOKENS} when none are given; under the tokens "
+            "the model takes. Not taken with `truncate`."
+        ),
         examples=[128],
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def _default_overlap(cls, given: Any) -> Any:  # noqa: ANN401 - pydantic's input, checked after
+        windowed = isinstance(given, Mapping) and given.get("long_text", "window") == "window"
+        if windowed and given.get("overlap_tokens") is None:
+            return {**given, "overlap_tokens": OVERLAP_TOKENS}
+        return given
+
     @model_validator(mode="after")
     def _overlap_belongs_to_windows(self) -> "TextClassifyParams":
-        if self.long_text != "window" and self.overlap_tokens != type(self).model_fields["overlap_tokens"].default:
+        if self.long_text != "window" and self.overlap_tokens is not None:
             raise ValueError(f"overlap_tokens applies to long_text window, not {self.long_text}")
         return self
 

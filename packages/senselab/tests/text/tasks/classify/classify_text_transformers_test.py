@@ -19,6 +19,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.fake import FAULT_KEY
@@ -76,14 +77,38 @@ def test_a_long_text_is_scored_in_overlapping_windows_and_their_token_weighted_m
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("count", [6 * 9 + 2 + 1, 6 * 9 + 2 + 6], ids=["short-last-window", "full-last-window"])
+def test_windows_scored_together_equal_windows_scored_alone(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pass takes at most `windows_per_pass` windows, and padding a short one changes no score or mean."""
+    state, text = _state(initializer_range=1.0), words(count)
+    read: list[list[int]] = []
+    state.model.model.register_forward_pre_hook(
+        lambda _, __, kw: read.append(kw["attention_mask"].sum(dim=1).tolist()), with_kwargs=True
+    )
+    monkeypatch.setattr(tf, "WINDOWS_PER_PASS", 1)
+    alone = _run(state, text)
+    lengths = [tokens for [tokens] in read]
+    assert len(lengths) == 10 and lengths[-1] == count - 6 * 9 + 2
+    read.clear()
+    monkeypatch.setattr(tf, "WINDOWS_PER_PASS", 4)
+    together = _run(state, text)
+    assert read == [lengths[:4], lengths[4:8], lengths[8:]]
+    bound = RunConfigFile.load().thresholds.by_name["probability"]
+    assert numpy.ptp(_matrix(alone[1]), axis=0).max() > 10 * bound.atol
+    for one, many in zip(alone, together, strict=True):
+        assert _spans(one) == _spans(many) and one.label.tolist() == many.label.tolist()
+        assert numpy.allclose(_matrix(many), _matrix(one), rtol=bound.rtol, atol=bound.atol)
+
+
+@pytest.mark.logic
 def test_truncate_scores_the_first_window_and_its_span_says_what_was_read() -> None:
     """With `long_text="truncate"` the scores cover the first window only, and end before the text does."""
     state, text = _state(), words(BODY_TOKENS + 5)
-    scores, windows = _run(state, text, long_text="truncate", overlap_tokens=64)
+    scores, windows = _run(state, text, long_text="truncate", overlap_tokens=None)
     cut = len(words(BODY_TOKENS))
     assert scores == windows and _spans(scores) == [(0, cut)] and scores.length == len(text) > cut
     fits = words(BODY_TOKENS)
-    assert _spans(_run(state, fits, long_text="truncate", overlap_tokens=64)[0]) == [(0, len(fits))]
+    assert _spans(_run(state, fits, long_text="truncate", overlap_tokens=None)[0]) == [(0, len(fits))]
 
 
 @pytest.mark.logic
@@ -124,7 +149,7 @@ def test_a_text_is_read_as_a_value_or_a_wire_form() -> None:
 
 
 @pytest.mark.logic
-def test_an_overlap_no_window_can_hold_is_refused_and_ignored_when_truncating() -> None:
+def test_an_overlap_no_window_can_hold_is_refused() -> None:
     """An overlap of a window's own length would never advance, so the call is refused naming the limit."""
     with pytest.raises(ValueError, match=f"overlap_tokens.*{BODY_TOKENS}"):
         tf.handle(_state(), [_item("a", words(3))], {"overlap_tokens": BODY_TOKENS})
@@ -138,11 +163,23 @@ def test_params_are_checked() -> None:
         {"long_text": "drop"},
         {"bogus": 1},
         {"long_text": "truncate", "overlap_tokens": 5},
+        {"long_text": "truncate", "overlap_tokens": 64},
     ):
         with pytest.raises(ValidationError):
             TextClassifyParams.model_validate(bad)
     with pytest.raises(ValueError, match="bogus"):
         tf.handle(_state(), [], {"backend_params": {"bogus": 1}})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "overlap"), [({}, 64), ({"overlap_tokens": 5}, 5), ({"long_text": "truncate"}, None)]
+)
+def test_the_overlap_is_64_for_windows_and_none_when_truncating(given: dict[str, Any], overlap: int | None) -> None:
+    """An overlap left out is resolved, and the resolved params, as a call sends them, are valid and equal."""
+    params = TextClassifyParams.model_validate(given)
+    assert params.overlap_tokens == overlap
+    assert TextClassifyParams.model_validate(params.model_dump(mode="json")) == params
 
 
 @pytest.mark.logic
