@@ -1985,10 +1985,12 @@ the other side.
 
 ## packages/senselab/tests/video/localize_events_split_model_test.py
 
-The videos are 41.3 s of 1280x720 at 30 fps, asked at 2 fps. The pinned processor rounds a frame to 1280x704, 22x40 = 880 tokens for every two frames.
-A whole video is 83 frames, 36 960 tokens of video and about 540 of sound, over the engine's `max_model_len` of 32768. Its largest frame
-is 12 845 056 pixels, so the encoder cache holds 25 088 tokens, which the video exceeds too. A half is 18 480 tokens of video and fits both. The counts are
-computed from the processor's code and config; `localize_events_env_test.py` checks the totals with the processor itself, on a CPU.
+The videos are 41.3 s of 1280x720 at 30 fps, asked at 2 fps. The pinned processor keeps a video frame between 131 072 and 786 432 pixels
+(`Qwen3OmniMoeProcessorKwargs`, which overrides `preprocessor_config.json`), so it reduces these to 1152x640: 20x36 = 720 tokens for every two frames.
+A whole video is 83 frames and 30 240 video tokens. vLLM refuses it because its encoder cache holds 25 088 tokens, the largest video it plans for: two
+steps of 12 544, the most tokens of one image (12 845 056 pixels). It is not refused for `max_model_len`: the prompt with its sound is 30 792 tokens, measured with the
+processor (job 34683577), under 32 768. A half is 15 120 video tokens and fits both. `localize_events_env_test.py` counts the tokens with the processor and
+takes the engine's limit from vLLM's own rule, on a CPU.
 
 The middle is at 20.65 s and the split at 20.5 s. The reply must equal the replies to the two halves given as clips `[0, 20.5 s)` and `[20.5 s, end)`,
 the second moved by 20.5 s: they are the same requests, as at 30 fps each instant of 2 fps is a frame's time. A split elsewhere sends other

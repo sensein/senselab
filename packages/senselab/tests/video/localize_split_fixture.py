@@ -1,7 +1,7 @@
 """The videos of the split tests: at the packaged settings the engine refuses one whole and takes each half.
 
-720p at 2 fps costs 880 tokens a second (22x40 patches of 32 px, one for every two frames), so 41.3 s are 36 960 tokens
-of the 32 768 one request may hold, and a half about 18 500.
+720p at 2 fps costs 720 tokens a second (20x36 patches of 32 px, for every two frames), so 41.3 s are 30 240 video
+tokens, more than the engine's encoder cache holds of one video (25 088), and a half is 15 120.
 """
 
 from fractions import Fraction

@@ -46,9 +46,27 @@ print(json.dumps({
     "temporal_patch": int(config.thinker_config.vision_config.temporal_patch_size),
     "fps": kwargs["fps"],
     "tokens": int(out["input_ids"].shape[1]),
+    "video_tokens": int((out["input_ids"] == processor.tokenizer.convert_tokens_to_ids(processor.video_token)).sum()),
     "keys": sorted(out.keys()),
 }))
 """
+
+LARGEST_VIDEO = """
+import json
+import sys
+
+from vllm.config import ModelConfig
+from vllm.multimodal import MULTIMODAL_REGISTRY
+
+name, revision, length, limits = json.loads(sys.argv[1])
+config = ModelConfig(
+    model=name, revision=revision, tokenizer_revision=revision, max_model_len=length, limit_mm_per_prompt=limits
+)
+items = {kind: 1 for kind, limit in limits.items() if limit}
+info = MULTIMODAL_REGISTRY.get_processing_info(config)
+print(info.get_mm_max_tokens_per_item(seq_len=length, mm_counts=items)["video"])
+"""
+"""Prints the tokens of the largest video the engine makes room for, by the rule it sizes its encoder cache with."""
 
 
 def _processed(real_worker: RealWorkers, frames: int, height: int, width: int, seconds: float) -> dict[str, Any]:
@@ -81,12 +99,25 @@ def test_the_processor_takes_the_engine_request_of_one_window(real_worker: RealW
 
 @pytest.mark.timeout(1800)
 def test_a_video_of_the_split_test_is_too_long_for_one_request_and_its_halves_are_not(real_worker: RealWorkers) -> None:
-    """By the processor's own count, the whole exceeds the engine's packaged `max_model_len` and each half fits it."""
-    limit = VllmParams().settings.max_model_len
+    """The whole has more video tokens than the engine's encoder cache holds of one video; each half has fewer."""
+    settings = VllmParams().settings
+    limits = settings.limit_mm_per_prompt.model_dump(mode="json")
+    [backend] = REGISTRY.backends("video.localize_events")
+    env = packaged().open_env(backend, real_worker.profile, real_worker.device)
+    entry = CATALOGUE.entry(worker.QWEN3_OMNI)
+    given = json.dumps([entry.id, entry.revision, settings.max_model_len, limits])
+    done = subprocess.run(
+        [str(env.python), "-I", "-c", LARGEST_VIDEO, given], capture_output=True, text=True, check=False, timeout=1800
+    )
+    assert done.returncode == 0, done.stderr[-4000:]
+    largest = int(done.stdout.strip().splitlines()[-1])
     width, height = split.SIZE
     lengths = [split.END_S, split.CUT_S, split.END_S - split.CUT_S]
     whole, *halves = (
-        _processed(real_worker, frames, height, width, float(length))["tokens"]
+        _processed(real_worker, frames, height, width, float(length))
         for frames, length in zip(split.INSTANTS, lengths, strict=True)
     )
-    assert whole > limit and all(half + packaged_settings().max_new_tokens < limit for half in halves)
+    assert whole["video_tokens"] > largest
+    for half in halves:
+        assert half["video_tokens"] <= largest
+        assert half["tokens"] + packaged_settings().max_new_tokens < settings.max_model_len
