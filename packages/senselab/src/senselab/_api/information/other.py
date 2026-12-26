@@ -1,6 +1,6 @@
 """What the `text`, `labels`, `metrics`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
-from senselab._api.information.types import About, Output, PipelineAbout
+from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
 
 _METRIC_ONLY = "The only backend: the standard computation, no model."
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
@@ -43,6 +43,12 @@ _TWO_PEOPLE = (
     "than one face (`frames_with_several_faces`); do not join the two by tile and time alone there, unless both took "
     '`face="largest"`.'
 )
+_CAMERAS = (
+    "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes "
+    "between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but "
+    "each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it."
+)
+_UNTESTED = "Tested on one photograph of one adult, not on children, dark scenes or side views."
 _REDUCE = 'Reduce a larger video first with `sl.video.standardize(video, profile="transient", resolution=640)`.'
 
 ABOUT: dict[str, About] = {
@@ -380,8 +386,9 @@ ABOUT: dict[str, About] = {
         limits=(
             "For calls recorded in gallery view with fixed tiles: a row of `layout` that is not `reference` marks "
             "where the tiles do not hold.",
-            "A tile is a place on the screen, not a person; when none is found, the whole frame is one tile with "
-            "confidence 0.",
+            _CAMERAS,
+            "When no tile is found, the whole frame is one tile with confidence 0. Look at the tiles before you use "
+            "them.",
             "The settings come from senselab 1.x and are not fitted.",
         ),
         backends={"opencv": "The only backend: image rules and OpenCV's face detector, on the CPU."},
@@ -406,9 +413,15 @@ ABOUT: dict[str, About] = {
             "`n_faces` is the number of faces the model could find, at most 2 by default: 1 does not mean that one "
             "person is in view.",
             _TWO_PEOPLE,
+            _CAMERAS,
+            "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
+            "angles are estimates for an assumed camera and a face of standard size. They change with the face's place "
+            "in the tile: compare them within one tile, for a face that stays about where it is.",
+            _UNTESTED,
             "No build for Linux on ARM or for Macs with an Intel processor.",
         ),
         backends={"mediapipe": "The only backend: Google's Face Landmarker, on the CPU."},
+        example=CODE_EXAMPLES["video.face_landmarks"],
     ),
     "video.gaze": About(
         questions=("events-in-video",),
@@ -420,10 +433,15 @@ ABOUT: dict[str, About] = {
                 resolution="The rows of `video.face_landmarks`.",
             )
         },
-        use="Ranking the moments of one recording by how much a person looks toward the camera.",
+        use="Ranking the moments of one tile by how much a person looks toward the camera.",
         limits=(
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
-            "recording only.",
+            "tile only.",
+            _CAMERAS,
+            "The target applies to every row: for a call, run the task once per person's camera, on that tile's rows. "
+            "It runs no model.",
+            "A person at the side of the picture who looks at the camera can score lower than one in the middle; set "
+            "`target_yaw_deg` for them.",
             "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
             "looks at the screen.",
         ),
@@ -449,10 +467,17 @@ ABOUT: dict[str, About] = {
             "the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.",
             "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
             _TWO_PEOPLE,
+            _CAMERAS,
+            "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
+            "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
+            "not checked here against a known gaze, and not those of `video.gaze`.",
+            _UNTESTED,
+            "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",
             "The license of the face detector, RetinaFace, is unclear, and a license policy does not check it yet.",
         ),
         backends={"pyfeat": "The only backend: py-feat's model, on a GPU of at least 1.8 GB, else on the CPU."},
+        example=CODE_EXAMPLES["video.facial_affect"],
     ),
 }
 """What each of these tasks tells you, by task name."""

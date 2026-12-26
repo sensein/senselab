@@ -78,8 +78,16 @@ class Gaze:
     The estimate is not calibrated, to a person or a camera, and none of its constants is fitted or from a paper.
     `eye_gain_deg` 60 is 1.x's reasoning that the iris moves a quarter of an eye width over 15 degrees, for which it
     gives no source. `eye_vertical_neutral` -0.056 is what a level gaze showed in one video. 1.x gives no reason for
-    `sigma_deg` 10. So read `toward_camera` as a ranking within one recording, and set the constants when a known gaze
-    was recorded.
+    `sigma_deg` 10. So read `toward_camera` as a ranking within one tile, and set the constants when a known gaze was
+    recorded.
+
+    Each tile is one camera's picture, and each person looks at a screen of their own: do not compare the angles or the
+    score between tiles, and do not conclude that two people look at each other. The constants and the target apply to
+    every row, so for a call run this task once per person's camera, on that tile's rows; it runs no model. The tiles
+    share the recording's clock, but each picture came with a delay of its own, which is not known.
+
+    Limit: the head's angles are measured from the camera's axis, so a person at the side of the picture who looks at
+    the camera can score lower than one in the middle. Set `target_yaw_deg` for a person who sits there.
 
     `faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up) and `gaze_yaw` (to
     the person's right) in degrees, and `toward_camera`, `exp(-d^2 / (2 sigma_deg^2))` for a gaze `d` degrees from
@@ -116,7 +124,7 @@ def gaze_of(faces: Intervals, params: GazeParams) -> Intervals:
     """
     missing = [n for n in READS if n not in faces.value_names]
     if missing or faces.values is None:
-        raise ContentFault(f"the faces have no column {missing}; they come from video.face_landmarks")
+        raise ContentFault(f"the faces lack {', '.join(missing or READS)}; they come from video.face_landmarks")
     gain, neutral, sigma, up, right = (
         _SETTINGS[name] if getattr(params, name) is None else getattr(params, name)
         for name in ("eye_gain_deg", "eye_vertical_neutral", "sigma_deg", "target_pitch_deg", "target_yaw_deg")

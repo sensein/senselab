@@ -34,21 +34,36 @@ class FaceLandmarks:
 
     The columns are `face_present`; `n_faces`, the number of faces the model could find in the tile, measured or not, so
     that 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `face`, the rank of
-    the measured one by the size of its box in that frame, 0 the largest, missing with `tracked`; `motion_energy` (the
-    tile's mean change in brightness since its frame before, 0 to 1), the head's `head_pitch` (up), `head_yaw` (to the
-    person's right) and `head_roll` (to their right) in degrees and position `head_x`, `head_y`, `head_z` in cm, the
-    face's box as shares of the tile's sides, the iris offset in eye widths (`eye_horizontal` to the image's right,
-    `eye_vertical` down), `mouth_aspect` (opening over width), and the model's 52 blendshapes, 0 to 1, by their own
-    names. The rank is not a person: two people who change size change rank. With `all`, rows of a tile overlap in time,
-    one for each face measured.
+    the measured one by the longer side of its box in pixels, 0 the largest, missing with `tracked`; `motion_energy`
+    (the tile's mean change in brightness since its frame before, 0 to 1; missing where it has none before), the head's
+    `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees and position
+    `head_x` (to the image's right), `head_y` (up), `head_z` (negative in front) in cm from the camera, the face's box
+    as shares of the tile's sides, the iris offset in eye widths (`eye_horizontal` to the image's right, `eye_vertical`
+    down), `mouth_aspect` (opening over width), and the model's 52 blendshapes, 0 to 1, by their own names. The rank is
+    not a person: two people who change size change rank. With `all`, rows of a tile overlap in time, one for each face
+    measured.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
-    that changes is refused.
+    that changes is refused. Frames of another size are measured at the first frame's; another shape is refused, and so
+    is a box that is not inside the frame.
+
+    Each tile is one camera's picture, from its own place and with its own lens. Do not compare positions or sizes
+    between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but
+    each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.
+
+    A call that leaves out `tiles` is refused with an example: one row over the whole frame for a video of one camera,
+    and `video.tiles` for a call. Look at the tiles before you use them.
 
     Limit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign. One
     photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's
     longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.
+
+    Limit: the head's position and angles are estimates for an assumed camera and a face of standard size. They depend
+    on the tile's shape and on the face's place in it: one face read as turned 35 degrees at the left of a tile, 23 in
+    the middle and 13 at the right. Compare them within one tile, for a face that stays about where it is.
+
+    Limit: tested on one photograph of one adult, not on children, dark scenes or side views.
 
     Limit: `mediapipe` has no build for Linux on ARM (aarch64) or for Macs with an Intel processor. A plan for such a
     host is accepted all the same. It fails when the env is built or its worker starts, before any video is read.

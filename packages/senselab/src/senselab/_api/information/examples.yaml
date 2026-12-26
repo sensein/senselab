@@ -83,3 +83,37 @@ signal.spans: |
   union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
   pipeline.output(spans=union.out.spans)
   results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+video.face_landmarks: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("interview.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  faces = sl.video.face_landmarks(video, whole).outputs["faces"]
+
+  # A recorded call: a tile per participant. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.facial_affect: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("interview.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  affect = sl.video.facial_affect(video, whole).outputs["affect"]
+
+  # A recorded call: a tile per participant. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  affect = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]

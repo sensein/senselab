@@ -30,16 +30,34 @@ class FacialAffect:
     expression here and the head pose there can be of two people, so do not join the two results by tile and time alone,
     unless both took the `largest`. With `largest` in both tasks they take the same face of a tile when both find it.
 
-    The columns are `face_present`, `n_faces`, `face` (the rank of the measured one by the size of its box in that
-    frame, 0 the largest; a rank is not a person), `face_score` (the detector's, 0 to 1), the box of the square crop the
-    face was read from as shares of the tile's sides, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll`
-    (to their right), `gaze_pitch` and `gaze_yaw` in degrees, the probabilities of seven emotions, which sum to 1,
-    `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score what a face
-    shows, as raters labelled other faces; they do not measure what a person feels.
+    The columns are `face_present`, `n_faces`, `face` (the rank of the measured one by the longer side of its box in
+    pixels, 0 the largest; a rank is not a person), `face_score` (the detector's, 0 to 1), the box of the square crop
+    the face was read from as shares of the tile's sides, `head_pitch` (up), `head_yaw` (to the person's right),
+    `head_roll` (to their right), `gaze_pitch` (up) and `gaze_yaw` (to the person's right) in degrees, the probabilities
+    of seven emotions, which sum to 1, `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS
+    number, 0 to 1. They score what a face shows, as raters labelled other faces; they do not measure what a person
+    feels.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
-    that changes is refused.
+    that changes is refused. Frames of another size are measured at the first frame's; another shape is refused, and so
+    is a box that is not inside the frame.
+
+    Each tile is one camera's picture, from its own place and with its own lens. Do not compare positions or sizes
+    between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but
+    each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.
+
+    A call that leaves out `tiles` is refused with an example: one row over the whole frame for a video of one camera,
+    and `video.tiles` for a call. Look at the tiles before you use them.
+
+    Limit: by the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
+
+    Limit: the default model is licensed for noncommercial research only.
+
+    Limit: `gaze_pitch` and `gaze_yaw` are the model's own estimate from the face crop, not checked here against a known
+    gaze. They are not those of `video.gaze`, which come from the landmarks' head pose and iris.
+
+    Limit: tested on one photograph of one adult, not on children, dark scenes or side views.
 
     Limit: a small face is missed. One photograph, at five places in a tile of 480 pixels, was always found when the
     face was 17 pixels wide (3.5 % of the tile's width), and never at 13. The landmarks need a face three times as wide.
@@ -58,8 +76,9 @@ class FacialAffect:
 
     Limit: memory grows slowly with the size of the video's file, and hardly with its length. The worker took 2.4 GB of
     main memory for two tiles of 3 minutes on a computer with an H100 and 2.6 GB for an hour, nearly all of it the
-    models; up to 0.2 GB is the file being read. The GPU held 1.8 GB at both, at the default `batch_size`; a GPU with
-    less is not used. On a CPU alone, 3 minutes took 1.7 GB; an hour was not measured there.
+    models; up to 0.2 GB is the file being read. The GPU held 1.8 GB at both, and one with less is not used. It follows
+    the pixels of a pass, at most `batch_pixels`, whatever the shape of the tiles: raise that setting and it takes more.
+    On a CPU alone, 3 minutes took 1.7 GB; an hour was not measured there.
     """
 
     inputs = {"video": Video, "tiles": Intervals}

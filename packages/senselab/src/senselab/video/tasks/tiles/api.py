@@ -23,6 +23,10 @@ class Tiles:
     `layout` has one row per run of sampled frames with one arrangement: `reference` (the tiles), `subset` (some of
     them) or `different`, with the `n_tiles` seen and the `samples` in the run. A change is timed to the sample that
     first shows it.
+
+    Each tile is one camera's picture, from its own place and with its own lens. Do not compare positions or sizes
+    between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but
+    each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.
     """
 
     inputs = {"video": Video}
