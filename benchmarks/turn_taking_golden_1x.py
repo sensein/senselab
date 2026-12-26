@@ -7,7 +7,7 @@ Usage, in the environment of a synced 1.x checkout of alpha `156acfc2a3befcca4d3
 Each of the `COUNT` dyads takes two utterances of each of two speakers of the LibriSpeech tarball `ARCHIVE` (16 kHz
 mono) in turns, `GAPS_S` apart, and a cut of the second speaker's speech inside the first's last turn. The record holds
 the mix and 1.x `separate_dyad`'s channels as the hex of little-endian float64, the turns and units, the frames of
-`project_voice_activity` on the CPU, and the events of `summarize_projection`.
+`project_voice_activity` on the CPU, and the events and summaries of `summarize_projection`.
 """
 
 import argparse
@@ -64,6 +64,7 @@ def main(out: Path, archive: Path, count: int) -> None:
         lines = [[ScriptLine(speaker=s, start=a, end=b) for s, a, b in rows] for rows in (turns, units)]
         channels = separate_dyad(Audio(waveform=torch.from_numpy(mix)[None, :], sampling_rate=RATE), lines[0])
         found = project_voice_activity(channels)
+        read = summarize_projection(found, *lines)
         items.append(
             {
                 "id": "-".join(who for who, _ in pair),
@@ -73,7 +74,7 @@ def main(out: Path, archive: Path, count: int) -> None:
                 "speakers": list(found.speakers),
                 "channels": [hex_of(c.waveform[0]) for c in channels],
                 "frames": {c: hex_of(found.frames[c].to_numpy()) for c in found.frames.columns},
-                "events": summarize_projection(found, *lines)["events"],
+                "read": {part: read[part] for part in ("events", "speakers", "overall")},
             }
         )
     out.write_text(json.dumps({"rate": RATE, "items": items}, indent=1))
