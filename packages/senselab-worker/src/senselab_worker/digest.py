@@ -34,6 +34,7 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "senselab_worker@1",
         "output@3",
         "context@5",
+        "lineage@1",
         "content-root@2",
         "audio@4",
         "audio-file@1",

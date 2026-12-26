@@ -335,6 +335,7 @@ def test_a_fragment_reads_each_element_from_its_own_entry() -> None:
             key_digest=f"python-{str(i) * 64}",
             entry=EntryAddress(checksum=f"python-{str(i) * 64}", fingerprint=str(i) * 64),
             output_identity="output:" + str(i) * 64,
+            lineage="9" * 64,
             port_identities={"vector": same.identity},
             port_hashers={"vector": same.hasher},
         )

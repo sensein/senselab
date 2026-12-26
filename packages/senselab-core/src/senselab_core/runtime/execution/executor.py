@@ -249,8 +249,21 @@ class ValueClocks(Frozen):
     origin: tuple[NonEmptyStr, int] | None = None
 
 
+class Producer(Frozen):
+    """The stored output a value was read from: its entry, that entry's output identity and `lineage`, port and item.
+
+    `lineage` is the entry's lineage digest (`lineage.lineage_digest`); `item` is None for the whole port.
+    """
+
+    entry: EntryAddress
+    outputs: OutputIdentity
+    lineage: Hex64
+    port: NonEmptyStr
+    item: Annotated[int, Field(ge=0)] | None = None
+
+
 class UpstreamRef(Frozen):
-    """Where an upstream input is stored: the upstream result's entry, its output identity, and the port.
+    """Where an upstream input is stored: the upstream result's entry, its output identity and lineage, and the port.
 
     `item` is the index of the element read from a list port, None for the whole port. `port_identity` is the content
     identity of what is read and `port_hasher` the digest of the hashers it was taken under (`ResultRef.port_identities`
@@ -262,6 +275,7 @@ class UpstreamRef(Frozen):
 
     entry: EntryAddress
     outputs: OutputIdentity
+    lineage: Hex64
     port: NonEmptyStr
     item: Annotated[int, Field(ge=0)] | None = None
     port_identity: ContentIdentity
@@ -271,17 +285,30 @@ class UpstreamRef(Frozen):
     frame: ClockFrame = ClockFrame()
     unbound: tuple[NonEmptyStr, ...] = ()
 
+    @property
+    def producer(self) -> Producer:
+        """The stored output it reads."""
+        return Producer(entry=self.entry, outputs=self.outputs, lineage=self.lineage, port=self.port, item=self.item)
+
 
 class AbsentRead(Frozen):
     """An accepted `Absent` read as its value, from no entry: its content identity and the hasher digest it is under.
 
-    `outputs` is the output identity of the upstream result that gave it, None when no job stored it.
+    `producer` is the output port that stored it, None when no job did; `unnamed` is true when pydra named no source of
+    it, so whether a job stored it is unknown.
     """
 
     absent: Absent
     port_identity: ContentIdentity
     port_hasher: Hex64
-    outputs: OutputIdentity | None = None
+    producer: Producer | None = None
+    unnamed: bool = False
+
+    @model_validator(mode="after")
+    def _check_unnamed(self) -> "AbsentRead":
+        if self.unnamed and self.producer is not None:
+            raise ValueError("a read of an unnamed producer names none")
+        return self
 
 
 Read = UpstreamRef | AbsentRead
@@ -307,10 +334,6 @@ class ElementRef(Frozen):
     span_recorded: bool = False
     span_keyed: bool = False
     clocks: ClockFrame = ClockFrame()
-
-
-ELEMENT_SPAN_FIELDS = frozenset({"element_span_ns", "span_recorded", "span_keyed"})
-"""The fields of an `ElementRef` that key it, not name it: a record of the element read leaves them out."""
 
 
 class PortRef(Frozen):
@@ -399,7 +422,7 @@ order for a gather."""
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@11.0` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@12.0` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
     per job in the same order, where each upstream input's value is stored, by its producer's entry, or the accepted
@@ -462,7 +485,8 @@ PerElement = Annotated[Mapping[str, tuple[str, ...]], AfterValidator(FrozenMappi
 class ResultRef(Frozen):
     """What one job gave: its checksum (`key_digest`) and either its output identity and entry, or its failure.
 
-    `entry` is where its outputs are stored: the entry its job committed or was served. `served` is the reuse policy
+    `entry` is where its outputs are stored: the entry its job committed or was served; `lineage` is the lineage digest
+    that entry records, unkeyed. `served` is the reuse policy
     under which a stored result gave it, None when the job executed. `port_identities` holds the content identity of
     each output port under the run's identity policy and `port_hashers` the digest of the hashers each was taken under
     (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
@@ -481,6 +505,7 @@ class ResultRef(Frozen):
     key_digest: Checksum
     entry: EntryAddress | None = None
     output_identity: OutputIdentity | None = None
+    lineage: Hex64 | None = None
     failure: FaultRecord | None = None
     served: ReuseName | None = None
     port_identities: Annotated[Mapping[str, ContentIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
@@ -530,8 +555,8 @@ class ResultRef(Frozen):
             raise ValueError("only a result that was given can have been served from the store")
         if (self.output_identity is None) == (self.failure is None):
             raise ValueError("a result names exactly one of an output identity and a failure")
-        if (self.entry is None) != (self.output_identity is None):
-            raise ValueError("a result names its entry exactly when it names an output identity")
+        if len({v is None for v in (self.entry, self.output_identity, self.lineage)}) != 1:
+            raise ValueError("a result names its entry, output identity and lineage together or not at all")
         if self.entry is not None and self.entry.checksum != self.key_digest:
             raise ValueError(f"result {self.key_digest} names the entry of {self.entry.checksum}")
         if set(self.port_hashers) != set(self.port_identities):

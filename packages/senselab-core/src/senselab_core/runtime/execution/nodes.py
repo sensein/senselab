@@ -304,7 +304,7 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
         call=identity,
         carried=Carried.of(record),
         environment=None if lock is None else environment_input(policy, keyed, lock),
-        absent=to_pydra(placed.absent[node]) if node in placed.absent else None,
+        absent=to_pydra(placed.absent[node].model_copy(update={"source": node})) if node in placed.absent else None,
     )
 
 

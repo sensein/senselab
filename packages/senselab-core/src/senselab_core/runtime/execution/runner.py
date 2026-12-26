@@ -74,7 +74,7 @@ from senselab_core.runtime.execution.fragments import (
     job_units,
     node_fragment,
 )
-from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale, used
+from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale
 from senselab_core.runtime.execution.nodes import (
     ENVIRONMENT,
     KeyedLockUnreadable,
@@ -92,11 +92,12 @@ from senselab_core.runtime.execution.portable import (
     keyed_mismatch,
     read_context,
     record_reuse,
+    recorded_lineage,
     recorded_output,
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
-from senselab_core.runtime.execution.reads import failed_read, upstream_reads
+from senselab_core.runtime.execution.reads import Given, dropped_positions, failed_read, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, read_held
@@ -491,7 +492,7 @@ class _Driver:
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
         self.refs: dict[Job, ResultRef] = {}
-        self.entries: dict[EntryAddress, dict[JobRef, ResultRef]] = {}
+        self.given = Given()
         self.first: dict[tuple[str, str], ResultRef] = {}
         self.twins: dict[str, dict[tuple[int, ...], Job]] = {}
         self.held: list[tuple[str, str]] = []
@@ -663,8 +664,7 @@ class _Driver:
             else framed(first, own)
         )
         self.refs[job] = ref
-        if ref.entry is not None:
-            self.entries.setdefault(ref.entry, {})[ref.job] = ref
+        self.given.add(ref)
         if element in self.results.get(node, {}) or element in self.twins.get(node, {}):
             return  # the same senselab job: a gather's copy of its node
         if ref.failure is None:
@@ -677,7 +677,7 @@ class _Driver:
     def _own_clocks(self, graph: GraphRunner, node: str, element: tuple[int, ...], job: Job) -> JobClocks | FaultRecord:
         """Return the clocks of `job` (`fragment_jobs`), or the fault that refuses them (`job_clocks`)."""
         reads = upstream_reads(
-            self.placed, node, graph, {element: job}, self.refs, self.entries, self.run.identity_policy
+            self.placed, node, graph, {element: job}, self.refs, self.given, self.run.identity_policy
         )
         fragment = node_fragment(self.placed, node, reads=reads, elements=[element])
         [formed], _ = fragment_jobs(fragment, self.placed, self.values)
@@ -753,7 +753,7 @@ class _Driver:
                 self.placed,
                 batch.node,
                 reads=upstream_reads(
-                    self.placed, batch.node, graph, batch.jobs, self.refs, self.entries, self.run.identity_policy
+                    self.placed, batch.node, graph, batch.jobs, self.refs, self.given, self.run.identity_policy
                 ),
                 elements=list(batch.jobs),
             )
@@ -812,7 +812,7 @@ class _Driver:
         """Return the result of the run's first job of `job`'s slot (`Job.slot`) as this job's, served exact.
 
         The first job's entry is read for its context alone, for the reuse record; None when it no longer records the
-        first job's output identity.
+        first job's output identity and lineage.
         """
         first = self.first.get(job.slot)
         if first is None or first.entry is None or first.output_identity is None:
@@ -821,12 +821,10 @@ class _Driver:
             context = read_context(self.session.store, first.entry)
         except (OSError, ValueError, LookupError):
             return None
-        if recorded_output(context) != first.output_identity:
+        if (recorded_output(context), recorded_lineage(context)) != (first.output_identity, first.lineage):
             return None
         stored = stored_context(context)
-        record_reuse(
-            CarriedJob(job.task, carry), stored, first.output_identity, ReusePolicy.EXACT, stored, self.session.run_root
-        )
+        record_reuse(CarriedJob(job.task, carry), context, ReusePolicy.EXACT, stored, self.session.run_root)
         served = first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
         return framed(served, carry.job.clocks if isinstance(carry.job.clocks, JobClocks) else JobClocks())
 
@@ -931,8 +929,7 @@ class _Driver:
     def settle(self, node: str, ref: ResultRef) -> None:
         """Hold `ref` as its element's result and log it `failed`, `cache_hit` or `finished`."""
         self.results.setdefault(node, {})[ref.job.element] = ref
-        if ref.entry is not None:
-            self.entries.setdefault(ref.entry, {})[ref.job] = ref
+        self.given.add(ref)
         kind: EventKind = "failed" if ref.failure is not None else "cache_hit" if ref.served else "finished"
         self.log(
             kind,
@@ -1049,7 +1046,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             code_license=licensed,
             context=context,
             run=run,
-            used=used(job),
+            dropped=dropped_positions(job.call.task, node),
             attempt=attempt,
             decoder=decoder,
             store=Path(session.store.path),

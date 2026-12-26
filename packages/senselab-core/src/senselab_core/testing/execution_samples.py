@@ -22,6 +22,7 @@ from senselab_core.runtime.execution.executor import (
     JobRef,
     PlanFragment,
     PortRef,
+    Producer,
     ResultRef,
     Unplaced,
     UpstreamRef,
@@ -29,6 +30,7 @@ from senselab_core.runtime.execution.executor import (
     ValueClocks,
     WorkerSpec,
 )
+from senselab_core.runtime.execution.lineage import AbsentValueRead, DroppedRead, InputRead, ValueRead
 from senselab_core.runtime.execution.services import ServiceEntry
 from senselab_core.runtime.site_placement import CurrentValues
 
@@ -42,11 +44,18 @@ _OUTPUT = "output:" + "ef" * 32
 _PORT = "content:" + "34" * 32
 _HASHER = "56" * 32
 _FINGERPRINT = "78" * 32
+_LINEAGE = "9a" * 32
 _ENTRY = EntryAddress(checksum=_CHECKSUM, fingerprint=_FINGERPRINT)
 _OTHER_ENTRY = EntryAddress(checksum=_OTHER_CHECKSUM, fingerprint=_FINGERPRINT)
 _STORED = UpstreamRef(
-    entry=_ENTRY, outputs="output:" + "12" * 32, port="value", port_identity=_PORT, port_hasher=_HASHER
+    entry=_ENTRY,
+    outputs="output:" + "12" * 32,
+    lineage=_LINEAGE,
+    port="value",
+    port_identity=_PORT,
+    port_hasher=_HASHER,
 )
+_PRODUCER = Producer(entry=_ENTRY, outputs=_OUTPUT, lineage=_LINEAGE, port="value")
 _GATHER = gather_identity([_PORT])
 _LOOP_END = LoopEnd(rounds=2, stopped="max-rounds")
 _UNPLACED = Unplaced(segment=1, backend="mms", fault="content", message="a segment holds 10 ms")
@@ -133,7 +142,7 @@ def register_execution_samples(register: Register) -> None:
             ),
         ],
         invalid_updates=[
-            {"format": "plan-fragment@12.0"},
+            {"format": "plan-fragment@13.0"},
             {"format": "plan-fragment@4.0"},
             {"inputs": ()},
             {"jobs": ()},
@@ -148,17 +157,58 @@ def register_execution_samples(register: Register) -> None:
 
 
 def register_absent_read_samples(register: Register) -> None:
-    """Register the samples of `AbsentRead`."""
+    """Register the samples of `AbsentRead` and of the records of what a job read."""
+    register(
+        Producer,
+        lambda: [_PRODUCER, _PRODUCER.model_copy(update={"port": "segments", "item": 1})],
+        invalid_updates=[{"outputs": _INPUT}, {"lineage": "l"}, {"port": ""}, {"item": -1}],
+    )
+    register(
+        InputRead,
+        lambda: [InputRead(port="audio", port_identity=_INPUT), InputRead(port="text", port_identity=_PORT)],
+        invalid_updates=[{"port": ""}, {"port_identity": _OUTPUT}, {"kind": "value"}],
+    )
+    register(
+        ValueRead,
+        lambda: [
+            ValueRead(port="audio", producer=_PRODUCER, port_identity=_PORT, port_hasher=_HASHER),
+            ValueRead(port="text", producer=_PRODUCER, port_identity=_INPUT, port_hasher=_HASHER),
+        ],
+        invalid_updates=[{"port": ""}, {"producer": None}, {"port_identity": _OUTPUT}, {"port_hasher": "h"}],
+    )
+    absent = AbsentValueRead(
+        port="audio",
+        cause_class=_ABSENT.absent.cause_class,
+        cause=_ABSENT.absent.cause,
+        port_identity=_PORT,
+        port_hasher=_HASHER,
+    )
+    register(
+        AbsentValueRead,
+        lambda: [
+            absent,
+            absent.model_copy(update={"producer": _PRODUCER}),
+            absent.model_copy(update={"unnamed": True}),
+        ],
+        invalid_updates=[{"cause_class": "other"}, {"cause": ""}, {"port_identity": _OUTPUT}, {"port_hasher": "h"}],
+    )
+    register(
+        DroppedRead,
+        lambda: [DroppedRead(port="items", positions=(1,)), DroppedRead(port="items", positions=())],
+        invalid_updates=[{"port": ""}, {"positions": (-1,)}],
+    )
     register(
         AbsentRead,
         lambda: [
             _ABSENT,
             _ABSENT.model_copy(update={"absent": Absent(cause_class="content", cause="not-routed")}),
-            _ABSENT.model_copy(update={"outputs": _OUTPUT}),
+            _ABSENT.model_copy(update={"producer": _PRODUCER}),
+            _ABSENT.model_copy(update={"unnamed": True}),
         ],
         invalid_updates=[
             {"absent": {"cause_class": "other", "cause": "unfitted"}},
-            {"outputs": _INPUT},
+            {"producer": {"entry": _ENTRY.model_dump()}},
+            {"producer": _PRODUCER.model_dump(), "unnamed": True},
             {"port_identity": _OUTPUT},
             {"port_hasher": "h"},
         ],
@@ -170,13 +220,14 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
     register(
         ResultRef,
         lambda: [
-            ResultRef(job=jobs[0], key_digest=_CHECKSUM, entry=_ENTRY, output_identity=_OUTPUT),
+            ResultRef(job=jobs[0], key_digest=_CHECKSUM, entry=_ENTRY, output_identity=_OUTPUT, lineage=_LINEAGE),
             ResultRef(job=jobs[1], key_digest=_CHECKSUM, failure=faults[0]),
             ResultRef(
                 job=jobs[0],
                 key_digest=_CHECKSUM,
                 entry=_ENTRY,
                 output_identity=_OUTPUT,
+                lineage=_LINEAGE,
                 served="exact",
                 port_identities={"audio": _PORT},
                 port_hashers={"audio": _HASHER},
@@ -187,6 +238,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
                 key_digest=_CHECKSUM,
                 entry=_ENTRY,
                 output_identity=_OUTPUT,
+                lineage=_LINEAGE,
                 port_identities={"segments": _PORT, "ok": _INPUT},
                 port_hashers={"segments": _HASHER, "ok": _HASHER},
                 element_identities={"segments": (_INPUT, _PORT)},
@@ -199,6 +251,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"entry": _OTHER_ENTRY.model_dump()},
             {"output_identity": _OUTPUT, "failure": faults[0].model_dump()},
             {"served": "other"},
+            {"lineage": "l"},
             {"lengths_ns": {"audio": -1}},
             {"port_identities": {"audio": _OUTPUT}},
             {"port_hashers": {"video": _HASHER}},
@@ -215,6 +268,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             UpstreamRef(
                 entry=_OTHER_ENTRY,
                 outputs=_OUTPUT,
+                lineage=_LINEAGE,
                 port="audio",
                 port_identity=_INPUT,
                 port_hasher=_HASHER,
@@ -225,6 +279,7 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"entry": {"checksum": "k", "fingerprint": _FINGERPRINT}},
             {"entry": {"checksum": _CHECKSUM, "fingerprint": "f"}},
             {"outputs": _INPUT},
+            {"lineage": "l"},
             {"port": ""},
             {"port_identity": _OUTPUT},
             {"port_hasher": "h"},

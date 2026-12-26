@@ -25,12 +25,13 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
     LENGTHS,
+    LINEAGE,
     PORT_CLOCKS,
     PORT_SPANS,
     JobCarry,
     recorded_notes,
     recorded_output,
-    recorded_ports,
+    recorded_sections,
 )
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.portable.store import Committed, PortableStore
@@ -86,7 +87,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
     try:
         if output is None:
             raise ValueError(f"the result of {ref} names no output identity")
-        recorded = recorded_ports(result.context)
+        recorded = recorded_sections(result.context)
         absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
         notes = tuple(Unplaced.model_validate(n) for n in recorded_notes(result.context))
     except ValueError as err:
@@ -98,6 +99,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         key_digest=key,
         entry=EntryAddress(checksum=key, fingerprint=fingerprint),
         output_identity=output,
+        lineage=recorded[LINEAGE],
         served=served,
         port_identities={p: k["identity"] for p, k in recorded[PORTS].items()},
         port_hashers={p: k["hasher"] for p, k in recorded[PORTS].items()},

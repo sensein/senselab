@@ -22,9 +22,9 @@ from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
-from senselab_core.kernel.identity import IdentityPolicy, OutputIdentity
+from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime.execution.executor import AbsentRead
+from senselab_core.runtime.execution.executor import AbsentRead, Producer
 from senselab_core.runtime.storage import load_policy_values
 from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
@@ -139,17 +139,20 @@ def absences_in(outputs: object) -> Iterator[Absent]:
             pending.extend(item)
 
 
-def absent_read(value: PydraAbsent, policy: IdentityPolicy, outputs: OutputIdentity | None = None) -> AbsentRead:
+def absent_read(value: PydraAbsent, policy: IdentityPolicy, producer: Producer | None) -> AbsentRead:
     """Return the read of the accepted pydra `Absent` `value`: its kernel `Absent` and content identity under `policy`.
 
-    `outputs` is the output identity of the upstream result that gave it, None when no job stored it.
+    `producer` is the output port that stored it, None when no job did. Every `Absent` in a graph names its source: the
+    job and port that gave it, the gate or merge that made it, or its node when absent at plan time. One that names none
+    is read as `unnamed`.
 
     Raises:
         UnknownCause: as `from_pydra`.
     """
     absent = from_pydra(value)
     identity, hasher = content_identity(absent, policy)
-    return AbsentRead(absent=absent, port_identity=identity, port_hasher=hasher, outputs=outputs)
+    unnamed = producer is None and value.source is None
+    return AbsentRead(absent=absent, port_identity=identity, port_hasher=hasher, producer=producer, unnamed=unnamed)
 
 
 ABSENT_SETTLED = ("gated", "absent")

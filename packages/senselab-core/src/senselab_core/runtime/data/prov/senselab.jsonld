@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@2.3"
+            "owl:versionInfo": "senselab-vocab@3.0"
         },
         {
             "@id": "senselab:Run",
@@ -170,7 +170,7 @@
             "rdfs:comment": "The identity policy the activity's inputs were keyed under: its name and digest."
         },
         {
-            "@id": "senselab:elementsRead",
+            "@id": "senselab:reads",
             "@type": "rdf:Property",
             "rdfs:domain": {
                 "@id": "prov:Activity"
@@ -178,7 +178,29 @@
             "rdfs:range": {
                 "@id": "rdf:JSON"
             },
-            "rdfs:comment": "Each element of an upstream list output the activity's job read: its input port, and the element's key, port, index, identity and hasher."
+            "rdfs:comment": "What the activity's job read, in port and position order: each upstream value's entry, output identity, lineage, port and item, with its content identity and hasher; each accepted Absent's cause and the entry that stored it; each graph input's identity; and the positions of dropped members."
+        },
+        {
+            "@id": "senselab:lineage",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "xsd:string"
+            },
+            "rdfs:comment": "The lineage digest of the entry an execution made or a reuse served: over the entry's address and its reads."
+        },
+        {
+            "@id": "senselab:storedRun",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "senselab:Reuse"
+            },
+            "rdfs:range": {
+                "@id": "xsd:string"
+            },
+            "rdfs:comment": "The run whose execution made the entry a reuse served, as the plan:<hash> address of its plan."
         },
         {
             "@id": "senselab:unplaced",

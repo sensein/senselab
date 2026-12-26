@@ -1,7 +1,9 @@
 """What a job reads of upstream results, as pydra resolved each input: `upstream_reads`."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 
+from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.execution.absence import absent_read
@@ -11,16 +13,38 @@ from senselab_core.runtime.execution.executor import (
     EntryAddress,
     FaultRecord,
     JobRef,
+    Producer,
     Read,
     ResultRef,
     UpstreamRef,
 )
-from senselab_core.runtime.execution.fragments import upstream_ref
+from senselab_core.runtime.execution.fragments import absent_source, upstream_ref
 from senselab_core.runtime.execution.nodes import port_input
 from senselab_core.runtime.planner import Plan
+from senselab_core.vendor.pydra.engine.absent import WHOLE
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.runner import GraphRunner
+
+
+@dataclass
+class Given:
+    """What a run's jobs gave: each result by its entry and job, and the output port that gave each absent port.
+
+    `absences` is by the source its pydra `Absent` names (`absent_source`), which pydra carries through every merge,
+    nested workflow and propagating job.
+    """
+
+    entries: dict[EntryAddress, dict[JobRef, ResultRef]] = field(default_factory=dict)
+    absences: dict[str, Producer] = field(default_factory=dict)
+
+    def add(self, ref: ResultRef) -> None:
+        """Hold `ref`, unless it failed."""
+        if ref.entry is None:
+            return
+        self.entries.setdefault(ref.entry, {})[ref.job] = ref
+        for port in ref.absent:
+            self.absences[absent_source(ref.job, port)] = upstream_ref(ref, port, None).producer
 
 
 def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs and the results they read
@@ -29,7 +53,7 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     graph: GraphRunner,
     jobs: Mapping[tuple[int, ...], Job],
     refs: Mapping[Job, ResultRef],
-    entries: Mapping[EntryAddress, Mapping[JobRef, ResultRef]],
+    given: Given,
     policy: IdentityPolicy,
 ) -> dict[tuple[int, ...], dict[str, list[Read]]]:
     """Return what each of `node`'s `jobs` reads of each upstream-fed port, as pydra resolved it.
@@ -37,9 +61,9 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     The results are those `refs` holds of the jobs `GraphRunner.upstream` names for the port's input, in its order,
     each read at the port and item of the reference it resolved to (a list's in order), on that job's own clock frame.
     An input pydra reads through a nested workflow (a pipeline's input or output, or a route's merged output), or whose
-    absent members its mode dropped, reads the result `entries` holds of each reference's entry, on the frames of
+    absent members its mode dropped, reads the result `given` holds of each reference's entry, on the frames of
     every job that gave it merged (`read_given`). An accepted `Absent` is read as itself, its
-    identity under `policy`, naming the output identity of the job that gave it when one did (`absent_read`).
+    identity under `policy`, naming the output port that stored it when a job did (`absent_read`).
     """
     ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
     found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
@@ -53,14 +77,28 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             named = upstream.get(field) or []
             paired = len(named) == len(held) and all(j in refs for j, _ in named)
             read[port] = [
-                absent_read(r, policy, refs[named[i][0]].output_identity if paired else None)
+                absent_read(r, policy, given.absences.get(r.source))
                 if isinstance(r, PydraAbsent)
                 else upstream_ref(refs[named[i][0]], r.port, _item(r))
                 if paired
-                else read_given(entries[r.entry], r.port, _item(r))
+                else read_given(given.entries[r.entry], r.port, _item(r))
                 for i, r in enumerate(held)
             ]
         found[element] = read
+    return found
+
+
+def dropped_positions(spec: TaskSpec, job: Job) -> dict[str, tuple[int, ...]]:
+    """Return the position of each absent member a port of `job`, of task `spec`, dropped, by port, in order.
+
+    A port that read one `Absent` in place of the list has no position.
+    """
+    dropped = {p for p, mode in spec.absent.items() if mode == "drop"}
+    found: dict[str, tuple[int, ...]] = {}
+    for port in dropped:
+        positions = [index for name, index, _ in job._accepted_absent if name == port_input(port)]
+        if positions:
+            found[port] = tuple(sorted(i for i in positions if i != WHOLE))
     return found
 
 
