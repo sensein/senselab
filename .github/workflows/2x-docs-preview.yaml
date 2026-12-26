@@ -37,7 +37,7 @@ jobs:
     - name: Test the docs generator, rendering record fields through pdoc
       env:
         SENSELAB_REQUIRE_DOCS_RENDERER: '1'
-      run: .docs/bin/python -m pytest packages/senselab/tests/reference/site_test.py -m 'contract or logic' -q -p no:cacheprovider -rs
+      run: .docs/bin/python -m pytest packages/senselab/tests/reference/site_test.py packages/senselab/tests/reference/site_snippets_test.py -m 'contract or logic' -q -p no:cacheprovider -rs
     - name: Run the quick start
       run: .docs/bin/python docs_site/quickstart.py
     - name: Fetch the last recorded example outputs
