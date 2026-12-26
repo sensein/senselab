@@ -142,9 +142,8 @@ class Engine(OfflineEngine):
         """
         check_frame_size(window.frames)
         request = engine_request(self.processor, window, self.audio_rate)
-        return self.generate(
-            request, window.schema, window.max_new_tokens, f"a window of {window.frames.shape[0]} frames"
-        )
+        what = f"a window of {window.frames.shape[0]} frames"
+        return self.generate(request, window.schema, window.max_new_tokens, what).text
 
 
 @dataclass

@@ -20,9 +20,11 @@ from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime import video_io
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.files import clip_wire
 
 logic = pytest.mark.logic
 
@@ -30,6 +32,7 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 GOLDEN = json.loads((Path(__file__).parent / "data" / "scene_1x.json").read_text())
 STEP = 1_000_000_000 // AVI_FPS
 TEMPLATE = packaged_settings().prompt.model_dump()
+LIMITS = reply.Limits(max_tiles=4, max_notes_chars=100)
 
 
 def _tile(**over: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -61,7 +64,7 @@ GOOD = json.dumps(_scene())
 def test_fences_prose_and_case_are_read_and_nothing_else_is_changed() -> None:
     """A fenced object after prose is read; words are matched after case, space and hyphen folding."""
     text = f"Here you go:\n```json\n{json.dumps(_scene('Speaker View', [_tile(head_framing='off-frame')]))}\n```"
-    found = reply.parse(text)
+    found = reply.parse(text, LIMITS)
     assert found["layout"] == "speaker_view" and found["tiles"][0]["head_framing"] == "off_frame"
 
 
@@ -72,7 +75,9 @@ def test_fences_prose_and_case_are_read_and_nothing_else_is_changed() -> None:
 )
 def test_none_is_no_distraction(given: list[str], held: tuple[str, ...]) -> None:
     """`none` beside a distraction is dropped, and `none` or an empty list is no distraction."""
-    assert reply.parse(json.dumps(_scene(tiles=[_tile(distractions=given)])))["tiles"][0]["distractions"] == held
+    assert (
+        reply.parse(json.dumps(_scene(tiles=[_tile(distractions=given)])), LIMITS)["tiles"][0]["distractions"] == held
+    )
 
 
 @logic
@@ -96,14 +101,49 @@ def test_none_is_no_distraction(given: list[str], held: tuple[str, ...]) -> None
 def test_a_reply_that_is_no_description_is_refused_naming_the_field(text: str, names: str) -> None:
     """Nothing is filled in or coerced: a missing, unknown or out-of-set value refuses the reply."""
     with pytest.raises(reply.InvalidReply, match=names):
-        reply.parse(text)
+        reply.parse(text, LIMITS)
+
+
+NO_REMARK = [{"notes": None}, {"notes": ""}, {"notes": " \n"}, {}]
 
 
 @logic
-def test_notes_may_be_left_out() -> None:
-    """A null or missing remark is an empty one."""
-    assert reply.parse(json.dumps(_scene(notes=None)))["notes"] == ""
-    assert reply.parse(json.dumps({k: v for k, v in _scene().items() if k != "notes"}))["notes"] == ""
+@pytest.mark.parametrize("given", NO_REMARK)
+def test_a_remark_that_is_left_out_is_none(given: dict[str, Any]) -> None:
+    """A null, missing or blank remark is no text."""
+    assert (
+        reply.parse(json.dumps({**{k: v for k, v in _scene().items() if k != "notes"}, **given}), LIMITS)["notes"]
+        is None
+    )
+
+
+@logic
+def test_a_reply_over_the_limits_is_refused_naming_the_field() -> None:
+    """The most tiles and characters the schema allows hold for a reply that was not constrained to it."""
+    limits = reply.Limits(max_tiles=1, max_notes_chars=2)
+    assert reply.parse(GOOD, limits)["notes"] == "ok"
+    with pytest.raises(reply.InvalidReply, match="tiles: 2, at most 1"):
+        reply.parse(json.dumps(_scene(tiles=[_tile(), _tile()])), limits)
+    with pytest.raises(reply.InvalidReply, match="notes: 3 characters, at most 2"):
+        reply.parse(json.dumps(_scene(notes="abc")), limits)
+
+
+@logic
+def test_the_schema_bounds_every_list_and_text() -> None:
+    """A constrained reply ends: tiles, distractions and the remark have a most."""
+    found = reply.schema(reply.Limits(max_tiles=3, max_notes_chars=40))["properties"]
+    assert found["tiles"]["maxItems"] == 3 and found["notes"]["maxLength"] == 40
+    assert found["tiles"]["items"]["properties"]["distractions"]["maxItems"] == len(reply.DISTRACTIONS)
+
+
+@logic
+def test_a_reply_at_the_packaged_limits_can_be_quoted_whole_for_repair() -> None:
+    """The longest description the limits allow is within `repair_max_chars`, so a repair loses no tile."""
+    settings = packaged_settings()
+    longest = {name: max(values, key=len) for name, values in reply.TILE_CHOICES.items()}
+    tile = _tile(**longest, camera_on=False, distractions=list(reply.DISTRACTIONS))
+    text = json.dumps(_scene("speaker_view", [tile] * settings.max_tiles, notes="x" * settings.max_notes_chars))
+    assert len(text) <= settings.prompt.repair_max_chars
 
 
 @pytest.mark.usecase
@@ -122,7 +162,8 @@ def test_the_prompt_states_the_words_the_reply_is_held_to() -> None:
         reply.NO_DISTRACTION,
         *(v for c in reply.TILE_CHOICES.values() for v in c),
     }
-    keys = set(reply.schema()["properties"]) | set(reply.schema()["properties"]["tiles"]["items"]["properties"])
+    schema = reply.schema(LIMITS)["properties"]
+    keys = set(schema) | set(schema["tiles"]["items"]["properties"])
     quoted = set(TEMPLATE["schema_text"].split('"')[1::2]) - {"<one short sentence>"}
     assert quoted == words | keys
 
@@ -131,7 +172,8 @@ def test_the_prompt_states_the_words_the_reply_is_held_to() -> None:
 def test_a_reply_that_quotes_a_placeholder_is_quoted_as_it_is() -> None:
     """`{schema}` inside an invalid reply is not filled in; long texts are cut."""
     assert "Text:\n{schema}\n" in reply.repair_prompt(TEMPLATE, "{schema}", "e")
-    assert "x" * 4001 not in reply.repair_prompt(TEMPLATE, "x" * 5000, "e")
+    limit = TEMPLATE["repair_max_chars"]
+    assert "x" * (limit + 1) not in reply.repair_prompt(TEMPLATE, "x" * (limit + 9), "e")
 
 
 @logic
@@ -146,7 +188,8 @@ def test_the_rows_flatten_the_description() -> None:
                     _tile(camera_on=False, n_people_visible=0, setting="unknown"),
                 ],
             )
-        )
+        ),
+        LIMITS,
     )
     scene = dict(zip(reply.SCENE_COLUMNS, reply.scene_row(found), strict=True))
     assert {k for k, v in scene.items() if v} == {
@@ -173,16 +216,16 @@ def test_the_rows_flatten_the_description() -> None:
 class _Canned:
     """A model that gives the replies it was made with, in order, and records what it was asked."""
 
-    def __init__(self, *replies: str | Exception) -> None:
+    def __init__(self, *replies: str | describe.Reply | Exception) -> None:
         self.replies = list(replies)
         self.asked: list[tuple[str, tuple[int, ...] | None]] = []
 
-    def reply(self, prompt: str, image: numpy.ndarray | None, max_new_tokens: int) -> str:  # noqa: ARG002 - as declared
+    def reply(self, prompt: str, image: numpy.ndarray | None, params: Any) -> describe.Reply:  # noqa: ANN401, ARG002
         self.asked.append((prompt, None if image is None else image.shape))
         found = self.replies.pop(0)
         if isinstance(found, Exception):
             raise found
-        return found
+        return found if isinstance(found, describe.Reply) else describe.Reply(found, cut_off=False)
 
 
 def _video(count: int = 3) -> Video:
@@ -216,7 +259,7 @@ def test_a_valid_reply_is_the_first_frames_rows() -> None:
     assert (scene.start_ns.tolist(), scene.end_ns.tolist()) == ([0], [STEP])
     assert tiles.start_ns.tolist() == [0, 0] and tiles.label.tolist() == [0, 1]
     assert scene.value_names == reply.SCENE_COLUMNS and tiles.value_names == reply.TILE_COLUMNS
-    assert notes == PlainText(content="ok") and _counts(result) == {"invalid_replies": 0, "repaired": 0}
+    assert notes == PlainText(content="ok") and _counts(result) == {"invalid_replies": 0, "repaired": 0, "cut_off": 0}
 
 
 @logic
@@ -226,7 +269,7 @@ def test_an_invalid_reply_is_sent_back_once_as_text() -> None:
     result = _described(model)
     question, image = model.asked[1]
     assert image is None and "{broken" in question and "no JSON object" in question
-    assert _counts(result) == {"invalid_replies": 1, "repaired": 1}
+    assert _counts(result) == {"invalid_replies": 1, "repaired": 1, "cut_off": 0}
     assert isinstance(from_wire_form(result["outputs"]["scene"]), Intervals)
 
 
@@ -236,10 +279,53 @@ def test_two_invalid_replies_are_an_absence_never_a_description(second: str | Ex
     """With no valid reply every output is `Absent` (`invalid-reply`) and a third question is not asked."""
     model = _Canned("nope", second)
     result = _described(model)
-    assert len(model.asked) == 2 and _counts(result) == {"invalid_replies": 2, "repaired": 0}
+    assert len(model.asked) == 2 and _counts(result) == {"invalid_replies": 2, "repaired": 0, "cut_off": 0}
     for form in result["outputs"].values():
         found = from_wire_form(form)
         assert isinstance(found, Absent) and (found.cause_class, found.cause) == ("content", "invalid-reply")
+
+
+@logic
+def test_a_reply_cut_off_at_the_token_limit_is_counted() -> None:
+    """The provenance tells a reply that ran into the limit from one the model ended itself."""
+    result = _described(_Canned(describe.Reply('{"layout": "si', cut_off=True), GOOD))
+    assert _counts(result) == {"invalid_replies": 1, "repaired": 1, "cut_off": 1}
+
+
+@logic
+@pytest.mark.parametrize("given", NO_REMARK)
+def test_a_description_without_a_remark_has_absent_notes(given: dict[str, Any]) -> None:
+    """The rows are kept, and `notes` says that the valid reply stated none, never an empty text."""
+    text = json.dumps({**{k: v for k, v in _scene().items() if k != "notes"}, **given})
+    result = _described(_Canned(text))
+    notes = from_wire_form(result["outputs"]["notes"])
+    assert isinstance(notes, Absent) and (notes.cause_class, notes.cause) == ("content", "not-stated")
+    assert isinstance(from_wire_form(result["outputs"]["scene"]), Intervals)
+
+
+@logic
+@pytest.mark.parametrize("clip", [False, True])
+def test_the_frame_is_read_in_one_pass(monkeypatch: pytest.MonkeyPatch, clip: bool) -> None:
+    """The file is opened once, for a video and for a clip whose root is checked."""
+    video = wire_form(_video())
+    if clip:
+        [(_, root)] = frames.StubFrames().roots(video, [(STEP, 3 * STEP)])
+        bound = from_wire_form(clip_wire(video, (STEP, 3 * STEP), str(root), None))
+        assert isinstance(bound, Video)
+        video = wire_form(bound.model_copy(update={"stamp": video_io.stamp(bound.source)}))
+    opened: list[int] = []
+    through = getattr(frames, "through_checked")
+
+    def counted(value: Any, read: Any) -> Any:  # noqa: ANN401 - as `through_checked`
+        opened.append(1)
+        return through(value, read)
+
+    monkeypatch.setattr(frames, "through_checked", counted)
+    item = {"id": "a", "inputs": {"video": video}}
+    [result] = describe.describe_items("test", _Canned(GOOD), frames.StubFrames(), [item], _params())
+    scene = from_wire_form(result["outputs"]["scene"])
+    assert isinstance(scene, Intervals) and (scene.start_ns.tolist(), scene.end_ns.tolist()) == ([0], [STEP])
+    assert opened == [1]
 
 
 @logic
@@ -302,17 +388,20 @@ def test_a_repair_is_text_under_the_same_schema() -> None:
         def __init__(self) -> None:
             self.processor = _Processor()
 
-        def generate(self, request: Any, schema: Any, max_new_tokens: int, what: str) -> str:  # noqa: ANN401
+        def generate(self, request: Any, schema: Any, max_new_tokens: int, what: str) -> vllm_engine.Generated:  # noqa: ANN401
             asked.append((request, schema))
             if max_new_tokens == 1:
                 raise vllm_engine.Refused(what)
-            return GOOD
+            return vllm_engine.Generated(GOOD, "length" if max_new_tokens == 8 else "stop")
 
     engine = Engine()
-    engine.reply("x", None, 8)
-    assert asked == [({"prompt": "text"}, reply.schema())]
+    assert engine.reply("x", None, _params(max_new_tokens=8)) == describe.Reply(GOOD, cut_off=True)
+    assert engine.reply("x", None, _params(max_new_tokens=9)) == describe.Reply(GOOD, cut_off=False)
+    settings = packaged_settings()
+    limits = reply.Limits(settings.max_tiles, settings.max_notes_chars)
+    assert asked == [({"prompt": "text"}, reply.schema(limits))] * 2
     with pytest.raises(describe.TooLong, match="a repair"):
-        engine.reply("x", None, 1)
+        engine.reply("x", None, _params(max_new_tokens=1))
 
 
 # Over a recording
@@ -378,6 +467,16 @@ def test_the_engine_takes_one_image_and_no_other_media() -> None:
     assert not settings.enable_prefix_caching and settings.mm_processor_cache_gb == 0
     with pytest.raises(ValidationError, match="mm_processor_cache_gb"):
         vllm_settings.EngineSettings.model_validate({**settings.model_dump(), "mm_processor_cache_gb": 4})
+    none = {**settings.model_dump(), "limit_mm_per_prompt": {"image": 0, "video": 0, "audio": 0}}
+    with pytest.raises(ValidationError, match="image"):
+        vllm_backend.VllmParams.model_validate({"settings": none})
+
+
+@logic
+def test_neither_backend_claims_that_a_batch_changes_no_reply() -> None:
+    """The formation of a batch is part of a result's key on both backends."""
+    for backend in REGISTRY.backends("video.describe_scene"):
+        assert not backend.batch_invariant and backend.output_affecting == ("batch_formation",)
 
 
 @pytest.mark.contract

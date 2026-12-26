@@ -547,6 +547,9 @@ def test_the_engine_runs_without_the_multimodal_processor_cache() -> None:
     """
     assert vllm_backend.VllmParams().settings.mm_processor_cache_gb == 0
     settings = vllm_backend.VllmParams().settings.model_dump()
+    none = {**settings, "limit_mm_per_prompt": {"image": 0, "video": 0, "audio": 1}}
+    with pytest.raises(ValidationError, match="video"):
+        vllm_backend.VllmParams.model_validate({"settings": none})
     with pytest.raises(ValidationError, match="mm_processor_cache_gb"):
         vllm_settings.EngineSettings.model_validate({**settings, "mm_processor_cache_gb": 4})
 

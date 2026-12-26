@@ -1,10 +1,10 @@
 """The settings of a backend that runs vLLM's offline engine in its worker, read from `data/server_settings/`."""
 
 from importlib.resources.abc import Traversable
-from typing import Final, Literal
+from typing import ClassVar, Final, Literal, Self
 
-from pydantic import Field
-from senselab_core.kernel.declare import DeclaredParams
+from pydantic import Field, model_validator
+from senselab_core.kernel.declare import BackendParams, DeclaredParams
 from senselab_core.runtime.config import load_yaml
 
 SETTINGS_FORMAT = "server-settings@2.0"
@@ -44,3 +44,21 @@ def engine_settings(path: Traversable) -> EngineSettings:
     if raw.get("format") != SETTINGS_FORMAT:
         raise ValueError(f"{path.name} is tagged {raw.get('format')!r}, not the {SETTINGS_FORMAT} this build reads")
     return EngineSettings.model_validate(raw["settings"])
+
+
+class EngineParams(BackendParams):
+    """Backend params of an in-process vLLM engine: the engine `settings`, the packaged ones unless given.
+
+    A subclass gives the default of `settings` and `MODALITY`, the media that every request of the backend carries;
+    settings that allow no item of it are refused.
+    """
+
+    MODALITY: ClassVar[Literal["image", "video", "audio"]]
+
+    settings: EngineSettings
+
+    @model_validator(mode="after")
+    def _takes_the_modality(self) -> Self:
+        if getattr(self.settings.limit_mm_per_prompt, self.MODALITY) < 1:
+            raise ValueError(f"limit_mm_per_prompt.{self.MODALITY} must be at least 1: every request carries one")
+        return self

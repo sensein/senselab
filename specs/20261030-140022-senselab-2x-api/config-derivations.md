@@ -1658,13 +1658,28 @@ both sizes. Accuracy at the two sizes was not compared.
 
 ### max_new_tokens
 
-1024. In 1.x, 512 cut off the reply to a 3x3 gallery at 896 px in both attempts, and the same frame's full reply took 554 tokens.
+3072, for a reply at the two limits below. With the model's own tokenizer, 25 tiles with every distraction named and a space after
+each separator are 2198 tokens (1267 without spaces and with `none`), and the remark is at most one token per character for the
+scripts tried (Latin, accented, Japanese, emoji): 2698 together. The rest is room for line breaks, which the grammar allows and the prompt asks not to
+make. 1.x had 1024: its full reply to a 3x3 gallery took 554, and 512 cut it off.
+
+### max_tiles
+
+25, one page of a gallery view of 5x5; not fitted. Without a limit nothing in the schema ends the list, so a constrained model that
+repeats a tile runs into the token limit and its reply is no JSON. A longer list is refused on both backends, and `n_tiles` still
+holds the model's own count. A recording of larger pages needs this and the token limit raised together.
+
+### max_notes_chars
+
+500, about four times the length of the one short sentence the prompt asks for (a sentence of 123 characters is 24 tokens); not
+fitted. It bounds the text for the same reason.
 
 ### prompt
 
 1.x's describe and repair texts, word for word, as version 1 (`describe_scene_test.py` compares them with 1.x's output). The rule on
 camera-off tiles answers a 2x2 gallery in 1.x where the model had no valid lighting for the tile without a picture.
-`repair_max_chars` 4000 is 1.x's `max_chars`, not fitted.
+`repair_max_chars` is 8192, where 1.x had 4000: the longest reply within the limits above is 8065 characters, and a repair of a
+text cut at 4000 loses the tiles after it.
 
 ## packages/senselab/src/senselab/data/server_settings/describe_scene_vllm.yaml
 
@@ -1673,8 +1688,8 @@ The engine of backend `vllm` of `video.describe_scene` (#828), the offline engin
 ### settings
 
 - `max_model_len` 8192: the pinned processor makes 864 tokens of a 896x504 frame with the prompt, and the text alone is 414 (ORCD
-  job 34651303). With 1024 for the reply that is 1888. The rest is room for a repair request, which quotes up to 4000 characters of
-  a reply and of its error, and for a frame that is square.
+  job 34651303). A square frame has 784 image tokens, so 1198 with the text, and 3072 for the reply make 4270. A repair is 278
+  tokens of prompt, a reply of up to 2698, its error and 3072 for the new reply: 6048 and the error.
 - `max_num_seqs` 1: the worker sends one item at a time.
 - `gpu_memory_utilization` 0.9: the value of `localize_events_vllm.yaml`. A 4B model needs less; the least it needs is not measured.
 - `kv_cache_dtype`, `generation_config`, `enable_prefix_caching` and `flashinfer_sampler`: as derived for `localize_events_vllm.yaml`.
@@ -1684,13 +1699,27 @@ The engine of backend `vllm` of `video.describe_scene` (#828), the offline engin
 ## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (#828)
 
 `invalid-reply`, of `content`: a pinned model, asked greedily and then asked once to correct itself, gave no reply that is valid for
-the item. Any task whose value is read out of a model's text may use it. It is `content` because the same model, item and params
-give the same answer, so the absence is reused and asking again would not help. It is not `too-long`, where the model refuses the
+the item. Any task whose value is read out of a model's text may use it. It is `content` because the item was read and answered:
+the first answer is kept and reused, as a valid one is. That is a rule of reuse, not a claim that the model would answer the same
+again: a greedy reply can differ between runs. It is not `too-long`, where the model refuses the
 request unread, nor a fault, where no answer came back. A value is never filled in from a part of an invalid reply.
+
+`not-stated`, of `content`: the model's valid reply leaves out the field that this output holds. The reply's other outputs keep
+their values. It is not an empty text, which would read as a remark that was made.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (#828)
 
-`text@1` holds its content at `content`, so an empty text is an empty output, as an empty array is for the other types.
+`text@1` holds its content at `content`, so an empty text is an empty output, as an empty array is for the other types. The rule is
+the core's, so it also applies to every other task with a text output, such as `text.pii_spans`.
+
+## packages/senselab/src/senselab/video/tasks/describe_scene/ (#828)
+
+Both backends declare `batch_invariant=False`, with the formation of a batch in the key. Each item is sent to the model alone, so
+the declaration is not about padding or about state: `transformers` 5.27.1 recomputes the position offsets it keeps (`rope_deltas`) at
+every prompt, and on a small random Qwen3-VL on the CPU the logits were equal before and after another image and a text. Still, in
+ORCD job 34651303 on an H100 one item of 64, the first request of the process, had another remark when it was asked again in a
+batch of 2; its scene and tiles were equal. That leaves the arithmetic of the GPU, which is not shown yet. `vllm` states no
+such guarantee either.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (#828)
 
@@ -1712,6 +1741,20 @@ scale they read the floor in a level column with nothing measured, as `mean` and
 
 ## packages/senselab/src/senselab/multimodal/frames.py (#828)
 
-A clip's digest is over the frame's pixels in its own layout. PyAV converts only some layouts to an array, and a crop of any other
-failed with an unclassified fault: `bgr0` (ORCD job 34651303), and also 10-bit `yuv420p10le` and `yuv411p`. Such a frame is now read
-from its planes, without row padding. Layouts PyAV does convert are read as before, so existing roots keep their value.
+A clip's digest is over the frame's pixels in its own layout. They are read from the frame's planes, without row padding, for
+every layout. PyAV's array was read before. In the locked PyAV 19.1 it raises `ValueError` for some layouts (`bgr0`, `yuv411p`) and
+`AssertionError` for others at an odd width or height (`yuv420p`, `yuv420p10le`, `yuyv422`), and for `pal8` it is a pair of the
+indices and the palette. So no exception tells the layouts apart, and the palette is added to the planes of a layout that has one.
+
+For the layouts PyAV has an array for, the planes give the same bytes at even sizes, so existing roots keep their value. The
+exceptions, over every software layout: planar RGB (`gbrp` and its kin, another plane order), 16-bit 4:4:4 and big-endian layouts, and
+`yuv422p10le`, whose array repeats part of the chroma. `signal.crop`'s `pyav` backend is version 2 for them.
+
+`visit` checks a clip's root in the decode that shows its frames, so a task over a clip reads it once.
+
+## packages/senselab/src/senselab/signal/tasks/changes.py (#828)
+
+Two differences from 1.x's `change_points`. A row whose value is missing is passed over: a change between the values on its two
+sides is reported from the last row before it to the first after it, where 1.x compared neighbours only and reported nothing. And a
+change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
+one row from a name to a name.
