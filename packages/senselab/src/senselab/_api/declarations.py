@@ -81,6 +81,9 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.embedding_centring.centre",
     "senselab.text.tasks.pii_spans.vllm_backend",
     "senselab.text.tasks.pii_spans.transformers_backend",
+    "senselab.text.tasks.classify.api",
+    "senselab.text.tasks.classify.transformers_backend",
+    "senselab.text.tasks.valence",
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order."""
 

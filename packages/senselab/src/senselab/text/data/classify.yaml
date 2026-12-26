@@ -1,0 +1,3 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# The most windows of one text the `transformers` backend of `text.classify` scores in one forward pass.
+windows_per_pass: 32

@@ -14,6 +14,7 @@ from senselab.audio.tasks.classify import transformers as tf
 from senselab.audio.tasks.classify import (
     transformers_backend,  # noqa: F401 - declares the backend
 )
+from senselab.transformers_classifier import apply_function, check_head
 from senselab_core.kernel.declare import REGISTRY, UnsupportedParams
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
@@ -217,10 +218,10 @@ def test_function_to_apply_chooses_the_score() -> None:
     """Softmax sums to 1, sigmoid is per label, none is the logits; an unknown name is refused."""
     logits = numpy.array([2.0, -1.0, 0.5], dtype=numpy.float32)
     shifted = numpy.exp(logits - logits.max())
-    assert numpy.allclose(tf.apply_function(logits, "softmax"), shifted / shifted.sum())
-    assert numpy.allclose(tf.apply_function(logits, "sigmoid"), 1 / (1 + numpy.exp(-logits)))
-    assert numpy.array_equal(tf.apply_function(logits, "none"), logits)
-    assert numpy.isclose(tf.apply_function(numpy.array([1e4, 0.0], dtype=numpy.float32), "softmax").sum(), 1.0)
+    assert numpy.allclose(apply_function(logits, "softmax"), shifted / shifted.sum())
+    assert numpy.allclose(apply_function(logits, "sigmoid"), 1 / (1 + numpy.exp(-logits)))
+    assert numpy.array_equal(apply_function(logits, "none"), logits)
+    assert numpy.isclose(apply_function(numpy.array([1e4, 0.0], dtype=numpy.float32), "softmax").sum(), 1.0)
     with pytest.raises(ValueError, match="function_to_apply"):
         _run([_item("a", _ramp(1.0))], backend_params={"function_to_apply": "relu"})
     out = _scores(_run([_item("a", _ramp(1.0))], Probe(), backend_params={"function_to_apply": "none"})[0])
@@ -246,14 +247,14 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 @pytest.mark.logic
 def test_a_head_the_checkpoint_did_not_fill_is_refused() -> None:
     """A classifier or projector weight missing or of another shape fails the load; encoder keys do not."""
-    tf.check_head({"missing_keys": {"wav2vec2.encoder.layers.0.weight"}, "mismatched_keys": set()}, "org/model")
+    check_head({"missing_keys": {"wav2vec2.encoder.layers.0.weight"}, "mismatched_keys": set()}, "org/model")
     for info in (
         {"missing_keys": {"classifier.weight"}, "mismatched_keys": set()},
         {"missing_keys": set(), "mismatched_keys": {("projector.bias", (1,), (2,))}},
         {"missing_keys": set(), "mismatched_keys": {"classifier.bias"}},
     ):
         with pytest.raises(ValueError, match="org/model"):
-            tf.check_head(info, "org/model")
+            check_head(info, "org/model")
 
 
 class FakeClassifierModel:
@@ -310,6 +311,7 @@ def test_the_classifier_loads_float32_at_the_commit_and_names_its_labels_by_id(m
     assert seen["extractor"] == ("org/m", {"revision": commit})
     assert classifier.names == ("angry", "calm", "happy") and classifier.model.training is False
     assert classifier.model.device == "cpu" and classifier.max_samples is None
+    assert tf.state_bytes(tf.load({"stub": True})) == 0
     ast = CATALOGUE.entry(tf.AST_MODEL)
     assert tf.Classifier.pinned({"id": tf.AST_MODEL, "identity": ast.revision}, "cpu").max_samples == 164_080
     emotion = CATALOGUE.entry(tf.EMOTION_MODEL)
