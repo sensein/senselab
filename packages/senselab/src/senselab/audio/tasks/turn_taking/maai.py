@@ -16,7 +16,7 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Final, Literal, get_args
 
 import numpy
 from senselab_worker.fake import FakeFaults, injected
@@ -45,7 +45,7 @@ ENCODER = {
 EXPECTED_RATE = 16_000
 FRAME_RATE = 10
 """The frames per second the checkpoints were trained at."""
-CONTEXT_S = 20
+CONTEXT_S: Final = 20  # invariant: the attention span the checkpoints were trained with
 """The seconds of audio before a frame the checkpoints attend to."""
 FRAME_SAMPLES = EXPECTED_RATE // FRAME_RATE
 FRAME_NS = NS_PER_S // FRAME_RATE
@@ -53,7 +53,6 @@ MIN_INPUT_NS = FRAME_NS
 SPEAKERS = 2  # invariant: a dyad, one speaker per channel
 VAP_MEASURES = ("p_now", "p_future", "vad")
 BACKCHANNEL_MEASURE = "p_bc"
-DOWNLOAD_TIMEOUT_S = 60  # invariant: how long one read of the encoder's host may stall
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 _UNUSED_IMPORTS = ("pyaudio", "pygame")
 """What `maai.input` imports for microphones and playback; the env leaves them out."""
@@ -65,8 +64,10 @@ def _digest(path: Path) -> str:
 
 
 def download(url: str, target: Path) -> None:
-    """Write what `url` serves to `target`."""
-    with urllib.request.urlopen(url, timeout=DOWNLOAD_TIMEOUT_S) as reply, target.open("wb") as file:  # noqa: S310 - a constant https URL
+    """Write what `url` serves to `target`, under the hub's own download timeout (`HF_HUB_DOWNLOAD_TIMEOUT`)."""
+    from huggingface_hub.constants import HF_HUB_DOWNLOAD_TIMEOUT  # noqa: PLC0415 - loads when a file is fetched
+
+    with urllib.request.urlopen(url, timeout=HF_HUB_DOWNLOAD_TIMEOUT) as reply, target.open("wb") as file:  # noqa: S310 - a constant https URL
         while block := reply.read(1 << 20):  # invariant: a copy buffer of 1 MiB
             file.write(block)
 

@@ -2,14 +2,14 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 import numpy
 from senselab_core.kernel.results import Intervals
 from senselab_worker.units import NS_PER_S
 
 NAN = float("nan")
-MINUTE_S = 60  # invariant: seconds in a minute
+MINUTE_S: Final = 60  # invariant: seconds in a minute
 Columns = tuple[tuple[str, str], ...]
 """The name and unit of each value column."""
 
