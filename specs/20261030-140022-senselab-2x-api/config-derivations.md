@@ -1690,6 +1690,11 @@ each separator are 2198 tokens (1267 without spaces and with `none`), and the re
 scripts tried (Latin, accented, Japanese, emoji): 2698 together. The rest is room for line breaks, which the grammar allows and the prompt asks not to
 make. 1.x had 1024: its full reply to a 3x3 gallery took 554, and 512 cut it off.
 
+A reply that ends at the limit is `Absent` (`invalid-reply`), even if its text parses, and is never sent back: the correction sees no
+frame, so it would invent what was cut. 1.x sent it back. `vllm` reports it as the finish reason `length`. `transformers` reports
+none, so a reply is cut off there when it has as many tokens as the limit and the last is not one of the model's end tokens. The
+result's provenance counts it (`cut_off`).
+
 ### max_tiles
 
 25, one page of a gallery view of 5x5; not fitted. Without a limit nothing in the schema ends the list, so a constrained model that
@@ -1697,8 +1702,9 @@ repeats a tile runs into the token limit. A longer list is refused on both backe
 token limit raised together.
 
 The limit alone would make a runaway list a valid reply of 25 tiles. So a reply that lists more tiles than its own `n_tiles` is
-refused, and not sent back for correction, as only the frame could tell which is right. In the 209 valid replies of ORCD job 34653771 the
-two were equal, and every runaway list was longer than its count.
+refused, and not sent back for correction, as only the frame could tell which is right: a correction could return one tile and pass
+as valid. That holds whatever else is wrong with the reply, and for one that is no JSON, whose tiles are counted by their keys. In
+the 209 valid replies of ORCD job 34653771 the two were equal, and every runaway list was longer than its count.
 
 ### max_notes_chars
 
@@ -1750,17 +1756,22 @@ which 58 are distinct) the schema asked for `head_framing` before `other_people_
 last. Of the 64 first replies of `vllm` 32 were invalid, and so were their repairs. Each counted 1 tile, listed 13 or 14 and ran into the
 1024 tokens; one of them asked with 4096 tokens listed 52. The other replies ended within 273 tokens. Three of these frames failed as well with the
 arrays bounded at 25 tiles, and with no free whitespace, and were valid without the schema, in the prompt's order. `transformers`, which has no schema, gave 64 valid
-first replies of 64. The likely cause is that the model takes a tile to end after `head_framing`; that the new order removes the
-failure is not measured yet.
+first replies of 64. The likely cause is that the model takes a tile to end after `head_framing`.
+With the prompt's order, in job 34666118 on the same frames, 0 of the 64 first replies were invalid and none was cut off; the longest
+had 249 tokens. Asked without the schema, the model gave the same description for all 64.
 
 **Batches.** Both backends declare `batch_invariant=False`, with the formation of a batch in the key, though each item is sent to the model
 alone. In that job 17 of the 64 first replies of `transformers` differed when the same items were sent in batches of 2. For those
 compared in detail, the frame, the tokens, the pixel values and the first logits were equal, and the replies part at a token whose two best
 scores differ by at most 0.25. Clearing the position offsets the model keeps (`rope_deltas`) changed nothing. With PyTorch's
 deterministic algorithms 2 of 8 items still differed. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
-0 of 16 differed, too few to declare it invariant.
+0 of 16 differed, and 0 of 64 in job 34666118. That is one model on frames of 16x16 px, so it is not declared invariant on it.
 
-**Repeats.** A reply can also differ between two runs of the same item alone: 1 of 6 frames asked more than once did.
+**Repeats.** `transformers` is not reproducible between runs on a GPU. Job 34666118 asked 16 of these frames, chosen to include known
+near ties, 4 times each, each alone: 3 times in one process and once in another. As shipped, 10 of 16 gave more than one reply. In 6
+only the remark differed; in 4 so did a value of the scene or its tiles, for one even `layout` and `n_tiles`. The share for ordinary frames is
+not measured, and `vllm` was not asked the same way. With PyTorch's deterministic algorithms and either eager or math attention 0 of 16 differed, at a median of 2.99 and 4.09 s
+an item against 1.96 s; that setting is #861.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (#828)
 
