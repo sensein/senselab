@@ -1,0 +1,16 @@
+# Settings of senselab.evaluation.
+
+# The nominal coverage of an interval.
+confidence: 0.95
+# How many times the groups are drawn for an interval.
+draws: 2000
+# The seed of the draws.
+seed: 0
+# The largest share of draws with no value an interval is given for.
+max_undefined: 0.05
+# The most group numbers held at once.
+block_cells: 1000000
+# The fewest groups an interval is given for, per kind of metric.
+min_groups:
+  # Metrics scored per recording. PROVISIONAL: from a small run of benchmarks/evaluation_coverage.py; the full study replaces it.
+  per_recording: 40

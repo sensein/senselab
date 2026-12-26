@@ -2015,3 +2015,42 @@ Two differences from 1.x's `change_points`. A row whose value is missing is pass
 sides is reported from the last row before it to the first after it, where 1.x compared neighbours only and reported nothing. And a
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
+
+## packages/senselab/src/senselab/evaluation/data/evaluation.yaml
+
+### confidence
+
+The usual nominal coverage, and the one #645 reports.
+
+### draws
+
+#645's default. The Monte Carlo error of a 2.5 % bound's tail share over 2000 draws is `sqrt(.025 * .975 / 2000)`, 0.35 %.
+
+### seed
+
+Any fixed number: the default makes a comparison repeatable, and the result records it.
+
+### max_undefined
+
+#645's limit: past 5 % the draws with a value are no longer a sample of all draws, and the interval covers too little.
+
+### block_cells
+
+Memory only, never a result. A cell is an 8-byte integer, so a block of draws holds at most about 8 MB, and the sums made from
+it a few times that. A block is never less than one draw.
+
+### min_groups
+
+`per_recording` is PROVISIONAL. `benchmarks/evaluation_coverage.py` simulates people with an error rate each and counts how often
+the interval holds the true value. Its small run (400 datasets of 500 draws, standard error 1.5 % at .90):
+
+| data | 10 groups | 20 | 30 | 40 | 60 |
+|---|---|---|---|---|---|
+| people alike, one recording each, a tool's value | .905 | .925 | .938 | .933 | .940 |
+| people alike, ten each, a tool's value | .898 | .923 | .925 | .928 | .928 |
+| a few hard speakers, one each, a tool's value | .713 | .835 | .853 | .900 | .890 |
+| a few hard speakers, ten each, a tool's value | .678 | .840 | .858 | .903 | .918 |
+| a few hard speakers, ten each, a difference | .895 | .858 | .860 | .913 | .938 |
+
+20 groups are enough when people are alike, and 40 when a few speakers carry most of the errors, as with disordered speech. Nothing
+in a small sample tells the two apart, so the minimum is the larger. The full study (5000 datasets of 2000 draws) replaces it.
