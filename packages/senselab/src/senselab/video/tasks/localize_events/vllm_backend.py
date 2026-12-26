@@ -25,7 +25,7 @@ class VllmParams(EngineParams):
 @backend(
     task="video.localize_events",
     name="vllm",
-    version="3",
+    version="4",
     stack="vllm",
     env=Env.isolated("vllm-video"),
     models=(QWEN3_OMNI,),
