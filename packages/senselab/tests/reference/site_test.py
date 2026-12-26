@@ -16,7 +16,10 @@ from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 from senselab._api.call import callable_names
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES
+from senselab.metrics.tasks import _agreement
 from senselab.reference import _catalog, _site, _specs
+from senselab.video.tasks.frame_metrics import pyav as frame_metrics
+from senselab.video.tasks.sample_frames import pyav as sample_frames
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.call import input_binding, input_model
 
@@ -143,6 +146,20 @@ def test_declared_columns_resolve_to_a_unit_per_column() -> None:
             for backend, cols in out["columns"].items():
                 assert backend in {b["name"] for b in entry["backends"]}
                 assert cols and all(isinstance(u, str) and u for u in cols.values())
+
+
+@pytest.mark.contract
+def test_columns_a_task_declares_in_code_are_the_tables_of_its_outputs() -> None:
+    """An output whose columns code declares as names with units shows them from that declaration."""
+    declared = {
+        ("video.sample_frames", "frames", "pyav"): sample_frames.COLUMNS,
+        ("video.frame_metrics", "measures", "pyav"): frame_metrics.COLUMNS,
+        ("video.frame_metrics", "tiles", "pyav"): frame_metrics.TILE_COLUMNS,
+        ("metrics.asr_agreement", "recording", "numpy-asr-agreement"): _agreement.MEASURES,
+        ("metrics.asr_agreement", "by_span", "numpy-asr-agreement"): _agreement.MEASURES,
+    }
+    for (task, port, backend), columns in declared.items():
+        assert _entries()[task]["outputs"][port]["columns"] == {backend: dict(columns)}, (task, port)
 
 
 @pytest.mark.contract

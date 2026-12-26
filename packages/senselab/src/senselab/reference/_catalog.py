@@ -96,9 +96,12 @@ def _example(spec: TaskSpec, described: Mapping[str, Any]) -> str:
 
 
 def columns(path: str) -> dict[str, str]:
-    """Return the `module:ATTRIBUTE` mapping at `path` as column to unit; a `(group, unit)` value gives its unit."""
+    """Return the `module:ATTRIBUTE` mapping or name-unit pairs at `path` as column to unit.
+
+    A `(group, unit)` value gives its unit.
+    """
     module, attribute = path.split(":")
-    found = getattr(importlib.import_module(module), attribute)
+    found = dict(getattr(importlib.import_module(module), attribute))
     return {str(k): str(v[-1] if isinstance(v, tuple) else v) for k, v in found.items()}
 
 

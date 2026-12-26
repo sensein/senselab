@@ -19,7 +19,7 @@ QUESTIONS = (
         id="what-was-said",
         question="What was said, and when?",
         answer="A transcript divided into segments and words, each with its start and end time, and the word error "
-        "rate against a reference transcript.",
+        "rate against a reference transcript, or how far two recognisers' transcripts agree when there is none.",
     ),
     Question(
         id="how-the-voice-sounds",
@@ -39,19 +39,22 @@ QUESTIONS = (
         id="recording-quality",
         question="How good is the recording?",
         answer="Signal-to-noise ratio, room clarity (C50) and speech presence frame by frame, clipping, dropouts, "
-        "flat stretches and mains hum, the sound events present, and a noise-suppressed copy of the speech.",
+        "flat stretches and mains hum, the sound events present, and a noise-suppressed copy of the speech. For "
+        "video, light, sharpness and dark area frame by frame.",
     ),
     Question(
         id="emotion-and-affect",
         question="What emotion or affect is expressed?",
         answer="Scores for categorical emotion labels from a speech emotion model, window by window, and the top "
-        "labels per window. Voice measures such as pitch and loudness variability are under the voice question.",
+        "labels per window; from a transcript's words, sentiment or emotion scores and a signed valence. Voice "
+        "measures such as pitch and loudness variability are under the voice question.",
     ),
     Question(
         id="events-in-video",
         question="What is in the video, and when do events happen?",
         answer="A video embedding per clip, its soundtrack on the video's clock, sound events in that soundtrack, "
-        "fixed windows and cuts on the video's timeline, and a standardised copy that every tool can seek in.",
+        "fixed windows and cuts on the video's timeline, still frames at scene cuts, a description of the visible "
+        "environment in a frame, and a standardised copy that every tool can seek in.",
     ),
     Question(
         id="private-information",

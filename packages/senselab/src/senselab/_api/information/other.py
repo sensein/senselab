@@ -3,10 +3,28 @@
 from senselab._api.information.types import About, Output, PipelineAbout
 
 _METRIC_ONLY = "The only backend: the standard computation, no model."
+_NS = "`start_ns`/`end_ns`, integer nanoseconds"
+_AGREEMENT_COLUMNS = {"numpy-asr-agreement": "senselab.metrics.tasks._agreement:MEASURES"}
+_FRAMES = "senselab.video.tasks.frame_metrics.pyav"
 
 
 def _metric(measures: str, units: str) -> dict[str, Output]:
     return {"metric": Output(measures=measures, units=units, resolution="One number per comparison.")}
+
+
+_AGREEMENT = (
+    "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits "
+    "over the longer count (`inter_system_disagreement`) and the primary's word confidences"
+)
+
+
+def _agreed(over: str, resolution: str) -> Output:
+    return Output(
+        measures=f"{_AGREEMENT}, {over}.",
+        units=f"{_NS} of what was measured; word counts, ratios and probabilities.",
+        resolution=resolution,
+        columns=_AGREEMENT_COLUMNS,
+    )
 
 
 ABOUT: dict[str, About] = {
@@ -53,6 +71,23 @@ ABOUT: dict[str, About] = {
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
         limits=('The default normaliser is English; use `normalise="none"` for other languages.',),
         backends={"numpy-wer": _METRIC_ONLY},
+    ),
+    "metrics.asr_agreement": About(
+        questions=("what-was-said", "evaluating-models"),
+        outputs={
+            "recording": _agreed("over the whole recording", "One row per recording."),
+            "by_span": _agreed("over the words of each span you give, such as a speaker turn", "One row per span."),
+        },
+        use="Finding the recordings or turns where two recognisers disagree, to check by hand, without a reference "
+        "transcript.",
+        limits=(
+            "Agreement is not accuracy: no column is an error rate of either transcript, and the predicted error rate "
+            "(`estimate`) is always absent.",
+            "Measuring by span needs word times in both transcripts, and words are not split by speaker.",
+            "The default hesitation words and low-confidence threshold come from senselab 1.x and are not fitted or "
+            "checked on any 2.x recogniser.",
+        ),
+        backends={"numpy-asr-agreement": "The only backend: word edit distance, no model."},
     ),
     "metrics.der": About(
         questions=("evaluating-models", "who-is-speaking-and-when"),
@@ -164,6 +199,125 @@ ABOUT: dict[str, About] = {
             "Needs a GPU served by vLLM.",
         ),
         backends={"vllm": "Qwen3-Omni 30B served by vLLM, in its own environment; the only backend."},
+    ),
+    "text.classify": About(
+        questions=("emotion-and-affect",),
+        outputs={
+            "scores": Output(
+                measures="A probability for each of the model's labels (sentiment or emotion) over the text, summing "
+                "to one.",
+                units="Probabilities from 0 to 1; `start`/`end` are character offsets into the text.",
+                resolution="One row per label for the text scored.",
+            ),
+            "windows": Output(
+                measures="The same probabilities for each window of a long text.",
+                units="As `scores`.",
+                resolution="One row per window and label; a window is at most the text the model reads at once.",
+            ),
+        },
+        use="Scoring the sentiment or emotion expressed in the words of a transcript.",
+        limits=(
+            "Scores the words only, not how they sound.",
+            "The default model gives sentiment; for emotion, pick `j-hartmann/emotion-english-distilroberta-base`, "
+            "which states no licence.",
+            "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
+            'first alone with `long_text="truncate"`.',
+            "A model whose labels do not exclude each other is refused.",
+        ),
+        backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
+    ),
+    "text.valence": About(
+        questions=("emotion-and-affect",),
+        outputs={
+            "valence": Output(
+                measures="The positive score less the negative score of each scored span of a text.",
+                units="From -1 to 1; `start`/`end` are character offsets into the text.",
+                resolution="One row per span of the scores given.",
+            )
+        },
+        use="One signed number per transcript, or per window of it, from `text.classify` sentiment scores.",
+        limits=(
+            "Other labels, such as neutral, do not enter the number.",
+            "Every span needs both labels; with an emotion model, name them in `positive` and `negative`.",
+        ),
+        backends={"numpy": "The only backend: a subtraction, no model."},
+    ),
+    "video.sample_frames": About(
+        questions=("events-in-video", "preparing-recordings"),
+        outputs={
+            "frames": Output(
+                measures="The still frames chosen: one at each scene cut and one per interval between them, with the "
+                "colour-histogram distance to the frame compared before it.",
+                units=f"{_NS} on the video's clock; the distance from 0 to 1.",
+                resolution="Frame by frame: each row runs from its frame to the next.",
+                columns={"pyav": "senselab.video.tasks.sample_frames.pyav:COLUMNS"},
+            )
+        },
+        use="Choosing which frames of a long recording to cut out and describe.",
+        limits=(
+            "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been "
+            "checked on recorded calls.",
+            "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
+        ),
+        backends={"pyav": "The only backend: PyAV, in its own environment."},
+    ),
+    "video.frame_metrics": About(
+        questions=("recording-quality", "events-in-video"),
+        outputs={
+            "measures": Output(
+                measures="Light, contrast, sharpness, colour, dark area and letterbox or pillarbox bars of each frame.",
+                units=f"{_NS} on the video's clock; the columns are unitless.",
+                resolution="One row per frame taken: every frame, or at the `fps` given.",
+                columns={"pyav": f"{_FRAMES}:COLUMNS"},
+            ),
+            "tiles": Output(
+                measures="For each participant tile you give, its dark area and whether its camera is off.",
+                units=f"{_NS} on the video's clock; a fraction, and 1 or 0.",
+                resolution="One row per frame and tile.",
+                columns={"pyav": f"{_FRAMES}:TILE_COLUMNS"},
+            ),
+        },
+        use="Screening video recordings for dark, blurred or camera-off stretches.",
+        limits=(
+            "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
+            "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
+            "Tiles are not detected: without boxes you give, `tiles` is absent.",
+        ),
+        backends={"pyav": "The only backend: PyAV, in its own environment; no model."},
+    ),
+    "video.describe_scene": About(
+        questions=("events-in-video", "recording-quality"),
+        outputs={
+            "scene": Output(
+                measures="The visible environment of one frame of a recorded call: number of tiles, cameras on and "
+                "people visible, layout, and whether other people or distractions are seen.",
+                units=f"{_NS} on the video's clock; counts, and flags of 1 or 0.",
+                resolution="One row for the one frame described.",
+            ),
+            "tiles": Output(
+                measures="Per participant tile: camera on, people visible, setting, background, lighting, head "
+                "framing and distractions.",
+                units=f"{_NS} on the video's clock; counts, and flags of 1 or 0.",
+                resolution="One row per tile of the frame.",
+            ),
+            "notes": Output(
+                measures="The model's one-sentence remark about the frame.",
+                units="Text.",
+                resolution="One per frame.",
+            ),
+        },
+        use="Coding the recording environment of many video calls, one chosen frame at a time.",
+        limits=(
+            "The values are a language model's judgement and carry no confidence; check them against your own coding.",
+            "Only the first frame of the clip given is described.",
+            "A frame with no valid reply is absent in every output, never filled in.",
+            "The remark may describe a person; `notes=False` leaves it out.",
+            "The `transformers` backend on a GPU can describe the same frame differently from run to run.",
+        ),
+        backends={
+            "transformers": "Qwen3-VL 4B through transformers, on a GPU, Apple silicon or a CPU.",
+            "vllm": "The same model served by vLLM on an NVIDIA GPU, its replies held to the expected shape.",
+        },
     ),
     "video.embeddings": About(
         questions=("events-in-video",),

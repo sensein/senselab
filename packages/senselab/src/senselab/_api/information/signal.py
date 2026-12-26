@@ -2,6 +2,7 @@
 
 from senselab._api.information.types import About, Output
 
+_NS = "`start_ns`/`end_ns`, integer nanoseconds on the input's clock"
 _NO_MODEL = {"numpy": "The only backend: plain signal processing, no model."}
 _PYAV = "Cuts a video without re-encoding it, in its own PyAV environment."
 _SERIES = "The series' own units, as the input."
@@ -11,7 +12,7 @@ def _series(measures: str) -> Output:
     return Output(measures=measures, units=_SERIES, resolution="Sample by sample.")
 
 
-def _spans(measures: str, units: str = "`start_ns`/`end_ns`, integer nanoseconds on the input's clock.") -> Output:
+def _spans(measures: str, units: str = f"{_NS}.") -> Output:
     return Output(measures=measures, units=units, resolution="Sample-exact edges.")
 
 
@@ -93,10 +94,19 @@ ABOUT: dict[str, About] = {
                 measures="Results computed on clips, joined back on the original recording's timeline.",
                 units="`start_ns`/`end_ns`, integer nanoseconds on the original clock.",
                 resolution="The coarsest grid of the joined results.",
-            )
+            ),
+            "absent": Output(
+                measures="The spans whose clip gave no result, each labelled with why; empty when every clip did.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the original clock.",
+                resolution="The spans as given.",
+            ),
         },
         use="Analysing pieces separately and reporting times in the whole recording.",
-        limits=("Takes the `extents` of `signal.crop`, in order.",),
+        limits=(
+            "Takes the `extents` of `signal.crop`, in order.",
+            "A clip without a result adds nothing to `placed`; read `absent` to tell it from a clip where nothing "
+            "was found.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.envelope": About(
@@ -170,12 +180,31 @@ ABOUT: dict[str, About] = {
         limits=("It reports where and how much; deciding what to exclude is yours.",),
         backends=_NO_MODEL,
     ),
+    "signal.changes": About(
+        questions=("preparing-recordings", "events-in-video"),
+        outputs={
+            "changes": Output(
+                measures="Where a value column differs from the row before, labelled by the column, with the values "
+                "`before` and `after`.",
+                units=f"{_NS}; `before` and `after` in the column's unit.",
+                resolution="From the start of the last row with the old value to the start of the first with the new "
+                "one.",
+            )
+        },
+        use="Finding when a measure changes, such as the layout of a recorded call from frame to frame.",
+        limits=(
+            "Rows must be in order of their starts, and the columns compared in one unit.",
+            "A missing reading is passed over.",
+            "Any difference counts, so use it on flags and counts rather than on continuous measures.",
+        ),
+        backends=_NO_MODEL,
+    ),
     "signal.summarize": About(
         questions=("preparing-recordings", "how-the-voice-sounds"),
         outputs={
             "summary": Output(
-                measures="Statistics (mean, median, standard deviation, count, ...) of each measure, over all rows or "
-                "per label, such as per speaker.",
+                measures="Statistics (mean, median, min, max, standard deviation, ...) of each measure, over all "
+                "rows or per label, such as per speaker.",
                 units="The measure's own unit; counts are unitless.",
                 resolution="One row per group.",
             )

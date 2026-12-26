@@ -19,8 +19,8 @@ class Output(_Record):
     """What one output port measures, in plain words.
 
     `units` and `resolution` say what its numbers are and how finely they are placed in time. `columns`, per backend,
-    names a `module:ATTRIBUTE` mapping each value column to its unit, or to `(group, unit)`, when the backend's
-    columns are declared in code.
+    names a `module:ATTRIBUTE` giving each value column its unit, or `(group, unit)`, as a mapping or pairs, when the
+    backend's columns are declared in code.
     """
 
     measures: str
