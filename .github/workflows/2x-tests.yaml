@@ -181,7 +181,7 @@ jobs:
     needs: detect
     if: inputs.label != 'limits'
     name: senselab-lean (${{ matrix.python-version }}, ${{ matrix.shard }})
-    timeout-minutes: 35
+    timeout-minutes: 34
     continue-on-error: ${{ matrix.python-version == '3.15' }}
     runs-on: ubuntu-latest
     strategy:
