@@ -277,5 +277,107 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: no model."},
     ),
+    "audio.turn_taking": About(
+        questions=("who-is-speaking-and-when",),
+        outputs={
+            "frames": Output(
+                measures="For each of two speakers, who is projected to hold the floor 0 to 0.6 s and 0.6 to 2 s "
+                "ahead (`p_now`, `p_future`), whether they are speaking (`vad`) and whether they give a backchannel "
+                "now (`p_bc`).",
+                units="Per speaker, shares and probabilities from 0 to 1; `start_ns`/`end_ns`, integer nanoseconds "
+                "on the recording's clock.",
+                resolution="One row every 100 ms; a row uses only the audio up to its end.",
+            )
+        },
+        use="Studying how the two people in a conversation coordinate turns.",
+        limits=(
+            "The models were trained on English conversations; audio in another language is projected all the same, "
+            "without a warning.",
+            "Needs two channels, one speaker on each.",
+            "The whole recording is read into memory, so memory grows with its length.",
+            "For now no faster on a GPU than on 8 CPU cores ([#874](https://github.com/sensein/senselab/issues/874)).",
+        ),
+        backends={"maai": "The only backend: MaAI's streaming models, on a CPU or an NVIDIA GPU."},
+    ),
+    "audio.backchannels": About(
+        questions=("who-is-speaking-and-when",),
+        outputs={
+            "backchannels": Output(
+                measures="The short stretches of one speaker's speech that fall inside another speaker's turn.",
+                units="Speaker labels; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock.",
+                resolution="One row per backchannel.",
+            )
+        },
+        use="Counting listener responses such as 'mm-hm' in a conversation.",
+        limits=(
+            "A rule on timing alone: it reads no words, and the longest length taken (`max_s`) was not fitted to "
+            "labeled dialogue.",
+        ),
+        backends={"numpy": "The only backend: a rule on the spans, no model."},
+    ),
+    "audio.turn_taking_events": About(
+        questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),
+        outputs={
+            name: Output(
+                measures=measures,
+                units=f"{units}; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock.",
+                resolution=resolution,
+                columns={"numpy": f"senselab.audio.tasks.turn_taking.summary:{name.upper()[:-1]}_COLUMNS"}
+                if name in ("shifts", "pauses")
+                else {"numpy": f"senselab.audio.tasks.turn_taking.summary:{constant}"},
+            )
+            for name, constant, measures, units, resolution in (
+                (
+                    "shifts",
+                    None,
+                    "Each change of speaker: the gap, and whether the projection foresaw who takes the floor.",
+                    "Columns in `s`, shares and flags",
+                    "One row per change of speaker.",
+                ),
+                (
+                    "pauses",
+                    None,
+                    "Each mutual silence: whether the floor changed and whether the projection called it.",
+                    "Flags and shares",
+                    "One row per pause.",
+                ),
+                (
+                    "opportunities",
+                    "OPPORTUNITY_COLUMNS",
+                    "The moments a listener is projected to give a backchannel, and whether one answered.",
+                    "A probability and a row number",
+                    "One row per opportunity, at 100 ms frames.",
+                ),
+                (
+                    "backchannels",
+                    "BACKCHANNEL_COLUMNS",
+                    "Each given backchannel with the projected probability at its onset.",
+                    "A probability and a row number",
+                    "One row per backchannel.",
+                ),
+                (
+                    "speakers",
+                    "SPEAKER_COLUMNS",
+                    "Each speaker's counts, means and rates of the above.",
+                    "Per column; counts, `s`, rates per minute and fractions",
+                    "One row per speaker.",
+                ),
+                (
+                    "dyad",
+                    "DYAD_COLUMNS",
+                    "The counts and accuracies of the shifts and pauses for the two speakers together.",
+                    "Per column; counts and fractions",
+                    "One row for the recording.",
+                ),
+            )
+        },
+        use="Measuring how predictable a dyad's turn changes and backchannels are.",
+        limits=(
+            "Reads the frames of `audio.turn_taking`, with the limits of its models: trained on English "
+            "conversations, and two speakers.",
+            "The thresholds and windows in the params are not fitted to labeled dialogue.",
+        ),
+        backends={"numpy": "The only backend: a read-out of the frames, no model."},
+    ),
 }
 """What each `audio.*` task tells you, by task name."""

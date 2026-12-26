@@ -5,7 +5,7 @@
 from them; a contract test checks that they cover every declared task, output port and backend.
 """
 
-from senselab._api.information import audio, other, signal
+from senselab._api.information import audio, conversation, other, signal
 from senselab._api.information.types import About, Output, PipelineAbout, Question
 
 QUESTIONS = (
@@ -13,13 +13,15 @@ QUESTIONS = (
         id="who-is-speaking-and-when",
         question="Who is speaking, and when?",
         answer="Speaker turns with start and end times, voice embeddings that tell speakers apart, and scores for "
-        "comparing a voice with a person's enrolled voice.",
+        "comparing a voice with a person's enrolled voice. From a timed transcript, each speaker's turns, talk "
+        "time and overlaps.",
     ),
     Question(
         id="what-was-said",
         question="What was said, and when?",
         answer="A transcript divided into segments and words, each with its start and end time, and the word error "
-        "rate against a reference transcript, or how far two recognisers' transcripts agree when there is none.",
+        "rate against a reference transcript, or how far two recognizers' transcripts agree when there is none. In "
+        "a conversation, what each utterance does and how each speaker manages their turns.",
     ),
     Question(
         id="how-the-voice-sounds",
@@ -31,8 +33,9 @@ QUESTIONS = (
         id="speech-rate-and-pauses",
         question="How is the speech produced: rate, pauses, articulation?",
         answer="The timing of every word and of the gaps between them, the spans where sound is present, voiced and "
-        "unvoiced segment rates and lengths (eGeMAPS) and formant frequencies. Speaking rate and pause lengths are "
-        "computed from these; a speech-rate measure in `audio.voice_features` is planned "
+        "unvoiced segment rates and lengths (eGeMAPS), formant frequencies, and in a conversation the "
+        "disfluencies, the gaps and overlaps between speakers. Speaking rate and pause "
+        "lengths are computed from these; a speech-rate measure in `audio.voice_features` is planned "
         "([#751](https://github.com/sensein/senselab/issues/751)).",
     ),
     Question(
@@ -77,7 +80,7 @@ QUESTIONS = (
 )
 """The questions the docs are organised by, in reading order."""
 
-ABOUT: dict[str, About] = {**audio.ABOUT, **signal.ABOUT, **other.ABOUT}
+ABOUT: dict[str, About] = {**audio.ABOUT, **signal.ABOUT, **conversation.ABOUT, **other.ABOUT}
 """Each declared task's `About`, by task name."""
 
 PIPELINES: dict[str, PipelineAbout] = other.PIPELINES

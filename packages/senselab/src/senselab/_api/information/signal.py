@@ -270,5 +270,21 @@ ABOUT: dict[str, About] = {
         limits=("Its prominence threshold is fitted per dataset and must be supplied.",),
         backends=_NO_MODEL,
     ),
+    "signal.mask_by_label": About(
+        questions=("preparing-recordings",),
+        outputs={
+            "masked": Output(
+                measures="One channel per label: the signal inside that label's spans, silence outside.",
+                units="The input's units.",
+                resolution="The input's sampling rate and length.",
+            )
+        },
+        use="Giving each speaker of a diarization a channel of their own, for example for `audio.turn_taking`.",
+        limits=(
+            "A mask separates no sources: where labels overlap, each of their channels holds the mixed signal.",
+            "The whole signal is held in memory, once for each channel, so memory grows with its length.",
+        ),
+        backends={"numpy": "The only backend: gains with a raised-cosine ramp, no model."},
+    ),
 }
 """What each `signal.*` task gives you, by task name."""
