@@ -5,7 +5,7 @@ from typing import Literal
 from senselab_core.kernel.declare import BackendParams, backend
 
 from senselab.audio.tasks.forced_alignment.pasketti_phonetic import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
-from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
+from senselab.transformers_host import TRANSFORMERS_HOST
 
 
 class PaskettiPhoneticParams(BackendParams):
