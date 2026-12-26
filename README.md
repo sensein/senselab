@@ -52,13 +52,16 @@ environments.
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
   `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
   ported yet.
+- The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs
+  (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
+  question index, a page per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
+  the declarations, the catalogue and `senselab._api.information` (what each output measures, its units and time
+  resolution, research use, limits and backend choice); then the API and developer references.
+  `scripts/build_docs.py <dir>` builds it (needs the `docs` group).
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
   list of rows; `classification_report` scores them beside chance (balanced accuracy, macro-F1, MCC, AUROC, PR-AUC,
   recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or
   ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). It has no confidence intervals yet.
-- The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
-  2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
-  pull-request preview.
 - Environments are built with uv-managed Python interpreters only.
 - 1.x is developed on the `alpha` branch and released on PyPI as `senselab` 1.x. On this branch
   `src/` is the frozen 1.x source pool that use cases are ported from, one at a time; triage's
@@ -95,7 +98,7 @@ Lint with `uv run lint-imports` and `uv run pre-commit run --all-files`.
 - Working state: [`specs/20261030-140022-senselab-2x-api/STATE.md`](specs/20261030-140022-senselab-2x-api/STATE.md)
 - Principles: [`principles.md`](specs/20261030-140022-senselab-2x-api/principles.md)
 - Decisions: [the ADR index](specs/20261030-140022-senselab-2x-api/adr/ADR-000-index.md)
-- API docs of a pull request: `https://sensein.group/senselab/2x/pr-<N>/`
+- Docs of a pull request: `https://sensein.group/senselab/2x/pr-<N>/`
 
 ## License
 

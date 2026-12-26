@@ -58,9 +58,9 @@ class Impute:
 
     A gap holds the samples at or after its start and before its end; gaps of one channel that touch or overlap are
     one gap. A gap of at most `max_gap_s` is filled by `method`, which needs the sample before it (`hold`) or both
-    neighbours (`linear`): a gap at the start or end of the series, or one a method cannot read, and a longer gap,
+    neighbors (`linear`): a gap at the start or end of the series, or one a method cannot read, and a longer gap,
     are left as they are and are not in `filled`. `filled` has one interval per gap filled, on the series' clock,
-    labelled by its channel, whose extent is the gap's samples. The gaps are on the series' clock, and the result is
+    labeled by its channel, whose extent is the gap's samples. The gaps are on the series' clock, and the result is
     of the series' class.
     """
 

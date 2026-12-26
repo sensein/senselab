@@ -129,7 +129,7 @@ class Qc:
     type's, or `gap_min_s` and `flatline_min_s`); `clipping` are ClipDaT's runs held at the channel's own extreme, each
     ending at its last sample within the near threshold, with `polarity` (+1 or -1) as a value column; `discontinuities`
     are the steps between two samples that exceed the type's factor of the local variation either side. Each is an
-    `Intervals` of sample ranges, labelled by the channel's index; the four overlap where one fault is another's (a
+    `Intervals` of sample ranges, labeled by the channel's index; the four overlap where one fault is another's (a
     clipped run is also flat). ClipDaT measures against zero, so only types with a `clip` entry in `data/qc.yaml`
     (`audio`) have it: `clipped_fraction` is refused on others and their `clipping` is `Absent` (`not-measured`), and
     `at_range_fraction` and `out_of_range_fraction` are their ceiling measures. `measures` is the windows with value

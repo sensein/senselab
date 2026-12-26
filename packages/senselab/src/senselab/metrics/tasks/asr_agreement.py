@@ -29,7 +29,7 @@ load = _worker.load
     data_sources=(_agreement.DEFAULTS_FILE,),
 )
 class AsrAgreement:
-    """Measure how far a `secondary` recogniser's transcript agrees with the `primary` one, without a reference.
+    """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a reference.
 
     `resolution` `recording` fills the output `recording`, one row over the primary's extent (an empty span on the clock
     `untimed` when it has none), and reads no `spans`: give an `Absent` of cause `not-requested`. `spans` fills

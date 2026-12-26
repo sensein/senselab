@@ -28,7 +28,7 @@ groups:
     line: 188
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: acf7277957baaccb172dea15ec973b41b166e29ba2ea98b710dcf62d206e7ef9
+    sha256: ae057895abefa602de81c1490e0f380211a9cb07c7cb80df4def32b639ab7120
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1161,7 +1161,7 @@ groups:
     line: 115
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: acf7277957baaccb172dea15ec973b41b166e29ba2ea98b710dcf62d206e7ef9
+    sha256: ae057895abefa602de81c1490e0f380211a9cb07c7cb80df4def32b639ab7120
     owner: 1b
     status: open
     former_defaults: {}
@@ -2112,7 +2112,7 @@ groups:
     line: 164
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: acf7277957baaccb172dea15ec973b41b166e29ba2ea98b710dcf62d206e7ef9
+    sha256: ae057895abefa602de81c1490e0f380211a9cb07c7cb80df4def32b639ab7120
     owner: 1b
     status: open
     former_defaults: {}
@@ -3046,7 +3046,7 @@ groups:
     line: 30
     mark: tree
     source: packages/senselab/src/senselab/metrics/tasks/wer.py
-    sha256: 96ff40a46c2d90863254fba720aec328f949c9640139e7450ea7d1c61817595c
+    sha256: 6533bc03e9991384c3d084244402c0cbd84040df1277f86ca876cd7a4e1fbe34
     owner: Phase 5
     status: open
     former_defaults: {}
