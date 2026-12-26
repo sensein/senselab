@@ -57,6 +57,9 @@ TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@7`, a milliseco
 BYTE_BITS = 8  # invariant: the bits of a byte
 EARLIEST_TICKS = -(1 << 62)  # invariant: a timestamp before any container's first packet, within int64
 
+GUESSED_TIMES = frozenset({"mpeg"})  # invariant: derivation in config-derivations.md, under multimodal/frames.py
+"""The formats whose frames may read another time after a seek: a time is stated for some and counted for the rest."""
+
 Read = TypeVar("Read")
 Span = tuple[int, int]
 """A clip's `[start, end)` in ns on its source container's clock."""
@@ -432,6 +435,11 @@ class Upright:
     def _turned(self, width: int, height: int) -> tuple[int, int]:
         return (height, width) if self._swapped else (width, height)
 
+    @property
+    def key_frame(self) -> bool:
+        """Whether the frame is a keyframe."""
+        return bool(self.frame.key_frame)
+
     def to_ndarray(  # noqa: D102 - PyAV's method
         self,
         format: str,  # noqa: A002 - PyAV's keyword
@@ -547,6 +555,20 @@ def _pixels_in(layout: str, frame: Any, long_side: float | None) -> numpy.ndarra
     return numpy.asarray(frame.to_ndarray(format=layout, width=width, height=height))
 
 
+def _ascending(decoded: Iterable[tuple[int, Any]]) -> Iterator[tuple[int, Any]]:
+    """Yield the `(time_ns, frame)` of `decoded`.
+
+    Raises:
+        ContentFault: at a time before the last one.
+    """
+    previous = None
+    for t, frame in decoded:
+        if previous is not None and t < previous:
+            raise ContentFault(NOT_ASCENDING)
+        previous = t
+        yield t, frame
+
+
 def rgb_of(
     decoded: Iterable[tuple[int, Any]],  # noqa: ANN401
     span: Span | None,
@@ -567,11 +589,8 @@ def rgb_of(
     last = int(wanted.max()) if wanted.size else -1
     needed = set(wanted.tolist())
     held: dict[int, numpy.ndarray] = {}
-    position, previous = 0, None
-    for t, frame in decoded:
-        if previous is not None and t < previous:
-            raise ContentFault(NOT_ASCENDING)
-        previous = t
+    position = 0
+    for t, frame in _ascending(decoded):
         if span is not None:
             if t >= span[1]:
                 break
@@ -597,9 +616,7 @@ def _shown(decoded: Iterable[tuple[int, Any]], see: See, tick_ns: Fraction | int
     """
     times: list[int] = []
     exact = True
-    for t, frame in decoded:
-        if times and t < times[-1]:
-            raise ContentFault(NOT_ASCENDING)
+    for t, frame in _ascending(decoded):
         times.append(t)
         exact = exact and on_period(t - times[0], rate)
         if not see(len(times) - 1, t, frame, early_of(tick_ns, exact)):
@@ -610,22 +627,27 @@ def _shown(decoded: Iterable[tuple[int, Any]], see: See, tick_ns: Fraction | int
 def _shown_at(line: Timeline, indices: numpy.ndarray, frame_at: Callable[[int], Any], see: See) -> None:
     """Show `see` the frames at the distinct `indices` of `line`, ascending, until it returns False.
 
-    `frame_at` takes a frame's time on the source's clock.
+    `frame_at` takes a frame's position; it is asked for each once, ascending.
 
     Raises:
         ContentFault: if an index is past the last frame.
     """
-    times = line.on_source()[0]
+    size = line.times_ns.size
     for index in numpy.unique(indices).tolist():
-        if index >= times.size:
-            raise ContentFault(f"the item holds {times.size} frames, position {index} was asked")
-        if not see(index, int(line.times_ns[index]), frame_at(int(times[index])), line.early_ns):
+        if index >= size:
+            raise ContentFault(f"the item holds {size} frames, position {index} was asked")
+        if not see(index, int(line.times_ns[index]), frame_at(index), line.early_ns):
             return
 
 
 def _inside(decoded: Iterable[tuple[int, Any]], span: Span) -> Iterator[tuple[int, Any]]:
-    """Yield the `(time_ns, frame)` of `decoded` at or after the start of `span` and before its end."""
-    return ((t, frame) for t, frame in itertools.takewhile(lambda f: f[0] < span[1], decoded) if t >= span[0])
+    """Yield the `(time_ns, frame)` of `decoded` at or after the start of `span` and before its end.
+
+    Raises:
+        ContentFault: if the times do not ascend.
+    """
+    read = itertools.takewhile(lambda f: f[0] < span[1], _ascending(decoded))
+    return ((t, frame) for t, frame in read if t >= span[0])
 
 
 def _on_clip(decoded: Iterable[tuple[int, Any]], span: Span) -> Iterator[tuple[int, Any]]:
@@ -751,7 +773,7 @@ class StubFrames:
     def visit_at(self, video: Mapping[str, Any], see: See, line: Timeline, indices: numpy.ndarray) -> None:
         """Show `see` the frames at `indices`, as `PyAvFrames.visit_at`."""
         data = through_checked(video, lambda file: file.read())
-        held = {t: _Rgb(pixels) for t, _, _, pixels in self.frames(data, *line.on_source()[1])}
+        held = [_Rgb(pixels) for *_, pixels in self.frames(data, *line.on_source()[1])]
         _shown_at(line, indices, held.__getitem__, see)
 
     def size(self, video: Mapping[str, Any]) -> tuple[int, int]:
@@ -846,7 +868,7 @@ class PyAvFrames:
 
         Raises:
             ContentFault: if the file has no video stream or no frame, differs from its stamp, or a clip's frames are
-                not the root it states.
+                not in time order or not the root it states.
         """
         span = _span(video)
         if span is not None:
@@ -893,7 +915,8 @@ class PyAvFrames:
     def visit_at(self, video: Mapping[str, Any], see: See, line: Timeline, indices: numpy.ndarray) -> None:
         """Show `see` the frames at the distinct `indices` of the item `line` is the timeline of, ascending.
 
-        Each is read from a seek to it, for a few frames spread over a long video; False from `see` ends it.
+        Each is read from a seek to it, for a few frames spread over a long video, or all in one read where a seek
+        changes the times (`GUESSED_TIMES`); False from `see` ends it.
 
         Raises:
             ContentFault: if the file differs from its stamp, an index is past the last frame or a seek finds no frame.
@@ -912,7 +935,8 @@ class PyAvFrames:
         """Return the frame times and root of each span of the source of the checked file `video` names.
 
         Raises:
-            ContentFault: if the file differs from its stamp, or a frame carries no time.
+            ContentFault: if the file differs from its stamp, a frame carries no time, or its frames are not in time
+                order.
         """
         return through_checked(video, lambda file: _spans_of(file, spans))[0]
 
@@ -925,7 +949,8 @@ class PyAvFrames:
         checked by `timeline`, which the caller has read.
 
         Raises:
-            ContentFault: if the file differs from its stamp, has no video stream, or an index is past the last frame.
+            ContentFault: if the file differs from its stamp, has no video stream, its frames are not in time order, or
+                an index is past the last frame.
         """
         span = _span(video)
         return through_checked(video, lambda file: _rgb_frames(file, span, indices, long_side))
@@ -947,6 +972,14 @@ def _origin(streams: Sequence[Mapping[str, Any]]) -> int:
     return min(int(s["start_ns"]) for s in streams)
 
 
+def _time_of(frame: Any, index: int, origin_ns: int) -> int:  # noqa: ANN401 - a decoded frame
+    """Return the time of the decoded `frame` from `origin_ns`; `index` names it in a fault."""
+    ticks = container.ticks_ns(frame.pts, frame.time_base)
+    if ticks is None:
+        raise ContentFault(f"frame {index} of the stream carries no time")
+    return ticks - origin_ns
+
+
 def _decoded(
     opened: Any,  # noqa: ANN401 - av objects
     stream: Any,  # noqa: ANN401
@@ -958,27 +991,71 @@ def _decoded(
     `turn` is the stream's rotation where it is known; without it, that of the first frame read.
     """
     for index, frame in enumerate(opened.decode(stream)):
-        ticks = container.ticks_ns(frame.pts, frame.time_base)
-        if ticks is None:
-            raise ContentFault(f"frame {index} of the stream carries no time")
+        t = _time_of(frame, index, origin_ns)
         shown, turn = upright(frame, turn)
-        yield ticks - origin_ns, shown
+        yield t, shown
 
 
-def _seek(opened: Any, stream: Any, origin_ns: int, t_ns: int) -> None:  # noqa: ANN401 - av objects
-    """Seek `opened` on `stream` to the last point at or before `t_ns` from the container's start `origin_ns`.
+class _Sought:
+    """The frames of an open container's video stream from any time on, as a read of the whole stream gives them."""
 
-    A time at or before the container's start seeks before its first packet, or to the stream's start where the
-    container refuses a time before it.
-    """
-    if t_ns > 0:
-        ticks = Fraction(origin_ns + t_ns, NS_PER_S) / stream.time_base
-        opened.seek(int(ticks), stream=stream, backward=True, any_frame=False)
-        return
-    try:
-        opened.seek(EARLIEST_TICKS, stream=stream, backward=True, any_frame=False)
-    except container.load_av().error.FFmpegError:
-        opened.seek(stream.start_time or 0, stream=stream, backward=True, any_frame=False)
+    def __init__(self, av: Any, opened: Any, stream: Any, origin_ns: int) -> None:  # noqa: ANN401 - av objects
+        """Take `opened`, just opened, whose container starts at `origin_ns`; its first frame is decoded.
+
+        Raises:
+            ContentFault: if the first frame carries no time.
+            UnsupportedInput: as `upright`.
+        """
+        self._av, self._opened, self._stream, self._origin = av, opened, stream, origin_ns
+        self._first: int | None = None
+        self._turn: int | None = None
+        """The time and the turn of the first frame; None for one that does not decode."""
+        if (first := container.first_frame(av, opened, stream)) is not None:
+            _, self._turn = upright(first, None)
+            self._first = _time_of(first, 0, origin_ns)
+
+    def since(self, t_ns: int) -> Iterator[tuple[int, Any]]:
+        """Yield `(time_ns, frame)` in order from a frame before `t_ns` on, or from the stream's first frame.
+
+        So every frame at `t_ns` is among them, also where several share that time. A seek that lands too late is
+        repeated from further back, then from the start of the stream.
+
+        Raises:
+            ContentFault: if the stream cannot be read from its start again.
+        """
+        tick_ns = Fraction(self._stream.time_base) * NS_PER_S
+        back: Fraction | int = 0
+        while self._opened.format.name not in GUESSED_TIMES and t_ns - back > (self._first or 0):
+            read, landed = self._landed(Fraction(self._origin + t_ns - back, NS_PER_S), t_ns)
+            if landed is not None and landed[0] < t_ns:
+                return itertools.chain([landed], read)
+            back = max(2 * back, tick_ns, 0 if landed is None else landed[0] - t_ns)
+        return self._from_the_start()
+
+    def _landed(self, at_s: Fraction, t_ns: int) -> tuple[Iterator[tuple[int, Any]], tuple[int, Any] | None]:
+        """Seek to `at_s` in stream time; return the frames after the first whole one, and that one.
+
+        A frame is whole from a keyframe on: one before it may lack those it is built from. The search ends at `t_ns`,
+        with the frame there. None stands for no frame, or one that does not decode.
+        """
+        read = _decoded(self._opened, self._stream, self._origin, self._turn)
+        try:
+            self._opened.seek(int(at_s / self._stream.time_base), stream=self._stream, backward=True, any_frame=False)
+            return read, next((f for f in read if f[0] >= t_ns or f[1].key_frame), None)
+        except self._av.error.FFmpegError:
+            return read, None
+
+    def _from_the_start(self) -> Iterator[tuple[int, Any]]:
+        try:
+            self._opened.seek(EARLIEST_TICKS, stream=self._stream, backward=True, any_frame=False)
+        except self._av.error.FFmpegError:
+            self._opened.seek(self._stream.start_time or 0, stream=self._stream, backward=True, any_frame=False)
+        read = _decoded(self._opened, self._stream, self._origin, self._turn)
+        first = next(read, None)
+        if self._first is not None and (first is None or first[0] != self._first):
+            found = "no frame" if first is None else f"one at {first[0]} ns"
+            raise ContentFault(f"the video's first frame is at {self._first} ns, and a seek to its start gives {found}")
+        return itertools.chain([] if first is None else [first], read)
 
 
 def _formed(decoded: Iterable[tuple[int, Any]], span: Span) -> Iterator[tuple[Frame, Any]]:
@@ -1001,7 +1078,7 @@ def _spans_of(
 def _visited(
     source: BinaryIO, span: Span | None, read: Callable[[Iterator[tuple[int, Any]], Mapping[str, Any]], Read]
 ) -> tuple[Read, Mapping[str, Any], int]:
-    """Return `read` of the decoded frames of `source`'s video stream, from a seek to `span`'s start when given.
+    """Return `read` of the decoded frames of `source`'s video stream, from one before `span`'s start when given.
 
     The stream's rotation is that of its first frame, which is read before the seek: the frames from there on may not
     state it. `read` is also given the video stream's plain form with its `TICK`, which is returned next, then the
@@ -1014,12 +1091,11 @@ def _visited(
         origin = _origin(streams)
         video = opened.streams[found["index"]]
         found = {**found, TICK: Fraction(video.time_base) * NS_PER_S}
-        turn = None
-        if span is not None:
-            if span[0] > 0 and (first := container.first_frame(av, opened, video)) is not None:
-                _, turn = upright(first, None)
-            _seek(opened, video, origin, span[0])
-        return read(_decoded(opened, video, origin, turn), found), found, origin
+        if span is None or span[0] <= 0:
+            frames = _decoded(opened, video, origin)
+        else:
+            frames = _Sought(av, opened, video, origin).since(span[0])
+        return read(frames, found), found, origin
 
 
 def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray, long_side: int | None) -> numpy.ndarray:
@@ -1039,21 +1115,25 @@ def _size_of(decoded: Iterator[tuple[int, Any]]) -> tuple[int, int]:
     return int(found[1].width), int(found[1].height)
 
 
+def _numbered(decoded: Iterable[tuple[int, Any]]) -> Iterator[tuple[tuple[int, int], Any]]:
+    """Yield each frame of `decoded` with its time and how many before it share that time."""
+    for _, alike in itertools.groupby(_ascending(decoded), key=lambda f: f[0]):
+        yield from (((t, number), frame) for number, (t, frame) in enumerate(alike))
+
+
 def _seen_at(source: BinaryIO, see: See, line: Timeline, indices: numpy.ndarray) -> None:
-    """Show `see` the frames at `indices` of the video stream of `source`, as `PyAvFrames.visit_at`.
-
-    The stream's rotation is that of its first frame: a frame read from a seek may not state it.
-    """
-    av = container.load_av()
+    """Show `see` the frames at `indices` of the video stream of `source`, as `PyAvFrames.visit_at`."""
+    av, times = container.load_av(), line.on_source()[0]
     with container.open_container(av, source) as opened:
-        stream = opened.streams[line.stream]
-        first = container.first_frame(av, opened, stream)
-        turn = None if first is None else upright(first, None)[1]
+        frames = _Sought(av, opened, opened.streams[line.stream], line.origin_ns)
+        once = _numbered(frames.since(0)) if opened.format.name in GUESSED_TIMES else None
 
-        def sought(at_ns: int) -> Any:  # noqa: ANN401 - a decoded frame
-            _seek(opened, stream, line.origin_ns, at_ns)
-            found = next((f for t, f in _decoded(opened, stream, line.origin_ns, turn) if t >= at_ns), None)
-            if found is None:
+        def sought(index: int) -> Any:  # noqa: ANN401 - a decoded frame
+            at_ns = int(times[index])
+            wanted = at_ns, index - int(numpy.searchsorted(times, at_ns, "left"))
+            read = once if once is not None else _numbered(frames.since(at_ns))
+            place, found = next((f for f in read if f[0] >= wanted), (None, None))
+            if place != wanted:
                 raise ContentFault(f"no frame of the stream is at {at_ns} ns after a seek to it")
             return found
 
