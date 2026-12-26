@@ -88,7 +88,9 @@ class DialogueActs:
     and `vllm` 66, but `vllm` calls 129 utterances agreements and finds 352 of 411 backchannels where `rules` finds
     383. Of 12 declarative questions they find 4 and 6. Greetings, thanks, apologies and directives were too few to
     judge. The corpus has human punctuation, which the rules read, so expect less on recognised speech. It is public:
-    the model may have seen it in training, and its agreement may be too high.
+    the model may have seen it in training, and its agreement may be too high. In a transcript without punctuation a
+    whole turn is one utterance, and with `vllm` a turn too long for the served model's context makes its conversation
+    fail with a content fault.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}

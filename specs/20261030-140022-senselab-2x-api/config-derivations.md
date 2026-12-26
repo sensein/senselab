@@ -1691,6 +1691,8 @@ New here and unmeasured. It says that words may be wrong and punctuation missing
 
 20: chosen, not measured. It keeps the answer of one request short; no run has compared sizes.
 
+It does not bound a request over a transcript without punctuation, where a whole turn is one utterance. A made-up 60-minute monologue gives a prompt of 10 452 words; the server's `max_model_len` is 8 192 tokens. That the server refuses it, and that its conversation then fails with a content fault, is read from the code and was not run.
+
 ### context_utterances
 
 10: chosen, not measured. The first utterances of a request need what was said before them to be told apart, an answer from a statement above all.
