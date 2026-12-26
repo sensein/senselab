@@ -13,7 +13,7 @@ import pytest
 import stand_in_backend_fixture as stand_in
 from pydantic import create_model
 from senselab._api.call import ApiError, callable_names
-from senselab._api.packaged import PACKAGED
+from senselab._api.packaged import register
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec, list_item
 from senselab_core.kernel.signals import PlainText
@@ -30,7 +30,9 @@ from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
 
-TASKS = PACKAGED.registry.tasks()
+DECLARED = Registry()
+register(DECLARED)
+TASKS = DECLARED.tasks()
 LISTED = [t for t in TASKS if any(list_item(kind) for kind in t.inputs.values())]
 """The tasks one of whose inputs is a list."""
 PEOPLE = ("p01", "p02", "p03")
