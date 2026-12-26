@@ -2377,23 +2377,21 @@ ms pause, longer than `min_pause_s`, a tenth of the span plus half the first tur
 ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
 at its shortest, so there is a backchannel. All are constructed, none is fitted.
 
-## benchmarks/localize_events_sizes.py (#883)
+## benchmarks/localize_events_times.py and localize_events_scores.py (#883)
 
-Which frame size, rate and window the model places events at. The earlier runs changed several things at once, had few events late in a window, and used some clips in more
-than one of them, so all clips here are new. Every cell changes one thing from the packaged 2 fps and 30 s at 640x360; 4 fps with 58 s is left out, as it is more
-video tokens (25 520) than the engine's encoder cache holds of one video (25 088).
+Whether the default model's event times can be used, and at which frame size, rate and padding. An earlier run of synthetic clips alone could not tell: its events all lasted 3 s at one
+spacing, and the model gives one length and one spacing whatever it sees, so it scored well there without locating each event. Hence public videos weigh most, and made-up clips with two events or more have uneven lengths and gaps (`LENGTHS_S`, `GAP_S`; the gap is over the pipeline's `gap_s` of 1 s, which joins nearer ones).
 
-12 layouts of two events, half a window apart, give 24 starts evenly over the window, enough for a signed error in each quarter of it. Two layouts without an event tell a made-up event from
-a misplaced one. Each layout is written twice with the encoder's quality and the bar's start changed, since the same scene has been answered both rightly and with 20 made-up events.
-The tone's cells ask about the same files as the silent ones, so only the sound differs.
+**Public videos.** Perception Test (CC BY 4.0) by a rule (`chosen`), so that no video is picked for its answer: events of one kind, 2 to 8 of them, at least 0.5 s long (`SHORTEST_EVENT_S`, one frame at 2 a second) and 1 s apart; 12 to 30 s, so one window holds them; no pretended or tried action, which the picture cannot
+tell from a real one; the first six of each kind. Upright videos are rare there (24), so their rule is looser: 0.3 s apart and up to 36 s, and they are scored before joining. The start, middle and end of the events were compared with the picture in all of them before any answer existed; `DROPPED` names the one whose events cannot be seen, and it is not replaced.
+"Turning on" is mostly heard, so it is reported apart in the silent cell. The model may have been trained on this dataset, so the splits are reported apart.
+Two MEVA videos of one door (CC BY 4.0) stand for longer video. An event runs from the door's opening to the last person through it, from the annotated activities that lie within 1 s of each other. The annotators' starts are before the door visibly moves, by up to about 1 s.
 
-Three portrait clips have the pixels of the three smaller landscape ones, as the largest size that works is not known before the run. 960x256 has about the area of 640x360 and the long side of 960x540.
+**Made-up clips.** One event of 3 s, 12 starts, the first runs' scene and the generator's, in 7, 14 and 30 s at three sizes: these crossed the things that had changed together (`old_scene` keeps the first runs' square, bar and encoder settings). 960x540 and 960x544 are as many patches and differ in whether the processor resamples the frame.
+The first event under way when a clip starts is a cell of its own, over the same layouts without it, because lists of eight equal answers or more (`RUNAWAY`) came only from such windows. 30 s at 4 frames a second and 960x540 is not asked: it does not fit the encoder's cache.
 
-The joined cells are cut and joined as the pipeline does it, without `video.standardize`: the clips have an even rate and upright frames.
-
-The public video is a door used ten times in five minutes, from MEVA (CC BY 4.0), chosen because the annotated activities are large in the frame and apart in time. An event runs from the door's opening to the last person through it,
-from the annotations of the opening, entering and leaving that lie within 1 s, the pipeline's `gap_s`. The annotated times were compared with the picture at eleven frames around three of the events: the door is closed before each, and opens or is open at the end of the opening. The annotators' starts
-are before the door visibly moves, by up to about 1 s, so its start errors read against that, and tIoU is the fairer count. The frames are resized from 1920x1072, which changes their shape by less than 1%.
+**Scores.** The start within 1 s is the main measure: evenly spaced answers get 26 % of the landscape starts within 1 s but 76 % within 5 s, as the videos are short. `USUALLY` (0.70), `MADE_UP` (0.10) and `ABOVE_CHANCE` (0.20) are working choices made before the run, not measured; `--bar` changes the first. The five main comparisons have 99 % intervals, one in twenty for the five together; the
+others are hints. `WRONGLY_FLAGGED` is 2 %, as a warning on right answers would soon be ignored. `SAME_S` is just over the 0.1 s in which the model answers.
 
 ## Known limits left for later
 

@@ -50,6 +50,8 @@ class EventVideo:
     """How far each frame's time may be from its even one, in frame periods, below 0.5; the first frame is at 0."""
     crf: int = 23
     """The encoder's quality; two videos that differ in it alone differ in their pixels slightly."""
+    preset: str = "veryfast"
+    """The encoder's trade of time for size."""
     bar_phase: int = 0
     """The bar's place in the first frame, in frames of its motion."""
 
@@ -128,7 +130,7 @@ def write(video: EventVideo, path: Path) -> Path:
     import av  # noqa: PLC0415 - the env that writes files has it
 
     with av.open(str(path), "w") as out:
-        stream = out.add_stream("libx264", rate=video.rate, options={"crf": str(video.crf), "preset": "veryfast"})
+        stream = out.add_stream("libx264", rate=video.rate, options={"crf": str(video.crf), "preset": video.preset})
         turned = video.rotation % 180 != 0
         stream.width, stream.height = video.size[::-1] if turned else video.size
         stream.pix_fmt = video.pixel_format
