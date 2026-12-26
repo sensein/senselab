@@ -21,6 +21,7 @@ from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime import envs, hardware, locks
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import supervisor as supervisor_module
+from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.profiles import ExecutionProfile, UnknownProfileKey
@@ -32,6 +33,8 @@ PROFILE = ExecutionProfile.packaged()
 KEYS = {
     "lease": ["missed_beats", "wait_s", "poll_s", "record_attempts", "dir_mode"],
     "pool": [
+        "first_poll_s",
+        "poll_cost_factor",
         "idle_polls",
         "cancel_check_s",
         "event_poll_s",
@@ -64,6 +67,21 @@ def test_a_profile_missing_a_key_is_refused(section: str, key: str) -> None:
     del document[section][key]
     with pytest.raises(ValidationError, match=key):
         ExecutionProfile.model_validate(document)
+
+
+@pytest.mark.logic
+def test_the_pools_waits_between_polls_are_the_profiles() -> None:
+    """`poll_s`, `first_poll_s` and `poll_cost_factor` reach pydra's pool as the profile sets them."""
+    waits = {"poll_s": 7.0, "first_poll_s": 3.0, "poll_cost_factor": 11.0}
+    given = warm.settings(ExecutionProfile.load("laptop", {"pool": waits}), 0.0)
+    assert {key: getattr(given, key) for key in waits} == waits
+
+
+@pytest.mark.logic
+def test_a_first_poll_longer_than_the_longest_is_refused() -> None:
+    """A profile whose `first_poll_s` exceeds its `poll_s` does not load."""
+    with pytest.raises(ValueError, match=r"first_poll_s 0\.25 exceeds poll_s 0\.05"):
+        ExecutionProfile.load("laptop", {"pool": {"poll_s": 0.05}})
 
 
 @pytest.mark.logic

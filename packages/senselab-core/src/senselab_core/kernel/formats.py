@@ -110,7 +110,7 @@ WORKER_READY_FORMAT = "worker-ready@1.0"
 SERVICE_ENTRY_FORMAT = "service-entry@1.0"
 """The format of a service's registry entry, `<registry>/svc-<identity digest>.json`: its identity and endpoint."""
 
-EXECUTION_PROFILE_FORMAT = "execution-profile@8.0"
+EXECUTION_PROFILE_FORMAT = "execution-profile@9.0"
 """The format of an execution profile, `runtime/data/profiles/<name>@<version>.yaml` or a user's file."""
 RETIRED_EXECUTION_PROFILE_FORMATS = frozenset(
     {
@@ -121,6 +121,7 @@ RETIRED_EXECUTION_PROFILE_FORMATS = frozenset(
         "execution-profile@5",
         "execution-profile@6",
         "execution-profile@7",
+        "execution-profile@8",
     }
 )
 """Execution-profile formats 2.x no longer reads, as `<name>@<major>`."""
