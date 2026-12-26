@@ -112,19 +112,28 @@ def test_a_split_is_judged_as_645_judges_it(split: dict[str, Any]) -> None:
             assert splits.rows(role, fold=i).tolist() == wanted
 
 
-@pytest.mark.filterwarnings("ignore:A single label was found")  # scikit-learn's, of its own confusion matrix
+def _by_definition(truth: Sequence[str], predicted: Sequence[str]) -> dict[str, float]:
+    """Balanced accuracy, macro-F1 and the Matthews correlation, each counted from the rows by its definition."""
+    recalls, f1s = [], []
+    for name in set(truth):
+        hits = sum(t == p == name for t, p in zip(truth, predicted, strict=True))
+        recalls.append(hits / truth.count(name))
+        f1s.append(2 * hits / (truth.count(name) + predicted.count(name)))
+    x, y = (numpy.array([[v == name for name in "abc"] for v in column], float) for column in (truth, predicted))
+    x, y = x - x.mean(axis=0), y - y.mean(axis=0)
+    spread = math.sqrt((x * x).sum() * (y * y).sum())
+    mcc = float((x * y).sum() / spread) if len(set(truth)) > 1 and len(set(predicted)) > 1 else 0.0
+    return {"balanced_accuracy": sum(recalls) / len(recalls), "macro_f1": sum(f1s) / len(f1s), "mcc": mcc}
+
+
 @settings(max_examples=100, deadline=None)
 @given(st.lists(st.tuples(st.sampled_from("abc"), st.sampled_from("abc")), min_size=1, max_size=40), st.randoms())
-def test_label_metrics_are_scikit_learns_in_any_row_order(rows: list[tuple[str, str]], random: Any) -> None:  # noqa: ANN401
-    """Balanced accuracy, macro-F1 and the Matthews correlation are scikit-learn's, whatever the order of the rows."""
-    from sklearn.metrics import f1_score, matthews_corrcoef, recall_score
-
+def test_label_metrics_follow_their_definitions_in_any_row_order(rows: list[tuple[str, str]], random: Any) -> None:  # noqa: ANN401
+    """Each metric is what a count of the rows gives, whatever their order."""
     truth, predicted = [t for t, _ in rows], [p for _, p in rows]
     got = classification_report(_table(truth, predicted), "unseen_group").metrics
-    present = sorted(set(truth))
-    _same(got["balanced_accuracy"].value, recall_score(truth, predicted, labels=present, average="macro"))
-    _same(got["macro_f1"].value, f1_score(truth, predicted, labels=present, average="macro"))
-    _same(got["mcc"].value, matthews_corrcoef(truth, predicted))
+    for name, value in _by_definition(truth, predicted).items():
+        _same(got[name].value, value)
     random.shuffle(rows)
     again = classification_report(_table([t for t, _ in rows], [p for _, p in rows]), "unseen_group").metrics
     assert {name: score.value for name, score in again.items()} == {name: score.value for name, score in got.items()}
