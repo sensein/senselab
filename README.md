@@ -42,9 +42,11 @@ environments.
   audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrolment vector (run over a
   participant key), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
   `audio.embedding_centre` centre them; all run on the host and rerun no model. Pipelines are not ported yet.
-- The docs site has an introduction, install notes, a quick start that CI runs (`docs_site/quickstart.py`) and
-  concepts, all hand-written in `docs_site/`; a page per task, the pipelines, `tasks.json`, `llms.txt` and
-  `llms-full.txt`, generated from the declarations and the catalogue; and the API and developer references.
+- The docs site is organised by the questions a recording answers. Install notes, a quick start that CI runs
+  (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
+  question index, a page per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
+  the declarations, the catalogue and `senselab._api.information` (what each output measures, its units and time
+  resolution, research use, limits and backend choice); then the API and developer references.
   `scripts/build_docs.py <dir>` builds it (needs the `docs` group).
 - Environments are built with uv-managed Python interpreters only.
 - 1.x is developed on the `alpha` branch and released on PyPI as `senselab` 1.x. On this branch

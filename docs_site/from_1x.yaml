@@ -1,0 +1,436 @@
+# Each 1.x audio capability and its 2.x counterpart, read by the "Coming from senselab 1.x" page.
+# 1x: the 1.x function or route. tasks: declared 2.x tasks it maps to (checked against the registry).
+# in_2x: the counterpart in words when it is not a single task. status: same, renamed or merged, partial, planned,
+# not planned yet or dropped. note: what differs.
+# Derived from the 1.x/2.x audio parity audit of 2026-12-26 (1.x alpha at 156acfc2a, 2.x phase 4).
+rows:
+- area: Speech to text
+  1x: transcribe_audios (Hugging Face)
+  tasks: [audio.speech_to_text]
+  status: same
+  note: Whisper large-v3 turbo through transformers.
+- area: Speech to text
+  1x: CrisperWhisper
+  tasks: [audio.speech_to_text]
+  status: same
+  note: The crisperwhisper backend.
+- area: Speech to text
+  1x: Qwen3-ASR
+  tasks: [audio.speech_to_text]
+  status: partial
+  note: The qwen-asr backend; the vLLM engine and some tuning settings are not carried.
+- area: Speech to text
+  1x: Canary-Qwen
+  tasks: [audio.speech_to_text]
+  status: partial
+  note: Inputs up to 40 s and no word times; 1.x cut long recordings at pauses.
+- area: Speech to text
+  1x: NeMo ASR models
+  tasks: []
+  status: planned
+- area: Speech to text
+  1x: Granite Speech
+  tasks: []
+  status: planned
+- area: Speech to text
+  1x: fuse_word_streams (ASR ensemble)
+  tasks: []
+  in_2x: audio.word_consensus
+  status: planned
+- area: Speech to text
+  1x: WER, MER, WIL, WIP and CER
+  tasks: [metrics.wer]
+  status: partial
+  note: WER only.
+- area: Speech to text
+  1x: estimate_transcript_accuracy
+  tasks: []
+  status: not planned yet
+  note: Reference-free accuracy estimate.
+- area: Diarization
+  1x: diarize_audios (pyannote)
+  tasks: [audio.diarize]
+  status: same
+- area: Diarization
+  1x: Sortformer
+  tasks: [audio.diarize]
+  status: partial
+  note: No speaker-count hints; the model is not for commercial use.
+- area: Diarization
+  1x: DiariZen, MOSS and VibeVoice
+  tasks: []
+  status: planned
+- area: Diarization
+  1x: child and adult speaker roles
+  tasks: []
+  status: not planned yet
+- area: Diarization
+  1x: calculate_diarization_error_rate
+  tasks: [metrics.der]
+  status: same
+- area: Speaker embeddings
+  1x: extract_speaker_embeddings_from_audios
+  tasks: [audio.embeddings]
+  status: same
+  note: ECAPA only.
+- area: Speaker embeddings
+  1x: per-window speaker embeddings
+  tasks: [signal.windows, signal.crop, audio.embeddings]
+  status: renamed or merged
+  note: Windows, then cuts, then embeddings.
+- area: Speaker embeddings
+  1x: estimate_speaker_embedding_from_audios
+  tasks: [audio.speaker_enrollment]
+  status: partial
+  note: Contamination groups are ranked by size.
+- area: Speaker embeddings
+  1x: verify_speaker
+  tasks: [audio.speaker_similarity]
+  status: renamed or merged
+  note: 2.x returns the score; the threshold is yours.
+- area: Speaker embeddings
+  1x: centred_cosine_similarity
+  tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
+  status: renamed or merged
+- area: Speaker embeddings
+  1x: self-supervised embeddings (Hugging Face)
+  tasks: [audio.embeddings]
+  status: renamed or merged
+  note: The transformers backend with layers="all" and pool="none".
+- area: Speaker embeddings
+  1x: self-supervised embeddings (SpeechBrain)
+  tasks: []
+  status: not planned yet
+- area: Speaker embeddings
+  1x: S3PRL embeddings
+  tasks: []
+  status: planned
+- area: Voice activity
+  1x: detect_human_voice_activity_in_audios
+  tasks: [audio.diarize, signal.spans]
+  in_2x: the voice_activity pipeline
+  status: renamed or merged
+- area: Voice activity
+  1x: frame-level speech probabilities
+  tasks: []
+  status: not planned yet
+  note: audio.scene_quality gives a per-frame speech probability from Brouhaha.
+- area: Voice activity
+  1x: qc_voice_activity_detection
+  tasks: []
+  status: planned
+- area: Enhancement and separation
+  1x: enhance_audios (SepFormer)
+  tasks: [audio.enhance]
+  status: same
+- area: Enhancement and separation
+  1x: enhance_audios (MetricGAN+, spectral masks)
+  tasks: []
+  status: planned
+- area: Enhancement and separation
+  1x: ClearVoice enhancement and residual
+  tasks: []
+  status: planned
+- area: Enhancement and separation
+  1x: DriftSE
+  tasks: []
+  status: planned
+- area: Enhancement and separation
+  1x: separate_audios (ClearVoice)
+  tasks: []
+  in_2x: audio.separate
+  status: planned
+- area: Enhancement and separation
+  1x: UNASDiff separation
+  tasks: []
+  status: planned
+- area: Enhancement and separation
+  1x: super_resolve_audios
+  tasks: []
+  in_2x: audio.super_resolve
+  status: planned
+- area: Enhancement and separation
+  1x: scene_quality (Brouhaha)
+  tasks: [audio.scene_quality]
+  status: same
+- area: Voice cloning and speech synthesis
+  1x: clone_voices (Coqui kNN-VC)
+  tasks: []
+  status: not planned yet
+- area: Voice cloning and speech synthesis
+  1x: SPARC voice conversion
+  tasks: []
+  status: not planned yet
+- area: Voice cloning and speech synthesis
+  1x: synthesize_texts
+  tasks: []
+  in_2x: audio.synthesize
+  status: planned
+- area: Forced alignment
+  1x: align_transcriptions (MMS)
+  tasks: [audio.align]
+  status: same
+  note: The model is not for commercial use.
+- area: Forced alignment
+  1x: align_transcriptions (per-language wav2vec2 models, the 1.x default)
+  tasks: [audio.align]
+  status: partial
+  note: These models are not carried; qwen-aligner is the permissive choice.
+- area: Forced alignment
+  1x: align_words_mms_fa (torchaudio)
+  tasks: []
+  status: planned
+- area: Forced alignment
+  1x: Qwen forced aligner
+  tasks: [audio.align]
+  status: renamed or merged
+  note: The qwen-aligner backend; pasketti-phonetic is new.
+- area: Forced alignment
+  1x: compare_alignments
+  tasks: []
+  status: dropped
+  note: Test tooling.
+- area: Voice features
+  1x: Praat features (parselmouth)
+  tasks: [audio.voice_features]
+  status: renamed or merged
+  note: The praat backend; the pitch range comes from the FCPE tracker.
+- area: Voice features
+  1x: speech rate, cepstral peak prominence (CPP) and period marks
+  tasks: []
+  status: planned
+- area: Voice features
+  1x: phonation tracks (HNR, f0, formants)
+  tasks: [audio.voice_features]
+  status: renamed or merged
+  note: output="track".
+- area: Voice features
+  1x: openSMILE
+  tasks: [audio.voice_features]
+  status: same
+  note: The opensmile backend (eGeMAPS).
+- area: Voice features
+  1x: torchaudio spectrogram, mel spectrogram, MFCC and filter banks
+  tasks: []
+  in_2x: signal.spectrogram
+  status: planned
+- area: Voice features
+  1x: mel filter bank over spectrograms
+  tasks: []
+  status: not planned yet
+- area: Voice features
+  1x: extract_pitch_from_audios (torchaudio)
+  tasks: []
+  status: planned
+  note: audio.voice_features gives f0.
+- area: Voice features
+  1x: SQUIM speech quality
+  tasks: []
+  in_2x: audio.speech_quality
+  status: planned
+- area: Voice features
+  1x: ClearVoice SpeechScore
+  tasks: []
+  status: planned
+- area: Voice features
+  1x: SPARC articulatory features
+  tasks: []
+  status: not planned yet
+- area: Voice features
+  1x: phonetic posteriorgrams and phone events
+  tasks: []
+  in_2x: audio.posteriorgram and audio.phone_events
+  status: planned
+- area: Voice features
+  1x: posteriorgram measures (phone rate, durations, turn transitions)
+  tasks: []
+  status: not planned yet
+- area: Voice features
+  1x: extract_mean_phoneme_durations
+  tasks: [signal.summarize]
+  status: planned
+  note: Works once posteriorgrams land.
+- area: Voice features
+  1x: HeAR embeddings and events
+  tasks: []
+  status: planned
+- area: Voice features
+  1x: extract_features_from_audios (all extractors at once)
+  tasks: []
+  status: planned
+  note: Run the tasks side by side in a pipeline.
+- area: Voice features
+  1x: extract_temporal_features
+  tasks: [signal.windows, signal.crop, audio.voice_features]
+  status: renamed or merged
+- area: Voice features
+  1x: band profile, LTAS, gammatone and spectral continuity
+  tasks: [signal.spectrum]
+  status: renamed or merged
+- area: Voice features
+  1x: Hilbert and RMS envelopes
+  tasks: [signal.envelope]
+  status: renamed or merged
+- area: Voice features
+  1x: global_floor_dbfs
+  tasks: []
+  in_2x: audio.noise_floor
+  status: planned
+- area: Voice features
+  1x: dynamic_range_normalize
+  tasks: []
+  status: not planned yet
+- area: Classification and emotion
+  1x: classify_audios
+  tasks: [audio.classify]
+  status: same
+- area: Classification and emotion
+  1x: YAMNet
+  tasks: [audio.classify]
+  status: same
+  note: The yamnet backend.
+- area: Classification and emotion
+  1x: classify_emotions_from_speech (Hugging Face heads)
+  tasks: [audio.classify]
+  status: renamed or merged
+  note: The emotion model through the transformers backend.
+- area: Classification and emotion
+  1x: emotion models with SpeechBrain, custom or regression heads
+  tasks: []
+  status: planned
+- area: Classification and emotion
+  1x: emotion2vec
+  tasks: []
+  status: planned
+- area: Classification and emotion
+  1x: label_scores and top_label
+  tasks: [labels.membership]
+  status: renamed or merged
+- area: Classification and emotion
+  1x: AudioSet ontology categories
+  tasks: []
+  in_2x: labels.ontology
+  status: planned
+- area: Classification and emotion
+  1x: level_probe
+  tasks: []
+  status: dropped
+  note: Benchmark tooling.
+- area: Preprocessing
+  1x: resample_audios
+  tasks: [signal.resample]
+  status: same
+- area: Preprocessing
+  1x: downmix_audios_to_mono and select_channel_from_audios
+  tasks: [signal.channels]
+  status: renamed or merged
+- area: Preprocessing
+  1x: chunk_audios and extract_segments
+  tasks: [signal.crop]
+  status: renamed or merged
+- area: Preprocessing
+  1x: evenly_segment_audios
+  tasks: [signal.windows, signal.crop]
+  status: renamed or merged
+- area: Preprocessing
+  1x: pad_audios and concatenate_audios
+  tasks: []
+  status: not planned yet
+- area: Preprocessing
+  1x: segment_audios_at_pauses
+  tasks: []
+  in_2x: signal.segment
+  status: planned
+- area: Preprocessing
+  1x: loudness normalisation
+  tasks: []
+  in_2x: audio.normalize_loudness
+  status: planned
+  note: signal.filter and signal.rescale are new in 2.x.
+- area: Preprocessing
+  1x: propose_spans and span grouping
+  tasks: [signal.activity, signal.spans]
+  status: renamed or merged
+- area: Data augmentation
+  1x: augment_audios
+  tasks: []
+  in_2x: audio.augment
+  status: planned
+- area: Quality control
+  1x: clipping and disruption detection
+  tasks: [signal.qc]
+  status: renamed or merged
+- area: Quality control
+  1x: the 21 qc_* measures
+  tasks: [signal.qc]
+  status: partial
+  note: Five measures so far; the rest are planned.
+- area: Quality control
+  1x: check_quality and evaluate_dataset
+  tasks: []
+  status: planned
+- area: Quality control
+  1x: quality checks, taxonomies and file review
+  tasks: []
+  status: not planned yet
+- area: Input and output
+  1x: read_audios
+  tasks: []
+  in_2x: a task takes a file path directly
+  status: renamed or merged
+- area: Input and output
+  1x: get_audio_files_from_directory
+  tasks: []
+  in_2x: sl.Dataset.layout and from_records
+  status: partial
+  note: No directory-glob helper.
+- area: Input and output
+  1x: save_audios
+  tasks: []
+  status: not planned yet
+  note: There is no public export of an enhanced or redacted Audio to a file yet.
+- area: Input and output
+  1x: Audio
+  tasks: []
+  in_2x: the Audio kernel type
+  status: renamed or merged
+- area: Input and output
+  1x: AudioClassificationResult
+  tasks: [audio.classify, labels.membership]
+  status: renamed or merged
+- area: Input and output
+  1x: AudioHints
+  tasks: []
+  in_2x: dataset-profile sidecar fields
+  status: partial
+- area: Input and output
+  1x: plotting and playback
+  tasks: []
+  status: not planned yet
+- area: Other
+  1x: describe_audios (Audio Flamingo 3)
+  tasks: []
+  status: not planned yet
+- area: Other
+  1x: turn-taking projection (VAP)
+  tasks: []
+  status: not planned yet
+- area: Other
+  1x: detect_pii_in_audios
+  tasks: [text.pii_spans, audio.redact]
+  in_2x: the speech_pii pipeline
+  status: renamed or merged
+- area: Other
+  1x: plan_redactions and apply_redactions
+  tasks: [audio.redact]
+  status: renamed or merged
+- area: Workflows
+  1x: extract_health_measurements
+  tasks: []
+  in_2x: a health_measurements pipeline
+  status: planned
+- area: Workflows
+  1x: explore_conversation
+  tasks: []
+  in_2x: an explore_conversation pipeline
+  status: planned

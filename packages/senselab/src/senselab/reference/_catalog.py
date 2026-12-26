@@ -12,10 +12,11 @@ from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
 from senselab_core.runtime.call import input_binding
 from senselab_core.runtime.catalogue import Catalogue
 
-from senselab._api.describe import describe
+from senselab._api.describe import describe, packaged_pipelines
+from senselab._api.information import ABOUT, PIPELINES, QUESTIONS, Output
 from senselab._api.packaged import CATALOGUE
 
-FORMAT = "senselab-tasks@1"
+FORMAT = "senselab-tasks@2"
 """The format tag of `tasks.json`."""
 
 MODALITIES = ("audio", "video", "text", "multimodal", "signal", "labels", "metrics")
@@ -81,10 +82,33 @@ def _example(spec: TaskSpec, described: Mapping[str, Any]) -> str:
     )
 
 
+def columns(path: str) -> dict[str, str]:
+    """Return the `module:ATTRIBUTE` mapping at `path` as column to unit; a `(group, unit)` value gives its unit."""
+    module, attribute = path.split(":")
+    found = getattr(importlib.import_module(module), attribute)
+    return {str(k): str(v[-1] if isinstance(v, tuple) else v) for k, v in found.items()}
+
+
+def output_entry(port_type: str, about: Output) -> dict[str, Any]:
+    """Return an output port's entry: its type, what it measures, units, time resolution, example and columns."""
+    return {
+        "type": port_type,
+        **about.model_dump(exclude={"columns"}),
+        "columns": {backend: columns(path) for backend, path in about.columns.items()},
+    }
+
+
+def _max_input_s(model_id: str, models: Catalogue) -> float | None:
+    entry = next(e for e in models.entries if e.id == model_id)
+    return None if entry.max_input is None else entry.max_input.samples / entry.max_input.sampling_rate
+
+
 def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | None = None) -> dict[str, Any]:
-    """Return the catalogue entry of task `name`: what it does, its ports, params, backends, models and example."""
+    """Return the catalogue entry of task `name`: what it tells you, its ports, params, backends, models, example."""
     spec = next(s for s in registry.tasks() if s.name == name)
-    d = describe(name, registry, catalogue or CATALOGUE)
+    models = catalogue or CATALOGUE
+    d = describe(name, registry, models)
+    about = ABOUT[name]
     doc = inspect.getdoc(task_class(name, registry)) or ""
     inputs = d["inputs"]
     by_backend = {
@@ -98,6 +122,9 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
         "modality": name.split(".", maxsplit=1)[0],
         "summary": doc.split("\n\n")[0].replace("\n", " "),
         "description": doc,
+        "questions": list(about.questions),
+        "research_use": about.use,
+        "limits": list(about.limits),
         "function": f"senselab.{d['callable']['function']}",
         "class": f"senselab.{d['callable']['class']}",
         "inputs": {
@@ -108,13 +135,14 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
             }
             for p in spec.inputs
         },
-        "outputs": {p: {"type": spec.outputs[p]} for p in spec.outputs},
+        "outputs": {p: output_entry(spec.outputs[p], about.outputs[p]) for p in spec.outputs},
         "params": _params(spec.params, d["params"]),
         "params_description": inspect.getdoc(spec.params) or "",
         "constraints": d["constraints"],
         "backends": [
             {
                 "name": b["name"],
+                "choose_when": about.backends[b["name"]],
                 "version": b["version"],
                 "stack": b["stack"],
                 "devices": b["devices"],
@@ -134,6 +162,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
                 "backends": m["backends"],
                 "license": {k: m["license"][k] for k in ("expression", "commercial_use", "copyleft", "gated")},
                 "default": f"{m['id']}@{m['revision']}" == d["default_model"],
+                "max_input_s": _max_input_s(m["id"], models),
             }
             for m in d["models"]
         ],
@@ -144,6 +173,37 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
     }
 
 
+def pipeline_entries() -> list[dict[str, Any]]:
+    """Return each packaged pipeline with what it is for, its ports and its graph listing."""
+    found = []
+    for pipeline in packaged_pipelines():
+        about = PIPELINES[pipeline["name"]]
+        found.append(
+            {
+                "name": pipeline["name"],
+                "questions": list(about.questions),
+                "need": about.need,
+                "how": about.example,
+                "inputs": pipeline["inputs"],
+                "outputs": {p: output_entry(t, about.outputs[p]) for p, t in pipeline["outputs"].items()},
+                "listing": pipeline["listing"],
+                "page": f"pipelines.html#{pipeline['name']}",
+            }
+        )
+    return found
+
+
 def catalogue(registry: Registry = REGISTRY, models: Catalogue | None = None) -> dict[str, Any]:
-    """Return `tasks.json`: its format and one `task_entry` per declared task, in declaration order."""
-    return {"format": FORMAT, "tasks": [task_entry(s.name, registry, models) for s in registry.tasks()]}
+    """Return `tasks.json`: its format, the questions, one `task_entry` per declared task and the pipelines."""
+    tasks = [task_entry(s.name, registry, models) for s in registry.tasks()]
+    pipelines = pipeline_entries()
+    questions = [
+        {
+            **q.model_dump(),
+            "tasks": [t["name"] for t in tasks if q.id in t["questions"]],
+            "pipelines": [p["name"] for p in pipelines if q.id in p["questions"]],
+            "page": f"index.html#{q.id}",
+        }
+        for q in QUESTIONS
+    ]
+    return {"format": FORMAT, "questions": questions, "tasks": tasks, "pipelines": pipelines}

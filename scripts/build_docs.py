@@ -76,14 +76,14 @@ def main(argv: list[str] | None = None) -> int:
 
     pdoc.render.configure(docformat="google", favicon=FAVICON, template_directory=THEME)
     tasks = catalogue()
-    pages = _site.pages(ROOT, tasks["tasks"])
+    pages = _site.pages(ROOT, tasks)
     _write(out / "tasks.json", json.dumps(tasks, indent=2) + "\n")
     for entry in tasks["tasks"]:
         _write(out / entry["schema"], json.dumps(senselab.describe(entry["name"]), indent=2) + "\n")
     for page in pages:
         _write(out / page.path, _render_page(page, pages))
         _write(out / page.markdown_path, page.markdown)
-    _write(out / "llms.txt", _site.llms_txt(pages, args.base_url))
+    _write(out / "llms.txt", _site.llms_txt(pages, tasks, args.base_url))
     _write(out / "llms-full.txt", _site.llms_full(pages))
     _pdoc((*API, *API_EXCLUDED), out / "api")
     _pdoc(DEV, out / "dev")

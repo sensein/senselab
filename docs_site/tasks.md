@@ -1,11 +1,10 @@
-# Tasks
+# All tasks
 
-Every task senselab declares, by modality. Each page gives what the task does, its inputs and outputs, its params
-with their defaults, the backends that run it with their licences and hardware, its models and a minimal example.
-The pages are generated from the task declarations and the model catalogue, as is
-[`tasks.json`](tasks.json), the same list for machines.
+Every task senselab declares, by modality and by API name. To start from what you want to know instead, use the
+[questions on the home page](index.html#what-do-you-want-to-know-about-a-recording). The same list for machines is
+[`tasks.json`](tasks.json).
 
-`signal` tasks work on series of any modality, such as audio or accelerometry; each page lists the types it takes. `labels` and `metrics`
-tasks work on the outputs of other tasks.
+`signal` tasks work on series of any modality, such as audio or accelerometry. `labels` and `metrics` tasks work
+on the outputs of other tasks.
 
 <!-- generated: tasks -->
