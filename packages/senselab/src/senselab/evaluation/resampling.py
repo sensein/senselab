@@ -50,6 +50,12 @@ def group_codes(labels: Sequence[str]) -> tuple[numpy.ndarray, int]:
     return numpy.array(codes, dtype=numpy.int64), len(numbers)
 
 
+def differing(values: numpy.ndarray) -> int:
+    """Return how many groups have another value than the most common one, given each group's own value or NaN."""
+    counts = numpy.unique(values[~numpy.isnan(values)], return_counts=True)[1]
+    return int(counts.sum() - counts.max()) if counts.size else 0
+
+
 def group_draws(groups: int, settings: Resampling) -> Iterator[numpy.ndarray]:
     """Yield blocks of `(draws, groups)` group numbers, `settings.draws` rows in all, each drawn with replacement.
 

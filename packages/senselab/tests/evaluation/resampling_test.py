@@ -3,7 +3,7 @@
 import numpy
 import pytest
 from senselab.evaluation import resampling
-from senselab.evaluation.resampling import Resampling, group_codes, group_draws, interval
+from senselab.evaluation.resampling import Resampling, differing, group_codes, group_draws, interval
 
 pytestmark = pytest.mark.logic
 
@@ -57,3 +57,20 @@ def test_an_interval_is_withheld_when_too_many_draws_have_no_value(undefined: in
     found = interval(10, statistic, Resampling(min_groups=2, draws=100, max_undefined=0.05))
     assert (found.withheld is None) == given and numpy.isfinite(found.low) == given
     assert given or found.withheld == "no value in 6% of the draws"
+
+
+@pytest.mark.parametrize(
+    ("values", "count"),
+    [
+        ([0, 0, 0, 0.8], 1),
+        ([1, 1, 0.5, 0.2], 2),
+        ([0, 0, 0], 0),
+        ([0.1, 0.2, 0.3], 2),
+        ([0, 0, numpy.nan, 1], 1),
+        ([], 0),
+    ],
+    ids=["few_with_errors", "few_below_full_marks", "all_equal", "all_different", "a_group_without_a_value", "none"],
+)
+def test_the_groups_that_differ_are_those_without_the_most_common_value(values: list[float], count: int) -> None:
+    """Whether less or more is better, the groups that make an interval wide are counted."""
+    assert differing(numpy.array(values, dtype=float)) == count
