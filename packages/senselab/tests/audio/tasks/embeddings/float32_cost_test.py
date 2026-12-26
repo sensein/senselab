@@ -19,7 +19,7 @@ SECONDS = 30
 """The length of the audio timed: one Whisper window."""
 
 
-def _median_seconds(forward: Callable[[], object], context: Callable[[], AbstractContextManager[None]]) -> float:
+def _median_seconds(forward: Callable[[], object], context: Callable[[], AbstractContextManager[object]]) -> float:
     with torch.inference_mode(), context():
         forward()
         times = []
