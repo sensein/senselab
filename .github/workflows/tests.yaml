@@ -10,15 +10,22 @@ on:
     # until someone happens to push again — and a reviewer sees a green
     # build-and-deploy next to skipped tests, which reads as "tests passed".
     types: [opened, synchronize, reopened, labeled, ready_for_review]
+  # Full-suite safety net after a merge.
+  push:
+    branches: [alpha, main]
 
+# A `labeled` event gets its own group, so adding a label never cancels a running code run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{
+    github.event.action == 'labeled' && github.event.label.name || 'code' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   macos-tests:
     if: >-
       github.event.pull_request.draft == false &&
+      (github.event.action != 'labeled' || github.event.label.name == 'macos-test') &&
       contains(github.event.pull_request.labels.*.name, 'macos-test')
     name: macOS-tests
     runs-on: ${{ matrix.os }}
@@ -97,7 +104,7 @@ jobs:
       shell: bash
 
   pre-commit:
-    if: github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false && github.event.action != 'labeled'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v5
@@ -118,6 +125,7 @@ jobs:
   tutorial-cpu-tests:
     if: >-
       github.event.pull_request.draft == false &&
+      (github.event.action != 'labeled' || github.event.label.name == 'test-tutorials') &&
       contains(github.event.pull_request.labels.*.name, 'test-tutorials')
     name: tutorial-cpu-tests
     runs-on: ubuntu-latest
@@ -169,13 +177,30 @@ jobs:
         "
 
   cpu-tests:
-    if: github.event.pull_request.draft == false
-    name: cpu-tests (${{ matrix.python-version }})
+    if: >-
+      (github.event_name == 'push' || github.event.pull_request.draft == false) &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-matrix')
+    name: cpu-tests (${{ matrix.python-version }}, ${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ${{ contains(github.event.pull_request.labels.*.name, 'full-matrix') && fromJSON('["3.11","3.12","3.13","3.14"]') || fromJSON('["3.12"]') }}
+        shard: [triage-scripts, tasks-video-text, rest]
+        # `rest` collects everything the other two do not, so a new test directory is never dropped.
+        include:
+        - shard: triage-scripts
+          paths: src/tests/audio/workflows/triage src/tests/scripts
+        - shard: tasks-video-text
+          paths: src/tests/audio/tasks src/tests/video src/tests/text
+        - shard: rest
+          paths: >-
+            src/tests
+            --ignore=src/tests/audio/workflows/triage
+            --ignore=src/tests/scripts
+            --ignore=src/tests/audio/tasks
+            --ignore=src/tests/video
+            --ignore=src/tests/text
     steps:
     - uses: actions/checkout@v5
       with:
@@ -190,12 +215,21 @@ jobs:
       run: bash scripts/install-ffmpeg.sh
     - name: Install dependencies with uv
       run: uv sync --all-extras --group dev
+    - name: Cache Hugging Face and torch models
+      uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cache/huggingface
+          ~/.cache/torch
+        key: models-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('src/tests/**/*_test.py') }}
+        restore-keys: |
+          models-${{ runner.os }}-${{ matrix.shard }}-
     - name: Run CPU tests
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         HF_TOKEN: ${{ secrets.HF_TOKEN }}
       run: |
-        uv run pytest src/tests \
+        uv run pytest ${{ matrix.paths }} \
           --junitxml=pytest.xml \
           --cov-report=term-missing:skip-covered \
           --cov-report=xml:coverage.xml \
@@ -215,6 +249,9 @@ jobs:
   start-runner:
     if: >-
       github.event.pull_request.draft == false &&
+      (github.event.action != 'labeled' || github.event.label.name == 'ec2-gpu-test' ||
+       github.event.label.name == 'full-matrix' || github.event.label.name == 'test-tutorials' ||
+       startsWith(github.event.label.name, 'gpu-')) &&
       contains(github.event.pull_request.labels.*.name, 'ec2-gpu-test')
     name: start-runner
     runs-on: ubuntu-latest
