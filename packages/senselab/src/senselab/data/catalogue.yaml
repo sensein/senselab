@@ -178,7 +178,7 @@ entries:
     gated: false
 - id: google/gemma-4-31B-it-qat-w4a16-ct
   revision: 52f3f65bc7a02d555763bc923bd1d9094898219d
-  tasks: [text.pii_spans]
+  tasks: [text.pii_spans, text.dialogue_acts]
   backends: [transformers, vllm]
   stacks: [transformers, vllm]
   default_for: [text.pii_spans]
