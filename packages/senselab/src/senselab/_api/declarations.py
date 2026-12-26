@@ -90,6 +90,9 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.conversation.dialogue_acts_vllm_backend",
     "senselab.text.tasks.conversation.disfluencies",
     "senselab.text.tasks.conversation.turn_markers",
+    "senselab.text.tasks.classify.api",
+    "senselab.text.tasks.classify.transformers_backend",
+    "senselab.text.tasks.valence",
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order."""
 

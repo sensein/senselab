@@ -107,3 +107,10 @@ groups:
   copyleft: none
   attribution: true
   ids: [LicenseRef-NVIDIA-Proprietary, LicenseRef-NVIDIA-Software-License-Agreement]
+- derivation: >-
+    A published work whose card and repository state no license. It grants no terms to read, so commercial use is
+    unknown and no copyleft condition is stated; its author is to be credited.
+  commercial_use: unknown
+  copyleft: none
+  attribution: true
+  ids: [LicenseRef-none-stated]
