@@ -80,6 +80,13 @@ def test_a_transfer_after_a_question_is_an_answer() -> None:
 
 
 @pytest.mark.logic
+def test_answers_are_not_counted_for_a_speaker_when_a_turn_before_them_is_unknown() -> None:
+    """A turn whose `ends_in_question` is missing may have been a question; the other speakers' counts stand."""
+    out = _run(floor_transfers, "turns", _rows(TURNS, ends_in_question=[1, math.nan, 0, 0]))["by_speaker"]
+    assert math.isnan(_of(out, "A")["answers"]) and _of(out, "B")["answers"] == 1
+
+
+@pytest.mark.logic
 def test_embedded_turns_backchannels_and_a_speaker_going_on_transfer_no_floor() -> None:
     """Only a change of speaker between turns that hold the floor counts."""
     rows: Rows = [("A", 0.0, 4.0), ("B", 1.0, 2.0), ("B", 3.0, 3.2), ("A", 4.5, 5.0), ("B", 5.5, 6.0)]

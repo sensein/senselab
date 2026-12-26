@@ -64,6 +64,9 @@ class Entrainment:
     correlation of a turn with the one it answers). Each has the mean of its random re-pairings, `*_surrogate*`, and
     the share of them that reach it, `*_p`: one-sided for proximity, two-sided for the correlations. NaN is a
     statistic with too few turns.
+
+    Limits: every statistic covers the turns with a value only, so a turn without one is passed over and its
+    neighbours are paired as if they followed each other.
     """
 
     inputs = {"turns": Intervals}

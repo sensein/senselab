@@ -9,13 +9,19 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from senselab_worker.faults import ContentFault
+from senselab_worker.notes import validation
 
 from senselab.text.tasks.conversation.contributions import Utterance
-from senselab.text.tasks.conversation.dialogue_acts import ACT_SETTINGS, ACTS, BACKCHANNEL, Label, handle_with
+from senselab.text.tasks.conversation.dialogue_acts import (
+    ACT_SETTINGS,
+    ACTS,
+    BACKCHANNEL,
+    UNLABELLED,
+    Label,
+    handle_with,
+)
 from senselab.text.tasks.conversation.lexicon import Lexicon
 from senselab.text.tasks.pii_spans import vllm
-from senselab.text.tasks.pii_spans.engine import MAX_NEW_TOKENS
 
 WORKER_MODULE = "senselab.text.tasks.conversation.dialogue_acts_vllm"
 _ASKED = "Label these utterances: "
@@ -23,6 +29,18 @@ _FORMAT = (
     'Answer with one JSON object and nothing else: {"acts": [{"utterance": <its number>, "act": <one of the acts>, '
     '"confidence": <your confidence, a number from 0 to 1>}]}, one entry for each utterance you are asked for.'
 )
+
+
+INVALID, CUT_OFF = "invalid_replies", "cut_off"
+"""The counts in a result's provenance: replies no act was taken from, and those of them that were cut off."""
+
+
+class InvalidReply(ValueError):  # noqa: N818 - the model's answer
+    """An answer that does not give each utterance asked for one act and its confidence."""
+
+
+class CutOff(InvalidReply):
+    """An answer that ended at the token limit; what it lacks is not in it."""
 
 
 def build_prompt(shown: Mapping[int, Utterance], asked: Sequence[int], names: Mapping[Any, str]) -> str:
@@ -44,21 +62,21 @@ def parse(completion: str, asked: Sequence[int]) -> dict[int, Label]:
     """Return the label of each utterance in `asked` from the model's answer.
 
     Raises:
-        ContentFault: the answer is not the JSON object asked for, names an act that is not one or a confidence that
+        InvalidReply: the answer is not the JSON object asked for, names an act that is not one or a confidence that
             is not a number from 0 to 1, or does not label each utterance in `asked` once.
     """
     try:
         answer, _ = json.JSONDecoder().raw_decode(completion[max(completion.find("{"), 0) :])
         entries = [(e["utterance"], e["act"], e["confidence"]) for e in answer["acts"]]
-    except (ValueError, KeyError, TypeError) as exc:
-        raise ContentFault(f"the answer is not the object of acts asked for ({type(exc).__name__})") from exc
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise InvalidReply(f"the answer is not the object of acts asked for ({type(exc).__name__})") from exc
     if any(type(i) is not int for i, _, _ in entries) or sorted(i for i, _, _ in entries) != sorted(asked):
-        raise ContentFault(f"the answer does not label each of the {len(asked)} utterances asked for once")
+        raise InvalidReply(f"the answer does not label each of the {len(asked)} utterances asked for once")
     for i, act, confidence in entries:
         if not isinstance(act, str) or act not in ACTS:
-            raise ContentFault(f"the answer gives utterance {i} an act that is not one of {list(ACTS)}")
+            raise InvalidReply(f"the answer gives utterance {i} an act that is not one of {list(ACTS)}")
         if type(confidence) not in (int, float) or not 0 <= confidence <= 1:
-            raise ContentFault(f"the answer gives utterance {i} a confidence that is not a number from 0 to 1")
+            raise InvalidReply(f"the answer gives utterance {i} a confidence that is not a number from 0 to 1")
     return {i: (act, float(confidence)) for i, act, confidence in entries}
 
 
@@ -82,11 +100,11 @@ class WholeAnswers:
         """Return the answer to `prompt`.
 
         Raises:
-            ContentFault: the answer was cut off at the token limit; it is neither repaired nor asked for again.
+            CutOff: the answer was cut off at the token limit.
         """
         text, cut_off = self.served.answer(prompt)
         if cut_off:
-            raise ContentFault(f"the answer was cut off at {MAX_NEW_TOKENS} tokens; ask for fewer utterances at a time")
+            raise CutOff
         return text
 
 
@@ -96,8 +114,18 @@ def load(init: Mapping[str, Any]) -> Any:  # noqa: ANN401 - a StubModel or Whole
     return StubModel() if init.get("stub") else WholeAnswers(state.model)
 
 
-def label(utterances: Sequence[Utterance], per_request: int, context: int, model: Any) -> list[Label]:  # noqa: ANN401
-    """Return the act of each utterance, given in start order: a backchannel's as it is, the others' from `model`."""
+def label(
+    utterances: Sequence[Utterance],
+    per_request: int,
+    context: int,
+    model: Any,  # noqa: ANN401 - a StubModel or WholeAnswers
+    counts: dict[str, int],
+) -> list[Label]:
+    """Return the act of each utterance, given in start order: a backchannel's as it is, the others' from `model`.
+
+    An invalid reply leaves all the utterances it was asked for `UNLABELLED` and is added to `counts`; it is neither
+    repaired nor asked for again.
+    """
     speakers = dict.fromkeys(u.speaker for u in utterances)
     names = {speaker: f"S{i}" for i, speaker in enumerate(speakers, 1)}
     asked = [i for i, u in enumerate(utterances) if not u.backchannel]
@@ -105,16 +133,27 @@ def label(utterances: Sequence[Utterance], per_request: int, context: int, model
     for at in range(0, len(asked), per_request):
         batch = asked[at : at + per_request]
         shown = {i: utterances[i] for i in range(max(0, batch[0] - context), batch[-1] + 1)}
-        found |= parse(model.generate(build_prompt(shown, batch, names)), batch)
+        try:
+            found |= parse(model.generate(build_prompt(shown, batch, names)), batch)
+        except InvalidReply as exc:
+            counts[INVALID] += 1
+            counts[CUT_OFF] += isinstance(exc, CutOff)
+            found |= dict.fromkeys(batch, UNLABELLED)
     return [found.get(i, BACKCHANNEL) for i in range(len(utterances))]
 
 
 def handle(state: Any, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ANN401
-    """Return one `{"outputs": {...}}` per item, or its error."""
+    """Return one `{"outputs": {...}, "notes": [<validation>]}` per item, or its error."""
     tuning = {name: ACT_SETTINGS[name] for name in ("utterances_per_request", "context_utterances")}
     tuning |= params.get("backend_params") or {}
 
-    def ask(utterances: Sequence[Utterance], lexicon: Lexicon) -> list[Label]:
-        return label(utterances, tuning["utterances_per_request"], tuning["context_utterances"], state)
+    def handled(item: dict[str, Any]) -> dict[str, Any]:
+        counts = {INVALID: 0, CUT_OFF: 0}
 
-    return handle_with(ask, items, params)
+        def ask(utterances: Sequence[Utterance], lexicon: Lexicon) -> list[Label]:  # noqa: ARG001 - a `Labeller`
+            return label(utterances, tuning["utterances_per_request"], tuning["context_utterances"], state, counts)
+
+        [result] = handle_with(ask, [item], params)
+        return {**result, "notes": [validation("vllm", counts)]} if "outputs" in result else result
+
+    return [handled(item) for item in items]

@@ -1,27 +1,31 @@
 """`text.dialogue_acts`: an act per utterance, by rules or by a served language model, and one per turn."""
 
 import json
+import math
 import re
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy
 import pytest
 from conversation_fixture import Line, column, of, run, said
 from senselab._api.packaged import CATALOGUE, PACKAGED
 from senselab.text.tasks.conversation import dialogue_acts_rules, dialogue_acts_vllm
-from senselab.text.tasks.conversation.dialogue_acts import ACTS
+from senselab.text.tasks.conversation.dialogue_acts import ACTS, MISSING
 from senselab.text.tasks.conversation.dialogue_acts_rules import CONFIDENCES, RULES
 from senselab.text.tasks.conversation.dialogue_acts_vllm_backend import VllmParams
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.catalogue import UnknownModel
+from senselab_core.runtime.execution.absence import AbsentCauses
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.keys import SINGLE, fixed_formation
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
-from senselab_worker.faults import ContentFault
 
 LONG = "I grew up in a small town by the coast and we moved"
 
@@ -129,15 +133,15 @@ def test_the_act_of_a_turn_that_says_something_is_not_its_opening_response() -> 
 class _Model:
     """A served model that calls every utterance asked for a directive, keeping the prompts."""
 
-    def __init__(self, answer: str | None = None) -> None:
-        self.answer, self.prompts = answer, list[str]()
+    def __init__(self) -> None:
+        self.prompts = list[str]()
 
     def generate(self, prompt: str) -> str:
-        """Return the fixed answer, else a directive for each utterance asked for."""
+        """Return a directive for each utterance asked for."""
         self.prompts.append(prompt)
         asked = [int(n) for n in re.findall(r"\d+", prompt.splitlines()[-1])]
         entries = [{"utterance": i, "act": "directive", "confidence": 0.8} for i in asked]
-        return self.answer or f"Here: {json.dumps({'acts': entries})}"
+        return f"Here: {json.dumps({'acts': entries})}"
 
 
 TALK = [("AB"[i % 2], float(i), i + 0.9, f"word{i} coast town.") for i in range(5)]
@@ -168,55 +172,128 @@ def test_a_served_model_is_not_asked_about_a_backchannel() -> None:
     assert model.prompts[0].splitlines()[-1].endswith(": 0")
 
 
-@pytest.mark.logic
-@pytest.mark.parametrize(
-    ("answer", "why"),
-    [
-        ("no idea about word0", "not the object"),
-        ('{"acts": 3}', "not the object"),
-        ('{"acts": []}', "once"),
-        ('{"acts": [{"utterance": true, "act": "statement", "confidence": 1}]}', "once"),
-        ('{"acts": [{"utterance": 0, "act": "word0", "confidence": 1}]}', "act that is not one"),
-        ('{"acts": [{"utterance": 0, "act": "statement", "confidence": 1.5}]}', "number from 0 to 1"),
-        ('{"acts": [{"utterance": 0, "act": "statement", "confidence": NaN}]}', "number from 0 to 1"),
-    ],
-)
-def test_an_answer_that_is_not_what_was_asked_is_a_content_fault(answer: str, why: str) -> None:
-    """No rule stands in for a bad answer, and the message quotes no words of the conversation."""
-    with pytest.raises(ContentFault, match=why) as raised:
-        run(dialogue_acts_vllm, said(TALK[0]), _Model(answer))
-    assert "word0" not in str(raised.value)
-
-
 class _Server:
-    """A server whose every reply is `content`, ended for `finish_reason`; it keeps what it was sent."""
+    """Answers as `_Model`; reply `bad` holds `answer` when given and ended for `finish`."""
 
-    def __init__(self, content: str, finish_reason: str) -> None:
-        self.body = {"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]}
+    def __init__(self, bad: int | None = None, answer: str | None = None, finish: str = "length") -> None:
+        self.model, self.bad, self.answer, self.finish = _Model(), bad, answer, finish
         self.sent: list[dict[str, Any]] = []
 
-    def chat(self, messages: list[dict[str, Any]], *, sampling: dict[str, Any]) -> SimpleNamespace:  # noqa: ARG002
+    def chat(self, messages: list[dict[str, Any]], *, sampling: dict[str, Any]) -> SimpleNamespace:
+        bad = len(self.sent) == self.bad
         self.sent.append(sampling)
-        return SimpleNamespace(body=self.body)
+        whole = self.model.generate(messages[0]["content"])
+        content = self.answer if bad and self.answer else whole
+        choice = {"message": {"content": content}, "finish_reason": self.finish if bad else "stop"}
+        return SimpleNamespace(body={"choices": [choice]})
+
+
+def _result(server: Any, *lines: Line) -> dict[str, Any]:  # noqa: ANN401
+    """Return the worker's result for the conversation `lines`, asked two utterances at a time."""
+    model = {"source": "hf", "id": "org/model", "identity": "0" * 40}
+    state = dialogue_acts_vllm.load({"model": model, "server": server})
+    item = {"id": "a", "inputs": {port: wire_form(value, READER) for port, value in said(*lines).items()}}
+    [result] = dialogue_acts_vllm.handle(state, [item], {"backend_params": {"utterances_per_request": 2}})
+    return result
+
+
+def _asked(server: _Server, *lines: Line) -> dict[str, Any]:
+    return {port: from_wire_form(value) for port, value in _result(server, *lines)["outputs"].items()}
+
+
+def _entries(*entries: tuple[object, object, object]) -> str:
+    return json.dumps({"acts": [{"utterance": i, "act": act, "confidence": c} for i, act, c in entries]})
+
+
+GOOD = (2, "directive", 0.8)
+
+
+def _second_reply_is_not_used(server: _Server, cut_off: int) -> None:
+    """The two utterances it was asked for have no act, the others keep theirs, and nothing is asked again."""
+    result = _result(server, *TALK)
+    acts = from_wire_form(result["outputs"]["acts"])
+    assert isinstance(acts, Intervals)
+    assert acts.label.tolist() == ["directive", "directive", MISSING, MISSING, "directive"]
+    assert numpy.isnan(column(acts, "confidence")).tolist() == [False, False, True, True, False]
+    assert len(server.sent) == 3
+    assert result["notes"] == [{"backend": "vllm", "counts": {"invalid_replies": 1, "cut_off": cut_off}}]
 
 
 @pytest.mark.logic
-def test_a_reply_cut_off_at_the_token_limit_is_refused_and_not_asked_again() -> None:
-    """It is named as cut off even when the object in it is whole, and the request holds no schema."""
-    whole = '{"acts": [{"utterance": 0, "act": "directive", "confidence": 0.8}]}'
-    model = {"source": "hf", "id": "org/model", "identity": "0" * 40}
+@pytest.mark.parametrize("answer", [None, _entries(GOOD)[:-8]], ids=["whole", "broken"])
+def test_a_reply_cut_off_at_the_token_limit_leaves_its_utterances_without_an_act(answer: str | None) -> None:
+    """All it was asked for, even when the object in it is whole; the request constrains no schema."""
+    server = _Server(1, answer)
+    _second_reply_is_not_used(server, cut_off=1)
+    assert [sorted(s) for s in server.sent] == [["max_tokens", "temperature"]] * 3
 
-    def asked(server: _Server) -> dict[str, Any]:
-        return run(dialogue_acts_vllm, said(TALK[0]), dialogue_acts_vllm.load({"model": model, "server": server}))
 
-    ended = _Server(whole, "stop")
-    assert asked(ended)["acts"].label.tolist() == ["directive"]
-    assert [sorted(s) for s in ended.sent] == [["max_tokens", "temperature"]]
-    for content in (whole, whole[:30]):
-        cut = _Server(content, "length")
-        with pytest.raises(ContentFault, match="cut off"):
-            asked(cut)
-        assert len(cut.sent) == 1
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param("no idea about it", id="no-object"),
+        pytest.param(_entries(GOOD, (3, "statement", 1))[:-8], id="broken-object"),
+        pytest.param('{"acts": ' * 100_000, id="endless-nesting"),
+        pytest.param('{"acts": 3}', id="no-list"),
+        pytest.param('{"acts": [{"utterance": 2, "act": "directive"}]}', id="no-confidence"),
+        pytest.param(_entries(GOOD), id="utterance-missing"),
+        pytest.param(_entries(GOOD, GOOD, (3, "statement", 1)), id="utterance-twice"),
+        pytest.param(_entries(GOOD, (4, "statement", 1)), id="utterance-not-asked"),
+        pytest.param(_entries(GOOD, ("3", "statement", 1)), id="utterance-no-number"),
+        pytest.param(_entries(GOOD, (3, "monologue", 1)), id="unknown-act"),
+        pytest.param(_entries(GOOD, (3, ["statement"], 1)), id="act-no-name"),
+        pytest.param(_entries(GOOD, (3, "statement", 1.5)), id="confidence-over-1"),
+        pytest.param(_entries(GOOD, (3, "statement", float("nan"))), id="confidence-nan"),
+        pytest.param(_entries(GOOD, (3, "statement", "high")), id="confidence-no-number"),
+    ],
+)
+def test_a_malformed_reply_leaves_its_utterances_without_an_act(answer: str) -> None:
+    """No rule stands in for it and the good entries beside the bad one are not used."""
+    _second_reply_is_not_used(_Server(1, answer, "stop"), cut_off=0)
+
+
+@pytest.mark.logic
+def test_a_run_whose_replies_are_all_valid_counts_none() -> None:
+    """The counts are there on every result."""
+    [note] = _result(_Server(), *TALK)["notes"]
+    assert note["counts"] == {"invalid_replies": 0, "cut_off": 0}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("fault", [ConnectionError("gone"), {"error": "no completion"}], ids=["request", "body"])
+def test_a_fault_of_the_server_stays_a_fault(fault: Exception | dict[str, str]) -> None:
+    """Only what a reply says is judged: a failed request, or a body without a completion, fails the item."""
+
+    class Failing(_Server):
+        def chat(self, messages: list[dict[str, Any]], *, sampling: dict[str, Any]) -> SimpleNamespace:  # noqa: ARG002
+            if isinstance(fault, Exception):
+                raise fault
+            return SimpleNamespace(body=fault)
+
+    result = _result(Failing(), *TALK)
+    assert "outputs" not in result and isinstance(result["error"], ConnectionError | ValueError)
+
+
+@pytest.mark.logic
+def test_what_follows_from_an_utterance_without_an_act_is_missing_too() -> None:
+    """Its turn's act, whether that turn ends in a question, and its speaker's counts; the others' are as they were."""
+    lines = [("A", 0.0, 2.0, "word0 coast. word1 town."), ("B", 3.0, 4.0, "word2 coast."), ("B", 9.0, 9.9, "word3.")]
+    whole, cut = _asked(_Server(), *lines), _asked(_Server(1), *lines)
+    assert whole["acts"].label.tolist() == ["directive"] * 4
+    assert cut["turn_acts"].label.tolist() == ["directive", *[MISSING] * (len(cut["turn_acts"].label) - 1)]
+    ends = column(cut["turns"], "ends_in_question")
+    assert ends[0] == 0 and all(map(math.isnan, ends[1:]))
+    assert of(cut["by_speaker"], "A") == of(whole["by_speaker"], "A")
+    assert all(map(math.isnan, of(cut["by_speaker"], "B").values()))
+
+
+@pytest.mark.logic
+def test_the_cause_of_a_missing_act_is_one_of_the_vocabulary() -> None:
+    """The label is `<class>:<cause>`, as `signal.place` writes an absence."""
+    kind, cause = MISSING.split(":")
+    causes = AbsentCauses.load_default()
+    assert kind == "content" and cause in causes.content
 
 
 @pytest.mark.logic

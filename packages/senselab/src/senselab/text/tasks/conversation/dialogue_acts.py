@@ -1,5 +1,6 @@
 """`text.dialogue_acts`: the task, its acts, and what its backends share once each utterance has an act."""
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from importlib import resources
 from typing import Any
@@ -28,8 +29,13 @@ _SUBSTANTIVE = QUESTIONS | {"directive", "statement"}
 BACKCHANNEL = ("backchannel", float(ACT_SETTINGS["backchannel_confidence"]))
 """The act and confidence of a contribution that is a backchannel."""
 
+MISSING = "content:invalid-reply"
+"""The label of an utterance without an act, `<class>:<cause>` of its absence, as `signal.place` writes one."""
+
 Label = tuple[str, float]
 """An act and the confidence in it."""
+UNLABELLED: Label = (MISSING, float("nan"))
+"""What a backend gives an utterance whose act the model's reply does not hold."""
 Labeller = Callable[[Sequence[Utterance], Lexicon], Sequence[Label]]
 """A backend's labels for the utterances of one item, in start order."""
 
@@ -65,7 +71,12 @@ class DialogueActs:
     of each speaker.
 
     The backend `rules` reads an English lexicon and punctuation; its confidence is the strength of the rule, not a
-    probability. The backend `vllm` asks a language model, and runs when `model` names one.
+    probability. The backend `vllm` asks a language model, and runs when `model` names one. No act is taken from a
+    reply of the model that is cut off at the token limit or is not the answer asked for, and it is not asked again:
+    each utterance asked for is labelled `content:invalid-reply`, its `confidence` NaN, and so is its turn in
+    `turn_acts`. `ends_in_question` is NaN when the turn's last utterance is one, and so are all of its speaker's
+    counts. The other utterances keep their acts. The counts of invalid and cut-off replies are in the result's
+    provenance.
 
     Limits: on 1 594 human-tagged utterances of 100 telephone conversations (Switchboard Dialog Act Corpus), `rules`
     gives the human's act to 88.5%, where always answering `statement` gives it to 60.7%. It finds 18 of 111
@@ -83,15 +94,21 @@ def turn_act(utterances: Sequence[tuple[Utterance, str]], lexicon: Lexicon, min_
     """Return the act of a turn from its `utterances`, each with its act: the first of `ACTS` among those that count.
 
     An agreement or a backchannel does not count in a turn with a question, directive or statement of at least
-    `min_words` content words.
+    `min_words` content words. With an utterance `MISSING` its act, the turn's is `MISSING`: that act may come first.
     """
     substantive = any(a in _SUBSTANTIVE and len(lexicon.content(u.tokens)) >= min_words for u, a in utterances)
     acts = [a for _, a in utterances]
+    if MISSING in acts:
+        return MISSING
     counted = [a for a in acts if not (substantive and a in RESPONSES)]
     return next(act for act in ACTS if act in (counted or acts))
 
 
-def _with_questions(turns: Intervals, asked: Sequence[bool]) -> Intervals:
+def _asks(act: str) -> float:
+    return math.nan if act == MISSING else float(act in QUESTIONS)
+
+
+def _with_questions(turns: Intervals, asked: Sequence[float]) -> Intervals:
     kept = {
         name: (unit, _table.column(turns, name))
         for name, unit in zip(turns.value_names, turns.value_units, strict=True)
@@ -103,16 +120,19 @@ def _with_questions(turns: Intervals, asked: Sequence[bool]) -> Intervals:
 
 
 def _by_speaker(turns: Intervals, speaker: numpy.ndarray, acts: numpy.ndarray) -> Intervals:
-    questions, minutes = numpy.isin(acts, sorted(QUESTIONS)), _table.minutes_of(turns)
+    minutes, missing = _table.minutes_of(turns), acts == MISSING
 
-    def counted(act: str) -> Any:  # noqa: ANN401 - a function of the speaker
-        return lambda s: numpy.sum((speaker == s) & (acts == act))
+    def counted(*wanted: str) -> Any:  # noqa: ANN401 - a function of the speaker
+        found = numpy.isin(acts, wanted)
+        return lambda s: math.nan if missing[speaker == s].any() else numpy.sum((speaker == s) & found)
+
+    questions = counted(*sorted(QUESTIONS))
 
     return _table.per_speaker(
         _table.speakers_of(turns.label),
         {
-            "questions": ("count", lambda s: numpy.sum((speaker == s) & questions)),
-            "questions_per_min": ("1/min", lambda s: _table.ratio(numpy.sum((speaker == s) & questions), minutes)),
+            "questions": ("count", questions),
+            "questions_per_min": ("1/min", lambda s: _table.ratio(questions(s), minutes)),
             **{act: ("count", counted(act)) for act in ACTS},
         },
         turns,
@@ -147,7 +167,7 @@ def labelled(inputs: Mapping[str, Any], params: DialogueActsParams, label: Label
         "turn_acts": _table.table(
             turns.start_ns, turns.end_ns, numpy.array(turn_acts, dtype=str), {"turn": turn_column}, turns
         ),
-        "turns": _with_questions(turns, [pairs[-1][1] in QUESTIONS for pairs in of_turn.values()]),
+        "turns": _with_questions(turns, [_asks(pairs[-1][1]) for pairs in of_turn.values()]),
         "by_speaker": _by_speaker(turns, numpy.array([u.speaker for u in utterances], turns.label.dtype), acts),
     }
 

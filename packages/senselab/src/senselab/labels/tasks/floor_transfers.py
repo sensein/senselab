@@ -36,9 +36,14 @@ class FloorTransfers:
 
     `transfers` has one row per change, over the gap or the overlap, labelled `gap`, `overlap` or `no_gap_no_overlap`:
     `offset_s` is the next turn's start less the previous turn's end (negative in an overlap), `from_turn` and
-    `to_turn` are the rows of `turns`, and `after_question` is the previous turn's `ends_in_question`, NaN when
-    `turns` has no such column. `by_speaker` has one row per speaker, over the changes that gave them the floor: their
-    count, the mean and median offset, the share of each label, and the same for the changes after a question.
+    `to_turn` are the rows of `turns`, and `after_question` is the previous turn's `ends_in_question`, NaN when that
+    is missing or `turns` has no such column. `by_speaker` has one row per speaker, over the changes that gave them the
+    floor: their count, the mean and median offset, the share of each label, and the same for the changes after a
+    question.
+    `answers` is NaN when it is not known of each of them whether it followed one.
+
+    Limits: the mean and median offset of the answers cover the changes known to follow a question only. Where
+    `ends_in_question` is missing, an answer may be left out of them, and `answers` is NaN to say so.
     """
 
     inputs = {"turns": Intervals}
@@ -92,7 +97,10 @@ def by_speaker(turns: Intervals, transfers: Intervals) -> Intervals:
     def share(kind: str) -> Any:  # noqa: ANN401 - a function of the speaker
         return lambda s: _table.ratio(numpy.sum((taker == s) & (transfers.label == kind)), numpy.sum(taker == s))
 
-    known = _table.ENDS_IN_QUESTION in turns.value_names
+    def answered(speaker: object) -> float:
+        known = _table.ENDS_IN_QUESTION in turns.value_names and not numpy.isnan(asked[taker == speaker]).any()
+        return len(answers(speaker)) if known else numpy.nan
+
     return _table.per_speaker(
         _table.speakers_of(turns.label),
         {
@@ -102,7 +110,7 @@ def by_speaker(turns: Intervals, transfers: Intervals) -> Intervals:
             "gap_share": ("1", share(GAP)),
             "overlap_share": ("1", share(OVERLAP)),
             "no_gap_no_overlap_share": ("1", share(NEITHER)),
-            "answers": ("count", lambda s: len(answers(s)) if known else numpy.nan),
+            "answers": ("count", answered),
             "answer_offset_mean_s": ("s", lambda s: _table.mean(answers(s))),
             "answer_offset_median_s": ("s", lambda s: _table.median(answers(s))),
         },
