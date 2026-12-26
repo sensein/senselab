@@ -1591,3 +1591,196 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/video/data/tiles.yaml
+
+None of these values is fitted to labelled calls. "1.x prior" is a value 1.x's `data/defaults.yaml` or its spec gave with
+a reason, which is repeated here; "1.x literal" is a number 1.x had in code with no derivation. Both are inherited and
+unfitted. The two measurements quoted were made in 1.x, on synthetic clips.
+
+### sample_frames
+
+48, a 1.x prior with no reason given.
+
+### sample_margin
+
+0.01, a 1.x literal: the first and last hundredth of the video is not sampled.
+
+### analysis_width
+
+960, a 1.x prior from one measurement: a 4-pixel gutter between two 1280 x 720 tiles merged at 640, where scaling leaves
+it 2 pixels, and separated at 960.
+
+### dark_level
+
+0.16, a 1.x prior: a call's canvas is about RGB 26, 0.10 of full scale, and a lit scene is brighter than 0.16.
+
+### gutter_fraction
+
+0.97, a 1.x prior: a gutter is dark over nearly its whole extent, and 3 % tolerates compression noise.
+
+### min_tile_fraction
+
+0.12, a 1.x prior: it rejects slivers and keeps the strip of thumbnails of a speaker view, about 0.15 of the height, whose
+tiles are what tell that view from the gallery.
+
+### match_iou
+
+0.90, a 1.x prior with no reason given.
+
+### signature_fraction
+
+0.02, a 1.x literal.
+
+### refine_iou
+
+0.5, a 1.x literal.
+
+### equalize_tolerance
+
+0.1, a 1.x literal.
+
+### label_width_fraction
+
+0.30, a 1.x prior: a name label was about 0.21 of a 960 x 540 tile's width, and the rest is margin.
+
+### label_height_fraction
+
+0.08, a 1.x prior: the same label was about 0.06 of the tile's height.
+
+### border_inset_fraction
+
+0.012, a 1.x prior: the border round the active speaker is 3 to 4 pixels of a 540-pixel tile, and this is 6 of them.
+
+### split
+
+- `sample_frames` 12: 1.x prior with no reason given.
+- `width` 1920: 1.x prior; a 1-pixel gutter in a 1080p recording still exists at that width.
+- `aspects` 16:9 and 4:3: 1.x prior; a call crops a participant's video to fill its tile, so these are the shapes seen.
+- `aspect_tolerance` 0.05 and `max_grid` 4: 1.x priors. The merged pair that prompted the split was 1.9 % off 16:9.
+- `seam_search_fraction` 0.04 and `seam_max_gutter_px` 8: 1.x priors with no reason given.
+- `seam_min_z` 8 and `seam_dominance` 3: 1.x priors checked on one encoded synthetic pair, where macroblock edges scored
+  13 to 16 (99th percentile 13.6) and the true boundary 193. The multiple is what binds; 8 is a floor. Without it a grid
+  on block edges was accepted.
+- `seam_percentile` 99, `seam_lags` 1 and 3, `seam_band_inset` 0.05: 1.x literals.
+- `face_width` 960, `face_min_fraction` 0.5 and `face_max_straddle` 0.2: 1.x priors with no reason given.
+- `face_scale_step` 1.1 and `face_neighbours` 5: 1.x literals.
+- `face_gap_widths` 1.0: 1.x prior; groups of faces are apart by more than one median face.
+- `face_cell_aspects` 1.25 to 2.0: 1.x prior; 4:3 less 6 % to 16:9 and 12 %. It admits the 1.63 cells of one observed call
+  and refuses to part two people who share one 16:9 camera, whose halves would be 0.89.
+
+## packages/senselab/src/senselab/video/data/face_landmarks.yaml
+
+Inherited from 1.x and unfitted, but for the meaning of the rate.
+
+### max_fps
+
+8, 1.x's `fps`: it keeps nods and shakes, 0.5 to 4 Hz, within the sampling limit and catches most blinks once. 16 suits
+blink counts. Here it is an upper bound, because a rate must divide the video's exactly: a 30 fps video is read at 7.5,
+which places a 4 Hz movement just above the limit of 3.75 Hz.
+
+### tile_width
+
+640, a 1.x prior: above the model's own inputs of 128 to 256 pixels.
+
+### motion_width
+
+160, a 1.x prior with no reason given. 1.x thinned every tile by one stride, set by the widest; here each tile has its own.
+
+### num_faces
+
+1, a 1.x prior: a tile shows one participant.
+
+### min_face_detection_confidence
+
+0.5, MediaPipe's default, as in 1.x.
+
+### min_face_presence_confidence
+
+0.5, MediaPipe's default, as in 1.x.
+
+### min_tracking_confidence
+
+0.5, MediaPipe's default, as in 1.x.
+
+## packages/senselab/src/senselab/video/data/gaze.yaml
+
+Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a camera.
+
+### eye_gain_deg
+
+60: the iris centre moves about 0.25 of an eye width over about 15 degrees.
+
+### eye_vertical_neutral
+
+-0.10: a level gaze sat at -0.10 to -0.17 eye widths in one 1.x development clip, the iris centre being above the line of
+the corners. The value is the near end of that range.
+
+### sigma_deg
+
+10, a 1.x prior with no reason given.
+
+## packages/senselab/src/senselab/video/data/facial_affect.yaml
+
+Inherited from 1.x and unfitted.
+
+### max_fps
+
+2, 1.x's `fps`, set by throughput: expression changes over seconds, and 1.x read two tiles at about 7.5 times real time at
+this rate on one laptop. Here it is an upper bound, as for the landmarks.
+
+### tile_width
+
+480, a 1.x prior: it keeps a typical face above the model's 256-pixel crop.
+
+### batch_size
+
+16, set in 1.x to bound memory on one shared laptop, where 32 was no faster. It is not measured on CUDA.
+
+### face_detection_threshold
+
+0.5, a 1.x prior with no reason given; it is also py-feat's default.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
+
+- `opencv`: `opencv-python-headless` below 5, because OpenCV 5 moves the Haar cascades out of the main package; from 4.10,
+  a floor that is not tested.
+- `mediapipe-face`: `mediapipe` 1.1.1, and `pyfeat`: `py-feat` 2.1.5, 1.x's pins. The other bounds are those of the
+  `av` and `video-transformers` envs, with `huggingface-hub` from 1.0; none is tested below the lock.
+
+## packages/senselab/tests/video/facial_analysis_env_test.py
+
+### The call
+
+`FPS` 10, `FRAMES` 45 and `OFF` 30 are choices for a short run: 90 tiles, with a third of the call after the second camera
+goes off. `TILES` and `SIZE` draw two 632 x 356 tiles, near 16:9, on a 1280 x 720 canvas with an 8-pixel gutter, which is
+wide enough for the gutter rule, so the split and its face detector do not run here. The photograph is enlarged three
+times, so its face is about 200 pixels wide. The mean of 120 of the camera that is off is above `dark_level`.
+
+### Bounds
+
+- `CLOSE` 1e-2, relative and absolute, is a **placeholder**: agreement with 1.x has not been measured. The test prints the
+  largest differences, from which it is to be replaced.
+- 0.9 of the frames that show a face give one, and one frame of delay when a camera goes off: chosen, not measured. The
+  delay allows for a tracker that holds a face for a frame.
+- A tile found is at least 0.95 of the drawn side. The border inset takes 0.012 of the short side at each end, so about
+  0.976 is left of the height; the rest is for codec blur.
+- The emotions sum to 1 within 1e-3: they are a softmax in float32, so the bound is loose; chosen.
+
+## packages/senselab/tests/video/tiles_test.py
+
+`data/tiles_1x.json` is 1.x's output at the commit the file names, on the ten cases of `gallery_fixture.py`, whose tile
+positions, gray means and six frames follow 1.x's own tests and are inputs. The test asks for equal boxes, and for equal confidences to
+pytest's default tolerance. The encoded call allows 10 pixels a side at half size, chosen: it holds the border inset, codec
+blur and the rounding of the analysis scale. `SETTINGS` and `PAIR` are inputs.
+
+## packages/senselab/tests/video (tile_rows, tile_frames, face_landmarks, gaze and facial_affect tests)
+
+Their numbers are inputs, or values computed by hand from them: a 20 degree rotation, an iris a fifth of an eye off centre,
+faces of a set size, frames of the 25 fps synthetic video. The tolerances 1e-6 degrees and 1e-9 are for rounding in float64.
+A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames give 7; at most 2 is every 13th, so 2.
+
+## benchmarks/exit/orcd/step-facial-analysis.sh
+
+3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
+as a **placeholder**: neither run has been made.
