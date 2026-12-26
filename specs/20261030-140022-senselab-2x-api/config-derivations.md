@@ -2179,6 +2179,18 @@ matters is not known. The rate was picked on the clips the test uses, so the tes
 with windows of 30 s, was not measured for the drift. One of the eight replies at
 6 fps also held an event that was not there, 18.5 to 20.1 s. The test asks for the true events and does not count extra ones.
 
+The test itself then ran whole (job 34692554, one H100) and passed. Every video was refused once and every reply equalled those of its halves. Events within 1 s:
+
+| Event | First half | Second half | Near the split | All |
+|---|---|---|---|---|
+| Square, silent, 640x360, 6 fps | 8 of 8 | 6 of 8 | 3 of 5 | 17 of 21 |
+| Tone, 1280x720, 2 fps | 7 of 8 | 6 of 8 | 5 of 5 | 18 of 21 |
+| Square, silent, 1280x720, 2 fps (counted only) | 6 of 8 | 0 of 8 | 4 of 5 | 10 of 21 |
+
+The silent 640x360 videos hold the events for which the halves job gave 21 of 21. One second half came back as 20 made-up events of 0.5 s, one a second, and lost its
+three events. One event near the split, 16.9 to 19.9 s, came back as 15 to 17 s and 19 to 20 s. The halves job drew and encoded each half as a video of its own,
+so the pictures differ in small details. That such details tip the model is a reading and was not tested. Three groups are at the mark's limit of 2 missed.
+
 ## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
 
 Version 2: a regular frame may read before its instant by the shared chooser's tolerance, 0.1 ms or half a tick, where version 1
