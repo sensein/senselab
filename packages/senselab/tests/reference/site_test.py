@@ -383,8 +383,8 @@ def test_a_current_record_shows_its_output_with_what_ran(tmp_path: Path) -> None
         "SPEAKER_00: 0.00-4.21 s",
         "c" * 12,
         "a" * 12,
-        "<code>audio.diarize</code> v<code>2</code>",
-        "<code>pyannote</code>",
+        "`audio.diarize` v`2`",
+        "`pyannote`",
         "cpu",
         "m@ddd",
     ):
@@ -417,33 +417,43 @@ def test_a_failed_or_missing_record_shows_no_output(tmp_path: Path) -> None:
     assert "not been recorded" in _site.recorded_output(tmp_path / "absent.json", "src", "a" * 40)
 
 
+HOSTILE = "[y](javascript:alert(2)) ![i](http://e.x/a.png) *z* <script>alert(1)</script> <img src=x onerror=1> ``"
+"""Markdown and HTML that must stay text wherever a record field is shown."""
+
+
 @pytest.mark.logic
-def test_markup_in_any_record_field_renders_inert(tmp_path: Path) -> None:
-    """Every record field is escaped: a fence, a script or an image in stdout, a model or a link stays text."""
-    hostile = "```\n</code></pre><script>alert(1)</script>"
+def test_markup_in_any_record_field_renders_inert_through_the_docs_renderer(tmp_path: Path) -> None:
+    """Every record field, rendered as the docs render it, gives no link, image, emphasis or script.
+
+    The page's markdown is also the `.md` copy and part of `llms-full.txt`, so it is checked rendered as well; it holds
+    the text itself, not HTML entities.
+    """
+    pdoc_html = pytest.importorskip("pdoc.render_helpers")
     path = _record(
         tmp_path,
         "src",
-        stdout=hostile,
+        stdout="don't ``` " + HOSTILE,
+        started=HOSTILE,
         ci_run="javascript:alert(1)",
-        platform={"system": "<b>x</b>"},
+        platform={"system": HOSTILE},
         calls=[
             {
-                "task": "<i>t</i>",
-                "version": "1",
-                "backend": "`b`",
-                "backend_version": "1",
-                "device": "<u>d</u>",
-                "model": "<img src=x onerror=alert(1)>",
+                "task": HOSTILE,
+                "version": HOSTILE,
+                "backend": HOSTILE,
+                "backend_version": HOSTILE,
+                "device": HOSTILE,
+                "model": HOSTILE,
                 "model_given": True,
             }
         ],
     )
-    shown = _site.recorded_output(path, "src", "a" * 40)
-    for markup in ("<script", "<img", "<b>", "<i>", "<u>", "](javascript"):
-        assert markup not in shown, markup
-    assert shown.count("</code></pre>") == 1 and shown.endswith("</code></pre>")
-    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in shown
+    markdown = _site.recorded_output(path, "src", "f" * 40)
+    assert "don't" in markdown and "&#x27;" not in markdown and "&lt;" not in markdown
+    rendered = str(pdoc_html.to_html(markdown))
+    for live in ("<a ", "<img", "<em", "<script"):
+        assert live not in rendered, live
+    assert "<pre>" in rendered
 
 
 def _example(root: Path, name: str, runs_on: str) -> str:
@@ -453,6 +463,7 @@ def _example(root: Path, name: str, runs_on: str) -> str:
     return source
 
 
+@pytest.mark.logic
 @pytest.mark.logic
 def test_a_gpu_example_shows_its_committed_record_and_a_cpu_example_its_ci_record(tmp_path: Path) -> None:
     """A GPU example reads `RECORDS` (committed, from the cluster); a CPU example reads `OUTPUTS` (CI artifacts)."""

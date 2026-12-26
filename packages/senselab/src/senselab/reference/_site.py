@@ -4,7 +4,6 @@
 """
 
 import hashlib
-import html
 import importlib
 import json
 import os
@@ -315,9 +314,25 @@ def example_slot(root: Path, question: str, commit: str) -> str:
     )
 
 
+def _longest_run(text: str, mark: str) -> int:
+    return max((len(run) for run in re.findall(f"{re.escape(mark)}+", text)), default=0)
+
+
 def _text(value: object) -> str:
-    """Return `value` as inert inline HTML: escaped, in a code element."""
-    return f"<code>{html.escape(str(value))}</code>"
+    """Return `value` as a markdown code span, which markdown renders as literal text.
+
+    The span's backticks outnumber any run of them in the value, and a line break becomes a space.
+    """
+    text = " ".join(str(value).splitlines())
+    ticks = "`" * (_longest_run(text, "`") + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") or not text.strip() else ""
+    return f"{ticks}{pad}{text}{pad}{ticks}"
+
+
+def _literal_block(text: str) -> str:
+    """Return `text` as a fenced block whose fence is longer than any backtick run in it: literal in markdown."""
+    fence = "`" * max(3, _longest_run(text, "`") + 1)
+    return f"{fence}text\n{text.rstrip()}\n{fence}"
 
 
 def _call_text(call: Mapping[str, Any]) -> str:
@@ -333,7 +348,7 @@ def recorded_output(path: Path, source: str, commit: str) -> str:
     A record of another example source or dataset revision is stale and its output is not shown; one made at another
     commit, or from a checkout with local modifications, says so. Otherwise the output, with what ran: the commit run
     (a pull request's merge commit) and the one it was built from, the dataset revision and each call's task,
-    backend, device and model. Every field of the record is escaped, so it renders as text.
+    backend, device and model. Every field is a code span or a fenced block, so markdown renders it as text.
     """
     if not path.is_file():
         return "_Its output has not been recorded in this build._"
@@ -360,7 +375,7 @@ def recorded_output(path: Path, source: str, commit: str) -> str:
     return (
         f"Output, recorded by {where} on {_text(run['started'])}: senselab {_text(run['senselab_commit'][:12])} "
         f"(built from {_text(run['source_commit'][:12])}), dataset revision {_text(run['dataset']['revision'][:12])}; "
-        f"calls: {calls}.{caveat}\n\n<pre><code>{html.escape(str(run['stdout']).rstrip())}</code></pre>"
+        f"calls: {calls}.{caveat}\n\n{_literal_block(str(run['stdout']))}"
     )
 
 
