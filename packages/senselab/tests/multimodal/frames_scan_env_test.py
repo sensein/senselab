@@ -117,6 +117,6 @@ def test_pyav_refuses_a_position_past_the_end_and_a_file_that_changed(in_env: In
     video = wire_form(synth_video(tmp_path / "v.avi", frames=FRAMES, seed=1))
     synth_video(tmp_path / "other.avi", frames=FRAMES, seed=2)
     past = [(video, [FRAMES], {"sparse": sparse}, None) for sparse in (False, True)]
-    *ends, changed = in_env(SCAN, [*past, (video, [0], {}, tmp_path / "other.avi")])
+    *ends, changed = in_env(SCAN, [*past, (video, [0], {}, str(tmp_path / "other.avi"))])
     assert all(isinstance(fault, str) and f"holds {FRAMES} frames" in fault for fault in ends), ends
     assert isinstance(changed, str), "the scan read a file other than the one stamped"
