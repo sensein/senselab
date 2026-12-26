@@ -61,12 +61,21 @@ import senselab.video.tasks.embeddings.transformers_backend
 import senselab.video.tasks.localize_events.api
 import senselab.video.tasks.localize_events.vllm_backend
 import senselab.labels.tasks.membership
+import senselab.labels.tasks.floor_transfers
+import senselab.labels.tasks.overlaps
+import senselab.labels.tasks.entrainment
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
 import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
 import senselab.text.tasks.pii_spans.transformers_backend
+import senselab.text.tasks.conversation.turns
+import senselab.text.tasks.conversation.dialogue_acts
+import senselab.text.tasks.conversation.dialogue_acts_rules
+import senselab.text.tasks.conversation.dialogue_acts_vllm_backend
+import senselab.text.tasks.conversation.disfluencies
+import senselab.text.tasks.conversation.turn_markers
 
 from collections.abc import Mapping
 from os import PathLike
@@ -1322,6 +1331,273 @@ class labels:
             top_k=top_k,
             backend_params=backend_params,
         )(scores)
+
+    class FloorTransfers(ConfiguredTask):
+        """The configured, immutable task labels.floor_transfers v1 (transform): turns -> transfers, by_speaker."""
+
+        name = "labels.floor_transfers"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            no_gap_no_overlap_s: float = 0.05,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "no_gap_no_overlap_s": no_gap_no_overlap_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            no_gap_no_overlap_s: float = UNSET,
+        ) -> "labels.FloorTransfers":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "no_gap_no_overlap_s": no_gap_no_overlap_s,
+                },
+            )
+
+        def call(
+            self,
+            turns: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "turns": turns,
+                },
+            )
+
+        def __call__(
+            self,
+            turns: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "turns": turns,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def floor_transfers(
+        turns: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        no_gap_no_overlap_s: float = 0.05,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `labels.FloorTransfers` on the inputs: exactly `labels.FloorTransfers(model, **params)(...)`."""
+        return _labels_FloorTransfers(
+            model,
+            no_gap_no_overlap_s=no_gap_no_overlap_s,
+            backend_params=backend_params,
+        )(turns)
+
+    class Overlaps(ConfiguredTask):
+        """The configured, immutable task labels.overlaps v1 (transform): spans -> overlaps, by_speaker."""
+
+        name = "labels.overlaps"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            terminal_window_s: float = 0.5,
+            yield_window_s: float = 2.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "terminal_window_s": terminal_window_s,
+                    "yield_window_s": yield_window_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            terminal_window_s: float = UNSET,
+            yield_window_s: float = UNSET,
+        ) -> "labels.Overlaps":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "terminal_window_s": terminal_window_s,
+                    "yield_window_s": yield_window_s,
+                },
+            )
+
+        def call(
+            self,
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def overlaps(
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        terminal_window_s: float = 0.5,
+        yield_window_s: float = 2.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `labels.Overlaps` on the inputs: exactly `labels.Overlaps(model, **params)(...)`."""
+        return _labels_Overlaps(
+            model,
+            terminal_window_s=terminal_window_s,
+            yield_window_s=yield_window_s,
+            backend_params=backend_params,
+        )(spans)
+
+    class Entrainment(ConfiguredTask):
+        """The configured, immutable task labels.entrainment v1 (transform): turns -> entrainment."""
+
+        name = "labels.entrainment"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            features: tuple[str, ...] | None = None,
+            n_surrogates: int = 1000,
+            seed: int = 0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "features": features,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            features: tuple[str, ...] | None = UNSET,
+            n_surrogates: int = UNSET,
+            seed: int = UNSET,
+        ) -> "labels.Entrainment":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "features": features,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+            )
+
+        def call(
+            self,
+            turns: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "turns": turns,
+                },
+            )
+
+        def __call__(
+            self,
+            turns: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "turns": turns,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def entrainment(
+        turns: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        features: tuple[str, ...] | None = None,
+        n_surrogates: int = 1000,
+        seed: int = 0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `labels.Entrainment` on the inputs: exactly `labels.Entrainment(model, **params)(...)`."""
+        return _labels_Entrainment(
+            model,
+            features=features,
+            n_surrogates=n_surrogates,
+            seed=seed,
+            backend_params=backend_params,
+        )(turns)
 
 
 class metrics:
@@ -3832,6 +4108,412 @@ class text:
             backend_params=backend_params,
         )(text)
 
+    class Turns(ConfiguredTask):
+        """The configured, immutable task text.turns v1 (transform): transcript, speakers -> transcript, turns, units, by_speaker."""
+
+        name = "text.turns"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+            pause_s: float = 0.2,
+            backchannel_max_s: float = 1.0,
+            backchannel_max_words: int = 3,
+            backchannel_window_s: float = 1.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "lexicon": lexicon,
+                    "pause_s": pause_s,
+                    "backchannel_max_s": backchannel_max_s,
+                    "backchannel_max_words": backchannel_max_words,
+                    "backchannel_window_s": backchannel_window_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+            pause_s: float = UNSET,
+            backchannel_max_s: float = UNSET,
+            backchannel_max_words: int = UNSET,
+            backchannel_window_s: float = UNSET,
+        ) -> "text.Turns":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "lexicon": lexicon,
+                    "pause_s": pause_s,
+                    "backchannel_max_s": backchannel_max_s,
+                    "backchannel_max_words": backchannel_max_words,
+                    "backchannel_window_s": backchannel_window_s,
+                },
+            )
+
+        def call(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def __call__(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def turns(
+        transcript: Transcript | str | PathLike[str],
+        speakers: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        lexicon: dict[str, tuple[str, ...]] = UNSET,
+        pause_s: float = 0.2,
+        backchannel_max_s: float = 1.0,
+        backchannel_max_words: int = 3,
+        backchannel_window_s: float = 1.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.Turns` on the inputs: exactly `text.Turns(model, **params)(...)`."""
+        return _text_Turns(
+            model,
+            lexicon=lexicon,
+            pause_s=pause_s,
+            backchannel_max_s=backchannel_max_s,
+            backchannel_max_words=backchannel_max_words,
+            backchannel_window_s=backchannel_window_s,
+            backend_params=backend_params,
+        )(transcript, speakers)
+
+    class DialogueActs(ConfiguredTask):
+        """The configured, immutable task text.dialogue_acts v1 (transform): transcript, speakers -> acts, turn_acts, turns, by_speaker."""
+
+        name = "text.dialogue_acts"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+            substantive_min_words: int = 2,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "lexicon": lexicon,
+                    "substantive_min_words": substantive_min_words,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+            substantive_min_words: int = UNSET,
+        ) -> "text.DialogueActs":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "lexicon": lexicon,
+                    "substantive_min_words": substantive_min_words,
+                },
+            )
+
+        def call(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def __call__(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def dialogue_acts(
+        transcript: Transcript | str | PathLike[str],
+        speakers: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        lexicon: dict[str, tuple[str, ...]] = UNSET,
+        substantive_min_words: int = 2,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.DialogueActs` on the inputs: exactly `text.DialogueActs(model, **params)(...)`."""
+        return _text_DialogueActs(
+            model,
+            lexicon=lexicon,
+            substantive_min_words=substantive_min_words,
+            backend_params=backend_params,
+        )(transcript, speakers)
+
+    class Disfluencies(ConfiguredTask):
+        """The configured, immutable task text.disfluencies v1 (transform): transcript, speakers -> disfluencies, by_speaker."""
+
+        name = "text.disfluencies"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+            repetition_max_words: int = 3,
+            prolongation_z: float = 2.0,
+            prolongation_min_words: int = 10,
+            silent_pause_s: float = 0.2,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "lexicon": lexicon,
+                    "repetition_max_words": repetition_max_words,
+                    "prolongation_z": prolongation_z,
+                    "prolongation_min_words": prolongation_min_words,
+                    "silent_pause_s": silent_pause_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+            repetition_max_words: int = UNSET,
+            prolongation_z: float = UNSET,
+            prolongation_min_words: int = UNSET,
+            silent_pause_s: float = UNSET,
+        ) -> "text.Disfluencies":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "lexicon": lexicon,
+                    "repetition_max_words": repetition_max_words,
+                    "prolongation_z": prolongation_z,
+                    "prolongation_min_words": prolongation_min_words,
+                    "silent_pause_s": silent_pause_s,
+                },
+            )
+
+        def call(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def __call__(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def disfluencies(
+        transcript: Transcript | str | PathLike[str],
+        speakers: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        lexicon: dict[str, tuple[str, ...]] = UNSET,
+        repetition_max_words: int = 3,
+        prolongation_z: float = 2.0,
+        prolongation_min_words: int = 10,
+        silent_pause_s: float = 0.2,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.Disfluencies` on the inputs: exactly `text.Disfluencies(model, **params)(...)`."""
+        return _text_Disfluencies(
+            model,
+            lexicon=lexicon,
+            repetition_max_words=repetition_max_words,
+            prolongation_z=prolongation_z,
+            prolongation_min_words=prolongation_min_words,
+            silent_pause_s=silent_pause_s,
+            backend_params=backend_params,
+        )(transcript, speakers)
+
+    class TurnMarkers(ConfiguredTask):
+        """The configured, immutable task text.turn_markers v1 (transform): transcript, speakers -> markers, by_speaker."""
+
+        name = "text.turn_markers"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "lexicon": lexicon,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            lexicon: dict[str, tuple[str, ...]] = UNSET,
+        ) -> "text.TurnMarkers":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "lexicon": lexicon,
+                },
+            )
+
+        def call(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def __call__(
+            self,
+            transcript: Transcript | str | PathLike[str],
+            speakers: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "transcript": transcript,
+                    "speakers": speakers,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def turn_markers(
+        transcript: Transcript | str | PathLike[str],
+        speakers: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        lexicon: dict[str, tuple[str, ...]] = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.TurnMarkers` on the inputs: exactly `text.TurnMarkers(model, **params)(...)`."""
+        return _text_TurnMarkers(
+            model,
+            lexicon=lexicon,
+            backend_params=backend_params,
+        )(transcript, speakers)
+
 
 class video:
     """The `video.*` tasks."""
@@ -4212,7 +4894,10 @@ _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_VoiceFeatures = audio.VoiceFeatures
+_labels_Entrainment = labels.Entrainment
+_labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership
+_labels_Overlaps = labels.Overlaps
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
@@ -4239,7 +4924,11 @@ _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
 _signal_Windows = signal.Windows
+_text_DialogueActs = text.DialogueActs
+_text_Disfluencies = text.Disfluencies
 _text_PiiSpans = text.PiiSpans
+_text_TurnMarkers = text.TurnMarkers
+_text_Turns = text.Turns
 _video_Embeddings = video.Embeddings
 _video_LocalizeEvents = video.LocalizeEvents
 _video_Standardize = video.Standardize

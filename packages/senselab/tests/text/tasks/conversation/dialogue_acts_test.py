@@ -2,15 +2,22 @@
 
 import json
 import re
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 from conversation_fixture import Line, column, of, run, said
-from senselab._api.packaged import CATALOGUE
+from senselab._api.packaged import CATALOGUE, PACKAGED
 from senselab.text.tasks.conversation import dialogue_acts_rules, dialogue_acts_vllm
 from senselab.text.tasks.conversation.dialogue_acts import ACTS
 from senselab.text.tasks.conversation.dialogue_acts_vllm_backend import VllmParams
+from senselab_core.kernel.results import Intervals
+from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.catalogue import UnknownModel
+from senselab_core.runtime.execution.calls import call
+from senselab_core.runtime.execution.warm import PoolSession
+from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_worker.faults import ContentFault
 
 LONG = "I grew up in a small town by the coast and we moved"
@@ -144,7 +151,11 @@ def test_the_rules_run_unless_a_call_names_the_served_model() -> None:
     with pytest.raises(UnknownModel):
         CATALOGUE.default("text.dialogue_acts")
     [entry] = [e for e in CATALOGUE.entries if "text.dialogue_acts" in e.tasks]
-    assert "vllm" in entry.backends
+    spec, profile = PACKAGED.registry.spec("text.dialogue_acts"), ExecutionProfile.load()
+    named = [
+        resolve_execution(spec, e, profile, None, PACKAGED.registry, CATALOGUE).backend.name for e in (None, entry)
+    ]
+    assert named == ["rules", "vllm"]
     with pytest.raises(ValueError, match="utterances_per_request"):
         VllmParams(utterances_per_request=0)
 
@@ -156,3 +167,36 @@ def test_a_worker_with_a_model_needs_its_server() -> None:
     with pytest.raises(ValueError, match="server"):
         dialogue_acts_vllm.load({"model": model})
     assert isinstance(dialogue_acts_vllm.load({"stub": True}), dialogue_acts_vllm.StubModel)
+
+
+@pytest.mark.limits
+@pytest.mark.gpu
+@pytest.mark.model
+@pytest.mark.network
+@pytest.mark.vllm_server(starts=1)
+def test_the_served_model_labels_a_conversation_longer_than_a_request(
+    tmp_path: Path, site_profile: Callable[..., ExecutionProfile]
+) -> None:
+    """On the site profile's card the pinned model labels every utterance, the plain cases as anyone would."""
+    [entry] = [e for e in CATALOGUE.entries if "text.dialogue_acts" in e.tasks]
+    talk = [
+        ("What do you do for work?", {"wh_question"}),
+        ("I work as a nurse in the city hospital.", {"statement"}),
+        ("Do you like working there?", {"yes_no_question"}),
+        ("Yes.", {"agreement"}),
+        ("Please tell me about a normal day.", {"directive"}),
+        ("I start early and see twenty patients.", {"statement"}),
+        ("Thank you so much for your time.", {"thanking"}),
+        ("Goodbye and take care.", {"greeting_closing"}),
+    ]
+    lines = [("AB"[i % 2], 3.0 * i, 3.0 * i + 2, text) for i, (text, _) in enumerate(talk * 4)]
+    profile = site_profile({"stack_preferences": {"text.dialogue_acts": ["vllm"]}})
+    asked = TaskCall.model_validate(
+        {"task": "text.dialogue_acts", "inputs": said(*lines), "model": f"{entry.id}@{entry.revision}", "params": {}}
+    )
+    with PoolSession(profile, tmp_path / "pool", tmp_path / "results") as session:
+        result = call(asked, profile=profile, session=session)
+    acts = result.outputs["acts"]
+    assert isinstance(acts, Intervals) and result.placement.backend.name == "vllm"
+    wrong = [(text, str(act)) for (text, allowed), act in zip(talk * 4, acts.label, strict=True) if act not in allowed]
+    assert len(acts.label) == len(lines) and len(wrong) <= len(lines) // 4, wrong
