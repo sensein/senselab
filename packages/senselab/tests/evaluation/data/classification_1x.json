@@ -1,0 +1,663 @@
+{
+    "source": "senselab #645 at 3efb00c04",
+    "versions": {
+        "numpy": "2.4.4",
+        "scipy": "1.17.1",
+        "sklearn": "1.8.0"
+    },
+    "reports": [
+        {
+            "name": "binary",
+            "positive": "yes",
+            "label": "no no no no no no no no no no no no no no no no no no no no no no no no yes no no no no no no no no no no no no no yes no no no no no no no yes no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no yes no no no no no no no no no no no no no no no no no no no no no no yes no no no no no no yes no no no no no no no no no no no no no no no no no no no yes yes no no no no no no no yes no yes no no yes no no no no no no yes no no no no yes no no yes no no no no no no no yes no no no no yes no no no no no no no no no no no no no no no no no no no yes no no no yes no yes no no no no no no no no no no no no no no no no no no no no yes no no no no yes no no no no yes no no no no no no no no no no no no yes no no no yes yes no no no no yes no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no yes no no no no no yes no no no no no no yes no no no no no no no no no no no yes no no no no no no no no no no yes yes yes no yes no no yes no no no no no no yes no yes no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no yes no no no no no no no no no no no no no no no no no no no no yes no no no no no no no no no no no",
+            "predicted": "yes no yes no yes no no no INVALID yes yes no no no INVALID yes no no yes no yes no yes no yes yes no yes no no yes no no no no no no no yes no yes no yes no yes yes yes no yes yes INVALID yes no no no no yes yes no no yes yes yes yes no no yes no no no no INVALID no no yes no yes yes yes yes yes no yes no no no no no no no no yes yes yes no no no yes no no yes no yes no no no yes yes no yes yes yes yes yes no yes INVALID no yes INVALID no no no no no INVALID no yes no yes yes no yes no no no yes yes yes no yes no yes yes no yes no no no no yes yes yes yes no yes no no yes yes INVALID yes no no no no yes INVALID yes yes yes yes yes no yes yes yes yes no yes no no yes yes no no yes yes yes yes no yes no yes no yes yes yes yes no yes no yes no no yes no no no no yes INVALID no yes no yes yes yes yes no yes yes no no no yes yes yes yes yes no no yes yes no no INVALID no yes no no yes no no yes yes INVALID no yes yes yes yes yes no yes yes no yes no yes no no no yes yes yes no no no no no no no no no no no no yes no no no no yes no yes no yes no yes yes no yes no yes yes no yes yes yes yes yes no INVALID no INVALID INVALID yes yes no no no yes no no yes no yes yes no INVALID yes yes INVALID yes no no yes no yes yes yes yes yes yes yes no yes no yes no no no yes yes no yes no yes no yes no yes yes yes yes no no no yes yes yes no no no yes yes yes no yes no yes yes no no no no no no no yes no yes no yes no yes yes INVALID no no yes yes yes no no yes no yes no yes yes no no no no no yes yes no yes yes no no yes yes yes no yes yes yes INVALID yes yes INVALID yes no yes yes yes no yes no yes no no yes yes no yes yes no no",
+            "scores": {
+                "yes": "0.594 0.125 0.6 0.217 0.385 0.033 0.173 0.331 0.355 0.379 0.629 0.241 0.142 0.246 0.451 0.509 0.317 0.0 0.517 0.196 0.482 0.269 0.491 0.257 0.579 0.436 0.257 0.464 0.052 0.015 0.488 0.189 0.351 0.235 0.213 0.063 0.0 0.125 0.772 0.337 0.431 0.163 0.451 0.378 0.67 0.475 0.589 0.203 0.446 0.441 0.359 0.486 0.242 0.334 0.313 0.171 0.633 0.459 0.168 0.218 0.718 0.488 0.634 0.712 0.226 0.0 0.565 0.262 0.0 0.279 0.324 0.466 0.312 0.258 0.524 0.21 0.479 0.44 0.565 0.651 0.676 0.252 0.633 0.309 0.009 0.031 0.15 0.0 0.145 0.271 0.0 0.434 0.534 0.494 0.185 0.052 0.245 0.624 0.175 0.075 0.416 0.031 0.456 0.044 0.167 0.172 0.705 0.553 0.294 0.79 0.591 0.536 0.393 0.517 0.205 0.866 0.658 0.173 0.481 0.011 0.034 0.026 0.133 0.107 0.253 0.144 0.083 0.464 0.339 0.587 0.677 0.344 0.447 0.166 0.164 0.018 0.45 0.498 0.702 0.126 0.533 0.226 0.407 1.0 0.244 0.432 0.0 0.368 0.263 0.218 0.473 0.633 0.516 0.386 0.356 0.385 0.176 0.171 0.823 0.441 0.442 0.397 0.152 0.315 0.307 0.3 0.966 0.377 0.493 0.491 0.674 0.645 0.443 0.005 0.397 0.466 0.591 0.432 0.183 0.571 0.22 0.193 0.483 0.523 0.278 0.155 0.564 0.548 0.54 0.439 0.31 0.703 0.362 0.45 0.321 0.983 0.384 0.433 0.397 0.296 0.558 0.0 0.468 0.324 0.183 0.586 0.365 0.0 0.068 0.294 0.949 0.666 0.235 0.5 0.068 0.407 0.505 0.52 0.663 0.329 0.452 0.551 0.109 0.143 0.186 0.544 0.605 0.413 0.607 0.483 0.134 0.361 0.602 0.494 0.274 0.353 0.322 0.231 0.724 0.225 0.212 0.545 0.24 0.0 0.783 0.495 0.693 0.264 0.461 0.475 0.461 0.774 0.46 0.313 0.466 0.505 0.26 0.5 0.206 0.739 0.352 0.337 0.33 0.575 0.387 0.472 0.221 0.105 0.317 0.356 0.3 0.114 0.324 0.071 0.246 0.039 0.151 0.355 0.397 0.049 0.273 0.271 0.344 0.421 0.268 0.388 0.149 0.488 0.31 0.61 0.401 0.184 0.852 0.164 0.612 0.505 0.143 0.46 0.496 0.708 0.912 0.433 0.051 0.157 0.049 0.42 0.405 0.496 0.876 0.317 0.089 0.373 0.442 0.228 0.0 0.703 0.254 0.497 0.7 0.349 0.515 0.654 0.428 0.433 0.417 0.124 0.34 0.545 0.098 0.916 0.492 0.707 1.0 0.62 0.665 0.446 0.37 0.799 0.297 0.782 0.315 0.0 0.254 0.397 0.492 0.103 0.515 0.251 0.446 0.361 0.381 0.291 0.45 0.405 0.526 0.596 0.193 0.198 0.0 0.409 0.409 0.764 0.297 0.175 0.215 0.595 0.444 0.81 0.312 0.713 0.179 0.449 0.477 0.295 0.298 0.342 0.353 0.265 0.227 0.284 0.469 0.127 0.554 0.156 0.437 0.092 0.645 0.582 0.378 0.13 0.376 0.42 0.488 0.65 0.0 0.294 0.459 0.208 0.4 0.215 0.474 0.406 0.374 0.192 0.093 0.242 0.04 0.561 0.472 0.312 0.504 0.493 0.0 0.224 0.406 0.434 0.495 0.298 0.493 0.506 0.469 0.185 0.526 0.564 0.347 0.564 0.138 0.758 0.39 0.543 0.349 0.389 0.287 0.422 0.093 0.201 0.437 0.597 0.098 0.555 0.404 0.232 0.282"
+            },
+            "report": {
+                "n": 443,
+                "labels": [
+                    "no",
+                    "yes"
+                ],
+                "balanced_accuracy": {
+                    "value": 0.7202018278750952,
+                    "floor": 0.5,
+                    "lift": 0.22020182787509524,
+                    "normalized_lift": 0.44040365575019047
+                },
+                "secondary": {
+                    "accuracy": {
+                        "value": 0.5530474040632054,
+                        "floor": 0.9119638826185101,
+                        "lift": -0.35891647855530473,
+                        "normalized_lift": -4.076923076923076
+                    },
+                    "f1_macro": {
+                        "value": 0.48326369319470086,
+                        "floor": 0.5,
+                        "lift": -0.01673630680529914,
+                        "normalized_lift": -0.03347261361059828
+                    },
+                    "mcc": {
+                        "value": 0.25946604114372407,
+                        "floor": 0.0,
+                        "lift": 0.25946604114372407,
+                        "normalized_lift": 0.25946604114372407
+                    },
+                    "f1": {
+                        "value": 0.2868525896414343,
+                        "floor": 0.16182572614107882,
+                        "lift": 0.12502686350035547,
+                        "normalized_lift": 0.14916571338408746
+                    }
+                },
+                "roc_auc": {
+                    "value": 0.8511360751459761,
+                    "floor": 0.5,
+                    "lift": 0.3511360751459761,
+                    "normalized_lift": 0.7022721502919522
+                },
+                "average_precision": {
+                    "value": 0.419121208796326,
+                    "floor": 0.08803611738148984,
+                    "lift": 0.3310850914148361,
+                    "normalized_lift": 0.3630462759821099
+                },
+                "per_class": {
+                    "no": {
+                        "precision": 0.990521327014218,
+                        "recall": 0.5173267326732673,
+                        "f1": 0.6796747967479675,
+                        "support": 404,
+                        "prevalence": 0.9119638826185101
+                    },
+                    "yes": {
+                        "precision": 0.16981132075471697,
+                        "recall": 0.9230769230769231,
+                        "f1": 0.2868525896414343,
+                        "support": 39,
+                        "prevalence": 0.08803611738148984
+                    }
+                },
+                "prevalence": {
+                    "no": 0.9119638826185101,
+                    "yes": 0.08803611738148984
+                },
+                "predicted_prevalence": {
+                    "no": 0.4762979683972912,
+                    "yes": 0.4785553047404063,
+                    "INVALID": 0.045146726862302484
+                },
+                "confusion_matrix": {
+                    "rows": [
+                        "no",
+                        "yes"
+                    ],
+                    "columns": [
+                        "no",
+                        "yes",
+                        "INVALID"
+                    ],
+                    "counts": [
+                        [
+                            209,
+                            176,
+                            19
+                        ],
+                        [
+                            2,
+                            36,
+                            1
+                        ]
+                    ]
+                }
+            }
+        },
+        {
+            "name": "positive absent",
+            "positive": "yes",
+            "label": "no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no no",
+            "predicted": "yes no yes no yes no no no INVALID yes yes no no no INVALID yes no no yes no yes no yes no yes no yes no no yes no no no no no no no no yes no yes no yes yes no yes yes INVALID yes no no no no yes yes no no yes yes yes yes no no yes no no no no INVALID no no yes no yes yes yes yes no yes no no no no no no no no yes yes yes no no no yes no no yes no no no no yes yes no yes yes yes yes no yes INVALID no yes INVALID no no no no no INVALID no yes no no yes no no no yes yes no no yes no yes no no no no yes yes yes no no no yes INVALID yes no no no no INVALID yes yes yes yes no yes yes yes yes no yes no no yes yes no no yes yes yes yes no no yes no yes yes no yes no yes no no yes no no no no yes INVALID no yes no yes yes yes no yes yes no no yes yes yes yes no no yes yes no no INVALID no yes no no no no yes no yes yes yes yes no yes yes no yes no yes no no no yes yes yes no no no no no no no no no no no no yes no no no no yes no yes no yes no yes yes no yes no yes no yes yes yes yes no INVALID no INVALID INVALID yes no no no yes no no yes no yes yes INVALID yes yes INVALID yes no no yes no yes yes yes no no yes no no no yes no no yes no yes no yes yes yes yes no no no yes yes yes no no no yes yes yes no yes no yes yes no no no no no no no yes no yes no yes no yes yes INVALID no no yes yes yes no no yes no yes no yes yes no no no no no yes yes no yes no no yes yes yes no yes yes yes INVALID yes yes INVALID yes no yes yes yes no no yes no no yes yes no yes yes no no",
+            "scores": {
+                "yes": "0.594 0.125 0.6 0.217 0.385 0.033 0.173 0.331 0.355 0.379 0.629 0.241 0.142 0.246 0.451 0.509 0.317 0.0 0.517 0.196 0.482 0.269 0.491 0.257 0.436 0.257 0.464 0.052 0.015 0.488 0.189 0.351 0.235 0.213 0.063 0.0 0.125 0.337 0.431 0.163 0.451 0.378 0.67 0.475 0.203 0.446 0.441 0.359 0.486 0.242 0.334 0.313 0.171 0.633 0.459 0.168 0.218 0.718 0.488 0.634 0.712 0.226 0.0 0.565 0.262 0.0 0.279 0.324 0.466 0.312 0.258 0.524 0.21 0.479 0.44 0.565 0.676 0.252 0.633 0.309 0.009 0.031 0.15 0.0 0.145 0.271 0.0 0.434 0.534 0.494 0.185 0.052 0.245 0.624 0.175 0.075 0.416 0.031 0.044 0.167 0.172 0.705 0.553 0.294 0.591 0.536 0.393 0.517 0.205 0.866 0.658 0.173 0.481 0.011 0.034 0.026 0.133 0.107 0.253 0.144 0.083 0.464 0.339 0.344 0.447 0.166 0.164 0.018 0.45 0.498 0.126 0.226 0.407 0.244 0.432 0.0 0.368 0.263 0.218 0.633 0.516 0.386 0.356 0.176 0.171 0.441 0.442 0.397 0.152 0.315 0.307 0.3 0.377 0.493 0.491 0.674 0.443 0.005 0.397 0.466 0.591 0.432 0.183 0.571 0.22 0.193 0.483 0.523 0.278 0.155 0.564 0.548 0.54 0.439 0.31 0.362 0.45 0.321 0.384 0.397 0.296 0.558 0.0 0.468 0.324 0.183 0.586 0.365 0.0 0.068 0.294 0.949 0.666 0.235 0.5 0.068 0.407 0.505 0.52 0.329 0.452 0.551 0.109 0.186 0.544 0.605 0.413 0.483 0.134 0.361 0.602 0.494 0.274 0.353 0.322 0.231 0.724 0.225 0.212 0.24 0.0 0.783 0.264 0.461 0.475 0.461 0.46 0.313 0.466 0.505 0.26 0.5 0.206 0.739 0.352 0.337 0.33 0.575 0.387 0.472 0.221 0.105 0.317 0.356 0.3 0.114 0.324 0.071 0.246 0.039 0.151 0.355 0.397 0.049 0.273 0.271 0.344 0.421 0.268 0.388 0.149 0.488 0.31 0.61 0.401 0.184 0.852 0.164 0.505 0.143 0.46 0.496 0.708 0.433 0.051 0.157 0.049 0.42 0.405 0.876 0.317 0.089 0.373 0.442 0.228 0.0 0.703 0.254 0.497 0.7 0.515 0.654 0.428 0.433 0.417 0.124 0.34 0.545 0.098 0.916 0.62 0.446 0.37 0.297 0.782 0.315 0.0 0.254 0.397 0.103 0.251 0.446 0.361 0.381 0.291 0.45 0.405 0.526 0.596 0.193 0.198 0.0 0.409 0.409 0.764 0.297 0.175 0.215 0.595 0.444 0.81 0.312 0.713 0.179 0.449 0.477 0.295 0.298 0.342 0.353 0.265 0.227 0.284 0.469 0.127 0.554 0.156 0.437 0.092 0.645 0.582 0.378 0.13 0.376 0.42 0.488 0.65 0.0 0.294 0.459 0.208 0.4 0.215 0.474 0.406 0.374 0.192 0.093 0.242 0.04 0.561 0.472 0.312 0.493 0.0 0.224 0.406 0.434 0.495 0.298 0.493 0.506 0.469 0.185 0.526 0.564 0.347 0.564 0.138 0.758 0.39 0.543 0.349 0.287 0.422 0.093 0.201 0.437 0.597 0.098 0.555 0.404 0.232 0.282"
+            },
+            "report": {
+                "n": 404,
+                "labels": [
+                    "no",
+                    "yes"
+                ],
+                "balanced_accuracy": {
+                    "value": 0.5173267326732673,
+                    "floor": 1.0,
+                    "lift": -0.48267326732673266,
+                    "normalized_lift": null
+                },
+                "secondary": {
+                    "accuracy": {
+                        "value": 0.5173267326732673,
+                        "floor": 1.0,
+                        "lift": -0.48267326732673266,
+                        "normalized_lift": null
+                    },
+                    "f1_macro": {
+                        "value": 0.6818923327895595,
+                        "floor": 1.0,
+                        "lift": -0.3181076672104405,
+                        "normalized_lift": null
+                    },
+                    "mcc": {
+                        "value": 0.0,
+                        "floor": 0.0,
+                        "lift": 0.0,
+                        "normalized_lift": 0.0
+                    }
+                },
+                "roc_auc": null,
+                "average_precision": null,
+                "per_class": {
+                    "no": {
+                        "precision": 1.0,
+                        "recall": 0.5173267326732673,
+                        "f1": 0.6818923327895595,
+                        "support": 404,
+                        "prevalence": 1.0
+                    },
+                    "yes": {
+                        "precision": 0.0,
+                        "recall": null,
+                        "f1": null,
+                        "support": 0,
+                        "prevalence": 0.0
+                    }
+                },
+                "prevalence": {
+                    "no": 1.0,
+                    "yes": 0.0
+                },
+                "predicted_prevalence": {
+                    "no": 0.5173267326732673,
+                    "yes": 0.43564356435643564,
+                    "INVALID": 0.04702970297029703
+                },
+                "confusion_matrix": {
+                    "rows": [
+                        "no",
+                        "yes"
+                    ],
+                    "columns": [
+                        "no",
+                        "yes",
+                        "INVALID"
+                    ],
+                    "counts": [
+                        [
+                            209,
+                            176,
+                            19
+                        ],
+                        [
+                            0,
+                            0,
+                            0
+                        ]
+                    ]
+                }
+            }
+        },
+        {
+            "name": "four labels",
+            "positive": null,
+            "label": "typical rough rough rough hoarse rough rough typical hoarse typical rough typical rough typical breathy rough typical rough typical typical typical rough typical rough rough typical rough typical typical typical hoarse typical rough hoarse typical rough rough typical typical typical rough rough typical typical breathy typical typical typical typical typical rough typical typical breathy typical rough typical rough typical hoarse typical typical typical hoarse typical typical rough hoarse typical typical typical typical typical rough typical rough typical typical typical typical rough typical typical typical rough typical hoarse typical typical typical typical rough typical typical typical rough typical typical typical typical typical rough breathy rough typical typical rough rough rough typical typical typical rough typical typical typical rough typical typical typical typical typical typical typical typical rough typical rough rough typical typical hoarse rough hoarse typical hoarse typical typical rough hoarse typical typical rough typical rough breathy typical breathy rough typical typical typical typical typical typical typical typical breathy typical typical typical typical typical typical rough breathy typical typical rough rough typical typical typical typical typical typical typical rough rough rough typical typical hoarse typical typical typical typical typical typical typical hoarse typical typical typical rough breathy breathy typical typical typical typical typical typical typical rough rough hoarse typical typical typical typical typical typical rough rough typical hoarse hoarse breathy typical rough rough typical typical typical typical rough typical typical typical typical typical typical typical rough rough breathy rough rough hoarse rough breathy typical typical hoarse typical rough rough rough typical breathy breathy hoarse typical rough hoarse hoarse typical typical typical typical rough typical typical rough typical typical typical typical typical typical typical typical typical hoarse typical rough rough typical rough rough rough typical typical typical typical breathy breathy typical rough typical typical typical hoarse typical hoarse typical typical typical typical typical typical typical typical rough rough rough typical typical rough typical typical typical typical rough typical typical rough hoarse hoarse typical typical typical rough typical typical typical rough typical rough typical hoarse hoarse hoarse rough rough rough typical rough typical rough hoarse typical hoarse rough typical typical typical typical rough typical rough rough hoarse typical typical typical rough typical typical typical rough typical typical rough typical rough breathy typical rough typical typical rough rough typical hoarse typical rough typical rough typical rough typical rough typical typical typical rough typical typical rough rough typical typical typical typical rough typical rough rough typical typical typical typical breathy typical typical rough typical rough breathy rough typical typical typical typical typical hoarse typical typical rough typical typical typical rough typical typical rough rough typical hoarse typical typical typical typical typical rough typical hoarse typical typical typical rough",
+            "predicted": "typical typical rough rough breathy rough rough typical hoarse typical rough typical rough typical breathy rough typical rough typical typical hoarse rough typical rough rough typical rough typical typical typical hoarse hoarse hoarse INVALID typical rough rough typical typical typical rough rough breathy typical breathy typical typical typical typical typical rough typical typical breathy typical rough typical rough typical hoarse hoarse typical typical hoarse typical hoarse rough hoarse typical typical typical typical typical rough typical rough typical typical typical hoarse rough typical typical typical rough typical hoarse typical typical typical INVALID rough typical typical typical rough INVALID typical hoarse typical typical hoarse breathy rough typical typical typical rough breathy typical typical hoarse rough typical typical typical breathy typical typical typical rough rough INVALID typical rough rough typical rough typical typical typical hoarse breathy hoarse typical rough typical rough rough hoarse hoarse typical rough INVALID breathy breathy typical breathy rough INVALID typical typical typical typical typical typical typical rough typical typical typical typical typical typical rough breathy typical hoarse rough rough typical rough typical typical hoarse typical typical rough rough rough typical typical hoarse INVALID typical typical typical typical typical typical hoarse typical typical typical rough breathy breathy typical rough typical typical typical typical typical rough rough hoarse rough typical typical typical typical rough rough rough typical breathy hoarse breathy rough breathy typical typical typical typical rough rough typical typical typical typical typical typical hoarse rough rough breathy rough typical hoarse rough breathy typical typical hoarse typical rough rough rough typical breathy breathy breathy typical rough hoarse typical hoarse typical typical typical breathy typical typical rough typical typical typical typical typical typical INVALID typical typical hoarse typical rough rough typical rough rough rough typical typical typical rough breathy breathy hoarse rough typical typical typical hoarse typical hoarse typical typical typical INVALID typical typical typical typical rough rough rough hoarse typical rough hoarse rough breathy rough hoarse rough typical rough hoarse hoarse typical typical typical rough typical typical typical rough typical rough typical typical rough hoarse rough rough rough typical rough typical rough rough typical breathy rough hoarse typical typical typical rough typical typical rough hoarse breathy typical typical rough typical typical typical rough typical typical rough typical rough breathy typical breathy typical typical rough breathy typical hoarse typical rough typical rough typical rough typical breathy typical breathy hoarse rough typical typical rough rough typical typical typical typical rough rough rough rough typical typical hoarse breathy typical typical rough rough typical rough breathy rough typical hoarse typical typical typical hoarse typical typical breathy typical typical rough rough hoarse typical rough rough typical hoarse typical typical typical typical typical rough INVALID typical typical typical INVALID rough",
+            "scores": {
+                "breathy": "0.019 0.237 0.292 0.25 0.382 0.044 0.064 0.157 0.202 0.294 0.149 0.227 0.217 0.202 0.43 0.02 0.201 0.359 0.283 0.223 0.23 0.268 0.082 0.277 0.304 0.081 0.252 0.224 0.288 0.299 0.272 0.011 0.1 0.291 0.31 0.086 0.031 0.3 0.066 0.261 0.154 0.085 0.406 0.136 0.431 0.084 0.248 0.052 0.29 0.117 0.171 0.109 0.197 0.534 0.323 0.186 0.194 0.27 0.205 0.127 0.322 0.192 0.262 0.319 0.141 0.194 0.109 0.29 0.09 0.232 0.102 0.24 0.307 0.014 0.257 0.254 0.184 0.368 0.284 0.109 0.076 0.242 0.212 0.133 0.338 0.18 0.324 0.334 0.314 0.21 0.295 0.26 0.331 0.204 0.304 0.039 0.194 0.176 0.026 0.144 0.061 0.26 0.48 0.003 0.236 0.159 0.126 0.049 0.525 0.215 0.216 0.178 0.246 0.119 0.098 0.207 0.28 0.002 0.319 0.153 0.173 0.314 0.188 0.069 0.086 0.321 0.169 0.274 0.32 0.152 0.29 0.107 0.351 0.265 0.139 0.107 0.287 0.142 0.138 0.103 0.12 0.219 0.109 0.125 0.478 0.354 0.159 0.374 0.266 0.217 0.066 0.187 0.298 0.333 0.089 0.245 0.141 0.33 0.306 0.071 0.141 0.263 0.328 0.308 0.164 0.561 0.119 0.127 0.061 0.057 0.324 0.19 0.039 0.049 0.061 0.22 0.254 0.198 0.374 0.139 0.052 0.239 0.282 0.313 0.21 0.029 0.021 0.243 0.23 0.097 0.201 0.13 0.213 0.289 0.094 0.427 0.49 0.104 0.197 0.252 0.147 0.231 0.016 0.3 0.288 0.214 0.068 0.208 0.029 0.244 0.228 0.179 0.265 0.132 0.215 0.126 0.369 0.152 0.651 0.2 0.407 0.174 0.241 0.046 0.143 0.147 0.147 0.252 0.129 0.218 0.258 0.224 0.202 0.038 0.085 0.224 0.475 0.287 0.181 0.002 0.205 0.46 0.218 0.277 0.074 0.278 0.078 0.35 0.368 0.077 0.366 0.532 0.363 0.033 0.124 0.122 0.107 0.235 0.318 0.276 0.191 0.341 0.202 0.365 0.13 0.069 0.175 0.138 0.185 0.222 0.167 0.197 0.224 0.197 0.179 0.043 0.237 0.08 0.118 0.145 0.17 0.051 0.062 0.158 0.141 0.256 0.366 0.362 0.072 0.163 0.299 0.308 0.238 0.359 0.116 0.086 0.186 0.148 0.319 0.042 0.153 0.242 0.146 0.118 0.139 0.224 0.073 0.2 0.248 0.066 0.304 0.111 0.356 0.26 0.011 0.303 0.065 0.257 0.017 0.137 0.02 0.2 0.062 0.146 0.281 0.261 0.325 0.055 0.102 0.186 0.084 0.104 0.146 0.047 0.117 0.233 0.317 0.064 0.03 0.161 0.126 0.052 0.145 0.396 0.148 0.023 0.222 0.069 0.07 0.169 0.176 0.038 0.306 0.199 0.398 0.065 0.255 0.023 0.04 0.288 0.217 0.05 0.16 0.225 0.368 0.119 0.256 0.624 0.282 0.294 0.182 0.169 0.172 0.384 0.096 0.239 0.146 0.26 0.146 0.171 0.216 0.106 0.321 0.382 0.173 0.389 0.142 0.198 0.163 0.299 0.132 0.2 0.043 0.159 0.252 0.246 0.134 0.066 0.112 0.025 0.132 0.245 0.107 0.509 0.216 0.105 0.191 0.092 0.214 0.188 0.326 0.12 0.286 0.027 0.26 0.185 0.243 0.02 0.14 0.035 0.412 0.336 0.093 0.132 0.218 0.288 0.184 0.255 0.283 0.216 0.311 0.151 0.118 0.269 0.235 0.279 0.299 0.199 0.153 0.279 0.045 0.128 0.155",
+                "hoarse": "0.081 0.085 0.031 0.083 0.332 0.35 0.232 0.022 0.43 0.043 0.245 0.199 0.31 0.033 0.329 0.237 0.224 0.125 0.186 0.142 0.395 0.158 0.172 0.238 0.318 0.057 0.173 0.146 0.028 0.128 0.315 0.4 0.439 0.363 0.109 0.012 0.265 0.159 0.298 0.031 0.232 0.283 0.044 0.23 0.266 0.216 0.06 0.191 0.055 0.114 0.257 0.173 0.212 0.127 0.054 0.106 0.138 0.246 0.1 0.633 0.324 0.093 0.039 0.409 0.279 0.454 0.118 0.373 0.135 0.022 0.22 0.149 0.14 0.313 0.014 0.221 0.129 0.0 0.138 0.378 0.232 0.176 0.323 0.23 0.177 0.291 0.38 0.15 0.02 0.007 0.216 0.176 0.046 0.171 0.243 0.343 0.035 0.084 0.439 0.192 0.308 0.398 0.077 0.24 0.05 0.081 0.187 0.271 0.012 0.196 0.117 0.326 0.248 0.208 0.211 0.152 0.267 0.25 0.008 0.318 0.021 0.042 0.154 0.186 0.162 0.022 0.01 0.078 0.017 0.24 0.101 0.516 0.228 0.337 0.361 0.343 0.145 0.016 0.117 0.357 0.366 0.045 0.067 0.214 0.028 0.059 0.161 0.277 0.226 0.204 0.264 0.213 0.215 0.047 0.248 0.067 0.058 0.114 0.091 0.305 0.248 0.133 0.015 0.217 0.295 0.059 0.021 0.412 0.212 0.043 0.139 0.175 0.218 0.285 0.387 0.309 0.194 0.093 0.087 0.308 0.233 0.166 0.423 0.279 0.196 0.251 0.39 0.086 0.038 0.267 0.347 0.049 0.206 0.144 0.288 0.056 0.335 0.12 0.217 0.098 0.127 0.274 0.233 0.275 0.112 0.023 0.417 0.118 0.186 0.175 0.176 0.134 0.042 0.126 0.257 0.207 0.288 0.432 0.243 0.04 0.046 0.083 0.204 0.184 0.252 0.069 0.249 0.071 0.0 0.253 0.18 0.345 0.012 0.365 0.254 0.132 0.016 0.098 0.1 0.629 0.081 0.383 0.233 0.159 0.685 0.225 0.28 0.202 0.155 0.194 0.246 0.112 0.315 0.227 0.193 0.502 0.335 0.344 0.165 0.274 0.303 0.332 0.019 0.167 0.213 0.154 0.265 0.254 0.043 0.211 0.198 0.3 0.195 0.09 0.314 0.186 0.133 0.285 0.267 0.343 0.308 0.201 0.168 0.127 0.282 0.257 0.102 0.283 0.409 0.186 0.186 0.27 0.098 0.457 0.275 0.773 0.246 0.311 0.027 0.15 0.251 0.116 0.304 0.084 0.268 0.218 0.15 0.325 0.241 0.137 0.305 0.286 0.079 0.149 0.386 0.13 0.098 0.264 0.48 0.353 0.152 0.165 0.29 0.191 0.029 0.203 0.126 0.36 0.102 0.301 0.205 0.323 0.318 0.56 0.175 0.178 0.149 0.061 0.327 0.206 0.018 0.384 0.213 0.329 0.062 0.378 0.211 0.237 0.367 0.232 0.16 0.299 0.02 0.391 0.143 0.173 0.157 0.238 0.296 0.236 0.241 0.162 0.317 0.196 0.158 0.297 0.205 0.032 0.004 0.202 0.214 0.183 0.131 0.083 0.14 0.448 0.134 0.2 0.069 0.186 0.189 0.08 0.196 0.222 0.187 0.184 0.516 0.153 0.21 0.221 0.214 0.052 0.373 0.278 0.013 0.131 0.213 0.203 0.275 0.276 0.024 0.057 0.332 0.007 0.224 0.215 0.104 0.231 0.265 0.115 0.293 0.234 0.053 0.457 0.236 0.041 0.286 0.521 0.05 0.257 0.121 0.131 0.276 0.278 0.273 0.333 0.243 0.239 0.196 0.241 0.483 0.204 0.083 0.016 0.09 0.038 0.177 0.065 0.352 0.153 0.108 0.229 0.112",
+                "rough": "0.128 0.323 0.409 0.436 0.256 0.502 0.661 0.382 0.096 0.309 0.364 0.15 0.362 0.238 0.132 0.655 0.225 0.508 0.155 0.172 0.043 0.547 0.234 0.337 0.363 0.164 0.335 0.189 0.269 0.164 0.167 0.311 0.405 0.177 0.243 0.664 0.436 0.133 0.118 0.234 0.349 0.397 0.237 0.235 0.203 0.241 0.276 0.299 0.107 0.283 0.443 0.168 0.132 0.165 0.184 0.437 0.307 0.453 0.247 0.101 0.104 0.038 0.205 0.068 0.258 0.006 0.617 0.309 0.167 0.256 0.231 0.257 0.054 0.416 0.315 0.392 0.331 0.149 0.163 0.175 0.437 0.088 0.082 0.153 0.389 0.117 0.003 0.172 0.306 0.33 0.164 0.312 0.001 0.21 0.08 0.588 0.358 0.37 0.1 0.262 0.2 0.275 0.241 0.506 0.324 0.305 0.292 0.475 0.389 0.209 0.239 0.23 0.264 0.292 0.212 0.239 0.26 0.345 0.239 0.087 0.436 0.345 0.216 0.325 0.409 0.618 0.208 0.564 0.305 0.233 0.076 0.242 0.339 0.114 0.042 0.371 0.166 0.513 0.47 0.289 0.171 0.307 0.546 0.173 0.439 0.268 0.204 0.143 0.295 0.089 0.17 0.243 0.182 0.01 0.317 0.229 0.271 0.359 0.178 0.25 0.146 0.096 0.205 0.032 0.304 0.038 0.359 0.137 0.481 0.644 0.196 0.345 0.06 0.264 0.183 0.086 0.128 0.46 0.466 0.39 0.136 0.272 0.225 0.111 0.242 0.279 0.083 0.177 0.334 0.243 0.255 0.325 0.198 0.209 0.451 0.234 0.153 0.225 0.296 0.022 0.022 0.11 0.294 0.059 0.377 0.662 0.414 0.388 0.071 0.095 0.194 0.246 0.423 0.545 0.354 0.076 0.331 0.247 0.013 0.394 0.385 0.329 0.199 0.234 0.183 0.409 0.368 0.165 0.249 0.218 0.11 0.033 0.371 0.314 0.436 0.416 0.284 0.402 0.303 0.096 0.381 0.097 0.14 0.251 0.111 0.07 0.59 0.369 0.468 0.161 0.123 0.051 0.162 0.363 0.425 0.344 0.08 0.14 0.104 0.133 0.11 0.262 0.29 0.098 0.42 0.368 0.224 0.108 0.308 0.211 0.167 0.014 0.229 0.127 0.269 0.288 0.442 0.36 0.257 0.462 0.461 0.445 0.223 0.301 0.177 0.26 0.212 0.181 0.187 0.447 0.019 0.016 0.129 0.112 0.224 0.044 0.048 0.136 0.266 0.332 0.207 0.292 0.079 0.358 0.329 0.314 0.614 0.158 0.057 0.762 0.14 0.328 0.28 0.305 0.318 0.319 0.321 0.293 0.263 0.168 0.317 0.179 0.267 0.347 0.15 0.154 0.107 0.428 0.366 0.421 0.206 0.186 0.328 0.103 0.395 0.429 0.482 0.101 0.461 0.086 0.772 0.407 0.258 0.182 0.619 0.232 0.164 0.28 0.047 0.411 0.325 0.325 0.65 0.205 0.137 0.353 0.277 0.409 0.186 0.12 0.109 0.47 0.143 0.123 0.461 0.069 0.292 0.248 0.259 0.272 0.097 0.235 0.678 0.271 0.222 0.025 0.254 0.481 0.186 0.387 0.111 0.606 0.133 0.277 0.032 0.117 0.007 0.388 0.11 0.01 0.595 0.642 0.139 0.055 0.19 0.272 0.4 0.419 0.313 0.355 0.176 0.301 0.299 0.103 0.244 0.217 0.376 0.643 0.225 0.466 0.218 0.354 0.162 0.185 0.048 0.279 0.094 0.179 0.314 0.259 0.358 0.012 0.081 0.305 0.392 0.117 0.041 0.36 0.339 0.062 0.087 0.219 0.265 0.161 0.269 0.28 0.428 0.16 0.135 0.191 0.388 0.281 0.514",
+                "typical": "0.772 0.355 0.268 0.232 0.03 0.104 0.043 0.438 0.273 0.354 0.242 0.424 0.111 0.528 0.11 0.088 0.35 0.009 0.376 0.462 0.332 0.028 0.512 0.148 0.015 0.698 0.24 0.441 0.414 0.408 0.246 0.278 0.056 0.169 0.337 0.238 0.268 0.409 0.519 0.475 0.265 0.235 0.313 0.4 0.1 0.459 0.416 0.458 0.547 0.486 0.128 0.55 0.459 0.174 0.439 0.271 0.361 0.031 0.447 0.139 0.25 0.677 0.494 0.204 0.322 0.347 0.155 0.029 0.608 0.49 0.446 0.354 0.498 0.257 0.414 0.133 0.356 0.482 0.414 0.338 0.255 0.494 0.383 0.484 0.096 0.413 0.293 0.344 0.359 0.452 0.326 0.251 0.621 0.415 0.373 0.03 0.413 0.371 0.435 0.402 0.43 0.067 0.201 0.252 0.39 0.455 0.395 0.204 0.074 0.38 0.428 0.266 0.243 0.381 0.479 0.403 0.193 0.403 0.435 0.443 0.37 0.299 0.443 0.421 0.342 0.039 0.612 0.083 0.358 0.375 0.533 0.135 0.082 0.283 0.457 0.18 0.402 0.329 0.275 0.251 0.344 0.429 0.278 0.488 0.054 0.319 0.476 0.207 0.213 0.489 0.501 0.358 0.305 0.61 0.346 0.459 0.53 0.197 0.425 0.373 0.464 0.508 0.452 0.443 0.238 0.342 0.501 0.324 0.246 0.256 0.341 0.29 0.682 0.402 0.368 0.384 0.424 0.249 0.073 0.162 0.58 0.322 0.07 0.297 0.352 0.441 0.506 0.494 0.398 0.393 0.196 0.495 0.383 0.358 0.168 0.283 0.023 0.551 0.29 0.628 0.704 0.385 0.457 0.366 0.224 0.101 0.101 0.285 0.715 0.487 0.401 0.441 0.27 0.197 0.175 0.591 0.012 0.169 0.092 0.366 0.162 0.414 0.356 0.535 0.422 0.375 0.236 0.512 0.622 0.31 0.452 0.399 0.415 0.282 0.225 0.228 0.224 0.213 0.416 0.272 0.334 0.059 0.409 0.312 0.13 0.427 0.052 0.079 0.009 0.569 0.266 0.305 0.16 0.377 0.258 0.031 0.479 0.281 0.413 0.317 0.397 0.065 0.489 0.371 0.238 0.409 0.336 0.5 0.464 0.356 0.468 0.488 0.352 0.587 0.238 0.483 0.188 0.275 0.359 0.05 0.061 0.303 0.546 0.415 0.4 0.227 0.319 0.173 0.332 0.203 0.496 0.406 0.534 0.072 0.386 0.096 0.52 0.405 0.388 0.476 0.389 0.35 0.471 0.44 0.264 0.244 0.163 0.317 0.453 0.035 0.25 0.275 0.286 0.287 0.285 0.248 0.516 0.186 0.24 0.342 0.511 0.455 0.38 0.315 0.54 0.383 0.441 0.157 0.429 0.092 0.506 0.386 0.207 0.289 0.312 0.16 0.052 0.775 0.183 0.547 0.084 0.157 0.384 0.093 0.172 0.366 0.403 0.414 0.515 0.189 0.339 0.339 0.025 0.204 0.321 0.409 0.311 0.33 0.477 0.356 0.433 0.318 0.381 0.455 0.013 0.514 0.247 0.096 0.454 0.232 0.506 0.414 0.019 0.263 0.542 0.287 0.467 0.059 0.598 0.256 0.484 0.208 0.35 0.119 0.608 0.309 0.336 0.261 0.518 0.47 0.059 0.106 0.445 0.508 0.546 0.351 0.253 0.312 0.301 0.344 0.667 0.397 0.263 0.381 0.315 0.464 0.329 0.035 0.296 0.231 0.163 0.291 0.499 0.331 0.457 0.495 0.376 0.279 0.496 0.45 0.109 0.521 0.55 0.285 0.117 0.262 0.533 0.147 0.182 0.481 0.119 0.426 0.535 0.554 0.406 0.403 0.096 0.575 0.36 0.377 0.459 0.363 0.219"
+            },
+            "report": {
+                "n": 443,
+                "labels": [
+                    "breathy",
+                    "hoarse",
+                    "rough",
+                    "typical"
+                ],
+                "balanced_accuracy": {
+                    "value": 0.811913975700973,
+                    "floor": 0.25,
+                    "lift": 0.561913975700973,
+                    "normalized_lift": 0.749218634267964
+                },
+                "secondary": {
+                    "accuracy": {
+                        "value": 0.8103837471783296,
+                        "floor": 0.6049661399548533,
+                        "lift": 0.20541760722347635,
+                        "normalized_lift": 0.5200000000000001
+                    },
+                    "f1_macro": {
+                        "value": 0.7356642025984672,
+                        "floor": 0.25,
+                        "lift": 0.4856642025984672,
+                        "normalized_lift": 0.6475522701312896
+                    },
+                    "mcc": {
+                        "value": 0.6960508031511051,
+                        "floor": 0.0,
+                        "lift": 0.6960508031511051,
+                        "normalized_lift": 0.6960508031511051
+                    }
+                },
+                "roc_auc": {
+                    "value": 0.9591760831477554,
+                    "floor": 0.5,
+                    "lift": 0.4591760831477554,
+                    "normalized_lift": 0.9183521662955108
+                },
+                "average_precision": {
+                    "value": 0.8023946735817726,
+                    "floor": 0.25,
+                    "lift": 0.5523946735817726,
+                    "normalized_lift": 0.7365262314423635
+                },
+                "per_class": {
+                    "breathy": {
+                        "precision": 0.4864864864864865,
+                        "recall": 0.9,
+                        "f1": 0.631578947368421,
+                        "support": 20,
+                        "prevalence": 0.045146726862302484
+                    },
+                    "hoarse": {
+                        "precision": 0.5306122448979592,
+                        "recall": 0.7027027027027027,
+                        "f1": 0.6046511627906976,
+                        "support": 37,
+                        "prevalence": 0.0835214446952596
+                    },
+                    "rough": {
+                        "precision": 0.825,
+                        "recall": 0.8389830508474576,
+                        "f1": 0.8319327731092437,
+                        "support": 118,
+                        "prevalence": 0.26636568848758463
+                    },
+                    "typical": {
+                        "precision": 0.9557522123893806,
+                        "recall": 0.8059701492537313,
+                        "f1": 0.8744939271255061,
+                        "support": 268,
+                        "prevalence": 0.6049661399548533
+                    }
+                },
+                "prevalence": {
+                    "breathy": 0.045146726862302484,
+                    "hoarse": 0.0835214446952596,
+                    "rough": 0.26636568848758463,
+                    "typical": 0.6049661399548533
+                },
+                "predicted_prevalence": {
+                    "breathy": 0.0835214446952596,
+                    "hoarse": 0.11060948081264109,
+                    "rough": 0.2708803611738149,
+                    "typical": 0.510158013544018,
+                    "INVALID": 0.024830699774266364
+                },
+                "confusion_matrix": {
+                    "rows": [
+                        "breathy",
+                        "hoarse",
+                        "rough",
+                        "typical"
+                    ],
+                    "columns": [
+                        "breathy",
+                        "hoarse",
+                        "rough",
+                        "typical",
+                        "INVALID"
+                    ],
+                    "counts": [
+                        [
+                            18,
+                            0,
+                            1,
+                            1,
+                            0
+                        ],
+                        [
+                            4,
+                            26,
+                            3,
+                            3,
+                            1
+                        ],
+                        [
+                            10,
+                            3,
+                            99,
+                            6,
+                            0
+                        ],
+                        [
+                            5,
+                            20,
+                            17,
+                            216,
+                            10
+                        ]
+                    ]
+                }
+            }
+        },
+        {
+            "name": "one label absent",
+            "positive": null,
+            "label": "typical rough rough rough rough rough typical typical rough typical rough typical breathy rough typical rough typical typical typical rough typical rough rough typical rough typical typical typical typical rough typical rough rough typical typical typical rough rough typical typical breathy typical typical typical typical typical rough typical typical breathy typical rough typical rough typical typical typical typical typical typical rough typical typical typical typical typical rough typical rough typical typical typical typical rough typical typical typical rough typical typical typical typical typical rough typical typical typical rough typical typical typical typical typical rough breathy rough typical typical rough rough rough typical typical typical rough typical typical typical rough typical typical typical typical typical typical typical typical rough typical rough rough typical typical rough typical typical typical rough typical typical rough typical rough breathy typical breathy rough typical typical typical typical typical typical typical typical breathy typical typical typical typical typical typical rough breathy typical typical rough rough typical typical typical typical typical typical typical rough rough rough typical typical typical typical typical typical typical typical typical typical typical typical rough breathy breathy typical typical typical typical typical typical typical rough rough typical typical typical typical typical typical rough rough typical breathy typical rough rough typical typical typical typical rough typical typical typical typical typical typical typical rough rough breathy rough rough rough breathy typical typical typical rough rough rough typical breathy breathy typical rough typical typical typical typical rough typical typical rough typical typical typical typical typical typical typical typical typical typical rough rough typical rough rough rough typical typical typical typical breathy breathy typical rough typical typical typical typical typical typical typical typical typical typical typical typical rough rough rough typical typical rough typical typical typical typical rough typical typical rough typical typical typical rough typical typical typical rough typical rough typical rough rough rough typical rough typical rough typical rough typical typical typical typical rough typical rough rough typical typical typical rough typical typical typical rough typical typical rough typical rough breathy typical rough typical typical rough rough typical typical rough typical rough typical rough typical rough typical typical typical rough typical typical rough rough typical typical typical typical rough typical rough rough typical typical typical typical breathy typical typical rough typical rough breathy rough typical typical typical typical typical typical typical rough typical typical typical rough typical typical rough rough typical typical typical typical typical typical rough typical typical typical typical rough",
+            "predicted": "typical typical rough rough rough rough typical typical rough typical rough typical breathy rough typical rough typical typical hoarse rough typical rough rough typical rough typical typical typical hoarse hoarse typical rough rough typical typical typical rough rough breathy typical breathy typical typical typical typical typical rough typical typical breathy typical rough typical rough typical hoarse typical typical typical hoarse rough typical typical typical typical typical rough typical rough typical typical typical hoarse rough typical typical typical rough typical typical typical typical INVALID rough typical typical typical rough INVALID typical hoarse typical typical hoarse breathy rough typical typical typical rough breathy typical typical hoarse rough typical typical typical breathy typical typical typical rough rough INVALID typical rough rough typical rough typical typical typical breathy typical typical rough rough hoarse typical rough INVALID breathy breathy typical breathy rough INVALID typical typical typical typical typical typical typical rough typical typical typical typical typical typical rough breathy typical hoarse rough rough typical rough typical typical hoarse typical typical rough rough rough typical typical INVALID typical typical typical typical typical typical typical typical typical rough breathy breathy typical rough typical typical typical typical typical rough rough rough typical typical typical typical rough rough rough typical breathy rough breathy typical typical typical typical rough rough typical typical typical typical typical typical hoarse rough rough breathy rough typical rough breathy typical typical typical rough rough rough typical breathy breathy typical rough hoarse typical typical typical breathy typical typical rough typical typical typical typical typical typical INVALID typical typical typical rough rough typical rough rough rough typical typical typical rough breathy breathy hoarse rough typical typical typical typical typical typical typical INVALID typical typical typical typical rough rough rough hoarse typical rough hoarse rough breathy rough hoarse rough typical rough typical typical typical rough typical typical typical rough typical rough typical rough rough rough typical rough typical rough typical rough hoarse typical typical typical rough typical typical rough breathy typical typical rough typical typical typical rough typical typical rough typical rough breathy typical breathy typical typical rough breathy typical typical rough typical rough typical rough typical breathy typical breathy hoarse rough typical typical rough rough typical typical typical typical rough rough rough rough typical typical hoarse breathy typical typical rough rough typical rough breathy rough typical hoarse typical typical typical typical typical breathy typical typical rough rough hoarse typical rough rough typical typical typical typical typical typical rough INVALID typical typical INVALID rough",
+            "scores": {
+                "breathy": "0.019 0.237 0.292 0.25 0.044 0.064 0.157 0.294 0.149 0.227 0.217 0.202 0.43 0.02 0.201 0.359 0.283 0.223 0.23 0.268 0.082 0.277 0.304 0.081 0.252 0.224 0.288 0.299 0.011 0.1 0.31 0.086 0.031 0.3 0.066 0.261 0.154 0.085 0.406 0.136 0.431 0.084 0.248 0.052 0.29 0.117 0.171 0.109 0.197 0.534 0.323 0.186 0.194 0.27 0.205 0.322 0.192 0.262 0.141 0.194 0.109 0.09 0.232 0.102 0.24 0.307 0.014 0.257 0.254 0.184 0.368 0.284 0.109 0.076 0.242 0.212 0.133 0.338 0.18 0.334 0.314 0.21 0.295 0.26 0.331 0.204 0.304 0.039 0.194 0.176 0.026 0.144 0.061 0.26 0.48 0.003 0.236 0.159 0.126 0.049 0.525 0.215 0.216 0.178 0.246 0.119 0.098 0.207 0.28 0.002 0.319 0.153 0.173 0.314 0.188 0.069 0.086 0.321 0.169 0.274 0.32 0.152 0.29 0.351 0.139 0.287 0.142 0.138 0.12 0.219 0.109 0.125 0.478 0.354 0.159 0.374 0.266 0.217 0.066 0.187 0.298 0.333 0.089 0.245 0.141 0.33 0.306 0.071 0.141 0.263 0.328 0.308 0.164 0.561 0.119 0.127 0.061 0.057 0.324 0.19 0.039 0.049 0.061 0.22 0.254 0.198 0.374 0.139 0.052 0.239 0.313 0.21 0.029 0.021 0.243 0.23 0.097 0.13 0.213 0.289 0.094 0.427 0.49 0.104 0.197 0.252 0.147 0.231 0.016 0.3 0.288 0.214 0.208 0.029 0.244 0.228 0.179 0.265 0.132 0.215 0.126 0.651 0.2 0.407 0.174 0.241 0.046 0.143 0.147 0.147 0.252 0.129 0.218 0.258 0.224 0.202 0.038 0.085 0.224 0.475 0.287 0.181 0.205 0.46 0.218 0.277 0.278 0.078 0.35 0.368 0.077 0.366 0.532 0.033 0.124 0.235 0.318 0.276 0.191 0.341 0.202 0.365 0.13 0.069 0.175 0.138 0.185 0.222 0.167 0.197 0.224 0.197 0.043 0.237 0.08 0.118 0.145 0.17 0.051 0.062 0.158 0.141 0.256 0.366 0.362 0.072 0.163 0.299 0.308 0.238 0.116 0.186 0.148 0.319 0.042 0.153 0.242 0.146 0.118 0.139 0.224 0.073 0.2 0.248 0.066 0.304 0.111 0.356 0.26 0.011 0.303 0.065 0.257 0.02 0.2 0.062 0.146 0.281 0.261 0.325 0.055 0.102 0.186 0.084 0.117 0.233 0.317 0.064 0.03 0.161 0.126 0.145 0.148 0.023 0.222 0.069 0.07 0.169 0.176 0.038 0.306 0.398 0.065 0.255 0.023 0.04 0.288 0.217 0.05 0.16 0.225 0.368 0.119 0.256 0.624 0.282 0.294 0.182 0.169 0.172 0.384 0.096 0.146 0.26 0.146 0.171 0.216 0.106 0.321 0.382 0.173 0.389 0.142 0.198 0.163 0.299 0.132 0.2 0.043 0.159 0.252 0.246 0.134 0.066 0.112 0.025 0.132 0.245 0.107 0.509 0.216 0.105 0.191 0.092 0.214 0.188 0.326 0.12 0.286 0.027 0.26 0.185 0.243 0.14 0.035 0.412 0.336 0.093 0.132 0.218 0.288 0.184 0.255 0.283 0.216 0.151 0.118 0.269 0.235 0.279 0.299 0.199 0.279 0.045 0.128 0.155",
+                "hoarse": "0.081 0.085 0.031 0.083 0.35 0.232 0.022 0.043 0.245 0.199 0.31 0.033 0.329 0.237 0.224 0.125 0.186 0.142 0.395 0.158 0.172 0.238 0.318 0.057 0.173 0.146 0.028 0.128 0.4 0.439 0.109 0.012 0.265 0.159 0.298 0.031 0.232 0.283 0.044 0.23 0.266 0.216 0.06 0.191 0.055 0.114 0.257 0.173 0.212 0.127 0.054 0.106 0.138 0.246 0.1 0.324 0.093 0.039 0.279 0.454 0.118 0.135 0.022 0.22 0.149 0.14 0.313 0.014 0.221 0.129 0.0 0.138 0.378 0.232 0.176 0.323 0.23 0.177 0.291 0.15 0.02 0.007 0.216 0.176 0.046 0.171 0.243 0.343 0.035 0.084 0.439 0.192 0.308 0.398 0.077 0.24 0.05 0.081 0.187 0.271 0.012 0.196 0.117 0.326 0.248 0.208 0.211 0.152 0.267 0.25 0.008 0.318 0.021 0.042 0.154 0.186 0.162 0.022 0.01 0.078 0.017 0.24 0.101 0.228 0.361 0.145 0.016 0.117 0.366 0.045 0.067 0.214 0.028 0.059 0.161 0.277 0.226 0.204 0.264 0.213 0.215 0.047 0.248 0.067 0.058 0.114 0.091 0.305 0.248 0.133 0.015 0.217 0.295 0.059 0.021 0.412 0.212 0.043 0.139 0.175 0.218 0.285 0.387 0.309 0.194 0.093 0.087 0.308 0.233 0.166 0.279 0.196 0.251 0.39 0.086 0.038 0.267 0.049 0.206 0.144 0.288 0.056 0.335 0.12 0.217 0.098 0.127 0.274 0.233 0.275 0.112 0.023 0.118 0.186 0.175 0.176 0.134 0.042 0.126 0.257 0.207 0.243 0.04 0.046 0.083 0.204 0.184 0.252 0.069 0.249 0.071 0.0 0.253 0.18 0.345 0.012 0.365 0.254 0.132 0.016 0.098 0.1 0.081 0.383 0.233 0.159 0.225 0.28 0.202 0.155 0.194 0.246 0.112 0.227 0.193 0.344 0.165 0.274 0.303 0.332 0.019 0.167 0.213 0.154 0.265 0.254 0.043 0.211 0.198 0.3 0.195 0.09 0.186 0.133 0.285 0.267 0.343 0.308 0.201 0.168 0.127 0.282 0.257 0.102 0.283 0.409 0.186 0.186 0.27 0.098 0.275 0.246 0.311 0.027 0.15 0.251 0.116 0.304 0.084 0.268 0.218 0.15 0.325 0.241 0.137 0.305 0.286 0.079 0.149 0.386 0.13 0.098 0.264 0.152 0.165 0.29 0.191 0.029 0.203 0.126 0.36 0.102 0.301 0.205 0.175 0.178 0.149 0.061 0.327 0.206 0.018 0.213 0.062 0.378 0.211 0.237 0.367 0.232 0.16 0.299 0.02 0.143 0.173 0.157 0.238 0.296 0.236 0.241 0.162 0.317 0.196 0.158 0.297 0.205 0.032 0.004 0.202 0.214 0.183 0.131 0.083 0.14 0.134 0.2 0.069 0.186 0.189 0.08 0.196 0.222 0.187 0.184 0.516 0.153 0.21 0.221 0.214 0.052 0.373 0.278 0.013 0.131 0.213 0.203 0.275 0.276 0.024 0.057 0.332 0.007 0.224 0.215 0.104 0.231 0.265 0.115 0.293 0.234 0.053 0.457 0.236 0.041 0.286 0.05 0.257 0.121 0.131 0.276 0.278 0.273 0.333 0.243 0.239 0.196 0.241 0.204 0.083 0.016 0.09 0.038 0.177 0.065 0.153 0.108 0.229 0.112",
+                "rough": "0.128 0.323 0.409 0.436 0.502 0.661 0.382 0.309 0.364 0.15 0.362 0.238 0.132 0.655 0.225 0.508 0.155 0.172 0.043 0.547 0.234 0.337 0.363 0.164 0.335 0.189 0.269 0.164 0.311 0.405 0.243 0.664 0.436 0.133 0.118 0.234 0.349 0.397 0.237 0.235 0.203 0.241 0.276 0.299 0.107 0.283 0.443 0.168 0.132 0.165 0.184 0.437 0.307 0.453 0.247 0.104 0.038 0.205 0.258 0.006 0.617 0.167 0.256 0.231 0.257 0.054 0.416 0.315 0.392 0.331 0.149 0.163 0.175 0.437 0.088 0.082 0.153 0.389 0.117 0.172 0.306 0.33 0.164 0.312 0.001 0.21 0.08 0.588 0.358 0.37 0.1 0.262 0.2 0.275 0.241 0.506 0.324 0.305 0.292 0.475 0.389 0.209 0.239 0.23 0.264 0.292 0.212 0.239 0.26 0.345 0.239 0.087 0.436 0.345 0.216 0.325 0.409 0.618 0.208 0.564 0.305 0.233 0.076 0.339 0.042 0.166 0.513 0.47 0.171 0.307 0.546 0.173 0.439 0.268 0.204 0.143 0.295 0.089 0.17 0.243 0.182 0.01 0.317 0.229 0.271 0.359 0.178 0.25 0.146 0.096 0.205 0.032 0.304 0.038 0.359 0.137 0.481 0.644 0.196 0.345 0.06 0.264 0.183 0.086 0.128 0.46 0.466 0.39 0.136 0.272 0.111 0.242 0.279 0.083 0.177 0.334 0.243 0.325 0.198 0.209 0.451 0.234 0.153 0.225 0.296 0.022 0.022 0.11 0.294 0.059 0.377 0.662 0.388 0.071 0.095 0.194 0.246 0.423 0.545 0.354 0.076 0.013 0.394 0.385 0.329 0.199 0.234 0.183 0.409 0.368 0.165 0.249 0.218 0.11 0.033 0.371 0.314 0.436 0.416 0.284 0.402 0.303 0.381 0.097 0.14 0.251 0.07 0.59 0.369 0.468 0.161 0.123 0.051 0.363 0.425 0.14 0.104 0.133 0.11 0.262 0.29 0.098 0.42 0.368 0.224 0.108 0.308 0.211 0.167 0.014 0.229 0.127 0.288 0.442 0.36 0.257 0.462 0.461 0.445 0.223 0.301 0.177 0.26 0.212 0.181 0.187 0.447 0.019 0.016 0.129 0.224 0.048 0.136 0.266 0.332 0.207 0.292 0.079 0.358 0.329 0.314 0.614 0.158 0.057 0.762 0.14 0.328 0.28 0.305 0.318 0.319 0.321 0.293 0.317 0.179 0.267 0.347 0.15 0.154 0.107 0.428 0.366 0.421 0.206 0.395 0.429 0.482 0.101 0.461 0.086 0.772 0.258 0.619 0.232 0.164 0.28 0.047 0.411 0.325 0.325 0.65 0.137 0.353 0.277 0.409 0.186 0.12 0.109 0.47 0.143 0.123 0.461 0.069 0.292 0.248 0.259 0.272 0.097 0.235 0.678 0.271 0.222 0.254 0.481 0.186 0.387 0.111 0.606 0.133 0.277 0.032 0.117 0.007 0.388 0.11 0.01 0.595 0.642 0.139 0.055 0.19 0.272 0.4 0.419 0.313 0.355 0.176 0.301 0.299 0.103 0.244 0.217 0.376 0.643 0.225 0.466 0.218 0.354 0.162 0.185 0.048 0.279 0.094 0.314 0.259 0.358 0.012 0.081 0.305 0.392 0.117 0.041 0.36 0.339 0.062 0.219 0.265 0.161 0.269 0.28 0.428 0.16 0.191 0.388 0.281 0.514",
+                "typical": "0.772 0.355 0.268 0.232 0.104 0.043 0.438 0.354 0.242 0.424 0.111 0.528 0.11 0.088 0.35 0.009 0.376 0.462 0.332 0.028 0.512 0.148 0.015 0.698 0.24 0.441 0.414 0.408 0.278 0.056 0.337 0.238 0.268 0.409 0.519 0.475 0.265 0.235 0.313 0.4 0.1 0.459 0.416 0.458 0.547 0.486 0.128 0.55 0.459 0.174 0.439 0.271 0.361 0.031 0.447 0.25 0.677 0.494 0.322 0.347 0.155 0.608 0.49 0.446 0.354 0.498 0.257 0.414 0.133 0.356 0.482 0.414 0.338 0.255 0.494 0.383 0.484 0.096 0.413 0.344 0.359 0.452 0.326 0.251 0.621 0.415 0.373 0.03 0.413 0.371 0.435 0.402 0.43 0.067 0.201 0.252 0.39 0.455 0.395 0.204 0.074 0.38 0.428 0.266 0.243 0.381 0.479 0.403 0.193 0.403 0.435 0.443 0.37 0.299 0.443 0.421 0.342 0.039 0.612 0.083 0.358 0.375 0.533 0.082 0.457 0.402 0.329 0.275 0.344 0.429 0.278 0.488 0.054 0.319 0.476 0.207 0.213 0.489 0.501 0.358 0.305 0.61 0.346 0.459 0.53 0.197 0.425 0.373 0.464 0.508 0.452 0.443 0.238 0.342 0.501 0.324 0.246 0.256 0.341 0.29 0.682 0.402 0.368 0.384 0.424 0.249 0.073 0.162 0.58 0.322 0.297 0.352 0.441 0.506 0.494 0.398 0.393 0.495 0.383 0.358 0.168 0.283 0.023 0.551 0.29 0.628 0.704 0.385 0.457 0.366 0.224 0.101 0.285 0.715 0.487 0.401 0.441 0.27 0.197 0.175 0.591 0.092 0.366 0.162 0.414 0.356 0.535 0.422 0.375 0.236 0.512 0.622 0.31 0.452 0.399 0.415 0.282 0.225 0.228 0.224 0.213 0.416 0.334 0.059 0.409 0.312 0.427 0.052 0.079 0.009 0.569 0.266 0.305 0.377 0.258 0.281 0.413 0.317 0.397 0.065 0.489 0.371 0.238 0.409 0.336 0.5 0.464 0.356 0.468 0.488 0.352 0.587 0.483 0.188 0.275 0.359 0.05 0.061 0.303 0.546 0.415 0.4 0.227 0.319 0.173 0.332 0.203 0.496 0.406 0.534 0.386 0.52 0.405 0.388 0.476 0.389 0.35 0.471 0.44 0.264 0.244 0.163 0.317 0.453 0.035 0.25 0.275 0.286 0.287 0.285 0.248 0.516 0.186 0.511 0.455 0.38 0.315 0.54 0.383 0.441 0.157 0.429 0.092 0.506 0.312 0.16 0.052 0.775 0.183 0.547 0.084 0.384 0.172 0.366 0.403 0.414 0.515 0.189 0.339 0.339 0.025 0.321 0.409 0.311 0.33 0.477 0.356 0.433 0.318 0.381 0.455 0.013 0.514 0.247 0.096 0.454 0.232 0.506 0.414 0.019 0.263 0.542 0.467 0.059 0.598 0.256 0.484 0.208 0.35 0.119 0.608 0.309 0.336 0.261 0.518 0.47 0.059 0.106 0.445 0.508 0.546 0.351 0.253 0.312 0.301 0.344 0.667 0.397 0.263 0.381 0.315 0.464 0.329 0.035 0.296 0.231 0.163 0.291 0.499 0.331 0.457 0.495 0.376 0.496 0.45 0.109 0.521 0.55 0.285 0.117 0.262 0.533 0.147 0.182 0.481 0.426 0.535 0.554 0.406 0.403 0.096 0.575 0.377 0.459 0.363 0.219"
+            },
+            "report": {
+                "n": 406,
+                "labels": [
+                    "breathy",
+                    "hoarse",
+                    "rough",
+                    "typical"
+                ],
+                "balanced_accuracy": {
+                    "value": 0.848317733367063,
+                    "floor": 0.3333333333333333,
+                    "lift": 0.5149844000337296,
+                    "normalized_lift": 0.7724766000505943
+                },
+                "secondary": {
+                    "accuracy": {
+                        "value": 0.8201970443349754,
+                        "floor": 0.6600985221674877,
+                        "lift": 0.16009852216748777,
+                        "normalized_lift": 0.4710144927536234
+                    },
+                    "f1_macro": {
+                        "value": 0.8005451805726684,
+                        "floor": 0.3333333333333333,
+                        "lift": 0.4672118472393351,
+                        "normalized_lift": 0.7008177708590027
+                    },
+                    "mcc": {
+                        "value": 0.6883354170028085,
+                        "floor": 0.0,
+                        "lift": 0.6883354170028085,
+                        "normalized_lift": 0.6883354170028085
+                    }
+                },
+                "roc_auc": {
+                    "value": 0.9609398013008636,
+                    "floor": 0.5,
+                    "lift": 0.46093980130086365,
+                    "normalized_lift": 0.9218796026017273
+                },
+                "average_precision": {
+                    "value": 0.8564902479899041,
+                    "floor": 0.3333333333333333,
+                    "lift": 0.5231569146565709,
+                    "normalized_lift": 0.7847353719848562
+                },
+                "per_class": {
+                    "breathy": {
+                        "precision": 0.5454545454545454,
+                        "recall": 0.9,
+                        "f1": 0.6792452830188679,
+                        "support": 20,
+                        "prevalence": 0.04926108374384237
+                    },
+                    "hoarse": {
+                        "precision": 0.0,
+                        "recall": null,
+                        "f1": null,
+                        "support": 0,
+                        "prevalence": 0.0
+                    },
+                    "rough": {
+                        "precision": 0.8461538461538461,
+                        "recall": 0.8389830508474576,
+                        "f1": 0.8425531914893617,
+                        "support": 118,
+                        "prevalence": 0.29064039408866993
+                    },
+                    "typical": {
+                        "precision": 0.968609865470852,
+                        "recall": 0.8059701492537313,
+                        "f1": 0.879837067209776,
+                        "support": 268,
+                        "prevalence": 0.6600985221674877
+                    }
+                },
+                "prevalence": {
+                    "breathy": 0.04926108374384237,
+                    "hoarse": 0.0,
+                    "rough": 0.29064039408866993,
+                    "typical": 0.6600985221674877
+                },
+                "predicted_prevalence": {
+                    "breathy": 0.0812807881773399,
+                    "hoarse": 0.05665024630541872,
+                    "rough": 0.2881773399014778,
+                    "typical": 0.5492610837438424,
+                    "INVALID": 0.024630541871921183
+                },
+                "confusion_matrix": {
+                    "rows": [
+                        "breathy",
+                        "hoarse",
+                        "rough",
+                        "typical"
+                    ],
+                    "columns": [
+                        "breathy",
+                        "hoarse",
+                        "rough",
+                        "typical",
+                        "INVALID"
+                    ],
+                    "counts": [
+                        [
+                            18,
+                            0,
+                            1,
+                            1,
+                            0
+                        ],
+                        [
+                            0,
+                            0,
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            10,
+                            3,
+                            99,
+                            6,
+                            0
+                        ],
+                        [
+                            5,
+                            20,
+                            17,
+                            216,
+                            10
+                        ]
+                    ]
+                }
+            }
+        },
+        {
+            "name": "one label alone",
+            "positive": null,
+            "label": "breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy",
+            "predicted": "breathy breathy breathy breathy breathy breathy rough breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy breathy typical breathy",
+            "scores": {
+                "breathy": "0.43 0.431 0.534 0.48 0.354 0.374 0.33 0.561 0.427 0.49 0.651 0.475 0.46 0.366 0.532 0.366 0.362 0.624 0.216 0.326",
+                "hoarse": "0.329 0.266 0.127 0.077 0.059 0.277 0.114 0.059 0.056 0.335 0.243 0.016 0.383 0.246 0.112 0.102 0.283 0.032 0.224 0.293",
+                "rough": "0.132 0.203 0.165 0.241 0.268 0.143 0.359 0.038 0.234 0.153 0.013 0.284 0.097 0.123 0.051 0.212 0.181 0.248 0.244 0.218",
+                "typical": "0.11 0.1 0.174 0.201 0.319 0.207 0.197 0.342 0.283 0.023 0.092 0.224 0.059 0.266 0.305 0.319 0.173 0.096 0.315 0.163"
+            },
+            "report": {
+                "n": 20,
+                "labels": [
+                    "breathy",
+                    "hoarse",
+                    "rough",
+                    "typical"
+                ],
+                "balanced_accuracy": {
+                    "value": 0.9,
+                    "floor": 1.0,
+                    "lift": -0.09999999999999998,
+                    "normalized_lift": null
+                },
+                "secondary": {
+                    "accuracy": {
+                        "value": 0.9,
+                        "floor": 1.0,
+                        "lift": -0.09999999999999998,
+                        "normalized_lift": null
+                    },
+                    "f1_macro": {
+                        "value": 0.9473684210526315,
+                        "floor": 1.0,
+                        "lift": -0.052631578947368474,
+                        "normalized_lift": null
+                    },
+                    "mcc": {
+                        "value": 0.0,
+                        "floor": 0.0,
+                        "lift": 0.0,
+                        "normalized_lift": 0.0
+                    }
+                },
+                "roc_auc": null,
+                "average_precision": null,
+                "per_class": {
+                    "breathy": {
+                        "precision": 1.0,
+                        "recall": 0.9,
+                        "f1": 0.9473684210526315,
+                        "support": 20,
+                        "prevalence": 1.0
+                    },
+                    "hoarse": {
+                        "precision": null,
+                        "recall": null,
+                        "f1": null,
+                        "support": 0,
+                        "prevalence": 0.0
+                    },
+                    "rough": {
+                        "precision": 0.0,
+                        "recall": null,
+                        "f1": null,
+                        "support": 0,
+                        "prevalence": 0.0
+                    },
+                    "typical": {
+                        "precision": 0.0,
+                        "recall": null,
+                        "f1": null,
+                        "support": 0,
+                        "prevalence": 0.0
+                    }
+                },
+                "prevalence": {
+                    "breathy": 1.0,
+                    "hoarse": 0.0,
+                    "rough": 0.0,
+                    "typical": 0.0
+                },
+                "predicted_prevalence": {
+                    "breathy": 0.9,
+                    "hoarse": 0.0,
+                    "rough": 0.05,
+                    "typical": 0.05,
+                    "INVALID": 0.0
+                },
+                "confusion_matrix": {
+                    "rows": [
+                        "breathy",
+                        "hoarse",
+                        "rough",
+                        "typical"
+                    ],
+                    "columns": [
+                        "breathy",
+                        "hoarse",
+                        "rough",
+                        "typical",
+                        "INVALID"
+                    ],
+                    "counts": [
+                        [
+                            18,
+                            0,
+                            1,
+                            1,
+                            0
+                        ],
+                        [
+                            0,
+                            0,
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            0,
+                            0,
+                            0,
+                            0
+                        ],
+                        [
+                            0,
+                            0,
+                            0,
+                            0,
+                            0
+                        ]
+                    ]
+                }
+            }
+        }
+    ],
+    "splits": [
+        {
+            "name": "grouped",
+            "leaking": 0,
+            "folds": [
+                "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvrrrrrrrrrrrrrrrrttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvrrrrvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttrrrrrrrrrrrrrrrrrrrrttttttttttttttttrrrrrrrrrrrrtttttttt",
+                "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrttttvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvrrrrrrrrttttttttttttttttttttvvvvvvvvvvvvvvvvttttvvvvvvvvrrrrrrrr",
+                "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrvvvvvvvvttttttttttttttttvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttttttttttrrrrttttttttttttttttvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrrrrrrrrrrrrrrrrttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttrrrrrrrrrrrrvvvvrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrttttttttvvvvvvvv"
+            ]
+        },
+        {
+            "name": "clips",
+            "leaking": 53,
+            "folds": [
+                "rvrtrrrrrrrrtrtvrrtrrvrvrrttttvrrrvrvrrrrrrtrrrrrtvvvtvrtrvrtrvrtrvtvvrvrrrrrrtvrtrrrvrrrrtrrtrtrrvrrvrrrrtvrrvtrrtrvrrrvrrtrtrrrrtrtrvrvrrtrvrrrvrvrrtrvrrrtrrtrvrtrrrrrrrrrtvvrvttrrvrvtvrrttrtrvvvttrrrrrrrrvvrrtrtvrrrrtrrrrrrrrrrtrrrvrvrvrrrttrvrvrttrttrrtrrrrvrvrrrrrrrvvrrvrrrrrvvvrrrttrtvrttrrttvtrtvrrrrrtrrvvrrrrrrvrrrrrrvtrrrrrtrtvtvrrrrrrrrtvtrtrvttrrvvrvrrrrvrrvrttrrrrrtvrrvrrtrvvrrtrrrrrrrrvrrttrrvrvrrtrrvrrtrrtttrvrrvvrrrrrrrtrvrrrvrrtttrtvrrrvrvvrvrtrvrrrrrtvrrtrtvrtrrtrrtrrrvrrrrvrrrrtrrrtrrvrrrrrrrvvrrrvvrtrtrrtrrrvvvtvtvvrtrrrrrrtrrrrrrvttrrrtttvrvrrrrtrttvtrrrrvrrrrvvttrtrvvrvrrrrrrvrtrtrrvvrvtrrrrrrrrvrtrrtrvrrrttrvrvvrrtrrrrrrrrrtrrrttvvrrvvrrrtrrtrtrvrvrvvrttrtrtrrrrrrtvrrrrrttrtttrvtrrrrrrtrrvtrrtrrrrrrtvrrvrrrvrvrtvrrvrtrvrrvrvvrrrtvrrvttrrvvrrrrrtrrtrtrrtvvvrrrrrvtrvrrrvrrrtrrrvtvtrrrrrrrrvrttrvtrvvrrrrvtrvrrvrrrvrrrtvvrrtrtvrvtrrtrrtrtrvrrttvvrrrrrtrttvrrrtrrrrrvtrrrrvtvrrrtrtrrrtrttrrrvrrvrvtrrrvtrrttrvvrrrrrrrrrrrrvrrrttrrvrvrvvrvrrrrrrrrrvrrtvrrrtttvrvrrrrttrrrvrrvrrrtrtvrttvrrrvrrrtvrtrrrtrrtrvrrrrrrrrrtrrrtrvtrrrrrvrrrvrtvrrrrtrrrrvtrrvrtvrtrvtvrvvrtrvrrrrrrrrtrvvtrvvrrrrrtttrtvrrvrtrttrrrvtrrrrvvvvvrrrtrrrttrrrrtvrtrvrrrtrrtvvrrtrrrvrvvrrrrvrvrtrvtrrtrrvtrrtrrvrrrvrrrrrtrrvtrrrtrtrrrrrttrvtrrrrrvrvrrrrvrrrrrrrttrvtrrvtrtrrrtrrrrtrtrrvtrrvvvvrrrrvrrrrvrtvtrrrrrrvrtrvrvtrrtrrrtrrvvrrrrrtvvtrrrrrvvtrrtrttvrrrvrrtrrrrvrrtrrvrttvrvrtvtvrrvvrrrrvrrrrrtrvrrrtrvrrtrrtrtvttrrrrtvrrrrrttrrvrrttrtvrvvtrvrvvtrrrvvrvtrrrrrrvrtrrrrrrrrrrrrtrtrrrrrrrtvrrtvtvrtrrrtvrvrrrrrrrvvrrtrrrvrrttrrtrrvrtrvvvttrrrrrrrtvrrvtrrrrrrtvrrrrrrrrttrrrrvrtrrrrrrvrrrvrvtttrrrrrrrrvrvrtrrrttvrrrvrvvrttvvtrrvrrrrtrvrrvtrtrrttrrrtrrrrvttrrvrvrtttvrrvvrvtrrvrrvrrtrtrrrrrvrrvrrrrvrtrrrrrrrrrrrvtrtvrrrrrrrrtrrtvrtvrrvrrrrrrtrrrvrrvtrvrtvrtrvrttvrrrtrrvrtrv"
+            ]
+        }
+    ],
+    "cohort": {
+        "subject": "s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s00 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s01 s02 s02 s02 s02 s02 s02 s02 s02 s02 s02 s02 s02 s02 s02 s02 s02 s03 s03 s03 s03 s03 s03 s03 s03 s03 s03 s03 s03 s03 s03 s03 s03 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s04 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s05 s06 s06 s06 s06 s07 s07 s07 s07 s07 s07 s07 s07 s07 s07 s07 s07 s07 s07 s07 s07 s08 s08 s08 s08 s08 s08 s08 s08 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s09 s10 s10 s10 s10 s11 s11 s11 s11 s11 s11 s11 s11 s11 s11 s11 s11 s11 s11 s11 s11 s12 s12 s12 s12 s12 s12 s12 s12 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s13 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s14 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s15 s16 s16 s16 s16 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s17 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s18 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s19 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s20 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s21 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s22 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s23 s24 s24 s24 s24 s24 s24 s24 s24 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s25 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s26 s27 s27 s27 s27 s27 s27 s27 s27 s27 s27 s27 s27 s27 s27 s27 s27 s28 s28 s28 s28 s28 s28 s28 s28 s28 s28 s28 s28 s28 s28 s28 s28 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s29 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s30 s31 s31 s31 s31 s31 s31 s31 s31 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s32 s33 s33 s33 s33 s33 s33 s33 s33 s33 s33 s33 s33 s33 s33 s33 s33 s34 s34 s34 s34 s35 s35 s35 s35 s35 s35 s35 s35 s35 s35 s35 s35 s35 s35 s35 s35 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s36 s37 s37 s37 s37 s37 s37 s37 s37 s38 s38 s38 s38 s38 s38 s38 s38 s38 s38 s38 s38 s38 s38 s38 s38 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s39 s40 s40 s40 s40 s40 s40 s40 s40 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s41 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s42 s43 s43 s43 s43 s43 s43 s43 s43 s43 s43 s43 s43 s43 s43 s43 s43 s44 s44 s44 s44 s45 s45 s45 s45 s45 s45 s45 s45 s45 s45 s45 s45 s45 s45 s45 s45 s46 s46 s46 s46 s46 s46 s46 s46 s46 s46 s46 s46 s46 s46 s46 s46 s47 s47 s47 s47 s48 s48 s48 s48 s48 s48 s48 s48 s48 s48 s48 s48 s48 s48 s48 s48 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s49 s50 s50 s50 s50 s50 s50 s50 s50 s50 s50 s50 s50 s50 s50 s50 s50 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s51 s52 s52 s52 s52 s53 s53 s53 s53 s53 s53 s53 s53 s54 s54 s54 s54 s55 s55 s55 s55 s55 s55 s55 s55 s55 s55 s55 s55 s55 s55 s55 s55 s56 s56 s56 s56 s56 s56 s56 s56 s56 s56 s56 s56 s56 s56 s56 s56 s57 s57 s57 s57 s58 s58 s58 s58 s58 s58 s58 s58 s59 s59 s59 s59 s59 s59 s59 s59",
+        "label": "0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 1 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 1 0 0 0 1 0 0 0 0 0 0 1 0 0 1 0 1 0 0 1 0 0 1 0 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 1 0 0 1 1 1 1 1 0 0 1 0 1 0 1 0 0 0 0 0 1 0 0 0 1 0 0 0 0 0 0 0 0 1 0 0 1 0 0 1 0 0 0 0 1 1 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 1 0 0 1 1 0 0 1 0 0 1 1 0 0 0 0 0 0 0 0 0 1 0 1 1 0 1 0 1 0 0 0 1 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1 0 1 1 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 1 1 0 1 0 0 0 0 0 1 1 1 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 1 0 0 1 1 0 1 0 0 1 0 1 0 1 0 0 0 1 0 0 0 0 1 0 0 1 0 0 1 0 0 0 0 0 0 0 0 1 0 1 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0"
+    }
+}

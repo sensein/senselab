@@ -193,7 +193,7 @@
         "senselab.video.tile_frames": "40bc84a4bf5f123b7ee9d29fe13e1d1ec26e1a8228763f2773075ae464bb17ce",
         "senselab.video.tile_rows": "a0778e75fea405a77b78232422fe752be46ed1f9b7e018d02a4f6a11797d4be5",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
-        "senselab/data/catalogue.yaml": "0a8ba437bd7081eadcc916ccf41b7d32ff84a38d1c72faa5ac544629a3e88375",
+        "senselab/data/catalogue.yaml": "a2b653f98d30e24b0fb19ef7e28ee230f0dab9fd7e373891b85187fc28964e43",
         "senselab/data/device_memory/facial_affect_pyfeat.yaml": "b25fe5edd52aa4331b22fac1d0debb36ea22514fd484d9363d7f7597868e9ef2",
         "senselab/data/device_memory/pii_spans_transformers.yaml": "904eeeb4b115d740dcfd90bdd5e80bf80a472f8c2429792191b24913bc033c20",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
