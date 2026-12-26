@@ -143,6 +143,10 @@ counts as neither open nor closed.
 | C-52 | `metrics.event_detection`@1 | `measure` (`precision`, `recall`, `f1`), `tolerance_frames`, `label`; backend `numpy` | 29g | 2 | closed | 1.x `event_localization` `event_prf` and its pairing `event_pairs` (#636) at the same provisional mark; `tol_s` is `tolerance_frames` of the reference's `time_step_ns` (default 1, `comparison.yaml`'s frames rule); a 1.x event is a segment centre, a 2.x event is `Events.time_ns`; `label=None` pools labels as 1.x's default does |
 | C-53 | `video.localize_events`@1 | `instruction`, `labels` (label to definition, in prompt order), `point_labels`, `strict`, `fps`, `prompt`, `reply_resolution_s`, `min_window_s`, `max_new_tokens`; backend `vllm` (Qwen3-Omni) | 29h | 6 | closed | 1.x `event_localization` `localize_events`, `build_prompt`, `segment_list_schema`, `parse_reply`, `split_window` and `plan_windows` (#636) at the provisional mark `7dbff3ae70cbec217cc8ddc3d6b433add48bba8f` (branch `feat/video-temporal-localization`; Task 1 reconciles on merge). The item is one clip and its audio (the crop of the source's demuxed audio); the caller's `ask(window)` loop is the composition windows, crop, `map(video.localize_events)`, `signal.merge_windows`, which the kernel does not run yet (R-391); `plan_windows` is `signal.windows` with `tail="pin"`, except that 1.x's one-window slack (`min_tail_s` 5 s) is not ported; a refused window is halved inside the element; `WindowReply`, `LocalizationResult`, 1.x's `aliases` and `extra` keys are 1.x only; the parse counts are the item's `validation` note |
 | C-54 | `signal.merge_windows`@1 | `gap_s`, `min_duration_s`; backend `numpy` | 29h | 2 | closed | 1.x `event_localization` `merge_windows` and `shift_segments` (#636) at the same provisional mark; the rebase is `signal.place`'s and the chaining `signal.spans`' run merge, per label; the window-vote score is not ported (ruling P4-17); an `Absent` window adds nothing; elements on two time steps are refused |
+| C-55 | `video.sample_frames`@1 | `interval_s`, `scene_threshold`, `max_frames`, `analysis_fps`, `min_scene_gap_s`, `comparison` (`size`, `bins`); backend `pyav` | PR 828 | 3 | closed | 1.x `scene_description` `sample_frames` and `iter_sampled_frames` (#591, landed through #606) at the mark `156acfc2`; the frames are `Intervals` rows (from a frame's time to the next kept frame's) that `signal.crop` cuts, labelled `interval` or `scene_cut`, with the `histogram_distance` column; regular frames alone were `signal.windows` of the interval's length, so `scene_threshold=None` is not ported; `long_side` and `keyframes_only` are not parameters, and `SampledFrame` (the image) is 1.x only |
+| C-56 | `video.frame_metrics`@1 | `fps`, `long_side_px`, `tiles`, `near_black`, `bars`, `camera_off`; backend `pyav` | PR 828 | 6 | closed | 1.x `scene_description` `frame_metrics` and its helpers (#591, landed through #606) at the mark `156acfc2`; the measures are `Intervals` rows per frame taken (`measures`) and per frame and tile (`tiles`); thresholds are the packaged `video/data/frame_metrics.yaml` with derivations in `config-derivations.md`; `count_faces` (OpenCV's Haar cascade) is not ported, and `FrameMetrics` is 1.x only |
+| C-57 | `video.describe_scene`@1 | `notes`, `long_side_px`, `max_new_tokens`, `max_tiles`, `max_notes_chars`, `prompt`; backends `transformers`, `vllm` (Qwen3-VL) | PR 828 | 6 | closed | 1.x `scene_description` `describe_frames`, `parse_scene_json`, `repair_prompt`, the schema and the prompt (#591, landed through #606) at the mark `156acfc2`; the item is one clip and the first frame of it is described, so the 1.x frame loop is the composition `signal.crop`, `map(video.describe_scene)`, `gather`, `signal.place` (1.x `describe_video_scene`, `describe_video_scenes` and `VideoSceneReport` are that pipeline); a frame with no valid reply is `Absent` (`invalid-reply`) where 1.x kept `parse_ok=False`; `notes=False` leaves the remark out; batching is #830 and the MLX backend (1.x `MLXVLMBackend`) is #831, so 1.x `batch_size` is not a parameter |
+| C-58 | `signal.changes`@1 | `columns`; backend `numpy` | PR 828 | 1 | closed | 1.x `scene_description` `change_points` (#591, landed through #606) at the mark `156acfc2`; any `Intervals` with value columns, from the last row with the old value to the first with the new, so 1.x's `CHANGE_FIELDS` is the `columns` the pipeline names; the rest of 1.x `aggregation` (`summarise_categorical`, `summarise_numeric`, `aggregate`) is `signal.summarize`@2 with `min` and `max`, and `signal.place`@3 with its `absent` output; no group, so no further member |
 
 ## Members
 
@@ -643,6 +647,42 @@ counts as neither open nor closed.
 |---|---|---|---|---|---|
 | `merge_windows` | `video/tasks/event_localization/merge.py:17` | `7dbff3ae` | 29h | `gap_s=1.0`, `min_len_s=0.0` | |
 | `shift_segments` | `video/tasks/event_localization/windows.py:61` | `7dbff3ae` | 29h | | |
+
+### C-55: `video.sample_frames`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `sample_frames` | `video/tasks/scene_description/sampling.py:197` | `156acfc2` | PR 828 | `interval_s=60.0`, `scene_threshold=0.3`, `max_frames=None`, `long_side=896`, `analysis_fps=2.0`, `min_scene_gap_s=2.0`, `keyframes_only=False` | |
+| `iter_sampled_frames` | `video/tasks/scene_description/sampling.py:129` | `156acfc2` | PR 828 | the same | |
+| `histogram_distance` | `video/tasks/scene_description/sampling.py:46` | `156acfc2` | PR 828 | `bins=16` | `_THUMB_SIZE=(64, 36)`, `_HIST_BINS=16` |
+
+### C-56: `video.frame_metrics`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `frame_metrics` | `video/tasks/scene_description/cv_metrics.py:193` | `156acfc2` | PR 828 | `detect_faces=True`, `tiles=None` | the thresholds of `data/cv_metrics.yaml` |
+| `colourfulness` | `video/tasks/scene_description/cv_metrics.py:63` | `156acfc2` | PR 828 | | |
+| `near_black_fraction` | `video/tasks/scene_description/cv_metrics.py:80` | `156acfc2` | PR 828 | | the `near_black` thresholds |
+| `find_bars` | `video/tasks/scene_description/cv_metrics.py:113` | `156acfc2` | PR 828 | | the `bars` thresholds |
+| `camera_off_tiles` | `video/tasks/scene_description/cv_metrics.py:148` | `156acfc2` | PR 828 | | the `camera_off` threshold |
+| `count_faces` | `video/tasks/scene_description/cv_metrics.py:178` | `156acfc2` | PR 828 | `min_face_fraction=0.04` | not ported |
+
+### C-57: `video.describe_scene`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `describe_frames` | `video/tasks/scene_description/describe.py:47` | `156acfc2` | PR 828 | `prompt=DESCRIBE_PROMPT`, `batch_size=8` | |
+| `parse_scene_json` | `video/tasks/scene_description/schema.py:181` | `156acfc2` | PR 828 | | |
+| `repair_prompt` | `video/tasks/scene_description/schema.py:157` | `156acfc2` | PR 828 | `max_chars=4000` | `REPAIR_PROMPT_TEMPLATE` |
+| `TransformersVLMBackend` | `video/tasks/scene_description/backends.py:249` | `156acfc2` | PR 828 | | `DEFAULT_TRANSFORMERS_MODEL="Qwen/Qwen3-VL-4B-Instruct"` |
+| `MLXVLMBackend` | `video/tasks/scene_description/backends.py:155` | `156acfc2` | #831 | | `DEFAULT_MLX_MODEL`, `_MLX_REQUIREMENTS`, `_MLX_PYTHON`, `_MLX_LOAD_TIMEOUT_S`, `_MLX_REQUEST_TIMEOUT_S` |
+| `describe_video_scene` | `video/tasks/scene_description/api.py:71` | `156acfc2` | PR 828 | | |
+
+### C-58: `signal.changes`
+
+| Member | At | Mark | Owner | Former defaults | Constants |
+|---|---|---|---|---|---|
+| `change_points` | `video/tasks/scene_description/aggregation.py:182` | `156acfc2` | PR 828 | `names=CHANGE_FIELDS` | `CHANGE_FIELDS=("layout", "n_tiles", "any_other_people_present")` |
 
 ## Candidates found distinct or not a task
 

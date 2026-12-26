@@ -122,6 +122,7 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | #625 | `video/tasks/standardize_encoding/` | ported into `video.standardize` (Phase 4 Task 29d; C-49) from the PR head `4e2a823766190d43a848b0b79f74aea76cc9efc4`, the provisional mark; Task 1 reconciles on merge |
 | #646 | `video/tasks/ssl_embeddings/` | ported into `video.embeddings` (Phase 4 Task 29f; C-50) from the PR head `5807154f8cb21f676d2a61e23038b3128a61e492`, the provisional mark; Task 1 reconciles on merge |
 | #636 | `video/tasks/event_localization/metrics.py` | ported into `metrics.interval_detection` and `metrics.event_detection` (Phase 4 Task 29g; C-51, C-52) from the PR head `7dbff3ae70cbec217cc8ddc3d6b433add48bba8f`, the provisional mark; Task 1 reconciles on merge; `api.py`, `parsing.py`, `windows.py` and `merge.py` are ported into `video.localize_events` and `signal.merge_windows` (Task 29h; C-53, C-54) at the same mark; `rasterize` is 1.x only |
+| #591, #606 | `video/tasks/scene_description/` | ported into `video.sample_frames`, `video.frame_metrics`, `video.describe_scene` and `signal.changes` (Phase 4, PR 828; C-55 to C-58) at the mark `156acfc2`; the MLX backend is #831 and batching is #830 |
 | #645 | `utils/evaluation/`, `utils/data_structures/events*` | left on 1.x; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
