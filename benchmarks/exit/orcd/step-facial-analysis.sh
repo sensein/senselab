@@ -52,9 +52,10 @@ set +e
 } 2>&1 | tee "$OUT/sync-1x.log"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "the 1.x checkout did not sync" >&2; exit 3; }
 # 1.x runs through a wrapper that gives it alone certifi's root certificates (it downloads with urllib, and uv's CPython
-# finds none on some nodes) and its own env directory, where two packages are replaced. Its torchcodec, linked with CUDA
-# 13 beside a CUDA 12.8 torch, becomes the CPU build (neither version decodes with it). Its mediapipe 1.1.1, which sends
-# usage figures to Google, becomes the release 2.x runs on.
+# finds none on some nodes) and its own env directory, where three packages are replaced. Its torchvision, PyPI's
+# build beside a torch from the index of the host's CUDA, becomes the build of that torch. Its torchcodec, linked with CUDA
+# 13, becomes the CPU build (neither version decodes with it). Its mediapipe 1.1.1, which sends usage figures to Google,
+# becomes the release 2.x runs on. What the affect worker imports is then loaded, and run on the device of the tier.
 PYTHON_1X="$WORK/checkout-1x/.venv/bin/python"
 export VIDEO_FACIAL_1X_PYTHON="$WORK/python-1x"
 cat > "$VIDEO_FACIAL_1X_PYTHON" <<WRAPPER
@@ -75,7 +76,30 @@ for name, needs, python in (
     print("env", venv_python(ensure_venv(name, needs, python_version=python)))
 ' | sed -n "s/^env //p")
 { read -r PYFEAT_1X; read -r LANDMARKS_1X; } <<< "$ENVS_1X"
-uv pip install --python "$PYFEAT_1X" --no-deps "$TORCHCODEC_1X" &&
+read -r TORCH_BUILD TORCHVISION_1X <<< "$("$PYFEAT_1X" -c '
+import importlib.metadata as m
+
+print(m.version("torch").partition("+")[2], m.version("torchvision").partition("+")[0])')"
+uv pip install --python "$PYFEAT_1X" --no-deps --index-url "https://download.pytorch.org/whl/$TORCH_BUILD" \
+  "torchvision==$TORCHVISION_1X+$TORCH_BUILD" &&
+  uv pip install --python "$PYFEAT_1X" --no-deps "$TORCHCODEC_1X" &&
+  "$PYFEAT_1X" -c '
+import sys
+
+import torch
+import feat
+import av
+import safetensors.torch
+import torchvision
+from feat.detector_v2 import Detectorv2
+from feat.face_detectors.Retinaface.Retinaface_test import Retinaface
+from feat.multitask.inference import MultitaskModel
+
+on = "cuda" if sys.argv[1] == "gpu" else "cpu"
+box = torch.tensor([[0.0, 0.0, 1.0, 1.0]], device=on)
+assert torchvision.ops.nms(box, box[:, 2], 0.5).tolist() == [0]
+print("affect env of 1.x:", torch.__version__, torchvision.__version__, on)
+' "$TIER" &&
   uv pip install --python "$LANDMARKS_1X" --no-deps "$MEDIAPIPE_1X" &&
   "$LANDMARKS_1X" -c 'import importlib.metadata as m, sys; sys.exit(m.version("mediapipe") != sys.argv[1])' "${MEDIAPIPE_1X#*==}" ||
   { echo "the envs of 1.x were not made as this step needs them" >&2; exit 3; }

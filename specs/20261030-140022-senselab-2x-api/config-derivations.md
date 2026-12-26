@@ -1819,8 +1819,10 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 
 ### Bounds
 
-- `CLOSE` 1e-2, relative and absolute, is a **placeholder**: agreement with 1.x has not been measured. The test prints the
-  largest differences, from which it is to be replaced.
+- `CLOSE` 1e-2, relative and absolute, is a **placeholder**: agreement with 1.x has not been measured on the cluster. On an
+  M1 CPU, over this call, the workers of both, in 1.x's envs with `mediapipe` 0.10.33, differed by at most 3.4e-6 on 63
+  landmark measures and 2.5e-6 on 35 affect measures. The test prints the largest differences, from which the bound is to
+  be replaced.
 - 0.9 of the frames that show a face give one, and one frame of delay when a camera goes off: chosen, not measured. The
   delay allows for a tracker that holds a face for a frame.
 - A tile found is at least 0.95 of the drawn side. The border inset takes 0.012 of the short side at each end, so about
@@ -1847,9 +1849,13 @@ A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames gi
 `urllib`, and uv's CPython found no roots on a cluster node (`CERTIFICATE_VERIFY_FAILED`). The workers of this package
 download through `huggingface_hub`, which brings its own. 1.x's `pyfeat` lock holds `torchcodec` 0.17.0 from PyPI, which
 links CUDA 13 beside a `cu128` torch, so the step replaces it in 1.x's env with the CPU build of the same version. 1.x
-does not decode with it either. 1.x's `mediapipe-face` env gets `mediapipe` 0.10.33 in place of 1.1.1, so that the run
-reports nothing to Google; the landmarks are the same (see `mediapipe` under the env inputs above). `HF_HUB_DISABLE_TELEMETRY`
-stops the Hub client's reports on its transfers.
+does not decode with it either. 1.x's installer takes `torch` 2.11.0 from the index of the host's CUDA and `torchvision`
+0.26.0 from PyPI, which is the `cu130` build: on a CPU node `import feat` failed with "operator torchvision::nms does
+not exist". The step replaces it with the same version built for the installed `torch`, whose local version names the
+index (`cpu`, `cu126`, `cu128` and `cu130` all hold both). Before the tests it imports what 1.x's affect worker imports
+and runs one `nms` on the tier's device, and ends with exit 3 if that fails. 1.x's `mediapipe-face` env gets `mediapipe`
+0.10.33 in place of 1.1.1, so that the run reports nothing to Google; the landmarks are the same (see `mediapipe` under
+the env inputs above). `HF_HUB_DISABLE_TELEMETRY` stops the Hub client's reports on its transfers.
 
 3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
 as a **placeholder**: neither run has been made.
