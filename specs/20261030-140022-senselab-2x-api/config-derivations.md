@@ -1766,13 +1766,14 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 - A tile found is at least 0.95 of the drawn side. The border inset takes 0.012 of the short side at each end, so about
   0.976 is left of the height; the rest is for codec blur.
 - The emotions sum to 1 within 1e-3: they are a softmax in float32, so the bound is loose; chosen.
+- The call with a shared screen allows 10 pixels a side at half size, chosen: it holds the border inset, codec blur and the
+  rounding of the analysis scale.
 
 ## packages/senselab/tests/video/tiles_test.py
 
 `data/tiles_1x.json` is 1.x's output at the commit the file names, on the ten cases of `gallery_fixture.py`, whose tile
 positions, gray means and six frames follow 1.x's own tests and are inputs. The test asks for equal boxes, and for equal confidences to
-pytest's default tolerance. The encoded call allows 10 pixels a side at half size, chosen: it holds the border inset, codec
-blur and the rounding of the analysis scale. `SETTINGS` and `PAIR` are inputs.
+pytest's default tolerance. `SETTINGS` and `PAIR` are inputs.
 
 ## packages/senselab/tests/video (tile_rows, tile_frames, face_landmarks, gaze and facial_affect tests)
 

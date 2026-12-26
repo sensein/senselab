@@ -7,7 +7,7 @@ from typing import Any
 import gallery_fixture as gallery
 import numpy
 import pytest
-from senselab.multimodal.frames import PyAvFrames, timeline_of
+from senselab.multimodal.frames import timeline_of
 from senselab.video.tasks.tiles import (
     gutters,
     opencv,
@@ -19,7 +19,6 @@ from senselab.video.tasks.tiles.settings import TilesSettings, packaged_settings
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime import video_io
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
@@ -190,26 +189,6 @@ def test_the_task_and_backend_are_declared() -> None:
     [backend] = REGISTRY.backends(TASK)
     assert (backend.name, backend.env.name, backend.devices, backend.models) == ("opencv", "opencv", ("cpu",), ())
     assert backend.reads_clips and backend.batch_invariant
-
-
-@logic
-def test_an_encoded_call_gives_its_tiles_and_the_screen_share(tmp_path: Path) -> None:
-    """Through a codec and PyAV: two tiles inside the drawn ones, and another layout while a screen is shared."""
-    pytest.importorskip("av")
-    pair = gallery.CASES["gallery-pair"]
-    shared = gallery.Case([(0, 0, 1920, 1080)], (130,))
-    images = [gallery.frame(shared if 10 <= i < 15 else pair, i)[::2, ::2] for i in range(20)]
-    video = video_io.open_video(gallery.write_video(tmp_path / "call.mp4", images, 10))
-    state = opencv.State(PyAvFrames(), None)
-    params = {"backend_params": {"settings": SETTINGS}}
-    [result] = opencv.handle(state, [{"id": "a", "inputs": {"video": wire_form(video)}}], params)
-    assert "outputs" in result, result.get("error")
-    tiles, layout = (from_wire_form(result["outputs"][k]) for k in ("tiles", "layout"))
-    assert isinstance(tiles, Intervals) and isinstance(layout, Intervals) and tiles.values is not None
-    for row, (x, y, w, h) in zip(tiles.values, pair.rects, strict=True):
-        assert numpy.allclose(row[:4], [x / 2, y / 2, w / 2, h / 2], atol=10)
-    assert layout.label.tolist() == ["reference", "different", "reference"]
-    assert layout.start_ns.tolist() == [0, 1_000_000_000, 1_500_000_000]
 
 
 @pytest.mark.contract

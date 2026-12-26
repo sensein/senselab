@@ -1,7 +1,7 @@
 """`video.tiles`, `video.face_landmarks` and `video.facial_affect` in their locked envs, on a call made of a photograph.
 
 The call is two tiles on a dark canvas: a photograph of a person's head, moving slowly, and its mirror image; for the
-last third the second tile is plain gray, a camera turned off.
+last third the second tile is plain gray, a camera turned off. Each task runs on it once: the tests share what it gave.
 """
 
 import pickle
@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import gallery_fixture as gallery
 import numpy
 import pytest
 import senselab.video.tasks.face_landmarks.mediapipe_backend
@@ -61,6 +62,26 @@ for packet in stream.encode():
     out.mux(packet)
 out.close()
 """
+ENCODE = """
+import sys
+
+import av
+import numpy
+
+images = numpy.load(sys.argv[1])
+out = av.open(sys.argv[2], "w")
+stream = out.add_stream("mpeg4", rate=int(sys.argv[3]))
+context = stream.codec_context
+context.height, context.width = images.shape[1:]
+context.pix_fmt, context.bit_rate = "yuv420p", 8_000_000
+for image in images:
+    for packet in stream.encode(av.VideoFrame.from_ndarray(numpy.repeat(image[..., None], 3, axis=2), format="rgb24")):
+        out.mux(packet)
+for packet in stream.encode():
+    out.mux(packet)
+out.close()
+"""
+"""Encodes the gray frames of an array file as MPEG-4."""
 IMPORTED = """
 import pickle
 import sys
@@ -78,34 +99,89 @@ print("easing_functions" in sys.modules)
 Measured = dict[str, dict[str, numpy.ndarray]]
 
 
-@pytest.fixture(scope="module")
-def call(real_worker: RealWorkers, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The synthetic call, encoded in the env of `video.tiles`."""
-    path = tmp_path_factory.mktemp("facial") / "call.mp4"
-    [backend] = REGISTRY.backends("video.tiles")
-    python = str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
-    subprocess.run([python, "-I", "-c", MAKE, str(PHOTO), str(path)], check=True, timeout=600)
-    return path
+def _python(real_worker: RealWorkers, task: str) -> str:
+    [backend] = REGISTRY.backends(task)
+    return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
 
 
-def _run(real_worker: RealWorkers, task: str, name: str, inputs: dict[str, Any], **params: Any) -> dict[str, Any]:  # noqa: ANN401
-    [backend] = [b for b in REGISTRY.backends(task) if b.name == name]
+def _in_env(python: str, code: str, *args: object) -> str:
+    command = [python, "-I", "-c", code, *map(str, args)]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return done.stdout
+
+
+def _outputs(real_worker: RealWorkers, task: str, inputs: dict[str, Any], **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+    """The wire outputs of the item `inputs` and of its twin in the same request."""
+    [backend] = REGISTRY.backends(task)
     given = {**params, "backend_params": backend.params().model_dump(mode="json")}
-    items = [{"id": i, "inputs": inputs} for i in ("a", "b")]
-    results = real_worker(task, name).run(items, given)
+    results = real_worker(task, backend.name).run([{"id": i, "inputs": inputs} for i in ("a", "b")], given)
     assert all("outputs" in r for r in results), [r.get("error") for r in results]
-    first, again = ({p: from_wire_form(v) for p, v in r["outputs"].items()} for r in results)
-    for port, value in first.items():
-        twin = again[port]
-        assert isinstance(value, Intervals) and isinstance(twin, Intervals)
-        numpy.testing.assert_array_equal(value.values, twin.values)
-    return {**first, "wire": results[0]["outputs"]}
+    return [r["outputs"] for r in results]
 
 
-def _tiles(real_worker: RealWorkers, path: Path) -> tuple[Intervals, dict[str, Any]]:
-    video = wire_form(video_io.open_video(path))
-    out = _run(real_worker, "video.tiles", "opencv", {"video": video})
-    return out["tiles"], {"video": video, "tiles": out["wire"]["tiles"]}
+class Runs:
+    """The call and what each task gives on it, each made at its first use and kept in `held`."""
+
+    def __init__(self, real_worker: RealWorkers, held: dict[str, Any], directory: Path) -> None:
+        """Run on `real_worker`, and write the call in `directory`."""
+        self.real_worker, self._held, self._directory = real_worker, held, directory
+
+    @property
+    def call(self) -> Path:
+        """The synthetic call, encoded in the env of `video.tiles`."""
+        path = self._directory / "call.mp4"
+        if "call" not in self._held:
+            _in_env(_python(self.real_worker, "video.tiles"), MAKE, PHOTO, path)
+            self._held["call"] = wire_form(video_io.open_video(path))
+        return path
+
+    def outputs(self, task: str) -> list[dict[str, Any]]:
+        """The wire outputs of `task` on the call and on its twin, at the call's own rate."""
+        if task not in self._held:
+            if task == "video.tiles":
+                found = _outputs(self.real_worker, task, {"video": self.video})
+            else:
+                found = _outputs(self.real_worker, task, self.inputs, fps=str(FPS))
+            self._held[task] = found
+        kept: list[dict[str, Any]] = self._held[task]
+        return kept
+
+    @property
+    def video(self) -> dict[str, Any]:
+        """The wire form of the call."""
+        assert self.call.is_file()
+        kept: dict[str, Any] = self._held["call"]
+        return kept
+
+    @property
+    def inputs(self) -> dict[str, Any]:
+        """The inputs of the tasks that measure faces: the call and the tiles found in it."""
+        return {"video": self.video, "tiles": self.outputs("video.tiles")[0]["tiles"]}
+
+    def rows(self, task: str, port: str) -> Intervals:
+        """The output `port` of `task` on the call."""
+        return _intervals(self.outputs(task)[0][port])
+
+
+@pytest.fixture(scope="module")
+def held() -> dict[str, Any]:
+    """What the tests of this module share."""
+    return {}
+
+
+@pytest.fixture
+def runs(real_worker: RealWorkers, held: dict[str, Any], tmp_path_factory: pytest.TempPathFactory) -> Runs:
+    """The tasks' runs on the call; a task that ran for an earlier test is not run again."""
+    if "directory" not in held:
+        held["directory"] = tmp_path_factory.mktemp("facial")
+    return Runs(real_worker, held, held["directory"])
+
+
+def _intervals(wire: dict[str, Any]) -> Intervals:
+    found = from_wire_form(wire)
+    assert isinstance(found, Intervals) and found.values is not None
+    return found
 
 
 def _by_tile(found: Intervals) -> Measured:
@@ -127,9 +203,9 @@ def _check_faces(measured: Measured) -> None:
 
 
 @pytest.mark.env
-def test_the_tiles_are_the_drawn_ones(real_worker: RealWorkers, call: Path) -> None:
+def test_the_tiles_are_the_drawn_ones(runs: Runs) -> None:
     """Two tiles, each inside the drawn one and at least 95 % of it a side."""
-    tiles, _ = _tiles(real_worker, call)
+    tiles = runs.rows("video.tiles", "tiles")
     assert tiles.label.tolist() == ["T0", "T1"] and tiles.values is not None
     for (left, top), row in zip(TILES, tiles.values, strict=True):
         x, y, width, height = row[:4]
@@ -138,17 +214,31 @@ def test_the_tiles_are_the_drawn_ones(real_worker: RealWorkers, call: Path) -> N
 
 
 @pytest.mark.env
+def test_a_shared_screen_is_another_layout(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """Through a codec: two tiles inside the drawn ones, and another layout while a screen is shared."""
+    pair = gallery.CASES["gallery-pair"]
+    shared = gallery.Case([(0, 0, gallery.WIDTH, gallery.HEIGHT)], (130,))
+    images = [gallery.frame(shared if 10 <= i < 15 else pair, i)[::2, ::2] for i in range(20)]
+    numpy.save(tmp_path / "images.npy", numpy.stack(images))
+    path = tmp_path / "shared.mp4"
+    _in_env(_python(real_worker, "video.tiles"), ENCODE, tmp_path / "images.npy", path, 10)
+    [found, _] = _outputs(real_worker, "video.tiles", {"video": wire_form(video_io.open_video(path))})
+    tiles, layout = _intervals(found["tiles"]), _intervals(found["layout"])
+    assert tiles.values is not None
+    for row, (x, y, w, h) in zip(tiles.values, pair.rects, strict=True):
+        assert numpy.allclose(row[:4], [x / 2, y / 2, w / 2, h / 2], atol=10)
+    assert layout.label.tolist() == ["reference", "different", "reference"]
+    assert layout.start_ns.tolist() == [0, 1_000_000_000, 1_500_000_000]
+
+
+@pytest.mark.env
 @pytest.mark.model
-@pytest.mark.parametrize(
-    ("task", "name", "port"),
-    [("video.face_landmarks", "mediapipe", "faces"), ("video.facial_affect", "pyfeat", "affect")],
-)
-def test_the_face_of_each_tile_is_measured(
-    task: str, name: str, port: str, real_worker: RealWorkers, call: Path
-) -> None:
+@pytest.mark.parametrize(("task", "port"), [("video.face_landmarks", "faces"), ("video.facial_affect", "affect")])
+def test_the_face_of_each_tile_is_measured(task: str, port: str, runs: Runs) -> None:
     """Faces, their absence and the turn of the head are as drawn; one item and its twin in a batch are equal."""
-    _, inputs = _tiles(real_worker, call)
-    measured = _by_tile(_run(real_worker, task, name, inputs, fps=str(FPS))[port])
+    first, twin = (_intervals(out[port]) for out in runs.outputs(task))
+    numpy.testing.assert_array_equal(first.values, twin.values)
+    measured = _by_tile(first)
     _check_faces(measured)
     if port == "affect":
         face = measured["T0"]
@@ -160,43 +250,37 @@ def test_the_face_of_each_tile_is_measured(
 
 @pytest.mark.env
 @pytest.mark.model
-def test_the_affect_worker_does_not_import_the_gpl_package(
-    real_worker: RealWorkers, call: Path, tmp_path: Path
-) -> None:
+def test_the_affect_worker_does_not_import_the_gpl_package(runs: Runs, tmp_path: Path) -> None:
     """A model load and one item leave `easing_functions`, which a drawing helper of py-feat uses, unloaded."""
-    _, inputs = _tiles(real_worker, call)
     [backend] = REGISTRY.backends("video.facial_affect")
     entry = packaged().catalogue.backend_entry(backend)
     assert entry is not None
-    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": real_worker.device}
+    device = runs.real_worker.device
+    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": device}
     params = {"fps": "1", "backend_params": backend.params().model_dump(mode="json")}
     given = tmp_path / "given.pickle"
-    given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": inputs}, params)))
-    python = str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
-    command = [python, "-I", "-c", IMPORTED, str(given)]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
-    assert done.returncode == 0, done.stderr[-2000:]
-    assert done.stdout.split()[-1] == "False"
+    given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": runs.inputs}, params)))
+    assert _in_env(_python(runs.real_worker, "video.facial_affect"), IMPORTED, given).split()[-1] == "False"
 
 
 @pytest.mark.usecase
 @pytest.mark.model
 def test_the_measures_are_those_of_1x(
-    real_worker: RealWorkers, call: Path, tmp_path: Path, record_property: Callable[[str, object], None]
+    runs: Runs, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
     """At the call's own rate, so both read every frame: the tiles, and each measure 1.x and 2.x share, agree."""
     python = reference_python(VARIABLE, MARK_1X, ONE_X_MODULE)
     out = tmp_path / "reference.json"
-    device = "cuda" if real_worker.device == "cuda" else "cpu"
-    golden = run_golden(python, GENERATOR, call, len(TILES), out, str(float(FPS)), device)
-    tiles, inputs = _tiles(real_worker, call)
+    device = "cuda" if runs.real_worker.device == "cuda" else "cpu"
+    golden = run_golden(python, GENERATOR, runs.call, len(TILES), out, str(float(FPS)), device)
+    tiles = runs.rows("video.tiles", "tiles")
     assert tiles.values is not None and tiles.values[:, :4].tolist() == [t["box"] for t in golden["items"]]
     apart: dict[str, float] = {}
-    for task, name, port, table in (
-        ("video.face_landmarks", "mediapipe", "faces", "geometry"),
-        ("video.facial_affect", "pyfeat", "affect", "affect"),
+    for task, port, table in (
+        ("video.face_landmarks", "faces", "geometry"),
+        ("video.facial_affect", "affect", "affect"),
     ):
-        measured = _by_tile(_run(real_worker, task, name, inputs, fps=str(FPS))[port])
+        measured = _by_tile(runs.rows(task, port))
         for ours, theirs in zip(measured.values(), golden["items"], strict=True):
             columns = theirs[table]
             named = {n: next((c for c in (n, f"{n}_deg", f"bs_{n}") if c in columns), None) for n in ours}

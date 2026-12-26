@@ -1,10 +1,8 @@
 """Synthetic gallery-view frames of the `video.tiles` tests, shared with the script that records what 1.x finds."""
 
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy
-import pytest
 
 CANVAS = 26
 BLACK = 0
@@ -69,19 +67,3 @@ def frames(name: str) -> tuple[list[numpy.ndarray], list[numpy.ndarray]]:
 def finder(name: str) -> Any:  # noqa: ANN401 - a face finder of either version
     """Return the face finder that gives the faces of case `name` in every frame."""
     return lambda held, _: [list(CASES[name].faces) for _ in held]
-
-
-def write_video(path: Path, images: list[numpy.ndarray], fps: int) -> Path:
-    """Encode gray frames as MPEG-4 with PyAV, and return `path`."""
-    av = pytest.importorskip("av")
-
-    with av.open(str(path), mode="w") as container:
-        stream: Any = container.add_stream("mpeg4", rate=fps)
-        context = stream.codec_context
-        context.height, context.width = images[0].shape
-        context.pix_fmt, context.bit_rate = "yuv420p", 8_000_000
-        for image in images:
-            rgb = numpy.repeat(image[..., None], 3, axis=2)
-            container.mux(stream.encode(av.VideoFrame.from_ndarray(rgb, format="rgb24")))
-        container.mux(stream.encode())
-    return path
