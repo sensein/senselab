@@ -126,3 +126,9 @@ be a future enhancement. the voice dataset is bids-like."
   require a lot of benchmarking and extra work that's likely to change. instead for now it should simply have a docs page
   that points to benchmarks that exist rather than running it."
 - An early test build, `2.0.0.dev1`, "is reasonable". The tag itself is still asked for when it is ready.
+- On what senselab is for: "over time the goal of senselab is to provide useful tools, not just all tools available.
+  however, there is significant uncertainty around how well a tool does what it says it does. we already went through a
+  significant iteration for even just fundamental frequency estimation, and knowing that tools work differently for
+  different recording conditions (from lab to in the wild), a focus for now is to make it easy to bring in an evaluate
+  tools." So bringing in and evaluating tools comes before porting more of them.
+- On the open 1.x feature PRs: each is closed, unmerged, once its 2.x version is in.
