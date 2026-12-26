@@ -210,16 +210,8 @@ The authoritative text of P-27..P-35. `principles.md` keeps their ids and stubs.
   keep load across agents in mind, and orcd partitions in mind".
 - **Check**: test jobs name a partition and resource class; concurrent agent jobs stay within the
   QOS cap.
-- **Amended 2026-11-07** (the shared local venv):
-  - The local `.venv` is rebuilt by the controller alone, with `uv sync --locked --all-extras --group dev`,
-    whenever `uv.lock` or any `pyproject.toml` on the current code branch (`STATE.md`) changes. Agents run
-    `uv run --no-sync` and never sync. ORCD jobs use the sync line of the phase plan's job shape.
-  - The sync, `scripts/sync_local_venv.sh`, writes `uv.lock`'s digest to `senselab-lock.sha` in the venv. A test
-    run whose branch `uv.lock` digest differs prints `STALE VENV` (a `packages/conftest.py` hook), and its result is
-    not evidence.
-  - A branch that changes dependencies is tested in CI and on ORCD only; its local run is lint.
-  - A ledger line that cites a local pass names the lock digest. A local/CI disagreement is diagnosed (which
-    env, which dependency) before either side is called local-only.
+- **Amended 2026-12-26**: the rules for one developer's machine and cluster (the shared local venv, what runs on which
+  machine) are not project rules and are kept in that developer's own uncommitted instructions.
 
 <a id="p-30"></a>
 ### P-30 Tests are tiered; benchmarks are separate
