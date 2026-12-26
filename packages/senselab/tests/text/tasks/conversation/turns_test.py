@@ -165,6 +165,13 @@ def test_the_search_finds_the_most_overlapping_span(spans: Any, stretches: Any) 
 
 
 @pytest.mark.logic
+def test_of_spans_that_end_together_before_a_word_the_first_row_is_taken() -> None:
+    """Rows 0 and 1 end at 9, equally near the word at 11 in no span: row 0 is taken, though row 1 starts first."""
+    speakers = rows([2, 1, 2], [9, 9, 6], ["A", "B", "C"])
+    assert rows_for(numpy.array([11]), numpy.array([15]), speakers).tolist() == [0]
+
+
+@pytest.mark.logic
 def test_a_long_span_adds_one_comparison_to_each_word_it_covers() -> None:
     """A word is compared with the spans open at it and one on each side, however many the long span covers."""
     n = 500
