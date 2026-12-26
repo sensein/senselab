@@ -194,16 +194,17 @@ class LocalizeEvents:
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
-    The default model does not place what it sees in large frames. On synthetic clips without sound, each with one red
+    The default model does not place what it sees in large frames. On made-up clips without sound, each with one red
     square shown for 3 s, at 2 frames a second, both edges were within 1 s in 7 of 29 clips of 1280x720 (7 to 20 s
     long); 28 of the 29 replies started at 3.7 s, wherever the square was. They were in 6 of 6 clips of 640x360 (20 s).
     At 320x240 (7 to 40 s) the replies followed the square, usually 0.5 to 1 s early, with both edges within 1 s in 23
     of 41. Sizes between 640x360 and 1280x720 are not measured. Reduce a larger video first (`video.standardize` with
     `resolution=640`). A tone was placed within 1 s in 20 of 21 cases at 1280x720.
 
-    Long windows at a low rate are less exact. At 640x360 without sound, both edges were within 1 s in 10 of 21 cases
-    in windows of 58 s at 2 frames a second, where most of the others started 1 to 3 s early, and in 21 of 21 in
-    windows of 20 s at 6 frames a second.
+    Times drifted in long windows at a low rate, on made-up clips of 640x360 without sound. In windows of 58 s at 2
+    frames a second, both edges were within 1 s in 10 of 21 cases: in 10 of the 11 that began before 20 s, and in none
+    of the 10 that began at 29 s or later, which were placed 1.1 to 2.6 s early. In windows of 20 s at 6 frames a
+    second it was 21 of 21. Rate and length changed together, so which of them matters is not known.
 
     A rotation that the file states, as many phone videos do, is not applied: turn such a
     video upright first (`video.standardize`).
