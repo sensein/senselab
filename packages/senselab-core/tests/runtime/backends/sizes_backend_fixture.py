@@ -3,7 +3,15 @@
 from pathlib import Path
 from typing import Any
 
+from senselab_core.kernel.declare import BackendParams
 from senselab_worker.faults import ContentFault
+
+
+class Gain(BackendParams):
+    """Params a declaration of this backend may take; `handle` reads none."""
+
+    gain: float = 1.0
+
 
 SIZES: list[int] = []
 """The number of items of each request, in order."""

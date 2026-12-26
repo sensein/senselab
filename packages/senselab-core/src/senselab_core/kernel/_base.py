@@ -242,6 +242,29 @@ def closest(word: str, known: Iterable[str], n: int = SUGGESTIONS) -> list[str]:
     return difflib.get_close_matches(word, sorted(known), n=n)
 
 
+def refuse_unknown(what: str, given: Iterable[object], known: Iterable[str], prefix: str = "") -> None:
+    """Refuse the first name of `given` that is not in `known`; `what` says what the names are.
+
+    Raises:
+        ValueError: naming it after `prefix`, the closest known name and every known one.
+    """
+    names = sorted(known)
+    for key in sorted(set(given) - set(names), key=str):
+        close = closest(str(key), names, n=1)
+        hint = f"; did you mean {close[0]!r}?" if close else ""
+        raise ValueError(f"unknown {what} {prefix + str(key)!r}{hint}; known: {names}")
+
+
+def backend_level(value: object) -> object:
+    """Return `value`; refuse a `backend_params` entry that is not a mapping: its name is a param, not a backend."""
+    if isinstance(value, Mapping):
+        for name, entry in value.items():
+            if not isinstance(entry, Mapping):
+                form = f"{{'<backend>': {{{name!r}: {entry!r}}}}}"
+                raise ValueError(f"the first level of backend_params is a backend name: write {form}")
+    return value
+
+
 def thawed(value: object, walk: Walk | None = None) -> Any:  # noqa: ANN401
     """Return `value` with every `Mapping` as a `dict` and every `list` or `tuple` as a `list`.
 
