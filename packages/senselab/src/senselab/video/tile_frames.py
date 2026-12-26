@@ -12,19 +12,23 @@ import numpy
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
-from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate, rgb
-from senselab.video.tile_rows import TILE_ROWS, Placement, crop, placements, rows_wire, widest
+from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate, fitted, rgb
+from senselab.video.tile_rows import TILE_ROWS, Box, Placement, check_inside, crop, placements, rows_wire, widest
 
 TILE_FRAMES = ("senselab.video.tile_frames", "senselab.multimodal.frames", *TILE_ROWS)
 """This module and the ones it imports, which a worker that imports it is given the source of."""
 
 
 class Sample(NamedTuple):
-    """One tile in one analysed frame: its `place`, the frame's time, and the end of the row it gives."""
+    """One tile in one analyzed frame: its `place`, the frame's time, and the end of the row it gives."""
 
     place: Placement
     start_ns: int
     end_ns: int
+    at: int
+    """The frame's position among those the rate takes, with or without a tile on screen."""
+    last: bool
+    """Whether the tile is not seen in this box again."""
 
 
 class Sampling(NamedTuple):
@@ -96,10 +100,12 @@ def each(
     """Give `visit` the RGB crop of each tile on screen in each frame of `video` taken at the rate, in time order.
 
     The frames taken are those of `at_rate`. A row starts at its frame and lasts until the next frame taken, within its
-    tile's row and the video. Frames are reduced so that the widest tile has `sampling.tile_width`.
+    tile's row and the video. Frames are reduced so that the widest tile has `sampling.tile_width`; one of another size
+    than the first is read at the first one's.
 
     Raises:
         ContentFault: if the video ends before a frame its timeline holds.
+        UnsupportedInput: if a box is not inside the frame, or the frames change their shape.
     """
     line = frames.timeline(video)
     rows = placements(tiles)
@@ -108,13 +114,20 @@ def each(
     times, step_ns = line.times_ns[indices], max(round(NS_PER_S / fps), line.step_ns)
     ends = numpy.append(times[1:], min(times[-1] + step_ns, line.end_ns))
     found = Analysed(step_ns)
-    shown = numpy.zeros(times.size, dtype=bool)
+    shown: dict[int, list[Placement]] = {}
+    seen_last: dict[tuple[Any, Box | None], int] = {}
     for place in rows:
-        shown |= (place.start_ns <= times) & (times < place.end_ns)
-    if not shown.any():
+        on = range(*numpy.searchsorted(times, [place.start_ns, place.end_ns]).tolist())
+        for at in on:
+            shown.setdefault(at, []).append(place)
+        if on:
+            key = (place.tile, place.box)
+            seen_last[key] = max(on[-1], seen_last.get(key, 0))
+    if not shown:
         return found
-    read = {int(indices[at]): at for at in numpy.flatnonzero(shown).tolist()}
+    read = {int(indices[at]): at for at in shown}
     size, last = frames.size(video), max(read)
+    check_inside(rows, size)
     scale = min(1.0, sampling.tile_width / widest(rows, size[0]))
     long_side, reached = max(size) * scale, -1
 
@@ -122,12 +135,12 @@ def each(
         nonlocal reached
         reached = index
         if (at := read.get(index)) is not None:
-            pixels, start, end = rgb(frame, long_side), int(times[at]), int(ends[at])
-            for place in rows:
-                if place.start_ns <= start < place.end_ns:
-                    sample = Sample(place, start, min(end, place.end_ns))
-                    found.add(sample)
-                    visit(sample, crop(pixels, place, scale))
+            pixels, start, end = rgb(fitted(frame, size), long_side), int(times[at]), int(ends[at])
+            for place in shown[at]:
+                gone = seen_last[place.tile, place.box] == at
+                sample = Sample(place, start, min(end, place.end_ns), at, gone)
+                found.add(sample)
+                visit(sample, crop(pixels, place, scale))
         return index < last
 
     frames.visit(video, see, line)

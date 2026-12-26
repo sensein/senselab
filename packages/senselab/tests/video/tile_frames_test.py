@@ -10,7 +10,8 @@ from senselab.video import tile_frames
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.wire import wire_form
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
+from shown_fixture import Shown
 
 pytestmark = pytest.mark.logic
 STEP = 1_000_000_000 // AVI_FPS
@@ -125,6 +126,89 @@ def test_frames_are_scaled_so_that_the_widest_tile_has_the_asked_width() -> None
     crops, _ = _read(tiles, str(AVI_FPS), width=8)
     assert [shape for _, _, shape in crops] == [(8, 8, 3), (4, 4, 3)]
     assert [shape for _, _, shape in _read(tiles, str(AVI_FPS), width=640)[0]] == [(16, 16, 3), (8, 8, 3)]
+
+
+def test_an_upright_frame_is_scaled_by_its_width() -> None:
+    """A frame higher than wide, with no box, is read at the asked width and keeps its shape."""
+    reader = Shown([numpy.full((64, 32, 3), 9, numpy.uint8)] * 2)
+    crops: list[tuple[int, ...]] = []
+    tiles = {**_tiles(("T0", (0, STEP), (0, 0, 1, 1))), "value_names": [], "value_units": [], "values": None}
+    sampling = tile_frames.Sampling(str(AVI_FPS), 8.0, 16)
+    tile_frames.each(reader, _video(2), tiles, sampling, lambda _, pixels: crops.append(pixels.shape))
+    assert crops == [(32, 16, 3)]
+
+
+def _halves(height: int, width: int) -> numpy.ndarray:
+    """A frame whose left half is dark and whose right half is bright."""
+    out = numpy.full((height, width, 3), 10, numpy.uint8)
+    out[:, width // 2 :] = 200
+    return out
+
+
+def test_a_frame_of_another_size_is_read_at_the_first_ones() -> None:
+    """A call whose frames become smaller, or larger, keeps its tiles where they are."""
+    reader = Shown([_halves(36, 64), _halves(18, 32), _halves(72, 128), _halves(24, 42)])
+    tiles = _tiles(("T0", (0, 4 * STEP), (0, 0, 32, 36)), ("T1", (0, 4 * STEP), (32, 0, 32, 36)))
+    for width, shape in ((640, (36, 32, 3)), (16, (18, 16, 3))):
+        found: list[tuple[str, tuple[int, ...], float]] = []
+
+        def visit(sample: tile_frames.Sample, pixels: numpy.ndarray, found: Any = found) -> None:  # noqa: ANN401
+            found.append((sample.place.tile, pixels.shape, float(pixels.mean())))
+
+        tile_frames.each(reader, _video(4), tiles, tile_frames.Sampling(str(AVI_FPS), 8.0, width), visit)
+        assert found == [("T0", shape, 10.0), ("T1", shape, 200.0)] * 4
+
+
+def test_a_frame_of_another_shape_is_refused() -> None:
+    """Turned or cropped frames have no place that is that of the first ones' tiles."""
+    for other in ((64, 36), (36, 48)):
+        reader = Shown([_halves(36, 64), _halves(*other)])
+        with pytest.raises(UnsupportedInput, match=r"change their shape, from 64 x 36 to"):
+            tile_frames.each(
+                reader,
+                _video(2),
+                _tiles(("T0", (0, 2 * STEP), (0, 0, 8, 8))),
+                tile_frames.Sampling(str(AVI_FPS), 8.0, 640),
+                lambda *_: None,
+            )
+
+
+def test_a_tile_past_the_edge_of_the_frame_is_refused() -> None:
+    """A box that runs over the right edge is not cut short: its shares would be of another box."""
+    with pytest.raises(UnsupportedInput, match="not inside the video's frames"):
+        _read(_tiles(("T0", (0, STEP), (120, 0, 640, 16))), None)
+
+
+def test_a_sample_says_which_frame_it_is_and_whether_its_place_is_seen_again() -> None:
+    """The last sample of a tile at one place is marked, whichever of its rows it is in."""
+    here, there = (0, 0, 8, 8), (8, 0, 8, 8)
+    tiles = _tiles(
+        ("T0", (0, 2 * STEP), here), ("T0", (2 * STEP, 4 * STEP), there), ("T0", (6 * STEP, 8 * STEP), here),
+        ("T1", (0, 8 * STEP), here), ("T2", (STEP, STEP + 1), there), ("T2", (8 * STEP + 1, 9 * STEP), there),
+    )  # fmt: skip
+    seen: list[tile_frames.Sample] = []
+    tile_frames.each(
+        StubFrames(), _video(), tiles, tile_frames.Sampling(str(AVI_FPS), 8.0, 640), lambda s, _: seen.append(s)
+    )
+    assert [(s.at, s.last) for s in seen if s.place.tile == "T0"] == [
+        (0, False), (1, False), (2, False), (3, True), (6, False), (7, True),
+    ]  # fmt: skip
+    assert [s.at for s in seen if s.place.tile == "T1" and s.last] == [7]
+    assert [(s.at, s.last) for s in seen if s.place.tile == "T2"] == [(1, True)]
+
+
+@pytest.mark.parametrize(("times_ms", "end_ms"), [((0, 100, 190), 200), ((0, 100, 104), 156)])
+def test_the_last_row_ends_after_one_period_or_with_the_video(times_ms: tuple[int, ...], end_ms: int) -> None:
+    """At ten frames a second the frame at 100 ms lasts until 200 ms, or less where the video ends before."""
+    ms = 1_000_000
+
+    class Uneven(StubFrames):
+        def timeline(self, video: Any) -> Any:  # noqa: ANN401, ARG002
+            return timeline_of([t * ms for t in times_ms], None)
+
+    tiles = _tiles(("T0", (0, 1000 * ms), (0, 0, 8, 8)))
+    found = tile_frames.each(Uneven(), _video(3), tiles, tile_frames.Sampling("10", 8.0, 640), lambda *_: None)
+    assert (found.spans() // ms).tolist() == [[0, 100], [100, end_ms]]
 
 
 def test_a_video_that_ends_before_its_index_does_is_a_content_fault() -> None:

@@ -49,7 +49,7 @@ def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their
 
 
 def placements(tiles: Mapping[str, Any]) -> list[Placement]:
-    """Return the rows of the `intervals@` wire form `tiles` in time order.
+    """Return the rows of the `intervals@` wire form `tiles`, tile by tile as first given, each tile's in time order.
 
     A row's box is its `BOX` columns and its name label its `LABEL_BOX` columns; without the columns, or with a NaN in
     each of them, a row is the whole frame and has no label. A label of no area is none.
@@ -69,12 +69,15 @@ def placements(tiles: Mapping[str, Any]) -> list[Placement]:
     ]
     for one in found:
         if one.box is not None and (min(one.box[:2]) < 0 or min(one.box[2:]) < 1):
-            raise UnsupportedInput(f"tile {one.tile!r} has the box {list(one.box)}: a box is inside the frame")
-    found.sort(key=lambda p: (p.start_ns, str(p.tile)))
+            raise UnsupportedInput(
+                f"a tile at {one.start_ns} ns has the box {list(one.box)}: a box is inside the frame"
+            )
+    given = {tile: position for position, tile in reversed(list(enumerate(labels)))}
+    found.sort(key=lambda p: (given[p.tile], p.start_ns))
     until: dict[Any, int] = {}
     for one in found:
         if one.start_ns < until.get(one.tile, one.start_ns):
-            raise UnsupportedInput(f"two rows of tile {one.tile!r} overlap in time at {one.start_ns} ns")
+            raise UnsupportedInput(f"two rows of one tile overlap in time at {one.start_ns} ns")
         until[one.tile] = one.end_ns
     return found
 
@@ -96,6 +99,20 @@ def _boxes(tiles: Mapping[str, Any], names: Sequence[str], columns: Sequence[str
     ]
 
 
+def check_inside(rows: Iterable[Placement], size: tuple[int, int]) -> None:
+    """Refuse a box that ends past the right or lower edge of a video's frames of `size` (width, height).
+
+    Raises:
+        UnsupportedInput: naming the first such box and its time.
+    """
+    for one in rows:
+        if one.box is not None and (one.box[0] + one.box[2] > size[0] or one.box[1] + one.box[3] > size[1]):
+            raise UnsupportedInput(
+                f"the box {list(one.box)} of a tile at {one.start_ns} ns is not inside the video's frames of "
+                f"{size[0]} x {size[1]} pixels"
+            )
+
+
 def widest(rows: Iterable[Placement], frame_width: int) -> int:
     """Return the width in pixels of the widest box, a whole frame's being `frame_width`; at least 1."""
     return max((frame_width if p.box is None else p.box[2] for p in rows), default=1)
@@ -104,17 +121,17 @@ def widest(rows: Iterable[Placement], frame_width: int) -> int:
 def crop(frame: numpy.ndarray, place: Placement, scale: float) -> numpy.ndarray:
     """Return a copy of the part of `frame`, read at `scale`, that `place` takes, its name label blanked.
 
-    The label is filled with the mean colour of every `FILL_STRIDE`th pixel of the tile each way.
+    The label is filled with the mean color of every `FILL_STRIDE`th pixel of the tile each way.
 
     Raises:
-        UnsupportedInput: when the box is outside the frame.
+        UnsupportedInput: when the box is less than a pixel at `scale`.
     """
     if place.box is None:
         return numpy.array(frame)
     x, y, w, h = (round(v * scale) for v in place.box)
     part = numpy.array(frame[y : y + h, x : x + w])
     if not part.size:
-        raise UnsupportedInput(f"the box {list(place.box)} of tile {place.tile!r} is outside the frame")
+        raise UnsupportedInput(f"the box {list(place.box)} has no pixel in frames read at {scale:.3g} of their size")
     if place.label is not None:
         across, down, width, height = (round(v * scale) for v in place.label)
         mean = part[::FILL_STRIDE, ::FILL_STRIDE].mean(axis=(0, 1))

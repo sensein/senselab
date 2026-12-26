@@ -443,6 +443,39 @@ class Upright:
         return numpy.ascontiguousarray(numpy.rot90(pixels, self.degrees // 90))
 
 
+class _Fitted:
+    """A decoded frame read at the size of another."""
+
+    def __init__(self, frame: Any, size: tuple[int, int]) -> None:  # noqa: ANN401 - a decoded frame
+        self.frame, (self.width, self.height) = frame, size
+
+    def to_ndarray(  # noqa: D102 - PyAV's method
+        self,
+        format: str,  # noqa: A002 - PyAV's keyword
+        width: int | None = None,
+        height: int | None = None,
+    ) -> numpy.ndarray:
+        return numpy.asarray(
+            self.frame.to_ndarray(format=format, width=width or self.width, height=height or self.height)
+        )
+
+
+def fitted(frame: Any, size: tuple[int, int]) -> Any:  # noqa: ANN401 - a decoded frame
+    """Return a decoded `frame` as one of `size` (width, height): itself, or read scaled to it.
+
+    Raises:
+        UnsupportedInput: if its shape is another, by more than a side's two pixels of rounding.
+    """
+    (width, height), found = size, (frame.width, frame.height)
+    if found == size:
+        return frame
+    if abs(found[0] * height - found[1] * width) > 2 * max(size):
+        raise UnsupportedInput(
+            f"the video's frames change their shape, from {width} x {height} to {found[0]} x {found[1]} pixels"
+        )
+    return _Fitted(frame, size)
+
+
 FLIPPED = (1, 0, 0, -1)  # invariant: the display matrix that mirrors top to bottom and turns nothing
 
 

@@ -40,6 +40,21 @@ def test_a_row_is_its_box_and_label_during_its_span() -> None:
     ]
 
 
+def test_rows_are_in_the_order_their_tiles_are_first_given() -> None:
+    """A tenth tile comes after the second, as given, and a tile's own rows are in time order."""
+    box: list[float] = [0, 0, 4, 4, 0, 0, 0, 0]
+    names = [*(f"T{i}" for i in range(11)), "T2"]
+    found = tile_rows.placements(_rows([box] * 12, [*[(10, 20)] * 11, (0, 10)], names))
+    assert [p.tile for p in found] == ["T0", "T1", "T2", "T2", *(f"T{i}" for i in range(3, 11))]
+    assert [p.start_ns for p in found if p.tile == "T2"] == [0, 10]
+
+
+def test_a_box_between_pixels_is_the_nearest_whole_one() -> None:
+    """Corners and sides are rounded, not cut."""
+    [place] = tile_rows.placements(_rows([[1.6, 2.4, 9.7, 8.2, 0.6, 1.4, 3.5, 2.6]]))
+    assert place.box == (2, 2, 10, 8) and place.label == (1, 1, 4, 3)
+
+
 def test_a_row_with_no_box_is_the_whole_frame() -> None:
     """Intervals with other columns or none, and a row of NaN boxes, name a time and not a place."""
     plain = {**_rows([[0] * 8]), "value_names": [], "value_units": [], "values": None}
@@ -53,8 +68,9 @@ def test_a_row_with_no_box_is_the_whole_frame() -> None:
 )
 def test_a_box_that_is_none_is_refused(values: list[float], match: str) -> None:
     """A box of no area, one that starts before the frame and one half given are refused."""
-    with pytest.raises(UnsupportedInput, match=match):
-        tile_rows.placements(_rows([[*values, 0, 0, 0, 0]]))
+    with pytest.raises(UnsupportedInput, match=match) as raised:
+        tile_rows.placements(_rows([[*values, 0, 0, 0, 0]], labels=["Jane Doe"]))
+    assert "Jane" not in str(raised.value)
 
 
 def test_a_missing_box_column_is_refused_by_name() -> None:
@@ -69,8 +85,9 @@ def test_two_places_of_one_tile_at_one_time_are_refused() -> None:
     """A tile is in one place at a time; two tiles may overlap."""
     box: list[float] = [0, 0, 4, 4, 0, 0, 0, 0]
     assert len(tile_rows.placements(_rows([box, box], [(0, 10), (5, 15)], ["a", "b"]))) == 2
-    with pytest.raises(UnsupportedInput, match="overlap in time"):
-        tile_rows.placements(_rows([box, box], [(0, 10), (5, 15)], ["a", "a"]))
+    with pytest.raises(UnsupportedInput, match="overlap in time") as raised:
+        tile_rows.placements(_rows([box, box], [(0, 10), (5, 15)], ["Jane Doe"] * 2))
+    assert "Jane" not in str(raised.value)
 
 
 def test_a_crop_is_a_copy_at_the_scale_with_the_label_blanked() -> None:
@@ -94,10 +111,14 @@ def test_the_label_takes_the_colour_1x_gives_it() -> None:
     assert numpy.unique(tile_rows.crop(frame, placed, 1.0)[1:3, 1:4]).tolist() == [89]
 
 
-def test_a_crop_outside_the_frame_is_refused() -> None:
-    """A box past the frame's edge has no pixel."""
-    with pytest.raises(UnsupportedInput, match="outside the frame"):
-        tile_rows.crop(numpy.zeros((10, 10, 3), dtype=numpy.uint8), Placement("T0", 0, 1, (20, 0, 5, 5), None), 1.0)
+@pytest.mark.parametrize("box", [(4, 0, 7, 8), (0, 3, 10, 6), (20, 0, 5, 5)])
+def test_a_box_past_the_frames_edge_is_refused(box: tuple[int, int, int, int]) -> None:
+    """A tile that ends right of or below a frame of 10 by 8 is refused, and one that ends at its edges is not."""
+    inside = [Placement("Jane Doe", 0, 1, b, None) for b in ((0, 0, 10, 8), (4, 3, 6, 5), None)]
+    tile_rows.check_inside(inside, (10, 8))
+    with pytest.raises(UnsupportedInput, match=r"not inside the video's frames of 10 x 8 pixels") as raised:
+        tile_rows.check_inside([*inside, Placement("Jane Doe", 5, 6, box, None)], (10, 8))
+    assert str(list(box)) in str(raised.value) and "Jane" not in str(raised.value)
 
 
 def test_the_widest_counts_a_whole_frame() -> None:

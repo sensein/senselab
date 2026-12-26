@@ -251,6 +251,15 @@ def test_frames_are_scaled_by_their_width_whichever_side_is_longer() -> None:
 
 
 @logic
+def test_a_call_whose_frames_change_size_is_read_at_one() -> None:
+    """The sampled frames are as large as the first, so that a tile has one place in all of them."""
+    reader = Shown([numpy.zeros((h, w, 3), numpy.uint8) for h, w in ((36, 64), (18, 32), (72, 128))])
+    video = _item("a", 3)["inputs"]["video"]
+    read = opencv._read(opencv.State(reader, None), video, reader.timeline(video), numpy.arange(3), 640)
+    assert [f.shape for f in read] == [(36, 64)] * 3
+
+
+@logic
 def test_layout_runs_cover_the_video_and_name_a_screen_share_and_a_camera_off() -> None:
     """Runs tile the video from 0 to its end, each starting at the sample that first shows it."""
     share: list[Rect] = [(0, 0, 1500, 1080), (1520, 0, 400, 225)]
