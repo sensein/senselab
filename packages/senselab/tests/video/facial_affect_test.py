@@ -1,0 +1,172 @@
+"""`video.facial_affect` and its backend `pyfeat`: the expression of the largest face in each tile, frame by frame."""
+
+from collections.abc import Sequence
+from typing import Any
+
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.multimodal.frames import StubFrames
+from senselab.video.tasks.facial_affect import pyfeat as worker
+from senselab.video.tasks.facial_affect.settings import packaged_settings
+from senselab.video.tile_rows import BOX, rows_wire
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.fake import FAULT_KEY
+from senselab_worker.faults import ContentFault
+
+logic = pytest.mark.logic
+TASK = "video.facial_affect"
+SETTINGS = packaged_settings().model_dump(mode="json")
+STEP = 1_000_000_000 // AVI_FPS
+NAMES = list(worker.COLUMNS)
+
+
+def _face(width: float, height: float, value: float = 0.5) -> list[float]:
+    """A face as the detector gives it: its box at (4, 2), a score of 0.9 and `value` in every other column."""
+    row = dict.fromkeys(worker.DETECTED, value) | {"FaceRectX": 4.0, "FaceRectY": 2.0, "FaceScore": 0.9}
+    row |= {"FaceRectWidth": width, "FaceRectHeight": height}
+    return [row[n] for n in worker.DETECTED]
+
+
+def _table(*faces: list[float]) -> numpy.ndarray:
+    return numpy.array(faces, dtype=float).reshape(-1, len(worker.DETECTED))
+
+
+@logic
+def test_the_largest_face_is_kept_in_degrees_and_shares_of_the_tile() -> None:
+    """Of two faces the larger box is measured; its angles are degrees and its box is over the crop's sides."""
+    row = dict(zip(NAMES, worker.row_of(_table(_face(2, 2, 0.1), _face(8, 4, 0.5)), (8, 16)), strict=True))
+    assert (row["face_present"], row["n_faces"], row["face_score"]) == (1, 2, 0.9)
+    assert [row[n] for n in ("face_x", "face_y", "face_width", "face_height")] == [0.25, 0.25, 0.5, 0.5]
+    for name in ("head_pitch", "head_yaw", "head_roll", "gaze_pitch", "gaze_yaw"):
+        assert row[name] == pytest.approx(numpy.degrees(0.5)) and worker.COLUMNS[name] == "deg"
+    assert row["happy"] == row["valence"] == row["AU12"] == 0.5
+
+
+@logic
+def test_no_face_is_a_row_of_missing_measures() -> None:
+    """The counts are 0, and every measure is missing; the detector's placeholder for no face is no face."""
+    placeholder = _table([numpy.nan] * len(worker.DETECTED))
+    for found in (_table(), placeholder):
+        row = worker.row_of(found, (8, 16))
+        assert row[:2] == [0, 0] and numpy.isnan(row[2:]).all() and len(row) == len(NAMES)
+
+
+@logic
+def test_crops_of_different_sizes_are_padded_below_and_to_the_right() -> None:
+    """A batch has the largest height and width; each crop keeps its corner."""
+    batch = worker.padded([numpy.ones((2, 3, 3), numpy.uint8), numpy.ones((4, 1, 3), numpy.uint8)])
+    assert batch.shape == (2, 4, 3, 3) and batch.sum(axis=(1, 2, 3)).tolist() == [18, 12]
+    assert batch[0, :2, :3].all() and batch[1, :, 0].all()
+
+
+class _Model:
+    """A detector that finds a face in the crops not listed as empty, and records the batches it is given."""
+
+    def __init__(self, empty: Sequence[int] = ()) -> None:
+        self.empty, self.batches = set(empty), []
+        self.seen = 0
+
+    batches: list[int]
+
+    def detect(self, crops: list[numpy.ndarray], threshold: float) -> list[numpy.ndarray]:
+        assert threshold == SETTINGS["face_detection_threshold"]
+        self.batches.append(len(crops))
+        first, self.seen = self.seen, self.seen + len(crops)
+        return [_table() if first + i in self.empty else _table(_face(4, 4)) for i in range(len(crops))]
+
+
+def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]], frames: int = 6) -> dict[str, Any]:
+    video = wire_form(synth_video(scratch_directory() / f"fa-{name}-{frames}.avi", frames=frames, seed=2))
+    clock = video["anchor"]["clock_id"]
+    tiles = rows_wire(
+        [r[0] for r in rows], [r[1] for r in rows], dict.fromkeys(BOX, "px"), [r[2] for r in rows], clock, STEP
+    )
+    return {"id": name, "inputs": {"video": video, "tiles": tiles}}
+
+
+def _run(items: list[dict[str, Any]], model: Any = None, batch: int = 16, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+    state = worker.load({"stub": True, "device": "cpu"}) if model is None else worker.State(model, StubFrames())
+    params = {"fps": AVI_FPS, "backend_params": {"settings": SETTINGS | {"batch_size": batch}}}
+    return worker.handle(state, items, params | more)
+
+
+def _affect(result: dict[str, Any]) -> Intervals:
+    assert "outputs" in result, result.get("error")
+    out = from_wire_form(result["outputs"]["affect"])
+    assert isinstance(out, Intervals) and out.values is not None and list(out.value_names) == NAMES
+    return out
+
+
+@logic
+def test_batches_run_across_frames_and_tiles_and_rows_keep_their_order() -> None:
+    """Six crops of two tiles in batches of four: four, then the rest; the crop with no face is the row of its own."""
+    tiles = [("T0", (0, 3 * STEP), (0, 0, 8, 16)), ("T1", (0, 3 * STEP), (8, 0, 8, 16))]
+    model = _Model(empty=[3])
+    out = _affect(_run([_item("a", tiles)], model, batch=4)[0])
+    assert model.batches == [4, 2] and out.values is not None
+    assert list(zip(out.label.tolist(), (out.start_ns // STEP).tolist(), strict=True)) == [
+        (t, i) for i in range(3) for t in ("T0", "T1")
+    ]
+    assert out.values[:, 0].tolist() == [1, 1, 1, 0, 1, 1]
+
+
+@logic
+def test_items_are_never_batched_together_and_an_injected_fault_is_its_items_alone() -> None:
+    """Two items of two crops are two batches; the item made to fail leaves the other as it was."""
+    items = [_item(n, [("T0", (0, 2 * STEP), (0, 0, 16, 16))]) for n in ("a", "b")]
+    model = _Model()
+    _run(items, model)
+    assert model.batches == [2, 2]
+    fault: dict[str, Any] = {FAULT_KEY: {"fail_items": ["a"]}}
+    results = _run(items, None, **fault)
+    assert isinstance(results[0]["error"], ContentFault) and _affect(results[1]).label.size == 2
+
+
+@logic
+def test_no_tile_and_no_rate() -> None:
+    """An empty `tiles` runs no model and has every column; `fps` None is the packaged rate, 2 frames of a second."""
+    model = _Model()
+    assert _affect(_run([_item("a", [])], model)[0]).label.size == 0 and model.batches == []
+    item = _item("b", [("T0", (0, 25 * STEP), (0, 0, 16, 16))], frames=25)
+    assert _affect(_run([item], fps=None)[0]).label.size == SETTINGS["fps"] == 2
+
+
+@logic
+def test_a_detector_of_other_columns_is_refused_when_it_is_built() -> None:
+    """The names the weights state must be the declared ones, in order."""
+    worker.check_names(list(worker.EMOTIONS), list(worker.ACTION_UNITS))
+    with pytest.raises(ValueError, match="AU99"):
+        worker.check_names(list(worker.EMOTIONS), [*worker.ACTION_UNITS[:-1], "AU99"])
+
+
+@logic
+def test_the_task_the_backend_and_its_models_are_declared() -> None:
+    """`pyfeat` runs two pinned models; neither license grants commercial use, and neither is gated."""
+    [backend] = REGISTRY.backends(TASK)
+    assert (backend.name, backend.env.name, backend.devices) == ("pyfeat", "pyfeat", ("cuda", "cpu"))
+    entry = CATALOGUE.default(TASK)
+    assert backend.models == (entry.id,) and entry.license.commercial_use == "no"
+    detector = CATALOGUE.entry(worker.DETECTOR["id"])
+    assert detector.revision == worker.DETECTOR["identity"] and detector.license.commercial_use == "unknown"
+    assert not entry.license.gated and not detector.license.gated
+    assert len(worker.ACTION_UNITS) == 20 and len(set(NAMES)) == len(NAMES)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=packaged_lock_records("senselab"))
+        if name.startswith((TASK, "pyfeat"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and its backend satisfy the generated contract."""
+    case()

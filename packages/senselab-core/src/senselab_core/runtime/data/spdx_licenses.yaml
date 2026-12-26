@@ -68,12 +68,13 @@ groups:
     Creative Commons NonCommercial licenses without share-alike, and the Nyra Health non-commercial research
     license (the hub card names it `nyra-health-non-commercial-research` with a LICENSE.md in the repository), and
     the audEERING Research License Agreement of the openSMILE wheel (its licenses/LICENSE grants non-commercial
-    use, research included, and requires a license from audEERING for the rest): commercial use is not granted,
+    use, research included, and requires a license from audEERING for the rest), and the LICENSE of the py-feat
+    multitask face model (noncommercial research; the hub card names it `research-only`): commercial use is not granted,
     attribution is required.
   commercial_use: false
   copyleft: none
   attribution: true
-  ids: [CC-BY-NC-4.0, CC-BY-NC-ND-4.0, LicenseRef-nyra-health-non-commercial-research, LicenseRef-audEERING-Research]
+  ids: [CC-BY-NC-4.0, CC-BY-NC-ND-4.0, LicenseRef-nyra-health-non-commercial-research, LicenseRef-audEERING-Research, LicenseRef-py-feat-research-only]
 - derivation: >-
     Creative Commons NonCommercial with share-alike: commercial use is not granted and adaptations carry the
     same license.
@@ -107,3 +108,11 @@ groups:
   copyleft: none
   attribution: true
   ids: [LicenseRef-NVIDIA-Proprietary, LicenseRef-NVIDIA-Software-License-Agreement]
+- derivation: >-
+    The notice of the py-feat RetinaFace checkpoint: its hub card names MIT, and the LICENSE-NOTICE.md beside it says
+    that metadata does not establish every permission the checkpoint needs, its training images included. Commercial
+    use is therefore not derivable and is unknown; the notice is kept with any redistribution.
+  commercial_use: unknown
+  copyleft: none
+  attribution: true
+  ids: [LicenseRef-py-feat-retinaface-notice]

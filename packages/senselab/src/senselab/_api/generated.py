@@ -65,6 +65,8 @@ import senselab.video.tasks.tiles.opencv_backend
 import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
+import senselab.video.tasks.facial_affect.api
+import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
@@ -4460,6 +4462,94 @@ class video:
             backend_params=backend_params,
         )(faces)
 
+    class FacialAffect(ConfiguredTask):
+        """The configured, immutable task video.facial_affect v1 (transform): video, tiles -> affect."""
+
+        name = "video.facial_affect"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: float | None = UNSET,
+        ) -> "video.FacialAffect":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def facial_affect(
+        video: Video | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`."""
+        return _video_FacialAffect(
+            model,
+            fps=fps,
+            backend_params=backend_params,
+        )(video, tiles)
+
 
 _audio_Align = audio.Align
 _audio_Classify = audio.Classify
@@ -4504,6 +4594,7 @@ _signal_Windows = signal.Windows
 _text_PiiSpans = text.PiiSpans
 _video_Embeddings = video.Embeddings
 _video_FaceLandmarks = video.FaceLandmarks
+_video_FacialAffect = video.FacialAffect
 _video_Gaze = video.Gaze
 _video_LocalizeEvents = video.LocalizeEvents
 _video_Standardize = video.Standardize

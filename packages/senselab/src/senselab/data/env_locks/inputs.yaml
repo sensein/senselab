@@ -127,3 +127,13 @@ envs:
     - av>=19.0.2,<20
     - mediapipe==1.1.1
     - huggingface-hub>=1.0
+  pyfeat:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - av>=19.0.2,<20
+    - py-feat==2.1.5
+    - torch>=2.8
+    - torchvision
+    - safetensors
+    - huggingface-hub>=1.0
