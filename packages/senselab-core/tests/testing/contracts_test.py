@@ -846,6 +846,14 @@ def test_generated_split_points_survive_quantising_time_to_100_ms(ids: list[str]
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("ids", [["a", "b", "c"], [f"i{n}" for n in range(8)]])
+def test_a_form_that_quantises_time_to_100_ms_is_accepted(ids: list[str]) -> None:
+    """A form may merge some items, as 100 ms frames do; it is refused only when it leaves one value."""
+    spec = _formed_task("_frames_100ms", {"pair": "Intervals"})
+    assert [item["id"] for item in contract_items(spec, ids)] == ids
+
+
+@pytest.mark.logic
 def test_a_form_that_makes_distinct_items_equal_is_refused() -> None:
     """A form that ignores its input would make a batch of copies, which proves no batch invariance: it is refused."""
     spec = _formed_task("_constant")

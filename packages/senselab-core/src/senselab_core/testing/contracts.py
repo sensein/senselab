@@ -895,13 +895,13 @@ def _formed_items(
     """Return an item per id of `generated` with each input in its declared form, on one clock (`_on_one_clock`).
 
     Raises:
-        InputFormError: as `_formed`, or a form makes two items whose generated values differ equal.
+        InputFormError: as `_formed`, or a form collapses items whose generated values differ to one value.
     """
     formed = {i: {p: _formed(task, p, types[p], v) for p, v in inputs.items()} for i, inputs in generated.items()}
     for port in sorted(task.input_forms.keys() & types.keys()):
         before = {_fingerprint(inputs[port]) for inputs in generated.values()}
         after = {_fingerprint(inputs[port]) for inputs in formed.values()}
-        if len(after) < len(before):
+        if len(before) > 1 and len(after) == 1:
             raise InputFormError(
                 f"{task.name}: input form {task.input_forms[port]} of port {port!r} made {len(before)} distinct "
                 f"inputs {len(after)} values; a form keeps items apart"
