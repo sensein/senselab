@@ -51,12 +51,12 @@ set +e
 export VIDEO_FACIAL_1X_PYTHON="$WORK/checkout-1x/.venv/bin/python"
 VIDEO=packages/senselab/tests/video
 TESTS=("$VIDEO"/{tile_rows,tile_frames,tiles,face_landmarks,gaze,facial_affect,facial_analysis_env}_test.py
-  packages/senselab/tests/multimodal/frames_scan_test.py packages/senselab/tests/signal/crop_video_runtime_test.py
+  packages/senselab/tests/multimodal/frames_scan{,_env}_test.py packages/senselab/tests/signal/crop_video_runtime_test.py
   packages/senselab-core/tests/testing/contracts_test.py packages/senselab/tests/env_group_locks_test.py
   packages/senselab/tests/env_licenses_test.py packages/senselab/tests/worker_modules_test.py
   packages/senselab/tests/api_test.py)
 if [ "$TIER" = gpu ]; then
-  for backend in video.tiles/opencv video.face_landmarks/mediapipe video.facial_affect/pyfeat; do
+  for backend in opencv mediapipe pyfeat; do
     TESTS+=("packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_$backend]")
   done
 fi
