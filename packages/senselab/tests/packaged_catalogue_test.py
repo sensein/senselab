@@ -21,6 +21,7 @@ ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
 NEMO_TOKENIZER = "Qwen/Qwen3-1.7B"
+TURN_TAKING_MODEL, BACKCHANNEL_MODEL = "maai-kyoto/vap_en_kyoto", "maai-kyoto/vap_bc_en"
 QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
 ALIGN_MODELS = (
     "Qwen/Qwen3-ForcedAligner-0.6B",
@@ -45,6 +46,7 @@ def test_packaged_catalogue_loads() -> None:
         + (ENHANCE_MODEL, SCENE_QUALITY_MODEL)
         + NEMO_MODELS
         + (NEMO_TOKENIZER,)
+        + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL)
         + QWEN_MODELS
         + ALIGN_MODELS
     )
@@ -84,6 +86,7 @@ def test_packaged_catalogue_loads() -> None:
         "facebook",
         "google",
         "jh4574",
+        "maai-kyoto",
         "nvidia",
         "nyralabs",
         "openai",

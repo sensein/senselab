@@ -58,6 +58,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.redact.mask",
     "senselab.audio.tasks.turn_taking.dyad",
     "senselab.audio.tasks.turn_taking.backchannels",
+    "senselab.audio.tasks.turn_taking.maai_backend",
     "senselab.multimodal.tasks.demux.declaration",
     "senselab.multimodal.tasks.demux.pyav_backend",
     "senselab.video.tasks.standardize.api",

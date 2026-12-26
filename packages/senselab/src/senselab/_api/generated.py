@@ -53,6 +53,7 @@ import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.redact.mask
 import senselab.audio.tasks.turn_taking.dyad
 import senselab.audio.tasks.turn_taking.backchannels
+import senselab.audio.tasks.turn_taking.maai_backend
 import senselab.multimodal.tasks.demux.declaration
 import senselab.multimodal.tasks.demux.pyav_backend
 import senselab.video.tasks.standardize.api
@@ -1415,6 +1416,89 @@ class audio:
             max_s=max_s,
             backend_params=backend_params,
         )(ipus, turns)
+
+    class TurnTaking(ConfiguredTask):
+        """The configured, immutable task audio.turn_taking v1 (transform): audio -> frames."""
+
+        name = "audio.turn_taking"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backchannel: bool = True,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "backchannel": backchannel,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            backchannel: bool = UNSET,
+        ) -> "audio.TurnTaking":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "backchannel": backchannel,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def turn_taking(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backchannel: bool = True,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.TurnTaking` on the inputs: exactly `audio.TurnTaking(model, **params)(...)`."""
+        return _audio_TurnTaking(
+            model,
+            backchannel=backchannel,
+            backend_params=backend_params,
+        )(audio)
 
 
 class labels:
@@ -4157,6 +4241,7 @@ _audio_SeparateDyad = audio.SeparateDyad
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
+_audio_TurnTaking = audio.TurnTaking
 _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
 _metrics_Der = metrics.Der
