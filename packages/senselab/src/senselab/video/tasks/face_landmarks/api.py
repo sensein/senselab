@@ -29,6 +29,11 @@ class FaceLandmarks:
 
     Limit: `mediapipe` has no build for Linux on ARM (aarch64) or for Macs with an Intel processor. A plan for such a
     host is accepted all the same. It fails when the env is built or its worker starts, before any video is read.
+
+    Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
+
+    Limit: memory grows slowly with the length of the video and the size of its file. Two tiles at 10 frames a second
+    took 180 MB for 3 minutes and 372 MB for an hour.
     """
 
     inputs = {"video": Video, "tiles": Intervals}

@@ -30,12 +30,17 @@ class FacialAffect:
     Limit: on another device, or with other numeric settings, the same video can give an action unit a value a few
     hundredths away in rare frames. On one test video such a jump would be at most about 0.07. 1.x does the same.
 
-    Limit: `pyfeat` runs a second model, RetinaFace, to find the faces. A plan neither names it nor checks its license,
-    and a list of models made from a plan, as for a run without network, misses it. Its license is unclear: its card
-    says MIT, and its notice says that this does not settle every permission.
+    Limit: `pyfeat` runs a second model, RetinaFace, to find the faces. Its license is unclear: its card says MIT, and
+    its notice says that this does not settle every permission. A plan does not list it, nor does the record of a
+    result, so a license policy cannot block it yet: check it yourself if the use matters.
 
     Limit: the env of `pyfeat` has no build for Macs with an Intel processor. A plan for one is accepted all the same,
     and fails when the env is built.
+
+    Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
+
+    Limit: memory grows slowly with the length of the video and the size of its file. Two tiles took 1.7 GB on a CPU for
+    3 minutes, nearly all of it the models. An hour was not measured; its rows add about 5 MB at 2 frames a second.
     """
 
     inputs = {"video": Video, "tiles": Intervals}
