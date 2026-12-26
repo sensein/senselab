@@ -127,3 +127,22 @@ UX-50) governs; this amendment brings the decision in line.
   does not resist an edit in place, to `plan.json` or to `licenses.json`.
 
 - 2026-12-08 (Phase 4 Task 4d-7): a pool job's payload holds no input value. A graph input is written once per identity under the run's attempt root (`inputs/<identity>/value.json`, in a `0700` directory, arrays as `.npy` beside it) and read by the worker; the payload itself stays on the checked private-pickle path until pydra can carry a job of a store it cannot describe (execution.md amendment 2026-12-08).
+
+## Amendment 2026-12-26: embeddings that can identify a person
+
+Owner, 2026-12-26: "ok with treating any embeddings in a shared rule", and following the same person across recordings
+is scientifically useful.
+- **One rule for every modality.** An embedding made to tell people apart, of a voice, a face or anything else, is
+  identifying data. No modality has a rule of its own.
+- **It is an ordinary output.** It is a typed `Embedding` with its space declared, stored with the project's results
+  under this ADR's store rules. Comparing embeddings across recordings of a project is allowed.
+- **It stays in the project.** An export or shared report for any audience but the data owner leaves out the values, and
+  names what it left out, unless the data owner's policy allows that audience identifying embeddings. A pseudonymous
+  audience is not such an audience: an embedding can undo a pseudonym.
+- **Labels from grouping** (`P0`, `P1`) are local to the recording or set they were computed on, and are not
+  identifiers of a person. A match to a participant is the data owner's record and follows the identifier policy above.
+- **A backend declares it.** A backend whose embedding is made to tell people apart says so in its declaration, so the
+  rule follows the data and not a list of task names. An embedding made for another purpose, such as emotion or content,
+  may still carry identity; its documentation says when that is known.
+- **State.** `export` copies only a run's provenance documents today. The declaration and the check that no document or
+  export holds such a value are not built yet.

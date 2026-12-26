@@ -97,3 +97,14 @@ be a future enhancement. the voice dataset is bids-like."
   BIDS rule the profile does not state. Its public names claim no BIDS conformance (`layout_dataset`, `Dataset.layout`,
   the ignored reason `outside-layout`); the BIDS-like layout stays the default, since the voice dataset uses one.
 - A proper BIDS adapter built on the BIDS schema tools is a Phase 5 item.
+
+## 2026-12-26 (face identity, embeddings and provenance)
+
+- On whether a task should be able to ask how its input was made (#850): "shouldn't a talk carry it's full provenance and
+  that input can be asked for it? in pydra, provenance is stored separately, but the task output cache location contains
+  task configuration inputs. but what if there was a node in between. so it's not just cache key it's real provenance."
+  And on what a reused result's history names: "provenance should be accurate".
+- On a privacy rule for face identity: "isn't it similar to speaker embedding". Then, following the same children across
+  videos being scientifically useful: "ok with treating any embeddings in a shared rule".
+- On ports that break a user scenario: they may merge when the gap is stated in the task's limits and tracked by an
+  MVP-blocking issue.
