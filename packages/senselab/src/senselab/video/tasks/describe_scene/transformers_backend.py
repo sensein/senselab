@@ -17,7 +17,7 @@ MEMORY_SOURCE = "data/device_memory/describe_scene_transformers.yaml"
 @backend(
     task="video.describe_scene",
     name="transformers",
-    version="2",
+    version="3",
     stack="transformers",
     env=Env.isolated("video-transformers"),
     models=(QWEN3_VL,),

@@ -35,13 +35,26 @@ environments.
   CSV and Parquet files open as series (`open_series`), regular ones stamped and read lazily, timed ones held with
   their timestamps. `audio.classify` scores each window of a recording against a model's labels (AST and emotion
   models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each
-  window; changing `top_k` never reruns the model. `audio.enhance` returns speech with its noise suppressed in the
+  window; changing `top_k` never reruns the model. `text.classify` scores a text against a model's labels
+  (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
+  `text.valence` reduces sentiment scores to one signed number per span. `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
   audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrolment vector (run over a
   participant key), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
-  `audio.embedding_centre` centre them; all run on the host and rerun no model. Pipelines are not ported yet.
+  `audio.embedding_centre` centre them; all run on the host and rerun no model. For a dialogue of two, `signal.mask_by_label`
+  gives each speaker a channel by masking the mix with their turns (any number of speakers), `audio.backchannels` finds the short units said inside
+  the other's turn, `audio.turn_taking` projects who will speak in every 100 ms frame (MaAI, in its own env), and
+  `audio.turn_taking_events` reads the shifts, pauses and backchannel opportunities off it. `text.turns` divides a transcript of timed words into the turns,
+  inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
+  model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
+  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
+  ported yet.
+- `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
+  list of rows; `classification_report` scores them beside chance (balanced accuracy, macro-F1, MCC, AUROC, PR-AUC,
+  recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or
+  ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). It has no confidence intervals yet.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.

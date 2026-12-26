@@ -215,6 +215,21 @@ def test_audio_whose_first_pcm_follows_its_declared_start_is_placed_at_the_first
 
 
 @pytest.mark.logic
+def test_no_video_frame_is_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The streams are told from the container's header, so the video costs no decode."""
+
+    class Sealed(Container):
+        def decode(self, stream: Stream) -> Any:  # noqa: ANN401 - the frames
+            assert stream.type == "audio"
+            return super().decode(stream)
+
+    streams = [Stream(0, "video", width=16, height=16), Stream(1, "audio", sample_rate=int(RATE))]
+    install(monkeypatch, Sealed(streams, [Frame(0, samples=40, rate=int(RATE), time_base=Fraction(1, int(RATE)))]))
+    result = worker.handle(worker.State(worker.PyAvEngine()), [_item("a", _video())], PARAMS)[0]
+    assert _audio(result).frames == 40
+
+
+@pytest.mark.logic
 def test_samples_before_the_containers_start_are_dropped() -> None:
     """A first frame earlier than the container's start (an encoder's priming) loses the samples before it."""
     fake = _Fake(_plain(), _samples(), first_ns=-1_000_000)

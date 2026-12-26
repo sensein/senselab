@@ -25,6 +25,7 @@ from senselab_core.runtime.profiles import ExecutionProfile, packaged_profiles
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest
 
 import senselab
+from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
 from senselab.reference import _api
@@ -73,6 +74,52 @@ The input manifest a plan holds:
 {_api.doc(InputManifest)}
 
 Fields: {_api.field_names(InputManifest)}.
+"""
+
+
+def evaluation_page() -> str:
+    """Return the evaluation reference: the table, the split check and the classification report."""
+    return f"""{BADGES["2x"]}
+
+`senselab.evaluation` judges predictions made anywhere, from a table with a row per item.
+
+## The table
+
+### `Table`
+
+{_api.doc(evaluation.Table)}
+
+{_api.members(evaluation.Table, ("of",))}
+## The split
+
+### `Splits`
+
+{_api.doc(evaluation.Splits)}
+
+{_api.members(evaluation.Splits, ("from_table", "rows"))}
+### `SplitViolation`
+
+{_api.doc(evaluation.SplitViolation)}
+
+## Classification
+
+{_api.entry("senselab.evaluation.classification_report", evaluation.classification_report)}
+### `ClassificationReport`
+
+{_api.doc(evaluation.ClassificationReport)}
+
+{_api.properties(evaluation.ClassificationReport, ("notes",))}
+
+{_api.members(evaluation.ClassificationReport, ("to_dict", "to_frame"))}
+### `Score`
+
+{_api.doc(evaluation.Score)}
+
+{_api.properties(evaluation.Score, ("lift", "normalized_lift"))}
+
+### `LabelScore`
+
+{_api.doc(evaluation.LabelScore)}
 """
 
 

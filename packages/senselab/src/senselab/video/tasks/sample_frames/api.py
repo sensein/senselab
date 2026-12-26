@@ -102,13 +102,17 @@ class SampleFramesParams(TaskParams):
 class SampleFrames:
     """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
-    Regular frames alone need no such choice: they are the first frames of `signal.windows` of the interval's length.
+    Regular instants count from the video's zero, or a clip's start, not from its first frame. Regular frames alone need
+    no such choice: they are the first frames of `signal.windows` of the interval's length.
 
     `frames` has a row per kept frame, from its time to the next frame's (so `signal.crop` cuts a clip of that frame
     alone), labelled `interval` or `scene_cut`; a cut that falls on a regular instant is `interval`. The column
     `histogram_distance` is the distance to the frame compared before it: half the L1 distance between the two
     frames' per-channel colour histograms, averaged over channels, from 0 to 1; missing for a frame that was not
     compared. A cut inside a cross-fade gives one frame, since cuts are `min_scene_gap_s` from the frame kept before.
+
+    A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
+    mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.
     """
 
     inputs = {"video": Video}

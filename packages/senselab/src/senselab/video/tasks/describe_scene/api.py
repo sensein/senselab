@@ -113,6 +113,9 @@ class DescribeScene:
 
     `transformers` is not placed on a GPU with too little memory for the default frame size. Where the profile also has
     a CPU class, the task then runs on the CPU, without a warning and much more slowly; elsewhere it is refused.
+
+    A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
+    mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.
     """
 
     inputs = {"video": Video}

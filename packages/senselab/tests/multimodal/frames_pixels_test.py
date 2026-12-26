@@ -1,6 +1,9 @@
 """`multimodal.frames` pixels: the RGB frames of a video or a clip at given positions, decoded from the span alone."""
 
+import struct
 from collections.abc import Iterator
+from fractions import Fraction
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +15,8 @@ from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
-from senselab_worker.faults import ContentFault
+from senselab_worker import fake_av
+from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.files import clip_wire
 
 pytestmark = pytest.mark.logic
@@ -130,7 +134,7 @@ def _visited(
     seen: list[tuple[int, int]] = []
     shown: list[numpy.ndarray] = []
 
-    def see(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
+    def see(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001
         seen.append((index, t))
         shown.append(frames.rgb(frame))
         return index != stop
@@ -261,9 +265,138 @@ def test_a_visit_after_the_timeline_does_not_check_the_root_again() -> None:
     reader = _Counted()
     shown: list[tuple[int, int]] = []
 
-    def see(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401, ARG001 - a `See`
+    def see(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001
         shown.append((index, t))
         return True
 
     assert reader.visit(clip, see, line) is line
     assert shown == alone[0] and reader.digested == []
+
+
+class _RgbPlane(bytes):
+    """The bytes of a decoded frame's only plane, of RGB rows."""
+
+    width, height, line_size = 3, 2, 9
+
+
+class _Decoded:
+    """A decoded frame of 3x2 pixels, `(row, column, 0)`, at `t_ms`, that states a display matrix or none."""
+
+    width, height, time_base = 3, 2, Fraction(1, 1000)
+    format = SimpleNamespace(name="rgb24", has_palette=False, padded_bits_per_pixel=24, chroma_width=lambda width: 0)
+
+    def __init__(self, *matrix: int, t_ms: int = 0) -> None:
+        a, b, c, d = matrix or (0, 0, 0, 0)
+        self.side_data = {"DISPLAYMATRIX": struct.pack("=9i", a, b, 0, c, d, 0, 0, 0, 1 << 30)} if matrix else {}
+        self.pts = t_ms
+
+    @property
+    def planes(self) -> list[_RgbPlane]:
+        return [_RgbPlane(self.to_ndarray("rgb24").tobytes())]
+
+    def to_ndarray(self, format: str, width: int = 3, height: int = 2) -> numpy.ndarray:  # noqa: A002 - PyAV's keyword
+        rows, columns = numpy.arange(height) * 2 // height, numpy.arange(width) * 3 // width
+        pixels = numpy.zeros((height, width, 3), dtype=numpy.uint8)
+        pixels[..., 0], pixels[..., 1] = rows[:, None], columns[None, :]
+        return pixels
+
+
+class _Opened(fake_av.Container):
+    """A container of one video stream, 12 frames 100 ms apart, of which every fourth can be sought."""
+
+    def __init__(self, stated: dict[int, tuple[int, int, int, int]]) -> None:
+        """State the matrices of `stated` at the frames that are its keys; no other frame states one."""
+        super().__init__([fake_av.Stream(0, "video", width=3, height=2)], [])
+        self.pictures = [_Decoded(*stated.get(i, ()), t_ms=100 * i) for i in range(12)]
+        self.at = 0
+
+    def seek(self, ticks: int, **options: object) -> None:
+        self.at = max(0, ticks) // 400 * 4
+
+    def decode(self, stream: fake_av.Stream) -> Iterator[Any]:
+        while self.at < len(self.pictures):
+            self.at += 1
+            yield self.pictures[self.at - 1]
+
+
+UPRIGHT, LEFT, OVER, RIGHT = (1, 0, 0, 1), (0, -1, 1, 0), (-1, 0, 0, -1), (0, 1, -1, 0)
+"""The display matrices of a frame turned by 0, 90, 180 and 270 degrees counterclockwise."""
+MS = 1_000_000
+
+
+@pytest.mark.parametrize(
+    ("matrix", "size", "first"), [(LEFT, (2, 3), [0, 2]), (OVER, (3, 2), [1, 2]), (RIGHT, (2, 3), [1, 0])]
+)
+def test_a_frame_is_read_turned_as_its_display_matrix_states(
+    matrix: tuple[int, int, int, int], size: tuple[int, int], first: list[int]
+) -> None:
+    """Its size, its pixels and its reduced pixels are the upright ones; `first` is the stored pixel at the top left."""
+    frame, _ = frames.upright(_Decoded(*matrix), None)
+    assert (frame.width, frame.height) == size
+    pixels = frames.rgb(frame)
+    assert pixels.shape == (size[1], size[0], 3) and pixels[0, 0, :2].tolist() == first
+    small = frame.to_ndarray(format="rgb24", width=2 * size[0], height=2 * size[1])
+    assert small.shape == (2 * size[1], 2 * size[0], 3) and numpy.array_equal(small[::2, ::2], pixels)
+
+
+@pytest.mark.parametrize("matrix", [(), UPRIGHT, (0, 0, 0, 0)], ids=["none", "identity", "zero"])
+def test_a_frame_without_a_rotation_is_given_as_it_is(matrix: tuple[int, ...]) -> None:
+    """No matrix, or one that turns nothing, wraps nothing, so the frame and its root are what they were."""
+    plain = _Decoded(*matrix)
+    assert frames.upright(plain, None) == (plain, 0)
+
+
+@pytest.mark.parametrize(
+    ("matrix", "named"),
+    [((-1, 0, 0, 1), True), ((0, -1, -1, 0), True), ((2, -1, 1, 2), True), ((1, 0, 0, -1), False)],
+)
+def test_a_frame_no_quarter_turn_makes_upright_is_refused(matrix: tuple[int, int, int, int], named: bool) -> None:
+    """The refusal names `video.standardize`, but for a frame mirrored top to bottom, which it can copy as it is."""
+    with pytest.raises(UnsupportedInput, match="display matrix") as raised:
+        frames.upright(_Decoded(*matrix), None)
+    assert ("video.standardize" in str(raised.value)) is named
+
+
+@pytest.mark.parametrize("span", [None, (0, 1200 * MS), (500 * MS, 1200 * MS)], ids=["whole", "from the start", "late"])
+@pytest.mark.parametrize("stated", [{0: LEFT}, {0: LEFT, 4: LEFT, 8: LEFT}], ids=["once", "at each keyframe"])
+def test_a_rotation_stated_on_some_frames_holds_for_the_stream(
+    monkeypatch: pytest.MonkeyPatch, span: tuple[int, int] | None, stated: dict[int, tuple[int, int, int, int]]
+) -> None:
+    """Every frame is turned, also those read from a seek past the only one that states the rotation."""
+    fake_av.install(monkeypatch, _Opened(stated))
+    sizes, _, _ = frames._visited(BytesIO(), span, lambda read, _: [(f.width, f.height) for _, f in read])
+    assert set(sizes) == {(2, 3)} and len(sizes) == (12 if span is None or span[0] == 0 else 8)
+
+
+@pytest.mark.parametrize(
+    "stated", [{0: LEFT, 4: RIGHT}, {4: LEFT}, {0: LEFT, 4: UPRIGHT}], ids=["another", "a late one", "none again"]
+)
+@pytest.mark.parametrize("span", [None, (500 * MS, 1200 * MS)], ids=["whole", "late"])
+def test_a_rotation_that_changes_is_refused(
+    monkeypatch: pytest.MonkeyPatch, span: tuple[int, int] | None, stated: dict[int, tuple[int, int, int, int]]
+) -> None:
+    """A video that states a second rotation is a typed fault, not frames of two orientations."""
+    fake_av.install(monkeypatch, _Opened(stated))
+    with pytest.raises(UnsupportedInput, match="rotation changes"):
+        frames._visited(BytesIO(), span, lambda read, _: list(read))
+
+
+def test_a_rotation_is_part_of_a_clips_root(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Four turns of the same stored pixels have four roots; a matrix that turns nothing has the root of none."""
+
+    def root(stated: dict[int, tuple[int, int, int, int]]) -> str | None:
+        fake_av.install(monkeypatch, _Opened(stated))
+        [(times, found)], _, _ = frames._spans_of(BytesIO(), [(0, 1200 * MS)])
+        assert len(times) == 12
+        return found
+
+    assert len({root({0: turn}) for turn in (UPRIGHT, LEFT, OVER, RIGHT)}) == 4
+    assert root({0: UPRIGHT}) == root({}) == root({0: (0, 0, 0, 0)})
+
+
+def test_a_root_holds_the_layout_with_its_rotation_and_the_stored_size() -> None:
+    """The digested stream of a turned frame names the turn, and its size and pixels are those stored."""
+    turned, _ = frames.upright(_Decoded(*LEFT), None)
+    layout, size, pixels = frames._form(7, turned)[1:]
+    assert (layout, size) == ("rgb24, turned 90", (3, 2))
+    assert numpy.array_equal(pixels.reshape(2, 3, 3), _Decoded().to_ndarray("rgb24"))
