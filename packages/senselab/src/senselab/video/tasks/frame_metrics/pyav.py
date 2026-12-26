@@ -171,9 +171,9 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         fps = params["fps"]
-        stride = 1 if fps is None else stride_or_refuse(state.timeline(video), Fraction(fps))
-        found = Measurer(params, stride)
-        line = state.visit(video, found.see)
+        read = None if fps is None else state.timeline(video)
+        found = Measurer(params, 1 if read is None else stride_or_refuse(read, Fraction(fps)))
+        line = state.visit(video, found.see, read)
         ends = numpy.append(line.times_ns[1:], line.end_ns)
         taken = numpy.array(found.frames, dtype=numpy.int64)
         starts, stops = line.times_ns[taken], ends[taken]
