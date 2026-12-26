@@ -244,6 +244,22 @@ class _Asks(BackendParams):
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize(
+    "boxes",
+    [
+        numpy.array([[1, 2], [3, 4]]),
+        numpy.array([[1.0, 2.0], [3.0, 4.0]], dtype=numpy.float32),
+        [numpy.array([1, 2]), (numpy.int64(3), 4)],
+    ],
+)
+def test_an_array_is_read_as_the_list_it_holds(boxes: Any) -> None:  # noqa: ANN401 - an array or a list of them
+    """An array for a list, also inside a list or a mapping, gives the params of the same list."""
+    assert _Kinds.model_validate({"boxes": boxes}) == _Kinds(boxes=((1, 2), (3, 4)))
+    weights = {"a": numpy.array(2.0)}
+    assert _Kinds.model_validate({"weights": weights}) == _Kinds(weights={"a": 2.0})
+
+
+@pytest.mark.logic
 def test_an_omitted_optional_member_takes_the_packaged_value() -> None:
     """A block filled from its default takes the packaged value of an optional member too."""
     found = _Blocked.model_validate({"settings": {"profiles": {"b": {"preset": "fast", "crf": 2}}}})
@@ -270,6 +286,8 @@ def test_merged_replaces_a_block_the_model_declares_whole() -> None:
     """With the params' model, layers of raw mappings keep a whole block whole, also inside another block."""
     base = {"asked": {"question": "q", "exceptions": ("not b",)}, "gain": {"x": 1}}
     top = {"asked": {"question": "mine"}, "gain": {"y": 2}}
+    with pytest.raises(TypeError, match="model"):
+        merged(base, top)  # type: ignore[call-arg]
     assert merged(base, top, model=_Asks) == {"asked": {"question": "mine"}, "gain": {"x": 1, "y": 2}}
     outer = create_model("_Outer", __base__=BackendParams, inner=(_Asks, _Asks()))
     assert merged({"inner": base}, {"inner": top}, model=outer)["inner"]["asked"] == {"question": "mine"}
@@ -332,7 +350,7 @@ def test_merged_lays_one_mapping_over_another() -> None:
     base = {"a": {"x": 1, "y": [1, 2]}, "b": 2, "c": 3}
     top = {"a": {"y": [9]}, "b": None, "d": {"z": 1}}
     before = copy.deepcopy((base, top))
-    assert merged(base, top) == {"a": {"x": 1, "y": [9]}, "b": None, "c": 3, "d": {"z": 1}}
+    assert merged(base, top, model=None) == {"a": {"x": 1, "y": [9]}, "b": None, "c": 3, "d": {"z": 1}}
     assert (base, top) == before
 
 
@@ -383,6 +401,12 @@ class _Kinds(TaskParams):
         ({"weights_in_order": frozenset({1.0})}, "takes a list, got a frozenset"),
         ({"weights_in_order": (x for x in (True,))}, "takes a list, got a generator"),
         ({"boxes": [{1, 2}]}, "boxes[0] takes a list, got a set"),
+        ({"boxes": numpy.array([[1, 2], [True, False]], dtype=object)}, "[1][0] takes an integer, got True"),
+        ({"boxes": [numpy.array(["3", "4"])]}, "[0][0] takes an integer, got '3'"),
+        ({"weights_in_order": numpy.array([True])}, "[0] takes a number, got True"),
+        ({"language": 2.5351e23}, "takes text or None, got 2.5351e+23; quote it to give text"),
+        ({"language": numpy.float64(2.0)}, "takes text or None, got 2.0; quote it to give text"),
+        ({"mode": 5000.0}, "takes 'yes' or 'no', got 5000.0; quote it to give text"),
     ],
 )
 def test_a_value_of_the_wrong_kind_is_refused(given: dict[str, Any], message: str) -> None:

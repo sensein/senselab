@@ -18,7 +18,7 @@ from typing import Annotated, Any, Final, Literal
 from pydantic import AfterValidator, JsonValue, PlainSerializer
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
-from senselab_core.kernel.declare import merged
+from senselab_core.kernel.declare import REGISTRY, DeclaredParams, is_whole, merged
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import ConfigError, load_yaml
 
@@ -178,8 +178,39 @@ def _chain(
 
 
 def merge_layers(kind: ProfileKind, base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
-    """Return `top` merged over `base`: mappings merge, lists replace, and the kind's additive lists take the union."""
-    return merged(base, top, ADDITIVE_KEYS.get(kind, frozenset()))
+    """Return `top` merged over `base`: mappings merge, lists replace, and the kind's additive lists take the union.
+
+    Raises:
+        ConfigError: both hold a param that its task or backend declares whole.
+    """
+    _refuse_whole_twice(kind, base, top, _whole_blocks(), "")
+    return merged(base, top, ADDITIVE_KEYS.get(kind, frozenset()), model=None)
+
+
+def _whole_blocks() -> set[tuple[str, frozenset[str]]]:
+    """Return the name and the members of every param declared whole."""
+    models = {m for t in REGISTRY.tasks() for m in (t.params, *(b.params for b in REGISTRY.backends(t.name)))}
+    return {
+        (name, frozenset(field.annotation.model_fields))
+        for model in models
+        for name, field in model.model_fields.items()
+        if is_whole(field) and isinstance(field.annotation, type) and issubclass(field.annotation, DeclaredParams)
+    }
+
+
+def _refuse_whole_twice(
+    kind: ProfileKind,
+    base: Mapping[str, Any],
+    top: Mapping[str, Any],
+    whole: Collection[tuple[str, frozenset[str]]],
+    path: str,
+) -> None:
+    for key, value in top.items():
+        held = base.get(key)
+        if isinstance(held, Mapping) and isinstance(value, Mapping):
+            if any(key == name and (set(held) <= members or set(value) <= members) for name, members in whole):
+                raise ConfigError(_WHAT[kind], f"{path}{key}", "given whole or not at all; give it in one layer only")
+            _refuse_whole_twice(kind, held, value, whole, f"{path}{key}.")
 
 
 def load_profile(

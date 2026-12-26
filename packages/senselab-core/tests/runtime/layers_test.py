@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import Field
 from senselab_core.kernel._base import thawed
+from senselab_core.kernel.declare import WHOLE_KEY, DeclaredParams, Registry, TaskParams, TaskSpec
+from senselab_core.runtime import layers
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.compare import IdentitySection, RunConfigFile, UnknownThreshold
@@ -346,3 +349,31 @@ def test_a_non_string_extends_is_refused(tmp_path: Path) -> None:
     bad = _write(tmp_path, "bad.yaml", "extends: [a, b]\n")
     with pytest.raises(ConfigError, match="extends is a profile"):
         load_profile("dataset", bad)
+
+
+class _Unit(DeclaredParams):
+    question: str
+    exceptions: tuple[str, ...] = ()
+
+
+class _Asks(TaskParams):
+    asked: _Unit = Field(default=_Unit(question="q", exceptions=("x",)), json_schema_extra={WHOLE_KEY: True})
+
+
+@pytest.mark.logic
+def test_a_block_given_whole_is_taken_from_one_layer_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two layers that both give a block declared whole are refused, so no part of one joins the other."""
+    registry = Registry()
+    ports = {"text": "PlainText"}
+    registry.add_task(TaskSpec(name="t.ask", version="1", kind="transform", inputs=ports, params=_Asks, outputs=ports))
+    monkeypatch.setattr(layers, "REGISTRY", registry)
+    base = _write(tmp_path, "base.yaml", "tasks: {t.ask: {asked: {question: q, exceptions: [x]}, n: 1}}\n")
+    top = _write(tmp_path, "top.yaml", f"extends: {base}\ntasks: {{t.ask: {{asked: {{question: mine}}}}}}\n")
+    with pytest.raises(ConfigError, match=r"tasks\.t\.ask\.asked: given whole or not at all; .* one layer"):
+        load_profile("dataset", top)
+    other = _write(tmp_path, "other.yaml", f"extends: {base}\ntasks: {{t.ask: {{n: 2}}}}\n")
+    assert thawed(load_profile("dataset", other).document)["tasks"] == {
+        "t.ask": {"asked": {"question": "q", "exceptions": ["x"]}, "n": 2}
+    }
+    unrelated = {"asked": {"weight": 1}}
+    assert layers.merge_layers("dataset", unrelated, {"asked": {"bias": 2}}) == {"asked": {"weight": 1, "bias": 2}}

@@ -30,7 +30,7 @@ from senselab_worker.faults import ContentFault
 import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
-from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, wrong_kind
+from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
 from senselab_core.kernel.formats import Formatted
@@ -99,7 +99,8 @@ WHOLE_KEY = "given_whole"
 """The `json_schema_extra` key that declares a block param as one unit: given whole or not at all."""
 
 
-def _is_whole(field: FieldInfo) -> bool:
+def is_whole(field: FieldInfo) -> bool:
+    """Whether `field` is a block declared whole (`WHOLE_KEY`)."""
     extra = field.json_schema_extra
     return isinstance(extra, dict) and extra.get(WHOLE_KEY) is True
 
@@ -108,19 +109,20 @@ def merged(
     base: Mapping[str, Any],
     top: Mapping[str, Any],
     additive: Set[str] = frozenset(),
-    model: "type[BaseModel] | None" = None,
+    *,
+    model: "type[BaseModel] | None",
 ) -> dict[str, Any]:
     """Return `top` over `base`: mappings merge at any depth, and any other value of `top` replaces the one of `base`.
 
     Lists under a key in `additive` take the union. `model` is the params model both are values of: a block it declares
-    whole (`WHOLE_KEY`) is replaced.
+    whole (`WHOLE_KEY`) is replaced. None says that they are values of no params model.
     """
     fields = {} if model is None else model.model_fields
     out = dict(base)
     for key, value in top.items():
         held, field = out.get(key), fields.get(key)
-        if isinstance(held, Mapping) and isinstance(value, Mapping) and not (field and _is_whole(field)):
-            out[key] = merged(held, value, additive, _block_type(field))
+        if isinstance(held, Mapping) and isinstance(value, Mapping) and not (field and is_whole(field)):
+            out[key] = merged(held, value, additive, model=_block_type(field))
         elif key in additive and isinstance(held, list) and isinstance(value, list):
             out[key] = [*held, *(item for item in value if item not in held)]
         else:
@@ -163,10 +165,11 @@ class DeclaredParams(BaseModel):
     def _fill_block_and_check_kind(cls, value: Any, info: ValidationInfo) -> Any:  # noqa: ANN401 - whatever was given
         assert info.field_name is not None
         field = cls.model_fields[info.field_name]
+        value = plain(value)
         if isinstance(value, Mapping):
             default = field.get_default(call_default_factory=True)
             if isinstance(default, DeclaredParams):
-                if _is_whole(field):
+                if is_whole(field):
                     _refuse_part(info.field_name, value, type(default))
                 name = info.field_name
                 return merged({name: default.model_dump()}, {name: value}, model=cls)[name]

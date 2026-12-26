@@ -32,10 +32,19 @@ def _alternatives(t: object) -> list[object]:
     return [m for a in args for m in _alternatives(a)] if origin in UNIONS else [t]
 
 
+def plain(value: Any) -> Any:  # noqa: ANN401 - whatever was given
+    """Return `value` with every array, also inside a list or a mapping, as the list or number it holds."""
+    if callable(tolist := getattr(value, "tolist", None)):
+        return tolist()
+    if type(value) in (list, tuple):
+        return type(value)(map(plain, value))
+    return {k: plain(v) for k, v in value.items()} if type(value) is dict else value
+
+
 def wrong_kind(t: object, value: object) -> str | None:
     """Return where in `value` a scalar is of a kind its place in the annotation `t` does not take, else None.
 
-    A place that takes neither a number nor a boolean is judged for a boolean only. A list
+    A place that takes no number and no boolean is judged for text it takes: a number or a boolean is refused. A list
     is given as a list or a tuple: a set has no order and a generator is read once.
     """
     options = _alternatives(t)
@@ -43,7 +52,7 @@ def wrong_kind(t: object, value: object) -> str | None:
         if _takes(options, value):
             return None
         numeric = any(option in (int, float) for option in options)
-        quote = isinstance(value, _BOOLEANS) and any(map(_is_text, options)) and not numeric
+        quote = not isinstance(value, (str, bytes)) and any(map(_is_text, options)) and not numeric
         return f" takes {' or '.join(map(_named, options))}, got {value!r}{'; quote it to give text' * quote}"
     listed = any(typing.get_origin(option) in SEQUENCES for option in options)
     if listed and isinstance(value, Iterable) and not isinstance(value, (list, tuple, Mapping)):
@@ -64,7 +73,7 @@ def _takes(options: list[object], value: object) -> bool:
         if isinstance(value, kinds) and boolean == (option is bool):
             return True
         judged = judged or option in (bool, int, float) or any(isinstance(x, (int, float)) for x in literals)
-        judged = judged or (boolean and _is_text(option))
+        judged = judged or (_is_text(option) and not isinstance(value, (str, bytes)))
     return not judged
 
 
@@ -73,8 +82,8 @@ def _literals(option: object) -> tuple[object, ...]:
 
 
 def _is_text(option: object) -> bool:
-    """Whether `option` takes text: `str`, an enum (its values are text) or a literal text."""
-    enum = isinstance(option, type) and issubclass(option, Enum)
+    """Whether `option` takes text: `str`, an enum of text or a literal text."""
+    enum = isinstance(option, type) and issubclass(option, Enum) and all(isinstance(m.value, str) for m in option)
     return option is str or enum or any(isinstance(x, str) for x in _literals(option))
 
 
