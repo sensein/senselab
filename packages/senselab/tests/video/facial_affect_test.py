@@ -56,6 +56,24 @@ def test_the_largest_face_is_kept_in_degrees_and_shares_of_the_tile() -> None:
 
 
 @logic
+def test_each_column_holds_the_measure_it_names() -> None:
+    """A table with another value in every column of py-feat gives each to the column of its name, and no other."""
+    named = {
+        "Pitch": "head_pitch", "Yaw": "head_yaw", "Roll": "head_roll", "gaze_pitch": "gaze_pitch",
+        "gaze_yaw": "gaze_yaw", "FaceScore": "face_score", "Neutral": "neutral", "Happy": "happy", "Sad": "sad",
+        "Surprise": "surprise", "Fear": "fear", "Disgust": "disgust", "Anger": "anger",
+    }  # fmt: skip
+    given = {n: 0.01 * k for k, n in enumerate(worker.DETECTED, 1)}
+    [values] = worker.rows_of(_table(list(given.values())), (1, 1), "largest")
+    row = dict(zip(NAMES, values, strict=True))
+    for name, value in given.items():
+        if name.startswith("FaceRect"):
+            continue
+        column = named.get(name, name)
+        assert row[column] == pytest.approx(numpy.degrees(value) if worker.COLUMNS[column] == "deg" else value), name
+
+
+@logic
 def test_no_face_is_a_row_of_missing_measures() -> None:
     """The counts are 0, and every measure is missing; the detector's placeholder for no face is no face."""
     placeholder = _table([numpy.nan] * len(worker.DETECTED))
@@ -67,18 +85,10 @@ def test_no_face_is_a_row_of_missing_measures() -> None:
 
 @logic
 def test_every_face_is_a_row_ranked_by_size() -> None:
-    """With `all`, three faces are three rows from the largest box down; of two as large, the first found is first."""
+    """With `all`, three faces are three rows from the box with the longest side down, whatever its area."""
     faces = _table(_face(2, 2, 0.1), _face(8, 4, 0.5), _face(4, 1, 0.3))
     rows = [dict(zip(NAMES, r, strict=True)) for r in worker.rows_of(faces, (8, 16), "all")]
-    assert [(r["face"], r["n_faces"], r["AU12"]) for r in rows] == [(0, 3, 0.5), (1, 3, 0.1), (2, 3, 0.3)]
-
-
-@logic
-def test_crops_of_different_sizes_are_padded_below_and_to_the_right() -> None:
-    """A batch has the largest height and width; each crop keeps its corner."""
-    batch = worker.padded([numpy.ones((2, 3, 3), numpy.uint8), numpy.ones((4, 1, 3), numpy.uint8)])
-    assert batch.shape == (2, 4, 3, 3) and batch.sum(axis=(1, 2, 3)).tolist() == [18, 12]
-    assert batch[0, :2, :3].all() and batch[1, :, 0].all()
+    assert [(r["face"], r["n_faces"], r["AU12"]) for r in rows] == [(0, 3, 0.5), (1, 3, 0.3), (2, 3, 0.1)]
 
 
 class _Model:
@@ -134,6 +144,66 @@ def test_batches_run_across_frames_and_tiles_and_rows_keep_their_order() -> None
         (t, i) for i in range(3) for t in ("T0", "T1")
     ]
     assert out.values[:, 0].tolist() == [1, 1, 1, 0, 1, 1]
+
+
+class _Shapes(_Model):
+    """A detector that records the shapes of the crops of each batch, and gives as a face's width that of its crop."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.shapes: list[list[tuple[int, int]]] = []
+
+    def detect(self, crops: list[numpy.ndarray], settings: Any) -> list[numpy.ndarray]:  # noqa: ANN401, ARG002
+        self.shapes.append([(c.shape[1], c.shape[0]) for c in crops])
+        return [_table(_face(c.shape[1] / 2, 2, c.shape[0] / 100)) for c in crops]
+
+
+@logic
+def test_a_batch_has_crops_of_one_size_and_the_rows_keep_their_order() -> None:
+    """A small tile beside a large one is given to the model as it is when alone, with nothing drawn beside it."""
+    large, small = ("T0", (0, 4 * STEP), (0, 0, 16, 16)), ("T1", (0, 4 * STEP), (0, 0, 8, 4))
+    model = _Shapes()
+    both = _affect(_run([_item("a", [large, small])], model, batch=3)[0])
+    assert model.shapes == [[(16, 16)] * 3, [(8, 4)] * 2, [(8, 4)] * 2, [(16, 16)]]
+    assert list(zip((both.start_ns // STEP).tolist(), both.label.tolist(), strict=True)) == [
+        (i, t) for i in range(4) for t in ("T0", "T1")
+    ]
+    for tile in (large, small):
+        alone = _affect(_run([_item("a", [tile])], _Shapes(), batch=3)[0])
+        assert both.values is not None and alone.values is not None
+        numpy.testing.assert_array_equal(both.values[both.label == tile[0]], alone.values)
+
+
+@logic
+def test_a_batch_has_no_more_pixels_than_the_settings_allow() -> None:
+    """Crops of 256 pixels in batches of at most 600 are taken by two; one larger than that is a batch alone."""
+    item = _item("a", [("T0", (0, 5 * STEP), (0, 0, 16, 16))])
+    for pixels, sizes in ((600, [2, 2, 1]), (512, [2, 2, 1]), (511, [1] * 5), (10, [1] * 5), (10**6, [4, 1])):
+        model = _Model()
+        settings = SETTINGS | {"batch_size": 4, "batch_pixels": pixels}
+        _affect(_run([item], model, backend_params={"settings": settings})[0])
+        assert model.batches == sizes, pixels
+
+
+@logic
+def test_the_packaged_batch_holds_the_measured_shape_and_fewer_upright_frames() -> None:
+    """The memory was measured on 16 crops of 480 x 270: an upright phone video has no more pixels in a batch."""
+    assert SETTINGS["batch_size"] * 480 * 270 == SETTINGS["batch_pixels"]
+    assert [worker.batch_of((h, 480), SETTINGS) for h in (270, 360, 853)] == [16, 12, 5]
+
+
+@logic
+def test_few_crops_are_held_when_each_has_a_size_of_its_own() -> None:
+    """A box that grows with each frame: no size fills a batch, and the crops held stay few."""
+    rows = [("P0", (i * STEP, (i + 1) * STEP), (0, 0, 16, 4 + i)) for i in range(12)]
+    model = _Shapes()
+    out = _affect(_run([_item("grow", rows, frames=12)], model, batch=4)[0])
+    held: list[int] = []
+    batches = worker._Batches(model, SETTINGS | {"batch_size": 4}, "largest")
+    for i in range(12):
+        batches.visit(None, numpy.zeros((4 + i, 16, 3), numpy.uint8))  # type: ignore[arg-type]
+        held.append(batches.held())
+    assert max(held) <= 4 and (out.start_ns // STEP).tolist() == list(range(12))
 
 
 @logic
@@ -199,6 +269,27 @@ def test_the_detection_threshold_acts_below_the_one_py_feat_applies_itself(thres
     settings = SETTINGS | {"face_detection_threshold": threshold}
     [found] = detector.detect([numpy.zeros((4, 4, 3), dtype=numpy.uint8)], settings)
     assert len(found) == faces
+
+
+class _Several(_Finder):
+    """py-feat's detection with as many faces in the crops as `counts`, each row's values its own number."""
+
+    counts = (2, 0, 1, 3)
+
+    def detect_faces(self, _: Any, face_detection_threshold: float) -> list[dict[str, numpy.ndarray]]:  # noqa: ANN401, ARG002
+        return [{"scores": numpy.ones(n)} for n in self.counts]
+
+    def forward(self, faces: list[dict[str, numpy.ndarray]], _: Any) -> pandas.DataFrame:  # noqa: ANN401, ARG002
+        return pandas.DataFrame(dict.fromkeys(worker.DETECTED, numpy.arange(sum(self.counts), dtype=float)))
+
+
+@logic
+def test_each_crop_of_a_batch_gets_its_own_faces() -> None:
+    """py-feat gives one table for the batch; its rows are the crops' faces, one crop after the other."""
+    detector = worker.Detector.__new__(worker.Detector)
+    detector._torch, detector._library, detector._detector = MagicMock(), SimpleNamespace(), _Several()
+    found = detector.detect([numpy.zeros((4, 4, 3), dtype=numpy.uint8)] * 4, SETTINGS)
+    assert [f[:, 0].tolist() for f in found] == [[0, 1], [], [2], [3, 4, 5]]
 
 
 @logic

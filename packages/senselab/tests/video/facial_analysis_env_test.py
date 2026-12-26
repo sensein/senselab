@@ -23,6 +23,7 @@ import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.video.tasks.tiles.opencv_backend  # noqa: F401 - these declare the backends
 from senselab.video.tasks import gaze
+from senselab.video.tasks.face_landmarks.settings import packaged_settings as landmark_settings
 from senselab.video.tasks.facial_affect.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
@@ -66,6 +67,8 @@ ONLY_1X = {"geometry": set[str](), "affect": {"gaze_angle"}}
 """The columns of 1.x's tables that 2.x has none for: the angle of the gaze is that of its pitch and yaw."""
 ONLY_2X = {"face"}
 """The columns 1.x has none for."""
+REDEFINED = {"mouth_aspect"}
+"""The columns that hold another ratio than 1.x's, which its own value does not give: not compared."""
 PAIR = (640, 360, {"left": 170, "right": 110})
 """The frame's width and height, and the height in pixels of the face in each half."""
 PAIR_FRAMES, ALONE = 15, 5
@@ -433,7 +436,9 @@ def _by_tile(found: Intervals) -> Measured:
 def _from_1x(columns: dict[str, list[float | None]], table: str, sides: tuple[int, int]) -> dict[str, numpy.ndarray]:
     """1.x's columns of one tile as 2.x has them: its names, and in `affect` its shares, presence and missing score.
 
-    `sides` are the tile's width and height as the affect model sees it: 1.x's face boxes there are in those pixels.
+    `sides` are the tile's width and height as the model sees it: 1.x's face boxes of the affect model are in those
+    pixels. 1.x's `eye_vertical` is a share of the tile's height over one of its width; it is made one of pixels, and
+    the gaze is made from it by the packaged settings.
     """
     out = {
         NAMES_1X.get(name, name.removeprefix("bs_").removesuffix("_deg")): numpy.array(values, dtype=float)
@@ -445,6 +450,14 @@ def _from_1x(columns: dict[str, list[float | None]], table: str, sides: tuple[in
         out["face_score"] = numpy.where(score > 0, score, numpy.nan)
         for side, names in zip(sides, (("face_x", "face_width"), ("face_y", "face_height")), strict=True):
             out.update({name: out[name] / side for name in names if name in out})
+    if table == "geometry":
+        out["eye_vertical"] *= sides[1] / sides[0]
+        settings = gaze._SETTINGS
+        out["gaze_pitch"] = out["head_pitch"] - settings["eye_gain_deg"] * (
+            out["eye_vertical"] - settings["eye_vertical_neutral"]
+        )
+        away = out["gaze_pitch"] ** 2 + out["gaze_yaw"] ** 2
+        out["toward_camera"] = numpy.exp(-away / (2 * settings["sigma_deg"] ** 2))
     return out
 
 
@@ -456,11 +469,12 @@ def far_from_1x(
     `found` are the tables of 2.x whose columns are together those of one of 1.x's, `items` the tiles of the golden,
     `bounds` how far a column may be, by table and unit. The landmarks' `n_faces` is compared up to 1, all 1.x counts.
     """
-    width = packaged_settings().tile_width
-    scale = min(1.0, width / max(item["box"][2] for item in items))
+    widths = {"affect": packaged_settings().tile_width, "geometry": landmark_settings().tile_width}
+    widest = max(item["box"][2] for item in items)
     apart: dict[str, float] = {}
     amiss: list[str] = []
     for table, tables in found.items():
+        scale = min(1.0, widths[table] / widest)
         units = {n: u for t in tables for n, u in zip(t.value_names, t.value_units, strict=True)} | {"time_s": "s"}
         measured = [_by_tile(t) for t in tables]
         for tile, item in zip(("T0", "T1"), items, strict=True):
@@ -470,7 +484,7 @@ def far_from_1x(
                 ours["n_faces"] = numpy.minimum(ours["n_faces"], 1)
             theirs = _from_1x(item[table], table, (round(item["box"][2] * scale), round(item["box"][3] * scale)))
             amiss += [f"{table}.{n}: not in both" for n in (set(ours) - ONLY_2X) ^ (set(theirs) - ONLY_1X[table])]
-            for name in ours.keys() & theirs.keys():
+            for name in (ours.keys() & theirs.keys()) - REDEFINED:
                 key, a, b = f"{table}.{name}", ours[name], theirs[name]
                 if a.shape != b.shape or not numpy.array_equal(numpy.isnan(a), numpy.isnan(b)):
                     amiss.append(f"{key}: other rows, or missing in other rows, of {tile}")

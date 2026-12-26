@@ -61,26 +61,22 @@ def check_names(emotions: Sequence[str], action_units: Sequence[str]) -> None:
         raise ValueError(f"the weights score {given}, the columns name {declared}")
 
 
-def padded(crops: Sequence[numpy.ndarray]) -> numpy.ndarray:
-    """Return the RGB `crops` as one batch, black below and to the right of the smaller ones."""
-    height, width = (max(c.shape[side] for c in crops) for side in (0, 1))
-    out = numpy.zeros((len(crops), height, width, 3), dtype=numpy.uint8)
-    for held, crop in zip(out, crops, strict=True):
-        held[: crop.shape[0], : crop.shape[1]] = crop
-    return out
+def batch_of(shape: Sequence[int], settings: Mapping[str, Any]) -> int:
+    """Return how many crops of `shape` (height, width) are one batch: at least 1, else within both bounds."""
+    return max(1, min(settings["batch_size"], settings["batch_pixels"] // (shape[0] * shape[1])))
 
 
 def rows_of(found: numpy.ndarray, shape: tuple[int, ...], face: str) -> list[list[float]]:
     """Return the rows of `COLUMNS` of a crop of `shape` (height, width) in which `found` are the faces.
 
-    `found` has a row of `DETECTED` per face, one of no box when there is none. `face` is `LARGEST` or `ALL`, by the
-    area of the box; with no face the one row has no measures.
+    `found` has a row of `DETECTED` per face, one of no box when there is none. `face` is `LARGEST` or `ALL`, as
+    `by_size`; with no face the one row has no measures.
     """
     box = [DETECTED.index(n) for n in _BOX]
     faces = found[numpy.isfinite(found[:, box]).all(axis=1)]
     if not len(faces):
         return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)]
-    taken = faces[by_size(faces[:, box[2]] * faces[:, box[3]], face)].astype(numpy.float64)
+    taken = faces[by_size(faces[:, box[2:]], face)].astype(numpy.float64)
     taken[:, box] /= [shape[1], shape[0]] * 2
     angles = [DETECTED.index(n) for n in _ANGLES]
     taken[:, angles] = numpy.degrees(taken[:, angles])
@@ -135,12 +131,12 @@ class Detector:
         self._detector = built
 
     def detect(self, crops: list[numpy.ndarray], settings: Mapping[str, Any]) -> list[numpy.ndarray]:
-        """Return the faces of each crop that `settings` let through, as rows of `DETECTED`."""
+        """Return the faces of each crop, all of one size, that `settings` let through, as rows of `DETECTED`."""
         torch, threshold = self._torch, settings["face_detection_threshold"]
         finder = self._detector.face_detector
         finder.detection_threshold, finder.nms_threshold = threshold, settings["face_overlap"]
         self._library.EXPAND_BBOX = settings["face_margin"]  # the library takes its margin from here at each call
-        batch = torch.from_numpy(padded(crops)).permute(0, 3, 1, 2).contiguous()
+        batch = torch.from_numpy(numpy.stack(crops)).permute(0, 3, 1, 2).contiguous()
         none = torch.zeros(len(crops))
         placed = {
             "Image": batch,
@@ -174,26 +170,35 @@ def load(init: dict[str, Any]) -> State:
 
 
 class _Batches:
-    """The rows of one item's crops, detected `batch_size` at a time."""
+    """The rows of one item's crops, detected in batches of one size, so that no crop's pixels depend on another's."""
 
     def __init__(self, model: Any, settings: Mapping[str, Any], face: str) -> None:  # noqa: ANN401 - as `State.model`
         self._model, self._settings, self._face = model, settings, face
-        self._held: list[numpy.ndarray] = []
+        self._held: dict[tuple[int, ...], list[tuple[int, numpy.ndarray]]] = {}
         self.rows = Rows()
 
     def visit(self, _: Sample, pixels: numpy.ndarray) -> None:
-        """Hold one crop, and detect the ones held when they are a batch."""
-        self._held.append(pixels.copy())
-        if len(self._held) == self._settings["batch_size"]:
+        """Hold one crop; detect the ones held when those of a size are a batch, or when they have many sizes."""
+        group = self._held.setdefault(pixels.shape, [])
+        group.append((self.held(), pixels))
+        if len(group) == batch_of(pixels.shape, self._settings) or len(self._held) > self._settings["batch_size"]:
             self.flush()
 
+    def held(self) -> int:
+        """Return how many crops are held."""
+        return sum(len(group) for group in self._held.values())
+
     def flush(self) -> None:
-        """Detect the crops held, if any."""
-        if self._held:
-            found = self._model.detect(self._held, self._settings)
-            for faces, crop in zip(found, self._held, strict=True):
-                self.rows.add(*rows_of(faces, crop.shape, self._face))
-            self._held = []
+        """Detect the crops held, if any, and add their rows in the order the crops came."""
+        found: dict[int, list[list[float]]] = {}
+        for shape, group in self._held.items():
+            for (position, _), faces in zip(
+                group, self._model.detect([c for _, c in group], self._settings), strict=True
+            ):
+                found[position] = rows_of(faces, shape, self._face)
+        for position in sorted(found):
+            self.rows.add(*found[position])
+        self._held = {}
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

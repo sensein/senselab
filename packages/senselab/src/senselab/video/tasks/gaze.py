@@ -42,7 +42,7 @@ class GazeParams(TaskParams):
         default=None,
         allow_inf_nan=False,
         description="`eye_vertical` of a level gaze, in eye widths; None: the packaged value.",
-        examples=[-0.1],
+        examples=[-0.056],
     )
     sigma_deg: float | None = Field(
         default=None,
@@ -77,7 +77,7 @@ class Gaze:
 
     The estimate is not calibrated, to a person or a camera, and none of its constants is fitted or from a paper.
     `eye_gain_deg` 60 is 1.x's reasoning that the iris moves a quarter of an eye width over 15 degrees, for which it
-    gives no source. `eye_vertical_neutral` -0.10 is what a level gaze showed in one video. 1.x gives no reason for
+    gives no source. `eye_vertical_neutral` -0.056 is what a level gaze showed in one video. 1.x gives no reason for
     `sigma_deg` 10. So read `toward_camera` as a ranking within one recording, and set the constants when a known gaze
     was recorded.
 

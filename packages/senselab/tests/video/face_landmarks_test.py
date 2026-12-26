@@ -8,7 +8,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
-from senselab.multimodal.frames import StubFrames
+from senselab.multimodal.frames import StubFrames, timeline_of
 from senselab.video.tasks.face_landmarks import mediapipe as worker
 from senselab.video.tasks.face_landmarks.api import FaceLandmarks
 from senselab.video.tasks.face_landmarks.settings import packaged_settings
@@ -76,6 +76,19 @@ def test_the_mouth_aspect_is_its_opening_over_its_width() -> None:
     """A mouth open a quarter of its width; a mouth of no width has no aspect."""
     assert worker.mouth_aspect(_points(gap=0.05)) == pytest.approx(0.25)
     assert numpy.isnan(worker.mouth_aspect(numpy.full((478, 3), 0.5)))
+
+
+@logic
+@pytest.mark.parametrize("tile", [(640, 360), (480, 480), (360, 640)])
+def test_a_face_has_the_same_measures_in_a_tile_of_any_shape(tile: tuple[int, int]) -> None:
+    """The eye offset and the mouth's opening are ratios of pixels, so they do not depend on the tile's sides."""
+    pixels = _points(iris=(0.2, -0.075), gap=0.05) * 200
+    shares = pixels / [*tile, 1]
+    face = worker.Face(shares, None, dict.fromkeys(worker.BLENDSHAPES, 0.5))
+    [row] = worker.rows_of([face], 1, 0.0, "tracked", tile)
+    found = dict(zip(NAMES, row, strict=True))
+    assert [found[n] for n in ("eye_horizontal", "eye_vertical", "mouth_aspect")] == pytest.approx([0.2, -0.075, 0.25])
+    assert found["face_width"] == pytest.approx(float(numpy.ptp(pixels[:, 0])) / tile[0])
 
 
 class _Tracker:
@@ -210,6 +223,69 @@ def test_each_place_of_a_tile_has_its_own_tracker_closed_at_the_end() -> None:
     assert [t.times for t in _Tracker.made] == [[0, 40], [80, 120]] and all(t.closed for t in _Tracker.made)
 
 
+class _Counting:
+    """A model that counts its trackers which are open."""
+
+    def __init__(self) -> None:
+        self.open = self.most = self.made = 0
+
+    def tracker(self, _: Any) -> "_Counting":  # noqa: ANN401
+        self.made += 1
+        self.open += 1
+        self.most = max(self.most, self.open)
+        return self
+
+    def detect(self, pixels: numpy.ndarray, time_ms: int) -> list[worker.Face]:  # noqa: ARG002
+        return []
+
+    def count(self, pixels: numpy.ndarray) -> int:  # noqa: ARG002
+        return 0
+
+    def close(self) -> None:
+        self.open -= 1
+
+
+@logic
+def test_a_tracker_is_held_only_while_its_place_may_be_seen_again() -> None:
+    """Of 250 boxes of one frame each, one tracker is open at a time; a place that returns keeps its own."""
+    moving = [("P0", (i * STEP, (i + 1) * STEP), (i % 5, i // 5 % 5, 1 + i // 25, 8)) for i in range(250)]
+    model = _Counting()
+    _faces(_run([_item("many", moving, frames=250)], model)[0])
+    assert (model.made, model.most, model.open) == (250, 1, 0)
+    here, there = (0, 0, 8, 8), (8, 8, 8, 8)
+    model = _Counting()
+    rows = [("P0", (i * STEP, (i + 1) * STEP), box) for i, box in enumerate((here, there, here))]
+    _faces(_run([_item("a", rows)], model)[0])
+    assert (model.made, model.most, model.open) == (2, 2, 0)
+
+
+@logic
+def test_motion_is_not_read_across_an_absence() -> None:
+    """A tile back at an old place has no motion in its first frame there; one whose next row starts there has."""
+    here, there = (0, 0, 8, 8), (8, 8, 8, 8)
+    rows = [("T0", (0, 2 * STEP), here), ("T0", (2 * STEP, 3 * STEP), there), ("T0", (3 * STEP, 5 * STEP), here)]
+    motion = _column(_faces(_run([_item("a", rows, frames=5)], _Model([0] * 5))[0]), "motion_energy")
+    assert numpy.isnan(motion).tolist() == [True, False, True, True, False]
+    split = STEP + STEP // 2
+    joined = [("T0", (0, split), here), ("T0", (split, 3 * STEP), here)]
+    motion = _column(_faces(_run([_item("a", joined)], _Model([0] * 3))[0]), "motion_energy")
+    assert numpy.isnan(motion).tolist() == [True, False, False]
+
+
+@logic
+def test_two_frames_within_a_millisecond_have_two_times() -> None:
+    """A tracker's clock is in whole milliseconds and always goes on."""
+
+    class Fast(StubFrames):
+        def timeline(self, video: Any) -> Any:  # noqa: ANN401, ARG002
+            return timeline_of([0, 300_000, 600_000, 5_000_000], None)
+
+    _Tracker.made.clear()
+    item = _item("a", [("T0", (0, STEP), (0, 0, 16, 16))])
+    [result] = worker.handle(worker.State(_Model([1] * 4), Fast()), [item], {**PARAMS, "fps": "10000"})
+    assert "outputs" in result and [t.times for t in _Tracker.made] == [[0, 1, 2, 5]]
+
+
 @logic
 def test_a_failed_item_closes_its_trackers_and_faults_alone() -> None:
     """A tracker that runs out of script faults its item; the next item is analysed."""
@@ -225,7 +301,7 @@ def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
     [result] = _run([_item("a", [])], None, **{FAULT_KEY: {"fail_items": ["a"]}})
     assert isinstance(result["error"], ContentFault)
     with pytest.raises(ValueError, match="blendshapes"):
-        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, "tracked")
+        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, "tracked", (8, 8))
 
 
 @logic

@@ -18,9 +18,14 @@ SEVERAL = "frames_with_several_faces"
 affect of a tile can be of two people, as each task has its own default choice of face."""
 
 
-def by_size(sizes: Sequence[float], face: str) -> list[int]:
-    """Return the positions in `sizes` of the faces to measure, the largest first: every one with `ALL`, else one."""
-    order: list[int] = numpy.argsort(-numpy.asarray(sizes, dtype=numpy.float64), kind="stable").tolist()
+def by_size(sides: Sequence[Sequence[float]] | numpy.ndarray, face: str) -> list[int]:
+    """Return the positions in `sides` of the faces to measure, the largest first: every one with `ALL`, else one.
+
+    `sides` has the width and height in pixels of the box of each face. The size of a face is its longer side, which
+    a box and the square around it have in common.
+    """
+    longer = numpy.asarray(sides, dtype=numpy.float64).reshape(-1, 2).max(axis=1)
+    order: list[int] = numpy.argsort(-longer, kind="stable").tolist()
     return order if face == ALL else order[:1]
 
 

@@ -1,8 +1,9 @@
 """Worker of backend `mediapipe` of `video.face_landmarks`: an `intervals@3.0` row per tile and analysed frame.
 
-Each tile is tracked by a landmarker of its own, one for each box it takes, made for the item and closed with it, so an
-item's result does not depend on the ones before it. `load` takes the pinned model in `init["model"]`, or `"stub": True`
-for the stub model and frame reader; `handle` takes the settings in `params["backend_params"]["settings"]`.
+Each tile is tracked by a landmarker of its own, one for each box it takes, made at the first frame it is seen there and
+closed after the last, so an item's result does not depend on the ones before it. `load` takes the pinned model in
+`init["model"]`, or `"stub": True` for the stub model and frame reader; `handle` takes the settings in
+`params["backend_params"]["settings"]`.
 `mediapipe` and `huggingface_hub` load with the model.
 """
 
@@ -98,7 +99,7 @@ def head_angles(pose: numpy.ndarray) -> numpy.ndarray:
 def eye_offset(points: numpy.ndarray) -> Pair:
     """Return how far the irises are to the image's right of and below the middle of their eyes, in eye widths.
 
-    It is the mean over the eyes whose corners are apart; NaN when none are.
+    `points` are the mesh in pixels. It is the mean over the eyes whose corners are apart; NaN when none are.
     """
     found = []
     for iris, left, right in EYES:
@@ -111,7 +112,7 @@ def eye_offset(points: numpy.ndarray) -> Pair:
 
 
 def mouth_aspect(points: numpy.ndarray) -> float:
-    """Return the opening of the inner lips over the width of the mouth, NaN for a mouth of no width."""
+    """Return the inner lips' opening over the width of the mouth, of a mesh in pixels; NaN for a mouth of no width."""
     top, bottom, left, right = points[list(MOUTH), :2]
     width = float(numpy.linalg.norm(right - left))
     return float(numpy.linalg.norm(bottom - top)) / width if width else numpy.nan
@@ -123,11 +124,11 @@ def thinned(pixels: numpy.ndarray, width: int) -> numpy.ndarray:
     return pixels[::stride, ::stride].mean(axis=2) / numpy.iinfo(pixels.dtype).max
 
 
-def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str) -> list[list[float]]:
-    """Return the rows of `COLUMNS` of a tile where `faces` were measured and `counted` were found.
+def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str, size: tuple[int, int]) -> list[list[float]]:
+    """Return the rows of `COLUMNS` of a tile of `size` (width, height) with `faces` measured and `counted` found.
 
-    With `face` `TRACKED` the row is the first face's, without a rank. Else it is `LARGEST` or `ALL`, by the area of the
-    face's box. With no face measured, the one row has the counts and the motion alone.
+    With `face` `TRACKED` the row is the first face's, without a rank. Else it is `LARGEST` or `ALL`, as `by_size`.
+    With no face measured, the one row has the counts and the motion alone.
 
     Raises:
         ValueError: when the model's mesh or blendshapes are not the ones the columns name.
@@ -136,21 +137,22 @@ def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str) -> li
     if not faces:
         return [[0.0, n_faces, numpy.nan, motion] + [numpy.nan] * len(MEASURES)]
     if face == TRACKED:
-        return [[1.0, n_faces, numpy.nan, motion, *_measures(faces[0])]]
-    measured = [_measures(f) for f in faces]
+        return [[1.0, n_faces, numpy.nan, motion, *_measures(faces[0], size)]]
+    measured = [_measures(f, size) for f in faces]
     width, height = (list(MEASURES).index(n) for n in ("face_width", "face_height"))
-    order = by_size([m[width] * m[height] for m in measured], face)
+    order = by_size([(m[width] * size[0], m[height] * size[1]) for m in measured], face)
     return [[1.0, n_faces, float(rank), motion, *measured[i]] for rank, i in enumerate(order)]
 
 
-def _measures(face: Face) -> list[float]:
+def _measures(face: Face, size: tuple[int, int]) -> list[float]:
     points, pose, scores = face
     if points.shape != (MESH, 3) or set(scores) != set(BLENDSHAPES):
         raise ValueError(f"the model gave a mesh of {points.shape} and the blendshapes {sorted(scores)}")
     angles, place = (numpy.full(3, numpy.nan),) * 2 if pose is None else (head_angles(pose), pose[:3, 3])
     corner = points[:, :2].min(axis=0)
     box = [*corner, *(points[:, :2].max(axis=0) - corner)]
-    row = [*angles, *place, *box, *eye_offset(points), mouth_aspect(points), *(scores[n] for n in BLENDSHAPES)]
+    pixels = points[:, :2] * size
+    row = [*angles, *place, *box, *eye_offset(pixels), mouth_aspect(pixels), *(scores[n] for n in BLENDSHAPES)]
     return [float(v) for v in row]
 
 
@@ -296,7 +298,7 @@ class _Tracks:
         self._model, self._face = model, face
         self._settings = {**settings, "num_faces": 1} if face == TRACKED else settings
         self._held: dict[Any, Tracker] = {}
-        self._before: dict[Any, numpy.ndarray] = {}
+        self._before: dict[Any, tuple[int, numpy.ndarray]] = {}
         self._last_ms = -1
         self._frame_ns = -1
         self.rows = Rows()
@@ -311,14 +313,18 @@ class _Tracks:
             self._last_ms = max(round(1000 * sample.start_ns / NS_PER_S), self._last_ms + 1)
         faces = self._held[key].detect(pixels, self._last_ms)
         counted = self._held[key].count(pixels)
-        self.rows.add(*rows_of(faces, counted, self._motion(key, pixels), self._face))
+        size = (pixels.shape[1], pixels.shape[0])
+        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), self._face, size))
+        if sample.last:
+            self._held.pop(key).close()
+            del self._before[key]
 
-    def _motion(self, key: object, pixels: numpy.ndarray) -> float:
-        """Return the mean absolute change in brightness, 0 to 1, since the last frame of `key`; NaN for its first."""
+    def _motion(self, key: object, at: int, pixels: numpy.ndarray) -> float:
+        """Return the mean absolute change in brightness, 0 to 1, since the frame before; NaN if `key` was not in it."""
         small = thinned(pixels, self._settings["motion_width"])
-        before = self._before.get(key)
-        self._before[key] = small
-        return numpy.nan if before is None else float(numpy.abs(small - before).mean())
+        before, held = self._before.get(key, (None, small))
+        self._before[key] = (at, small)
+        return float(numpy.abs(small - held).mean()) if before == at - 1 else numpy.nan
 
     def close(self) -> None:
         """Free every tracker."""

@@ -19,6 +19,7 @@ class AffectSettings(DeclaredParams):
     max_fps: float = Field(gt=0)
     tile_width: int = Field(ge=2)
     batch_size: int = Field(ge=1)
+    batch_pixels: int = Field(ge=1)
     face_detection_threshold: float = Field(ge=0, le=1)
     face_overlap: float = Field(ge=0, le=1)
     face_margin: float = Field(gt=0, allow_inf_nan=False)

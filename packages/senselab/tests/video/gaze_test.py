@@ -13,7 +13,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_worker.faults import ContentFault
 
 logic = pytest.mark.logic
-LEVEL = -0.1
+LEVEL = -0.056
 """The iris height of a level gaze in the packaged settings."""
 
 

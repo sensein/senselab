@@ -2179,8 +2179,11 @@ Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a
 
 ### eye_vertical_neutral
 
--0.10: a level gaze sat at -0.10 to -0.17 eye widths in one 1.x development clip, the iris centre being above the line of
-the corners. The value is the near end of that range.
+-0.056 eye widths. 1.x's -0.10 is the near end of -0.10 to -0.17, where a level gaze sat in its development clip, the iris
+center being above the line of the corners. But 1.x divided a share of the tile's height by a share of its width, so its
+number held for that clip's tiles alone. Those are 952 x 536 pixels in 1.x's notes, and -0.10 x 536 / 952 = -0.056 in
+pixels both ways (-0.17 is -0.096). The clip was not measured again. Check: one photograph, its head level (within 3
+degrees), had -0.051 in a tile of 640 x 360 and -0.053 in one of 360 x 640; 1.x's formula gives -0.090 and -0.030.
 
 ### sigma_deg
 
@@ -2210,7 +2213,17 @@ this rate on one laptop.
 ### batch_size
 
 16, set in 1.x to bound memory on one shared laptop, where 32 was no faster. On an H100 a worker at 16 used 1.82 GB of the
-card (`data/device_memory/facial_affect_pyfeat.yaml`); other sizes were not measured there.
+card (`data/device_memory/facial_affect_pyfeat.yaml`); other sizes were not measured there. Only crops of one size share a
+batch: py-feat fills what a face's crop has past the edge of its image with the mirror image, and beside a larger tile that
+part was black instead, up to 16 % of the crop at a tile's edge, so 1.x's scores of a small tile depend on its neighbors.
+
+### batch_pixels
+
+2,073,600: 16 crops of 480 x 270, the shape the memory was measured with. A crop's height is not bounded by `tile_width`: an
+upright phone video read whole is 480 x 853, 3.2 times the pixels, so 16 of them would need more than the backend declares.
+They go 5 at a time instead. The bound also holds the memory at a larger `batch_size`, or at a `tile_width` of up to 1920
+for 16:9. The face detector sees every pixel, so it sets the peak; the second model sees 256 x 256 pixels per face, and
+more than one face in each crop was not measured.
 
 ### face_detection_threshold
 
@@ -2301,6 +2314,9 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
   give the same values, so what the affect model gives without a unit, and the head position, must be equal (0). The rest is
   the rounding of 1.x, which computes in float32 what 2.x computes in float64:
   - Affect, 2e-5 degrees: 1.x turns radians to degrees in float32, whose step near 180 is 1.5e-5. Seen: 2.4e-6.
+  - `eye_vertical` of 1.x is multiplied by the tile's height over its width, which makes it the ratio of pixels that 2.x
+    gives, and the gaze is made from that by 2.x's formula. `mouth_aspect` mixes both sides under a root, so 1.x's value
+    cannot be converted, and it is not compared; the mesh it is made from is, by the face's box and the eyes.
   - Geometry without unit, 5e-6: the eye offset divides coordinates below 1, each rounded by at most 6e-8, by the width of
     an eye, taken as at least 0.04 of the tile. Seen: 9.0e-7 (`eye_vertical`).
   - Geometry, 3e-4 degrees: that times `eye_gain_deg`, 60, for `gaze_pitch`. Seen: 5.4e-5. With 1.x's own float32 formulas
