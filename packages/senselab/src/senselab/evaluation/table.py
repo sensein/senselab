@@ -52,10 +52,12 @@ def ordered(names: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(distinct))
 
 
-def codes(names: Sequence[str], vocabulary: Sequence[str]) -> numpy.ndarray:
-    """Return the position in `vocabulary` of each of `names`."""
-    index = {name: i for i, name in enumerate(vocabulary)}
-    return numpy.fromiter((index[name] for name in names), dtype=numpy.intp, count=len(names))
+def _float(value: Any) -> float:  # noqa: ANN401 - any number
+    """Return `value` as a float; a whole number too large for one is infinite."""
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf
 
 
 class _Reader:
@@ -122,11 +124,11 @@ class _Reader:
             if _is_missing(value):
                 found.append(math.nan)
             elif isinstance(value, (int, float, numpy.integer, numpy.floating)) and not isinstance(value, bool):
-                found.append(float(value))
+                found.append(_float(value))
             else:
                 refused += 1
         if refused:
-            raise ValueError(f"{refused} scores are not numbers")
+            raise ValueError(f"{refused} scores are not numbers; convert the column to float")
         numbers = numpy.array(found, dtype=numpy.float64)
         infinite = int(numpy.isinf(numbers).sum())
         if infinite:
@@ -176,7 +178,8 @@ class Table:
     ) -> "Table":
         """Return the table of the named columns of `data`: a data frame, a mapping of columns or a list of rows.
 
-        Ids and labels are compared as text without surrounding space, so 1, 1.0 and "1 " are one name.
+        Ids and labels are compared as text without surrounding space, so 1, 1.0 and "1 " are one name; `S1` and `s1`
+        are two. A split is refused when two such spellings of a group are on different sides.
         A row the model failed on stays in the table with a missing prediction or score.
 
         Args:
@@ -198,22 +201,22 @@ class Table:
         """
         if predicted is None and score is None:
             raise ValueError("name the model's output: score= or predicted=")
-        _distinct({"label": label, "predicted": predicted, "score": score if isinstance(score, str) else None})
         read = _Reader(data)
         items = read.complete(item, "item")
         labels = read.complete(label, "label")
         outcome = as_name(positive)
         _check_positive(outcome, set(labels), score)
-        by_label = {outcome: score} if isinstance(score, str) else {as_name(k): v for k, v in (score or {}).items()}
-        if by_label and (unscored := len(set(labels) - by_label.keys())) and not isinstance(score, str):
-            raise ValueError(f"{unscored} labels of the table have no score column")
+        by_label = _score_columns(score, outcome, set(labels))
+        _distinct(
+            [("label=", label), ("predicted=", predicted), *((f"score= of {k!r}", v) for k, v in by_label.items())]
+        )
         table = cls(
             item=items,
             group=read.complete(group, "group"),
             label=labels,
             predicted=None if predicted is None else read.names(predicted, "predicted"),
             score=frozen_array(numpy.column_stack([read.numbers(c) for c in by_label.values()])) if by_label else None,
-            score_labels=tuple(name for name in by_label if name is not None),
+            score_labels=tuple(by_label),
             positive=outcome,
             split=None if split is None else _roles(read.names(split, "split")),
             fold=None if fold is None else read.complete(fold, "fold"),
@@ -247,12 +250,31 @@ class Table:
         return f"Table({len(self)} rows, {len(set(self.group))} groups, {len(set(self.label))} labels)"
 
 
-def _distinct(columns: Mapping[str, str | None]) -> None:
+def _distinct(uses: Iterable[tuple[str, str | None]]) -> None:
     """Refuse two uses of one column, which would score a column against itself."""
     used: dict[str, str] = {}
-    for role, name in columns.items():
-        if name is not None and used.setdefault(name, role) != role:
-            raise ValueError(f"{used[name]}= and {role}= name the same column")
+    for use, name in uses:
+        if name is not None and used.setdefault(name, use) != use:
+            raise ValueError(f"{used[name]} and {use} name the same column")
+
+
+def _score_columns(score: str | Mapping[str, str] | None, positive: str | None, labels: set[str]) -> dict[str, str]:
+    """Return the score column of each label, by the label's name."""
+    if score is None:
+        return {}
+    if isinstance(score, str):
+        return {} if positive is None else {positive: score}
+    named = [(as_name(key), column) for key, column in score.items()]
+    columns = {name: column for name, column in named if name is not None}
+    missing = sum(name is None for name, _ in named)
+    if missing:
+        raise ValueError(f"{missing} keys of score= are missing values; each key is a label")
+    if len(columns) != len(named):
+        raise ValueError(f"{len(named) - len(columns)} keys of score= repeat a label (1 and '1' are one)")
+    unscored = len(labels - columns.keys())
+    if unscored:
+        raise ValueError(f"{unscored} labels of the table have no score column")
+    return columns
 
 
 def _check_positive(positive: str | None, labels: set[str], score: str | Mapping[str, str] | None) -> None:
@@ -271,5 +293,5 @@ def _check_positive(positive: str | None, labels: set[str], score: str | Mapping
 def _roles(values: Sequence[str | None]) -> tuple[str, ...]:
     kept = tuple(value for value in values if value in ROLES)
     if len(kept) != len(values):
-        raise ValueError(f"{len(values) - len(kept)} rows have a split other than {', '.join(ROLES)}")
+        raise ValueError(f"{len(values) - len(kept)} rows have a split other than {', '.join(ROLES)}, in lower case")
     return kept

@@ -9,9 +9,10 @@ from typing import Any, Literal
 import numpy
 from senselab_core.kernel._base import FrozenMapping
 
+from senselab.evaluation._codes import codes
 from senselab.evaluation._confusion import confusion, matthews, per_label
 from senselab.evaluation.splits import Protocol, Splits, check_protocol
-from senselab.evaluation.table import Table, codes, ordered
+from senselab.evaluation.table import Table, ordered
 
 
 @dataclass(frozen=True)

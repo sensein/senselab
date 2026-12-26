@@ -95,6 +95,91 @@ def test_one_leaking_fold_of_several_is_refused() -> None:
         Splits.from_table(Table.of(data, **names), "unseen_group")
 
 
+SPELLINGS = [
+    ("S1", "s1"),
+    ("07", 7),
+    ("7.0", 7),
+    ("+7", 7),
+    ("1e3", 1000),
+    ("s 1", "s  1"),
+    ("s 1", "s\u00a01"),
+    ("s1", "s1\u200b"),
+    ("\ufeffs1", "S1"),
+]
+APART = [("s1", "s2"), ("s01", "s1"), ("1_0", 10), ("1.5", 1), ("1" * 30 + "1", "1" * 30 + "2"), ("nan1", "nan2")]
+
+
+def _plain(first: object, second: object, **sides: list[object]) -> Table:
+    """A table whose groups are not marked: `first` and `second` are its two groups, two rows each."""
+    data = {"item": range(4), "group": [first, first, second, second], "label": list("abab"), "guess": list("abab")}
+    names = {"item": "item", "group": "group", "label": "label", "predicted": "guess"}
+    return Table.of(data | sides, **names, **{name: name for name in sides})
+
+
+@pytest.mark.parametrize(
+    "sides", [{"split": ["train"] * 2 + ["test"] * 2}, {"fold": [1, 1, 2, 2]}], ids=["split", "fold"]
+)
+@pytest.mark.parametrize(("first", "second"), SPELLINGS)
+def test_ids_that_are_almost_the_same_on_two_sides_are_refused(
+    first: object, second: object, sides: dict[str, list[object]]
+) -> None:
+    """Two ids that differ in case, spacing or number format may be one person: the message has a count and the fix."""
+    with pytest.raises(SplitViolation, match="^1 groups are spelled in several ways on different sides") as caught:
+        Splits.from_table(_plain(first, second, **sides), "unseen_group")
+    assert "if they are one person" in str(caught.value) and "if they are two" in str(caught.value)
+    assert not any(repr(name) in str(caught.value) for name in (first, second))
+
+
+@pytest.mark.parametrize(("first", "second"), APART)
+def test_ids_that_are_clearly_different_are_two_groups(first: object, second: object) -> None:
+    """Numbers inside an id, an underscore and long numbers are not rounded into one id."""
+    table = _plain(first, second, split=["train", "train", "test", "test"])
+    assert Splits.from_table(table, "unseen_group").rows("test").tolist() == [2, 3]
+
+
+def test_two_spellings_on_one_side_are_no_leak() -> None:
+    """Only a pair of ids on different sides is refused."""
+    labels = ["train"] * 4 + ["test"] * 2
+    data = {"i": range(6), "g": ["S1", "S1", "s1", "s1", "q", "q"], "y": list("ababab"), "p": list("ababab")}
+    fine = Table.of(data | {"split": labels}, item="i", group="g", label="y", predicted="p", split="split")
+    assert Splits.from_table(fine, "unseen_group").rows("test").tolist() == [4, 5]
+
+
+def test_a_defect_in_several_folds_is_counted_once() -> None:
+    """A group or label that breaks the split in two folds is one group or label, not two."""
+    fold = [1, 1, 1, 1, 2, 2, 2, 2]
+    data: dict[str, list[Any]] = {
+        "item": [0, 1, 2, 3] * 2,
+        "group": ["p", "p", "q", "r"] * 2,
+        "label": ["a", "b", "a", "b"] * 2,
+        "guess": ["a", "b", "a", "b"] * 2,
+        "split": ["train", "test", "train", "test"] * 2,
+        "fold": fold,
+    }
+    names = {name: name for name in ("item", "group", "label", "split", "fold")} | {"predicted": "guess"}
+    with pytest.raises(SplitViolation, match="^1 groups are on more than one side"):
+        Splits.from_table(Table.of(data, **names), "unseen_group")
+    data["group"] = ["p", "q", "r", "s"] * 2
+    with pytest.raises(SplitViolation, match="^1 labels are missing from training"):
+        Splits.from_table(Table.of(data, **names), "unseen_group")
+
+
+def test_a_label_only_validated_and_tested_on_is_refused() -> None:
+    """Rows of a label in val and test do not make up for none in train."""
+    table = _table("pqrs", "aabb", ["train", "test", "val", "test"])
+    with pytest.raises(SplitViolation, match="^1 labels are missing from training"):
+        Splits.from_table(table, "unseen_group")
+
+
+def test_rows_without_a_fold_are_those_of_every_fold() -> None:
+    """Every row is trained on in some fold; a missing value is not a way to ask for every fold."""
+    splits = Splits.from_table(_table("ppqq", "abab", fold=[1, 1, 2, 2]), "unseen_group")
+    assert splits.rows("train").tolist() == splits.rows("test").tolist() == [0, 1, 2, 3]
+    for missing in (float("nan"), "", " "):
+        with pytest.raises(ValueError, match="fold= is a missing value"):
+            splits.rows("test", fold=missing)
+
+
 def test_other_protocols_and_folds_are_refused() -> None:
     """The protocol has no silent substitute, and a fold is one the table has."""
     table = _table("ppqq", "abab", fold=[1, 1, 2, 2])
