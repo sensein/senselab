@@ -10,7 +10,7 @@ from senselab.signal.tasks import channels as channels_worker
 from senselab.signal.tasks import resample as resample_worker
 from senselab.video.tasks.localize_events import vllm as localize_worker
 from senselab.video.tasks.localize_events.api import packaged_settings
-from senselab.video.tasks.localize_events.vllm_backend import packaged_engine
+from senselab.video.tasks.localize_events.vllm_backend import VllmParams
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.wire import wire_form
@@ -148,7 +148,7 @@ def test_a_48_khz_stereo_soundtrack_reaches_the_task_as_mono_at_the_models_rate(
     params = {
         **nodes["localize_events"].params,
         "fps": "5",
-        "backend_params": {"settings": packaged_engine().model_dump(mode="json")},
+        "backend_params": {"settings": VllmParams().settings.model_dump(mode="json")},
     }
     [found] = localize_worker.handle(
         state, [{"id": "a", "inputs": {"video": wire_form(video), "audio": audio}}], params
@@ -220,7 +220,7 @@ def test_a_video_with_no_audio_stream_is_localized_from_its_frames_alone() -> No
             return super().answer(window)
 
     state = localize_worker.load({"stub": True, "device": "cpu"})
-    params = {**nodes["localize_events"].params, "backend_params": {"settings": packaged_engine().model_dump()}}
+    params = {**nodes["localize_events"].params, "backend_params": {"settings": VllmParams().settings.model_dump()}}
     state.engine, state.settings = Recording(), params["backend_params"]["settings"]
     [result] = localize_worker.handle(
         state, [{"id": "a", "inputs": {"video": wire_form(video), "audio": audio}}], params
