@@ -16,7 +16,7 @@ from senselab_core.runtime.call import packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.host_worker import HostWorker, Tally
 from senselab_core.runtime.locks import LeaseLost, LeaseTimeout
-from senselab_core.runtime.precision import NO_MODEL, dtype_of
+from senselab_core.runtime.precision import NO_MODEL, declared_precision
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import (
     VllmServer,
@@ -122,15 +122,20 @@ def service_of(backend: BackendSpec, model: ResolvedModel | None) -> Attestation
 
 
 def worker_init(backend: BackendSpec, model: ResolvedModel | None, device: str) -> dict[str, Any]:
-    """Return a worker's init: the device and, with a model, its source, id and identity and its dtype (`dtype_of`).
+    """Return a worker's init: the device and, with a model, that model and as `dtype` its `declared_precision`.
+
+    The model is its source, id and identity, and its `precision` when the catalogue records one.
 
     Raises:
-        PrecisionUnknown: as `dtype_of`.
+        PrecisionUnknown: as `declared_precision`.
     """
     if model is None:
         return {"device": device}
     named = {"source": model.ref.source, "id": model.ref.id, "identity": model.identity}
-    return {"device": device, "dtype": dtype_of(backend, device), "model": named}
+    recorded = packaged().catalogue.recorded_precision(model.ref.id, model.identity)
+    if recorded is not None:
+        named["precision"] = recorded
+    return {"device": device, "dtype": declared_precision(backend, device), "model": named}
 
 
 _SERVERS: dict[str, Tally] = {}
@@ -159,7 +164,8 @@ def host_model_key(backend: BackendSpec, env: EnvHandle, model: ResolvedModel | 
     """Return the key naming a host backend's state, as (backend code, identity, device, dtype).
 
     The backend code is `<name>:<worker module>@<version>`. The identity is the model's; without a model it is the
-    digest of the backend's task, name, version and env, and the dtype is `NO_MODEL`.
+    digest of the backend's task, name, version and env, and the dtype is `NO_MODEL`. The dtype is the whole
+    `declared_precision`.
     """
     identity = (
         model.identity
@@ -168,7 +174,7 @@ def host_model_key(backend: BackendSpec, env: EnvHandle, model: ResolvedModel | 
             "backend", {"task": backend.task, "name": backend.name, "version": backend.version, "env": env.python}
         )
     )
-    dtype = NO_MODEL if model is None else dtype_of(backend, device)
+    dtype = NO_MODEL if model is None else declared_precision(backend, device)
     return (f"{backend.name}:{backend.worker}@{backend.version}", identity, device, dtype)
 
 

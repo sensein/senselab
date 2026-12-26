@@ -29,6 +29,7 @@ from senselab_worker.faults import (
     error_record,
 )
 from senselab_worker.model_key import ModelKey, check_model_key
+from senselab_worker.precision import PrecisionMismatch, computing, forwards, weights_dtype
 
 Load = Callable[[dict[str, Any]], object]
 Handle = Callable[[object, list[dict[str, Any]], dict[str, Any]], list[dict[str, Any]]]
@@ -70,10 +71,53 @@ def checked_load(load: Load, backend: str) -> Load:
     return through
 
 
+class Loaded:
+    """A backend's loaded state, answering requests in the precision its init names.
+
+    The backend is given the dtype of its weights as `init["dtype"]`; TF32 is allowed as the precision says while it
+    loads and answers (`computing`), and the first request that runs a forward has its forwards read (`forwards`). A
+    model found not to run in that precision, by `load` or a request, is refused: that request and every later one
+    answer each item with the `PrecisionMismatch`; the state is dropped and neither is called again.
+    """
+
+    def __init__(self, load: Load, handle: Handle, init: dict[str, Any]) -> None:
+        """Load the state from `init`; raises what `load` does, a `PrecisionMismatch` aside."""
+        self.precision: str | None = init.get("dtype")
+        self.refused: PrecisionMismatch | None = None
+        self._handle = handle
+        self._read = False
+        self.state: object = None
+        given = init if self.precision is None else {**init, "dtype": weights_dtype(self.precision)}
+        with computing(self.precision):
+            try:
+                self.state = load(given)
+            except PrecisionMismatch as refused:
+                self._refuse(str(refused))
+
+    def answer(self, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return one entry per item: `call_handle`'s, or the refusal."""
+        entries: list[dict[str, Any]] = []
+        if self.refused is None:
+            with computing(self.precision), forwards(None if self._read else self.precision) as ran:
+                entries = call_handle(self._handle, self.state, items, params)
+            self._read = self._read or bool(ran)
+            other = sorted(name for name in ran if name != self.precision)
+            found = [str(e["error"]) for e in entries if isinstance(e.get("error"), PrecisionMismatch)]
+            if other:
+                found = [f"the model computed in {', '.join(other)}, but its backend declares {self.precision}"]
+            if found:
+                self._refuse(found[0])
+        return entries if self.refused is None else [{"error": self.refused} for _ in items]
+
+    def _refuse(self, why: str) -> None:
+        """Drop the state and hold the refusal as a new exception: a raised one's frames hold the model."""
+        self.refused, self.state = PrecisionMismatch(why), None
+
+
 def serve(load: Load, handle: Handle, rx: BinaryIO, tx: BinaryIO, meter: Meter[Any] = torch_meter) -> int:
     """Serve the protocol, reading from `rx` and writing to `tx`; return the process exit code.
 
-    `load(init)` is called once, after `require_device(init["device"])`, and returns the state.
+    `load(init)` is called once, after `require_device(init["device"])`, and returns the state (`Loaded`).
     `handle(state, items, params)` gets the decoded items (`{"id", "inputs"}`) and returns one `{"outputs": dict}`
     or `{"error": exception}` per item, in order. Each item's result is written as its own line, then `done`, which
     carries the request's device allocation peak and what stays allocated after it (`device_peak_bytes`,
@@ -98,13 +142,13 @@ def serve(load: Load, handle: Handle, rx: BinaryIO, tx: BinaryIO, meter: Meter[A
         array_dir, init = _init(msg)
         require_device(init.get("device"))
         start = time.perf_counter()
-        state = load(init)
+        loaded = Loaded(load, handle, init)
         loaded_s = time.perf_counter() - start
         _write(tx, dump_line({"ready": {"load_s": loaded_s}}, "ready"))
         answered = 0
         while (msg := _receive(rx)) is not None and not _is_stop(msg):
             report = {"since_load": answered} | ({"load_s": loaded_s} if not answered else {})
-            _respond(handle, state, validate_message(msg, "request"), array_dir, tx, (meter, report))
+            _respond(loaded, validate_message(msg, "request"), array_dir, tx, (meter, report))
             answered += 1
     except Exception as exc:
         _write(tx, dump_line({"error": error_record(exc), "fatal": True}, "fatal"))
@@ -133,13 +177,8 @@ def _init(msg: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
     return array_dir, from_wire(init, array_dir=array_dir)
 
 
-def _respond(  # noqa: PLR0913 - the request and where its replies go, then how it is measured and reported
-    handle: Handle,
-    state: object,
-    msg: dict[str, Any],
-    array_dir: Path,
-    tx: BinaryIO,
-    measured: tuple[Meter[Any], dict[str, Any]],
+def _respond(
+    loaded: Loaded, msg: dict[str, Any], array_dir: Path, tx: BinaryIO, measured: tuple[Meter[Any], dict[str, Any]]
 ) -> None:
     meter, report = measured
     items: list[dict[str, Any]] = msg["items"]
@@ -159,7 +198,7 @@ def _respond(  # noqa: PLR0913 - the request and where its replies go, then how 
             except ArrayIntegrityError as exc:
                 entries[i] = {"error": exc}
         if decoded:
-            results, device = meter(lambda: call_handle(handle, state, [item for _, item in decoded], params))
+            results, device = meter(lambda: loaded.answer([item for _, item in decoded], params))
             for (i, _), entry in zip(decoded, results):
                 entries[i] = entry
     for item, entry in zip(items, entries):

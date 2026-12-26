@@ -25,6 +25,7 @@ from pydantic import (
 )
 from pydantic.json_schema import GenerateJsonSchema
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import EXACT, TF32
 
 import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
@@ -527,6 +528,8 @@ def reserved_variable(name: str) -> bool:
 
 FLOAT_DTYPES = frozenset({"float16", "bfloat16", "float32", "float64"})
 """The dtypes a backend may run a model in, by torch's names."""
+CUDA_PRECISIONS = FLOAT_DTYPES | {f"{EXACT}/{name}" for name in TF32}
+"""The precisions a backend may declare on CUDA: a dtype, or float32 weights that may compute in TF32."""
 
 
 class BackendSpec(Frozen):
@@ -556,9 +559,10 @@ class BackendSpec(Frozen):
     must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
     much. `launch_variables` are environment variables its worker's process is started with, over the profile's
     (`launch.worker_variables`), and so enter the worker's launch digest. `precision` is the torch dtype it runs a
-    model in, by device kind, one for each of `devices` (empty for a backend without a model); its worker is given it
-    and passes it to its library. `recorded_precision` whether it runs quantized checkpoints, whose precision is what
-    the catalogue records of the model, `precision` being the dtype they compute in.
+    model in, by device kind, one for each of `devices` (empty for a backend without a model), and on CUDA where
+    float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
+    library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
+    records of the model, `precision` being the dtype they compute in.
     """
 
     task: NonEmptyStr
@@ -593,9 +597,10 @@ class BackendSpec(Frozen):
 
     @model_validator(mode="after")
     def _check_precision(self) -> "BackendSpec":
-        unknown = sorted(set(self.precision.values()) - FLOAT_DTYPES)
-        if unknown:
-            raise ValueError(f"precision names {unknown}, not dtypes of {sorted(FLOAT_DTYPES)}")
+        for device, name in self.precision.items():
+            known = CUDA_PRECISIONS if device == "cuda" else FLOAT_DTYPES
+            if name not in known:
+                raise ValueError(f"precision names {name!r} on {device!r}, not one of {sorted(known)}")
         if self.precision and set(self.precision) != set(self.devices):
             raise ValueError(f"precision covers {sorted(self.precision)}, not the devices {sorted(self.devices)}")
         if not self.precision and (self.models or self.recorded_precision):

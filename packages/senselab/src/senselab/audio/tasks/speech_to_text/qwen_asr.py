@@ -188,12 +188,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     Raises:
         ValueError: on an unknown backend param, a `max_new_tokens` under 1, an unknown `timestamps` level or language.
+        PrecisionMismatch: times are asked for and the aligner does not run in the declared dtype.
     """
     tuning = _backend_params(params.get("backend_params", {}))
     timestamps = str(params.get("timestamps", "word"))
     if timestamps not in ("word", "segment", "none"):
         raise ValueError(f"timestamps is word, segment or none, got {timestamps!r}")
     language = _language(params.get("language"))
+    step = state.model.time_step_ns if timestamps != "none" else None
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
@@ -205,7 +207,6 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     f"got {samples.size * NS_PER_S // EXPECTED_RATE}"
                 )
             decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
-            step = state.model.time_step_ns if timestamps != "none" else None
             wire, left = transcript(decoded, timestamps, clock_id, samples.size, step)
             notes = [unplaced(0, "qwen-asr", ContentFault(left_message(left)))] if left else []
             results.append({"outputs": {"transcript": wire}, **({"notes": notes} if notes else {})})

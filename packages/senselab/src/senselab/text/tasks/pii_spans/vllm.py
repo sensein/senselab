@@ -4,8 +4,12 @@ Runs in the calling process. `load` takes the running server in `init["server"]`
 model); `handle` is the engine's. Each item is one chat request, greedy and bounded by `MAX_NEW_TOKENS`.
 """
 
+import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
+
+from senselab_worker.precision import check_quantized, quantized_config
 
 from senselab.item_faults import init_model
 from senselab.text.tasks.pii_spans.engine import MAX_NEW_TOKENS, State, StubModel, handle
@@ -51,10 +55,17 @@ def load(init: Mapping[str, Any]) -> State:
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, both `stub` and `model`, or a model
             without a `server`.
+        PrecisionMismatch: the model has no `precision` and its `config.json` quantizes it.
     """
     model = init_model(init, _INIT_KEYS, "vllm")
     if model is None:
         return State(StubModel())
     if init.get("server") is None:
         raise ValueError("vllm init takes the running `server` beside `model`")
+    if "precision" not in model:
+        from huggingface_hub import hf_hub_download  # noqa: PLC0415 - loads only when a config is read
+
+        name = str(model["id"])
+        config = Path(hf_hub_download(name, "config.json", revision=str(model["identity"]))).read_text("utf-8")
+        check_quantized(quantized_config(json.loads(config)), False, name)
     return State(ServerModel(init["server"]))

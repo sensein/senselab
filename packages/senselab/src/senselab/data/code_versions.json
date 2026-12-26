@@ -13,27 +13,27 @@
         "senselab.audio.tasks.embeddings.common": "a1e3fa4459393c733394802505664e79b9206846aea56ccb1ec6488e9e6d63a1",
         "senselab.audio.tasks.embeddings.memory": "8bc47e23a5b35bf1092163c1b4e067d9fd49f6bdb064d2ba99eefdfb679e7090",
         "senselab.audio.tasks.embeddings.speechbrain": "45aa58984420d42b35ef613ba4f57547d043b45cb7e9bb578ebf80ed4c61a852",
-        "senselab.audio.tasks.embeddings.speechbrain_backend": "942922340351a048abb2ca8fd37ff3899e98fe680a3b0c704416beb2324112a0",
-        "senselab.audio.tasks.embeddings.transformers": "7cfcd84627131e6093c4fd039442405b018ffbac9d3494e1872d88645c978747",
-        "senselab.audio.tasks.embeddings.transformers_backend": "d3950a2b57c1b92288dfa69a49d20824d8bfcdf1b7665198ed6b8eec1cd68bcd",
+        "senselab.audio.tasks.embeddings.speechbrain_backend": "359acbb8c92aaf088accdda249dcc88ff0605d1068628f30d45700136389c0d6",
+        "senselab.audio.tasks.embeddings.transformers": "3188195600a14726dc4ff001cef58a8a53e7b11796ee3eaa875f611d47ec0c07",
+        "senselab.audio.tasks.embeddings.transformers_backend": "26f2e08a902e55cddf867e78195fa1207c0a93b92bdf212da8a549aa20d088dd",
         "senselab.audio.tasks.enhancement.data.sepformer_memory": "417e8a63c6dc66a869f47b8597ec7c4dc10e9bc3f95ec6e7df2d42dd772eb54a",
         "senselab.audio.tasks.enhancement.speechbrain": "93cbcce00ab530456c59cc6ac149ea90f0447fd1390535215dc52b5b5baead6f",
-        "senselab.audio.tasks.enhancement.speechbrain_backend": "e2c281c4f6adb2d6550b02af1747ea7a4c0f74e48ef9f24a99bd31e6967ebe97",
+        "senselab.audio.tasks.enhancement.speechbrain_backend": "d3aed5c9f7534c08bbbc49932ad9e49cf36c002e460d4b00382c40c98834c834",
         "senselab.audio.tasks.forced_alignment.common": "1a449b63fb64b59d0a3ddcb3090d6b9f8f2ebecd3d2ef4561eeb9366713017fc",
         "senselab.audio.tasks.forced_alignment.ctc": "67e83df3c841084831314de827d53a240be7f9528046a3a433c04bcf65c5c179",
         "senselab.audio.tasks.forced_alignment.mms": "d9a3ee6b88df43d29dc7ac0034848bd884a707ad4691b645248acb3688a7e4b9",
         "senselab.audio.tasks.forced_alignment.mms_backend": "a778129924f0c1e46b7097cea02b222b4db9d26dac17690ce808298536aa2b01",
-        "senselab.audio.tasks.forced_alignment.pasketti_phonetic": "5d9717918ad7a8650bceb83853de09a99efe8901e5dc1f6778cd5bc8bb937810",
-        "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend": "8ddedae4738f37e04552288ea1d599ef531796ac033a2aa06e60237e872d2e1b",
+        "senselab.audio.tasks.forced_alignment.pasketti_phonetic": "36cbc9484889dc4d0847e465c0911a8b7e04438b6d6e295888da9c19add453d3",
+        "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend": "5347342a4d1c137a6cf420d2b8430bc205cc18f097af6ff670dc8d4b35c0ba51",
         "senselab.audio.tasks.forced_alignment.qwen_aligner": "782df3d02cd69929d38276751d0464f902f4d577a1e1365e553631cc6c8778af",
         "senselab.audio.tasks.forced_alignment.qwen_aligner_backend": "7c1bdbf97aa0f75f349d216c1aaf487adf7f9d2d35be4d8f8d45f0b243a042dc",
-        "senselab.audio.tasks.isolated_host": "08da50e0896ac866cd0d31f54fe5591135348ebfe15d8d8f9e061c5156f28910",
+        "senselab.audio.tasks.isolated_host": "af50ba8448cfab3c321eb3868677289fa4f7a3429f729c4f256861e4c7d375e6",
         "senselab.audio.tasks.item_audio": "89fe29051927fda6d402ab36a214a9c1d67c55c6d5384b8fedc749835a6896e6",
         "senselab.audio.tasks.pinned_speechbrain": "74cc00231a32a6abe803b2953d76c4a75c7833a87ced4be8f559ba42716514eb",
         "senselab.audio.tasks.qwen_env": "d8c0ae85a5924a408c370a96ba4824a2013cb990d32ce134287ff6a60bbb91db",
         "senselab.audio.tasks.redact.mask": "f050e5ffda498eed725a3763bf7a71fb81a71e8215c0baf6b1f42d0a2a0e3dbd",
         "senselab.audio.tasks.scene_quality.brouhaha": "912984514e5ece1bfbdd6fee5587f621d1f1f5b462c475f4e4a4a2ee0cb0cf2d",
-        "senselab.audio.tasks.scene_quality.brouhaha_backend": "5dae4339e906b51405d904508baf4fe853d8c7bf19c56f6be312a06c02eb982d",
+        "senselab.audio.tasks.scene_quality.brouhaha_backend": "e200db98e7d872535347cdf24f3807edb997cc4c1bba2b4d2347cffe009df0b0",
         "senselab.audio.tasks.speaker_diarization.pyannote": "b24b829c01a33d312e541f0cbb92814c9aa1759104854455b2687e5a9e95916e",
         "senselab.audio.tasks.speaker_diarization.pyannote_backend": "fd271856a650fb3f19d6736479db62037c299e5f5277986662871ae4778e65dc",
         "senselab.audio.tasks.speaker_diarization.sortformer": "c82ede1c1235e12d0a500bb9c1d1b43f23e357566cf16e3eeb64b4bb3248e130",
@@ -45,8 +45,8 @@
         "senselab.audio.tasks.speech_to_text.canary_qwen_backend": "77a866d6826d9f394aef4a86f54c3113e449866ad7df0a2b233ce2c61d634fe1",
         "senselab.audio.tasks.speech_to_text.crisperwhisper": "7f1b55a93aae41a5a0c3f68acd4ef5ac4b1abb203c57095c8ae460708b6e5ca8",
         "senselab.audio.tasks.speech_to_text.crisperwhisper_backend": "bd4ee06d743a10667b6b37820103689fb383c22d4496e0dbaf1c7f445815f285",
-        "senselab.audio.tasks.speech_to_text.huggingface": "6cd0ace2394e401e8b7aabdfae1e62c78b79d1dc6c54b6e21129ca52d7764c0e",
-        "senselab.audio.tasks.speech_to_text.qwen_asr": "a6c68937e6e0a7d8f1b90fc37f6a0319d082e27249192323260747f3a9c59573",
+        "senselab.audio.tasks.speech_to_text.huggingface": "e97ef8ae283926397828fed05a8c18fd7b9da919724a4c4fd4e85028b7f4fb9c",
+        "senselab.audio.tasks.speech_to_text.qwen_asr": "6a4ee3f9d1781fda8b19e12734d0cb941b5c1c371d7148917e1776a8b2fbd66e",
         "senselab.audio.tasks.speech_to_text.qwen_asr_backend": "65debca952f2a6228572947b77d6d5b83d8f3b6ddbf247da8b6100758fa9e514",
         "senselab.audio.tasks.speech_to_text.token_confidence": "323eccee4b477037b9b8f8ec89ca8a66ce9d0bfde2665cbf60527f2d3b2df286",
         "senselab.audio.tasks.speech_to_text.transcript_wire": "505e41615798c0f00d5f0df3baee522e2701f4a480e0b51e52c224edab990a90",
@@ -54,7 +54,7 @@
         "senselab.audio.tasks.speech_to_text.window_confidence": "742c831baa7444b7034eda041ada04eab8f4b81aab4f15f784846eb20a6d734a",
         "senselab.audio.tasks.turn_taking.backchannels": "978550bf448097855320996de2598d15c09453af7fb9679055477307496dec93",
         "senselab.audio.tasks.turn_taking.events": "75b3623fc0df77ac4a66a99ef8cf8bd981517db8c08714c1696990171cd6c009",
-        "senselab.audio.tasks.turn_taking.maai": "ceb5d9eb5d097673ab6eedf1b6e2a134f9c6bebca6579078da48c06e5428a7f4",
+        "senselab.audio.tasks.turn_taking.maai": "68741962f5ea2c161362120765248aad211d7fecd7fa625cdfa62a57d22682bd",
         "senselab.audio.tasks.turn_taking.maai_backend": "7dac11b75ba6ffbea66501d26104701ccd47fdd32b5398f53227cae9f8a531df",
         "senselab.audio.tasks.turn_taking.projection": "dc929ec3c0bca403f2d30b5d687913dc051bd46451284c20d465e5b549c9174f",
         "senselab.audio.tasks.turn_taking.settings": "fc871430a241267ac470e354f26479f776eb0ea5c8286c062495f5a8fc66632e",
@@ -65,7 +65,6 @@
         "senselab.audio.tasks.voice_features.opensmile_backend": "081512a523e5f887d3a48b5a8fffce9d22339453f2351253c14eba56170b39c1",
         "senselab.audio.tasks.voice_features.praat": "96581b4656bf541c74ec12780caf444708f4b86ec66a6b50d1a044cedac26525",
         "senselab.audio.tasks.voice_features.praat_backend": "eee3305f382f3191cc596c049859ef698d01b38d1838cf14a98f2b675321a3de",
-        "senselab.float32": "8dcaac2b68cd22115edd9bf60f59bbc94bcbe672423f10245a861676b559740c",
         "senselab.item_faults": "5c969ce565cc978270478fcb9a3279977c8c1af0f90354c89ba7534895240ea0",
         "senselab.label_names": "dab8f3244def3ba4b76e57700040c44f2811e80d64f9f4fb0778c905dcb70539",
         "senselab.labels.tasks._settings": "e332e54e0293e3f6ebada117c66fe4fd5c6d76fc11bf4be35e7b87972ccd8f15",
@@ -92,7 +91,7 @@
         "senselab.multimodal.tasks.demux.declaration": "340235a6f0e16074ed5bd4430bdcbd7c939b9a9134687a1878cae0d3fd558554",
         "senselab.multimodal.tasks.demux.pyav": "524a664514dd6cf4ef5143d19cb1250667ad362cec01bac81f613a8d6b1485eb",
         "senselab.multimodal.tasks.demux.pyav_backend": "6b8ca13d0828a4c7e556be2faa33883b5fb8d019ffd21a16ef30aa865e4580b3",
-        "senselab.multimodal.vllm_engine": "7aa84330453f64c42aa4a9d84b531a7efd38cc1ec5c876cb83c4882afbaa350c",
+        "senselab.multimodal.vllm_engine": "73b4f3909751034a205772fe60fd5495751fb52ad43ac2f0039f623f1265d7cb",
         "senselab.multimodal.vllm_settings": "fab141498777f24df9ab90844b455bf791964c7d7fa6ffd5554ec0edeaf83e2c",
         "senselab.signal.tasks.activity": "845e8ea2164a34fc38688328220e1ac67097fe97e815ef74e74dda9f2aec50b7",
         "senselab.signal.tasks.changes": "35da6b1dc2c5ed69d5160f26a7c7d8b3a77e2da3d25bb15009b600bb3397c22b",
@@ -136,13 +135,13 @@
         "senselab.text.tasks.conversation.turns": "4df5af9117a0d57753f737170c8ecaaa67b0e55a95f8f9734c1e343586d1af86",
         "senselab.text.tasks.pii_spans.engine": "5a713df17d30e867e192a1bae5db1ef872ec661f3a2c6046b1d63f2072c721bb",
         "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
-        "senselab.text.tasks.pii_spans.transformers": "8cb0b362605051a208ead67994ab424820266511ff05cd02138667bd53b62634",
+        "senselab.text.tasks.pii_spans.transformers": "81ea0222d8574f6487f9166b80833e895e621c400c876e2d32e4c26bcb83fbbc",
         "senselab.text.tasks.pii_spans.transformers_backend": "6fb5e3d3cf5a6e6814a0c008d5f61f24cc3c51f886fe6eb7c60d200014f3f211",
-        "senselab.text.tasks.pii_spans.vllm": "bc35f666db49e92d1f07e8294c8776511b2e13f9dcc7d37f47c23f01e8611130",
+        "senselab.text.tasks.pii_spans.vllm": "5c90d55e86bbcf4ab4400fba4da828f44edabcfb934abe4cf17649dde36b88a0",
         "senselab.text.tasks.pii_spans.vllm_backend": "0adcc14a42aa7b6284c162abca14b0b6c068d276671384b0449b60d33a31e682",
         "senselab.text.tasks.valence": "6622dd14f78fb7471c256e784c9362a0a4c51b3c736a82a88da510577b3e7a70",
         "senselab.transformers_classifier": "c3e16af2ae267f49717da44d1b7968a823bf8da1656b1cd8f2a88f878affd93c",
-        "senselab.transformers_host": "54c6c148a71643ef9c013d053308a6ffe6f4bc935ccddbc36e4c5e83ca8d2f53",
+        "senselab.transformers_host": "1e8759874b926880d00e44d341a1a8f44ad1f12348fa3343afb0a47b9ba3c76a",
         "senselab.untimed": "49029872882ff39e6a48e1042fa8e0efbe7d2375d532d92b6633de86895f86b5",
         "senselab.video.tasks.describe_scene.api": "3199f434bdc9aaba42f287a4e2e7e5ef5d05a7a4b529adcf9ced25a8b8f9e00e",
         "senselab.video.tasks.describe_scene.describe": "5a21e0b333e0327af6d4ddf4d464a9cc18d1c28f5dd411a03152f587ea767ab6",
@@ -152,8 +151,8 @@
         "senselab.video.tasks.describe_scene.vllm": "bde5a59cdad0571f095846260f5ad2305fc8f7c6be4585091afd93d840a7e58f",
         "senselab.video.tasks.describe_scene.vllm_backend": "6d089e7c0b38b39045a523960dd4df98cce59bca187b77e2207eee5dd86884a0",
         "senselab.video.tasks.embeddings.api": "0dd826905b44cfb6e1520681be4ce49d39fc2681004841461da2acc41c1716dd",
-        "senselab.video.tasks.embeddings.transformers": "67b528b01362cc1f86373fd3af6647c9104e768b4e79d5c09b561428e057d0e1",
-        "senselab.video.tasks.embeddings.transformers_backend": "7a4611bf04d06b3a5241c2e5513578b43a405055bf876730509e389ca09013c8",
+        "senselab.video.tasks.embeddings.transformers": "e278890ec3cc8a808e234a1ed7b652f746a62a74ff634f92bda4d14f4b20dd75",
+        "senselab.video.tasks.embeddings.transformers_backend": "fade46677593a8fdec1cc8f35f6e26e43e3cc49e135fc02fb0ade14c10556d6d",
         "senselab.video.tasks.frame_metrics.api": "59a13d429630377254895d2fea3f25885fd1f89dee1977ba8c2976d27ee58902",
         "senselab.video.tasks.frame_metrics.pyav": "1ee6ddcbc2d4d9d76cead4824cdf45b137caa093040ae2c5f4dc7fca1eeb97f0",
         "senselab.video.tasks.frame_metrics.pyav_backend": "69055ebc6760e0635137b9c969c9126f5c19cfa0639ece73130327984160682c",
@@ -208,7 +207,7 @@
         "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
         "senselab_core.kernel.content": "ef9249d16234002edcc7a18100582b67d2a67efcbd99be890ca69d79b4827dd3",
         "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
-        "senselab_core.kernel.declare": "0bfa934d486db9b65792ad3513311923b0fa15e8b53f0b74e75b3cfe8799760f",
+        "senselab_core.kernel.declare": "03b6f469f68594bf12ef4f4471cd9b7a9c559a4264fd7fd2ae8a52d9f89848ca",
         "senselab_core.kernel.formats": "e83dbdc6ed1420e22bd66dc277dc6fddaea490586fa3468c9e153bbbf4246e0c",
         "senselab_core.kernel.graph": "3f45eb35ddbd5e7b6e8dbdcb9ef0dfbbb64f09bac26fa5c6be8fc9989b61e6a5",
         "senselab_core.kernel.graph_form": "00d352876ed6a479cb6d9826ad4ce2323438aa73cf28ce47365921f9a52c8352",
@@ -258,7 +257,7 @@
         "senselab_worker.hashing": "83f5edc350553a82204bc6bc6e2b0a23c0bd644c7c886ca5d247eafb423311fe",
         "senselab_worker.notes": "cd8e94c79ca0895e30ebe1b06979e53f024911a3b6c9a6da4350e401a22a373a",
         "senselab_worker.ownership": "56ff8374bb5b9034c156ed2961a10f0c963ef8db82d32e0e1b14730ac37203c5",
-        "senselab_worker.precision": "3766a3ed99bd0e5dfd84db0756f49760fe0bc0d2e62ff74372e4d9b4611424e0",
+        "senselab_worker.precision": "fda86c560c9bbea637035f5afad8a0ff086abadd531af9fcd6c913ae8020bc7a",
         "senselab_worker.units": "3f6e16de7a240ed55726ebda93fe387cb88ad791262a7eea8c45fc808b5089c8"
     },
     "declarations": {
@@ -284,6 +283,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -434,6 +434,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -472,6 +473,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -497,6 +499,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -604,6 +607,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -690,6 +694,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -729,6 +734,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -754,6 +760,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -793,6 +800,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -818,6 +826,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -859,7 +868,6 @@
                 "senselab.audio.tasks.embeddings.memory",
                 "senselab.audio.tasks.embeddings.transformers",
                 "senselab.audio.tasks.embeddings.transformers_backend",
-                "senselab.float32",
                 "senselab.item_faults",
                 "senselab.transformers_host",
                 "senselab/data/embedding_memory.yaml",
@@ -909,6 +917,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -976,6 +985,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1011,6 +1021,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1036,6 +1047,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1092,6 +1104,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1133,6 +1146,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1158,6 +1172,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1198,6 +1213,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1223,6 +1239,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1326,7 +1343,7 @@
             ]
         },
         "audio.speech_to_text/transformers": {
-            "version": "7",
+            "version": "8",
             "sources": [
                 "senselab._api.declarations",
                 "senselab.audio.tasks.item_audio",
@@ -1467,6 +1484,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1508,6 +1526,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1531,6 +1550,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1561,6 +1581,7 @@
                 "senselab_worker.fake",
                 "senselab_worker.faults",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1591,6 +1612,7 @@
                 "senselab_worker.fake",
                 "senselab_worker.faults",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1629,6 +1651,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1667,6 +1690,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1706,6 +1730,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1745,6 +1770,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1770,6 +1796,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1809,6 +1836,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1848,6 +1876,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1887,6 +1916,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1929,6 +1959,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -1971,6 +2002,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2029,6 +2061,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2087,6 +2120,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2119,6 +2153,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2151,6 +2186,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2186,6 +2222,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2221,6 +2258,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2256,6 +2294,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2291,6 +2330,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2326,6 +2366,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2361,6 +2402,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2393,6 +2435,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2425,6 +2468,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2459,6 +2503,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2493,6 +2538,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2519,6 +2565,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2552,6 +2599,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2589,6 +2637,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2626,6 +2675,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2661,6 +2711,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2696,6 +2747,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2731,6 +2783,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2766,6 +2819,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2801,6 +2855,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2836,6 +2891,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2871,6 +2927,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2911,6 +2968,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2951,6 +3009,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -2987,6 +3046,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3023,6 +3083,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3060,6 +3121,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3097,6 +3159,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3132,6 +3195,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3167,6 +3231,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3204,6 +3269,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3241,6 +3307,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3278,6 +3345,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3315,6 +3383,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3350,6 +3419,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3385,6 +3455,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3426,6 +3497,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3467,6 +3539,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3502,6 +3575,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3537,6 +3611,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3574,6 +3649,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3611,6 +3687,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3648,6 +3725,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3685,6 +3763,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3720,6 +3799,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3755,6 +3835,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3794,6 +3875,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3833,6 +3915,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3869,6 +3952,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3905,6 +3989,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3942,6 +4027,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -3979,6 +4065,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4014,6 +4101,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4049,6 +4137,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4083,6 +4172,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4105,6 +4195,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4192,6 +4283,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4237,6 +4329,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4288,6 +4381,7 @@
                 "senselab_worker.hashing",
                 "senselab_worker.notes",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4330,6 +4424,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4372,6 +4467,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4397,6 +4493,7 @@
                 "senselab_worker.canonical",
                 "senselab_worker.digest",
                 "senselab_worker.faults",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4460,6 +4557,7 @@
                 "senselab_worker.fake",
                 "senselab_worker.faults",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4502,6 +4600,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4544,6 +4643,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4586,6 +4686,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4628,6 +4729,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4663,6 +4765,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4698,6 +4801,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4727,6 +4831,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4836,13 +4941,13 @@
                 "senselab_worker.faults",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
         "video.embeddings/transformers": {
             "version": "1",
             "sources": [
-                "senselab.float32",
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
                 "senselab.multimodal.frames",
@@ -4901,6 +5006,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4936,6 +5042,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -4966,6 +5073,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -5036,6 +5144,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -5071,6 +5180,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -5100,6 +5210,7 @@
                 "senselab_worker.faults",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -5133,6 +5244,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         },
@@ -5166,6 +5278,7 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.ownership",
+                "senselab_worker.precision",
                 "senselab_worker.units"
             ]
         }

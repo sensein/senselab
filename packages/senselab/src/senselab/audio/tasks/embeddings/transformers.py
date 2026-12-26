@@ -12,12 +12,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy
-from senselab_worker.precision import check_module
+from senselab_worker.precision import EXACT, check_module, computing
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.embeddings import memory
 from senselab.audio.tasks.embeddings.common import State, StubModel, handle_items
-from senselab.float32 import exact_float32
 from senselab.item_faults import init_model
 
 WORKER_MODULE = "senselab.audio.tasks.embeddings.transformers"
@@ -114,7 +113,7 @@ class Encoder:
 
         step = samples.size if self.window is None else self.window
         pieces = []
-        with exact_float32(), torch.inference_mode():
+        with computing(EXACT), torch.inference_mode():
             for start in range(0, samples.size, step):
                 chunk = samples[start : start + step]
                 inputs = self.extractor(chunk, sampling_rate=EXPECTED_RATE, return_tensors="pt")

@@ -16,7 +16,6 @@ from senselab.audio.tasks.forced_alignment import (
     pasketti_phonetic as pp,
 )
 from senselab.audio.tasks.forced_alignment.common import MARGIN_SAMPLES, NOISE_RMS, State
-from senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend import PaskettiPhoneticParams
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
@@ -177,14 +176,9 @@ def test_pasketti_phonetic_time_step_from_conv_strides() -> None:
 
 @pytest.mark.logic
 def test_pasketti_phonetic_refuses_non_fp32(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A half precision backend param, a task call asking for it, and a model that loads in it are all refused."""
-    for dtype in ("float16", "bfloat16"):
-        with pytest.raises(ValueError):
-            PaskettiPhoneticParams(dtype=dtype)
-        with pytest.raises(ValueError, match="float32 only"):
-            _run([fx.item("a", fx.tone())], backend_params={"dtype": dtype})
-    assert PaskettiPhoneticParams().dtype == "float32"
-    assert "outputs" in _run([fx.item("a", fx.tone())], backend_params={"dtype": "float32"})[0]
+    """A backend param, `dtype` or any, and a model that loads in half precision are refused."""
+    with pytest.raises(ValueError, match=r"no backend params, got \['dtype'\]"):
+        _run([fx.item("a", fx.tone())], backend_params={"dtype": "float32"})
     pytest.importorskip("torch")
 
     class Half:
@@ -209,7 +203,7 @@ def test_pasketti_phonetic_refuses_non_fp32(tmp_path: Path, monkeypatch: pytest.
     monkeypatch.setitem(
         sys.modules, "transformers", types.SimpleNamespace(WavLMForCTC=Half, Wav2Vec2FeatureExtractor=object)
     )
-    with pytest.raises(PrecisionMismatch, match="runs in float16, not the declared float32"):
+    with pytest.raises(PrecisionMismatch, match="built in float16, but its backend runs float32"):
         pp.load({"model": {"source": "hf", "id": pp.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"})
 
 

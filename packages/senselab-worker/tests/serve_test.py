@@ -12,6 +12,7 @@ from senselab_worker import WIRE_VERSION, runtime_identity
 from senselab_worker.canonical import MAX_DEPTH
 from senselab_worker.codec import ARRAY_REF_HEIGHT, ENVELOPE, MAX_LINE_BYTES, to_wire, validate_message
 from senselab_worker.faults import ContentFault, ProtocolError
+from senselab_worker.precision import PrecisionMismatch
 from senselab_worker.serve import EXIT_FATAL, checked_load, serve
 
 Handle = Callable[[object, list[dict[str, Any]], dict[str, Any]], list[dict[str, Any]]]
@@ -640,3 +641,20 @@ def test_a_result_line_with_malformed_notes_is_refused_by_the_validator() -> Non
     for bad in ({**ok, "notes": {}}, {**ok, "notes": [3]}, {"id": "r", "item": "a", "error": error, "notes": []}):
         with pytest.raises(ProtocolError, match="notes|note"):
             validate_message(bad, "result")
+
+
+@pytest.mark.logic
+def test_a_model_refused_at_load_answers_every_request_with_the_refusal(tmp_path: Path) -> None:
+    """A load that refuses the model is not fatal: the worker stays, and answers each item with why, as content."""
+
+    def refuses(init: dict[str, Any]) -> NoReturn:
+        raise PrecisionMismatch(f"no {init['tag']}")
+
+    requests = [_request("a", "b"), _request("c") | {"id": "req-2"}]
+    code, out = _session(tmp_path, [_init(tmp_path, tag="m"), *requests], load=refuses)
+    for request_id, count in (("req-1", 2), ("req-2", 1)):
+        errors = [r["error"] for r in _replies(out, request_id)]
+        assert [(e["type"], e["message"], e["fault"], e["gap"]) for e in errors] == [
+            ("PrecisionMismatch", "no m", "content", False)
+        ] * count
+    assert code == 0

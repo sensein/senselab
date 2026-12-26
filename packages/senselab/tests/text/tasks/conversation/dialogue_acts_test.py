@@ -190,7 +190,7 @@ class _Server:
 
 def _result(server: Any, *lines: Line) -> dict[str, Any]:  # noqa: ANN401
     """Return the worker's result for the conversation `lines`, asked two utterances at a time."""
-    model = {"source": "hf", "id": "org/model", "identity": "0" * 40}
+    model = {"source": "hf", "id": "org/model", "identity": "0" * 40, "precision": "w4a16"}
     state = dialogue_acts_vllm.load({"model": model, "dtype": "bfloat16", "server": server})
     item = {"id": "a", "inputs": {port: wire_form(value, READER) for port, value in said(*lines).items()}}
     [result] = dialogue_acts_vllm.handle(state, [item], {"backend_params": {"utterances_per_request": 2}})
@@ -321,7 +321,7 @@ def test_the_served_model_is_sent_one_conversation_per_request() -> None:
 @pytest.mark.logic
 def test_a_worker_with_a_model_needs_its_server() -> None:
     """The backend asks a running server and starts none; the stub needs neither."""
-    model = {"source": "hf", "id": "org/model", "identity": "0" * 40}
+    model = {"source": "hf", "id": "org/model", "identity": "0" * 40, "precision": "w4a16"}
     with pytest.raises(ValueError, match="server"):
         dialogue_acts_vllm.load({"model": model, "dtype": "bfloat16"})
     assert isinstance(dialogue_acts_vllm.load({"stub": True}), dialogue_acts_vllm.StubModel)

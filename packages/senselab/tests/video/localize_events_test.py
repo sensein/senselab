@@ -545,18 +545,20 @@ def test_an_engine_that_does_not_start_is_an_infrastructure_fault(monkeypatch: p
 @logic
 @pytest.mark.parametrize(
     ("dtype", "quantization", "refusal"),
-    [("bfloat16", None, None), ("float16", None, "runs in float16"), ("bfloat16", "awq", "is quantized")],
+    [("bfloat16", None, None), ("float16", None, "built in float16"), ("bfloat16", "awq", "is quantized")],
 )
 def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
     dtype: str, quantization: str | None, refusal: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """VLLM is given the declared dtype, and an engine that settled on another, or on quantized weights, fails."""
+    """VLLM is given the declared dtype; an engine that settled on another, or on quantized weights, is shut down."""
     given: dict[str, Any] = {}
+    stopped: list[bool] = []
 
     def start(**kwargs: Any) -> SimpleNamespace:  # noqa: ANN401 - vLLM's signature
         given.update(kwargs)
         settled = SimpleNamespace(dtype=f"torch.{dtype}", quantization=quantization)
-        return SimpleNamespace(llm_engine=SimpleNamespace(model_config=settled))
+        core = SimpleNamespace(shutdown=lambda: stopped.append(True))
+        return SimpleNamespace(llm_engine=SimpleNamespace(model_config=settled, engine_core=core))
 
     vision = SimpleNamespace(vision_config=SimpleNamespace(temporal_patch_size=2))
     loaded = SimpleNamespace(feature_extractor=SimpleNamespace(sampling_rate=16000), thinker_config=vision)
@@ -571,7 +573,7 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
     else:
         with pytest.raises(PrecisionMismatch, match=refusal):
             state.started(settings)
-    assert given["dtype"] == "bfloat16"
+    assert given["dtype"] == "bfloat16" and stopped == ([True] if refusal else [])
 
 
 @logic

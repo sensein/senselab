@@ -23,7 +23,7 @@ from typing import Any, Final, Literal, NamedTuple, get_args
 import numpy
 from senselab_worker.fake import FakeFaults, injected
 from senselab_worker.faults import ContentFault, InfrastructureFault
-from senselab_worker.precision import check_module
+from senselab_worker.precision import PrecisionMismatch, check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
@@ -423,7 +423,11 @@ def _dyad(item: dict[str, Any], faults: FakeFaults) -> tuple[numpy.ndarray, tupl
 def _frames_of(
     state: State, item: dict[str, Any], faults: FakeFaults, backchannel: bool, checkpoint: Checkpoint
 ) -> dict[str, Any]:
-    """Return the `{"outputs": {"frames": <intervals@3.0 wire form>}}` of `item`, or its typed fault."""
+    """Return the `{"outputs": {"frames": <intervals@3.0 wire form>}}` of `item`, or its typed fault.
+
+    Raises:
+        PrecisionMismatch: as `Models.build`.
+    """
     try:
         samples, names, clock_id = _dyad(item, faults)
         measures = (*VAP_MEASURES, BACKCHANNEL_MEASURE) if backchannel else VAP_MEASURES
@@ -434,6 +438,8 @@ def _frames_of(
         ends = [start + FRAME_NS for start in starts]
         columns = [f"{m}.{speaker}" for m in measures for speaker in names]
         return {"outputs": {"frames": scores_wire(starts, ends, values, columns, clock_id, FRAME_NS)}}
+    except PrecisionMismatch:
+        raise
     except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
         return {"error": exc}
 

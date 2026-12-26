@@ -60,7 +60,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="7",
+    version="8",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -68,7 +68,7 @@ class TransformersParams(BackendParams):
     min_input_ns=MIN_INPUT_NS,
     output_affecting=("batch_formation",),
     devices=("cuda", "cpu"),
-    precision={"cuda": "float16", "cpu": "float16"},
+    precision={"cuda": "float16", "cpu": "float32"},
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
     params=TransformersParams,

@@ -18,9 +18,8 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import UnsupportedInput
-from senselab_worker.precision import check_module
+from senselab_worker.precision import EXACT, check_module, computing
 
-from senselab.float32 import exact_float32
 from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames, stride_or_refuse
 
@@ -99,7 +98,7 @@ class Encoder:
         import torch  # noqa: PLC0415 - loads when the encoder is built
 
         pixels = self.preprocess(clip).to(self.device)
-        with exact_float32(), torch.inference_mode():
+        with computing(EXACT), torch.inference_mode():
             states = self.model(pixel_values_videos=pixels, **self._extra).last_hidden_state
             pooled = states.mean(dim=1, dtype=torch.float64).squeeze(0)
         return numpy.asarray(pooled.cpu().numpy(), dtype=numpy.float32)

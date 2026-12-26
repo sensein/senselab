@@ -18,7 +18,7 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     worker=WORKER_MODULE,
     min_input_ns=MIN_INPUT_NS,
     data_sources=(PROFILE_FILE,),
-    **{**TRANSFORMERS_HOST, "version": "4"},
+    **{**TRANSFORMERS_HOST, "version": "4", "precision": {"cuda": "float32", "cpu": "float32"}},
 )
 class Transformers:
     """A transformers audio encoder over the pinned catalogue model it is called with; each item is encoded alone.

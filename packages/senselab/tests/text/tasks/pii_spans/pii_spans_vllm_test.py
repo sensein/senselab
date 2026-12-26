@@ -38,6 +38,7 @@ from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass
+from senselab_worker.precision import PrecisionMismatch
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 
@@ -254,7 +255,7 @@ def test_call_fails_the_item_when_the_answer_is_not_spans(
 @pytest.mark.logic
 def test_load_takes_a_pinned_model_with_a_server_or_the_stub() -> None:
     """A model without its running server, a ref, an unknown key and both stub and model are refused."""
-    model = {"source": "hf", "id": engine.MODEL_ID, "identity": ENTRY.revision}
+    model = {"source": "hf", "id": engine.MODEL_ID, "identity": ENTRY.revision, "precision": "w4a16"}
     for init in (
         {"model": model, "dtype": "bfloat16"},
         {"model": model, "server": object()},
@@ -267,6 +268,29 @@ def test_load_takes_a_pinned_model_with_a_server_or_the_stub() -> None:
             worker.load(init)
     assert isinstance(worker.load({"stub": True}).model, engine.StubModel)
     assert isinstance(worker.load({"model": model, "dtype": "bfloat16", "server": object()}).model, worker.ServerModel)
+
+
+@pytest.mark.logic
+def test_a_model_without_a_catalogue_record_is_served_only_unquantized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its `config.json` at its commit says whether it is quantized; a recorded model's is not read."""
+    asked: list[tuple[str, str, str]] = []
+
+    def download(name: str, file: str, *, revision: str) -> str:
+        asked.append((name, file, revision))
+        return str(tmp_path / "config.json")
+
+    monkeypatch.setattr("huggingface_hub.hf_hub_download", download)
+    model = {"source": "hf", "id": "org/new", "identity": "0" * 40}
+    init = {"model": model, "dtype": "bfloat16", "server": object()}
+    (tmp_path / "config.json").write_text(json.dumps({"text_config": {"hidden_size": 8}}))
+    assert isinstance(worker.load(init).model, worker.ServerModel)
+    (tmp_path / "config.json").write_text(json.dumps({"text_config": {"quantization_config": {"bits": 4}}}))
+    with pytest.raises(PrecisionMismatch, match="org/new is quantized"):
+        worker.load(init)
+    worker.load({**init, "model": {**model, "precision": "w4a16"}})
+    assert asked == [("org/new", "config.json", "0" * 40)] * 2
 
 
 @pytest.mark.contract

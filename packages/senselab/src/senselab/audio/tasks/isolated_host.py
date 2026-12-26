@@ -4,7 +4,7 @@ from typing import Any
 
 ISOLATED_CUDA_CPU: dict[str, Any] = {
     "devices": ("cuda", "cpu"),
-    "precision": {"cuda": "float32", "cpu": "float32"},
+    "precision": {"cuda": "float32/tf32-conv", "cpu": "float32"},
     "batch_invariant": True,
     "load_stub": {"stub": True, "device": "cpu"},
 }

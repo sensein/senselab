@@ -10,7 +10,7 @@ TRANSFORMERS_HOST: dict[str, Any] = {
     "stack": "transformers",
     "env": Env.host(),
     "devices": ("cuda", "cpu"),
-    "precision": {"cuda": "float32", "cpu": "float32"},
+    "precision": {"cuda": "float32/tf32-conv", "cpu": "float32"},
     "load_stub": {"stub": True, "device": "cpu"},
     "batch_invariant": True,
     "requirements": ("transformers>=5.8", "torch>=2.4", "numpy"),

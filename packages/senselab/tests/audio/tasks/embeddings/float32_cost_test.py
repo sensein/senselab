@@ -9,7 +9,7 @@ import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.embeddings import transformers as tf
-from senselab.float32 import exact_float32
+from senselab_worker.precision import EXACT, computing
 
 torch = pytest.importorskip("torch")
 
@@ -47,7 +47,7 @@ def test_the_cost_of_the_forward_without_tf32(model: str, layers: str) -> None:
     def forward() -> object:
         return encoder.model(features, output_hidden_states=layers == "all")
 
-    exact = _median_seconds(forward, exact_float32)
+    exact = _median_seconds(forward, lambda: computing(EXACT))
     process = _median_seconds(forward, nullcontext)
     print(f"float32 cost {model} layers={layers}: TF32 off {exact * 1e3:.1f} ms, process flags {process * 1e3:.1f} ms")
     assert exact > 0 and process > 0

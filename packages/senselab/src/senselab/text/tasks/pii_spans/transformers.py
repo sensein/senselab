@@ -24,10 +24,11 @@ class Generator:
     def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the snapshot at the model's commit and load the tokenizer and weights from that local copy.
 
-        `dtype` is what the quantized weights compute in.
+        `dtype` is what the weights are in, or compute in when quantized.
 
         Raises:
-            PrecisionMismatch: the model is not a quantized one that computes in `dtype`.
+            PrecisionMismatch: the model does not run in `dtype`, or is quantized with no `precision` in `model`, or not
+                quantized with one.
         """
         import torch  # noqa: PLC0415 - loads when the generator is built
         from huggingface_hub import snapshot_download  # noqa: PLC0415 - loads when the generator is built
@@ -39,7 +40,7 @@ class Generator:
             snapshot, dtype=getattr(torch, dtype), device_map="auto" if device == "cuda" else device
         )
         self.model.train(False)
-        check_module(self.model, dtype, str(model["id"]), quantized=True)
+        check_module(self.model, dtype, str(model["id"]), quantized="precision" in model)
 
     def generate(self, prompt: str) -> str:
         """Return the model's greedy answer to `prompt`, at most `MAX_NEW_TOKENS` tokens."""

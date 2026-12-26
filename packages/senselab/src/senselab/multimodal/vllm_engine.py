@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Generic, NamedTuple, TypeVar
 
 from senselab_worker.faults import InfrastructureFault
-from senselab_worker.precision import PrecisionMismatch, check_precision
+from senselab_worker.precision import PrecisionMismatch, check_precision, check_quantized
 
 __all__ = [
     "LENGTH_REFUSALS",
@@ -69,7 +69,7 @@ class OfflineEngine:
         """Start the engine of hub model `model` (`id`, `identity` a 40-hex commit) in `dtype` with the `settings`.
 
         Raises:
-            PrecisionMismatch: the engine runs in another dtype, or the checkpoint is quantized.
+            PrecisionMismatch: the engine runs in another dtype, or the checkpoint is quantized; it is shut down.
         """
         os.environ["VLLM_USE_FLASHINFER_SAMPLER"] = "1" if settings["flashinfer_sampler"] else "0"
         from transformers import AutoProcessor  # noqa: PLC0415 - loads with the engine
@@ -80,10 +80,13 @@ class OfflineEngine:
         self.processor = processors.from_pretrained(name, revision=commit)
         engine = {k: v for k, v in settings.items() if k != "flashinfer_sampler"}
         self.llm = LLM(model=name, revision=commit, tokenizer_revision=commit, seed=0, dtype=dtype, **engine)
-        built = self.llm.llm_engine.model_config
-        if built.quantization is not None:
-            raise PrecisionMismatch(f"{name} is quantized ({built.quantization}), against what its backend declares")
-        check_precision([built.dtype], dtype, name)
+        started = self.llm.llm_engine
+        try:
+            check_quantized(started.model_config.quantization is not None, False, name)
+            check_precision([started.model_config.dtype], dtype, name)
+        except PrecisionMismatch:
+            started.engine_core.shutdown()
+            raise
 
     def generate(
         self, request: Mapping[str, Any], schema: Mapping[str, Any], max_new_tokens: int, what: str

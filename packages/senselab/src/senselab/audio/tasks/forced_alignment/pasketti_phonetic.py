@@ -43,8 +43,6 @@ RECEPTIVE_FIELD_SAMPLES = 400
 MIN_INPUT_NS = RECEPTIVE_FIELD_SAMPLES * NS_PER_S // EXPECTED_RATE
 MAX_INPUT_SAMPLES = 30 * EXPECTED_RATE
 """The longest span of one segment: 30 s, its training length."""
-DTYPE = "float32"
-"""The only precision the model runs in: its relative position bias gives NaNs in half precision."""
 BLANK = "<blank>"
 FILES = ("config.json", "model.safetensors", "preprocessor_config.json", "vocab.json")
 STUB_STEP_SAMPLES = 320
@@ -127,13 +125,13 @@ def state_bytes(state: State) -> int:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `language` (English or none) and `backend_params` (`dtype`, `float32` only). Each segment
-    is recognised in its own span, or in all the audio when it has none, among `MARGIN_SAMPLES` of the audio around it
-    (noise where the recording ends). A word that reaches into that context has no span and one that lies only in it is
-    dropped (`confine`); a segment that holds no phone has no words.
+    `params` holds the task's `language` (English or none) and no `backend_params`. Each segment is recognised in
+    its own span, or in all the audio when it has none, among `MARGIN_SAMPLES` of the audio around it (noise where the
+    recording ends). A word that reaches into that context has no span and one that lies only in it is dropped
+    (`confine`); a segment that holds no phone has no words.
 
     Raises:
-        ValueError: on a language other than English, a `dtype` other than `float32`, or an unknown backend param.
+        ValueError: on a language other than English, or any backend param.
     """
     _check_params(params)
 
@@ -151,12 +149,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 def _check_params(params: Mapping[str, Any]) -> None:
     if params.get("language") not in (None, "en"):
         raise ValueError(f"pasketti-phonetic takes English, got language {params['language']!r}")
-    given = dict(params.get("backend_params") or {})
-    unknown = sorted(set(given) - {"dtype"})
-    if unknown:
-        raise ValueError(f"unknown backend params {unknown}; known: ['dtype']")
-    if given.get("dtype", DTYPE) != DTYPE:
-        raise ValueError(f"pasketti-phonetic runs in {DTYPE} only, got dtype {given['dtype']!r}")
+    if given := sorted(params.get("backend_params") or {}):
+        raise ValueError(f"pasketti-phonetic takes no backend params, got {given}")
 
 
 def _recognise(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library
