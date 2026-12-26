@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from senselab._api.describe import describe
+from senselab.evaluation.resampling import rare_failures
 from senselab.reference import _api, _render, _site, _specs
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -153,6 +154,13 @@ def test_evaluation_page_has_an_entry_for_every_exported_name() -> None:
     """Nothing `senselab.evaluation` exports is missing from the page."""
     page = importlib.import_module("senselab.reference.evaluation").__doc__ or ""
     assert not [name for name in senselab.evaluation.__all__ if not re.search(rf"^#+ `.*\b{name}\b.*`$", page, re.M)]
+
+
+@pytest.mark.contract
+def test_evaluation_page_gives_the_limit_of_an_interval_as_a_comparison_does() -> None:
+    """The page and the note of a comparison are one sentence."""
+    page = importlib.import_module("senselab.reference.evaluation").__doc__ or ""
+    assert rare_failures() in " ".join(page.split())
 
 
 @pytest.mark.contract

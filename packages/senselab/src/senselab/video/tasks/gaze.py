@@ -86,8 +86,11 @@ class Gaze:
     every row, so for a call run this task once per person's camera, on that tile's rows; it runs no model. The tiles
     share the recording's clock, but each picture came with a delay of its own, which is not known.
 
-    Limit: the head's angles are measured from the camera's axis, so a person at the side of the picture who looks at
-    the camera can score lower than one in the middle. Set `target_yaw_deg` for a person who sits there.
+    Limit: the head's angles hold about half of the direction from the camera to the face, so a person off the middle of
+    the picture who looks at the camera scores too low: 20 degrees off, the head reads 10 degrees away, and the score is
+    about 0.6 at best. For a person who stays there, set `target_yaw_deg` and `target_pitch_deg` to half of that
+    direction, positive yaw on the right side of the picture and negative pitch above its middle. In a tile that shows
+    only part of the camera's picture, the camera's middle is not the tile's.
 
     `faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up) and `gaze_yaw` (to
     the person's right) in degrees, and `toward_camera`, `exp(-d^2 / (2 sigma_deg^2))` for a gaze `d` degrees from

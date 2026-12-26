@@ -330,6 +330,7 @@ def test_the_evaluation_question_links_to_the_evaluation_reference() -> None:
     """A reader asking how well a model does finds `senselab.evaluation` and its reference page."""
     section = _pages()["index.html"].markdown.split('<a id="evaluating-models"></a>')[1].split("<a id=")[0]
     assert "`sl.evaluation`" in section
+    assert "`classification_report`" in section and "`compare`" in section and "sl.evaluation.compare(" in section
     assert "(api/senselab/reference/evaluation.html)" in section
     assert importlib.util.find_spec("senselab.reference.evaluation") is not None
 

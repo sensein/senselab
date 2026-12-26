@@ -118,7 +118,7 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head (Phase 4 Task 14); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
 | #646, #636, #625 | `video/tasks/` | left on 1.x; Phase 5 |
-| #645 | `utils/evaluation/`, `utils/data_structures/events*` | left on 1.x; events superseded by kernel `Events`/`Intervals` |
+| #645 | `utils/evaluation/`, `utils/data_structures/events*` | in part: `senselab.evaluation` carries its `Table`, split check and `classification_report` (#898) and its group bootstrap, used by `compare` (#912); intervals in the report, tests between models, making splits and the probe follow (#898, #907, #908); its CLI and export are dropped; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
 ## Moving a use case

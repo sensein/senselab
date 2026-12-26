@@ -6,7 +6,7 @@ from them; a contract test checks that they cover every declared task, output po
 """
 
 from senselab._api.information import audio, conversation, other, signal
-from senselab._api.information.types import About, Output, PipelineAbout, Question
+from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout, Question
 
 QUESTIONS = (
     Question(
@@ -81,9 +81,12 @@ QUESTIONS = (
         id="evaluating-models",
         question="How well does a model do on my data?",
         answer="Standard error measures against a reference: word error rate, diarization error rate, equal error "
-        "rate, span F1 and interval and event detection scores. For predictions made anywhere, such as a classifier "
-        "of your own, `sl.evaluation` checks the split and reports the scores beside chance "
-        "([evaluation reference](api/senselab/reference/evaluation.html)).",
+        "rate, span F1 and interval and event detection scores. `sl.evaluation` judges on your data "
+        "([evaluation reference](api/senselab/reference/evaluation.html)): `classification_report` takes predictions "
+        "made anywhere, such as a classifier of your own, checks the split and gives the scores beside chance; "
+        "`compare` runs several tools on your recordings and gives each one's score, the differences between them "
+        "with intervals over people, and every failure.",
+        note=f"Two tools on your own recordings:\n\n```python\n{CODE_EXAMPLES['evaluation.compare']}```",
     ),
 )
 """The questions the docs are organized by, in reading order."""

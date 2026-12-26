@@ -415,8 +415,9 @@ ABOUT: dict[str, About] = {
             _TWO_PEOPLE,
             _CAMERAS,
             "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
-            "angles are estimates for an assumed camera and a face of standard size. They change with the face's place "
-            "in the tile: compare them within one tile, for a face that stays about where it is.",
+            "angles are estimates for an assumed camera and a face of standard size. A head that keeps facing the "
+            "camera reads as turned about 5 degrees for each 10 degrees it is off the middle of the picture: compare "
+            "them within one tile, for a face that stays about where it is.",
             _UNTESTED,
             "No build for Linux on ARM or for Macs with an Intel processor.",
         ),
@@ -440,8 +441,9 @@ ABOUT: dict[str, About] = {
             _CAMERAS,
             "The target applies to every row: for a call, run the task once per person's camera, on that tile's rows. "
             "It runs no model.",
-            "A person at the side of the picture who looks at the camera can score lower than one in the middle; set "
-            "`target_yaw_deg` for them.",
+            "A person off the middle of the picture who looks at the camera scores too low: about 0.6 at best when "
+            "20 degrees off. For a person who stays there, set `target_yaw_deg` and `target_pitch_deg` to half "
+            "of that direction.",
             "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
             "looks at the screen.",
         ),

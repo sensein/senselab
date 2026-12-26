@@ -59,9 +59,13 @@ class FaceLandmarks:
     photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's
     longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.
 
-    Limit: the head's position and angles are estimates for an assumed camera and a face of standard size. They depend
-    on the tile's shape and on the face's place in it: one face read as turned 35 degrees at the left of a tile, 23 in
-    the middle and 13 at the right. Compare them within one tile, for a face that stays about where it is.
+    Limit: the head's position and angles are estimates for a face of standard size and an assumed camera, whose picture
+    is the whole tile and spans 63 degrees from top to bottom. The angles hold about half of the direction from that
+    camera to the face. A head that keeps facing the camera reads as turned 5 degrees to its right for each 10 degrees
+    it is right of the middle of the picture, to its left on the left side, and 5 degrees down for each 10 above the
+    middle. Compare them within one tile, for a face that stays about where it is. The head angles of
+    `video.facial_affect` changed by less than 4 degrees in the same test, one photograph up to 35 degrees off the
+    middle.
 
     Limit: tested on one photograph of one adult, not on children, dark scenes or side views.
 

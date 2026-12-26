@@ -1,4 +1,4 @@
-# The multi-line code examples the docs pages show, by task name, and the packaged pipeline's template.
+# The multi-line code examples the docs pages show, by task name, a comparison of tools, and the packaged pipeline's template.
 audio.embedding_mean: |
   import senselab as sl
 
@@ -21,6 +21,26 @@ audio.speaker_enrollment: |
   paths = ["rec1.wav", "rec2.wav"]  # one speaker's recordings
   dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
   results = sl.run(pipeline, dataset)
+evaluation.compare: |
+  import senselab as sl
+
+  recordings = sl.Dataset.from_records(
+      [
+          {"id": "rec-01", "entities": {"speaker": "ann"}, "inputs": {"audio": "rec-01.wav"}},
+          {"id": "rec-02", "entities": {"speaker": "bob"}, "inputs": {"audio": "rec-02.wav"}},
+      ]
+  )
+  result = sl.evaluation.compare(
+      {
+          "whisper": sl.audio.SpeechToText(),
+          "vendor": {"rec-01": "good morning", "rec-02": "how are you"},  # outputs you already have
+      },
+      recordings,
+      metric=sl.metrics.Wer(),
+      references={"rec-01": "good morning", "rec-02": "how are you today"},
+      group="speaker",  # the person in each recording, for the intervals
+  )
+  print(result)
 packaged_pipeline: |
   from pathlib import Path
 

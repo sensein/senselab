@@ -320,6 +320,10 @@ class _Opened(fake_av.Container):
             self.at += 1
             yield self.pictures[self.at - 1]
 
+    def demux(self, stream: fake_av.Stream) -> Iterator[Any]:
+        for at in range(self.at, len(self.pictures)):
+            yield SimpleNamespace(dts=100 * at, size=1, pos=at)
+
 
 UPRIGHT, LEFT, OVER, RIGHT = (1, 0, 0, 1), (0, -1, 1, 0), (-1, 0, 0, -1), (0, 1, -1, 0)
 """The display matrices of a frame turned by 0, 90, 180 and 270 degrees counterclockwise."""
