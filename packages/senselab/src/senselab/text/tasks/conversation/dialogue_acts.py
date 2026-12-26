@@ -25,7 +25,7 @@ SOURCES = (*DATA_SOURCES, ACTS_FILE)
 QUESTIONS = frozenset({"wh_question", "yes_no_question", "declarative_question"})
 RESPONSES = frozenset({"backchannel", "agreement"})
 _SUBSTANTIVE = QUESTIONS | {"directive", "statement"}
-BACKCHANNEL = ("backchannel", 0.9)
+BACKCHANNEL = ("backchannel", float(ACT_SETTINGS["backchannel_confidence"]))
 """The act and confidence of a contribution that is a backchannel."""
 
 Label = tuple[str, float]

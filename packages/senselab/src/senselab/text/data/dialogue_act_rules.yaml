@@ -1,0 +1,45 @@
+# The numbers the backend rules of text.dialogue_acts reads.
+
+# The most words of an utterance read as a bare response.
+response_max_words: 3
+
+# The confidence of each rule: how strongly it suggests its act, from 0 to 1. It is not a probability.
+confidences:
+  # A question word first, before a question mark.
+  wh_question: 0.9
+  # A question word first, with no final mark.
+  wh_question_unmarked: 0.6
+  # A question word later, before a question mark.
+  wh_question_inside: 0.7
+  # A directive phrase or "please" first.
+  directive_opening: 0.8
+  # An imperative verb first, or "please" later.
+  directive_word: 0.7
+  # An auxiliary verb first, before a question mark.
+  yes_no_question: 0.9
+  # An auxiliary verb first, with no final mark.
+  yes_no_question_unmarked: 0.6
+  # A question mark and no other sign of a question.
+  declarative_question: 0.8
+  # A phrase of thanks.
+  thanking: 0.9
+  # A phrase of apology.
+  apology: 0.9
+  # A greeting first, or a closing phrase.
+  greeting_closing: 0.85
+  # A disagreement phrase first, in a bare response.
+  disagreement_bare: 0.7
+  # A disagreement phrase first, in a longer utterance.
+  disagreement: 0.6
+  # A bare response of agreement after a question.
+  agreement_after_question: 0.7
+  # An agreement phrase.
+  agreement: 0.6
+  # A bare response of backchannel words.
+  backchannel: 0.7
+  # Only fillers, all of them backchannel words.
+  backchannel_filler: 0.5
+  # No other rule holds.
+  statement: 0.3
+  # Only fillers.
+  statement_filler: 0.1

@@ -11,6 +11,7 @@ from conversation_fixture import Line, column, of, run, said
 from senselab._api.packaged import CATALOGUE, PACKAGED
 from senselab.text.tasks.conversation import dialogue_acts_rules, dialogue_acts_vllm
 from senselab.text.tasks.conversation.dialogue_acts import ACTS
+from senselab.text.tasks.conversation.dialogue_acts_rules import CONFIDENCES, RULES
 from senselab.text.tasks.conversation.dialogue_acts_vllm_backend import VllmParams
 from senselab_core.kernel.results import Intervals
 from senselab_core.runtime.call import TaskCall
@@ -53,6 +54,46 @@ def _acts(*lines: Line, **params: Any) -> dict[str, Any]:  # noqa: ANN401
 def test_a_rule_reads_the_opening_the_cues_and_the_punctuation(text: str, act: str) -> None:
     """One utterance alone, by the first rule that holds."""
     assert _acts(("A", 0.0, 2.0, text))["acts"].label.tolist() == [act]
+
+
+RULE_CASES = {
+    "wh_question": "What do you do for work?",
+    "wh_question_unmarked": "so where did you grow up",
+    "wh_question_inside": "And you went there for what?",
+    "directive_opening": "Could you tell me about it?",
+    "directive_word": "Close the door please now.",
+    "yes_no_question": "Do you have any siblings?",
+    "yes_no_question_unmarked": "do you have any siblings",
+    "declarative_question": "You moved here last year?",
+    "thanking": "Thank you for coming.",
+    "apology": "I am sorry about that.",
+    "greeting_closing": "Hello there everyone.",
+    "disagreement_bare": "No.",
+    "disagreement": "No I went alone.",
+    "agreement": "I agree with all of it.",
+    "backchannel": "Okay.",
+    "backchannel_filler": "Hmm.",
+    "statement": "The town was small.",
+    "statement_filler": "Um.",
+}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("rule", sorted(CONFIDENCES))
+def test_each_rule_has_the_confidence_the_data_gives_it(rule: str) -> None:
+    """One utterance per rule in the data; the one after a question is the second of two."""
+    lines: list[Line] = [("B", 2.0, 4.0, RULE_CASES.get(rule, "Yes."))]
+    if rule == "agreement_after_question":
+        lines.insert(0, ("A", 0.0, 1.5, "Do you like your job?"))
+    assert column(_acts(*lines)["acts"], "confidence")[-1] == CONFIDENCES[rule]
+
+
+@pytest.mark.logic
+def test_the_data_says_how_long_a_bare_response_is() -> None:
+    """The same word is a backchannel said as often as the limit and a statement said once more."""
+    longest = RULES["response_max_words"]
+    found = [_acts(("A", 0.0, 2.0, " ".join(["okay"] * n)))["acts"].label.tolist() for n in (longest, longest + 1)]
+    assert found == [["backchannel"], ["statement"]]
 
 
 @pytest.mark.logic

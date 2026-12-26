@@ -14,6 +14,9 @@ acts:
   backchannel: A listener's short response that shows attention and takes no turn.
   statement: Gives information, an opinion or an answer, or anything no other act covers.
 
+# The confidence of the act of a contribution text.turns marked as a backchannel, from 0 to 1. It is not a probability.
+backchannel_confidence: 0.9
+
 # What the model is told, before the acts.
 instruction: >-
   You label the dialogue act of utterances in a transcribed conversation. Read each utterance in its context and
