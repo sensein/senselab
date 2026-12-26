@@ -17,9 +17,10 @@ class FacialAffect:
     """Score the expression of a face in each tile of a video: emotions, valence, arousal, action units.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
-    without a box being the whole frame. `affect` has a row per tile and analysed frame, labelled by the tile, from
-    the frame's time to the next one's. A tile with no face found is a row with `face_present` 0 and its measures
-    missing (NaN); a frame that was not analysed has no row.
+    without a box being the whole frame. `affect` has a row per tile and analysed frame, labelled by the tile, from the
+    frame's time to the next one's. A tile with no face found is a row with `face_present` 0 and its measures missing
+    (NaN); a frame that was not analysed has no row. The frames looked at are the first at or after each instant of the
+    rate `fps`, 2 frames a second when none is given, or every frame of a slower video.
 
     `face` says which face is measured: the largest in each frame, or each (`all`), when rows of a tile overlap in time.
     With two people in a tile the largest can be another person from one frame to the next. `video.face_landmarks`

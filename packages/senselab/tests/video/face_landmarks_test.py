@@ -10,6 +10,7 @@ import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
 from senselab.video.tasks.face_landmarks import mediapipe as worker
+from senselab.video.tasks.face_landmarks.api import FaceLandmarks
 from senselab.video.tasks.face_landmarks.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
@@ -240,6 +241,12 @@ def test_with_no_rate_it_is_the_settings_one() -> None:
     item = _item("a", [("T0", (0, 25 * STEP), (0, 0, 16, 16))], frames=25)
     given, asked = (_faces(_run([item], fps=fps)[0]) for fps in (None, "8"))
     assert given.label.size == 8 == SETTINGS["max_fps"] and numpy.array_equal(given.start_ns, asked.start_ns)
+
+
+@logic
+def test_the_task_states_the_rate_used_when_none_is_given() -> None:
+    """The description names the settings' rate."""
+    assert f"{SETTINGS['max_fps']:g} frames a second when none is given" in " ".join(str(FaceLandmarks.__doc__).split())
 
 
 @logic

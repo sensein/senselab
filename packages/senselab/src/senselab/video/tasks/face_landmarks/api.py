@@ -19,7 +19,8 @@ class FaceLandmarks:
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
     without a box being the whole frame. `faces` has a row per tile and analysed frame, labelled by the tile, from the
     frame's time to the next one's. A tile with no face measured is a row with `face_present` 0 and its measures missing
-    (NaN); a frame that was not analysed has no row.
+    (NaN); a frame that was not analysed has no row. The frames looked at are the first at or after each instant of the
+    rate `fps`, 8 frames a second when none is given, or every frame of a slower video.
 
     `face` says which face is measured. By default it is the one the model follows (`tracked`), smoothed over time: it
     stays on the face it found first while that one is seen, even beside a larger one, and then takes another without a

@@ -11,6 +11,7 @@ import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
 from senselab.video.tasks.facial_affect import pyfeat as worker
+from senselab.video.tasks.facial_affect.api import FacialAffect
 from senselab.video.tasks.facial_affect.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
@@ -204,6 +205,12 @@ def test_a_detector_of_other_columns_is_refused_when_it_is_built() -> None:
     worker.check_names(list(worker.EMOTIONS), list(worker.ACTION_UNITS))
     with pytest.raises(ValueError, match="AU99"):
         worker.check_names(list(worker.EMOTIONS), [*worker.ACTION_UNITS[:-1], "AU99"])
+
+
+@logic
+def test_the_task_states_the_rate_used_when_none_is_given() -> None:
+    """The description names the settings' rate."""
+    assert f"{SETTINGS['max_fps']:g} frames a second when none is given" in " ".join(str(FacialAffect.__doc__).split())
 
 
 @logic
