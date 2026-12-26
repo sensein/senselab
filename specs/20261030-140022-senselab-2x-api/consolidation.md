@@ -665,7 +665,7 @@ counts as neither open nor closed.
 | `near_black_fraction` | `video/tasks/scene_description/cv_metrics.py:80` | `156acfc2` | PR 828 | | the `near_black` thresholds |
 | `find_bars` | `video/tasks/scene_description/cv_metrics.py:113` | `156acfc2` | PR 828 | | the `bars` thresholds |
 | `camera_off_tiles` | `video/tasks/scene_description/cv_metrics.py:148` | `156acfc2` | PR 828 | | the `camera_off` threshold |
-| `count_faces` | `video/tasks/scene_description/cv_metrics.py:178` | `156acfc2` | PR 828 | `min_face_fraction=0.04` | not ported |
+| `count_faces` | `video/tasks/scene_description/cv_metrics.py:178` | `156acfc2` | PR 828 | `min_face_fraction=0.04` | capability covered by `video.facial_affect` (#834, `n_faces`); a count-only task is #866 |
 
 ### C-57: `video.describe_scene`
 
@@ -677,12 +677,17 @@ counts as neither open nor closed.
 | `TransformersVLMBackend` | `video/tasks/scene_description/backends.py:249` | `156acfc2` | PR 828 | | `DEFAULT_TRANSFORMERS_MODEL="Qwen/Qwen3-VL-4B-Instruct"` |
 | `MLXVLMBackend` | `video/tasks/scene_description/backends.py:155` | `156acfc2` | #831 | | `DEFAULT_MLX_MODEL`, `_MLX_REQUIREMENTS`, `_MLX_PYTHON`, `_MLX_LOAD_TIMEOUT_S`, `_MLX_REQUEST_TIMEOUT_S` |
 | `describe_video_scene` | `video/tasks/scene_description/api.py:71` | `156acfc2` | PR 828 | | |
+| `describe_video_scenes` | `video/tasks/scene_description/api.py:160` | `156acfc2` | PR 828 | | |
+| `default_backend` | `video/tasks/scene_description/backends.py:349` | `156acfc2` | #831 | | the MLX/transformers choice, with #831 (MLX backend) |
 
 ### C-58: `signal.changes`
 
 | Member | At | Mark | Owner | Former defaults | Constants |
 |---|---|---|---|---|---|
 | `change_points` | `video/tasks/scene_description/aggregation.py:182` | `156acfc2` | PR 828 | `names=CHANGE_FIELDS` | `CHANGE_FIELDS=("layout", "n_tiles", "any_other_people_present")` |
+| `summarise_categorical` | `video/tasks/scene_description/aggregation.py:138` | `156acfc2` | PR 828 | | |
+| `summarise_numeric` | `video/tasks/scene_description/aggregation.py:159` | `156acfc2` | PR 828 | | |
+| `aggregate` | `video/tasks/scene_description/aggregation.py:212` | `156acfc2` | PR 828 | | |
 
 ## Candidates found distinct or not a task
 
