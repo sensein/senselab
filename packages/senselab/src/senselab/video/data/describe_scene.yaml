@@ -1,0 +1,52 @@
+format: describe-scene-settings@1.0
+# The packaged settings of `video.describe_scene`.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# The described frame is reduced to this many pixels on its longer side.
+long_side_px: 896
+# The most tokens of one reply.
+max_new_tokens: 3072
+# The most participant tiles of one reply.
+max_tiles: 25
+# The most characters of the remark.
+max_notes_chars: 500
+prompt:
+  # The wording's number; a changed text takes the next.
+  version: 1
+  # The reply's shape, as the prompts state it for `{schema}`.
+  schema_text: |-
+    {
+      "layout": "gallery" | "speaker_view" | "screen_share" | "single" | "other",
+      "n_tiles": <integer, number of participant video tiles; 1 if a single view>,
+      "tiles": [
+        {
+          "camera_on": <true | false>,
+          "n_people_visible": <integer>,
+          "setting": "home" | "office" | "clinic" | "vehicle" | "outdoors" | "classroom" | "other" | "unknown",
+          "background_type": "real" | "virtual" | "blurred" | "unknown",
+          "lighting": "good" | "dim" | "backlit" | "uneven" | "unknown",
+          "other_people_present": <true | false>,
+          "distractions": [zero or more of "pets", "children", "tv_screen", "phone_use", "eating",
+                           "moving_background", "noise_source_visible"; or ["none"]],
+          "head_framing": "centered" | "partial" | "off_frame"
+        }
+      ],
+      "notes": "<one short sentence>"
+    }
+  # What is asked of the frame.
+  describe: |-
+    This image is one frame of a recorded video call or video interview. Describe the visible environment of each participant tile.
+    Return STRICT JSON only, on a single line without indentation (no markdown, no code fences, no commentary), matching exactly this schema:
+    {schema}
+    Rules: list one entry in "tiles" per participant tile, the largest tile first; a frame showing one person or one camera view is layout "single" with one tile. A tile showing only a name, initials or an avatar has camera_on false, n_people_visible 0, setting, background_type and lighting "unknown", and head_framing "off_frame". "other_people_present" means someone besides the tile's main participant is visible, so it is true whenever n_people_visible is greater than 1. Use only the listed values.
+  # What is asked, without the frame, of a reply that is not valid.
+  repair: |-
+    The text below was supposed to be JSON matching this schema:
+    {schema}
+    It failed validation with this error:
+    {error}
+    Text:
+    {text}
+    Return only the corrected JSON object, no markdown and no commentary.
+  # The most characters of the error, and of the reply, that the repair prompt quotes.
+  repair_max_chars: 8192

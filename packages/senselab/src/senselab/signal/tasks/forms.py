@@ -1,9 +1,11 @@
 """The forms the signal tasks' contract inputs take, each made of any value of the port's type (`input_forms`)."""
 
 import math
+from collections.abc import Sequence
 from typing import Any
 
 import numpy
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording, RegularGroup
 
@@ -52,6 +54,11 @@ def short_gaps(turns: Intervals) -> Intervals:
         clock_id=turns.clock_id,
         time_step_ns=turns.time_step_ns,
     )
+
+
+def last_absent(elements: Sequence[Any]) -> list[Any]:
+    """Return `elements` with an absence in place of the last one."""
+    return [*elements[:-1], Absent(cause_class="content", cause="not-measured")]
 
 
 def with_gap(recording: Recording) -> Recording:

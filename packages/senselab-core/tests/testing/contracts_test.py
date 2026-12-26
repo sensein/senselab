@@ -888,6 +888,26 @@ def test_a_form_of_another_type_or_not_deterministic_is_refused(form: str, match
         contract_items(_formed_task(form))
 
 
+def _last_absent(values: list[Any]) -> list[Any]:
+    return [*values[:-1], Absent(cause_class="content", cause="not-measured")]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("mode", ["accept", None])
+def test_a_form_holds_an_absence_only_where_the_task_accepts_one(mode: str | None) -> None:
+    """A list port that accepts absences may have one in its form; on any other port it is of another type."""
+    fields = {"name": "t.formed", "inputs": {"parts": "list[Timed]"}, "absent": {"parts": mode} if mode else {}}
+    fields["input_forms"] = {"parts": f"{__name__}:_last_absent"}
+    spec = _registry(fields, {"task": "t.formed"}).tasks()[0]
+    if mode is None:
+        with pytest.raises(contracts.InputFormError, match=r"t\.formed: .*_last_absent of port 'parts'"):
+            contract_items(spec)
+        return
+    for item in contract_items(spec):
+        kept, absent = (from_wire_form(v) for v in item["inputs"]["parts"])
+        assert isinstance(kept, Intervals) and isinstance(absent, Absent)
+
+
 @pytest.mark.logic
 def test_a_backend_minimum_frame_size_sets_the_side_of_the_generated_batch_videos() -> None:
     """A video input of the batch case is as large as the backend's minimum, rounded up to a whole AVI row."""
