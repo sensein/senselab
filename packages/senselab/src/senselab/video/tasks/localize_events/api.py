@@ -201,6 +201,10 @@ class LocalizeEvents:
     of 41. Sizes between 640x360 and 1280x720 are not measured. Reduce a larger video first (`video.standardize` with
     `resolution=640`). A tone was placed within 1 s in 20 of 21 cases at 1280x720.
 
+    Long windows at a low rate are less exact. At 640x360 without sound, both edges were within 1 s in 10 of 21 cases
+    in windows of 58 s at 2 frames a second, where most of the others started 1 to 3 s early, and in 21 of 21 in
+    windows of 20 s at 6 frames a second.
+
     A rotation that the file states, as many phone videos do, is not applied: turn such a
     video upright first (`video.standardize`).
     """

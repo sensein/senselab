@@ -2151,6 +2151,17 @@ had both edges within 1 s. At 640x360 (20 s) 6 of 6 did, and at 320x240 (7 to 40
 the height at every size, and every frame sent was the right one. So the judged silent videos are 640x360. Those of 1280x720 stay: their split is asserted and
 their events are counted without a mark until #883 is settled.
 
+Job 34688372 measured the halves of three candidates at 640x360, each half as a whole video in one window with the test's own events, on one H100:
+
+| Rate | Whole, halves | First half | Second half | Near the split |
+|---|---|---|---|---|
+| 6 fps | 40.1 s, 20 s | 8 of 8 | 8 of 8 | 5 of 5 |
+| 4 fps | 60.2 s, 30 s | 6 of 8 | 8 of 8 | 3 of 5 |
+| 2 fps | 116.2 s, 58 s | 4 of 8 | 3 of 8 | 3 of 5 |
+
+6 fps was taken: 4 fps meets the mark with nothing to spare and 2 fps misses it. At 2 fps, 10 of the 21 replies started 1.1 to 2.6 s early. One of the eight replies at
+6 fps also held an event that was not there, 18.5 to 20.1 s. The test asks for the true events and does not count extra ones.
+
 ## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
 
 Version 2: a regular frame may read before its instant by the shared chooser's tolerance, 0.1 ms or half a tick, where version 1
