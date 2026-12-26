@@ -25,8 +25,11 @@ from senselab_core.runtime.profiles import ExecutionProfile, packaged_profiles
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest
 
 import senselab
+from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
+from senselab.evaluation.results import AGREEMENT_CAVEAT, DisagreementRow, ItemRow, PairRow, ScoreRow
+from senselab.evaluation.tools import ToolRow
 from senselab.reference import _api
 from senselab.reference._render import BADGES, _require_root, exit_checks, table
 
@@ -74,6 +77,64 @@ The input manifest a plan holds:
 
 Fields: {_api.field_names(InputManifest)}.
 """
+
+
+def evaluation_page() -> str:
+    """Return the evaluation reference: `compare`, its settings and its result."""
+    rows = "\n".join(
+        f"### `{row.__name__}`\n\n{_api.doc(row)}\n\nFields: {_api.field_names(row)}.\n"
+        for row in (ScoreRow, PairRow, DisagreementRow, ItemRow, ToolRow)
+    )
+    return f"""{BADGES["2x"]}
+
+How well a tool does what it says changes with the recordings. `senselab.evaluation.compare` runs several tools on your
+own recordings and says how each did, how sure that is, and what became of every recording.
+
+```python
+import senselab as sl
+
+recordings = sl.Dataset.from_records(
+    {{"id": name, "entities": {{"speaker": speaker}}, "inputs": {{"audio": path}}}} for name, speaker, path in my_files
+)
+result = sl.evaluation.compare(
+    {{
+        "whisper": sl.audio.SpeechToText(),  # a packaged task
+        "mine": my_function,                 # called with the path of each recording; returns its text
+        "vendor": {{"rec-01": "good morning"}},  # outputs you already have, by record id
+    }},
+    recordings,
+    metric=sl.metrics.Wer(),
+    references={{"rec-01": "good morning", "rec-02": "how are you"}},
+    group="speaker",
+)
+print(result)
+result.to_frame("disagreements")  # the recordings to listen to first
+```
+
+Without `references` the tools are compared with each other only. {AGREEMENT_CAVEAT}
+
+A function runs in your own process, one recording at a time. A tool that fails on a recording, or that this host cannot
+run, is counted beside its value and does not stop the others.
+
+## Comparing
+
+{_api.entry("senselab.evaluation.compare", evaluation.compare)}
+### Settings
+
+{_api.doc(evaluation.CompareSettings)}
+
+`Resampling`: {_api.doc(evaluation.Resampling)}
+
+### `Tool`
+
+{_api.doc(evaluation.Tool)}
+
+## The result
+
+{_api.doc(evaluation.Comparison)}
+
+{_api.members(evaluation.Comparison, ("to_frame",))}
+{rows}"""
 
 
 def runs_page() -> str:

@@ -13,7 +13,18 @@ from senselab_core.runtime.profiles import ExecutionProfile
 
 import senselab
 
-PAGES = ("tasks", "models", "datasets", "status", "plans", "runs", "executors", "profiles", "librispeech_example")
+PAGES = (
+    "tasks",
+    "models",
+    "datasets",
+    "status",
+    "plans",
+    "runs",
+    "evaluation",
+    "executors",
+    "profiles",
+    "librispeech_example",
+)
 
 
 def _tasks() -> list[str]:

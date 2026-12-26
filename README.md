@@ -47,7 +47,9 @@ environments.
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
   `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
-  ported yet.
+  ported yet. `sl.evaluation.compare` runs several tools on your own recordings (packaged tasks, Python functions, or
+  outputs you already have), scores them by a `metrics.*` task or a function, and reports each tool's value with an
+  interval over people, the differences between tools, the recordings they disagree on, and every failure.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
   2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
   pull-request preview.
