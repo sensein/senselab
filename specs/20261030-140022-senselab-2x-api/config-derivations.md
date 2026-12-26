@@ -1420,7 +1420,8 @@ temporal grid steps (temporal patch 2).
 
 ### min_window_s
 
-1.x's `min_win_s` (4 s): a refused window is halved while each half is at least this long.
+1.x's `min_win_s` (4 s): a refused window is halved if it lasts at least twice this. Since version 4 the split is at an instant, so a half
+may be up to half a period of `fps` shorter.
 
 ### max_new_tokens
 
@@ -1944,10 +1945,7 @@ A rate just under the frames' own must leave some out. 30000/1001 of a 30 fps vi
 The clusters are where the two rates have drifted apart by about half a tick, so that rounding puts one frame before its instant and the
 next after. With no stated rate, 60 frames are enough to confirm 30 fps.
 
-`video.localize_events` sent the same prompts, frames, rates and audio before and after for 165 items at five rates each: seven
-standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks, whole videos and clips, stated and unstated rates, some windows halved
-(`tests/video/localize_requests_fixture.py`, run at 290f6351b for the record). Its version is unchanged, as are those of `video.embeddings` and
-`video.frame_metrics`.
+`video.embeddings` and `video.frame_metrics` keep their versions. The requests of `video.localize_events` are compared in the next section.
 
 ## packages/senselab/src/senselab/video/tasks/localize_events/vllm.py (#841)
 
@@ -1955,6 +1953,29 @@ An instant without a frame is sent the frame on screen then, a step of this task
 `fps` and interleaves the audio by time. With a gap left out, the frames after it would run ahead of the audio, and one mapping of the
 reply's times could not be right for an event seen and an event heard. `held_frames` counts these instants and its spans say where they
 are, so a mostly frozen recording can be told from a normal one.
+
+**Version 4: windows are split at an instant.** The model places frame `j` of a window at the window's start plus `j / fps`. Version 3
+chose a window's frames by the times they read and split a refused window at the middle of its length. The first frame of the
+second half could then lie up to one period after the half's start, and all its frames ran ahead of their sound by that much. With #841 a frame that
+reads early by the tolerance could also fall in the half before its instant: 20 s at 2 fps, with the frame of 10 s reading 44 us early, was
+sent as 21 and 19 frames for 10 s of sound each. Now each frame sent is at its instant, and a refused window is split at the instant nearest its middle. So:
+
+- Every half but the first starts at the instant of its first frame. Frame `j` is at `start + j / fps` exactly, to the rounding of each instant to 1 ns.
+- The sound of both halves is cut at the same time, at the first sample at or after it (`frame_at`), so none is lost or sent twice.
+  The cut is less than one sample after the instant, 0.0625 ms at 16 kHz.
+- Reply times are offset by the same boundary.
+- A half is split again at one of its own instants. One with a single instant, or shorter than twice `min_window_s`, is not split, and the item is
+  `Absent` (`too-long`) as before. Each split leaves fewer instants on both sides, so it ends. A half may be shorter than `min_window_s` by at most half a period.
+- An item's first window starts at the item's zero, not at an instant: a clip cut between two frames has its first frame up to one frame step later.
+  That offset, and the longer one of a clip that starts in a gap, stays in the first window (#847).
+- An instant at or after the item's end is not sent. Version 3 sent it when its frame read just before the end.
+
+The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
+(`tests/video/localize_requests_fixture.py`, first recorded at 290f6351b): seven standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks,
+whole videos and clips, stated and unstated rates. The 165 requests that fit one window are the same. All 660 that were halved moved, for every kind of item:
+the split is at another time and one half has another number of frames. In 144 of them a prompt also states another length, in tenths of a second. As each
+item is halved at some rate, all 165 digests were recorded again. A video of 121 frames has its middle between two instants at nearly every rate; a window
+whose middle is an instant is split as before, unless a frame's read time put it on the other side.
 
 ## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
 

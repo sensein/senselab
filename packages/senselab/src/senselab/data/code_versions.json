@@ -134,9 +134,9 @@
         "senselab.video.tasks.frame_metrics.api": "59a13d429630377254895d2fea3f25885fd1f89dee1977ba8c2976d27ee58902",
         "senselab.video.tasks.frame_metrics.pyav": "7a917c7007f791b957300a8b0cc26e9aced6e480aa8e64d596b16cc7af1d8ac4",
         "senselab.video.tasks.frame_metrics.pyav_backend": "69055ebc6760e0635137b9c969c9126f5c19cfa0639ece73130327984160682c",
-        "senselab.video.tasks.localize_events.api": "7b1fc0c61b63ad7b95c0b7cc09ae03de8c12c85cc721d9a46e3a74a3b09f567f",
+        "senselab.video.tasks.localize_events.api": "7ab3a93400f95c42f30f209419300ea0e608172491788b917ca36a5c70d1ab39",
         "senselab.video.tasks.localize_events.reply": "8aa88d7202543ec579c1f52502bf873f18dfe58156258143281a1be15fda4c11",
-        "senselab.video.tasks.localize_events.vllm": "672b1c0776bcbf3f9dea2443061e9621df699984cf18696103e597bab6589696",
+        "senselab.video.tasks.localize_events.vllm": "1e5381eb4d17ed1b5c13e96a1793970c1d01d847f0c5cb13e665725ce9f9f71f",
         "senselab.video.tasks.localize_events.vllm_backend": "1fde259c20d6a16f12bea2772702a5bc58b7b6d642982da257de7f510e73ca92",
         "senselab.video.tasks.packaged": "b667863c2ec122afa7cb6f83cb9749adec991dd1109bf8fb56d74b76167893f8",
         "senselab.video.tasks.rate": "181b2042dabf2259f9731b27073dddb0ec335da7bee9e247adf906ecfb24787b",
@@ -170,7 +170,7 @@
         "senselab/text/data/classify.yaml": "638422b0cd894d04fcc83a12a0162962b6d387f5be34c8579fab2d502cb30418",
         "senselab/video/data/describe_scene.yaml": "0feb3c31def4cbe8d799266425e5c747bc1869723ce402134fab4923131a121b",
         "senselab/video/data/frame_metrics.yaml": "d8e1317765e5950273b4520a5fbc50bc35c072137add78f2e5c6864a3ba03576",
-        "senselab/video/data/localize_events.yaml": "660d0ca1a5a85986d4919c20f7c0bac17143a637b2beb5765dfde804200c14fa",
+        "senselab/video/data/localize_events.yaml": "5e698349bc0210d29114794b916f81e6c0e13ba5a8b93cf7f35bc202b77b6ea6",
         "senselab/video/data/sample_frames.yaml": "d61fd38decb13143734702eb481b50d797d563a49470366b3e882786bbf74230",
         "senselab/video/data/standardize.yaml": "7c043e93feab684ad8d667db512abb9525914fc2c908d49790644cdd4b7d433b",
         "senselab_core.kernel._base": "4f56fa492a5e2b1b64ba5fbb548f6f00c60ed42f5553226ab7c08b337824b787",
@@ -4001,7 +4001,7 @@
             ]
         },
         "video.localize_events/vllm": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",

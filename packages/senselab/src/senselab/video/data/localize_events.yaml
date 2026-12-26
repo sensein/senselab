@@ -29,7 +29,7 @@ prompt:
 reply_resolution_s: 0.1
 # The frame-sampling rate a call takes when it names none.
 fps: '2'
-# A window the engine refuses as too long is halved while its halves are at least this long, in seconds.
+# A window the engine refuses as too long is halved if it lasts at least twice this, in seconds.
 min_window_s: 4.0
 # The most tokens a reply may take.
 max_new_tokens: 2048

@@ -9,6 +9,8 @@ from typing import Any
 import localize_requests_fixture
 import numpy
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal import frames, vllm_engine, vllm_settings
@@ -37,6 +39,7 @@ from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, InfrastructureFault, UnsupportedInput
 from senselab_worker.files import clip_wire
+from senselab_worker.units import frame_at
 
 logic = pytest.mark.logic
 
@@ -251,11 +254,11 @@ def test_segments_and_points_are_relative_to_the_item_and_split_by_point_labels(
 
 @logic
 def test_refused_window_halved_then_absent() -> None:
-    """A window over the stub's frame limit is halved and its halves rebased; below `min_window_s` it is Absent."""
+    """A window over the stub's limit is halved at an instant, its halves rebased; below `min_window_s` it is Absent."""
     video = _video(96)
     [result] = _run([_item(video, _audio(3.84))], fps="5", min_window_s=0.5)
     segments, _ = _outputs(result)
-    assert segments.start_ns.tolist() == [0, 960_000_000, 1_920_000_000, 2_880_000_000]
+    assert segments.start_ns.tolist() == [0, NS, 2 * NS, 3 * NS]
     assert result["notes"][0]["counts"]["refused"] == 3
     [refused] = _run([_item(video, _audio(3.84))], fps="5", min_window_s=1.0)
     assert refused["outputs"]["segments"]["cause"] == refused["outputs"]["points"]["cause"] == "too-long"
@@ -368,8 +371,8 @@ def test_each_window_carries_its_own_span_of_the_audio() -> None:
     audio["groups"]["audio"]["data"] = numpy.arange(round(3.84 * RATE), dtype=numpy.float32)[None, :]
     worker.handle(state, [_item(_video(96), audio)], params)
     answered = [w for w in seen if w.frames.shape[0] <= worker.STUB_MAX_FRAMES]
-    assert [w.audio.shape[0] for w in answered if w.audio is not None] == [round(0.96 * RATE)] * 4
-    assert [int(w.audio[0]) for w in answered if w.audio is not None] == [round(k * 0.96 * RATE) for k in range(4)]
+    assert [w.audio.shape[0] for w in answered if w.audio is not None] == [RATE, RATE, RATE, round(0.84 * RATE)]
+    assert [int(w.audio[0]) for w in answered if w.audio is not None] == [k * RATE for k in range(4)]
 
 
 @logic
@@ -383,9 +386,9 @@ def test_audio_the_model_does_not_take_is_refused(audio: dict[str, Any]) -> None
 
 @logic
 def test_the_requests_at_every_rate_that_divides_a_constant_frame_rate_are_those_recorded() -> None:
-    """The prompts, frames, rate and audio sent are those of the version that took every `d`th frame.
+    """The prompts, frames, rate and audio sent are those of backend version 4.
 
-    `data/localize_requests.json` is `localize_requests_fixture.py` run at 290f6351b, over standard rates,
+    `data/localize_requests.json` is what `localize_requests_fixture.py` prints, over standard rates,
     container ticks, whole videos and clips, stated and unstated rates, and windows halved.
     """
     recorded = json.loads((Path(__file__).parent / "data" / "localize_requests.json").read_text())
@@ -476,6 +479,93 @@ def test_a_frame_that_reads_just_beyond_the_tolerance_is_recorded_as_passed_over
     assert window.frames.tolist()[:4] == [0, 1, 4, 5]
     assert (note["counts"][worker.PASSED_OVER], note["counts"][worker.LATE_FRAMES]) == (1, 0)
     assert note["spans_ns"][worker.PASSED_OVER] == [[NS, 1040 * MS]]
+
+
+def _uneven_20s(early_ns: int, tick: Fraction) -> frames.Timeline:
+    """25 fps for 20 s with no frame from 3 to 4 s, the frame of 10 s reading `early_ns` before it."""
+    times = [i * STEP for i in range(500) if not 75 < i < 100]
+    times[times.index(10 * NS)] -= early_ns
+    return frames.timeline_of(times, None, tick_ns=tick)
+
+
+SQUARE_AT_START = '[{"label": "square", "start_s": 0.0, "end_s": 0.1}]'
+
+
+@logic
+def test_a_frame_that_reads_early_is_in_the_half_of_its_instant() -> None:
+    """Halved at a frame that reads 44 us early, each half holds its own 20 frames and starts with its audio."""
+    windows, result = _sent(_uneven_20s(44_444, Fraction(NS, 90_000)), "2", SQUARE_AT_START, limit=21)
+    assert [len(w.frames) for w in windows] == [40, 20, 20]
+    assert windows[2].audio is not None and int(windows[2].audio[0]) == 10 * RATE
+    assert _outputs(result)[0].start_ns.tolist() == [0, 10 * NS]
+
+
+@logic
+def test_a_clip_that_ends_on_an_instant_is_not_sent_that_instants_frame() -> None:
+    """A clip of 10 s at 2 fps is sent 20 frames, though it holds a frame that reads early of the instant at its end."""
+    tick = Fraction(NS, 600)
+    source = _uneven_20s(700_000, tick).times_ns
+    line = frames.clip_timeline(source[source < 10 * NS].tolist(), (0, 10 * NS), tick_ns=tick)
+    [window], _ = _sent(line, "2")
+    assert len(window.frames) == 20 and window.audio is not None and window.audio.size == 10 * RATE
+
+
+@logic
+def test_a_60000_1001_clip_is_halved_at_an_instant() -> None:
+    """On 1 ms ticks its middle, 1012 ms, lies between instants: it is split at the nearest, and the sound follows."""
+    rate = Fraction(60000, 1001)
+    times = [round(i * 1000 / rate) * MS for i in range(5, 126)]
+    line = frames.clip_timeline(times, (times[0] - 5 * MS, times[-1] + 17 * MS), rate=rate, tick_ns=MS)
+    windows, result = _sent(line, str(rate), SQUARE_AT_START, limit=70)
+    assert [len(w.frames) for w in windows] == [121, 60, 61]
+    boundary = 5 * MS + round(60 * NS / rate)
+    assert _outputs(result)[0].start_ns.tolist() == [0, boundary]
+    first, second = (w.audio for w in windows[1:])
+    assert first is not None and second is not None and second[0] == first[-1] + 1
+    assert first.size == frame_at(boundary, RATE)
+
+
+@logic
+@settings(max_examples=150, deadline=None)
+@given(
+    rate=st.sampled_from([Fraction(24000, 1001), Fraction(25), Fraction(30000, 1001), Fraction(60000, 1001)]),
+    tick=st.sampled_from([Fraction(1), Fraction(NS, 90_000), Fraction(MS), Fraction(NS, 600)]),
+    dropped=st.sets(st.integers(1, 118), max_size=60),
+    cut_ms=st.none() | st.integers(0, 30),
+    fps=st.sampled_from(["2", "5", "15/2", "10", "30000/1001", "50"]),
+    limit=st.integers(1, 40),
+)
+def test_every_half_starts_at_an_instant_and_its_sound_there(  # noqa: PLR0913 - the parts of an item
+    rate: Fraction, tick: Fraction, dropped: set[int], cut_ms: int | None, fps: str, limit: int
+) -> None:
+    """The windows answered hold every frame and sample once, and each after the first starts at its frame's instant."""
+    times = [round(round(i * NS / rate / tick) * tick) for i in range(120) if i not in dropped]
+    if cut_ms is None:
+        line = frames.timeline_of(times, rate, tick_ns=tick)
+    else:
+        later = [t + cut_ms * MS for t in times]
+        line = frames.clip_timeline(later, (0, later[-1] + STEP), rate=rate, tick_ns=tick)
+    engine = localize_requests_fixture.Recorder(limit, SQUARE_AT_START)
+    result = localize_requests_fixture.sent(line, fps, engine)
+    if "segments" not in result.get("outputs", {}) or result["outputs"]["segments"]["format"] == "absent@1.0":
+        return
+    whole, answered = engine.windows[0], [w for w in engine.windows if len(w.frames) <= limit]
+    sounds = [w.audio for w in answered if w.audio is not None]
+    assert whole.audio is not None and numpy.array_equal(numpy.concatenate(sounds), whole.audio)
+    assert numpy.concatenate([w.frames for w in answered]).tolist() == whole.frames.tolist()
+    sent_frames = numpy.cumsum([len(w.frames) for w in answered[:-1]])
+    starts = [int(line.times_ns[0]) + round(k * NS / Fraction(fps)) for k in sent_frames.tolist()]
+    samples = numpy.cumsum([a.size for a in sounds[:-1]]).tolist()
+    assert samples == [frame_at(t, RATE) for t in starts]
+    assert _outputs(result)[0].start_ns.tolist() == [0, *starts]
+
+
+@logic
+def test_a_window_of_one_instant_that_is_refused_is_too_long() -> None:
+    """There is nothing to split it at, however long it lasts."""
+    engine = localize_requests_fixture.Recorder(0)
+    result = localize_requests_fixture.sent(frames.clip_timeline([0, STEP], (0, 10 * NS)), "1/10", engine)
+    assert result["outputs"]["segments"]["cause"] == "too-long" and len(engine.windows) == 1
 
 
 @logic

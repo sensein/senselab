@@ -1,14 +1,13 @@
 """Worker of backend `vllm` of `video.localize_events`: one `segments` and one `points` wire form per clip.
 
-The item is a `video@3.0` clip (or a whole video) and its source recording's `audio@3.0` audio, or an absent one,
-of which the worker takes the clip's span. Frames are taken at `fps` (`frames.at_rate`) from the clip's span
-alone, and an instant no frame falls in is sent the frame on screen then (`fill`); the audio is mono at the model's
-rate. The engine answers one window at a time, greedy, its reply constrained to the label set by
-a JSON schema, then validated (`reply.parse`); a window it refuses as too long is halved down to `min_window_s`, and
-one still refused makes both outputs `Absent` (`too-long`). The validation counts are the item's `validation` note.
-`load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub engine and the stub frame reader);
-the engine starts at the first request, with the request's engine settings. `vllm`, `transformers` and `av` load
-there.
+The item is a `video@3.0` clip (or a whole video) and its source recording's `audio@3.0` audio, or an absent one, of
+which the worker takes the clip's span. Frames are taken at `fps` (`frames.at_rate`) from the clip's span alone, and an
+instant no frame falls in is sent the frame on screen then (`fill`); the audio is mono at the model's rate. The engine
+answers one window at a time, greedy, its reply constrained to the label set by a JSON schema, then validated
+(`reply.parse`); a window it refuses as too long is halved, at an instant, down to `min_window_s`, and one still
+refused makes both outputs `Absent` (`too-long`). The validation counts are the item's `validation` note. `load` takes
+the pinned model in `init["model"]` (or `"stub": True` for the stub engine and the stub frame reader); the engine
+starts at the first request, with the request's engine settings. `vllm`, `transformers` and `av` load there.
 """
 
 from collections.abc import Mapping
@@ -199,7 +198,7 @@ class Shown(NamedTuple):
     frames: numpy.ndarray
     """The index of the frame of each instant; an instant without one repeats the frame on screen."""
     times_ns: numpy.ndarray
-    """The time of each: the frame's own, or the instant's for a repeated one, in ns from the item's start."""
+    """The instant of each, in ns from the item's start."""
     counts: dict[str, int]
     """How many are repeated (`HELD_FRAMES`), may be a frame late (`LATE_FRAMES`) or had a frame `PASSED_OVER`."""
     spans_ns: dict[str, list[tuple[int, int]]]
@@ -221,8 +220,7 @@ def fill(line: Timeline, fps: Fraction) -> Shown:
     period = NS_PER_S / fps
     after = numpy.array([round(k * period) for k in range(count + 1)], dtype=numpy.int64)
     frames = numpy.searchsorted(source, source[0] + after[:-1], side="right") - 1
-    times = line.times_ns[0] + after
-    frames[taken.instants], times[taken.instants] = taken.frames, line.times_ns[taken.frames]
+    frames[taken.instants] = taken.frames
     held = numpy.ones(count, dtype=bool)
     held[taken.instants] = False
     edges = numpy.flatnonzero(numpy.diff(held, prepend=False, append=False)).reshape(-1, 2)
@@ -233,7 +231,7 @@ def fill(line: Timeline, fps: Fraction) -> Shown:
     )
     return Shown(
         numpy.maximum.accumulate(frames),
-        times[:-1],
+        line.times_ns[0] + after[:-1],
         {HELD_FRAMES: int(held.sum()), LATE_FRAMES: len(late), PASSED_OVER: len(passed_over)},
         {HELD_FRAMES: spans, LATE_FRAMES: late, PASSED_OVER: passed_over},
     )
@@ -255,11 +253,13 @@ class _Item:
     def ask(self, start_ns: int, end_ns: int) -> list[Row]:
         """Return the validated items of window `[start_ns, end_ns)` on the item's clock, halving a refused window.
 
+        It is split at its instant nearest the middle, so each half's sound starts where its first frame is shown.
+
         Raises:
-            Refused: if a window no shorter than `min_window_s` twice over is still refused.
+            Refused: if a refused window is shorter than twice `min_window_s` or holds one instant.
         """
-        times = self.shown.times_ns
-        chosen = self.shown.frames[(times >= start_ns) & (times < end_ns)]
+        within = (self.shown.times_ns >= start_ns) & (self.shown.times_ns < end_ns)
+        chosen, later = self.shown.frames[within], self.shown.times_ns[within][1:]
         audio = None
         if self.audio is not None:
             rate = self.engine.audio_rate
@@ -280,10 +280,11 @@ class _Item:
             text = self.engine.answer(window)
         except Refused:
             half = (end_ns - start_ns) // 2
-            if half < round(Fraction(str(self.params["min_window_s"])) * NS_PER_S):
+            if half < round(Fraction(str(self.params["min_window_s"])) * NS_PER_S) or not later.size:
                 raise
             self.counts["refused"] += 1
-            return self.ask(start_ns, start_ns + half) + self.ask(start_ns + half, end_ns)
+            split = int(later[numpy.abs(later - (start_ns + half)).argmin()])
+            return self.ask(start_ns, split) + self.ask(split, end_ns)
         rows, counts = parse(
             text,
             [name for name, _ in labels],
