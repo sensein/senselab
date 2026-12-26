@@ -33,7 +33,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Events, TextSpans, Transcript
+from senselab_core.kernel.results import Events, Intervals, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, ChannelInfo, PlainText, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -802,6 +802,20 @@ def _constant(audio: Audio) -> Audio:  # noqa: ARG001 - a form that ignores its 
     return fixed
 
 
+def _frames_100ms(intervals: Intervals) -> Intervals:
+    """Return `intervals` with its times floored to 100 ms frames and no values: the form of a framewise port."""
+    frame = 100_000_000
+    return intervals.model_copy(
+        update={
+            "start_ns": intervals.start_ns // frame * frame,
+            "end_ns": intervals.end_ns // frame * frame,
+            "values": None,
+            "value_names": (),
+            "value_units": (),
+        }
+    )
+
+
 def _formed_task(form: str, ports: dict[str, str] | None = None, port: str = "pair") -> TaskSpec:
     inputs = ports or {"pair": "Audio", "whole": "Audio"}
     fields = {"name": "t.formed", "inputs": inputs, "input_forms": {port: f"{__name__}:{form}"}}
@@ -817,6 +831,18 @@ def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
         assert isinstance(audio, Audio) and [c.name for c in audio.channels] == ["left", "right"]
         frames = contracts.video_frames(item["id"], "video")
         assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("ids", [["a", "b", "c"], [f"i{n}" for n in range(8)]])
+def test_generated_split_points_survive_quantising_time_to_100_ms(ids: list[str]) -> None:
+    """The generated boundary spans the 200 ms it is drawn from, so 100 ms frames still tell items apart."""
+    cuts = set()
+    for item in ids:
+        generated = from_wire_form(contracts._intervals(item, "pair"))  # noqa: SLF001
+        assert isinstance(generated, Intervals)
+        cuts.add(int(_frames_100ms(generated).end_ns[0]))
+    assert len(cuts) >= 2
 
 
 @pytest.mark.logic

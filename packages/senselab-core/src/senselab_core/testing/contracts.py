@@ -186,6 +186,9 @@ def _video(item: str, port: str) -> dict[str, Any]:
     return contract_video(item, port, _digits(item, port))
 
 
+_DIGIT_VALUES = 16**4  # `_digits` is four hex digits: 0 .. _DIGIT_VALUES - 1
+
+
 def _digits(item: str, port: str) -> int:
     return int(identity_digest("contract-probe@1", [item, port])[:4], 16)
 
@@ -238,7 +241,7 @@ def _transcript(item: str, port: str) -> dict[str, Any]:
 
 def _intervals(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of two speaker turns with one value column, their boundary set by the item and port."""
-    cut = 400_000_000 + _digits(item, port) % 200_000_000
+    cut = 400_000_000 + _digits(item, port) * (200_000_000 // _DIGIT_VALUES)
     return wire_form(
         Intervals(
             start_ns=[0, cut],
