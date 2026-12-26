@@ -117,7 +117,7 @@
         "senselab.untimed": "49029872882ff39e6a48e1042fa8e0efbe7d2375d532d92b6633de86895f86b5",
         "senselab.video.tasks.describe_scene.api": "2ec4589e25e0977ad6f833bdb7ea41c55ec4cc23ec4471913bb84d04b9b481c0",
         "senselab.video.tasks.describe_scene.describe": "ea5aa6c2dcea7d17e4c91d2407a847bcf9871158f8e5a60d19cbf8cb29d437f6",
-        "senselab.video.tasks.describe_scene.reply": "e08c5a2e94e084b718fd6f88afa85b9eccd789332e73f6cf3cc66619692b4989",
+        "senselab.video.tasks.describe_scene.reply": "34cafccda520a560a70bd9d7f4c598eb17f393c9fc993a410b002d30b6ff7d22",
         "senselab.video.tasks.describe_scene.transformers": "44fb3738e6c6da6144308414a52c5a4501e1447fce21ce5c68501544e3c6761d",
         "senselab.video.tasks.describe_scene.transformers_backend": "bc8d3ee9760de76d1599fc0f7afe54a1c047973abedc001e3187210ba2618a7e",
         "senselab.video.tasks.describe_scene.vllm": "5fe93aa336b4883a21bf00b8aec456baeac7ff83bbf4f20ce5dfd6b769a9d931",

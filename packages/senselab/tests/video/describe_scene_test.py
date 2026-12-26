@@ -176,13 +176,44 @@ def test_the_schema_asks_for_the_keys_in_the_order_of_the_prompt() -> None:
     assert schema_keys(reply.schema(LIMITS)) == shown_keys(TEMPLATE["schema_text"])
 
 
+OVERLISTED = json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1))
+
+
 @logic
-def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair() -> None:
-    """Which of the two is right only the frame tells, so the text is not sent back for correction."""
-    model = _Canned(json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1)))
+@pytest.mark.parametrize(
+    "text",
+    [
+        OVERLISTED,
+        json.dumps(_scene(tiles=[_tile()] * 30, n_tiles=1)),
+        json.dumps(_scene(tiles=[_tile(), _tile(lighting="bright"), _tile()], n_tiles=1)),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1, layout="grid")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1, comment="x")),
+        json.dumps(_scene(tiles=[1, 2], n_tiles=1)),
+        OVERLISTED[: OVERLISTED.rindex("camera_on") + 14],
+        OVERLISTED.replace("}, {", ", {"),
+    ],
+    ids=["only", "over-max-tiles", "bad-tile", "bad-layout", "unknown-key", "no-tiles", "cut-off", "broken"],
+)
+def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair(text: str) -> None:
+    """Which of the two is right only the frame tells, so the text is not sent back, whatever else is wrong with it."""
+    model = _Canned(text, GOOD)
     result = _described(model)
     assert len(model.asked) == 1 and _counts(result) == {"invalid_replies": 1, "repaired": 0, "cut_off": 0}
     assert {form["cause"] for form in result["outputs"].values()} == {"invalid-reply"}
+
+
+@logic
+@pytest.mark.parametrize(
+    "text",
+    [
+        json.dumps(_scene(tiles=[_tile(lighting="bright")])),
+        json.dumps(_scene(tiles=[_tile()], notes='he said "camera_on": "camera_on": twice'))[:-1],
+    ],
+    ids=["bad-tile", "keys-in-the-remark"],
+)
+def test_an_invalid_reply_with_as_many_tiles_as_it_counts_is_repaired(text: str) -> None:
+    """The rule on tiles does not take replies whose text can be corrected."""
+    assert _counts(_described(_Canned(text, GOOD))) == {"invalid_replies": 1, "repaired": 1, "cut_off": 0}
 
 
 @logic

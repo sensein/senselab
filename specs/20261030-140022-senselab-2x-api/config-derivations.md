@@ -1699,7 +1699,9 @@ repeats a tile runs into the token limit. A longer list is refused on both backe
 token limit raised together.
 
 The limit alone would make a runaway list a valid reply of 25 tiles. So a reply that lists more tiles than its own `n_tiles` is
-refused, and not sent back for correction, as only the frame could tell which is right. In the 209 valid replies of ORCD job 34653771 the
+refused, and not sent back for correction, as only the frame could tell which is right. That holds whatever else is wrong with the
+reply, and for one that is no JSON, such as a cut-off one, whose tiles are counted by their keys: a correction of a runaway could
+return one tile and pass as valid. In the 209 valid replies of ORCD job 34653771 the
 two were equal, and every runaway list was longer than its count.
 
 ### max_notes_chars

@@ -33,6 +33,7 @@ _TILE_KEYS = (
 """A tile's keys in the prompt's order, in which a constrained model has to write them."""
 _KEYS = frozenset({"layout", "n_tiles", "tiles", "notes"})
 _FENCE = re.compile(r"```(?:json)?", re.IGNORECASE)
+_N_TILES = re.compile(r'"n_tiles"\s*:\s*(\d+)')
 _SEPARATORS = re.compile(r"[\s\-]+")
 
 
@@ -143,6 +144,30 @@ def _tile(value: object, where: str) -> dict[str, Any]:
     }
 
 
+def _check_tiles(value: object) -> None:
+    """Refuse a decoded reply that lists more tiles than it counts, whatever else is wrong with it."""
+    if not isinstance(value, dict):
+        return
+    listed, counted = value.get("tiles"), value.get("n_tiles")
+    if isinstance(listed, list) and isinstance(counted, int) and not isinstance(counted, bool):
+        _refuse_over(len(listed), counted)
+
+
+def _check_broken(body: str) -> None:
+    """Refuse a reply that is no JSON, such as a cut-off one, when its text shows more tiles than it counts.
+
+    A tile is seen by its keys; inside a JSON text their quotes are escaped, so a remark that names them is no tile.
+    """
+    counted = _N_TILES.search(body)
+    if counted:
+        _refuse_over(max(len(re.findall(rf'"{key}"\s*:', body)) for key in _TILE_KEYS), int(counted[1]))
+
+
+def _refuse_over(listed: int, counted: int) -> None:
+    if listed > counted:
+        raise Contradiction(f"tiles: {listed} listed, n_tiles is {counted}")
+
+
 def parse(text: str, limits: Limits) -> dict[str, Any]:
     """Return the description in a reply: `layout`, `n_tiles`, `tiles` (the main one first) and `notes`.
 
@@ -152,16 +177,19 @@ def parse(text: str, limits: Limits) -> dict[str, Any]:
 
     Raises:
         InvalidReply: naming the first field that is not as `schema` states it.
-        Contradiction: if it lists more tiles than its `n_tiles`.
+        Contradiction: if it lists more tiles than its `n_tiles`, whatever else is wrong with it.
     """
     body = _FENCE.sub("", text)
     first, last = body.find("{"), body.rfind("}")
     if not 0 <= first < last:
+        _check_broken(body)
         raise InvalidReply("no JSON object in the reply")
     try:
         value = json.loads(body[first : last + 1])
     except ValueError as error:
+        _check_broken(body)
         raise InvalidReply(f"not JSON: {error}") from error
+    _check_tiles(value)
     found = _keys(value, _KEYS, frozenset({"notes"}), "reply")
     if not isinstance(found["tiles"], list):
         raise InvalidReply("tiles: not a list")
@@ -174,8 +202,6 @@ def parse(text: str, limits: Limits) -> dict[str, Any]:
         raise InvalidReply(f"notes: {len(notes)} characters, at most {limits.max_notes_chars}")
     layout, n_tiles = _choice(found["layout"], LAYOUTS, "layout"), _count(found["n_tiles"], "n_tiles")
     tiles = [_tile(tile, f"tiles[{i}]") for i, tile in enumerate(found["tiles"])]
-    if len(tiles) > n_tiles:
-        raise Contradiction(f"tiles: {len(tiles)} listed, n_tiles is {n_tiles}")
     return {
         "layout": layout,
         "n_tiles": n_tiles,
