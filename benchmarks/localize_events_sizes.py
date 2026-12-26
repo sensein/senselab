@@ -1,6 +1,6 @@
 """Measure where `video.localize_events` places events, by frame size, rate, window length and position in the window.
 
-    python benchmarks/localize_events_sizes.py measure OUT.json WORK_DIR [--public VIDEO ANNOTATIONS]
+    python benchmarks/localize_events_sizes.py measure OUT.json WORK_DIR [--public VIDEO ANNOTATIONS] [--smoke]
     python benchmarks/localize_events_sizes.py report OUT.json
 
 `measure` writes the clips in the backend's own env, answers them there with one engine at the packaged settings, and
@@ -10,10 +10,14 @@ code is 1 when a cell was not answered whole. Each cell changes one thing from t
 
 `--public` names a video and its KPF activity annotations (`manifests/meva-school-g419-door.yaml`).
 
-`make` and `answer` are the steps in the backend's env, called by `measure`.
+`--smoke` asks three clips and one window of the public video instead, to show that every step runs.
+
+`make` and `answer` are the steps in the backend's env, called by `measure`. That env holds the worker's modules
+alone, so the clip generator is loaded by its path in this checkout.
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -25,9 +29,10 @@ import traceback
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from pathlib import Path
+from types import ModuleType
 from typing import Any, NamedTuple
 
 import numpy
@@ -62,6 +67,18 @@ BINS = 4
 Span = tuple[float, float]
 
 
+def generator() -> ModuleType:
+    """Return `senselab.testing.event_video`, loaded from its file: the backend's env does not hold it."""
+    name = "localize_events_sizes_event_video"
+    if name not in sys.modules:
+        path = Path(__file__).resolve().parents[1] / "packages/senselab/src/senselab/testing/event_video.py"
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec is not None and spec.loader is not None
+        sys.modules[name] = module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
 class Clip(NamedTuple):
     """One file: its events, and what is written to make it."""
 
@@ -93,9 +110,7 @@ def _named(size: tuple[int, int]) -> str:
 
 def windows(size: tuple[int, int], seconds: float) -> tuple[Clip, ...]:
     """Return a cell's single-window clips: `LAYOUTS` of two events and `EMPTY` of none, each in every variant."""
-    from senselab.testing.event_video import spread
-
-    placed = spread(seconds, 2 * LAYOUTS, EVENT_S)
+    placed = generator().spread(seconds, 2 * LAYOUTS, EVENT_S)
     layouts = [(placed[i], placed[i + LAYOUTS]) for i in range(LAYOUTS)] + [()] * EMPTY
     stem = f"{_named(size)}-{seconds:g}s"
     return tuple(
@@ -143,6 +158,19 @@ def cells(public: Sequence[Span] = (), public_s: float = 0.0) -> list[Cell]:
     return made
 
 
+def smoke(asked: Sequence[Cell]) -> list[Cell]:
+    """Return a few of `asked`: two silent, one with the tone, and one window of the public video if there is one."""
+    first = asked[0]
+    tone = next(c for c in asked if c.sound)
+    few = [replace(first, clips=first.clips[:2]), replace(tone, clips=tone.clips[:1])]
+    for cell in (c for c in asked if "public" in c.name):
+        [whole] = cell.clips
+        events = tuple(e for e in whole.events if e[1] <= WINDOW_S)
+        clip = whole._replace(file=f"smoke-{whole.file}", seconds=WINDOW_S, events=events)
+        return [*few, replace(cell, seconds=WINDOW_S, clips=(clip,))]
+    return few
+
+
 def door_events(annotations: str) -> list[Span]:
     """Return when the door is used, in seconds: the `DOOR_ACTIVITIES` of a KPF file, those within 1 s joined."""
     row = re.compile(r"'act2': \{'(\w+)'.*'timespan': \[\{'tsr0': \[(\d+), (\d+)\]\}\]\}\}\s*$", re.MULTILINE)
@@ -161,12 +189,11 @@ def door_events(annotations: str) -> list[Span]:
 
 def make(job: Mapping[str, Any]) -> None:
     """Write one clip, or the public video at one size."""
-    from senselab.testing.event_video import EventVideo, write
-
     path, size, public = Path(job["path"]), tuple(job["size"]), job["public"]
     if public is None:
         events = tuple((a, b) for a, b in job["events"])
-        write(EventVideo(size=size, seconds=job["seconds"], events=events, **VARIANTS[job["variant"]]), path)
+        video = generator().EventVideo(size=size, seconds=job["seconds"], events=events, **VARIANTS[job["variant"]])
+        generator().write(video, path)
         return
     import av
 
@@ -176,6 +203,8 @@ def make(job: Mapping[str, Any]) -> None:
         stream.pix_fmt = "yuv420p"
         stream.time_base = stream.codec_context.time_base = Fraction(1, 1000)
         for i, frame in enumerate(source.decode(video=0)):
+            if i >= round(job["seconds"] * PUBLIC_RATE):
+                break
             small = frame.reformat(width=size[0], height=size[1], format="yuv420p")
             small.pts, small.time_base = round(i * 1000 / PUBLIC_RATE), Fraction(1, 1000)
             out.mux(stream.encode(small))
@@ -254,9 +283,7 @@ def _cut(state: Any, form: Mapping[str, Any], joined: bool) -> list[tuple[Span, 
 
 
 def _sound(clip: Clip, rate: int) -> dict[str, Any]:
-    from senselab.testing.event_video import EventVideo
-
-    tone = EventVideo(size=clip.size, seconds=clip.seconds, events=clip.events).tone(rate)
+    tone = generator().EventVideo(size=clip.size, seconds=clip.seconds, events=clip.events).tone(rate)
     return {
         "format": "audio@3.0",
         "groups": {"audio": {"sampling_rate": float(rate), "data": tone[None, :]}},
@@ -507,12 +534,35 @@ def report(path: Path) -> bool:
 # --- on the host
 
 
-def measure(
-    out: Path, work: Path, public: tuple[Path, Path] | None, command: Sequence[str], env: Mapping[str, str]
-) -> bool:
-    """Write the clips, answer them and report; `command` runs this file's steps in the backend's env with `env`."""
+def in_env() -> tuple[list[str], dict[str, str]]:
+    """Return the command that runs this file in the backend's env, built if need be, and its environment variables."""
     from senselab._api.packaged import CATALOGUE  # noqa: F401 - fills the registry
-    from senselab.testing import event_video
+    from senselab_core.kernel.declare import REGISTRY
+    from senselab_core.runtime.call import packaged
+    from senselab_core.runtime.launch import launch, worker_variables
+    from senselab_core.runtime.profiles import ExecutionProfile
+
+    [backend] = REGISTRY.backends("video.localize_events")
+    profile = ExecutionProfile.load(Path(os.environ["SENSELAB_TEST_PROFILE"]))
+    python = packaged().open_env(backend, profile, "cuda").python
+    env = launch(python, worker_variables(backend, {})).variables
+    return [str(python), "-I", str(Path(__file__).resolve())], dict(env)
+
+
+def measure(  # noqa: PLR0913 - the files, what is asked and how the env is run
+    out: Path,
+    work: Path,
+    public: tuple[Path, Path] | None,
+    command: Sequence[str],
+    env: Mapping[str, str],
+    *,
+    few: bool = False,
+) -> bool:
+    """Write the clips, answer them and report; `command` runs this file's steps in the backend's env with `env`.
+
+    `few` asks the clips of `smoke` alone.
+    """
+    from senselab._api.packaged import CATALOGUE  # noqa: F401 - fills the registry
     from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
     from senselab.video.tasks.localize_events.vllm_backend import VllmParams
     from senselab_core.kernel.declare import REGISTRY
@@ -526,6 +576,7 @@ def measure(
         raise SystemExit(f"the packaged rate, window and hop are {kept}, not this script's {(FPS, WINDOW_S, HOP_S)}")
     events = [] if public is None else door_events(public[1].read_text())
     asked = cells(events, 8994 / PUBLIC_RATE)
+    asked = smoke(asked) if few else asked
     files = {clip.file: clip for cell in asked for clip in cell.clips}
     clips = work / "clips"
     clips.mkdir(parents=True, exist_ok=True)
@@ -551,7 +602,7 @@ def measure(
         given = {"instruction": instruction, "labels": {label: definition}}
         return LocalizeEventsParams.model_validate(given).model_dump(mode="json")
 
-    square, door = params(event_video.LABEL, event_video.DEFINITION), params(*DOOR)
+    square, door = params(generator().LABEL, generator().DEFINITION), params(*DOOR)
     [backend] = REGISTRY.backends("video.localize_events")
     entry = packaged().catalogue.backend_entry(backend)
     engine = VllmParams().settings.model_dump(mode="json")
@@ -586,6 +637,7 @@ def main() -> int:
     whole.add_argument("out", type=Path)
     whole.add_argument("work", type=Path)
     whole.add_argument("--public", type=Path, nargs=2, metavar=("VIDEO", "ANNOTATIONS"))
+    whole.add_argument("--smoke", action="store_true")
     for name in ("report", "make", "answer"):
         steps.add_parser(name).add_argument("file", type=Path)
     args = parser.parse_args()
@@ -598,20 +650,10 @@ def main() -> int:
         return 0
     if args.step == "report":
         return 0 if report(args.file) else 1
-    from senselab._api.packaged import CATALOGUE  # noqa: F401 - fills the registry
-    from senselab_core.kernel.declare import REGISTRY
-    from senselab_core.runtime.call import packaged
-    from senselab_core.runtime.launch import launch, worker_variables
-    from senselab_core.runtime.profiles import ExecutionProfile
-
-    [backend] = REGISTRY.backends("video.localize_events")
-    profile = ExecutionProfile.load(Path(os.environ["SENSELAB_TEST_PROFILE"]))
-    python = packaged().open_env(backend, profile, "cuda").python
-    env = launch(python, worker_variables(backend, {})).variables
+    command, env = in_env()
     public = None if args.public is None else (args.public[0].resolve(), args.public[1].resolve())
     args.work.mkdir(parents=True, exist_ok=True)
-    command = [str(python), "-I", str(Path(__file__).resolve())]
-    return 0 if measure(args.out.resolve(), args.work.resolve(), public, command, env) else 1
+    return 0 if measure(args.out.resolve(), args.work.resolve(), public, command, env, few=args.smoke) else 1
 
 
 if __name__ == "__main__":

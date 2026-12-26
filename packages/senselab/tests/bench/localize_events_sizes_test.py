@@ -1,5 +1,6 @@
 """`benchmarks/localize_events_sizes.py`: which clips it asks, and how a reply is scored."""
 
+import ast
 import importlib.util
 import json
 import sys
@@ -10,6 +11,8 @@ from typing import Any
 
 import numpy
 import pytest
+from senselab._api.packaged import CATALOGUE  # noqa: F401 - fills the registry
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.fetch import DataManifest
 
 pytestmark = pytest.mark.logic
@@ -50,6 +53,34 @@ def test_every_single_window_fits_one_request_and_has_events_over_all_of_it() ->
             assert len(starts) >= 20 and len(set(starts)) == len(starts)
             assert numpy.diff([0.0, *starts, cell.seconds - sizes.EVENT_S]).max() <= cell.seconds / 20
             assert sum(not clip.events for clip in cell.clips) >= 2
+
+
+HOST = {"_joined", "in_env", "measure"}
+"""The script's functions that run on the host and may import all of senselab."""
+
+
+def test_the_steps_in_the_backends_env_import_only_what_it_holds() -> None:
+    """Outside `HOST`, the script and the generator import the backend's worker modules, the worker runtime and av."""
+    [backend] = REGISTRY.backends("video.localize_events")
+    held = {*backend.worker_sources, "senselab_worker", "numpy", "av"}
+    generator = Path(sizes.generator().__file__ or "")
+    for path in (BENCHMARKS / "localize_events_sizes.py", generator):
+        tree = ast.parse(path.read_text())
+        kept = [n for n in tree.body if getattr(n, "name", None) not in HOST]
+        for node in (n for top in kept for n in ast.walk(top)):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else []
+            if isinstance(node, ast.ImportFrom):
+                full = [f"{node.module}.{a.name}" for a in node.names]
+                names = [n for n in full if n in held] or [node.module or ""]
+            for name in names:
+                assert name in held or name.split(".")[0] in sys.stdlib_module_names | (held - {"senselab"}), name
+
+
+def test_the_smoke_run_asks_a_few_clips_of_every_kind() -> None:
+    """Two silent clips, one with the tone and one window of the public video, whose events lie in it."""
+    few = sizes.smoke(sizes.cells([(5.0, 9.0), (28.0, 33.0), (50.0, 55.0)], 300.0))
+    assert [(c.sound, c.joined, len(c.clips)) for c in few] == [(False, False, 2), (True, False, 1), (False, True, 1)]
+    assert few[-1].clips[0].seconds == sizes.WINDOW_S and few[-1].clips[0].events == ((5.0, 9.0),)
 
 
 def test_a_file_name_stands_for_one_clip() -> None:
@@ -98,7 +129,10 @@ def test_variants_that_get_other_replies_are_counted() -> None:
 
 def test_a_cells_summary_counts_the_windows_and_the_time() -> None:
     """Made-up events in a window without any, an unanswered window and the seconds a minute of video takes."""
-    cell = {"joined": False, "answers": [_answer([[10.0, 13.0]]), _answer([[1.0, 2.0]], 1, events=[]), _answer(None, 2)]}
+    cell = {
+        "joined": False,
+        "answers": [_answer([[10.0, 13.0]]), _answer([[1.0, 2.0]], 1, events=[]), _answer(None, 2)],
+    }
     found = sizes.summary(cell, 1.0)
     assert (found["windows"], found["unanswered"], found["each_window"]["made_up"]) == (3, 1, 1)
     assert found["windows_without_events"] == {"windows": 1, "with_made_up_events": 1}

@@ -8,12 +8,14 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE  # noqa: F401 - fills the registry
+from senselab.testing import event_video
 from senselab.testing.event_video import EventVideo, spread, write
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.call import packaged
 from senselab_core.testing.workers import RealWorkers
 
 WRITE_AND_READ = """
+import importlib.util
 import json
 import sys
 from pathlib import Path
@@ -21,11 +23,13 @@ from pathlib import Path
 import av
 import numpy
 from senselab.multimodal.frames import rgb, upright
-from senselab.testing.event_video import EventVideo, write
 
+spec = importlib.util.spec_from_file_location("event_video", sys.argv[3])
+sys.modules[spec.name] = made = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(made)
 given = json.loads(sys.argv[2])
-video = EventVideo(**{**given, "size": tuple(given["size"]), "events": tuple(map(tuple, given["events"]))})
-path = write(video, Path(sys.argv[1]))
+video = made.EventVideo(**{**given, "size": tuple(given["size"]), "events": tuple(map(tuple, given["events"]))})
+path = made.write(video, Path(sys.argv[1]))
 found = {"times_ms": [], "square": [], "sizes": [], "layout": None, "loud": None}
 held = None
 with av.open(str(path)) as file:
@@ -46,6 +50,7 @@ if video.sound:
     found["loud"] = [bool(numpy.abs(samples[k * 4800 + 1200 : k * 4800 + 3600]).max() > 0.1) for k in range(20)]
 print(json.dumps(found))
 """
+"""Writes a video in a worker's env, which holds no testing module: the generator is loaded from its file."""
 
 
 @pytest.mark.logic
@@ -123,7 +128,7 @@ def test_a_file_shows_its_events_upright_at_its_times(
     [backend] = [b for b in REGISTRY.backends("video.sample_frames") if b.name == "pyav"]
     python = packaged().open_env(backend, real_worker.profile, real_worker.device).python
     done = subprocess.run(
-        [str(python), "-I", "-c", WRITE_AND_READ, str(tmp_path / name), json.dumps(described)],
+        [str(python), "-I", "-c", WRITE_AND_READ, str(tmp_path / name), json.dumps(described), event_video.__file__],
         capture_output=True,
         text=True,
         check=False,

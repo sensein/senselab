@@ -7,7 +7,9 @@
 #          --job-name=orcd-localize-sizes --output="$WORK_ROOT/orcd-localize-sizes-%j.out" \
 #          --export=ALL,ALLOC_GUARD=<guard>,SHA=<40-hex>,SHARED_HF=<hub cache>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC",HF_TOKEN \
 #          step-localize-sizes.sh
-# Results in $WORK_ROOT/results/orcd-localize-sizes-<job>/: measurements.json (written after each cell), run.log.
+# Results in $WORK_ROOT/results/orcd-localize-sizes-<job>/: measurements.json (written after each cell), run.log,
+# and smoke.json and smoke.log of the three clips and one public window that are asked first; if one is not answered,
+# the job ends there.
 # PASS: every clip was answered; a poor score does not fail it. The last line is one JSON verdict.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
@@ -25,12 +27,18 @@ found = fetch(DataManifest.load(Path("benchmarks/manifests/meva-school-g419-door
 print(found["g419.avi"], found["g419.activities.yml"], sep="\n")')
 mapfile -t PUBLIC <<< "$PUBLIC"
 set +e
-uv run --no-sync python benchmarks/localize_events_sizes.py measure "$OUT/measurements.json" "$WORK/sizes" \
-  --public "${PUBLIC[@]}" 2>&1 | tee "$OUT/run.log"
+measure() {
+  uv run --no-sync python benchmarks/localize_events_sizes.py measure "$@" --public "${PUBLIC[@]}"
+}
+measure "$OUT/smoke.json" "$WORK/smoke" --smoke 2>&1 | tee "$OUT/smoke.log"
 STATUS=${PIPESTATUS[0]}
+if [ "$STATUS" = 0 ]; then
+  measure "$OUT/measurements.json" "$WORK/sizes" 2>&1 | tee "$OUT/run.log"
+  STATUS=${PIPESTATUS[0]}
+fi
 if [ "$STATUS" = 0 ]; then
   echo '{"pass": true, "failed": [], "checks": 1}'
 else
-  echo '{"pass": false, "failed": ["a clip was not answered or the run stopped; see run.log and measurements.json"], "checks": 1}'
+  echo '{"pass": false, "failed": ["a clip was not answered or the run stopped; see smoke.log and run.log"], "checks": 1}'
 fi | tee "$WORK/verdict.json"
 exit "$STATUS"
