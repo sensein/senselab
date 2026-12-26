@@ -5559,6 +5559,8 @@ class video:
             reply_resolution_s: float = UNSET,
             min_window_s: float = UNSET,
             max_new_tokens: int = UNSET,
+            runaway_items: int = UNSET,
+            whole_window_share: float = UNSET,
             audio_tolerance_s: float = UNSET,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
@@ -5575,6 +5577,8 @@ class video:
                     "reply_resolution_s": reply_resolution_s,
                     "min_window_s": min_window_s,
                     "max_new_tokens": max_new_tokens,
+                    "runaway_items": runaway_items,
+                    "whole_window_share": whole_window_share,
                     "audio_tolerance_s": audio_tolerance_s,
                 },
                 backend_params,
@@ -5592,6 +5596,8 @@ class video:
             reply_resolution_s: float = UNSET,
             min_window_s: float = UNSET,
             max_new_tokens: int = UNSET,
+            runaway_items: int = UNSET,
+            whole_window_share: float = UNSET,
             audio_tolerance_s: float = UNSET,
         ) -> "video.LocalizeEvents":
             """Return a new task with these params changed; this one is unchanged."""
@@ -5606,6 +5612,8 @@ class video:
                     "reply_resolution_s": reply_resolution_s,
                     "min_window_s": min_window_s,
                     "max_new_tokens": max_new_tokens,
+                    "runaway_items": runaway_items,
+                    "whole_window_share": whole_window_share,
                     "audio_tolerance_s": audio_tolerance_s,
                 },
             )
@@ -5664,6 +5672,8 @@ class video:
         reply_resolution_s: float = UNSET,
         min_window_s: float = UNSET,
         max_new_tokens: int = UNSET,
+        runaway_items: int = UNSET,
+        whole_window_share: float = UNSET,
         audio_tolerance_s: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
@@ -5679,6 +5689,8 @@ class video:
             reply_resolution_s=reply_resolution_s,
             min_window_s=min_window_s,
             max_new_tokens=max_new_tokens,
+            runaway_items=runaway_items,
+            whole_window_share=whole_window_share,
             audio_tolerance_s=audio_tolerance_s,
             backend_params=backend_params,
         )(video, audio)

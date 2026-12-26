@@ -52,6 +52,8 @@ LABELS = {"square": "a red square is on screen", "tone": "a beep is heard"}
 WINDOW_NS = 10 * NS
 COUNTS = (
     *reply.COUNT_KEYS,
+    reply.RUNAWAY_LISTS,
+    reply.WHOLE_WINDOW_ANSWERS,
     worker.AUDIO_FILLED,
     worker.AUDIO_ABSENT,
     worker.HELD_FRAMES,
@@ -397,6 +399,92 @@ def test_the_requests_at_every_rate_that_divides_a_constant_frame_rate_are_those
 
 
 MS = 1_000_000
+
+
+def _rows(*starts_ms: int, length_ms: int = 1000, label: str = "square") -> list[reply.Row]:
+    return [(label, t * MS, (t + length_ms) * MS) for t in starts_ms]
+
+
+EVEN = range(0, 16_000, 2000)
+"""Eight starts 2 s apart, in ms."""
+
+
+@logic
+@pytest.mark.parametrize(
+    ("rows", "runaway"),
+    [
+        (_rows(*EVEN), [(0, 15 * NS)]),
+        (_rows(*reversed(EVEN)), [(0, 15 * NS)]),
+        (_rows(*EVEN[:-1]), []),
+        (_rows(*(t + 100 * (i % 2) for i, t in enumerate(range(0, 16_000, 2050)))), []),
+        (_rows(0, 2000, 4100, 6100, 8200, 10_200, 12_300, 14_300), [(0, 15_300 * MS)]),
+        (_rows(*EVEN[:-1]) + _rows(EVEN[-1], length_ms=1100), [(0, 15_100 * MS)]),
+        (_rows(*EVEN[:-1]) + _rows(EVEN[-1], length_ms=1200), []),
+        (_rows(*EVEN[:4]) + _rows(*EVEN[4:], label="tone"), []),
+        (_rows(*EVEN) + _rows(500, 9000, label="tone"), [(0, 15 * NS)]),
+        (_rows(*EVEN, length_ms=0, label="tone"), [(0, 14 * NS)]),
+        ([], []),
+    ],
+    ids=[
+        "eight",
+        "in any order",
+        "seven",
+        "uneven",
+        "gaps a step apart",
+        "lengths a step apart",
+        "lengths two steps apart",
+        "two labels",
+        "beside another label",
+        "instants",
+        "none",
+    ],
+)
+def test_a_runaway_list_is_one_labels_even_answers(rows: list[reply.Row], runaway: list[tuple[int, int]]) -> None:
+    """At least eight of one length, one time apart, within the reply's step of 0.1 s; its span is all of them."""
+    found = reply.doubtful(rows, 30 * NS, 100 * MS, 8, Fraction(9, 10))
+    assert found == {reply.RUNAWAY_LISTS: runaway, reply.WHOLE_WINDOW_ANSWERS: []}
+
+
+@logic
+def test_a_whole_window_answer_covers_the_share_given() -> None:
+    """The share is met exactly, wherever the answer starts."""
+    rows = [*_rows(0, 1000, length_ms=9000), *_rows(500, length_ms=8900)]
+    found = reply.doubtful(rows, 10 * NS, 100 * MS, 8, Fraction(9, 10))
+    assert found[reply.WHOLE_WINDOW_ANSWERS] == [(0, 9 * NS), (NS, 10 * NS)]
+
+
+@logic
+def test_the_signs_of_a_made_up_reply_are_noted_and_every_answer_is_kept() -> None:
+    """The note counts them and says where on the item's clock, in each half of a halved item too."""
+    item = [{"label": "square", "start_s": round(0.2 * i, 1), "end_s": round(0.2 * i + 0.1, 1)} for i in range(8)]
+    text = json.dumps([*item, {"label": "tone", "start_s": 0.1, "end_s": 0.1}])
+    _, result = _sent(frames.timeline_of([t * MS for t in range(0, 4000, 40)], Fraction(25)), "5", text, limit=10)
+    [note] = result["notes"]
+    assert note["counts"]["refused"] == 1 and _outputs(result)[0].start_ns.size == 16
+    assert note["counts"][reply.RUNAWAY_LISTS] == 2 and note["counts"][reply.WHOLE_WINDOW_ANSWERS] == 0
+    assert note["spans_ns"] == {reply.RUNAWAY_LISTS: [[0, 1500 * MS], [2000 * MS, 3500 * MS]]}
+    text = '[{"label": "square", "start_s": 0.0, "end_s": 2.0}]'
+    _, result = _sent(frames.timeline_of([t * MS for t in range(0, 4000, 40)], Fraction(25)), "5", text, limit=10)
+    [note] = result["notes"]
+    assert note["counts"][reply.WHOLE_WINDOW_ANSWERS] == 2 and note["counts"][reply.RUNAWAY_LISTS] == 0
+    assert note["spans_ns"] == {reply.WHOLE_WINDOW_ANSWERS: [[0, 2 * NS], [2 * NS, 4 * NS]]}
+
+
+@logic
+def test_the_count_and_the_share_are_params_the_worker_reads() -> None:
+    """The packaged values are 8 and 0.9; a call changes what is noted and not the outputs."""
+    defaults = LocalizeEventsParams.model_validate({"instruction": "x", "labels": LABELS})
+    assert (defaults.runaway_items, defaults.whole_window_share) == (8, 0.9)
+    item = _item(_video(40), _audio(1.6))
+    [plain] = _run([item], fps="5")
+    [strict] = _run([item], fps="5", whole_window_share=0.5)
+    [found, noted] = [r["notes"][0]["counts"][reply.WHOLE_WINDOW_ANSWERS] for r in (plain, strict)]
+    assert (found, noted) == (0, 1)
+    assert [str(o) for o in _outputs(plain)] == [str(o) for o in _outputs(strict)]
+    with pytest.raises(ValidationError):
+        LocalizeEventsParams.model_validate({"instruction": "x", "labels": LABELS, "runaway_items": 1})
+
+
 GAP_MS = [*range(0, 1000, 40), *range(3000, 4000, 40)]
 """Frames at 25 fps for 1 s, none for 2 s, then 1 s more."""
 

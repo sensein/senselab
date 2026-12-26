@@ -7,8 +7,8 @@ the model's rate (`signal.resample`), `signal.windows` of its frames, `signal.cr
 `signal.merge_windows` of the clips' segments and, apart, of their points. The run's execution profile places
 `signal.windows` and `signal.crop` on the `pyav` stack, which cuts a video. The run config's
 `pipelines.localize_events` mapping gives `instruction` and `labels` (required) and may give `point_labels`, `fps`,
-`length_s`, `hop_s`, `gap_s` and `min_duration_s`; the windows and the gap default to
-`video/data/localize_events.yaml`'s.
+`runaway_items`, `whole_window_share`, `length_s`, `hop_s`, `gap_s` and `min_duration_s`; the
+windows and the gap default to `video/data/localize_events.yaml`'s.
 
 The times are rough: the model's limits are in `video.localize_events`. The pipeline does not reduce the frames, so
 reduce a video larger than 640x360 first (`video.standardize` with `resolution=640`).
@@ -25,7 +25,16 @@ from senselab.video.tasks.localize_events.api import packaged_settings
 
 NAME = "localize_events"
 REQUIRED = ("instruction", "labels")
-OPTIONAL = ("point_labels", "fps", "length_s", "hop_s", "gap_s", "min_duration_s")
+OPTIONAL = (
+    "point_labels",
+    "fps",
+    "runaway_items",
+    "whole_window_share",
+    "length_s",
+    "hop_s",
+    "gap_s",
+    "min_duration_s",
+)
 SETTINGS = (*REQUIRED, *OPTIONAL)
 """The keys of `pipelines.localize_events` that `build` reads."""
 EXAMPLE = {
@@ -64,7 +73,9 @@ def build(config: LoadedProfile | None = None) -> Pipeline:
         PipelineError: as `settings` reads `config`, or as a node's params refuse its settings.
     """
     given = settings(config)
-    task = {k: given[k] for k in ("instruction", "labels", "point_labels", "fps") if k in given}
+    task = {
+        k: given[k] for k in (*REQUIRED, "point_labels", "fps", "runaway_items", "whole_window_share") if k in given
+    }
     pipeline = Pipeline(NAME)
     standard = pipeline.add(sl.video.Standardize(profile="transient"), video=pipeline.input("video", "Video"))
     sound = pipeline.add(sl.multimodal.Demux(), video=standard.out.video)

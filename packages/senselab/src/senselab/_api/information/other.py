@@ -212,6 +212,9 @@ ABOUT: dict[str, About] = {
             "pipeline does this).",
             "Needs a GPU served by vLLM.",
             _ROUGH,
+            "The result's validation note counts two signs of a made-up reply and says where they are: "
+            "`runaway_lists`, many evenly spaced answers of one length, and `whole_window_answers`, those that cover "
+            "nearly the whole window. The answers are kept. A reply without either sign can be made up too.",
             _REDUCE,
             _DRIFT,
         ),

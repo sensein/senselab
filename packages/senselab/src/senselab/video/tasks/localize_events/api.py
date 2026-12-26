@@ -48,6 +48,8 @@ class LocalizeSettings(DeclaredParams):
     fps: ExactRate
     min_window_s: float = Field(gt=0, allow_inf_nan=False)
     max_new_tokens: int = Field(ge=1)
+    runaway_items: int = Field(ge=2)
+    whole_window_share: float = Field(gt=0, le=1)
     window: Window
     audio_rate: int = Field(ge=1)
     audio_tolerance_s: float = Field(ge=0, allow_inf_nan=False)
@@ -137,6 +139,21 @@ class LocalizeEventsParams(TaskParams):
         ge=1,
         description="The most tokens a reply may take.",
     )
+    runaway_items: int = Field(
+        default_factory=lambda: _defaults().runaway_items,
+        ge=2,
+        description="So many answers of one label in one window, or more, all of one length and one time apart, are "
+        "noted as a runaway list. Nothing is dropped.",
+        examples=[12],
+    )
+    whole_window_share: float = Field(
+        default_factory=lambda: _defaults().whole_window_share,
+        gt=0,
+        le=1,
+        description="An answer that covers at least this part of its window is noted as a whole-window answer. "
+        "Nothing is dropped.",
+        examples=[0.95],
+    )
     audio_tolerance_s: float = Field(
         default_factory=lambda: _defaults().audio_tolerance_s,
         ge=0,
@@ -189,17 +206,21 @@ class LocalizeEvents:
     item's start, at a time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A
     clip the model refuses as too long is halved at the instant nearest its middle, down to `min_window_s`, and the
     halves' items are put together as they are, so an event across the split is one item in each; a clip still refused
-    is `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
-    `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip enters
+    is `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance.
+    So are two signs of a made-up reply, with where they are: `runaway_lists`, a window's answers of one label that all
+    have one length and lie one time apart, `runaway_items` or more of them; and `whole_window_answers`, those that
+    cover `whole_window_share` of the window. The answers stay in the output: an event may recur that evenly or fill a
+    window, and a reply without either sign may be made up too. The `localize_events`
+    pipeline windows and crops a long video and joins the clips' segments and points. The clip enters
     the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent is the
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
-    Limits of the default model; a result does not show them, so check times that matter against the video. Times
-    are rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can be made
-    up. Portrait video failed at every size measured: most times were wrong by more than a second, and in the larger
-    sizes events were made up. In the one real video measured, with 10 events whose annotated times may be up to a
-    second off, most events had a start or an end more than a second from the annotation at every size. Landscape
+    Limits of the default model; a result shows only the two signs above, so check times that matter against the video.
+    Times are rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can be
+    made up. Portrait video failed at every size measured: most times were wrong by more than a second, and in the
+    larger sizes events were made up. In the one real video measured, with 10 events whose annotated times may be up to
+    a second off, most events had a start or an end more than a second from the annotation at every size. Landscape
     clips of 7 and 14 s at 960x544 and above got times that did not follow the event, so reduce a larger video first
     (`video.standardize` with `resolution=640`). In windows of 58 s at 2 frames a second, what is seen late is often
     placed too early.
