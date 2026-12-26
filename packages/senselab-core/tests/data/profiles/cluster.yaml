@@ -1,7 +1,7 @@
 # A synthetic cluster profile for the execution tests: Slurm classes, group-trusted measures, env roots under a scratch link.
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, section test_slack (a fixture, not a packaged profile).
 # The profile's format.
-format: execution-profile@8.0
+format: execution-profile@9.0
 # The profile's name.
 name: cluster
 # Per task, its stacks best first; empty lets each task's declared backend order decide.
@@ -80,15 +80,18 @@ substrate:
     timeout_s: 60
     attempts: 3
     retry_first_s: 0.5
-# The quantum ceilings, how pool workers poll and how long they stay idle, the threads that ask the store which jobs it
-# would serve, how often a following coordinator checks a cancel, how often `Run.wait` reads another process's run, and
-# how long a run with jobs in the pool waits with no outcome, no ready or starting worker and no claim heartbeat
-# before it fails naming the classes still waiting, and the failed starts in a row, and the seconds since the first,
-# after which a worker class with no live worker is broken and its jobs held with the latest start error.
+# The quantum ceilings; the longest and the first wait between two polls of the pool, and the least wait as a multiple of
+# a poll's listing time; how long workers stay idle, the threads that ask the store which jobs it would serve, how often
+# a following coordinator checks a cancel, how often `Run.wait` reads another process's run, and how long a run with
+# jobs in the pool waits with no outcome, no ready or starting worker and no claim heartbeat before it fails naming the
+# classes still waiting, and the failed starts in a row, and the seconds since the first, after which a worker class
+# with no live worker is broken and its jobs held with the latest start error.
 pool:
   quantum_items: 100
   quantum_s: 300
   poll_s: 30
+  first_poll_s: 0.25
+  poll_cost_factor: 20
   admit_threads: 8
   idle_polls: 3
   cancel_check_s: 0.05

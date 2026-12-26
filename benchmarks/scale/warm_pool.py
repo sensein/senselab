@@ -10,10 +10,20 @@ entry records), so it holds the rest of its batch's forming, the queue wait and 
 own duration. Each pool worker's peak RSS is the highest host peak its calibration samples of this run record. A
 `fake.echo` record is a `payload` mapping; any other task's first input is a one-second tone file written under DIR.
 
+`uv run python benchmarks/scale/warm_pool.py calls --profile PROFILE --task TASK --items N --params JSON --data DIR
+--out FILE`
+
+runs TASK over N records as N calls one after the other on one session, whose worker, a thread of this process, stays
+warm, and splits each call's time: `claim` from submission to its start in the worker, `work` its own duration, `report`
+from its end to its result. Each call after the first also records the polls the worker took to claim it and the
+coordinator to read its outcome, and each wait between them.
+
 `uv run python benchmarks/scale/warm_pool.py verdict --small N --large M --jobs K --rss-ratio R FILE...`
 
 reads the run documents and prints one JSON verdict, with one row per task and measure:
-- `wait`: the median wait at N items and one job per record is below the profile's `pool.poll_s`;
+- `wait`: each of N warm calls one after the other is claimed, and its outcome read, within the polls the backoff
+  schedules since the last progress, and no wait exceeds the larger of its backoff step and `pool.poll_cost_factor`
+  times its poll's listing cost. The seconds are reported, not judged;
 - `peak`: the largest worker peak at M items is within R times that at N items (one job per record);
 - `slope`: the per-job slope, `(median per-job time at K jobs - median at 1) / (K - 1)`, is below the per-item spread,
   the interquartile range of per-job time at 1 job (both at N items).
@@ -22,6 +32,7 @@ Each row carries its numbers and `pass`; the verdict passes when every row does.
 
 import argparse
 import json
+import math
 import statistics
 import sys
 import time
@@ -34,13 +45,15 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
+from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.events import read_events, run_dir_of
 from senselab_core.runtime.execution.portable import JOB
+from senselab_core.runtime.execution.run import results_root
 from senselab_core.runtime.execution.warm import calibration_root
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
-from senselab_core.testing.pools import worker_peaks
+from senselab_core.testing.pools import Poller, noted_polls, served, worker_peaks
 from senselab_core.testing.synth import tone_set, write_wav
 
 ECHO = "fake.echo"
@@ -91,6 +104,14 @@ def _seconds(text: str) -> float:
     return datetime.fromisoformat(text).timestamp()
 
 
+def _call_times(store: Any, key: str) -> tuple[float, float] | None:  # noqa: ANN401 - a PortableStore
+    """Return when the call of the job `key` started and ended, as its store entry records, or None."""
+    sections = (context.get(JOB, {}) for _, context, _ in store.stored(key))
+    return next(
+        ((_seconds(s["started"]), _seconds(s["ended"])) for s in sections if s.get("started") and s.get("ended")), None
+    )
+
+
 def job_times(events: Sequence[Any], store: Any) -> tuple[list[float], list[float]]:  # noqa: ANN401 - a PortableStore
     """Return each executed job's wait (sent to started) and its call's duration, from the events and store entries.
 
@@ -100,13 +121,10 @@ def job_times(events: Sequence[Any], store: Any) -> tuple[list[float], list[floa
     sent = {e.key: e.t_ns / 1e9 for e in events if e.kind == "queued" and e.key is not None and e.key not in served}
     waits, durations = [], []
     for key, at in sent.items():
-        for _, context, _ in store.stored(key):
-            section = context.get(JOB, {})
-            if section.get("started") and section.get("ended"):
-                started = _seconds(section["started"])
-                waits.append(started - at)
-                durations.append(_seconds(section["ended"]) - started)
-                break
+        if times := _call_times(store, key):
+            started, ended = times
+            waits.append(started - at)
+            durations.append(ended - started)
     return waits, durations
 
 
@@ -151,8 +169,97 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def scheduled(elapsed: float, first: float, longest: float) -> int:
+    """Return the most polls the backoff makes to find what was there `elapsed` seconds after its last progress.
+
+    They are the waits, doubling from `first` to `longest`, that reach `elapsed`; one for each `longest` in it, at which
+    a poll is due whatever the backoff; and one more, as the last of those may be due in the final wait.
+    """
+    polls, passed, step = 1, first, first
+    while passed < elapsed:
+        step = min(2 * step, longest)
+        polls, passed = polls + 1, passed + step
+    return polls + int(elapsed // longest) + 1
+
+
+def polled(poller: Poller, ready: float, by: float, since: float = 0.0) -> dict[str, Any]:
+    """Return the polls `poller` took to find what was there at `ready`, those `scheduled`, and its waits meanwhile.
+
+    It found it at its last progress up to `by`; the polls count from the progress before that, or `since` if later.
+    Each wait is `[seconds, backoff step, listing cost's wait]`.
+    """
+    before, at = [t for t, kind, _ in poller.log if kind == "progress" and t <= by][-2:]
+    start = max(before, since)
+    polls, step, cost = 1, 0.0, 0.0
+    waits = []
+    for t, kind, value in poller.log:
+        if t >= at:
+            break
+        if kind == "step":
+            step = value
+        elif kind == "poll":
+            cost = value
+            polls += t > start
+        elif kind == "wait" and t > start:
+            waits.append([value, step, cost])
+    most = scheduled(max(0.0, min(ready, at) - start), poller.first_poll_s, poller.poll_s)
+    return {"polls": polls, "scheduled": most, "waits": waits}
+
+
+def on_schedule(part: Mapping[str, Any]) -> bool:
+    """Whether a `polled` record is within its scheduled polls, and each wait within the larger of its two bounds."""
+    waits = part["waits"]
+    return part["polls"] <= part["scheduled"] and all(
+        wait <= max(step, cost) or math.isclose(wait, max(step, cost), rel_tol=1e-6)  # a due time less the clock
+        for wait, step, cost in waits
+    )
+
+
+def _next(poller: Poller, kind: str, since: float) -> float:
+    """Return when `poller` first noted `kind` from `since` on, or infinity."""
+    return next((t for t, k, _ in poller.log if k == kind and t >= since), math.inf)
+
+
+def calls(args: argparse.Namespace) -> dict[str, Any]:
+    """Run the task's records as calls one after the other; return each part of the calls' times, and their polls."""
+    profile = ExecutionProfile.model_validate(load_yaml(args.profile, "execution profile"))
+    version = packaged().registry.spec(args.task).version
+    params = json.loads(args.params)
+    parts: list[dict[str, float]] = []
+    polls: list[dict[str, Any]] = []
+    with served(cache_root() / "calls", profile, workers=0, store=results_root()) as (session, pool):
+        worker, coordinator = noted_polls(pool)
+        stopped = 0.0
+        for record in records(args.task, args.items, args.data):
+            document = {"task": args.task, "task_version": version, "inputs": record["inputs"], "params": params}
+            began, previous = time.time(), stopped
+            result = call(TaskCall.model_validate(document), profile=profile, session=session)
+            ended = time.time()
+            times = _call_times(session.store, result.checksum)
+            if times is None:
+                raise SystemExit(f"no entry records the times of call {len(parts)}")
+            started, stopped = times
+            parts.append({"claim": started - began, "work": stopped - started, "report": ended - stopped})
+            if previous:  # a warm call: its ticket is there once followed, its outcome once the worker looks for more
+                claim = polled(worker, _next(coordinator, "progress", began), started, since=previous)
+                polls.append({"claim": claim, "report": polled(coordinator, _next(worker, "poll", stopped), ended)})
+    first, *warm = parts
+    return {
+        "calls": args.items,
+        "task": args.task,
+        "pool": profile.pool.model_dump(mode="json"),
+        "first_s": first,
+        "warm_s": {part: summary([p[part] for p in warm]) for part in first},
+        "wait_s": summary([p["claim"] + p["report"] for p in warm]),
+        "total_s": summary([sum(p.values()) for p in warm]),
+        "polls": polls,
+    }
+
+
 def _find(docs: Sequence[Mapping[str, Any]], task: str, items: int, jobs: int) -> Mapping[str, Any] | None:
-    return next((d for d in docs if (d["task"], d["items"], d["jobs"]) == (task, items, jobs) and d["done"]), None)
+    return next(
+        (d for d in docs if (d["task"], d.get("items"), d.get("jobs")) == (task, items, jobs) and d["done"]), None
+    )
 
 
 def verdict(docs: Sequence[Mapping[str, Any]], small: int, large: int, jobs: int, rss_ratio: float) -> dict[str, Any]:
@@ -160,14 +267,16 @@ def verdict(docs: Sequence[Mapping[str, Any]], small: int, large: int, jobs: int
     rows = []
     for task in sorted({d["task"] for d in docs}):
         one, big, many = _find(docs, task, small, 1), _find(docs, task, large, 1), _find(docs, task, small, jobs)
-        wait = one["wait_s"]["median"] if one else None
+        warm = next((d for d in docs if (d["task"], d.get("calls")) == (task, small)), None)
+        made = warm["polls"] if warm else []
+        late = [i for i, parts in enumerate(made) if not all(on_schedule(p) for p in parts.values())]
         rows.append(
             {
                 "row": "wait",
                 "task": task,
-                "median_wait_s": wait,
-                "poll_s": one["poll_s"] if one else None,
-                "pass": bool(one and wait is not None and wait < one["poll_s"]),
+                "median_wait_s": warm["wait_s"]["median"] if warm else None,
+                "late_calls": late,
+                "pass": bool(made) and not late,
             }
         )
         small_peak = max(one["worker_peak_bytes"].values(), default=None) if one else None
@@ -213,6 +322,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     one.add_argument("--vary", required=True, help="NAME=V0,V1,...: the param each node takes, one JSON value each")
     one.add_argument("--data", type=Path, required=True, help="where tone records are written")
     one.add_argument("--out", type=Path, required=True)
+    several = sub.add_parser("calls", help="run and time calls one after the other")
+    several.add_argument("--profile", type=Path, required=True, help="a whole execution profile file")
+    several.add_argument("--task", required=True)
+    several.add_argument("--items", type=int, required=True, help="calls to make, the first of them cold")
+    several.add_argument("--params", required=True, help="the task's params, as JSON")
+    several.add_argument("--data", type=Path, required=True, help="where tone records are written")
+    several.add_argument("--out", type=Path, required=True)
     judge = sub.add_parser("verdict", help="judge the run documents")
     judge.add_argument("--small", type=int, required=True)
     judge.add_argument("--large", type=int, required=True)
@@ -220,11 +336,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     judge.add_argument("--rss-ratio", type=float, required=True)
     judge.add_argument("files", type=Path, nargs="+")
     args = parser.parse_args(argv)
-    if args.command == "run":
-        document = run(args)
+    if args.command != "verdict":
+        document = run(args) if args.command == "run" else calls(args)
         args.out.write_text(json.dumps(document, sort_keys=True) + "\n", encoding="utf-8")
         print(json.dumps(document, sort_keys=True))
-        return 0 if document["done"] else 1
+        return 0 if document.get("done", True) else 1
     docs = [json.loads(f.read_text(encoding="utf-8")) for f in args.files]
     found = verdict(docs, args.small, args.large, args.jobs, args.rss_ratio)
     print(json.dumps(found, sort_keys=True))

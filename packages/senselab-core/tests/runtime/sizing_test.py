@@ -12,6 +12,8 @@ def test_a_grant_takes_device_memory_on_a_device_and_host_memory_otherwise() -> 
         quantum_items=100,
         quantum_s=300,
         poll_s=30,
+        first_poll_s=0.25,
+        poll_cost_factor=20,
         admit_threads=8,
         idle_polls=3,
         cancel_check_s=0.05,

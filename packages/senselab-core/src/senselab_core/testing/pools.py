@@ -1,6 +1,7 @@
 """Pydra pool helpers for tests and benchmarks.
 
-A pool served on threads (`served`, `session_root`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over
+A pool served on threads (`served`, `session_root`, `Served`, `POOL_PROFILE`,
+`NEVER_IDLE`), pydra's batch probe and memory bound over
 measured values (`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples
 (`worker_peaks`), a pydra cache migration (`migrate_pickle_cache`), and two host models through a pool class capped for
 one (`resident_cycles`, `resident_verdict`).
@@ -9,9 +10,11 @@ one (`resident_cycles`, `resident_verdict`).
 import contextlib
 import gc
 import json
+import math
 import statistics
 import tempfile
 import threading
+import time
 import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -50,19 +53,22 @@ from senselab_core.vendor.pydra.workers.pool.classes import WorkerClass
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit, probe_batch
 from senselab_core.vendor.pydra.workers.pool.placement import FitRequest
 from senselab_core.vendor.pydra.workers.pool.samples import host_memory, read_hardware
+from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 from senselab_core.vendor.pydra.workers.pool.substrate import ExternalSubstrate
 from senselab_core.vendor.pydra.workers.pool.worker import Worker
 
+NEVER_IDLE = 10**9
+"""An `idle_polls` no test reaches (decades of polls at `poll_s` 0.05): a worker under it ends only when stopped."""
 POOL_PROFILE = ExecutionProfile.load(
     "laptop",
     {
         "devices": ["cpu"],
         "resource_classes": {"cpu": {"device": "cpu", "mem_bytes": 2**30, "max_workers": 1}},
-        "pool": {"poll_s": 0.05, "quantum_items": 8, "quantum_s": 60, "idle_polls": 40},
+        "pool": {"poll_s": 0.05, "first_poll_s": 0.05, "quantum_items": 8, "quantum_s": 60, "idle_polls": NEVER_IDLE},
         "lease": {"stale_after_s": 4.0, "renew_fraction": 0.2, "attribute_delay_s": 0, "wait_s": 10.0},
     },
 )
-"""A one-class CPU profile with fast polls and a short lease."""
+"""A one-class CPU profile with fast polls and a short lease, whose workers never idle out."""
 
 
 Memory = Callable[[], tuple[int | None, int | None]]
@@ -201,15 +207,78 @@ def served(  # noqa: PLR0913 - the root, profile, workers and store, then keywor
         profile, session_root(tmp_path), root, substrate=ExternalSubstrate(), here=here, run_root=run_root
     )
     pool = Served(session, hardware, memory)
-    for _ in range(workers):
-        pool.serve()
-    try:
+    with contextlib.ExitStack() as closing:  # last in, first out; each runs whatever another raises
+        closing.callback(resident.close_process_set)
+        closing.callback(pool.close)
+        closing.callback(session.close)
+        closing.callback(pool.stop_watching)
+        for _ in range(workers):
+            pool.serve()
         yield session, pool
-    finally:
-        pool.stop_watching()
-        session.close()
-        pool.close()
-        resident.close_process_set()
+
+
+class Poller:
+    """The settings a pool's coordinator or worker polls by, noting its polls and waits in `log`.
+
+    An entry is `(time, kind, value)`: `progress`, the waits start again; `step`, the backoff's next wait; `poll`, a
+    poll that listed, with the least wait its listing cost asks for; `wait`, the wait taken.
+    """
+
+    def __init__(self, settings: PoolSettings) -> None:
+        """Poll by `settings`."""
+        self.settings = settings
+        self.log: list[tuple[float, str, float]] = []
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - any setting
+        """Return the setting `name`."""
+        return getattr(self.settings, name)
+
+    def note(self, kind: str, value: float) -> float:
+        """Log `value` as `kind` now, and return it."""
+        self.log.append((time.time(), kind, value))
+        return value
+
+    def polling(self) -> "_Steps":
+        """Return the settings' waits after progress, each noted as it is taken."""
+        self.note("progress", 0.0)
+        return _Steps(self)
+
+    def cost_wait(self, cost: float) -> float:
+        """Return the settings' least wait after a poll whose listings took `cost` seconds."""
+        return self.note("poll", self.settings.cost_wait(cost))
+
+
+class _Steps:
+    """The backoff waits of a `Poller`'s settings."""
+
+    def __init__(self, poller: Poller) -> None:
+        self.poller, self.tries = poller, poller.settings.polling()
+
+    def next_wait(self) -> float:
+        return self.poller.note("step", self.tries.next_wait())
+
+
+class _Wake(threading.Event):
+    """An event whose waits a `Poller` notes."""
+
+    def __init__(self, poller: Poller) -> None:
+        super().__init__()
+        self.poller = poller
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.poller.note("wait", math.inf if timeout is None else timeout)
+        return super().wait(timeout)
+
+
+def noted_polls(pool: Served) -> tuple[Poller, Poller]:
+    """Start `pool`'s first worker; return the `Poller` it polls by and its coordinator's. The pool has no job yet."""
+    warm = pool.session.pool
+    worker, coordinator = Poller(warm.settings), Poller(warm.settings)
+    warm.settings = worker  # what the worker started next polls by
+    pool.serve()
+    pool.workers[0].stop = _Wake(worker)
+    warm.settings, warm._wake = coordinator, _Wake(coordinator)
+    return worker, coordinator
 
 
 def probe_size(per_unit_s: Mapping[int, Sequence[float]], bound: int, samples: int, gain: float) -> int:
