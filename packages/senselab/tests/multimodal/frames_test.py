@@ -1,6 +1,7 @@
 """`multimodal.frames`: the frame-sampling rule, a timeline's step and end, and the digest naming a clip's frames."""
 
 import json
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,7 @@ import pytest
 from senselab.multimodal import frames
 from senselab_core.testing.synth_video import AVI_FPS, write_avi
 from senselab_worker.canonical import jcs_dumps
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_root
 
 pytestmark = pytest.mark.logic
@@ -58,6 +59,23 @@ def test_a_frame_rate_that_is_not_positive_is_refused() -> None:
     times, _ = _cfr(3, 25.0)
     with pytest.raises(ContentFault, match="frame rate"):
         frames.sample(times, 0.0)
+
+
+def test_uneven_frame_times_are_refused_naming_the_measured_rate_and_the_route() -> None:
+    """Five frames in 0.2 s, one of them late, measure 20 fps; the refusal says what to run first."""
+    line = frames.timeline_of([0, 40 * MS, 80 * MS, 150 * MS, 200 * MS], Fraction(25))
+    with pytest.raises(UnsupportedInput) as refused:
+        frames.stride_or_refuse(line, Fraction(5))
+    assert "uneven frame times" in str(refused.value) and "20 fps" in str(refused.value)
+    assert "run `video.standardize(fps=...)` first" in str(refused.value)
+
+
+def test_even_frame_times_that_tell_no_rate_are_not_called_uneven() -> None:
+    """Two frames that fit two standard rates, and frames at 7.3 fps, are refused by the same route."""
+    for times in (_cfr(2, 30.0)[0], _cfr(20, 7.3)[0]):
+        with pytest.raises(UnsupportedInput, match=r"video\.standardize\(fps=\.\.\.\)") as refused:
+            frames.stride_or_refuse(frames.timeline_of(times, None), Fraction(5))
+        assert "uneven" not in str(refused.value)
 
 
 def test_the_frame_step_is_the_median_step_and_the_end_follows_the_last_frame() -> None:

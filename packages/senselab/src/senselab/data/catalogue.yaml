@@ -284,6 +284,39 @@ entries:
     source: Qwen/Qwen3-Omni-30B-A3B-Instruct README.md at 26291f793822fb6be9555850f06dfe95f2d7e695 (license other, license_name apache-2.0; the repository ships no license file)
     verified: {date: 2026-12-22, how: hf-card}
     gated: false
+- id: litert-community/MediaPipe-FaceLandmarker
+  revision: cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1
+  tasks: [video.face_landmarks]
+  backends: [mediapipe]
+  stacks: [mediapipe]
+  default_for: [video.face_landmarks]
+  license:
+    expression: Apache-2.0
+    source: litert-community/MediaPipe-FaceLandmarker README.md at cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1 (license apache-2.0, stated as the license of the bundled Google model cards; the repository ships no license file)
+    verified: {date: 2026-12-26, how: hf-card}
+    gated: false
+- id: py-feat/face_multitask_v2
+  revision: d710b6f48edfed379ba422953ee2f123e250e698
+  tasks: [video.facial_affect]
+  backends: [pyfeat]
+  stacks: [pyfeat]
+  default_for: [video.facial_affect]
+  license:
+    expression: LicenseRef-py-feat-research-only
+    source: py-feat/face_multitask_v2 LICENSE at d710b6f48edfed379ba422953ee2f123e250e698 (noncommercial research; README license other, license_name research-only)
+    verified: {date: 2026-12-26, how: manual}
+    gated: false
+- id: py-feat/retinaface_r34
+  revision: 15191e03665fbf49e7610a1aee8d643f8a9119ca
+  tasks: []
+  backends: []
+  stacks: [pyfeat]
+  default_for: []
+  license:
+    expression: LicenseRef-py-feat-retinaface-notice
+    source: py-feat/retinaface_r34 LICENSE-NOTICE.md at 15191e03665fbf49e7610a1aee8d643f8a9119ca (README license mit, which the notice says does not establish every permission of the checkpoint; trained on WIDER FACE)
+    verified: {date: 2026-12-26, how: manual}
+    gated: false
 batch_invariance:
 - {backend: audio.embeddings/transformers, backend_version: '4', model: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: e31d2d86fa9dc60dacc42513f44ef99a3959cba0, job: '34629642', verdict: pass}
 - {backend: audio.classify/transformers, backend_version: '1', model: f826b80d28226b62986cc218e5cec390b1096902, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: f5e4f31ff199092ec5046f13e2624d4f7bcaae8ebfa9ecf84e1cb440794f7aae, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}

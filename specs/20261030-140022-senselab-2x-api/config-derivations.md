@@ -1620,3 +1620,294 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/video/data/tiles.yaml
+
+None of these values is fitted to labelled calls. "1.x prior" is a value 1.x's `data/defaults.yaml` or its spec gave with
+a reason, which is repeated here; "1.x literal" is a number 1.x had in code with no derivation. Both are inherited and
+unfitted. The two measurements quoted were made in 1.x, on synthetic clips.
+
+### sample_frames
+
+48, a 1.x prior with no reason given.
+
+### sample_margin
+
+0.01, a 1.x literal: the first and last hundredth of the video is not sampled.
+
+### analysis_width
+
+960, a 1.x prior from one measurement: a 4-pixel gutter between two 1280 x 720 tiles merged at 640, where scaling leaves
+it 2 pixels, and separated at 960.
+
+### dark_level
+
+0.16, a 1.x prior: a call's canvas is about RGB 26, 0.10 of full scale, and a lit scene is brighter than 0.16.
+
+### gutter_fraction
+
+0.97, a 1.x prior: a gutter is dark over nearly its whole extent, and 3 % tolerates compression noise.
+
+### min_tile_fraction
+
+0.12, a 1.x prior: it rejects slivers and keeps the strip of thumbnails of a speaker view, about 0.15 of the height, whose
+tiles are what tell that view from the gallery.
+
+### match_iou
+
+0.90, a 1.x prior with no reason given.
+
+### signature_fraction
+
+0.02, a 1.x literal.
+
+### refine_iou
+
+0.5, a 1.x literal.
+
+### equalize_tolerance
+
+0.1, a 1.x literal.
+
+### label_width_fraction
+
+0.30, a 1.x prior: a name label was about 0.21 of a 960 x 540 tile's width, and the rest is margin.
+
+### label_height_fraction
+
+0.08, a 1.x prior: the same label was about 0.06 of the tile's height.
+
+### border_inset_fraction
+
+0.012, a 1.x prior: the border round the active speaker is 3 to 4 pixels of a 540-pixel tile, and this is 6 of them.
+
+### split
+
+- `sample_frames` 12: 1.x prior with no reason given.
+- `width` 1920: 1.x prior; a 1-pixel gutter in a 1080p recording still exists at that width.
+- `aspects` 16:9 and 4:3: 1.x prior; a call crops a participant's video to fill its tile, so these are the shapes seen.
+- `aspect_tolerance` 0.05 and `max_grid` 4: 1.x priors. The merged pair that prompted the split was 1.9 % off 16:9.
+- `seam_search_fraction` 0.04 and `seam_max_gutter_px` 8: 1.x priors with no reason given.
+- `seam_min_z` 8 and `seam_dominance` 3: 1.x priors checked on one encoded synthetic pair, where macroblock edges scored
+  13 to 16 (99th percentile 13.6) and the true boundary 193. The multiple is what binds; 8 is a floor. Without it a grid
+  on block edges was accepted.
+- `seam_percentile` 99, `seam_lags` 1 and 3, `seam_band_inset` 0.05: 1.x literals.
+- `face_width` 960, `face_min_fraction` 0.5 and `face_max_straddle` 0.2: 1.x priors with no reason given.
+- `face_scale_step` 1.1 and `face_neighbours` 5: 1.x literals.
+- `face_gap_widths` 1.0: 1.x prior; groups of faces are apart by more than one median face.
+- `face_cell_aspects` 1.25 to 2.0: 1.x prior; 4:3 less 6 % to 16:9 and 12 %. It admits the 1.63 cells of one observed call
+  and refuses to part two people who share one 16:9 camera, whose halves would be 0.89.
+
+## packages/senselab/src/senselab/video/data/face_landmarks.yaml
+
+Inherited from 1.x and unfitted, but for the meaning of the rate.
+
+### max_fps
+
+8, 1.x's `fps`: it keeps nods and shakes, 0.5 to 4 Hz, within the sampling limit and catches most blinks once. 16 suits
+blink counts. Here it is an upper bound, because a rate must divide the video's exactly: a 30 fps video is read at 7.5,
+which places a 4 Hz movement just above the limit of 3.75 Hz.
+
+### tile_width
+
+640, a 1.x prior: above the model's own inputs of 128 to 256 pixels.
+
+### motion_width
+
+160, a 1.x prior with no reason given. 1.x thinned every tile by one stride, set by the widest; here each tile has its own.
+
+### num_faces
+
+1, a 1.x prior: a tile shows one participant.
+
+### min_face_detection_confidence
+
+0.5, MediaPipe's default, as in 1.x.
+
+### min_face_presence_confidence
+
+0.5, MediaPipe's default, as in 1.x.
+
+### min_tracking_confidence
+
+0.5, MediaPipe's default, as in 1.x.
+
+## packages/senselab/src/senselab/video/data/gaze.yaml
+
+Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a camera.
+
+### eye_gain_deg
+
+60: the iris centre moves about 0.25 of an eye width over about 15 degrees.
+
+### eye_vertical_neutral
+
+-0.10: a level gaze sat at -0.10 to -0.17 eye widths in one 1.x development clip, the iris centre being above the line of
+the corners. The value is the near end of that range.
+
+### sigma_deg
+
+10, a 1.x prior with no reason given.
+
+## packages/senselab/src/senselab/video/data/facial_affect.yaml
+
+Inherited from 1.x and unfitted.
+
+### max_fps
+
+2, 1.x's `fps`, set by throughput: expression changes over seconds, and 1.x read two tiles at about 7.5 times real time at
+this rate on one laptop. Here it is an upper bound, as for the landmarks.
+
+### tile_width
+
+480, a 1.x prior: it keeps a typical face above the model's 256-pixel crop.
+
+### batch_size
+
+16, set in 1.x to bound memory on one shared laptop, where 32 was no faster. It is not measured on CUDA.
+
+### face_detection_threshold
+
+0.5, a 1.x prior with no reason given; it is also py-feat's default.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
+
+- `opencv`: `opencv-python-headless` below 5, because OpenCV 5 moves the Haar cascades out of the main package; from 4.10,
+  a floor that is not tested.
+- `pyfeat`: `py-feat` 2.1.5, 1.x's pin. `mediapipe-face`: `mediapipe` 0.10.33, not 1.x's 1.1.1 (next item). The other bounds are those of the
+  `av` and `video-transformers` envs, with `huggingface-hub` from 1.0; none is tested below the lock.
+- `mediapipe` is held at 0.10.33 because later releases report their use to Google. **Do not raise it without repeating
+  this check.** Read and measured on 2026-12-26:
+  - The Linux x86_64 and macOS arm64 wheels on PyPI from 0.10.35 to 1.5.0 hold a client that posts to
+    `play.googleapis.com/log`. Those from 0.10.30 to 0.10.33 hold none of it, only upstream's `TasksDummyLogger`, whose
+    methods are empty. The Linux library of 0.10.33 names no socket function.
+  - On macOS, 1.1.1 with the network denied tried to connect when a landmarker closed. In one captured request the body
+    was 231 bytes: the version of Python, times, frame counts and codes, with nothing of the video. 0.10.33 tried no
+    connection in the same test, open for 45 s and then closed.
+  - On macOS, over 300 frames of a photograph (270 with a face), both releases gave identical landmarks, blendshapes and
+    faces, and head matrices within 9e-5.
+  - No opt-out was found in the package.
+  - 0.10.33 has no wheel for Linux on aarch64. The requirement leaves it out there, and the worker refuses to load, as it
+    does with any other release.
+- `pyfeat` takes `torchcodec` 0.17.0 in PyTorch's CPU build, by URL on Linux. `py-feat` imports `torchcodec` when it is
+  imported, and the worker never decodes with it. The wheels were read on 2026-12-26 (cp312, Linux):
+  - PyPI's x86_64 wheels from 0.14.0, 1.0.0 included, link CUDA 13 (`libcudart.so.13`, `libnvrtc.so.13`); so do its aarch64
+    wheels of 0.11.1 to 0.13.0. The lock's `torch` 2.11.0 comes from the `cu128` index. With 1.0.0, `import feat` failed on
+    a cluster node.
+  - PyPI's x86_64 wheels of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's shared libraries when it is imported
+    and raises without them. The `cu128` index has nothing after 0.11.1.
+  - The CPU build of 0.17.0 links no CUDA on x86_64 or aarch64, and imports without FFmpeg. The macOS wheel, whose Python
+    files are the same version, was imported with FFmpeg's libraries refused.
+  - TorchCodec's compatibility table gives 0.17 for `torch` 2.11 and later.
+
+## packages/senselab/tests/video/facial_analysis_env_test.py
+
+### The connections of the landmark worker
+
+A tracker is held open for 40 s and the process stays 5 s after it closes. MediaPipe 1.1.1 sends when it closes, and its
+captured report had entries near 30 s and 40 s. The kernel kills the process at the first IPv4 or IPv6 socket any of its
+code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. Sockets that were open
+before the filter are not covered. A second run opens one from C code towards 192.0.2.1, an address reserved for
+documentation, and must be killed: that shows the filter catches one.
+
+### The call
+
+`FPS` 10, `FRAMES` 45 and `OFF` 30 are choices for a short run: 90 tiles, with a third of the call after the second camera
+goes off. `TILES` and `SIZE` draw two 632 x 356 tiles, near 16:9, on a 1280 x 720 canvas with an 8-pixel gutter, which is
+wide enough for the gutter rule, so the split and its face detector do not run here. The photograph is enlarged three
+times, so its face is about 200 pixels wide. The mean of 120 of the camera that is off is above `dark_level`.
+
+### Bounds
+
+- `CLOSE`, an absolute difference by unit. On a cluster CPU (job 34665908) the largest differences from 1.x were 2.1e-3
+  degrees (`gaze_yaw` of affect) and 2.2e-4 for a measure without unit (`AU25`). The `cpu` bounds are twice these, rounded
+  up: 5e-3 degrees and 5e-4. That run did not compare the face box, presence and score of affect, the head position, the
+  size of the landmarks' face box, the times or `video.gaze`. On an M1 CPU, all 114 columns were compared in 1.x's envs,
+  with `mediapipe` 0.10.33, and differed by at most 4.2e-5 (`gaze_pitch`), so the same bounds are used for them. The 5e-3 cm of the
+  head position is chosen like the degrees; it was equal there. Times are compared to 1e-6 s, for rounding in float64.
+- `CLOSE["cuda"]`, 1e-2 for each unit but the time, is a **placeholder**: no run on a GPU has been compared. It is for the
+  affect model alone, since the landmarks always run on the CPU.
+- 0.9 of the frames that show a face give one, and one frame of delay when a camera goes off: chosen, not measured. The
+  delay allows for a tracker that holds a face for a frame.
+- A tile found is at least 0.95 of the drawn side. The border inset takes 0.012 of the short side at each end, so about
+  0.976 is left of the height; the rest is for codec blur.
+- The emotions sum to 1 within 1e-3: they are a softmax in float32, so the bound is loose; chosen.
+- The call with a shared screen allows 10 pixels a side at half size, chosen: it holds the border inset, codec blur and the
+  rounding of the analysis scale.
+
+## packages/senselab/tests/video/tiles_test.py
+
+`data/tiles_1x.json` is 1.x's output at the commit the file names, on the ten cases of `gallery_fixture.py`, whose tile
+positions, gray means and six frames follow 1.x's own tests and are inputs. The test asks for equal boxes, and for equal confidences to
+pytest's default tolerance. `SETTINGS` and `PAIR` are inputs.
+
+## packages/senselab/tests/video (tile_rows, tile_frames, face_landmarks, gaze and facial_affect tests)
+
+Their numbers are inputs, or values computed by hand from them: a 20 degree rotation, an iris a fifth of an eye off centre,
+faces of a set size, frames of the 25 fps synthetic video. The tolerances 1e-6 degrees and 1e-9 are for rounding in float64.
+A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames give 7; at most 2 is every 13th, so 2.
+
+## benchmarks/exit/orcd/step-facial-analysis.sh
+
+1.x runs with certifi's root certificates in `SSL_CERT_FILE`, for its process alone: it downloads the landmarker with
+`urllib`, and uv's CPython found no roots on a cluster node (`CERTIFICATE_VERIFY_FAILED`). The workers of this package
+download through `huggingface_hub`, which brings its own. 1.x's `pyfeat` lock holds `torchcodec` 0.17.0 from PyPI, which
+links CUDA 13 beside a `cu128` torch, so the step replaces it in 1.x's env with the CPU build of the same version. 1.x
+does not decode with it either. 1.x's installer takes `torch` 2.11.0 from the index of the host's CUDA and `torchvision`
+0.26.0 from PyPI, which is the `cu130` build: on a CPU node `import feat` failed with "operator torchvision::nms does
+not exist". The step replaces it with the same version built for the installed `torch`, whose local version names the
+index (`cpu`, `cu126`, `cu128` and `cu130` all hold both). Before the tests it imports what 1.x's affect worker imports
+and runs one `nms` on the tier's device, and ends with exit 3 if that fails. 1.x's `mediapipe-face` env gets `mediapipe`
+0.10.33 in place of 1.1.1, so that the run reports nothing to Google; the landmarks are the same (see `mediapipe` under
+the env inputs above). `HF_HUB_DISABLE_TELEMETRY` stops the Hub client's reports on its transfers.
+
+3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
+as a **placeholder**: the CPU run fits them, and the GPU run has not been made.
+
+## scripts/data/license_policy.yaml (facial analysis)
+
+### distributions
+
+`env-lock/pyfeat` allows what `env-lock` does and `gpl-3-only`, as `env-lock/qwen-asr` does, because the lock holds
+`easing-functions` 1.0.4 (GPL-3.0-only), a dependency of `py-feat`. This is a policy exception, for this lock alone: any
+other lock, and the three published distributions, still fail the package.
+
+- `easing-functions` comes in through `py-feat` only. The env is isolated: a worker process runs in it and no senselab
+  distribution links it.
+- In the `py-feat` 2.1.5 wheel one statement imports it, inside a function body (`feat/plotting.py`, line 1473), in a
+  helper that interpolates action-unit values for animation. No other module names it.
+- The worker imports `feat.detector_v2`, `feat.face_detectors.Retinaface.Retinaface_test` and
+  `feat.multitask.inference`, so it does not import `easing-functions` unless that helper is called. This was read from
+  the source on 2026-12-26; `test_the_affect_worker_does_not_import_the_gpl_package` in
+  `packages/senselab/tests/video/facial_analysis_env_test.py` checks it in the env.
+- A later lock could leave the package out. `scripts/lock_envs.py` has no option to exclude or override a dependency, so
+  that needs a change to the script first.
+
+`allow_bundled` of `env-lock/opencv`, `env-lock/mediapipe-face` and `env-lock/pyfeat` adds the copyleft set for bundled
+libraries only, as `env-lock/av` does: the three envs hold the same `av` 19.1.0 wheel, which bundles libx264 and libx265
+(GPL). Their packages are held to the sets they had.
+
+### permissive-other
+
+`MIT-open-group`, `HPND`, `HPND-sell-variant`, `IJG`, `libpng-2.0` and `libtiff` join it for libraries that the OpenCV,
+Pillow and torchcodec wheels bundle. They are notice-only licenses. The three published distributions do not allow this set.
+
+### bundled_libraries
+
+The records of 2026-12-26 cover every library that `check_licenses.py --site` found in the three envs on Linux x86_64.
+torchcodec's are those of its CPU wheel.
+
+- Each names the text that was read: the license file in the wheel, or the library's own repository when the wheel has none
+  for it. The repository was read at its main branch unless the URL names a tag, so it may differ from the bundled version.
+- FFmpeg in the two OpenCV wheels is LGPL-2.1-or-later by the license string in the libraries themselves. It has no x264 or
+  x265, unlike `av`'s.
+- `mediapipe` is recorded by its wheel's own license. `libmediapipe.so` links other projects statically; the 0.10.33 wheel
+  names none of them, and they have no records of their own.
+- `nccl` keeps the license its package declares, `LicenseRef-NVIDIA-Proprietary`, though the wheel ships a BSD text.
+
+### manual
+
+`skops` 0.16.0 names no license beyond the classifier `License :: OSI Approved`, and its wheel ships the MIT text.
+`nvidia-nccl-cu13` 2.28.9 declares `LicenseRef-NVIDIA-Proprietary` in its wheel's metadata, which the PyPI release JSON
+omits. `easing-functions` 1.0.4 declares `GPL 3.0`, with no "or later", and ships the text of version 3. All three were
+read from the wheels on 2026-12-26.

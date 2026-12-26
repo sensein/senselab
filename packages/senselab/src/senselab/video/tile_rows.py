@@ -1,0 +1,121 @@
+"""The rows of a tiles `Intervals`: writing them, and reading which part of a frame each tile takes at a time.
+
+Imports are stdlib, numpy and `senselab_worker`, so a worker's env needs nothing else.
+"""
+
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, NamedTuple
+
+import numpy
+from senselab_worker.faults import UnsupportedInput
+
+from senselab.audio.tasks.classify.common import scores_wire
+
+TILE_ROWS = ("senselab.video.tile_rows", "senselab.audio.tasks.classify.common")
+"""This module and the ones it imports, which a worker that imports it is given the source of."""
+BOX = ("x", "y", "width", "height")
+LABEL_BOX = ("label_x", "label_y", "label_width", "label_height")
+Box = tuple[int, int, int, int]
+"""A rectangle `(x, y, width, height)` in pixels."""
+
+
+class Placement(NamedTuple):
+    """Where the tile named `tile` is during `[start_ns, end_ns)`."""
+
+    tile: Any
+    start_ns: int
+    end_ns: int
+    box: Box | None
+    """In the video's pixels; None for the whole frame."""
+    label: Box | None
+    """The name label to blank, in the pixels of `box`; None for none."""
+
+
+def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their time step
+    labels: Sequence[Any],
+    spans: Iterable[tuple[int, int]],
+    columns: Mapping[str, str],
+    values: numpy.ndarray | Sequence[Sequence[float]],
+    clock_id: str,
+    step_ns: int,
+) -> dict[str, Any]:
+    """Return the `intervals@3.0` wire form of rows `labels` over `spans`, `values` in `columns` (name to unit)."""
+    held = list(spans)
+    matrix = numpy.asarray(values, dtype=numpy.float64).reshape(len(held), len(columns))
+    starts, ends = [a for a, _ in held], [b for _, b in held]
+    wire = scores_wire(starts, ends, matrix, list(columns), clock_id, step_ns, list(columns.values()))
+    return {**wire, "label": numpy.asarray(labels) if held else numpy.zeros(0, dtype="<U1")}
+
+
+def placements(tiles: Mapping[str, Any]) -> list[Placement]:
+    """Return the rows of the `intervals@` wire form `tiles` in time order.
+
+    A row's box is its `BOX` columns and its name label its `LABEL_BOX` columns; without the columns, or with a NaN in
+    each of them, a row is the whole frame and has no label. A label of no area is none.
+
+    Raises:
+        UnsupportedInput: when some but not all columns of a box are given, a box has no area or a negative corner, or
+            two rows of one tile overlap in time.
+    """
+    names = list(tiles["value_names"])
+    starts, ends = (numpy.asarray(tiles[k]).tolist() for k in ("start_ns", "end_ns"))
+    labels = numpy.asarray(tiles["label"]).tolist()
+    boxes = _boxes(tiles, names, BOX)
+    masks = _boxes(tiles, names, LABEL_BOX)
+    found = [
+        Placement(label, start, end, box, None if mask is None or not mask[2] * mask[3] else mask)
+        for label, start, end, box, mask in zip(labels, starts, ends, boxes, masks, strict=True)
+    ]
+    for one in found:
+        if one.box is not None and (min(one.box[:2]) < 0 or min(one.box[2:]) < 1):
+            raise UnsupportedInput(f"tile {one.tile!r} has the box {list(one.box)}: a box is inside the frame")
+    found.sort(key=lambda p: (p.start_ns, str(p.tile)))
+    until: dict[Any, int] = {}
+    for one in found:
+        if one.start_ns < until.get(one.tile, one.start_ns):
+            raise UnsupportedInput(f"two rows of tile {one.tile!r} overlap in time at {one.start_ns} ns")
+        until[one.tile] = one.end_ns
+    return found
+
+
+def _boxes(tiles: Mapping[str, Any], names: Sequence[str], columns: Sequence[str]) -> list[Box | None]:
+    count = len(tiles["start_ns"])
+    given = [c for c in columns if c in names]
+    if not given:
+        return [None] * count
+    values = numpy.asarray(tiles["values"], dtype=numpy.float64)
+    missing = [c for c in columns if c not in names]
+    picked = values[:, [names.index(c) for c in given]]
+    blank = numpy.isnan(picked)
+    if missing or (blank.any(axis=1) != blank.all(axis=1)).any():
+        raise UnsupportedInput(f"a tile's box is the columns {list(columns)}, all given or none; {missing} are missing")
+    return [
+        None if empty else (round(x), round(y), round(w), round(h))
+        for empty, (x, y, w, h) in zip(blank.any(axis=1), picked.tolist(), strict=True)
+    ]
+
+
+def widest(rows: Iterable[Placement], frame_width: int) -> int:
+    """Return the width in pixels of the widest box, a whole frame's being `frame_width`; at least 1."""
+    return max((frame_width if p.box is None else p.box[2] for p in rows), default=1)
+
+
+def crop(frame: numpy.ndarray, place: Placement, scale: float) -> numpy.ndarray:
+    """Return a copy of the part of `frame`, read at `scale`, that `place` takes, its name label blanked.
+
+    The label is filled with the tile's mean colour.
+
+    Raises:
+        UnsupportedInput: when the box is outside the frame.
+    """
+    if place.box is None:
+        return numpy.array(frame)
+    x, y, w, h = (round(v * scale) for v in place.box)
+    part = numpy.array(frame[y : y + h, x : x + w])
+    if not part.size:
+        raise UnsupportedInput(f"the box {list(place.box)} of tile {place.tile!r} is outside the frame")
+    if place.label is not None:
+        across, down, width, height = (round(v * scale) for v in place.label)
+        mean = part.mean(axis=(0, 1))
+        part[down : down + height, across : across + width] = mean.astype(part.dtype)
+    return part

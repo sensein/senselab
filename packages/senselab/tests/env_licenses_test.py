@@ -71,11 +71,20 @@ def test_every_pixi_lock_has_its_manifest_beside_it() -> None:
 
 
 @pytest.mark.contract
-def test_the_av_env_records_each_library_its_wheel_bundles() -> None:
-    """The run-time records of the `av` env hold every library its wheel bundles, so a run sees their licenses."""
-    declared = lic.load_policy().bundled["av"]
-    recorded = {n.partition(" bundles ")[2]: e for n, e in RECORDS["envs"]["av"].items() if n.startswith("av bundles ")}
-    assert {lib: r.expression for lib, r in declared.items()} == {lib: e["expression"] for lib, e in recorded.items()}
+@pytest.mark.parametrize(
+    ("env", "packages"),
+    [
+        ("av", ["av"]),
+        ("opencv", ["av", "opencv-python-headless"]),
+        ("mediapipe-face", ["av", "mediapipe", "opencv-contrib-python"]),
+        ("pyfeat", ["av", "h5py", "nvidia-nccl-cu13", "pillow", "scikit-learn", "torchcodec", "xgboost"]),
+    ],
+)
+def test_an_env_records_each_library_its_wheels_bundle(env: str, packages: list[str]) -> None:
+    """The run-time records of an env hold every library those wheels bundle, so a run sees their licenses."""
+    declared = {f"{p} bundles {lib}": r.expression for p in packages for lib, r in lic.load_policy().bundled[p].items()}
+    bundled = {n: e["expression"] for n, e in RECORDS["envs"][env].items() if " bundles " in n}
+    assert declared == {n: e for n, e in bundled.items() if n.partition(" bundles ")[0] in packages}
 
 
 @pytest.mark.contract

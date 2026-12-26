@@ -1,0 +1,52 @@
+format: tiles-settings@1.0
+# Frames read across the video, and the share of its length left out at each end.
+sample_frames: 48
+sample_margin: 0.01
+# Width in pixels the frames are scaled down to before gutters are looked for.
+analysis_width: 960
+# A pixel darker than this (0 to 1) is canvas; a line with this share of canvas is a gutter.
+dark_level: 0.16
+gutter_fraction: 0.97
+# The smallest tile side, as a share of the frame's.
+min_tile_fraction: 0.12
+# Two rectangles with at least this intersection over union are one tile.
+match_iou: 0.90
+# Rectangles are grouped into layouts on a grid of this share of the frame.
+signature_fraction: 0.02
+# A rectangle refined over the frames of a layout replaces the coarse one it overlaps at least this much.
+refine_iou: 0.5
+# Tiles at most this much smaller than the largest are grown to its size.
+equalize_tolerance: 0.1
+# The name label at a tile's bottom left, as a share of the tile, and the inset that clears its border.
+label_width_fraction: 0.30
+label_height_fraction: 0.08
+border_inset_fraction: 0.012
+# Splitting a rectangle that holds several tiles with no gutter between them.
+split:
+  # Frames read, and their width in pixels.
+  sample_frames: 12
+  width: 1920
+  # Grids tried: a cell's width over height, its largest relative error, and the most columns or rows.
+  aspects: [1.7778, 1.3333]
+  aspect_tolerance: 0.05
+  max_grid: 4
+  # A seam: how far from the expected line it is looked for (share of the side), the least score, the least multiple
+  # of the given percentile of the other lines' scores, the widest gutter trimmed beside it, the profile steps in
+  # pixels and the share of a cell left out at each end.
+  seam_search_fraction: 0.04
+  seam_min_z: 8.0
+  seam_dominance: 3.0
+  seam_percentile: 99.0
+  seam_max_gutter_px: 8
+  seam_lags: [1, 3]
+  seam_band_inset: 0.05
+  # Faces: the detector's input width, scale step and neighbour count, the share of frames each cell holds a face in,
+  # and the largest share of faces that cross a line.
+  face_width: 960
+  face_scale_step: 1.1
+  face_neighbours: 5
+  face_min_fraction: 0.5
+  face_max_straddle: 0.2
+  # Cutting between groups of faces: the gap that parts two groups, in face widths, and the cells' width over height.
+  face_gap_widths: 1.0
+  face_cell_aspects: [1.25, 2.0]

@@ -1,0 +1,254 @@
+"""`video.face_landmarks` and its backend `mediapipe`: the measures of a face, and a row per tile and analysed frame."""
+
+import importlib.metadata
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.multimodal.frames import StubFrames
+from senselab.video.tasks.face_landmarks import mediapipe as worker
+from senselab.video.tasks.face_landmarks.settings import packaged_settings
+from senselab.video.tile_rows import BOX, rows_wire
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.envs import read_lock_inputs
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.fake import FAULT_KEY
+from senselab_worker.faults import ContentFault, UnsupportedInput
+
+import senselab
+
+logic = pytest.mark.logic
+TASK = "video.face_landmarks"
+LOCK_RECORDS = packaged_lock_records("senselab")
+SETTINGS = packaged_settings().model_dump(mode="json")
+STEP = 1_000_000_000 // AVI_FPS
+NAMES = list(worker.COLUMNS)
+
+
+def _rotation(axis: int, degrees: float) -> numpy.ndarray:
+    a = numpy.radians(degrees)
+    i, j = [(1, 2), (2, 0), (0, 1)][axis]
+    out = numpy.eye(4)
+    out[i, i] = out[j, j] = numpy.cos(a)
+    out[i, j], out[j, i] = -numpy.sin(a), numpy.sin(a)
+    return out
+
+
+def _points(iris: tuple[float, float] = (0.0, 0.0), gap: float = 0.0) -> numpy.ndarray:
+    """A mesh whose eyes are 0.1 wide with the iris `iris` eye widths off centre, and a mouth 0.2 wide open `gap`."""
+    points = numpy.full((478, 3), 0.5)
+    for eye, x in ((worker.EYES[0], 0.3), (worker.EYES[1], 0.6)):
+        points[eye[1]], points[eye[2]] = (x, 0.4, 0), (x + 0.1, 0.4, 0)
+        points[eye[0]] = (x + 0.05 + 0.1 * iris[0], 0.4 + 0.1 * iris[1], 0)
+    top, bottom, left, right = worker.MOUTH
+    points[left], points[right] = (0.4, 0.8, 0), (0.6, 0.8, 0)
+    points[top], points[bottom] = (0.5, 0.8 - gap / 2, 0), (0.5, 0.8 + gap / 2, 0)
+    return points
+
+
+@logic
+@pytest.mark.parametrize(("axis", "index", "sign"), [(0, 0, -1), (1, 1, -1), (2, 2, 1)])
+def test_head_angles_are_pitch_up_yaw_to_the_subjects_right_and_roll(axis: int, index: int, sign: int) -> None:
+    """A rotation about one axis is that angle alone, in degrees."""
+    angles = worker.head_angles(_rotation(axis, 20.0))
+    assert angles[index] == pytest.approx(sign * 20.0) and numpy.abs(numpy.delete(angles, index)).max() < 1e-6
+
+
+@logic
+def test_the_iris_offset_is_in_eye_widths_right_and_down_positive() -> None:
+    """Both eyes are averaged; an eye of no width gives no offset."""
+    assert worker.eye_offset(_points(iris=(0.2, -0.1))) == pytest.approx((0.2, -0.1))
+    assert numpy.isnan(worker.eye_offset(numpy.full((478, 3), 0.5))).all()
+
+
+@logic
+def test_the_mouth_aspect_is_its_opening_over_its_width() -> None:
+    """A mouth open a quarter of its width; a mouth of no width has no aspect."""
+    assert worker.mouth_aspect(_points(gap=0.05)) == pytest.approx(0.25)
+    assert numpy.isnan(worker.mouth_aspect(numpy.full((478, 3), 0.5)))
+
+
+class _Tracker:
+    """A tracker that finds the faces of a script, one entry per frame, and records its timestamps."""
+
+    made: list["_Tracker"] = []
+
+    def __init__(self, faces: list[int]) -> None:
+        self.faces, self.closed = list(faces), False
+        self.times: list[int] = []
+        _Tracker.made.append(self)
+
+    def detect(self, pixels: numpy.ndarray, time_ms: int) -> list[worker.Face]:
+        self.times.append(time_ms)
+        scores = dict.fromkeys(worker.BLENDSHAPES, 0.25)
+        return [worker.Face(_points(), _rotation(1, 5.0), scores)] * self.faces.pop(0)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _Model:
+    def __init__(self, faces: list[int]) -> None:
+        self.faces = faces
+
+    def tracker(self, settings: Any) -> _Tracker:  # noqa: ANN401, ARG002
+        return _Tracker(self.faces)
+
+
+def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]], frames: int = 4) -> dict[str, Any]:
+    video = wire_form(synth_video(scratch_directory() / f"lm-{name}-{frames}.avi", frames=frames, seed=2))
+    clock = video["anchor"]["clock_id"]
+    tiles = rows_wire(
+        [r[0] for r in rows], [r[1] for r in rows], dict.fromkeys(BOX, "px"), [r[2] for r in rows], clock, STEP
+    )
+    return {"id": name, "inputs": {"video": video, "tiles": tiles}}
+
+
+def _run(items: list[dict[str, Any]], model: Any = None, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+    state = worker.load({"stub": True, "device": "cpu"}) if model is None else worker.State(model, StubFrames())
+    return worker.handle(state, items, {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS}, **more})
+
+
+def _faces(result: dict[str, Any]) -> Intervals:
+    assert "outputs" in result, result.get("error")
+    out = from_wire_form(result["outputs"]["faces"])
+    assert isinstance(out, Intervals) and out.values is not None
+    return out
+
+
+def _column(out: Intervals, name: str) -> list[float]:
+    assert out.values is not None
+    return out.values[:, out.value_names.index(name)].tolist()  # type: ignore[no-any-return]
+
+
+@logic
+def test_a_frame_with_no_face_is_a_row_and_a_frame_not_analysed_is_none() -> None:
+    """A row with `face_present` 0 has its counts and motion, every measure missing; an unread frame has no row."""
+    out = _faces(_run([_item("a", [("T0", (0, 3 * STEP), (0, 0, 16, 16))])], _Model([1, 0, 2]))[0])
+    assert (out.start_ns // STEP).tolist() == [0, 1, 2] and out.label.tolist() == ["T0"] * 3
+    assert _column(out, "face_present") == [1, 0, 1] and _column(out, "n_faces") == [1, 0, 2]
+    assert out.values is not None
+    measures = out.values[:, NAMES.index("motion_energy") + 1 :]
+    assert numpy.isnan(measures[1]).all() and numpy.isfinite(measures[[0, 2]]).all()
+    motion = _column(out, "motion_energy")
+    assert numpy.isnan(motion[0]) and 0 < motion[1] <= 1
+
+
+@logic
+def test_motion_is_read_at_the_same_width_whatever_the_tile() -> None:
+    """A tile is thinned to about `motion_width` pixels across by whole strides, and never below its own pixels."""
+    assert worker.thinned(numpy.zeros((90, 320, 3), numpy.uint8), 160).shape == (45, 160)
+    assert worker.thinned(numpy.full((9, 16, 3), 255, numpy.uint8), 160).tolist() == numpy.ones((9, 16)).tolist()
+
+
+@logic
+def test_a_face_box_is_in_shares_of_its_tile() -> None:
+    """The box bounds the mesh, as fractions of the tile's sides."""
+    out = _faces(_run([_item("a", [("T0", (0, STEP), (0, 0, 16, 16))])], _Model([1]))[0])
+    points = _points()
+    low, high = points[:, :2].min(axis=0), points[:, :2].max(axis=0)
+    assert [_column(out, n)[0] for n in ("face_x", "face_y", "face_width", "face_height")] == pytest.approx(
+        [*low, *(high - low)]
+    )
+
+
+@logic
+def test_each_place_of_a_tile_has_its_own_tracker_closed_at_the_end() -> None:
+    """A person who moves to another box is tracked afresh; timestamps ascend; every tracker is closed."""
+    _Tracker.made.clear()
+    rows = [("P0", (0, 2 * STEP), (0, 0, 8, 8)), ("P0", (2 * STEP, 4 * STEP), (8, 8, 8, 8))]
+    _faces(_run([_item("a", rows)], _Model([1, 1]))[0])
+    assert [t.times for t in _Tracker.made] == [[0, 40], [80, 120]] and all(t.closed for t in _Tracker.made)
+
+
+@logic
+def test_a_failed_item_closes_its_trackers_and_faults_alone() -> None:
+    """A tracker that runs out of script faults its item; the next item is analysed."""
+    _Tracker.made.clear()
+    tile = [("T0", (0, 2 * STEP), (0, 0, 16, 16))]
+    results = _run([_item("a", tile), _item("b", [("T0", (0, STEP), (0, 0, 16, 16))])], _Model([1]))
+    assert "error" in results[0] and "outputs" in results[1] and all(t.closed for t in _Tracker.made)
+
+
+@logic
+def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
+    """The stub honours an injected failure; a model with other blendshapes than the columns is refused."""
+    [result] = _run([_item("a", [])], None, **{FAULT_KEY: {"fail_items": ["a"]}})
+    assert isinstance(result["error"], ContentFault)
+    with pytest.raises(ValueError, match="blendshapes"):
+        worker.values_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 0.0)
+
+
+@logic
+def test_no_tile_gives_no_row() -> None:
+    """An empty `tiles` is an empty result with every column."""
+    out = _faces(_run([_item("a", [])])[0])
+    assert out.label.size == 0 and out.value_names == tuple(NAMES)
+
+
+@logic
+def test_with_no_rate_the_settings_cap_it_and_a_rate_that_does_not_divide_is_refused() -> None:
+    """At most 8 of 25 frames per second is every fourth, 7 of a second; 8 itself divides no 25 and is refused."""
+    item = _item("a", [("T0", (0, 25 * STEP), (0, 0, 16, 16))], frames=25)
+    assert _faces(_run([item], fps=None)[0]).label.size == 7 and SETTINGS["max_fps"] == 8
+    assert isinstance(_run([item], fps="8")[0]["error"], UnsupportedInput)
+
+
+@logic
+def test_the_task_the_backend_and_the_model_are_declared() -> None:
+    """`mediapipe` runs the pinned Face Landmarker on the CPU; its catalogue entry is pinned and licensed."""
+    spec = REGISTRY.spec(TASK)
+    assert dict(spec.inputs) == {"video": "Video", "tiles": "Intervals"}
+    [backend] = REGISTRY.backends(TASK)
+    assert (backend.name, backend.env.name, backend.devices) == ("mediapipe", "mediapipe-face", ("cpu",))
+    entry = CATALOGUE.default(TASK)
+    assert backend.models == (entry.id,) and len(entry.revision) == 40
+    assert entry.license.expression == "Apache-2.0" and not entry.license.gated
+    assert len(worker.BLENDSHAPES) == 52 and len(set(NAMES)) == len(NAMES)
+
+
+@logic
+@pytest.mark.parametrize("installed", ["1.1.1", "0.10.35", None])
+def test_a_release_that_may_report_use_is_refused(installed: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Any release but the pinned one, or none where it has no wheel, stops the worker before a model is fetched."""
+
+    def version(name: str) -> str:
+        if installed is None:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return installed
+
+    monkeypatch.setattr(importlib.metadata, "version", version)
+    model = {"source": "hf", "id": worker.MODEL_ID, "identity": "0" * 40}
+    with pytest.raises(RuntimeError, match=r"0\.10\.33.*usage figures to Google.*Linux on aarch64"):
+        worker.load({"model": model, "device": "cpu"})
+
+
+@pytest.mark.contract
+def test_the_env_locks_the_release_the_worker_asks_for() -> None:
+    """The env's inputs and its lock name `RELEASE` exactly, and nothing for Linux on aarch64."""
+    locks = Path(senselab.__file__).parent / "data" / "env_locks"
+    asked = [r for r in read_lock_inputs(locks / "inputs.yaml")["mediapipe-face"].requirements if "mediapipe" in r]
+    assert asked == [f"mediapipe=={worker.RELEASE} ; sys_platform != 'linux' or platform_machine != 'aarch64'"]
+    pins = [line for line in (locks / "mediapipe-face.txt").read_text().splitlines() if line.startswith("mediapipe")]
+    assert len(pins) == 1 and pins[0].startswith(f"mediapipe=={worker.RELEASE} ;") and "aarch64" in pins[0]
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith((TASK, "mediapipe"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and its backend satisfy the generated contract."""
+    case()
