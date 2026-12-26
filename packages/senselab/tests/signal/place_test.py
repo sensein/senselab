@@ -8,6 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from senselab.signal.tasks import crop as cr
 from senselab.signal.tasks import place as pl
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Events, Intervals, Metric, Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio
@@ -68,6 +69,17 @@ def test_place_rebases_by_span(run: Run) -> None:
     assert placed.start_ns.tolist() == [5 * NS_PER_S, 5 * NS_PER_S + 200, 9 * NS_PER_S + 50]
     assert placed.end_ns.tolist() == [5 * NS_PER_S + 100, 5 * NS_PER_S + 300, 9 * NS_PER_S + 60]
     assert placed.label.tolist() == ["x", "x", "x"]
+
+
+@pytest.mark.logic
+def test_an_absent_element_adds_nothing_and_all_absent_is_the_first_absence(run: Run) -> None:
+    """The elements around an `Absent` one keep their own spans; with none present the result is the first absence."""
+    spans = _spans([0, 100, 200], [10, 110, 210])
+    refused_reply = Absent(cause_class="content", cause="invalid-reply")
+    late = Absent(cause_class="content", cause="too-long")
+    placed = _placed(run, [_intervals("e0", [(0, 5)]), refused_reply, _intervals("e2", [(1, 5)])], spans)
+    assert isinstance(placed, Intervals) and placed.start_ns.tolist() == [0, 201]
+    assert _placed(run, [refused_reply, late, late], spans) == refused_reply
 
 
 @pytest.mark.logic

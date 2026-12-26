@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
 import numpy
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Events, Intervals, Timed, Transcript
 from senselab_core.kernel.time import Span, TimeAnchor, TimeMap, rebind
@@ -21,14 +22,21 @@ class PlaceParams(TaskParams):
     """Params of `signal.place`: none."""
 
 
-@task(name="signal.place", version="2", kind="transform", like={"placed": "elements"})
+@task(
+    name="signal.place",
+    version="3",
+    kind="transform",
+    absent={"elements": "accept"},
+    like={"placed": "elements"},
+)
 class Place:
     """Join timed results, one per span of `spans`, with each result's times moved by its span's start.
 
     `spans` are the `extents` of `signal.crop`. The `i`th element is placed at the start of the `i`th span and its
     times become times on the spans' clock. The
     joined result is on the coarsest `time_step_ns` of its elements, of the elements' type: `Intervals`, `Events` or
-    `Transcript`, whose extent covers every element's. A result with no times is joined as it is.
+    `Transcript`, whose extent covers every element's. A result with no times is joined as it is. An
+    `Absent` element adds nothing; with every element absent the result is the first's absence.
     """
 
     inputs = {"elements": list[Timed], "spans": Intervals}
@@ -36,7 +44,7 @@ class Place:
     Params = PlaceParams
 
 
-@series.host_backend("signal.place", WORKER_MODULE, requirements=("numpy",), version="2")
+@series.host_backend("signal.place", WORKER_MODULE, requirements=("numpy",), version="3")
 class Numpy:
     """The join in numpy."""
 
@@ -110,6 +118,8 @@ def _joined_transcript(moved: Sequence[Transcript], clock: str, step: int | None
 def place(elements: Sequence[Any], spans: Intervals) -> Any:  # noqa: ANN401
     """Return `elements` joined, the `i`th moved by the start of the `i`th span of `spans` onto its clock.
 
+    An `Absent` element is left out; with every element absent the result is the first.
+
     Raises:
         ContentFault: there is no element, their count is not the spans', they are not of one type of
             `Intervals`, `Events` and `Transcript`, or events carry values in some elements only.
@@ -118,6 +128,10 @@ def place(elements: Sequence[Any], spans: Intervals) -> Any:  # noqa: ANN401
         raise ContentFault("no element to place")
     if len(elements) != len(spans.start_ns):
         raise ContentFault(f"{len(elements)} elements for {len(spans.start_ns)} spans; place takes one per span")
+    starts = [int(s) for e, s in zip(elements, spans.start_ns.tolist(), strict=True) if not isinstance(e, Absent)]
+    elements = [e for e in elements if not isinstance(e, Absent)] or elements[:1]
+    if not starts:
+        return elements[0]
     kind = type(elements[0])
     if kind not in (Intervals, Events, Transcript):
         raise ContentFault(f"{kind.__name__} has no times to place")
@@ -125,7 +139,7 @@ def place(elements: Sequence[Any], spans: Intervals) -> Any:  # noqa: ANN401
         raise ContentFault(
             f"elements are of more than one type, {sorted({type(e).__name__ for e in elements})}; place takes one type"
         )
-    moved = [_moved(e, int(s), spans.clock_id) for e, s in zip(elements, spans.start_ns.tolist(), strict=True)]
+    moved = [_moved(e, s, spans.clock_id) for e, s in zip(elements, starts, strict=True)]
     step = _steps(moved)
     if kind is Transcript:
         return _joined_transcript(moved, spans.clock_id, step)
