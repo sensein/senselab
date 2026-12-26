@@ -36,13 +36,14 @@ from senselab_core.runtime.call import (
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment
 from senselab_core.runtime.execution.job import Job
 from senselab_core.runtime.execution.plan_reads import plan_decoder, unit_of_node
 from senselab_core.runtime.execution.plan_walk import store_counts
 from senselab_core.runtime.execution.run import InputChanged, results_root, start
 from senselab_core.runtime.hardware import HardwareInfo
-from senselab_core.runtime.keys import Placement
+from senselab_core.runtime.keys import Placement, call_identity_of, request_components
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit, Provenance
 from senselab_core.runtime.planner import Plan, plan
@@ -66,14 +67,21 @@ SCORE = TaskSpec(
 )
 AUDIO = SCORE.model_copy(update={"name": "units_test.audio", "inputs": {"text": "Audio"}})
 TEXTY = SCORE.model_copy(update={"name": "units_test.texty", "inputs": {"text": "Text"}})
+BUCKETED_TEXT = SCORE.model_copy(update={"name": "units_test.bucketed_text"})
+BUCKETED_AUDIO = AUDIO.model_copy(update={"name": "units_test.bucketed_audio"})
 REGISTRY = Registry()
-for _task in (SCORE, AUDIO, TEXTY):
+for _task in (SCORE, AUDIO, TEXTY, BUCKETED_TEXT, BUCKETED_AUDIO):
     REGISTRY.add_task(_task)
 
 
 def _backend(
-    task: TaskSpec, name: str = "score", env: Env | None = None, server: ServerConfig | None = None
+    task: TaskSpec,
+    name: str = "score",
+    env: Env | None = None,
+    server: ServerConfig | None = None,
+    **fields: Any,  # noqa: ANN401 - BackendSpec fields
 ) -> BackendSpec:
+    fields = {"batch_invariant": True, **fields}
     return BackendSpec(
         task=task.name,
         name=name,
@@ -81,15 +89,17 @@ def _backend(
         stack="dsp",
         env=env or Env.host(),
         devices=("cpu",),
-        batch_invariant=True,
         worker="backends.sizes_backend_fixture",
         load_stub={},
         server=server,
+        **fields,
     )
 
 
 for _task in (SCORE, AUDIO, TEXTY):
     REGISTRY.add_backend(_backend(_task))
+for _task in (BUCKETED_TEXT, BUCKETED_AUDIO):
+    REGISTRY.add_backend(_backend(_task, batch_invariant=False, output_affecting=("batch_formation",)))
 SERVED = _backend(SCORE, "served", Env.server("s"), ServerConfig(settings={}))
 CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
 HOST = HardwareInfo(
@@ -241,6 +251,29 @@ def test_a_measure_written_under_the_resolved_unit_is_read_by_the_default_source
     assert default_measures(profile).get(unit) is not None
     line = _sizing_line(placed.explain(hardware=HOST))
     assert "wall 0.5 s (measured: 1 probes, 6 observations)" in line
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("task", "kind"), [(BUCKETED_TEXT, "json"), (BUCKETED_AUDIO, "Audio")])
+def test_a_measure_a_run_records_is_found_when_the_call_is_planned_again(
+    tmp_path: Path, task: TaskSpec, kind: str
+) -> None:
+    """A run records under the unit of its job's own formation, which the next plan of the call resolves and reads."""
+    soundfile.write(tmp_path / "a.wav", numpy.zeros(1600, dtype=numpy.float32), 16000)
+    profile = _profile(tmp_path)
+    _seen(profile, SEEN)
+    placed, bound = _plan([str(tmp_path / "a.wav") if kind == "Audio" else "x"], profile, task, kind)
+    [job], placement = fragment_jobs(node_fragment(placed), placed, bound)
+    picked, _ = keyed_formation(job, placement.backend, BucketGrid.load_default())
+    keyed = replace(placement, **request_components(placement.backend, job.call.task, picked))
+    planned = _resolve(profile, placed)
+    assert isinstance(planned, MeasureUnit)
+    ran = MeasureUnit.of(keyed, call_identity_of(job.call, keyed), planned.env.model_dump(), planned.hardware)
+    written = [
+        observation(hardware=SEEN, unit_kind="none", units=0.0, padded_units=0.0, request_index=i) for i in range(6)
+    ]
+    assert measure_roots(profile).put_observations(ran, "p1", written, PROVENANCE) is not None
+    assert default_measures(profile).get(planned) is not None
 
 
 @pytest.mark.logic

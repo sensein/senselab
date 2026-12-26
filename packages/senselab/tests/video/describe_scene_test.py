@@ -21,6 +21,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
+from senselab_core.runtime.keys import SINGLE, fixed_formation
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
@@ -482,9 +483,11 @@ def test_the_engine_takes_one_image_and_no_other_media() -> None:
 
 @logic
 def test_neither_backend_claims_that_a_batch_changes_no_reply() -> None:
-    """The formation of a batch is part of a result's key on both backends."""
-    for backend in REGISTRY.backends("video.describe_scene"):
+    """The formation of a batch is part of a result's key on both backends, and each request holds one video."""
+    task = REGISTRY.spec("video.describe_scene")
+    for backend in REGISTRY.backends(task.name):
         assert not backend.batch_invariant and backend.output_affecting == ("batch_formation",)
+        assert fixed_formation(backend, task) == SINGLE
 
 
 @pytest.mark.contract
