@@ -34,10 +34,9 @@ src/senselab/
 │   └── tasks/            # pose_estimation, target_speaker_extraction, input_output
 ├── text/            # Text processing
 │   └── tasks/            # embeddings_extraction
-├── utils/           # Shared utilities
-│   ├── data_structures/  # SenselabDataset, DeviceType, SenselabModel, Language
-│   └── tasks/            # batching, dimensionality_reduction, pooling, etc.
-└── agentic_interface/    # AI agent for Jupyter notebooks
+└── utils/           # Shared utilities
+    ├── data_structures/  # SenselabDataset, DeviceType, SenselabModel, Language
+    └── tasks/            # batching, dimensionality_reduction, pooling, etc.
 ```
 
 ### Key Design Patterns
