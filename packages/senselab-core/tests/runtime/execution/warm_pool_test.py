@@ -24,8 +24,8 @@ from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest, PlacementValues, load_overrides
+from senselab_core.testing.pools import NEVER_IDLE, entry_contexts, served
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
-from senselab_core.testing.pools import entry_contexts, served
 from senselab_core.testing.waits import until
 
 pytestmark = pytest.mark.contract
@@ -41,7 +41,7 @@ TWO_CLASSES = ExecutionProfile.load(
             "cpu": {"device": "cpu", "mem_bytes": 2**30, "max_workers": 1},
             "cpu:big": {"device": "cpu", "mem_bytes": 2**31, "max_workers": 1},
         },
-        "pool": {"poll_s": 0.05, "first_poll_s": 0.05, "quantum_items": 8, "quantum_s": 60, "idle_polls": 60},
+        "pool": {"poll_s": 0.05, "first_poll_s": 0.05, "quantum_items": 8, "quantum_s": 60, "idle_polls": NEVER_IDLE},
         "lease": {"stale_after_s": 4.0, "renew_fraction": 0.2, "attribute_delay_s": 0, "wait_s": 10.0},
         "faults": {"infrastructure_replacements": 2},
     },

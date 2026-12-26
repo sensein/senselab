@@ -1,6 +1,7 @@
 """Pydra pool helpers for tests and benchmarks.
 
-A pool served on threads (`served`, `session_root`, `Served`, `POOL_PROFILE`), pydra's batch probe and memory bound over
+A pool served on threads (`served`, `session_root`, `Served`, `POOL_PROFILE`,
+`NEVER_IDLE`), pydra's batch probe and memory bound over
 measured values (`probe_size`, `device_fit`, `memory_bound`), each worker's peak from the calibration samples
 (`worker_peaks`), a pydra cache migration (`migrate_pickle_cache`), and two host models through a pool class capped for
 one (`resident_cycles`, `resident_verdict`).
@@ -53,16 +54,18 @@ from senselab_core.vendor.pydra.workers.pool.samples import host_memory, read_ha
 from senselab_core.vendor.pydra.workers.pool.substrate import ExternalSubstrate
 from senselab_core.vendor.pydra.workers.pool.worker import Worker
 
+NEVER_IDLE = 10**9
+"""An `idle_polls` no test reaches (decades of polls at `poll_s` 0.05): a worker under it ends only when stopped."""
 POOL_PROFILE = ExecutionProfile.load(
     "laptop",
     {
         "devices": ["cpu"],
         "resource_classes": {"cpu": {"device": "cpu", "mem_bytes": 2**30, "max_workers": 1}},
-        "pool": {"poll_s": 0.05, "first_poll_s": 0.05, "quantum_items": 8, "quantum_s": 60, "idle_polls": 40},
+        "pool": {"poll_s": 0.05, "first_poll_s": 0.05, "quantum_items": 8, "quantum_s": 60, "idle_polls": NEVER_IDLE},
         "lease": {"stale_after_s": 4.0, "renew_fraction": 0.2, "attribute_delay_s": 0, "wait_s": 10.0},
     },
 )
-"""A one-class CPU profile with fast polls and a short lease."""
+"""A one-class CPU profile with fast polls and a short lease, whose workers never idle out."""
 
 
 Memory = Callable[[], tuple[int | None, int | None]]

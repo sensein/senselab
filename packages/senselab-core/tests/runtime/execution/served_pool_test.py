@@ -8,13 +8,13 @@ import pytest
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.runtime.execution.run import start
 from senselab_core.testing import pools
-from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.pools import NEVER_IDLE, POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
 
 TASK = scoring("served_pool_test.score")
-NEVER_IDLE = 10**9
-"""An `idle_polls` no test reaches (decades of polls at the profile's `poll_s`): a worker under it never idles out."""
+SHORT = POOL_PROFILE.model_copy(update={"pool": POOL_PROFILE.pool.model_copy(update={"idle_polls": 4})})
+"""`POOL_PROFILE` with workers that idle out after four polls."""
 
 
 @pytest.fixture(autouse=True)
@@ -26,12 +26,12 @@ def stack(tmp_path: Path) -> Iterator[None]:
 
 def test_a_run_submitted_after_the_first_worker_idled_out_completes(tmp_path: Path) -> None:
     """The first job arrives after the worker started at open has exited idle; another worker serves it."""
-    placed, values = planned(TASK, POOL_PROFILE, ["a", "b"])
-    with served(tmp_path / "pool", store=tmp_path / "store") as (session, pool):
+    placed, values = planned(TASK, SHORT, ["a", "b"])
+    with served(tmp_path / "pool", SHORT, store=tmp_path / "store") as (session, pool):
         first = pool.threads[0]
         first.join(timeout=30)  # a hang cap only: the worker exits after `idle_polls` empty polls
         assert not first.is_alive()
-        assert (pool.codes, pool.workers[0].polls) == ([0], POOL_PROFILE.pool.idle_polls)
+        assert (pool.codes, pool.workers[0].polls) == ([0], SHORT.pool.idle_polls)
         run = start(placed, session, values=values)
         assert run.wait(timeout=30).done
     assert sorted(str(given.outputs["value"]) for _, given in run.results()) == ["a", "b"]  # type: ignore[union-attr]
@@ -43,10 +43,9 @@ def test_closing_the_helper_stops_its_workers_without_waiting_for_them_to_idle_o
     A worker that exited without reaching `idle_polls` empty polls was stopped, not idled out; no thread the helper or
     the pool's workers started is alive.
     """
-    profile = POOL_PROFILE.model_copy(update={"pool": POOL_PROFILE.pool.model_copy(update={"idle_polls": NEVER_IDLE})})
     before = set(threading.enumerate())
-    placed, values = planned(TASK, profile, ["a"])
-    with served(tmp_path / "pool", profile, store=tmp_path / "store") as (session, pool):
+    placed, values = planned(TASK, POOL_PROFILE, ["a"])
+    with served(tmp_path / "pool", store=tmp_path / "store") as (session, pool):
         assert start(placed, session, values=values).wait(timeout=30).done
         assert all(t.is_alive() for t in pool.threads)
     try:
