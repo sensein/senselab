@@ -66,7 +66,10 @@ ABOUT: dict[str, About] = {
             ),
         },
         use="Measuring only the participant's turns, a task segment or the windows of interest.",
-        limits=("An interval outside the recording is refused.",),
+        limits=(
+            "An interval outside the recording is refused.",
+            "A clip of a damaged video file can show wrong pictures, with nothing to mark it.",
+        ),
         backends={"numpy": "Cuts a series in memory.", "pyav": _PYAV},
     ),
     "signal.merge_windows": About(
