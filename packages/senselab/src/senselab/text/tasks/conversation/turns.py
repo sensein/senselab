@@ -59,8 +59,9 @@ class Turns:
     `speakers` says who spoke when: one row per word of the transcript, or longer spans such as a diarization's, of
     which a word takes the one it overlaps most. Words of a speaker less than `pause_s` apart are an inter-pausal unit
     (`units`). A short unit is a `backchannel` when it is made of the lexicon's `backchannel` words or lies wholly
-    inside others' speech, does not answer a question, and leaves another speaker talking. The other units make turns:
-    a turn lasts until another speaker's unit outlasts it, and one wholly inside it is an `embedded` turn.
+    inside others' speech, does not answer a question, and leaves another speaker talking. A question whose speaker has
+    since gone on to another unit is not one it answers. The other units make turns: a turn lasts until another
+    speaker's unit outlasts it, and one wholly inside it is an `embedded` turn.
 
     `transcript` has one segment per turn or backchannel, in start order, and `turns` its row for row speaker: the
     other `text.*` conversation tasks take the two together. `by_speaker` has one row per speaker, over the turns
@@ -138,14 +139,21 @@ class _Others:
                 found.append(own[at])
         return found
 
-    def before(self, unit: Unit) -> Unit | None:
-        """Return the other speakers' unit that ended last by the start of `unit`."""
+    def asked(self, unit: Unit) -> bool:
+        """Return whether the others' unit that ended last by the start of `unit` is a question left waiting.
+
+        It is not when its speaker has started another unit since.
+        """
         found = []
         for speaker, own in self.by_speaker.items():
             at = bisect_right(self.ends[speaker], unit.start_ns)
             if speaker != unit.speaker and at > 0:
-                found.append(own[at - 1])
-        return max(found, key=lambda u: (u.end_ns, u.start_ns), default=None)
+                went_on = at < len(own) and own[at].start_ns < unit.start_ns
+                found.append((own[at - 1], went_on))
+        if not found:
+            return False
+        last, went_on = max(found, key=lambda f: (f[0].end_ns, f[0].start_ns))
+        return terminal_mark(last.words[-1].text) == "?" and not went_on
 
     def cover(self, unit: Unit) -> bool:
         """Return whether the others speak throughout `unit`."""
@@ -169,10 +177,7 @@ def marked(units: Sequence[Unit], params: TurnsParams) -> list[Unit]:
         if not any(u.start_ns <= unit.end_ns + window for u in others.after(unit, unit.end_ns)):
             return False
         lexical = made_of(tokens_of([w.text for w in unit.words]), phrases)
-        if not (lexical or (overlapped and others.cover(unit))):
-            return False
-        previous = others.before(unit)
-        return previous is None or terminal_mark(previous.words[-1].text) != "?"
+        return (lexical or (overlapped and others.cover(unit))) and not others.asked(unit)
 
     found = []
     for unit in units:

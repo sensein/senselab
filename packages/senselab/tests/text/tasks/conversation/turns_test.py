@@ -72,6 +72,10 @@ def test_backchannels_over_speech_and_in_a_pause_take_no_turn() -> None:
             id="it_answers_a_question",
         ),
         pytest.param(
+            (("A", 0.0, 1.5, "Do you like it?"), ("C", 1.7, 5.0, "well I do most days"), ("B", 2.5, 2.8, "yeah")),
+            id="it_answers_a_question_another_speaker_is_answering",
+        ),
+        pytest.param(
             (("A", 0.0, 2.0, "that was the story"), ("B", 2.1, 2.4, "yeah"), ("B", 2.7, 5.0, "I think that is right")),
             id="its_speaker_goes_on",
         ),
@@ -84,6 +88,14 @@ def test_backchannels_over_speech_and_in_a_pause_take_no_turn() -> None:
 def test_a_short_unit_is_a_turn_when(lines: Any) -> None:  # noqa: ANN401 - lines of a conversation
     """A short unit that answers, goes on or says something alone is no backchannel."""
     assert not any(column(turned(*lines)["units"], "backchannel"))
+
+
+@pytest.mark.logic
+def test_a_question_whose_speaker_has_gone_on_is_not_answered_by_a_backchannel() -> None:
+    """A asks and starts a new sentence, and B's short response is to that one."""
+    asked = ("A", 0.0, 1.5, "Do you like your job?")
+    out = turned(asked, ("A", 1.8, 5.0, "because I left mine last year"), ("B", 2.5, 2.8, "yeah"))
+    assert column(out["units"], "backchannel") == [0, 0, 1] and out["turns"].label.tolist() == ["A", "B"]
 
 
 @pytest.mark.logic
