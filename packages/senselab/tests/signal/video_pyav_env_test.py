@@ -205,16 +205,21 @@ from senselab.multimodal import frames
 from senselab.signal.tasks import windows_video
 
 decoded = []
-original = frames._decoded
+every, first = frames._decoded, frames.container.first_frame
 
 
-def counting(opened, stream, origin):
-    for t, frame in original(opened, stream, origin):
+def counting(*given):
+    for t, frame in every(*given):
         decoded.append(t)
         yield t, frame
 
 
-frames._decoded = counting
+def counting_first(*given):
+    decoded.append("first")
+    return first(*given)
+
+
+frames._decoded, frames.container.first_frame = counting, counting_first
 clip = json.loads(sys.argv[1])
 params = {"length_s": 0.2, "hop_s": None, "tail": "pin", "min_tail_s": 0.0, "align": "time", "backend_params": {}}
 [result] = windows_video.handle(frames.load({}), [{"id": "a", "inputs": {"series": clip}}], params)
@@ -443,7 +448,10 @@ def test_crop_of_a_clip_equals_a_direct_crop(real_worker: RealWorkers, tmp_path:
 
 
 def test_windows_over_a_clip_decode_only_its_span(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """A clip of 10 frames of a 60-frame video is read from a seek: far fewer frames decode than the video holds."""
+    """A clip of 10 frames of a 60-frame video is read from a seek: far fewer frames decode than the video holds.
+
+    The video's first frame, read for its rotation, is counted.
+    """
     python = _python(real_worker, "signal.windows")
     mp4, _ = _clips(python, tmp_path / "src", frames=60)
     [clip] = _crop(real_worker, mp4, _spans(mp4, (40, 50)))["outputs"]["clips"]

@@ -1279,6 +1279,9 @@ SEI), and PyAV shows it on those frames alone. So the first frame's rotation hol
 it, as the keyframe it lands on may not state it. FFmpeg's program shows the whole of such a file by its first frame, also when a later message states another rotation; here
 that is refused, since the frames' true rotation is then not one. A change before a seek's landing that is not stated again after it is not seen.
 
+Reading the first frame does not make the decoder work ahead, whatever the number of cores: PyAV decodes with threads within a frame, and the first frame came after 1 packet (3 with B-frames) with 1, 8 and
+32 threads. Threads over frames, which the reader does not ask for, would take about one packet a thread (8 and 32). A clip of 10 frames from a file with a keyframe every 10 frames decodes 12: its own, the one that ends it, and the stream's first.
+
 The stored pixels are not turned; only the RGB read from them is. A turned 4:2:2 frame has no 4:2:2 form (FFmpeg gives 4:4:4), so turning the stored planes would
 make the root depend on a conversion. The rotation is named with the pixel layout in the digested stream's header instead, so an upright and a rotated file with equal stored
 pixels have two roots, and a file without a rotation keeps its root.
