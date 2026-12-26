@@ -115,7 +115,7 @@
         "senselab.text.tasks.pii_spans.vllm": "b1e649ac11a51bb2e5f053895b86394a4cf8ba7ede8f72127d315af28c6b5415",
         "senselab.text.tasks.pii_spans.vllm_backend": "5133e73e3da4bba9fd3ef94584a2f3db07e26386b96d7944ce1a692a0e304173",
         "senselab.untimed": "49029872882ff39e6a48e1042fa8e0efbe7d2375d532d92b6633de86895f86b5",
-        "senselab.video.tasks.describe_scene.api": "3199f434bdc9aaba42f287a4e2e7e5ef5d05a7a4b529adcf9ced25a8b8f9e00e",
+        "senselab.video.tasks.describe_scene.api": "5fc7f05864ab913b2c99545039cb0c05733fac0e6323ab5d7b47b78d0462cff4",
         "senselab.video.tasks.describe_scene.describe": "5a21e0b333e0327af6d4ddf4d464a9cc18d1c28f5dd411a03152f587ea767ab6",
         "senselab.video.tasks.describe_scene.reply": "d8f84fea36d72ba8e79a0002d63de74625cac4544c7431a4c9ba46e3a6b97151",
         "senselab.video.tasks.describe_scene.transformers": "0212234092cb9133b6c5315b9be9a378a8f743f1ffcfcf86eb5341b0a18a99af",

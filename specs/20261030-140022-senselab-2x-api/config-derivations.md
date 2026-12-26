@@ -1769,7 +1769,7 @@ scores differ by at most 0.25. Clearing the position offsets the model keeps (`r
 deterministic algorithms 2 of 8 items still differed. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
 0 of 16 differed, and 0 of 64 in job 34666118. That is one model on frames of 16x16 px, so it is not declared invariant on it.
 
-**Repeats.** `transformers` is not reproducible between runs on a GPU. Job 34666118 asked 16 of these frames, chosen to include known
+**Repeats.** Without a deterministic setting `transformers` is not reproducible between runs on a GPU. Job 34666118 asked 16 of these frames, chosen to include known
 near ties, 4 times each, each alone: 3 times in one process and once in another. As shipped, 10 of 16 gave more than one reply. In 6
 only the remark differed; in 4 so did a value of the scene or its tiles, for one even `layout` and `n_tiles`. The share for ordinary frames is
 not measured, and `vllm` was not asked the same way. With PyTorch's deterministic algorithms and either eager or math attention 0 of 16 differed, at a median of 2.99 and 4.09 s
@@ -1780,20 +1780,38 @@ model with eager attention, the faster of the two settings above. The call raise
 CUDA's matrix products need `CUBLAS_WORKSPACE_CONFIG`, which it reads when it starts, so the backend's launch sets it. Its value
 `:4096:8` is the larger of the two PyTorch documents. The launch digest holds it, and the backend is version 2.
 
-Eager attention holds the scores of every pair of tokens, in bfloat16 and in float32: 8 bytes a pair and head at its peak, one layer at a
-time. This is computed from the model's config at the pinned commit and the attention code of transformers 5.27.1, not measured:
+**At call-frame sizes.** ORCD job 34669333, one H100 at `bd640ae3c`: 3 synthetic 2x2 galleries per size, each asked 4 times, 3 times in
+one process and once in another. "As shipped" is the same model without the deterministic setting, with PyTorch's scaled dot-product
+attention. No reply was invalid or cut off; they had 248 to 326 tokens. Memory is the device memory PyTorch allocated at its peak in one
+reply, and the most it had reserved once that size had run, the sizes run in the table's order.
 
-| Image sent | Patches | Image tokens | Vision attention, 16 heads |
-|---|---|---|---|
-| 896x504, from 1280x720 or 1920x1080 | 1792 | 448 | 0.41 GB |
-| 896x896, the most at the default `long_side_px` | 3136 | 784 | 1.3 GB |
-| 1280x720, `long_side_px` 1280 | 3520 | 880 | 1.6 GB |
-| 1920x1080, `long_side_px` 1920 | 8160 | 2040 | 8.5 GB |
-| the processor's own limit, 4096x4096 | 65536 | 16384 | 550 GB |
+| Frame, `long_side_px` | Prompt tokens | Frames that differ, shipped / deterministic | Median s, shipped / deterministic | Allocated GB, shipped / deterministic | Reserved GB, shipped / deterministic |
+|---|---|---|---|---|---|
+| 1280x720, 896 | 864 | 1 of 3 / 0 of 3 | 5.0 / 8.5 | 9.2 / 9.5 | 9.3 / 9.7 |
+| 1920x1080, 896 | 864 | 1 of 3 / 0 of 3 | 5.0 / 8.5 | 9.2 / 9.5 | 9.3 / 9.7 |
+| 1280x720, 1280 | 1296 | 1 of 3 / 0 of 3 | 5.2 / 8.5 | 9.3 / 11.1 | 9.4 / 12.1 |
+| 1920x1080, 1920 | 2456 | 3 of 3 / 0 of 3 | 5.2 / 9.0 | 9.7 / 19.9 | 10.0 / 24.9 |
 
-The text model has 32 heads: 0.37 GB for a question with a square frame (1198 tokens), and about 3 GB for the longest repair (3400).
-So the default frame size needs little beside the weights (about 9 GB), and `long_side_px` over about 3000 does not fit an 80 GB card.
-Math attention also holds every pair, so it is no smaller.
+As shipped, some repeats differed in the tiles, and for one frame in `n_tiles`; the others only in the remark.
+
+*Time.* A deterministic reply takes 1.7 times as long, 27 ms a token against 16. The shipped arm's slowest replies, 26 s at 896 and 98 s at 1280 and
+1920, are the first at a prompt length, in both processes. They are not longer replies. The cost is one of about 0.07 s (896) or 0.3 s (1280 and
+1920) for each sequence length the process has not met: a later reply that is 1 to 4 tokens longer than any before pays it for those
+tokens alone, and a repeat pays nothing. An attention kernel built per shape would do this; the kernel was not identified. Eager attention has no such cost.
+So the first 12 replies of a process took 100 s deterministic and 268 s as shipped, and with these sizes the shipped setting is ahead only after some
+50 more.
+
+*Memory.* Eager attention holds the scores of every pair of tokens, one layer at a time, so it grows with the square of the image's tokens,
+that is with the fourth power of `long_side_px`. The 24.9 GB is PyTorch's cache: it was 9.7 GB until the first frame at 1920 and
+then stayed, though later replies at 896 allocated 9.5 GB again. PyTorch frees that cache before it reports a lack of memory. At the default 896 a
+card needs about 10 GB; at 1920 it needs the 19.9 GB allocated and more for what the cache cannot reuse. No smaller card was tried, so
+whether 1920 fits 24 GB is not known. The backend declares no `device_memory_bytes`: one number cannot hold for every `long_side_px`, and a card too small gives
+the out-of-memory fault.
+
+Computed, not measured, from the model's config and the attention code of transformers 5.27.1 (8 bytes a pair and head, 16 heads): 1.3 GB beside the
+weights (8.9 GB) for the largest frame at the default, 896x896, and 8.5 GB for 1920x1080, where 11 GB was measured. At the
+processor's own limit, 4096x4096, it is 550 GB, so a `long_side_px` near 3000 does not fit an 80 GB card. Math attention also
+holds every pair, so it was not tried at these sizes.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (#828)
 
