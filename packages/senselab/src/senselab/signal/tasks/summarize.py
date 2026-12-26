@@ -3,7 +3,7 @@
 The backend `numpy` and its worker (`load`, `handle`) are this module; `statistic` is one statistic of one column.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -26,6 +26,8 @@ class Stat(StrEnum):
 
     MEAN = "mean"
     MEDIAN = "median"
+    MIN = "min"
+    MAX = "max"
     STD = "std"
     IQR = "iqr"
     COUNT = "count"
@@ -35,8 +37,8 @@ class SummarizeParams(TaskParams):
     """Params of `signal.summarize`: the `stats` of each column and the key `over` which rows are grouped."""
 
     stats: tuple[Stat, ...] = Field(
-        description="`mean`, `median`, `std` (population), `iqr` (75th less 25th percentile, linear) and `count`, "
-        "in the order given.",
+        description="`mean`, `median`, `min`, `max`, `std` (population), `iqr` (75th less 25th percentile, linear) and "
+        "`count`, in the order given.",
         examples=[["mean", "std"]],
         json_schema_extra={"contract_probe": ["mean"]},
     )
@@ -54,7 +56,7 @@ class SummarizeParams(TaskParams):
         return value
 
 
-@task(name="signal.summarize", version="1", kind="transform")
+@task(name="signal.summarize", version="2", kind="transform")
 class Summarize:
     """Statistics of each value column of intervals, over all rows or the rows of each label.
 
@@ -62,7 +64,7 @@ class Summarize:
     group (0 with no key), and a value column `<column>.<stat>` for each column, then each statistic in the order given,
     in the column's unit and `1` for `count`. A missing reading (NaN) is left out of every statistic and of `count`,
     and so is a reading of a `dB` or `dBFS` column at `FLOOR_DBFS`, which has no power. A group with none measured
-    reads `FLOOR_DBFS` for `mean` and `median` and 0 for the rest in such a column, and NaN in any other.
+    reads `FLOOR_DBFS` for `mean`, `median`, `min` and `max` and 0 for the rest in such a column, and NaN in any other.
     """
 
     inputs = {"measures": Intervals}
@@ -70,19 +72,31 @@ class Summarize:
     Params = SummarizeParams
 
 
-@series.host_backend("signal.summarize", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.summarize", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The statistics in numpy."""
 
 
+LOCATIONS = frozenset({Stat.MEAN, Stat.MEDIAN, Stat.MIN, Stat.MAX})
+"""The statistics that are a value of the column's scale, not a spread or a count."""
 _EMPTY = {(False, True): float("nan"), (False, False): float("nan"), (True, True): FLOOR_DBFS, (True, False): 0.0}
 """What a statistic reads over no measured reading, by whether the column is a `level` and the statistic a location."""
+
+
+_REDUCTIONS: Mapping[Stat, Callable[[numpy.ndarray], Any]] = {
+    Stat.MEAN: numpy.mean,
+    Stat.MEDIAN: numpy.median,
+    Stat.MIN: numpy.min,
+    Stat.MAX: numpy.max,
+    Stat.STD: numpy.std,
+}
+"""The statistics that are one numpy reduction."""
 
 
 def statistic(x: numpy.ndarray, stat: Stat, level: bool) -> float:
     """Return `stat` of `x`, missing readings and floor-valued ones of a `level` column left out.
 
-    With none left, a `level` column reads `FLOOR_DBFS` for `mean` and `median` and 0 for the rest; another is NaN.
+    With none left, a `level` column reads `FLOOR_DBFS` for a `LOCATIONS` statistic and 0 for the rest; another is NaN.
     """
     x = x[~numpy.isnan(x)]
     if level:
@@ -90,13 +104,9 @@ def statistic(x: numpy.ndarray, stat: Stat, level: bool) -> float:
     if stat is Stat.COUNT:
         return float(x.size)
     if not x.size:
-        return _EMPTY[level, stat in (Stat.MEAN, Stat.MEDIAN)]
-    if stat is Stat.MEAN:
-        return float(x.mean())
-    if stat is Stat.MEDIAN:
-        return float(numpy.median(x))
-    if stat is Stat.STD:
-        return float(x.std())
+        return _EMPTY[level, stat in LOCATIONS]
+    if stat in _REDUCTIONS:
+        return float(_REDUCTIONS[stat](x))
     low, high = numpy.percentile(x, [25, 75])
     return float(high - low)
 

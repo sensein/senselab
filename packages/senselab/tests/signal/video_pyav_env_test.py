@@ -133,6 +133,32 @@ stream += jcs_dumps({"end_ns": grid(end) - zero, "frames": stop - first})
 chunks = [chunk_digest(stream[i : i + DEFAULT_CHUNK_SIZE]) for i in range(0, len(stream), DEFAULT_CHUNK_SIZE)]
 print(content_root(DEFAULT_CHUNK_SIZE, chunks))
 """
+MAKE_LAYOUT = """
+import sys
+from fractions import Fraction
+
+import av
+import numpy
+
+path, layout, width, height, shade = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:6])
+out = av.open(path, "w")
+stream = out.add_stream("rawvideo", rate=25)
+stream.width, stream.height, stream.pix_fmt = width, height, layout
+greys = (numpy.arange(256) * shade % 256).astype(numpy.uint8)
+palette = numpy.stack([numpy.full(256, 255, numpy.uint8), greys, greys, greys], axis=1)
+for i in range(6):
+    ramp = (numpy.arange(height * width * 3).reshape(height, width, 3) // 40 + 5 * i).astype(numpy.uint8)
+    given = (ramp[..., 0], palette) if layout == "pal8" else ramp
+    frame = av.VideoFrame.from_ndarray(given, format="pal8" if layout == "pal8" else "rgb24")
+    frame.pts, frame.time_base = i, Fraction(1, 25)
+    for packet in stream.encode(frame):
+        out.mux(packet)
+for packet in stream.encode():
+    out.mux(packet)
+out.close()
+"""
+LAYOUTS = ["yuv420p", "yuv420p10le", "yuyv422", "nv12", "yuv411p", "bgr0", "rgb24"]
+"""Planar, 10-bit, packed 4:2:2, interleaved chroma, 4:1:1, RGB with an unused byte, and packed RGB."""
 AUDIO_CASES = [("mp4", "libx264", "aac"), ("webm", "libvpx", "libopus"), ("mkv", "libx264", "pcm_s16le")]
 """Container, video codec and audio codec of each file the crop of a video's audio is checked on."""
 MAKE_AUDIO = """
@@ -508,6 +534,34 @@ def test_a_frame_of_any_size_and_layout_is_cut(real_worker: RealWorkers, tmp_pat
     _, mkv = _clips(_python(real_worker), tmp_path / "src", frames=6, size=(63, 47), pix_fmt="yuv444p")
     result = _crop(real_worker, mkv, _spans(mkv, (0, 3)))
     assert "outputs" in result, result.get("error")
+
+
+def _layout_roots(
+    real_worker: RealWorkers, path: Path, layout: str, size: tuple[int, int], shade: int = 1
+) -> list[str]:
+    """Return the roots of the two halves of a six-frame video of `layout`, as `signal.crop` states them."""
+    _in_env(_python(real_worker), MAKE_LAYOUT, str(path), layout, *map(str, (*size, shade)))
+    video = video_io.open_video(path)
+    result = _crop(real_worker, video, _spans(video, (0, 3), (3, 6)))
+    assert "outputs" in result, result.get("error")
+    clips = result["outputs"]["clips"]
+    assert "outputs" in _windows(real_worker, _held(clips[0]))
+    return [clip["frames_root"] for clip in clips]
+
+
+@pytest.mark.parametrize("size", [(66, 48), (65, 47)], ids=["even", "odd"])
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_a_video_of_any_layout_and_size_is_cut(
+    real_worker: RealWorkers, tmp_path: Path, layout: str, size: tuple[int, int]
+) -> None:
+    """Each clip's root is that of its own frames, and a reader of the clip finds the same."""
+    assert len(set(_layout_roots(real_worker, tmp_path / "a.nut", layout, size))) == 2
+
+
+def test_two_palettes_give_two_roots(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """The same indices under another palette are other pixels."""
+    one, two = (_layout_roots(real_worker, tmp_path / f"{k}.nut", "pal8", (66, 48), k) for k in (1, 2))
+    assert not set(one) & set(two)
 
 
 @pytest.mark.parametrize("task", ["signal.crop", "signal.windows"])

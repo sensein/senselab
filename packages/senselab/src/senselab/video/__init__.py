@@ -10,22 +10,34 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
+    "DescribeScene",
     "Embeddings",
+    "FrameMetrics",
     "LocalizeEvents",
+    "SampleFrames",
     "Standardize",
+    "describe_scene",
     "embeddings",
+    "frame_metrics",
     "localize_events",
+    "sample_frames",
     "standardize",
 ]
 
 if TYPE_CHECKING:
     from senselab._api.generated import video as _namespace
 
+    DescribeScene = _namespace.DescribeScene
     Embeddings = _namespace.Embeddings
+    FrameMetrics = _namespace.FrameMetrics
     LocalizeEvents = _namespace.LocalizeEvents
+    SampleFrames = _namespace.SampleFrames
     Standardize = _namespace.Standardize
+    describe_scene = _namespace.describe_scene
     embeddings = _namespace.embeddings
+    frame_metrics = _namespace.frame_metrics
     localize_events = _namespace.localize_events
+    sample_frames = _namespace.sample_frames
     standardize = _namespace.standardize
 
 

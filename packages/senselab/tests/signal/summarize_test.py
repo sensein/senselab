@@ -210,6 +210,33 @@ def test_params_refuse_no_statistics_repeated_ones_and_other_keys() -> None:
             summarize.SummarizeParams.model_validate(bad)
 
 
+@pytest.mark.logic
+def test_min_and_max_leave_out_missing_readings_and_the_floor(run: Run) -> None:
+    """The smallest and largest measured readings; with none, the floor in a level column and missing in another."""
+    rows = [[3.0, FLOOR_DBFS], [numpy.nan, -20.0], [1.0, -30.0]]
+    out = [_extremes(run, numpy.array(part)) for part in (rows, [[numpy.nan, FLOOR_DBFS]])]
+    assert out[0] == [1.0, 3.0, -30.0, -20.0]
+    assert numpy.isnan(out[1][:2]).all() and out[1][2:] == [FLOOR_DBFS] * 2
+
+
+def _extremes(run: Run, values: numpy.ndarray) -> list[float]:
+    start = numpy.arange(len(values), dtype=numpy.int64)
+    measures = Intervals(
+        start_ns=start,
+        end_ns=start + 1,
+        label=numpy.zeros(len(values), dtype=numpy.int64),
+        clock_id="c",
+        time_step_ns=1,
+        value_names=("count", "level"),
+        value_units=("1", "dBFS"),
+        values=values,
+    )
+    summary = run(summarize, {"stats": ["min", "max"]}, measures=measures)["summary"]
+    assert isinstance(summary, Intervals) and summary.values is not None
+    found: list[float] = summary.values[0].tolist()
+    return found
+
+
 @pytest.mark.contract
 @pytest.mark.parametrize(
     "case",

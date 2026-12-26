@@ -1,0 +1,22 @@
+format: server-settings@2.0
+# The vLLM engine of backend `vllm` of `video.describe_scene`, each key the engine argument of its name.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+settings:
+  # Tokens of one request: the prompt (image, text) and the reply.
+  max_model_len: 8192
+  # Requests the engine holds at once; each item is sent alone.
+  max_num_seqs: 1
+  # The share of the device's memory the engine takes.
+  gpu_memory_utilization: 0.9
+  # The KV cache in the model's own dtype.
+  kv_cache_dtype: auto
+  # The model repository's generation config does not override the greedy sampling the worker asks.
+  generation_config: vllm
+  # Items of each modality one request may carry.
+  limit_mm_per_prompt: {image: 1, video: 0, audio: 0}
+  # No prefix cache: a reply does not depend on what the engine answered before.
+  enable_prefix_caching: false
+  # No multimodal processor cache: each frame is sent once.
+  mm_processor_cache_gb: 0
+  # vLLM's own sampler; FlashInfer's compiles a kernel with a CUDA toolkit the env does not carry.
+  flashinfer_sampler: false

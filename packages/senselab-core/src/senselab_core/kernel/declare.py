@@ -258,7 +258,8 @@ class TaskSpec(Frozen):
     `input_forms` maps an input port to the `module:function` that makes the contract harness's value for it of the one
     generated for its type, `function(value) -> value` on kernel values: for a port that takes only some values of its
     type, such as audio of two channels, or outputs that hold content only for some, such as gaps. A form returns a
-    value of the port's type, deterministically and offline (`testing.contracts.InputFormError`).
+    value of the port's type, deterministically and offline (`testing.contracts.InputFormError`); a list port that
+    accepts absences may hold `Absent` elements.
     """
 
     name: NonEmptyStr

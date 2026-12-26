@@ -11,6 +11,7 @@ from senselab._api.namespaces import generated_attribute
 
 __all__ = [
     "Activity",
+    "Changes",
     "Channels",
     "Crop",
     "DetectPeaks",
@@ -30,6 +31,7 @@ __all__ = [
     "Synchronize",
     "Windows",
     "activity",
+    "changes",
     "channels",
     "crop",
     "detect_peaks",
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import signal as _namespace
 
     Activity = _namespace.Activity
+    Changes = _namespace.Changes
     Channels = _namespace.Channels
     Crop = _namespace.Crop
     DetectPeaks = _namespace.DetectPeaks
@@ -73,6 +76,7 @@ if TYPE_CHECKING:
     Synchronize = _namespace.Synchronize
     Windows = _namespace.Windows
     activity = _namespace.activity
+    changes = _namespace.changes
     channels = _namespace.channels
     crop = _namespace.crop
     detect_peaks = _namespace.detect_peaks

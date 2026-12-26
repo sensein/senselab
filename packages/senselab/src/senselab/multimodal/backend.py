@@ -6,11 +6,17 @@ from typing import Any
 
 from senselab_core.kernel.declare import Env, backend
 
-__all__ = ["FRAMES", "ITEM_FAULTS", "cut_backend", "pyav_backend", "worker_sources"]
+__all__ = ["FRAMES", "ITEM_FAULTS", "ROWS", "VLLM_ENGINE", "WINDOWING", "cut_backend", "pyav_backend", "worker_sources"]
 
 FRAMES = "senselab.multimodal.frames"
 """The module of the frame reader, which the worker of a task over frames imports."""
 ITEM_FAULTS = "senselab.item_faults"
+VLLM_ENGINE = "senselab.multimodal.vllm_engine"
+"""The module of vLLM's offline engine, for a worker in an env that locks vLLM."""
+WINDOWING = "senselab.signal.tasks.windowing"
+"""The module of the window plan and the wire form of intervals."""
+ROWS = "senselab.video.tasks.rows"
+"""The module of the wire form of measured rows."""
 
 
 def _file(module: str) -> str:
@@ -46,10 +52,10 @@ def pyav_backend(task: str, worker: str, *imported: str, **fields: Any) -> Calla
     )
 
 
-def cut_backend(task: str, worker: str) -> Callable[[type], type]:
+def cut_backend(task: str, worker: str, version: str = "1") -> Callable[[type], type]:
     """Return the decorator that declares backend `pyav` of `task`, which cuts the video on its `series` port.
 
     It reads the frames module and the window plan, and reads clips (`BackendSpec.reads_clips`).
     """
-    windowing = "senselab.signal.tasks.windowing"
-    return pyav_backend(task, worker, FRAMES, windowing, input_types={"series": "Video"}, reads_clips=True)
+    fields = {"version": version, "input_types": {"series": "Video"}, "reads_clips": True}
+    return pyav_backend(task, worker, FRAMES, WINDOWING, **fields)
