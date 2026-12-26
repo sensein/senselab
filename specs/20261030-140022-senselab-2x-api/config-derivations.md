@@ -2373,3 +2373,26 @@ gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, s
 ms pause, longer than `min_pause_s`, a tenth of the span plus half the first turn in: from 0.15 to 0.55 s, so it always
 ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
 at its shortest, so there is a backchannel. All are constructed, none is fitted.
+
+## benchmarks/localize_events_sizes.py (#883)
+
+Which frame size, rate and window the model places events at. The earlier runs changed several things at once, had few events late in a window, and used some clips in more
+than one of them, so all clips here are new. Every cell changes one thing from the packaged 2 fps and 30 s at 640x360; 4 fps with 58 s is left out, as it is more
+video tokens (25 520) than the engine's encoder cache holds of one video (25 088).
+
+12 layouts of two events, half a window apart, give 24 starts evenly over the window, enough for a signed error in each quarter of it. Two layouts without an event tell a made-up event from
+a misplaced one. Each layout is written twice with the encoder's quality and the bar's start changed, since the same scene has been answered both rightly and with 20 made-up events.
+The tone's cells ask about the same files as the silent ones, so only the sound differs.
+
+Three portrait clips have the pixels of the three smaller landscape ones, as the largest size that works is not known before the run. 960x256 has about the area of 640x360 and the long side of 960x540.
+
+The joined cells are cut and joined as the pipeline does it, without `video.standardize`: the clips have an even rate and upright frames.
+
+The public video is a door used ten times in five minutes, from MEVA (CC BY 4.0), chosen because the annotated activities are large in the frame and apart in time. An event runs from the door's opening to the last person through it,
+from the annotations of the opening, entering and leaving that lie within 1 s, the pipeline's `gap_s`. The annotated times were compared with the picture at eleven frames around three of the events: the door is closed before each, and opens or is open at the end of the opening. The annotators' starts
+are before the door visibly moves, by up to about 1 s, so its start errors read against that, and tIoU is the fairer count. The frames are resized from 1920x1072, which changes their shape by less than 1%.
+
+## Known limits left for later
+
+A clip stored before the identity `video-frames@7` is rebuilt by `runtime/blobs.py` (`_resolved`) without its identity being compared, so an old clip of a file whose rotation is stated in the stream could take the identity of
+its upright twin. It belongs with #934.
