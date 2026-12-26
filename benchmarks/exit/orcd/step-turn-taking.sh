@@ -52,7 +52,13 @@ if [ "$TIER" = cpu ]; then
       (cd "$WORK/checkout-1x" && env -u VIRTUAL_ENV -u PYTHONPATH uv sync ${SYNC_ARGS_1X:---locked})
   } 2>&1 | tee "$OUT/sync-1x.log"
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "the 1.x checkout did not sync" >&2; exit 3; }
-  export TURN_TAKING_1X_PYTHON="$WORK/checkout-1x/.venv/bin/python"
+  # The uv-managed CPython of 1.x looks for roots in /etc/ssl/cert.pem, which EL8 lacks, so it loads none: certifi's serve.
+  PYTHON_1X="$WORK/checkout-1x/.venv/bin/python"
+  ROOTS_1X="$("$PYTHON_1X" -c 'import certifi; print(certifi.where())')"
+  [ -s "$ROOTS_1X" ] || { echo "the 1.x checkout has no certifi bundle" >&2; exit 3; }
+  export TURN_TAKING_1X_PYTHON="$WORK/python-1x"
+  printf '#!/bin/bash\nSSL_CERT_FILE=%q exec %q "$@"\n' "$ROOTS_1X" "$PYTHON_1X" >"$TURN_TAKING_1X_PYTHON"
+  chmod +x "$TURN_TAKING_1X_PYTHON"
   "$TURN_TAKING_1X_PYTHON" -c "import senselab.audio.tasks.turn_taking_projection" ||
     { echo "REF_1X_SHA is not a 1.x commit" >&2; exit 3; }
 fi

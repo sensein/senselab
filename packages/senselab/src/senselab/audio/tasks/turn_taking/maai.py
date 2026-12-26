@@ -12,7 +12,6 @@ import os
 import sys
 import tempfile
 import types
-import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,11 +63,13 @@ def _digest(path: Path) -> str:
 
 
 def download(url: str, target: Path) -> None:
-    """Write what `url` serves to `target`, under the hub's own download timeout (`HF_HUB_DOWNLOAD_TIMEOUT`)."""
-    from huggingface_hub.constants import HF_HUB_DOWNLOAD_TIMEOUT  # noqa: PLC0415 - loads when a file is fetched
+    """Write what `url` serves to `target` with the hub's HTTP client: its trust roots, proxy and download timeout."""
+    from huggingface_hub import constants, get_session  # noqa: PLC0415 - loads when a file is fetched
 
-    with urllib.request.urlopen(url, timeout=HF_HUB_DOWNLOAD_TIMEOUT) as reply, target.open("wb") as file:  # noqa: S310 - a constant https URL
-        while block := reply.read(1 << 20):  # invariant: a copy buffer of 1 MiB
+    timeout = constants.HF_HUB_DOWNLOAD_TIMEOUT
+    with get_session().stream("GET", url, timeout=timeout) as reply, target.open("wb") as file:
+        reply.raise_for_status()
+        for block in reply.iter_bytes():
             file.write(block)
 
 
@@ -113,14 +114,13 @@ class Projector:
 
     def __init__(self, model: Mapping[str, Any], device: str) -> None:
         """Stage every checkpoint at its pinned commit and the encoder by its digest, then close the hub."""
-        import huggingface_hub  # noqa: PLC0415 - loads when the model is built
+        from huggingface_hub import constants, hf_hub_download  # noqa: PLC0415 - loads when the model is built
 
-        constants = huggingface_hub.constants
         self._files: dict[str, str] = {
-            name: huggingface_hub.hf_hub_download(str(model["id"]), file, revision=str(model["identity"]))
+            name: hf_hub_download(str(model["id"]), file, revision=str(model["identity"]))
             for name, file in VAP_FILES.items()
         }
-        self._files[BACKCHANNEL_FILE] = huggingface_hub.hf_hub_download(
+        self._files[BACKCHANNEL_FILE] = hf_hub_download(
             BACKCHANNEL_MODEL["id"], BACKCHANNEL_FILE, revision=BACKCHANNEL_MODEL["identity"]
         )
         cache = Path(constants.HF_HOME) / "senselab"

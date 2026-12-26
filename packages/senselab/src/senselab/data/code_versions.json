@@ -55,7 +55,7 @@
         "senselab.audio.tasks.transformers_host": "9a9b3a227df50b23577e4321722f4dbf577ff2b31d967ad8ab9033af342c3323",
         "senselab.audio.tasks.turn_taking.backchannels": "879d6e33f65b5c076749e4bfcd81073fe992146f0cdfa23b63b38e3117f4c3f2",
         "senselab.audio.tasks.turn_taking.events": "a9ff66b97608a790eb62a0d912290a21bb22b18d344182c3157560c58b7b9ab1",
-        "senselab.audio.tasks.turn_taking.maai": "debe8446b93911c4f8bf0589299cb2e40b5df117036a19e9c400ff82cd58cf95",
+        "senselab.audio.tasks.turn_taking.maai": "60ccb9a5c4bf23bdad43f2ead40b734f0b7e9e7893c798304dc392ed879741f0",
         "senselab.audio.tasks.turn_taking.maai_backend": "cf6b977885dac92c52759e5840fe7b57a97396c357977ff6757d923d80d4fd62",
         "senselab.audio.tasks.turn_taking.projection": "064b062e6882c57de25325ced1a738654c0ec04e564aaaba597c8113e8a8d4d4",
         "senselab.audio.tasks.turn_taking.settings": "fc871430a241267ac470e354f26479f776eb0ea5c8286c062495f5a8fc66632e",

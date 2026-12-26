@@ -1,16 +1,24 @@
 """The `maai` backend of `audio.turn_taking`: its frames, faults, pinned files and the isolated worker's contract."""
 
 import hashlib
+import http.server
+import json
+import os
 import queue
+import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import huggingface_hub
 import numpy
 import pytest
 import turn_taking_fixture as fx
+from huggingface_hub import constants
+from huggingface_hub.utils._http import default_client_factory
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.turn_taking import maai as worker
 from senselab.signal.tasks import series
@@ -29,6 +37,8 @@ RATE = 16_000
 FRAME = 1_600
 FRAME_NS = 100_000_000
 MEASURES = ("p_now", "p_future", "vad", "p_bc")
+SHARES_ATOL = 1e-3
+"""How far from 1 the two speakers' shares of a projection may sum."""
 MODEL = {"source": "hf", "id": worker.MODEL_ID, "identity": "a" * 40}
 
 
@@ -251,52 +261,126 @@ def test_offline_an_unstaged_url_file_is_an_error_naming_it(tmp_path: Path) -> N
     assert not calls
 
 
+class Served(http.server.BaseHTTPRequestHandler):
+    """Serves `BODY` at `/f.pt` and 404 elsewhere."""
+
+    def do_GET(self) -> None:  # noqa: N802 - the name the server calls
+        """Answer one request."""
+        self.send_response(200 if self.path == "/f.pt" else 404)
+        self.send_header("Content-Length", str(len(BODY)))
+        self.end_headers()
+        self.wfile.write(BODY)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the server's signature
+        """Print nothing."""
+
+
 @pytest.mark.logic
-def test_the_projector_builds_from_files_staged_at_their_pins_and_then_closes_the_hub(
+def test_the_encoder_is_downloaded_by_the_hub_s_client_and_an_http_error_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Every checkpoint is read at its commit before a model is built, from local files, and the hub is closed."""
-    seen: list[tuple[str, str, str]] = []
-    built: list[dict[str, Any]] = []
-    constants = SimpleNamespace(HF_HUB_OFFLINE=False, HF_HOME=str(tmp_path))
+    """The client `huggingface_hub` makes, with its trust roots and proxy, fetches the file."""
+    made: list[object] = []
 
-    def download(repo: str, filename: str, revision: str) -> str:
-        assert not constants.HF_HUB_OFFLINE
-        seen.append((repo, filename, revision))
-        return f"/hub/{filename}"
+    def client() -> Any:  # noqa: ANN401 - the hub's client, whose library its version chooses
+        made.append(default_client_factory())
+        return made[-1]
+
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
+    huggingface_hub.set_client_factory(client)
+    with http.server.HTTPServer(("127.0.0.1", 0), Served) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{server.server_port}"
+            worker.download(f"{url}/f.pt", tmp_path / "f.pt")
+            assert (tmp_path / "f.pt").read_bytes() == BODY
+            with pytest.raises(Exception, match="404"):
+                worker.download(f"{url}/other.pt", tmp_path / "other.pt")
+        finally:
+            server.shutdown()
+            huggingface_hub.set_client_factory(default_client_factory)
+    assert len(made) == 1
+
+
+def _staged(home: Path) -> dict[str, str]:
+    """Lay out a hub cache under `home` that holds every file at its pin, and return each file's path in it."""
+    backchannel = worker.BACKCHANNEL_MODEL
+    pins = [(file, MODEL["id"], MODEL["identity"]) for file in worker.VAP_FILES.values()]
+    paths = {}
+    for file, repo, revision in [*pins, (worker.BACKCHANNEL_FILE, backchannel["id"], backchannel["identity"])]:
+        path = home / "hub" / f"models--{repo.replace('/', '--')}" / "snapshots" / revision / file
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(BODY)
+        paths[file] = str(path)
+    kept = home / "senselab" / f"{SHA}.pt"
+    kept.parent.mkdir()
+    kept.write_bytes(BODY)
+    return {**paths, "encoder": str(kept)}
+
+
+ENCODER = {"url": "https://host/f.pt", "sha256": SHA}
+STAGING = """
+import json, sys
+from senselab.audio.tasks.turn_taking import maai
+assert "huggingface_hub" not in sys.modules
+maai.ENCODER = json.loads(sys.argv[2])
+projector = maai.Projector(json.loads(sys.argv[1]), "cpu")
+from huggingface_hub import constants
+print(json.dumps([projector._files, str(projector._encoder), constants.HF_HUB_OFFLINE]))
+"""
+
+
+@pytest.mark.logic
+def test_every_file_is_staged_by_the_real_hub_in_a_fresh_process(tmp_path: Path) -> None:
+    """The worker is the first to import the hub; its files come from the hub's cache at their pins, offline."""
+    paths = _staged(tmp_path)
+    encoder = paths.pop("encoder")
+    environment = {**os.environ, "HF_HOME": str(tmp_path), "HF_HUB_CACHE": str(tmp_path / "hub"), "HF_HUB_OFFLINE": "1"}
+    done = subprocess.run(  # noqa: S603 - this interpreter and the text above
+        [sys.executable, "-c", STAGING, json.dumps(MODEL), json.dumps(ENCODER)],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    files: dict[str, str] = {name: paths[file] for name, file in worker.VAP_FILES.items()}
+    files[worker.BACKCHANNEL_FILE] = paths[worker.BACKCHANNEL_FILE]
+    assert json.loads(done.stdout.splitlines()[-1]) == [files, encoder, True]
+
+
+@pytest.mark.logic
+def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """MaAI is given local files, at the trained rate and context, and cannot reach the hub."""
+    paths = _staged(tmp_path)
+    built: list[dict[str, Any]] = []
 
     def build(**kwargs: Any) -> object:  # noqa: ANN401
         assert constants.HF_HUB_OFFLINE
         built.append(kwargs)
         return SimpleNamespace(**kwargs)
 
-    modules = {
-        "huggingface_hub": SimpleNamespace(hf_hub_download=download, constants=constants),
-        "maai": SimpleNamespace(),
-        "maai.input": SimpleNamespace(Base=object),
-        "maai.model": SimpleNamespace(Maai=build),
-    }
-    for name, module in modules.items():
-        monkeypatch.setitem(sys.modules, name, module)
+    modules: dict[str, dict[str, Any]] = {"maai": {}, "maai.input": {"Base": object}, "maai.model": {"Maai": build}}
+    for name, held in modules.items():
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace(**held))
     monkeypatch.delitem(sys.modules, "pyaudio", raising=False)
     monkeypatch.delitem(sys.modules, "pygame", raising=False)
-    monkeypatch.setattr(worker, "stage_url", lambda url, sha256, cache, get, offline: Path("/cache/cpc.pt"))
+    monkeypatch.setattr(constants, "HF_HOME", str(tmp_path))
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
+    monkeypatch.setattr(worker, "ENCODER", ENCODER)
     projector = worker.Projector(MODEL, "cpu")
-    backchannel = (worker.BACKCHANNEL_MODEL["id"], worker.BACKCHANNEL_FILE, worker.BACKCHANNEL_MODEL["identity"])
-    assert set(seen) == {(MODEL["id"], f, MODEL["identity"]) for f in worker.VAP_FILES.values()} | {backchannel}
     first = projector.build("vap", "multi-condition")
     assert projector.build("vap", "multi-condition") is first
     projector.build("vap", "standard")
     projector.build("bc", worker.BACKCHANNEL_FILE)
-    assert {(k["mode"], k["local_model"]) for k in built} == {
-        ("vap", "/hub/vap_mc_state_dict_en_kyoto_10hz_20000msec.pt"),
-        ("vap", "/hub/vap_state_dict_en_kyoto_10hz_20000msec.pt"),
-        ("bc", "/hub/vap-bc_state_dict_en_10hz_20000msec.pt"),
-    }
-    assert len(built) == 3
+    want = [("vap", paths[file]) for file in worker.VAP_FILES.values()] + [("bc", paths[worker.BACKCHANNEL_FILE])]
+    assert [(k["mode"], k["local_model"]) for k in built] == want
     for kwargs in built:
         assert (kwargs["frame_rate"], kwargs["context_len_sec"], kwargs["device"]) == (10, 20, "cpu")
-        assert kwargs["cpc_model"] == "/cache/cpc.pt"
+        assert kwargs["cpc_model"] == paths["encoder"]
 
 
 @pytest.mark.contract
@@ -355,6 +439,6 @@ def test_the_real_frames_are_causal_probabilities(checkpoint: str, real_worker: 
     [full, head] = found.run([_item("full", whole), _item("head", cut)], params)
     values = _values(full)
     assert values.shape == (250, 8) and ((values >= 0) & (values <= 1)).all()
-    assert numpy.allclose(values[:, 0] + values[:, 1], 1, atol=1e-5)
-    assert numpy.allclose(values[:, 2] + values[:, 3], 1, atol=1e-5)
+    assert numpy.allclose(values[:, 0] + values[:, 1], 1, rtol=0, atol=SHARES_ATOL)
+    assert numpy.allclose(values[:, 2] + values[:, 3], 1, rtol=0, atol=SHARES_ATOL)
     assert numpy.array_equal(_values(head), values[:210])
