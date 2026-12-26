@@ -62,6 +62,8 @@ def test_the_policy_file_loads_with_a_set_per_distribution() -> None:
         "env-lock/praat",
         "env-lock/opensmile",
         "env-lock/nemo",
+        "env-lock/opencv",
+        "env-lock/mediapipe-face",
         "env-lock/pyfeat",
         "env-lock/qwen-asr",
     }

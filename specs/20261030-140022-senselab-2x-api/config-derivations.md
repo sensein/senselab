@@ -1821,6 +1821,28 @@ other lock, and the three published distributions, still fail the package.
 - A later lock could leave the package out. `scripts/lock_envs.py` has no option to exclude or override a dependency, so
   that needs a change to the script first.
 
+`allow_bundled` of `env-lock/opencv`, `env-lock/mediapipe-face` and `env-lock/pyfeat` adds the copyleft set for bundled
+libraries only, as `env-lock/av` does: the three envs hold the same `av` 19.1.0 wheel, which bundles libx264 and libx265
+(GPL). Their packages are held to the sets they had.
+
+### permissive-other
+
+`MIT-open-group`, `HPND`, `HPND-sell-variant`, `IJG`, `libpng-2.0` and `libtiff` join it for libraries that the OpenCV,
+Pillow and torchcodec wheels bundle. They are notice-only licenses. The three published distributions do not allow this set.
+
+### bundled_libraries
+
+The records of 2026-12-26 cover every library that `check_licenses.py --site` found in the three envs on Linux x86_64.
+torchcodec's are those of its CPU wheel.
+
+- Each names the text that was read: the license file in the wheel, or the library's own repository when the wheel has none
+  for it. The repository was read at its main branch unless the URL names a tag, so it may differ from the bundled version.
+- FFmpeg in the two OpenCV wheels is LGPL-2.1-or-later by the license string in the libraries themselves. It has no x264 or
+  x265, unlike `av`'s.
+- `mediapipe` is recorded by its wheel's own license. `libmediapipe.so` links other projects statically; their notices are
+  in the wheel's `NOTICE`, and they have no records of their own.
+- `nccl` keeps the license its package declares, `LicenseRef-NVIDIA-Proprietary`, though the wheel ships a BSD text.
+
 ### manual
 
 `skops` 0.16.0 names no license beyond the classifier `License :: OSI Approved`, and its wheel ships the MIT text.
