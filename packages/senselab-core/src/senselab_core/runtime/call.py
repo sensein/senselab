@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal, get_type_hints
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, ValidationInfo, model_validator
 
-from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, thawed
+from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
     REGISTRY,
@@ -28,6 +28,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     kernel_types,
 )
+from senselab_core.kernel.graph import BackendEntries
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
     ExecutionContext,
@@ -35,7 +36,6 @@ from senselab_core.kernel.identity import (
     InputIdentity,
     ModelRef,
     OutputIdentity,
-    Params,
     ResolvedModel,
     ReusePolicy,
     text_identity_fields,
@@ -103,9 +103,7 @@ class TaskCall(BaseModel):
     inputs: Inputs
     params: TaskParams
     model: ModelRef | None = None
-    backend_params: Annotated[Mapping[str, Params], AfterValidator(FrozenMapping), PlainSerializer(thawed)] = (
-        FrozenMapping({})
-    )
+    backend_params: BackendEntries = FrozenMapping({})
 
     @model_validator(mode="before")
     @classmethod

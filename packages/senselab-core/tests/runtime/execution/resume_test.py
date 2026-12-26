@@ -14,6 +14,7 @@ from typing import Any, cast
 import numpy
 import pytest
 import soundfile
+from backends.sizes_backend_fixture import Gain
 from runs_fixture import forget
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
@@ -78,7 +79,7 @@ def _backend(task: TaskSpec, stack: str) -> BackendSpec:
 REGISTRY = Registry()
 for _task in (SCORE, HEAR):
     REGISTRY.add_task(_task)
-    REGISTRY.add_backend(_backend(_task, "dsp"))
+    REGISTRY.add_backend(_backend(_task, "dsp").model_copy(update={"params": Gain}))
 REGISTRY.add_backend(_backend(SCORE, "alt"))
 CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
 BASE = {
@@ -196,6 +197,24 @@ def test_resume_does_not_judge_the_entry_of_a_backend_that_does_not_run(tmp_path
     resumed = resume(placed.hash, execution=PROFILE, store=store)
     assert resumed.wait(60).done
     assert _kinds(_latest(resumed)) == ["cache_hit"] * 2
+
+
+def test_a_stored_value_no_longer_taken_is_planned_again_and_its_results_are_reused(tmp_path: Path) -> None:
+    """Resuming a plan that holds text for a number says how to go on; the plan with the number computes nothing."""
+    store = tmp_path / "store"
+
+    def graph(gain: object) -> Graph:
+        node = TaskNode(id="a", task=SCORE.name, task_version="1", backend_params={"dsp": {"gain": gain}})
+        return _graph().model_copy(update={"nodes": (node,)})
+
+    placed = _plan(2, graph=graph(2))
+    logical = placed.logical.model_copy(update={"graph": graph("2")})
+    stored = dataclasses.replace(placed, logical=logical, hash=plan_hash(logical))
+    _ran(stored, store)
+    with pytest.raises(BackendParamsMismatch, match="gain takes a number, got '2'.*plan again.*results are reused"):
+        resume(stored.hash, execution=PROFILE, store=store)
+    again = _ran(_plan(2, graph=graph(2)), store)
+    assert again.run_dir.name != stored.hash and _kinds(_latest(again)) == ["cache_hit"] * 2
 
 
 def test_resume_never_reresolves_ref(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

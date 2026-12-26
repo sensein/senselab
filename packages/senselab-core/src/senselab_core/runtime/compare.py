@@ -6,7 +6,6 @@ compares (`COMPARISONS`); the thresholds its rules name are the run config's (`R
 differences, each with the threshold it was judged by. Outputs are compared as their flattened leaves (`flatten`).
 """
 
-import difflib
 import functools
 import json
 import math
@@ -20,7 +19,15 @@ from typing import Annotated, Any, ClassVar, Literal
 import numpy
 from pydantic import AfterValidator, Field, PlainSerializer, Strict, field_serializer, field_validator
 
-from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
+from senselab_core.kernel._base import (
+    FiniteFloat,
+    Frozen,
+    FrozenMapping,
+    NonEmptyStr,
+    refuse_unknown,
+    thawed,
+    value_digest,
+)
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted, FormatVerdict, check
 from senselab_core.kernel.identity import TIME_STEP_FIELD, field_pattern, index_free
@@ -209,12 +216,11 @@ def _packaged_thresholds() -> tuple[str, ...]:
 
 
 def _known(what: str, given: object, known: Iterable[str]) -> None:
-    if not isinstance(given, Mapping):
-        return
-    names = sorted(known)
-    for name in sorted(set(map(str, given)) - set(names)):
-        closest = difflib.get_close_matches(name, names, n=1)
-        raise UnknownThreshold(f"unknown {what} {name!r}" + (f"; did you mean {closest[0]!r}?" if closest else ""))
+    if isinstance(given, Mapping):
+        try:
+            refuse_unknown(what, map(str, given), known)
+        except ValueError as err:
+            raise UnknownThreshold(str(err)) from err
 
 
 @dataclass(frozen=True)

@@ -75,7 +75,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
-from senselab_core.runtime.placement import check_backend_params, check_licenses, node_licenses, place_nodes
+from senselab_core.runtime.placement import check_backend_params, check_licenses, from_store, node_licenses, place_nodes
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver, cache_root
 from senselab_core.runtime.site_placement import (
@@ -1176,9 +1176,10 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         raise laxer
     profile = ExecutionProfile.load(execution) if isinstance(execution, str) else execution or ExecutionProfile.load()
     overrides = load_overrides(placement)
-    placed_at = place(
-        stored.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides
-    )
+    with from_store():
+        placed_at = place(
+            stored.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides
+        )
     values = bind_sources(stored)
     placed = replace(
         stored,
