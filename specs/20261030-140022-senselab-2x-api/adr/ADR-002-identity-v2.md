@@ -541,10 +541,14 @@ to be asked for it, with any number of nodes in between; "provenance should be a
 built.** Formats are in ADR-006, records in ADR-010 and readable fields in ADR-007, amendments of this date.
 
 **What an entry records**
-- **`reads`: one record per value a job read**, in port and position order.
-  - An upstream value: its entry's address, output identity, port, item, content identity, hasher and lineage digest.
-  - An accepted `Absent`: its form, and the output identity of the result that gave it when a job stored it.
+- **`reads`: one record per value a job read**, in port and position order. Each names the job's input port.
+  - An upstream value: its entry's address, output identity and lineage digest, the producer's output port, the item,
+    and the content identity and hasher.
+  - An accepted `Absent`: its class and cause, its content identity and hasher and, when a job stored it, that entry's
+    address, output identity, port, item and lineage digest. Its `source` is left out: it names a node of one plan. A
+    read whose producer pydra does not name says so.
   - A graph input: the identity it was bound under.
+  - A read mode that drops absent members records the positions dropped.
 - This completes the 2026-12-01 rule that each read records its own entry. Today only a read of a list item does; a
   read of a whole port records the output identity alone, which two producers of equal bytes share.
 - **`lineage`: one digest over the entry's address and its `reads`.** Each upstream read holds its own entry's lineage
@@ -554,10 +558,14 @@ built.** Formats are in ADR-006, records in ADR-010 and readable fields in ADR-0
   current run would have used. A run that is served the entry records its own reads on its Reuse activity. So if a
   resampler's version 2 reproduces version 1's audio, a transcript made under version 1 is served and says version 1.
   Two stores can therefore answer differently for one plan; both answers are true.
+- **Two jobs of one key in one run share one entry**, so its lineage is that of whichever ran first, and a declaring
+  task's key can differ between two fresh runs. Each job's own reads are on its activity. A task whose decision must
+  follow the plan's branch cannot rely on the answer when its branches give equal bytes.
 
 **Asking**
 - **One reader** walks the recorded contexts from entry to entry, opens no output, and checks each hop's output identity
-  and lineage digest. It follows an address once, because an entry run again at its own address can close a cycle.
+  and lineage digest. It memoises by address and expected lineage digest. A cycle of addresses ends as `replaced`,
+  since no chain of digests can contain itself.
 - **A user** asks a `Result` for its lineage and gets the whole graph back to the sources, with times, node, and the run
   that made each entry.
 - **A task** declares, per input port, a query: the tasks to stop at (`until`) and the context fields to read. Its body
@@ -565,15 +573,21 @@ built.** Formats are in ADR-006, records in ADR-010 and readable fields in ADR-0
 - **The answer** is the calls from the port back to the first `until` task on each path, or to the path's end. A node
   holds its full `CallIdentity`, the declared fields of its stored context, and its inputs. It holds no address, host,
   time, plan or node path.
-- **A path ends** in an `until` task or in a leaf:
+- **A path ends** in an `until` task or in a leaf node:
   - `source`: a graph input or a bare value, for which no producer is claimed;
-  - `absent`, with its cause;
-  - `unrecorded`, with its reason: `not-in-store`, or `replaced` when a check of the hop fails.
-- **The answer is a flat list of nodes** that name their inputs by position, equal nodes once. Nested, a long chain
-  would pass the canonical depth limit (64 containers, ADR-006) and a shared node would be repeated.
+  - `absent`, with its cause: an `Absent` that no job stored;
+  - `unrecorded`, with its reason: `not-in-store` when the address does not exist, `replaced` when a check of the hop
+    fails, `producer-unnamed` for an `Absent` whose producer pydra does not name.
+- **Any other failure to read a context** is an infrastructure gap of the job, never a leaf.
+- **The answer is a flat list of nodes**, in order of first visit from the port, depth first. An edge is
+  `{input port, output port, item, node}`, in port and position order. Equal nodes are merged after their inputs are. An
+  `until` node is included and lists no inputs. Nested, a long chain would pass the canonical depth limit (64
+  containers, ADR-006) and a shared node would be repeated.
 - **A `source` leaf in a task's answer names no content identity.** The port's key already holds the identity its policy
   gives; adding the bound one would key a quantised input by its exact bytes. The user's view shows it.
 - **A direct call** answers the same when it is given a port of a `Result`; a bare value is a `source`.
+- **The body gets the answer its key holds.** The worker's answer must have the digest its reference carries, else the
+  job is an infrastructure gap and stores nothing. A direct call checks the same before it stores.
 
 **The key**
 - A declaring port adds the digest of its answer to the consumer's key. The keys of tasks that declare nothing do not
@@ -592,14 +606,23 @@ built.** Formats are in ADR-006, records in ADR-010 and readable fields in ADR-0
 - An item's lineage is that of the entry holding the list, plus its index. An entry that forwards items of several
   upstreams attributes all of them to each item.
 - A route's merge has no entry, so a chain passes from its reader to the branch's job. A gate is not in the chain.
-- Each loop round reads the previous round's entries, so the chain lists the rounds.
+- Each loop round reads the previous round's entries, so the chain lists the rounds. A declaring task in a loop is
+  expected to give `until`; without it each round stores the whole chain.
 
 **Precision (#849)**
 - `numerics.precision` is the constant `default` today, whatever a backend ran in.
-- A backend declares its precision as a function of device kind and params, and the worker checks the loaded model
-  against it and fails the load on a mismatch. It cannot be read off the model and recorded afterwards: the field is in
-  the fingerprint an entry is looked up by before any model loads.
-- It is built before any task reads the field. Equivalence classes measured under `default` are measured again.
+- **No backend leaves a dtype to its library.** It declares its precision as a function of device kind, params and the
+  pinned model, and passes the declared dtype, never `auto`. The value names weights and compute when they differ
+  (`w4a16`).
+- **A quantised checkpoint** fixes its own: the catalogue records it for `(id, revision)`. A backend that needs a
+  recorded precision refuses a model without one.
+- **The check** is made when the model is built, which may be after load; a mismatch fails the job.
+- **A server** is started with the dtype as an argument, which its attested config digest covers.
+- **A backend with no model** records `none`.
+- It cannot be read off the model and recorded afterwards: the field is in the fingerprint an entry is looked up by
+  before any model loads.
+- It ships with `senselab-identity@9`, so no entry of that store says `default`. Equivalence classes and measures taken
+  under `default` are taken again: `MeasureUnit` holds the numerics too.
 
 **Stores.** The store identity becomes `senselab-identity@9`. A store of any other identity is refused, so every entry
 is computed once more (P-14).
@@ -607,9 +630,14 @@ is computed once more (P-14).
 **Retention.** The MVP removes no committed entry by age. Before it does, lineage records move to a sidecar that
 outlives the entries.
 
+**Correction.** The 2026-12-01 element text gives `ElementRef{key_digest, ...}`; the field is `entry`, the address of
+the entry read (ADR-006, amendment 2026-12-08).
+
 ### Alternatives rejected
 - **Keying the whole lineage digest.** Any upstream change would then recompute every declaring task: the
   input-addressed key rejected above (R-39), and through the fingerprint the environment in the key (R-40).
 - **A producer field on the value** (ADR-006, amendment of this date).
 - **Lineage of the current run.** It would claim producers that did not make the stored bytes.
+- **Choosing the first of two equal jobs by plan order.** The earlier job in plan order may not have started, so the
+  other would have to wait for it.
 - **Walking PROV documents.** They are per run, and an entry made in another run has its execution record there.

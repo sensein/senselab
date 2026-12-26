@@ -1131,7 +1131,8 @@ ADR-002 amendment of this date. **State: designed, not built,** except the corre
 | `lineage@1` | identity tag | New: an entry's address and its `reads`. |
 | `provenance-read@1` | identity tag | New: the answer to a port's declared provenance query. |
 | `senselab-identity@9` | store identity | Replaces `@8` outright. An entry's `senselab` section gains `reads`, `lineage` and, for a declaring port, `provenance` (`{port: {query, answer}}`). `reads` replaces `elements_read` and `used`. |
-| `plan-fragment@12.0` | data format | Replaces `@11.0`: an `UpstreamRef` carries its entry's `lineage` and, for a declaring port, the digest of its answer. |
+| `plan-fragment@12.0` | data format | Replaces `@11.0`: an `UpstreamRef` carries its entry's `lineage` and, for a declaring port, the digest of its answer; an `AbsentRead` carries the entry, port, item and `lineage` of the job that stored it, or that its producer is not named. |
+| `catalogue@2.3` | data format | Additive minor of `@2.2`: an entry may carry `precision`, recorded for its `(id, revision)` (#849). |
 | `senselab-vocab@3.0` | data format | Replaces `@2.3`: a term is removed (ADR-010 amendment of this date). |
 
 - `reads` and `lineage` join the sections an entry must hold to be served; one lacking either is run again at its own

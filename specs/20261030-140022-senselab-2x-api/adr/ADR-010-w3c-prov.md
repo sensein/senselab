@@ -403,9 +403,12 @@ ADR-002 amendment of this date. **State: designed, not built,** except the corre
 - **A reused result names the run that made it** (UX-43, guarantee 6). A Reuse carries `senselab:storedRun`
   (`xsd:string`), the `plan:` address of the run whose execution made the entry, read from the entry's section. A user
   asking a `Result` is told that run and its attempt. Today a Reuse names the stored context and agent, not the run.
-- **`senselab-vocab@3.0`** removes `senselab:elementsRead` and adds these four terms; `senselab-vocab@2` is retired.
+- **`senselab:externalReads`** (`rdf:JSON`) lists the addresses in `senselab:reads` given from outside the run, as
+  by a direct call on a port of an earlier `Result`. The mark is on the activity only, never in the entry or the
+  lineage digest.
+- **`senselab-vocab@3.0`** removes `senselab:elementsRead` and adds these five terms; `senselab-vocab@2` is retired.
 - **Completeness.** `check_provenance` gains a rule: every entry address in `senselab:reads` is that of an execution or a
-  Reuse in the run's union, or is marked external, as for a direct call given a port of an earlier `Result`.
+  Reuse in the run's union, or is in the activity's `senselab:externalReads`.
 - **Contexts only.** Resolving a lineage reads recorded contexts and no output, as the 2026-12-08 clause requires.
 - **Correction.** The first 2026-12-01 text on elements says an `ElementRef` holds `key_digest`. It holds `entry`, the
   address (checksum and fingerprint) of the entry read, since 2026-12-08 (ADR-006 amendment of that date).

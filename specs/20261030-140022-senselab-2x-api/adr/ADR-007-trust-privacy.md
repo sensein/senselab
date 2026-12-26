@@ -161,3 +161,5 @@ ADR-002 amendment of this date. **State: designed, not built.**
   `unrecorded`.
 - **Export.** A lineage leaves the project only as the PROV export (ADR-010), rendered for its audience. There is no
   second export form. A lineage shown to a user follows the same audience rule.
+- **Another run's params.** An answer can hold params of a run other than the one exported. Until audience rendering is
+  built, `export` refuses a document whose `senselab:provenanceRead` holds a call that no activity of the run carries.
