@@ -8,18 +8,20 @@ model is built.
 
 import contextlib
 import hashlib
+import multiprocessing
 import os
 import sys
 import tempfile
 import types
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from multiprocessing.connection import Connection
 from pathlib import Path
-from typing import Any, Final, Literal, get_args
+from typing import Any, Final, Literal, NamedTuple, get_args
 
 import numpy
 from senselab_worker.fake import FakeFaults, injected
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
@@ -52,6 +54,10 @@ MIN_INPUT_NS = FRAME_NS
 SPEAKERS = 2  # invariant: a dyad, one speaker per channel
 VAP_MEASURES = ("p_now", "p_future", "vad")
 BACKCHANNEL_MEASURE = "p_bc"
+VAP_MODE, BACKCHANNEL_MODE = "vap", "bc"
+"""MaAI's names of the two models' modes."""
+PASSES = 1 + SPEAKERS
+"""The passes over a recording: the projection, and the backchannels of each speaker."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 _UNUSED_IMPORTS = ("pyaudio", "pygame")
 """What `maai.input` imports for microphones and playback; the env leaves them out."""
@@ -109,25 +115,46 @@ class StubModel:
         return both if backchannel else both[:, : SPEAKERS * len(VAP_MEASURES)]
 
 
-class Projector:
-    """MaAI's projection and backchannel models from pinned files on one device, each built when first used."""
+def staged(model: Mapping[str, Any]) -> tuple[dict[str, str], str]:
+    """Stage every checkpoint at its pinned commit and the encoder by its digest, then close the hub.
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
-        """Stage every checkpoint at its pinned commit and the encoder by its digest, then close the hub."""
-        from huggingface_hub import constants, hf_hub_download  # noqa: PLC0415 - loads when the model is built
+    Returns:
+        The path of each checkpoint, by its `Checkpoint` or `BACKCHANNEL_FILE`, and the encoder's.
+    """
+    from huggingface_hub import constants, hf_hub_download  # noqa: PLC0415 - loads when the model is built
 
-        self._files: dict[str, str] = {
-            name: hf_hub_download(str(model["id"]), file, revision=str(model["identity"]))
-            for name, file in VAP_FILES.items()
-        }
-        self._files[BACKCHANNEL_FILE] = hf_hub_download(
-            BACKCHANNEL_MODEL["id"], BACKCHANNEL_FILE, revision=BACKCHANNEL_MODEL["identity"]
-        )
-        cache = Path(constants.HF_HOME) / "senselab"
-        self._encoder = stage_url(ENCODER["url"], ENCODER["sha256"], cache, download, offline=constants.HF_HUB_OFFLINE)
-        constants.HF_HUB_OFFLINE = True
-        self._device = device
+    files: dict[str, str] = {
+        name: hf_hub_download(str(model["id"]), file, revision=str(model["identity"]))
+        for name, file in VAP_FILES.items()
+    }
+    files[BACKCHANNEL_FILE] = hf_hub_download(
+        BACKCHANNEL_MODEL["id"], BACKCHANNEL_FILE, revision=BACKCHANNEL_MODEL["identity"]
+    )
+    cache = Path(constants.HF_HOME) / "senselab"
+    encoder = stage_url(ENCODER["url"], ENCODER["sha256"], cache, download, offline=constants.HF_HUB_OFFLINE)
+    constants.HF_HUB_OFFLINE = True
+    return files, str(encoder)
+
+
+class Pass(NamedTuple):
+    """One run of MaAI's `mode` model of `checkpoint` over `samples` `(2, n)`."""
+
+    mode: str
+    checkpoint: str
+    samples: numpy.ndarray
+
+
+class Models:
+    """MaAI's models of staged files on one device, each built when first used."""
+
+    def __init__(self, files: Mapping[str, str], encoder: str, device: str) -> None:
+        """Hold the paths `staged` returned; build nothing."""
+        self._files, self._encoder, self._device = dict(files), encoder, device
         self._built: dict[str, Any] = {}
+
+    def unbuilt(self) -> "Models":
+        """Return the same models with none built."""
+        return Models(self._files, self._encoder, self._device)
 
     def build(self, mode: str, checkpoint: str) -> Any:  # noqa: ANN401 - a `maai.model.Maai`
         """Return MaAI's `mode` model of the staged `checkpoint`, built on the first call."""
@@ -145,10 +172,91 @@ class Projector:
                 frame_rate=FRAME_RATE,
                 context_len_sec=CONTEXT_S,
                 device=self._device,
-                cpc_model=str(self._encoder),
-                local_model=self._files[checkpoint],
+                cpc_model=self._encoder,
+                local_model=self._files.get(checkpoint),
             )
         return self._built[checkpoint]
+
+    def run(self, given: Pass) -> numpy.ndarray:
+        """Return a row per frame of `given`: `VAP_MEASURES` of both channels, or the second's backchannels.
+
+        Raises:
+            ValueError: the model gave another number of results than the audio has frames.
+        """
+        model = self.build(given.mode, given.checkpoint)
+        if given.mode == VAP_MODE:
+            return _streamed(model, given.samples, lambda out: [v for m in VAP_MEASURES for v in out[m]])
+        return _streamed(model, given.samples, lambda out: [out[BACKCHANNEL_MEASURE]])
+
+
+def _serve(models: Models, pipe: Connection) -> None:
+    """Answer each `Pass` read from `pipe` with its rows or its error, on one thread, until the other end closes."""
+    import torch  # noqa: PLC0415 - loads in the helper process
+
+    torch.set_num_threads(1)
+    while True:
+        try:
+            given = pipe.recv()
+        except EOFError:
+            return
+        try:
+            answer: numpy.ndarray | Exception = models.run(given)
+        except Exception as exc:  # noqa: BLE001 - the worker raises it for the item
+            answer = exc
+        pipe.send(answer)
+
+
+class Helper:
+    """A process that runs passes beside the worker's. It ends with the worker, and is started again if it ended."""
+
+    def __init__(self, models: Models) -> None:
+        """Start nothing; `models` is what the process will build."""
+        self._models = models.unbuilt()
+        self._pipe: Connection | None = None
+
+    def send(self, given: Pass) -> None:
+        """Start `given`, whose result `answer` returns."""
+        if self._pipe is None:
+            context = multiprocessing.get_context("spawn")
+            self._pipe, theirs = context.Pipe()
+            context.Process(target=_serve, args=(self._models, theirs), daemon=True).start()
+            theirs.close()
+        with contextlib.suppress(OSError):  # `answer` reports a process that ended
+            self._pipe.send(given)
+
+    def answer(self) -> numpy.ndarray | Exception:
+        """Return the rows of the pass sent, or its error.
+
+        Raises:
+            RuntimeError: no pass was sent.
+        """
+        if self._pipe is None:
+            raise RuntimeError("no pass was sent")
+        try:
+            found: numpy.ndarray | Exception = self._pipe.recv()
+        except (EOFError, OSError):
+            self._pipe.close()
+            self._pipe = None
+            return InfrastructureFault("the process of a MaAI pass ended before its result")
+        return found
+
+
+class Projector:
+    """MaAI's projection and backchannel passes over a recording, up to `at_once` of them together."""
+
+    def __init__(self, models: Models, at_once: int) -> None:
+        """Run passes with `models` in this process and in `at_once - 1` others, each with models of its own."""
+        self._models = models
+        self._helpers = [Helper(models) for _ in range(at_once - 1)]
+
+    def warm(self) -> None:
+        """Build the default models where their passes run, by projecting a frame of silence.
+
+        Raises:
+            Exception: as a model's build.
+        """
+        silence = numpy.zeros((SPEAKERS, FRAME_SAMPLES), dtype=numpy.float32)
+        self.frames(silence, bool(self._helpers), DEFAULT_CHECKPOINT)
 
     def frames(self, samples: numpy.ndarray, backchannel: bool, checkpoint: Checkpoint) -> numpy.ndarray:
         """Return a row per frame of `samples` `(2, n)`: the measures of both speakers, in `columns` order.
@@ -158,15 +266,27 @@ class Projector:
 
         Raises:
             ValueError: a model gave another number of results than the audio has frames.
+            InfrastructureFault: a helper process ended.
         """
-        vap = self.build("vap", checkpoint)
-        rows = [_streamed(vap, samples, lambda out: [v for m in VAP_MEASURES for v in out[m]])]
+        passes = [Pass(VAP_MODE, checkpoint, samples)]
         if backchannel:
-            listener = self.build("bc", BACKCHANNEL_FILE)
-            rows += [
-                _streamed(listener, pair, lambda out: [out[BACKCHANNEL_MEASURE]]) for pair in (samples[::-1], samples)
-            ]
-        return numpy.concatenate(rows, axis=1)
+            passes += [Pass(BACKCHANNEL_MODE, BACKCHANNEL_FILE, pair) for pair in (samples[::-1], samples)]
+        away = dict(zip(range(1, len(passes)), self._helpers, strict=False))
+        for k, helper in away.items():
+            helper.send(passes[k])
+        try:
+            rows: dict[int, numpy.ndarray | Exception] = {
+                k: self._models.run(given) for k, given in enumerate(passes) if k not in away
+            }
+        finally:
+            answers = {k: helper.answer() for k, helper in away.items()}
+        found = []
+        for k in range(len(passes)):
+            result = answers[k] if k in away else rows[k]
+            if isinstance(result, Exception):
+                raise result
+            found.append(result)
+        return numpy.concatenate(found, axis=1)
 
 
 def _streamed(model: Any, samples: numpy.ndarray, read: Callable[[dict[str, Any]], list[float]]) -> numpy.ndarray:  # noqa: ANN401 - a `maai.model.Maai`
@@ -195,6 +315,21 @@ class State:
     model: Any  # noqa: ANN401 - a StubModel or a Projector
 
 
+def _at_once(device: str) -> int:
+    """Return how many passes run together, and on the CPU leave torch one thread for each.
+
+    On the CPU, one per thread torch would use: the process's CPUs, or `OMP_NUM_THREADS`. On a GPU one, because the
+    pool counts the device memory of the worker's process alone.
+    """
+    if device != "cpu":
+        return 1
+    import torch  # noqa: PLC0415 - loads when the model is built
+
+    threads = int(torch.get_num_threads())
+    torch.set_num_threads(1)
+    return min(threads, PASSES)
+
+
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
@@ -207,8 +342,9 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "maai")
     if model is None:
         return State(StubModel())
-    projector = Projector(model, str(init.get("device", "cpu")))
-    projector.build("vap", DEFAULT_CHECKPOINT)
+    device = str(init.get("device", "cpu"))
+    projector = Projector(Models(*staged(model), device), _at_once(device))
+    projector.warm()
     return State(projector)
 
 

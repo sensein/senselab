@@ -28,6 +28,7 @@ from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.models import WEIGHTS
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.fake import FAULT_KEY
@@ -128,9 +129,9 @@ class Streams:
 
 
 def _projector(vap: Streams, bc: Streams) -> worker.Projector:
-    found = worker.Projector.__new__(worker.Projector)
-    found.build = lambda mode, checkpoint: vap if mode == "vap" else bc  # type: ignore[method-assign]
-    return found
+    models = worker.Models({}, "", "cpu")
+    models.build = lambda mode, checkpoint: vap if mode == "vap" else bc  # type: ignore[method-assign]
+    return worker.Projector(models, at_once=1)
 
 
 @pytest.mark.logic
@@ -319,7 +320,7 @@ STAGING = """
 import json, sys
 from senselab.audio.tasks.turn_taking import maai
 assert "huggingface_hub" not in sys.modules
-maai.Projector(json.loads(sys.argv[1]), "cpu")
+maai.staged(json.loads(sys.argv[1]))
 """
 
 
@@ -367,16 +368,120 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
     encoder.write_bytes(BODY)
     digest = SimpleNamespace(hexdigest=lambda: worker.ENCODER["sha256"])
     monkeypatch.setattr(hashlib, "file_digest", lambda file, name: digest)
-    projector = worker.Projector(MODEL, "cpu")
-    first = projector.build("vap", "multi-condition")
-    assert projector.build("vap", "multi-condition") is first
-    projector.build("vap", "standard")
-    projector.build("bc", worker.BACKCHANNEL_FILE)
+    models = worker.Models(*worker.staged(MODEL), "cpu")
+    first = models.build("vap", "multi-condition")
+    assert models.build("vap", "multi-condition") is first
+    models.build("vap", "standard")
+    models.build("bc", worker.BACKCHANNEL_FILE)
     want = [("vap", paths[file]) for file in worker.VAP_FILES.values()] + [("bc", paths[worker.BACKCHANNEL_FILE])]
     assert [(k["mode"], k["local_model"]) for k in built] == want
     for kwargs in built:
         assert (kwargs["frame_rate"], kwargs["context_len_sec"], kwargs["device"]) == (10, 20, "cpu")
         assert kwargs["cpc_model"] == str(encoder)
+
+
+FAKE_MAAI = """
+import os, pathlib, queue, time
+
+class Maai:
+    def __init__(self, mode, **kwargs):
+        self.mode, self.result_dict_queue = mode, queue.Queue()
+
+    def reset_runtime_state(self):
+        self.met = False
+
+    def meet(self):
+        "Wait until MEET passes are under way at once."
+        here = pathlib.Path(os.environ["MEET_IN"])
+        (here / f"{os.getpid()}-{id(self)}").touch()
+        while len(list(here.iterdir())) < int(os.environ["MEET"]):
+            time.sleep(0.01)
+        self.met = True
+
+    def process(self, x1, x2):
+        self.met or self.meet()
+        a, b = float(x1[0]), float(x2[0])
+        if self.mode == "bc" and b == 9:
+            raise ValueError("nine")
+        if self.mode == "bc" and b == 8:
+            os._exit(1)
+        out = {"p_now": [a, b], "p_future": [b, a], "vad": [a, a]}
+        self.result_dict_queue.put(out if self.mode == "vap" else {"p_bc": b})
+"""
+"""MaAI's wrapper with a fake model, whose first frame of a pass waits for the other passes. 9 raises, 8 ends it."""
+PASSES = """
+import json, os, sys
+import numpy
+from senselab.audio.tasks.turn_taking import maai
+
+projector = maai.Projector(maai.Models({}, "", "cpu"), at_once=int(sys.argv[1]))
+projector.warm()
+for first, second in json.loads(sys.argv[2]):
+    x = numpy.full((2, 2 * maai.FRAME_SAMPLES), [[first], [second]], dtype=numpy.float32)
+    try:
+        print(json.dumps(projector.frames(x, True, "multi-condition").tolist()), flush=True)
+    except Exception as exc:
+        print(json.dumps([type(exc).__name__, str(exc)]), flush=True)
+os.kill(os.getpid(), 9)
+"""
+
+
+def _passes(tmp_path: Path, at_once: int, *dyads: tuple[int, int], meet: int = 1) -> list[Any]:
+    """Return the frames, or the error, of each dyad of constant channels, projected in a process killed at the end.
+
+    Reading to the end of its output waits for every process that holds it, so one left running fails the test.
+    """
+    path = tmp_path / "path"
+    (path / "maai").mkdir(parents=True)
+    (tmp_path / "met").mkdir()
+    (path / "torch.py").write_text("def set_num_threads(n): assert n == 1")
+    (path / "maai" / "__init__.py").touch()
+    (path / "maai" / "input.py").write_text("class Base: pass")
+    (path / "maai" / "model.py").write_text(FAKE_MAAI)
+    search = os.pathsep.join([str(path), *filter(None, [os.environ.get("PYTHONPATH")])])
+    environment = {**os.environ, "PYTHONPATH": search, "MEET": str(meet), "MEET_IN": str(tmp_path / "met")}
+    command = [sys.executable, "-c", PASSES, str(at_once), json.dumps(dyads)]
+    done = subprocess.run(command, env=environment, capture_output=True, text=True, check=False, timeout=60)  # noqa: S603 - as above
+    lines = done.stdout.splitlines()
+    assert len(lines) == len(dyads), done.stderr
+    return [json.loads(line) for line in lines]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("at_once", [1, 2, 3])
+def test_passes_run_at_once_and_give_the_values_of_passes_in_turn(tmp_path: Path, at_once: int) -> None:
+    """Every pass waits for `at_once` passes to be under way; their columns are in one order however they ran."""
+    row = [1, 2, 2, 1, 1, 1, 1, 2]
+    assert _passes(tmp_path, at_once, (1, 2), (2, 1), meet=at_once) == [[row] * 2, [[2, 1, 1, 2, 2, 2, 2, 1]] * 2]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("device", "threads", "at_once", "left"), [("cpu", 1, 1, 1), ("cpu", 2, 2, 1), ("cpu", 8, 3, 1), ("cuda", 8, 1, 8)]
+)
+def test_as_many_passes_run_at_once_as_torch_has_threads_but_one_on_a_gpu(
+    monkeypatch: pytest.MonkeyPatch, device: str, threads: int, at_once: int, left: int
+) -> None:
+    """No more CPUs are used than torch would, one thread to each pass; a GPU's memory stays in the worker."""
+    held = [threads]
+    torch = SimpleNamespace(get_num_threads=lambda: held[-1], set_num_threads=held.append)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    assert worker._at_once(device) == at_once and held[-1] == left  # noqa: SLF001
+
+
+@pytest.mark.logic
+def test_a_failed_pass_fails_its_item_and_the_next_item_is_projected(tmp_path: Path) -> None:
+    """An error of a pass elsewhere is raised as its own type; a process that ends is an infrastructure fault."""
+    found = _passes(tmp_path, 3, (9, 1), (1, 2), (1, 8), (1, 2))
+    assert found[0] == ["ValueError", "nine"]
+    assert found[2][0] == "InfrastructureFault"
+    assert found[1] == found[3] == [[1, 2, 2, 1, 1, 1, 1, 2]] * 2
+
+
+@pytest.mark.logic
+def test_the_encoder_is_the_one_the_packaged_weights_pin() -> None:
+    """The worker cannot read the package's list, so its digest is held to it here."""
+    assert worker.ENCODER["sha256"] == WEIGHTS["maai-cpc"]
 
 
 @pytest.mark.contract
