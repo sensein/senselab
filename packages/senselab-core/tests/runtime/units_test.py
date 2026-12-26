@@ -237,6 +237,23 @@ def test_explain_is_measured_when_the_store_has_the_unit(tmp_path: Path) -> None
 
 
 @pytest.mark.logic
+def test_a_unit_holds_the_precision_of_its_call_and_two_precisions_are_two_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Measures of one precision are not those of another: a unit's numerics name what `precision_of` gives the call."""
+    profile = _profile(tmp_path)
+    _seen(profile, SEEN)
+    placed, _ = _plan(["x"], profile)
+    units = []
+    for precision in ("float32", "w4a16"):
+        monkeypatch.setattr("senselab_core.runtime.units.precision_of", lambda *_, precision=precision: precision)
+        unit = _resolve(profile, placed)
+        assert isinstance(unit, MeasureUnit) and unit.env.numerics["precision"] == precision
+        units.append(unit.digest())
+    assert units[0] != units[1]
+
+
+@pytest.mark.logic
 def test_a_measure_written_under_the_resolved_unit_is_read_by_the_default_source(tmp_path: Path) -> None:
     """Observations written to a real root under the resolver's unit come back measured through `default_measures`."""
     profile = _profile(tmp_path)

@@ -1,8 +1,11 @@
 """Every backend that runs a model declares its precision, and its worker checks the model it built."""
 
 import ast
+import functools
 import importlib.util
+import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from senselab_core.kernel.declare import BackendSpec
@@ -15,6 +18,36 @@ pytestmark = pytest.mark.contract
 
 CHECKS = {"check_module", "check_precision"}
 
+FULL = "float32"
+CONV = {"cuda": "float32/tf32-conv", "cpu": FULL}
+DECLARED = {
+    "audio.speech_to_text/transformers": {"cuda": "float16", "cpu": FULL},
+    "audio.speech_to_text/crisperwhisper": {"cuda": "float16", "mps": "float16", "cpu": FULL},
+    "audio.speech_to_text/qwen-asr": CONV,
+    "audio.speech_to_text/canary-qwen": CONV,
+    "audio.align/qwen-aligner": CONV,
+    "audio.align/mms": CONV,
+    "audio.align/pasketti-phonetic": CONV,
+    "audio.diarize/pyannote": {"cuda": FULL, "mps": FULL, "cpu": FULL},
+    "audio.diarize/sortformer": CONV,
+    "audio.embeddings/speechbrain": {"cuda": "float32/tf32", "mps": FULL, "cpu": FULL},
+    "audio.embeddings/transformers": {"cuda": FULL, "cpu": FULL},
+    "audio.classify/transformers": CONV,
+    "audio.classify/yamnet": {"cpu": FULL},
+    "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
+    "audio.scene_quality/brouhaha": {"cuda": FULL, "cpu": FULL},
+    "audio.turn_taking/maai": CONV,
+    "text.pii_spans/vllm": {"cuda": "bfloat16"},
+    "text.pii_spans/transformers": {"cuda": "bfloat16"},
+    "text.dialogue_acts/vllm": {"cuda": "bfloat16"},
+    "text.classify/transformers": CONV,
+    "video.embeddings/transformers": {"cuda": FULL, "cpu": FULL},
+    "video.localize_events/vllm": {"cuda": "bfloat16"},
+    "video.describe_scene/transformers": {"cuda": "bfloat16", "mps": FULL, "cpu": FULL},
+    "video.describe_scene/vllm": {"cuda": "bfloat16"},
+}
+"""What each backend runs its model in: a change here changes results, and needs a new backend version."""
+
 
 def _served() -> list[tuple[BackendSpec, CatalogueEntry]]:
     """Return each backend with each catalogue model that names it for its task."""
@@ -26,6 +59,11 @@ def _served() -> list[tuple[BackendSpec, CatalogueEntry]]:
         for backend in found.registry.backends(task)
         if backend.name in entry.backends
     ]
+
+
+def _at(config: Any, key: str) -> Any:  # noqa: ANN401 - a JSON value
+    """Return the value at the dotted `key` of `config`."""
+    return functools.reduce(lambda held, part: held[part], key.split("."), config)
 
 
 def _source(module: str) -> Path:
@@ -50,12 +88,25 @@ def test_each_backend_of_a_catalogue_model_records_a_precision() -> None:
             assert found == (entry.precision.value if entry.precision else backend.precision[device])
 
 
-def test_only_a_backend_of_a_catalogue_model_declares_a_precision() -> None:
+def test_the_backends_of_catalogue_models_and_no_others_declare_the_precisions_listed() -> None:
     """A backend no catalogue model names runs none, and declares no precision."""
-    serving = {(backend.task, backend.name) for backend, _ in _served()}
     registry = packaged().registry
-    declared = {(b.task, b.name) for t in registry.tasks() for b in registry.backends(t.name) if b.precision}
-    assert declared == serving
+    backends = [b for t in registry.tasks() for b in registry.backends(t.name)]
+    declared = {f"{b.task}/{b.name}": dict(b.precision) for b in backends if b.precision}
+    assert declared == DECLARED
+    assert set(declared) == {f"{backend.task}/{backend.name}" for backend, _ in _served()}
+
+
+def test_the_recorded_precision_of_the_quantized_model_is_what_its_pinned_config_says() -> None:
+    """The catalogue's source keys, read from a copy of the pinned config, give the value it records."""
+    (entry,) = [e for e in packaged().catalogue.entries if e.precision]
+    pinned = json.loads((Path(__file__).parent / "data" / "quantized_config.json").read_text("utf-8"))
+    assert (entry.id, entry.revision) == (pinned["id"], pinned["revision"])
+    assert entry.precision is not None
+    groups, dtype = (_at(pinned["config"], source.key) for source in entry.precision.source)
+    [weights] = {(g["weights"]["type"], g["weights"]["num_bits"]) for g in groups.values()}
+    assert weights == ("int", 4) and all(g["input_activations"] is None for g in groups.values())
+    assert entry.precision.value == f"w{weights[1]}a{dtype.removeprefix('bfloat')}"
 
 
 def test_each_worker_with_a_model_checks_the_model_it_built_and_leaves_no_dtype_to_its_library() -> None:
