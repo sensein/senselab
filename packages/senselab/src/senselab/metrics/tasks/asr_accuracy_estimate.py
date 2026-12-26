@@ -3,9 +3,11 @@
 from collections.abc import Mapping
 from typing import Any
 
-from senselab_core.kernel.declare import backend, task
-from senselab_core.kernel.results import Annotation, Intervals, Transcript
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.declare import InputsAgree, backend, task
+from senselab_core.kernel.results import AccuracyEstimate, Intervals, Transcript
 
+from senselab.item_faults import NOT_REQUESTED
 from senselab.metrics.tasks import _worker, asr_accuracy
 from senselab.metrics.tasks.asr_accuracy import AsrAccuracyParams
 from senselab.signal.tasks import series
@@ -18,25 +20,37 @@ load = _worker.load
     name="metrics.asr_accuracy_estimate",
     version="1",
     kind="transform",
+    constraints=(
+        InputsAgree(ports=("primary", "secondary"), property="clock_id"),
+        InputsAgree(ports=("primary", "spans"), property="clock_id"),
+    ),
+    absent={"spans": "accept"},
     data_sources=(asr_accuracy.CALIBRATION_FILE,),
 )
 class AsrAccuracyEstimate:
     """Estimate the word error rate of the `primary` transcript, without a reference, from a `secondary` one.
 
-    `secondary` is another recogniser's transcript of the same audio. `estimate` is one row over the primary's extent
-    (an empty span on the clock `untimed` when it has none): the word counts, the primary scored against the secondary
-    (`inter_system_wer`), the word edits over the longer count (`inter_system_disagreement`), the primary's word
-    confidences, and `estimated_wer` with its interval, which the calibration predicts from the disagreement and the
-    mean confidence. That is a prediction, not a measured error rate: `metrics.wer` measures one against a reference.
-    An undefined value is NaN.
+    `secondary` is another recogniser's transcript of the same audio. `resolution` `recording` fills the output
+    `recording`, one row over the primary's extent (an empty span on the clock `untimed` when it has none), and reads
+    no `spans`: give an `Absent` of cause `not-requested`. `spans` fills `by_span`, a row for each of `spans`, such as
+    speaker turns, in order and with its label, over the words whose midpoint the half-open span holds; both
+    transcripts then need word times. The other output is `Absent` (`not-requested`), and `Absent` spans leave `by_span`
+    that `Absent`. The words are not split by speaker, so for overlapping speech give one speaker's at a time.
 
-    `basis` says what the prediction rests on: its `producer` is the calibration, its `value` the interval's nominal
-    coverage, and its `label` whether the declared recognisers are the pair the calibration was fitted on. With other
-    recognisers, recordings or segment lengths than the fit's, read the estimate as a ranking.
+    Each output holds the `measures` (the word counts; the primary scored against the secondary, `inter_system_wer`;
+    the word edits over the longer count, `inter_system_disagreement`; the primary's word confidences), the `estimate`
+    (`estimated_wer` and its interval, which the calibration predicts from the disagreement and the mean confidence)
+    and the `basis` (the calibration, the interval's nominal coverage, and whether the declared recognisers are the
+    ones it was fitted on). An undefined value is NaN. The estimate is a prediction, not a measured error rate:
+    `metrics.wer` measures one against a reference. With recognisers that are undeclared, or not the fitted ones, it is
+    `Absent` (`unfitted`), and the measures only rank recordings.
+
+    No backend of senselab 2.x runs as the packaged calibration's recognisers did, so with their transcripts the
+    estimate needs a `calibration` fitted on them.
     """
 
-    inputs = {"primary": Transcript, "secondary": Transcript}
-    outputs = {"estimate": Intervals, "basis": Annotation}
+    inputs = {"primary": Transcript, "secondary": Transcript, "spans": Intervals}
+    outputs = {"recording": AccuracyEstimate, "by_span": AccuracyEstimate}
     Params = AsrAccuracyParams
 
 
@@ -44,16 +58,26 @@ class AsrAccuracyEstimate:
     task="metrics.asr_accuracy_estimate",
     name="numpy-asr-accuracy-estimate",
     worker=WORKER_MODULE,
-    **asr_accuracy.HOST_BACKEND,
+    **{
+        **_worker.HOST_BACKEND,
+        "requirements": ("numpy", "pyyaml"),
+        "data_sources": (asr_accuracy.CALIBRATION_FILE,),
+    },
 )
 class NumpyAsrAccuracyEstimate:
-    """The word edit distance and the calibration's linear map."""
+    """The words of each span by bisection, the word edit distance and the calibration's linear map."""
 
 
 def _work(inputs: Mapping[str, Any], params: AsrAccuracyParams) -> dict[str, Any]:
-    return asr_accuracy.whole(series.series_of(inputs["primary"]), series.series_of(inputs["secondary"]), params)
+    primary, secondary = (series.series_of(inputs[port]) for port in ("primary", "secondary"))
+    outputs: dict[str, Any] = dict.fromkeys(("recording", "by_span"), Absent.model_validate(NOT_REQUESTED))
+    if params.resolution == "recording":
+        return outputs | {"recording": asr_accuracy.whole(primary, secondary, params)}
+    spans = series.series_of(inputs["spans"])
+    found = spans if isinstance(spans, Absent) else asr_accuracy.by_span(primary, secondary, spans, params)
+    return outputs | {"by_span": found}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"estimate": ..., "basis": ...}}` of wire forms per item, or its error."""
+    """Return one `{"outputs": {"recording": ..., "by_span": ...}}` of wire forms per item, or its error."""
     return series.run_items(items, params, AsrAccuracyParams, _work)

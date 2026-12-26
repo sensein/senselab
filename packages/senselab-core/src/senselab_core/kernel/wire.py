@@ -16,6 +16,7 @@ from senselab_core.kernel.formats import Formatted, FormatVerdict, check, readin
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.results import (
+    AccuracyEstimate,
     Annotation,
     Embedding,
     Events,
@@ -37,6 +38,7 @@ def _tag(cls: type[Formatted]) -> str:
 _FORMATTED: tuple[type[Formatted], ...] = (
     Absent,
     TimeMap,
+    AccuracyEstimate,
     Annotation,
     Embedding,
     LayerEmbeddings,

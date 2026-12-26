@@ -34,7 +34,6 @@ import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.resample_error
 import senselab.metrics.tasks.asr_accuracy_estimate
-import senselab.metrics.tasks.asr_accuracy_estimate_spans
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speech_to_text.qwen_asr_backend
@@ -73,12 +72,13 @@ import senselab.text.tasks.pii_spans.transformers_backend
 from collections.abc import Mapping
 from os import PathLike
 from senselab._api.call import ConfiguredTask, UNSET
-from senselab.metrics.tasks.asr_accuracy import AccuracyCalibration
+from senselab.metrics.tasks.asr_accuracy import AccuracyCalibration, Recognizer
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab.video.tasks.localize_events.api import Label, PromptTemplate
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
@@ -1945,7 +1945,7 @@ class metrics:
         )(reference, hypothesis)
 
     class AsrAccuracyEstimate(ConfiguredTask):
-        """The configured, immutable task metrics.asr_accuracy_estimate v1 (transform): primary, secondary -> estimate, basis."""
+        """The configured, immutable task metrics.asr_accuracy_estimate v1 (transform): primary, secondary, spans -> recording, by_span."""
 
         name = "metrics.asr_accuracy_estimate"
 
@@ -1953,15 +1953,17 @@ class metrics:
             self,
             model: ModelRef | str | None = None,
             *,
+            resolution: Literal["recording", "spans"] = "recording",
             calibration: AccuracyCalibration = UNSET,
-            primary_recognizer: str | None = None,
-            secondary_recognizer: str | None = None,
+            primary_recognizer: Recognizer | None = None,
+            secondary_recognizer: Recognizer | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
                 {
+                    "resolution": resolution,
                     "calibration": calibration,
                     "primary_recognizer": primary_recognizer,
                     "secondary_recognizer": secondary_recognizer,
@@ -1972,13 +1974,15 @@ class metrics:
         def with_params(
             self,
             *,
+            resolution: Literal["recording", "spans"] = UNSET,
             calibration: AccuracyCalibration = UNSET,
-            primary_recognizer: str | None = UNSET,
-            secondary_recognizer: str | None = UNSET,
+            primary_recognizer: Recognizer | None = UNSET,
+            secondary_recognizer: Recognizer | None = UNSET,
         ) -> "metrics.AsrAccuracyEstimate":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "resolution": resolution,
                     "calibration": calibration,
                     "primary_recognizer": primary_recognizer,
                     "secondary_recognizer": secondary_recognizer,
@@ -1989,12 +1993,14 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
+            spans: Intervals | Absent | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "primary": primary,
                     "secondary": secondary,
+                    "spans": spans,
                 },
             )
 
@@ -2002,12 +2008,14 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
+            spans: Intervals | Absent | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "primary": primary,
                     "secondary": secondary,
+                    "spans": spans,
                 },
             )
 
@@ -2028,121 +2036,19 @@ class metrics:
     def asr_accuracy_estimate(
         primary: Transcript | str | PathLike[str],
         secondary: Transcript | str | PathLike[str],
+        spans: Intervals | Absent | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        resolution: Literal["recording", "spans"] = "recording",
         calibration: AccuracyCalibration = UNSET,
-        primary_recognizer: str | None = None,
-        secondary_recognizer: str | None = None,
+        primary_recognizer: Recognizer | None = None,
+        secondary_recognizer: Recognizer | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `metrics.AsrAccuracyEstimate` on the inputs: exactly `metrics.AsrAccuracyEstimate(model, **params)(...)`."""
         return _metrics_AsrAccuracyEstimate(
             model,
-            calibration=calibration,
-            primary_recognizer=primary_recognizer,
-            secondary_recognizer=secondary_recognizer,
-            backend_params=backend_params,
-        )(primary, secondary)
-
-    class AsrAccuracyEstimateSpans(ConfiguredTask):
-        """The configured, immutable task metrics.asr_accuracy_estimate_spans v1 (transform): primary, secondary, spans -> estimate, basis."""
-
-        name = "metrics.asr_accuracy_estimate_spans"
-
-        def __init__(
-            self,
-            model: ModelRef | str | None = None,
-            *,
-            calibration: AccuracyCalibration = UNSET,
-            primary_recognizer: str | None = None,
-            secondary_recognizer: str | None = None,
-            backend_params: Mapping[str, Any] | None = None,
-        ) -> None:
-            """Configure the task; params are validated now."""
-            super().__init__(
-                model,
-                {
-                    "calibration": calibration,
-                    "primary_recognizer": primary_recognizer,
-                    "secondary_recognizer": secondary_recognizer,
-                },
-                backend_params,
-            )
-
-        def with_params(
-            self,
-            *,
-            calibration: AccuracyCalibration = UNSET,
-            primary_recognizer: str | None = UNSET,
-            secondary_recognizer: str | None = UNSET,
-        ) -> "metrics.AsrAccuracyEstimateSpans":
-            """Return a new task with these params changed; this one is unchanged."""
-            return self._replace(
-                {
-                    "calibration": calibration,
-                    "primary_recognizer": primary_recognizer,
-                    "secondary_recognizer": secondary_recognizer,
-                },
-            )
-
-        def call(
-            self,
-            primary: Transcript | str | PathLike[str],
-            secondary: Transcript | str | PathLike[str],
-            spans: Intervals | str | PathLike[str],
-        ) -> TaskCall:
-            """Return the validated call of this task on the inputs."""
-            return self._call(
-                {
-                    "primary": primary,
-                    "secondary": secondary,
-                    "spans": spans,
-                },
-            )
-
-        def __call__(
-            self,
-            primary: Transcript | str | PathLike[str],
-            secondary: Transcript | str | PathLike[str],
-            spans: Intervals | str | PathLike[str],
-        ) -> Result:
-            """Run this task on the inputs on a warm pool and return its one result."""
-            return self._run(
-                {
-                    "primary": primary,
-                    "secondary": secondary,
-                    "spans": spans,
-                },
-            )
-
-        def map(
-            self,
-            dataset: Dataset,
-            *,
-            bind: Mapping[str, str] | None = None,
-        ) -> ResultSet:
-            """Run this task on every record of the dataset and return its `ResultSet`.
-
-            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
-            """
-            return self._map(dataset, bind)
-
-    @staticmethod
-    def asr_accuracy_estimate_spans(
-        primary: Transcript | str | PathLike[str],
-        secondary: Transcript | str | PathLike[str],
-        spans: Intervals | str | PathLike[str],
-        *,
-        model: ModelRef | str | None = None,
-        calibration: AccuracyCalibration = UNSET,
-        primary_recognizer: str | None = None,
-        secondary_recognizer: str | None = None,
-        backend_params: Mapping[str, Any] | None = None,
-    ) -> Result:
-        """Run `metrics.AsrAccuracyEstimateSpans` on the inputs: exactly `metrics.AsrAccuracyEstimateSpans(model, **params)(...)`."""
-        return _metrics_AsrAccuracyEstimateSpans(
-            model,
+            resolution=resolution,
             calibration=calibration,
             primary_recognizer=primary_recognizer,
             secondary_recognizer=secondary_recognizer,
@@ -4336,7 +4242,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -4349,7 +4255,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -4375,7 +4281,7 @@ class video:
     @staticmethod
     def localize_events(
         video: Video | str | PathLike[str],
-        audio: Audio | str | PathLike[str],
+        audio: Audio | Absent | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         instruction: str,
@@ -4422,7 +4328,6 @@ _audio_SpeechToText = audio.SpeechToText
 _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
 _metrics_AsrAccuracyEstimate = metrics.AsrAccuracyEstimate
-_metrics_AsrAccuracyEstimateSpans = metrics.AsrAccuracyEstimateSpans
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection

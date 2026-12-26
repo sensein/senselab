@@ -6,7 +6,9 @@ import numpy
 import pytest
 from pydantic import ValidationError
 from senselab_core.kernel._base import digest_of
+from senselab_core.kernel.absent import UNFITTED, Absent
 from senselab_core.kernel.results import (
+    AccuracyEstimate,
     Annotation,
     Embedding,
     Events,
@@ -19,7 +21,7 @@ from senselab_core.kernel.results import (
     Trials,
 )
 from senselab_core.kernel.signals import PlainText, Text
-from senselab_core.kernel.time import Span
+from senselab_core.kernel.time import Span, clocks_in
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 
@@ -415,6 +417,76 @@ def test_layer_embeddings_hold_content_in_their_states() -> None:
     wire = wire_form(_layers())
     assert holds_content({"l": wire})
     assert not holds_content({"l": {**wire, "states": []}})
+
+
+def _estimate(recognizers: str = "as-fitted", **changes: object) -> AccuracyEstimate:
+    """One estimate over two spans, its predicted columns withheld unless the recognisers are the fitted ones."""
+    spans = {"start_ns": [0, 10], "end_ns": [10, 30], "label": ["a", "b"], "clock_id": "c", "time_step_ns": 10}
+    measures = Intervals.model_validate(
+        spans | {"value_names": ("disagreement",), "value_units": ("ratio",), "values": [[0.25], [numpy.nan]]}
+    )
+    predicted = Intervals.model_validate(
+        spans | {"value_names": ("estimated_wer",), "value_units": ("ratio",), "values": [[0.3], [numpy.nan]]}
+    )
+    fields: dict[str, object] = {
+        "measures": measures,
+        "estimate": predicted if recognizers == "as-fitted" else UNFITTED,
+        "basis": {"calibration": "fit@1", "interval_coverage": 0.8, "recognizers": recognizers},
+    }
+    return AccuracyEstimate.model_validate(fields | changes)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("recognizers", ["as-fitted", "not-as-fitted", "undeclared"])
+def test_an_accuracy_estimate_round_trips_with_its_basis(recognizers: str) -> None:
+    """The measures, the prediction or its `Absent`, and the basis are one value on the wire, and hold content."""
+    held = _estimate(recognizers)
+    wire = wire_form(held)
+    assert wire["format"] == "accuracy-estimate@1.0"
+    assert cast(AccuracyEstimate, from_wire_form(wire)) == held
+    assert isinstance(held.estimate, Absent) == (recognizers != "as-fitted")
+    assert holds_content({"e": wire}) and clocks_in(held) == {"c"}
+    assert digest_of(held) != digest_of(
+        _estimate(recognizers, basis={**held.basis.model_dump(), "calibration": "fit@2"})
+    )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"basis": {"calibration": "fit@1", "interval_coverage": 0.8, "recognizers": "undeclared"}},
+        {"basis": {"calibration": "fit@1", "interval_coverage": 1.0, "recognizers": "as-fitted"}},
+        {"basis": {"calibration": "", "interval_coverage": 0.8, "recognizers": "as-fitted"}},
+        {"basis": None},
+        {"estimate": UNFITTED},
+        {"estimate": _estimate().estimate.model_copy(update={"start_ns": numpy.array([0, 11])})},
+        {"estimate": _estimate().estimate.model_copy(update={"clock_id": "d"})},
+    ],
+    ids=["predicts-undeclared", "full-coverage", "no-calibration", "no-basis", "withheld-as-fitted", "spans", "clock"],
+)
+def test_an_accuracy_estimate_predicts_exactly_when_its_recognizers_are_the_fitted_ones(
+    changes: dict[str, object],
+) -> None:
+    """A prediction without a matching basis, a withheld one with it, or one over other spans is refused."""
+    with pytest.raises(ValidationError):
+        _estimate("as-fitted", **changes)
+
+
+@pytest.mark.logic
+def test_accuracy_estimates_compare_by_their_parts() -> None:
+    """The basis compares exactly, whether the prediction is given or withheld."""
+    thresholds = RunConfigFile.load().thresholds
+    base = _estimate()
+
+    def out(held: AccuracyEstimate) -> dict[str, object]:
+        return {"recording": wire_form(held)}
+
+    assert compare(out(base), out(_estimate()), thresholds).agree
+    assert compare(out(_estimate("undeclared")), out(_estimate("undeclared")), thresholds).agree
+    assert not compare(out(_estimate("undeclared")), out(_estimate("not-as-fitted")), thresholds).agree
+    other = {**base.basis.model_dump(), "calibration": "fit@2"}
+    assert not compare(out(base), out(_estimate(basis=other)), thresholds).agree
 
 
 @pytest.mark.logic

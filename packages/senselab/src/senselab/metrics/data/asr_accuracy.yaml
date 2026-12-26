@@ -2,9 +2,16 @@
 # The calibration's name and version, which the estimate's basis carries.
 name: crisperwhisper2-turbo_vs_qwen3-asr-1.7b_ami
 version: 1
-# Hub ids of the recognisers it was fitted on: the one whose error rate is estimated, and the one compared with it.
-primary: nyralabs/CrisperWhisper2.0_turbo
-secondary: Qwen/Qwen3-ASR-1.7B
+# The recognisers it was fitted on: the one whose error rate is estimated, and the one compared with it. The fit did not
+# record the commit of either model.
+primary:
+  model: nyralabs/CrisperWhisper2.0_turbo
+  revision:
+  runtime: senselab 1.x, crisperwhisper 2.0.1 (transformers 5.18.0 engine), mps float16, 30 s windows
+secondary:
+  model: Qwen/Qwen3-ASR-1.7B
+  revision:
+  runtime: senselab 1.x, qwen-asr 0.0.6 (transformers 4.57.6), mps float16, 30 s chunks
 # Normalised words removed from both transcripts before they are compared.
 filler_words: [uh, um, uhm, umm, er, erm, ah, eh, ehm, hm, hmm, mm, mhm]
 # Confidence below which a primary word counts as low.

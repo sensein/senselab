@@ -20,7 +20,6 @@ CLOCK_AGNOSTIC = {
     "source's is the caller's wiring (the pipeline's demux), not a clock",
     "signal.synchronize": "relates two clocks that are not one",
     "metrics.wer": "compares text",
-    "metrics.asr_accuracy_estimate": "compares text",
     "metrics.resample_error": "compares samples by position",
 }
 """Tasks with two or more clocked inputs whose backends compare no clock across them."""

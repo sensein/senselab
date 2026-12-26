@@ -1,5 +1,6 @@
-"""`metrics.asr_accuracy_estimate` and `metrics.asr_accuracy_estimate_spans`: 1.x values, words, spans, the basis."""
+"""`metrics.asr_accuracy_estimate`: the 1.x values, words, spans, and what the estimate rests on."""
 
+import inspect
 import json
 import math
 from pathlib import Path
@@ -10,21 +11,31 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from senselab.metrics.tasks import asr_accuracy, asr_accuracy_estimate, asr_accuracy_estimate_spans
+from senselab._api.call import ApiError
+from senselab.metrics.tasks import asr_accuracy, asr_accuracy_estimate
 from senselab.metrics.tasks._edits import edit_distance
 from senselab.untimed import UNTIMED
+from senselab_core.kernel.absent import UNFITTED, Absent
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import Annotation, Intervals, Transcript, TranscriptNode
+from senselab_core.kernel.results import AccuracyEstimate, Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.call import packaged
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.faults import ContentFault
 
+from senselab import metrics
+
 LOCK_RECORDS = packaged_lock_records("senselab")
 GOLDEN = json.loads((Path(__file__).parent / "data" / "asr_accuracy_1x.json").read_text("utf-8"))
 PACKAGED = asr_accuracy.packaged_calibration()
-FITTED = {"primary_recognizer": PACKAGED.primary, "secondary_recognizer": PACKAGED.secondary}
+FITTED = {
+    "primary_recognizer": PACKAGED.primary.model_dump(mode="json"),
+    "secondary_recognizer": PACKAGED.secondary.model_dump(mode="json"),
+}
+OTHER = {"model": "org/other", "runtime": "a runtime"}
+NOT_REQUESTED = Absent(cause_class="content", cause="not-requested")
 CLOCK = "clock"
 STEP_NS = 1  # invariant: times written in seconds and rounded to whole ns lie on a 1 ns grid
 
@@ -86,25 +97,36 @@ def turns(*rows: tuple[float, float], labels: list[str] | None = None, clock: st
 
 
 def _run(inputs: dict[str, Any], params: dict[str, Any] | None = None) -> dict[str, Any]:
-    module = asr_accuracy_estimate_spans if "spans" in inputs else asr_accuracy_estimate
-    wired = {port: wire_form(value) for port, value in inputs.items()}
-    [result] = module.handle(module.load({}), [{"id": "a", "inputs": wired}], params or {})
+    given = {"resolution": "spans" if "spans" in inputs else "recording"} | (FITTED if params is None else params)
+    wired = {port: wire_form(value) for port, value in ({"spans": NOT_REQUESTED} | inputs).items()}
+    [result] = asr_accuracy_estimate.handle(asr_accuracy_estimate.load({}), [{"id": "a", "inputs": wired}], given)
     assert isinstance(result, dict)
     return result
 
 
-def _outputs(inputs: dict[str, Any], params: dict[str, Any] | None = None) -> tuple[Intervals, Annotation]:
+def _output(inputs: dict[str, Any], params: dict[str, Any] | None = None) -> AccuracyEstimate:
+    """Return the requested output, with the fitted recognisers declared unless `params` says otherwise."""
     result = _run(inputs, params)
     assert "outputs" in result, result
-    estimate, basis = (from_wire_form(result["outputs"][port]) for port in ("estimate", "basis"))
-    assert isinstance(estimate, Intervals)
-    assert isinstance(basis, Annotation)
-    return estimate, basis
+    asked, other = ("by_span", "recording") if "spans" in inputs else ("recording", "by_span")
+    outputs = {port: from_wire_form(form) for port, form in result["outputs"].items()}
+    assert outputs.keys() == {asked, other} and outputs[other] == NOT_REQUESTED
+    found = outputs[asked]
+    assert isinstance(found, AccuracyEstimate)
+    return found
 
 
-def _rows(estimate: Intervals) -> list[dict[str, float]]:
-    assert estimate.values is not None
-    return [dict(zip(estimate.value_names, row, strict=True)) for row in estimate.values.tolist()]
+def _table(found: Intervals | Absent) -> tuple[tuple[str, ...], numpy.ndarray]:
+    assert isinstance(found, Intervals) and found.values is not None
+    return found.value_names, found.values
+
+
+def _rows(found: AccuracyEstimate) -> list[dict[str, float]]:
+    """Return each span's measures, and its estimates when there are any."""
+    tables = [_table(t) for t in (found.measures, found.estimate) if not isinstance(t, Absent)]
+    names = [n for columns, _ in tables for n in columns]
+    values = numpy.hstack([v for _, v in tables]).tolist()
+    return [dict(zip(names, row, strict=True)) for row in values]
 
 
 @pytest.mark.logic
@@ -112,12 +134,13 @@ def _rows(estimate: Intervals) -> list[dict[str, float]]:
 def test_estimates_equal_1x(case: dict[str, Any]) -> None:
     """Every measure and estimate, whole and by span, is what 1.x computed on the same words."""
     inputs = {"primary": timed(case["primary"]), "secondary": timed(case["secondary"])}
-    whole, _ = _outputs(inputs)
-    by_span, _ = _outputs(inputs | {"spans": turns(*map(tuple, case["spans"]))})
-    for estimate, expected in ((whole, [case["overall"]]), (by_span, case["by_span"])):
-        assert list(estimate.value_names) == GOLDEN["columns"]
-        wanted = numpy.array(expected, dtype=numpy.float64)
-        assert estimate.values == pytest.approx(wanted, abs=1e-12, nan_ok=True)
+    whole = _output(inputs)
+    by_span = _output(inputs | {"spans": turns(*map(tuple, case["spans"]))})
+    for found, expected in ((whole, [case["overall"]]), (by_span, case["by_span"])):
+        rows = _rows(found)
+        assert all(list(row) == GOLDEN["columns"] for row in rows)
+        values = numpy.array([list(row.values()) for row in rows], dtype=numpy.float64)
+        assert values == pytest.approx(numpy.array(expected, dtype=numpy.float64), abs=1e-12, nan_ok=True)
 
 
 @pytest.mark.logic
@@ -162,7 +185,7 @@ def test_normalisation_is_the_fit_s(text: str, tokens: list[str]) -> None:
 @pytest.mark.logic
 def test_fillers_are_no_disagreement() -> None:
     """Bracketed and plain fillers leave both sides; the one substitution remains."""
-    estimate, _ = _outputs({"primary": timed(PRIMARY), "secondary": timed(SECONDARY)})
+    estimate = _output({"primary": timed(PRIMARY), "secondary": timed(SECONDARY)})
     [row] = _rows(estimate)
     assert (row["n_primary_words"], row["n_secondary_words"]) == (8, 8)
     assert row["inter_system_disagreement"] == pytest.approx(1 / 8)
@@ -174,7 +197,9 @@ def test_fillers_are_no_disagreement() -> None:
 def test_a_calibration_without_fillers_keeps_them() -> None:
     """A calibration fitted with fillers kept, `filler_words` empty, counts the primary's plain `uh`."""
     calibration = PACKAGED.model_copy(update={"filler_words": ()}).model_dump(mode="json")
-    estimate, _ = _outputs({"primary": timed(PRIMARY), "secondary": timed(SECONDARY)}, {"calibration": calibration})
+    estimate = _output(
+        {"primary": timed(PRIMARY), "secondary": timed(SECONDARY)}, FITTED | {"calibration": calibration}
+    )
     [row] = _rows(estimate)
     assert row["n_primary_words"] == 9
     assert row["inter_system_disagreement"] == pytest.approx(2 / 9)
@@ -184,10 +209,10 @@ def test_a_calibration_without_fillers_keeps_them() -> None:
 def test_spans_keep_their_rows_and_labels() -> None:
     """Each span is one row in the order given, with its label and times; the empty one has counts and no estimate."""
     spans = turns((2.5, 4.0), (0.0, 2.5), (10.0, 20.0), labels=["b", "a", "b"])
-    estimate, _ = _outputs({"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": spans})
+    estimate = _output({"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": spans})
     second, first, empty = _rows(estimate)
-    assert estimate.label.tolist() == ["b", "a", "b"]
-    assert estimate.start_ns.tolist() == spans.start_ns.tolist() and estimate.clock_id == CLOCK
+    assert estimate.measures.label.tolist() == ["b", "a", "b"]
+    assert estimate.measures.start_ns.tolist() == spans.start_ns.tolist() and estimate.measures.clock_id == CLOCK
     assert first["inter_system_disagreement"] == pytest.approx(1 / 6)
     assert second["inter_system_disagreement"] == 0.0
     assert first["estimated_wer"] > second["estimated_wer"]
@@ -199,16 +224,48 @@ def test_spans_keep_their_rows_and_labels() -> None:
 def test_a_word_is_in_the_span_holding_its_midpoint() -> None:
     """Spans are half open: a midpoint on a boundary belongs to the later span, and overlapping spans share words."""
     words = timed([("one", 0.0, 1.0), ("two", 0.5, 1.5)])
-    estimate, _ = _outputs({"primary": words, "secondary": words, "spans": turns((0, 1), (1, 2), (0, 2))})
+    estimate = _output({"primary": words, "secondary": words, "spans": turns((0, 1), (1, 2), (0, 2))})
     assert [r["n_primary_words"] for r in _rows(estimate)] == [1, 1, 2]
 
 
 @pytest.mark.logic
 def test_no_spans_give_no_rows() -> None:
     """An empty set of spans has an estimate without rows, its columns named, and a basis."""
-    estimate, basis = _outputs({"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": turns()})
-    assert _rows(estimate) == [] and len(estimate.value_names) == len(GOLDEN["columns"])
-    assert basis.producer == PACKAGED.id
+    found = _output({"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": turns()})
+    assert _rows(found) == []
+    assert [*_table(found.measures)[0], *_table(found.estimate)[0]] == GOLDEN["columns"]
+    assert found.basis.calibration == PACKAGED.id
+
+
+@pytest.mark.logic
+def test_absent_spans_leave_the_estimate_by_span_absent() -> None:
+    """Spans upstream could not give are why there is no estimate over them: their `Absent` is the output."""
+    silent = Absent(cause_class="content", cause="no-speech", source="vad")
+    result = _run({"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": silent})
+    assert from_wire_form(result["outputs"]["by_span"]) == silent
+    assert from_wire_form(result["outputs"]["recording"]) == NOT_REQUESTED
+
+
+@pytest.mark.logic
+def test_a_direct_call_takes_absent_spans_and_no_other_absent_input() -> None:
+    """The generated call accepts, and is annotated with, an `Absent` on the port whose declaration accepts one."""
+    task = metrics.AsrAccuracyEstimate()
+    words = timed(PRIMARY)
+    assert task.call(words, words, NOT_REQUESTED).inputs["spans"] == NOT_REQUESTED
+    with pytest.raises(ApiError) as refused:
+        task.call(words, NOT_REQUESTED, NOT_REQUESTED)  # type: ignore[arg-type]
+    assert (refused.value.envelope.code, refused.value.envelope.field) == ("wrong_input_type", "secondary")
+    given = inspect.signature(metrics.asr_accuracy_estimate).parameters
+    assert "Absent" in str(given["spans"].annotation) and "Absent" not in str(given["secondary"].annotation)
+
+
+@pytest.mark.logic
+def test_given_spans_are_not_read_for_the_whole_recording() -> None:
+    """The resolution decides the output, not whether spans were wired."""
+    inputs = {"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": turns((0, 1))}
+    outputs = _run(inputs, FITTED | {"resolution": "recording"})["outputs"]
+    assert from_wire_form(outputs["by_span"]) == NOT_REQUESTED
+    assert from_wire_form(outputs["recording"]) == _output({k: v for k, v in inputs.items() if k != "spans"})
 
 
 @pytest.mark.logic
@@ -224,12 +281,12 @@ def test_spans_need_word_times(missing: str) -> None:
 @pytest.mark.logic
 def test_the_whole_estimate_needs_no_times() -> None:
     """Untimed transcripts are compared over all their words, on the untimed clock, without a confidence."""
-    estimate, basis = _outputs({"primary": untimed("So I", "think."), "secondary": untimed("so I think")})
+    estimate = _output({"primary": untimed("So I", "think."), "secondary": untimed("so I think")})
     [row] = _rows(estimate)
     assert row["inter_system_disagreement"] == 0.0 and row["n_primary_words"] == 3
     assert math.isnan(row["mean_confidence"])
     assert row["estimated_wer"] == pytest.approx(PACKAGED.confidence_free.intercept)
-    assert estimate.clock_id == basis.span.clock_id == UNTIMED
+    assert estimate.measures.clock_id == UNTIMED
 
 
 @pytest.mark.logic
@@ -237,48 +294,73 @@ def test_no_words_give_no_estimate() -> None:
     """Two transcripts without words, or a primary without any, have counts and no estimated error rate."""
     nothing = Transcript(segments=())
     for secondary, words in ((nothing, 0), (untimed("yes"), 1)):
-        [row] = _rows(_outputs({"primary": nothing, "secondary": secondary})[0])
+        [row] = _rows(_output({"primary": nothing, "secondary": secondary}))
         assert row["n_secondary_words"] == words
         assert math.isnan(row["estimated_wer"]) and math.isnan(row["estimated_wer_high"])
 
 
+def _declared(role: str, **changes: object) -> dict[str, Any]:
+    """Return the fitted declarations with fields of `role`'s changed."""
+    return FITTED | {f"{role}_recognizer": FITTED[f"{role}_recognizer"] | changes}
+
+
 @pytest.mark.logic
 @pytest.mark.parametrize(
-    ("params", "label"),
+    ("params", "recognizers"),
     [
-        ({}, "recognizers_undeclared"),
-        ({"primary_recognizer": PACKAGED.primary}, "recognizers_undeclared"),
-        (FITTED, "recognizers_as_fitted"),
-        ({k: f"{v}@{'0' * 40}" for k, v in FITTED.items()}, "recognizers_as_fitted"),
-        (FITTED | {"secondary_recognizer": "openai/whisper-tiny"}, "recognizers_not_as_fitted"),
-        ({"secondary_recognizer": "openai/whisper-tiny"}, "recognizers_not_as_fitted"),
+        (FITTED, "as-fitted"),
+        ({}, "undeclared"),
+        ({"primary_recognizer": FITTED["primary_recognizer"]}, "undeclared"),
+        (_declared("primary", model="org/other"), "not-as-fitted"),
+        (_declared("secondary", runtime="qwen-asr@4"), "not-as-fitted"),
+        (_declared("primary", revision="0" * 40), "not-as-fitted"),
+        ({"secondary_recognizer": OTHER}, "not-as-fitted"),
         (
-            {"primary_recognizer": PACKAGED.secondary, "secondary_recognizer": PACKAGED.primary},
-            "recognizers_not_as_fitted",
+            {k: FITTED[o] for k, o in zip(FITTED, reversed(FITTED), strict=True)},
+            "not-as-fitted",
         ),
     ],
+    ids=["match", "none", "one", "model", "runtime", "revision", "one-other", "swapped"],
 )
 @pytest.mark.parametrize("by_span", [False, True])
-def test_basis_names_the_calibration_and_whether_the_recognizers_match(
-    params: dict[str, Any], label: str, by_span: bool
+def test_the_estimate_is_withheld_unless_the_recognizers_are_the_fitted_ones(
+    params: dict[str, Any], recognizers: str, by_span: bool
 ) -> None:
-    """The basis carries the calibration's id and coverage and compares the declared recognisers to the fitted pair."""
+    """Another or an undeclared recogniser leaves the measures and the basis, and no estimate nor interval."""
     inputs: dict[str, Any] = {"primary": timed(PRIMARY), "secondary": timed(SECONDARY)}
-    _, basis = _outputs(inputs | ({"spans": turns((0, 1))} if by_span else {}), params)
-    assert (basis.producer, basis.label, basis.value) == (PACKAGED.id, label, PACKAGED.interval_coverage)
+    inputs |= {"spans": turns((0, 1), (1, 4))} if by_span else {}
+    found, fitted = _output(inputs, params), _output(inputs)
+    assert found.measures == fitted.measures
+    assert found.basis.model_dump() == {
+        "calibration": PACKAGED.id,
+        "interval_coverage": PACKAGED.interval_coverage,
+        "recognizers": recognizers,
+    }
+    assert found.estimate == (fitted.estimate if recognizers == "as-fitted" else UNFITTED)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("model", [PACKAGED.primary.model, PACKAGED.secondary.model])
+def test_no_senselab_backend_is_the_fitted_runtime(model: str) -> None:
+    """The fit ran in 1.x on `mps` without recording the models' commits: a backend's pinned model is another."""
+    pinned = next(m for m in packaged().catalogue.entries if m.id == model)
+    role = "primary" if model == PACKAGED.primary.model else "secondary"
+    params = _declared(role, revision=pinned.revision, runtime=pinned.backends[0])
+    found = _output({"primary": timed(PRIMARY), "secondary": timed(SECONDARY)}, params)
+    assert found.basis.recognizers == "not-as-fitted" and found.estimate == UNFITTED
 
 
 @pytest.mark.logic
 def test_a_callers_calibration_is_used_and_named() -> None:
     """A calibration given as a param replaces the packaged one in the estimate and in the basis."""
-    own = PACKAGED.model_dump(mode="json") | {"name": "interviews", "version": 3, "primary": "org/a", "secondary": "b"}
+    own = PACKAGED.model_dump(mode="json") | {"name": "interviews", "version": 3, "primary": OTHER, "secondary": OTHER}
     own["confidence_free"] = {"intercept": 0.5, "disagreement": 0.0, "residual_quantile": 1.0}
     inputs = {"primary": untimed("a b c d"), "secondary": untimed("a b c d")}
-    params = {"calibration": own, "primary_recognizer": "org/a", "secondary_recognizer": "b"}
-    estimate, basis = _outputs(inputs, params)
+    params = {"calibration": own, "primary_recognizer": OTHER, "secondary_recognizer": OTHER}
+    estimate = _output(inputs, params)
     [row] = _rows(estimate)
     assert (row["estimated_wer"], row["estimated_wer_low"], row["estimated_wer_high"]) == (0.5, 0.0, 1.0)
-    assert (basis.producer, basis.label) == ("interviews@3", "recognizers_as_fitted")
+    assert (estimate.basis.calibration, estimate.basis.recognizers) == ("interviews@3", "as-fitted")
 
 
 @pytest.mark.logic
@@ -326,5 +408,5 @@ def test_edit_distance_is_levenshtein(first: list[str], second: list[str]) -> No
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
-    """Both tasks and their backends satisfy the generated contract."""
+    """The task and its backend satisfy the generated contract."""
     case()

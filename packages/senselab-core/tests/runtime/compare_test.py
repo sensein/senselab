@@ -35,6 +35,7 @@ from senselab_core.runtime.compare import (
     holds_content,
     parse_comparisons,
     relabel,
+    typed_values,
 )
 from senselab_core.testing.values import samples_of
 
@@ -52,22 +53,29 @@ def _leaves(tag: str) -> Fields:
     return flatten({"out": wire_form(samples_of(WIRE_FORMATS[tag])[0], READER)})
 
 
+def _owned(fields: Fields, path: str) -> tuple[str, Rule | None]:
+    """Return the prefix of the innermost kernel value holding `path`, and the rule its type declares for it."""
+    typed = typed_values(fields)
+    owner = max((p for p in typed if path.startswith(f"{p}.")), key=len)
+    return owner, COMPARISONS[typed[owner]].rule(path.removeprefix(f"{owner}."))
+
+
 @pytest.mark.logic
 def test_every_wire_format_declares_a_comparison() -> None:
     """Every kernel type a port may carry has a comparison, and every leaf of its samples is declared."""
     assert {_type_key(t) for t in WIRE_FORMATS} == set(COMPARISONS)
     for tag in WIRE_FORMATS:
         for sample in samples_of(WIRE_FORMATS[tag]):
-            fields = flatten(wire_form(sample, READER))
-            undeclared = [p for p in fields if COMPARISONS[_type_key(tag)].rule(p) is None]
+            fields = flatten({"out": wire_form(sample, READER)})
+            undeclared = [p for p in fields if _owned(fields, p)[1] is None]
             assert not undeclared, (tag, undeclared)
 
 
-def _bound_of(rule: Rule, reference: Fields) -> Threshold | None:
+def _bound_of(rule: Rule, reference: Fields, owner: str) -> Threshold | None:
     """Return the bound `rule` judges a leaf of `reference` by: its threshold, or its frames of the value's step."""
     if rule.frames is None:
         return None if rule.threshold is None else THRESHOLDS.by_name[rule.threshold]
-    held = reference[f"out.{TIME_STEP_FIELD}"]
+    held = reference[f"{owner}.{TIME_STEP_FIELD}"]
     assert isinstance(held, list) and held[0] is not None
     step = held[0]
     return Threshold(rtol=0.0, atol=rule.frames * step)
@@ -90,14 +98,14 @@ def test_each_field_compares_by_its_declared_rule(tag: str) -> None:
     A text leaf differs whatever its rule; a number within `atol` agrees under `close` and differs under `exact`;
     beyond it, both differ and the difference names the threshold and its bounds.
     """
-    kind = COMPARISONS[_type_key(tag)]
-    labels = {f"out.{kind.match_labels[0]}"} if kind.match_labels else set()
     reference = _leaves(tag)
+    columns = {p: COMPARISONS[t].match_labels for p, t in typed_values(reference).items()}
+    labels = {f"{p}.{c[0]}" for p, c in columns.items() if c}
     assert compare_fields(reference, dict(reference), THRESHOLDS).agree
     for path, leaf in reference.items():
-        if path == "out.format" or index_free(path).split("[")[0] in labels:
+        owner, rule = _owned(reference, path)
+        if path == f"{owner}.format" or index_free(path).split("[")[0] in labels:
             continue
-        rule = kind.rule(path.removeprefix("out."))
         assert rule is not None, path
         if rule.kind == "ignored":
             assert compare_fields(reference, {**reference, path: json.dumps("changed")}, THRESHOLDS).agree, path
@@ -106,7 +114,7 @@ def test_each_field_compares_by_its_declared_rule(tag: str) -> None:
             found = compare_fields(reference, {**reference, path: json.dumps("changed")}, THRESHOLDS)
             assert [(d.path, d.rule) for d in found.differences] == [(path, rule.kind)], path
             continue
-        bound = _bound_of(rule, reference)
+        bound = _bound_of(rule, reference, owner)
         atol = ATOL if bound is None else bound.atol
         scale = max([1.0, *(abs(x) for x in leaf if x is not None)])
         if scale < 1e6 and leaf and leaf[0] is not None:

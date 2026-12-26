@@ -14,6 +14,11 @@ types:
       cause_class: exact
       cause: exact
       source: ignored
+  accuracy-estimate@1:
+    holds: measures*values
+    fields:
+      format: exact
+      basis*: exact
   annotation@1:
     holds: producer
     fields:

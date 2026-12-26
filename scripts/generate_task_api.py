@@ -18,6 +18,7 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
 from senselab_core.kernel.declare import kernel_types
 
@@ -98,12 +99,13 @@ def _member(value: Enum, imports: _Imports) -> str:
     return f"{_named(type(value), imports)}.{value.name}"
 
 
-def _port_annotation(type_name: str, imports: _Imports) -> str:
-    kernel = kernel_types().get(type_name)
+def _port_annotation(spec: TaskSpec, port: str, imports: _Imports) -> str:
+    kernel = kernel_types().get(spec.inputs[port])
     if kernel is None:
         return "object"
     imports.add("os", "PathLike")
-    return f"{_named(kernel, imports)} | str | PathLike[str]"
+    absent = f"{_named(Absent, imports)} | " if spec.absent.get(port) == "accept" else ""
+    return f"{_named(kernel, imports)} | {absent}str | PathLike[str]"
 
 
 def _signature(defs: str, head: list[str], keyword: list[str], returns: str, indent: str = "") -> list[str]:
@@ -147,7 +149,7 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
         annotated = f"{name}: {_annotation(field.annotation, imports)}"
         params.append(annotated if default is None else f"{annotated} = {default}")
         optional.append(f"{annotated} = UNSET")
-    data = [f"{p}: {_port_annotation(spec.inputs[p], imports)}" for p in ports]
+    data = [f"{p}: {_port_annotation(spec, p, imports)}" for p in ports]
     backend = "backend_params: Mapping[str, Any] | None = None"
     model = "model: ModelRef | str | None = None"
     summary = f"{spec.name} v{spec.version} ({spec.kind}): {', '.join(ports)} -> {', '.join(spec.outputs)}."
