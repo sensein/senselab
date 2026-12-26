@@ -36,16 +36,16 @@ def _table(label: Sequence[object], predicted: Sequence[object] | None = None, *
     )
 
 
-def _same(got: float, want: float | None) -> None:
-    assert math.isnan(got) if want is None else got == pytest.approx(want, abs=TOLERANCE, rel=0)
+def _same(got: float | None, want: float | None) -> None:
+    assert got is None if want is None else got == pytest.approx(want, abs=TOLERANCE, rel=0)
 
 
 def _same_metric(got: Score, want: Mapping[str, float] | None) -> None:
     if want is None:
-        assert math.isnan(got.value) and got.reason
+        assert got.value is None and got.reason
         return
     for name, value in want.items():
-        _same({"floor": got.chance}.get(name, getattr(got, name, math.nan)), value)
+        _same({"floor": got.chance}.get(name, getattr(got, name, None)), value)
 
 
 @pytest.mark.parametrize("case", GOLDEN["reports"], ids=lambda case: str(case["name"]))
@@ -145,15 +145,17 @@ def test_always_answering_the_commonest_label_is_chance() -> None:
     assert report.metrics["accuracy"].value == 0.9
     for name in ("accuracy", "balanced_accuracy", "mcc", "auroc", "pr_auc"):
         assert report.metrics[name].lift == pytest.approx(0, abs=TOLERANCE)
-    assert report.metrics["macro_f1"].lift < 0
+    assert report.metrics["macro_f1"].lift < 0  # type: ignore[operator]
 
 
-def test_a_label_without_examples_is_nan() -> None:
+def test_a_label_without_examples_is_left_out_and_said() -> None:
     """A label only the model uses has no recall, and does not enter the means or chance."""
     report = classification_report(_table(["a", "a", "b", "b"], ["a", "c", "b", "b"]), "unseen_group")
-    assert math.isnan(report.labels["c"].recall) and math.isnan(report.labels["c"].f1)
-    assert report.labels["c"].precision == 0
+    extra = report.labels["c"]
+    assert (extra.recall, extra.f1, extra.precision, extra.reason) == (None, None, 0, "no scored examples")
     assert report.metrics["balanced_accuracy"] == Score(0.75, 0.5)
+    assert "No scored examples of 1 of 3 labels: left out of the means and of their chance." in report.notes
+    assert "- c: no scored examples" in str(report)
 
 
 def test_a_missing_prediction_is_a_counted_miss() -> None:
@@ -161,21 +163,28 @@ def test_a_missing_prediction_is_a_counted_miss() -> None:
     report = classification_report(_table(["a", "a", "b", "b"], ["a", None, "b", "b"]), "unseen_group")
     assert (report.rows, report.without_prediction) == (4, 1)
     assert report.labels["a"].recall == 0.5
-    assert "1 rows have no prediction and count as misses" in str(report)
+    assert any(note.startswith("No prediction for 1 of 4 rows: a miss in every metric.") for note in report.notes)
+    wrong = classification_report(_table(["a", "a", "b", "b"], ["a", "b", "b", "b"]), "unseen_group")
+    assert wrong.metrics["macro_f1"].value < report.metrics["macro_f1"].value  # type: ignore[operator]
+    assert any("can score better than a wrong one" in note for note in report.notes)
+    assert not any("No prediction" in note for note in wrong.notes)
 
 
 def test_undefined_metrics_say_why() -> None:
-    """Missing scores, scores without predictions and a single label each give NaN and a reason."""
+    """Missing scores, scores without predictions and a single label each give None and a reason."""
     missing = _table(["a", "b", "b"], ["a", "b", "b"], score=[0.1, None, 0.9])
-    assert classification_report(missing, "unseen_group").metrics["auroc"].reason == "1 rows have no score"
+    assert classification_report(missing, "unseen_group").metrics["auroc"].reason == "no score for 1 row"
+    assert classification_report(missing, "unseen_group").metrics["auroc"].lift is None
     alone = classification_report(_table(["a", "a", "b", "b"], score=[0.1, 0.2, 0.3, 0.4]), "unseen_group")
     assert alone.metrics["auroc"] == Score(1.0, 0.5)
-    assert math.isnan(alone.metrics["balanced_accuracy"].value)
-    assert alone.metrics["balanced_accuracy"].reason == "the table has no predicted= column"
+    assert alone.metrics["balanced_accuracy"] == Score(None, 0.5, "the table has no predicted= column")
+    assert alone.labels["a"].recall is None and alone.labels["a"].reason == "the table has no predicted= column"
     assert (alone.confusion, alone.without_prediction) == ((), 0)
     single = classification_report(_table(["b", "b"], ["b", "a"], score=[0.1, 0.2]), "unseen_group")
     assert single.metrics["auroc"].reason == "every row has one label"
-    assert math.isnan(single.metrics["balanced_accuracy"].normalized_lift)
+    assert single.metrics["pr_auc"] == Score(None, None, "every row has one label")
+    assert single.metrics["balanced_accuracy"].normalized_lift is None
+    assert "Every scored row has one label, so no metric can be above chance." in single.notes
 
 
 def test_the_split_is_checked_before_anything_is_scored() -> None:
@@ -183,7 +192,10 @@ def test_the_split_is_checked_before_anything_is_scored() -> None:
     columns = {"split": ["train", "train", "test", "test"], "group": ["p", "p", "q", "q"]}
     report = classification_report(_table("abab", "abab", **columns), "unseen_group")
     assert (report.evidence, report.rows, report.groups) == ("checked", 2, 1)
-    assert classification_report(_table("abab", "abab"), "unseen_group").evidence == "declared"
+    declared = classification_report(_table("abab", "abab"), "unseen_group")
+    assert declared.evidence == "declared"
+    unchecked = "Nothing was checked: the table has no split= or fold= column, so every row is scored."
+    assert unchecked in declared.notes and unchecked not in report.notes
     columns["group"] = ["p", "p", "q", "p"]
     with pytest.raises(SplitViolation, match="1 groups"):
         classification_report(_table("abab", "abab", **columns), "unseen_group")
@@ -196,9 +208,14 @@ def test_folds_are_scored_together_or_one_by_one() -> None:
     columns = {"group": list("ppqqrr"), "fold": [1, 1, 2, 2, 3, 3]}
     table = _table("ababab", "abaabb", **columns)
     together = classification_report(table, "unseen_group")
-    assert (together.rows, together.folds) == (6, 3)
+    assert (together.rows, together.folds, together.fold) == (6, 3, None)
+    assert str(together).startswith("unseen_group (checked): 6 rows of 3 groups in 3 folds\n")
     second = classification_report(table, "unseen_group", fold=2)
-    assert (second.rows, second.folds, second.metrics["accuracy"].value) == (2, 1, 0.5)
+    assert (second.rows, second.folds, second.fold, second.metrics["accuracy"].value) == (2, 1, "2", 0.5)
+    assert second.to_dict()["fold"] == "2" and second.digest != together.digest
+    assert str(second).startswith("unseen_group (checked): 2 rows of 1 group in fold 2\n")
+    with pytest.raises(ValueError, match="fold= is a missing value"):
+        classification_report(table, "unseen_group", fold=math.nan)
     twice = {"item": [0, 1, 2, 3] * 2, "group": list("ppqq") * 2, "fold": [1] * 4 + [2] * 4}
     repeated = _table("abababab", "abababab", split=["train", "train", "test", "test"] * 2, **twice)
     with pytest.raises(ValueError, match="2 test rows repeat an item"):
@@ -209,24 +226,61 @@ def test_folds_are_scored_together_or_one_by_one() -> None:
 
 
 def test_the_report_is_plain_json() -> None:
-    """`to_dict` holds no NaN, and carries each metric's lifts and the table's digest."""
+    """`to_dict` holds no NaN, and carries each metric's lifts, the notes and the digest."""
     table = _table(["a", "a", "b", "b"], ["a", "c", "b", "b"], score=[0.1, None, 0.8, 0.9])
     found = json.loads(json.dumps(classification_report(table, "unseen_group").to_dict(), allow_nan=False))
     assert found["metrics"]["balanced_accuracy"] == {
         "value": 0.75,
         "chance": 0.5,
-        "reason": "",
+        "reason": None,
         "lift": 0.25,
         "normalized_lift": 0.5,
     }
     assert found["labels"]["c"]["recall"] is None
-    assert found["table"] == table.digest
+    assert found["digest"] == classification_report(table, "unseen_group").digest
+    assert found["notes"] and found["confusion"][0] == [1, 0, 1, 0]
     assert set(found["versions"]) == {"senselab", "numpy", "scikit-learn"}
+
+
+def test_a_label_named_as_a_metric_keeps_its_reason() -> None:
+    """Labels and metrics share the list of what is undefined, not their names."""
+    report = classification_report(_table("aabb", ["a", "mcc", "b", "b"]), "unseen_group")
+    assert "- mcc: no scored examples" in str(report)
+    missing = _table(["auroc", "b", "b"], ["b", "b", "b"], score=[0.1, None, 0.9])
+    text = str(classification_report(missing, "unseen_group"))
+    assert "- auroc, pr_auc: no score for 1 row" in text and "- auroc: never predicted" in text
+
+
+def test_the_digest_follows_the_values_scored() -> None:
+    """Two reports of equal rows have one digest; another prediction gives another."""
+    one, same, other = (classification_report(_table("abab", p), "unseen_group") for p in ("abab", "abab", "abaa"))
+    assert one.digest == same.digest != other.digest
+
+
+def test_each_table_is_a_data_frame() -> None:
+    """`to_frame` gives the metrics, the labels and the counts by true and predicted label; another name is refused."""
+    report = example()
+    metrics = report.to_frame("metrics").set_index("metric")
+    assert metrics.loc["f1_positive", "value"] == pytest.approx(0.8)
+    assert list(metrics.columns) == ["value", "chance", "reason", "lift", "normalized_lift"]
+    assert report.to_frame("labels")["label"].tolist() == ["no", "yes"]
+    counts = report.to_frame("confusion")
+    assert counts["rows"].sum() == report.rows
+    unanswered = counts[(counts["label"] == "yes") & counts["predicted"].isna()]
+    assert unanswered["rows"].tolist() == [1]
+    with pytest.raises(ValueError, match="the tables are metrics, labels, confusion"):
+        report.to_frame("tools")
+
+
+def test_a_label_counts_its_groups_and_the_largest_group_is_named() -> None:
+    """A group with two rows of a label is one group of it, and its share of the rows is printed."""
+    report = classification_report(_table("aabb", "aabb", group=["p", "p", "p", "q"]), "unseen_group")
+    assert {name: (s.examples, s.groups) for name, s in report.labels.items()} == {"a": (2, 1), "b": (2, 2)}
+    assert "The largest group has 75% of the rows." in report.notes
 
 
 PRINTED = """\
 unseen_group (checked): 6 rows of 3 groups
-1 rows have no prediction and count as misses
 
 metric             value  chance    lift
 balanced_accuracy  0.833   0.500  +0.333
@@ -240,6 +294,13 @@ pr_auc             0.917   0.500  +0.417
 label  examples  groups  prevalence  predicted  precision  recall     f1
 no            3       3       0.500      0.500      1.000   1.000  1.000
 yes           3       3       0.500      0.333      1.000   0.667  0.800
+
+Notes
+- The chance of f1_positive is that of always answering 'yes'.
+- No prediction for 1 of 6 rows: a miss in every metric but auroc and pr_auc, which read its score. Leaving an answer
+  out can score better than a wrong one.
+- The largest group has 33% of the rows.
+- No intervals yet: rows of one group are not independent, so a value is less certain than its rows suggest.
 """
 
 
@@ -269,4 +330,4 @@ def test_scores_are_read_only() -> None:
     report = example()
     with pytest.raises(TypeError):
         report.metrics["auroc"] = Score(1.0, 0.5)  # type: ignore[index]
-    assert numpy.isfinite(report.metrics["auroc"].value)
+    assert report.metrics["auroc"].value is not None
