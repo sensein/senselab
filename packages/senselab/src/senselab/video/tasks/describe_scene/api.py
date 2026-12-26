@@ -65,7 +65,8 @@ class DescribeSceneParams(TaskParams):
         ge=2,
         multiple_of=2,
         description="The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is. "
-        "The GPU memory `transformers` needs beside the weights grows with its fourth power.",
+        "The GPU memory `transformers` needs beside the weights grows with its fourth power: about 20 GB in all at "
+        "1920. Placement checks a card for the default only.",
         examples=[896],
     )
     max_new_tokens: int = Field(

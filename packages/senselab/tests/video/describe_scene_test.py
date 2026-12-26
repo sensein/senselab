@@ -23,8 +23,10 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import SINGLE, fixed_formation
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.profiles import DeviceTooSmall, ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.reply_schemas import schema_keys, shown_keys
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
@@ -496,6 +498,39 @@ def test_the_transformers_worker_starts_with_reproducible_matrix_products() -> N
     """CUDA reads the variable when it starts, so the launch sets it, for this backend."""
     [backend] = [b for b in REGISTRY.backends("video.describe_scene") if b.name == "transformers"]
     assert backend.launch_variables == {"CUBLAS_WORKSPACE_CONFIG": ":4096:8"}
+
+
+def _host(card_gb: float | None, *, apple: bool = False) -> HardwareInfo:
+    gpus = () if card_gb is None else (GpuInfo(name="GPU", memory_bytes=int(card_gb * 1e9), driver="1"),)
+    system = "macos-arm64" if apple else "linux-x86_64"
+    return HardwareInfo(cpu_count=1, memory_bytes=2**34, gpus=gpus, apple_silicon=apple, platform=system)
+
+
+@logic
+@pytest.mark.parametrize(
+    ("devices", "host", "placed"),
+    [
+        (("cuda",), _host(8), None),
+        (("cuda",), _host(12), "cuda"),
+        (("cuda", "cpu"), _host(8), "cpu"),
+        (("cpu",), _host(None), "cpu"),
+        (("mps", "cpu"), _host(None, apple=True), "mps"),
+    ],
+    ids=["small-card", "card", "small-card-and-cpu", "cpu", "mps"],
+)
+def test_transformers_is_placed_only_on_a_card_that_holds_the_default_frame(
+    devices: tuple[str, ...], host: HardwareInfo, placed: str | None
+) -> None:
+    """A card under the declared memory is refused, or passed over for the CPU; the CPU and mps are not held to it."""
+    laptop = ExecutionProfile.load("laptop", {"stack_preferences": {"video.describe_scene": ["transformers"]}})
+    classes = {name: c for name, c in laptop.resource_classes.items() if c.device in devices}
+    profile = laptop.model_copy(update={"devices": devices, "resource_classes": classes})
+    task, entry = REGISTRY.spec("video.describe_scene"), CATALOGUE.entry(describe.QWEN3_VL)
+    if placed is None:
+        with pytest.raises(DeviceTooSmall):
+            resolve_execution(task, entry, profile, host, REGISTRY, CATALOGUE)
+    else:
+        assert resolve_execution(task, entry, profile, host, REGISTRY, CATALOGUE).device == placed
 
 
 class _Processor:

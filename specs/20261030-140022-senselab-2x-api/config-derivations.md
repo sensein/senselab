@@ -1573,6 +1573,23 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
 
+## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
+
+### device_memory_bytes
+
+11.5 GB, what a frame of the default `long_side_px` (896) needs. ORCD job 34669333 (one H100, the sizes under
+`describe_scene.yaml`) measured 9.54 GB allocated and 9.71 GB reserved by PyTorch for a frame sent as 896x504. The margin is 1.8 GB:
+
+- 1.1 GB for the frame's shape. The largest frame at the default is square, 896x896, with 3136 patches against 1792. The memory measured at 1792
+  and 3520 patches, taken to grow with the square of the patches, gives 10.64 GB for it. The same line gives 20.1 GB at 8160 patches, where
+  19.9 GB was measured.
+- 0.7 GB for what the driver and CUDA hold on the card outside PyTorch. This is an allowance: the job did not record it.
+
+It does not cover a repair of an invalid reply near the token limit, which by computation needs 3 GB in the text model beside the weights. A larger
+`long_side_px` needs more, about 20 GB at 1920, and placement does not check for it (#792). The figure is used only to place on a cuda card:
+a cpu or mps class is not held to it. Where the profile also has a cpu class, a card that is too small is passed over and the task runs on the CPU, as on
+a host with no card; it is refused only where no other class takes it.
+
 ## packages/senselab/tests/data/localize_events_usecase.yaml
 
 The accuracy the `localize_events` usecase asserts on the synthetic clips, against the clips' reference times (owner,
@@ -1777,7 +1794,7 @@ an item against 1.96 s.
 
 **Deterministic arithmetic (#861).** On cuda the `transformers` worker calls `torch.use_deterministic_algorithms(True)` and loads the
 model with eager attention, the faster of the two settings above. The call raises on an op without a deterministic version; none did.
-CUDA's matrix products need `CUBLAS_WORKSPACE_CONFIG`, which it reads when it starts, so the backend's launch sets it. Its value
+Both are in `senselab.deterministic`, for any generative transformers backend. CUDA's matrix products need `CUBLAS_WORKSPACE_CONFIG`, which it reads when it starts, so the backend's launch sets it. Its value
 `:4096:8` is the larger of the two PyTorch documents. The launch digest holds it, and the backend is version 2.
 
 **At call-frame sizes.** ORCD job 34669333, one H100 at `bd640ae3c`: 3 synthetic 2x2 galleries per size, each asked 4 times, 3 times in
@@ -1802,11 +1819,10 @@ So the first 12 replies of a process took 100 s deterministic and 268 s as shipp
 50 more.
 
 *Memory.* Eager attention holds the scores of every pair of tokens, one layer at a time, so it grows with the square of the image's tokens,
-that is with the fourth power of `long_side_px`. The 24.9 GB is PyTorch's cache: it was 9.7 GB until the first frame at 1920 and
-then stayed, though later replies at 896 allocated 9.5 GB again. PyTorch frees that cache before it reports a lack of memory. At the default 896 a
-card needs about 10 GB; at 1920 it needs the 19.9 GB allocated and more for what the cache cannot reuse. No smaller card was tried, so
-whether 1920 fits 24 GB is not known. The backend declares no `device_memory_bytes`: one number cannot hold for every `long_side_px`, and a card too small gives
-the out-of-memory fault.
+that is with the fourth power of `long_side_px`. The reserved 24.9 GB is PyTorch's cache: it was 9.7 GB until the first frame at 1920 and
+then stayed, though later replies at 896 allocated 9.5 GB again. PyTorch frees that cache before it reports a lack of memory. At 1920 a
+card needs the 19.9 GB allocated and more for what the cache cannot reuse. No smaller card was tried, so
+whether 1920 fits 24 GB is not known. What the backend declares is under `data/device_memory/describe_scene_transformers.yaml`.
 
 Computed, not measured, from the model's config and the attention code of transformers 5.27.1 (8 bytes a pair and head, 16 heads): 1.3 GB beside the
 weights (8.9 GB) for the largest frame at the default, 896x896, and 8.5 GB for 1920x1080, where 11 GB was measured. At the
