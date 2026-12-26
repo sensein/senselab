@@ -28,13 +28,17 @@ def _agreed(over: str, resolution: str) -> Output:
 
 
 _ROTATED = (
-    "A video stored with a rotation mark, as phones often record, is read sideways for now: run `video.standardize` "
-    "first ([#921](https://github.com/sensein/senselab/issues/921))."
+    "A video stored with a rotation mark, as phones often record, is read as stored for now, so sideways or upside "
+    "down: run `video.standardize` first ([#921](https://github.com/sensein/senselab/issues/921))."
 )
 _SILENT = (
     "On silent video, times were mostly wrong with frames of 960x544 or more, without a warning; at 640x360 they were "
     "mostly right, though a reply can still be made up, and sizes between were not measured "
     "([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter against the video."
+)
+_DRIFT = (
+    "In long windows, what is seen late in a window is placed too early, by a few seconds; the packaged rate and "
+    "window length were not measured for this."
 )
 _REDUCE = 'Reduce a larger video first with `sl.video.standardize(video, profile="transient", resolution=640)`.'
 
@@ -214,6 +218,7 @@ ABOUT: dict[str, About] = {
             "Needs a GPU served by vLLM.",
             _SILENT,
             _REDUCE,
+            _DRIFT,
             _ROTATED,
         ),
         backends={"vllm": "Qwen3-Omni 30B served by vLLM, in its own environment; the only backend."},
@@ -353,6 +358,7 @@ ABOUT: dict[str, About] = {
         use="Clustering, searching or classifying video clips, and features for models of behavior.",
         limits=(
             "Each clip must be the model's length; window and crop a longer video first.",
+            "A clip with too few frames, as a gap in its frame times leaves, is absent.",
             _ROTATED,
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
@@ -399,6 +405,7 @@ PIPELINES: dict[str, PipelineAbout] = {
             _SILENT,
             "The pipeline keeps the source size: its `Standardize` step gets no `resolution`, and its config cannot "
             "set one. " + _REDUCE,
+            _DRIFT,
         ),
         outputs={
             "segments": Output(

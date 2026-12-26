@@ -8,11 +8,15 @@ class _Record(BaseModel):
 
 
 class Question(_Record):
-    """A question about a recording: its `id`, the `question` and what senselab gives towards its `answer`."""
+    """A question about a recording: its `id`, the `question`, what senselab gives towards its `answer`, and a `note`.
+
+    The `note` is shown under the question's example.
+    """
 
     id: str
     question: str
     answer: str
+    note: str = ""
 
 
 class Output(_Record):

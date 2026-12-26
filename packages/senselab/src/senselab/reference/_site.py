@@ -457,6 +457,7 @@ def questions_section(document: Mapping[str, Any], root: Path) -> str:
 {f"Also useful here: {also}." if also else ""}
 
 {example_slot(root, q["id"], tasks)}"""
+            + (f"\n\n{q['note']}" if q["note"] else "")
         )
     return "\n\n".join(sections)
 

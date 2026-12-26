@@ -1,10 +1,10 @@
 {
     "question": "private-information",
     "example": "docs_site/examples/private-information.py",
-    "example_sha256": "283c7ac9252fd5f7da5d74fbef5411f90f0a30f53a2a3804fe6ec63bba24157d",
+    "example_sha256": "489b6087fd393a110c6bd48e9d4fd77d13460a3b4860b911253ef03d55006711",
     "runs_on": "gpu",
     "returncode": 0,
-    "stdout": "format='text-spans@1.0' text='content:77e8ddf2f004f6c8e0d0aa1acf6f26460f4f977adfdf14ab6240b79ae56281d9' length=409 start=array([ 13,  26,  46, 101, 125, 139, 176, 207, 236, 265]) end=array([ 24,  40,  56, 114, 137, 165, 202, 212, 247, 276]) label=array(['DATE_TIME', 'PERSON', 'DATE_TIME', 'PERSON', 'CONTACT', 'CONTACT',\n       'LOCATION', 'LOCATION', 'ID', 'PERSON'], dtype='<U9') score=array([1., 1., 1., 1., 1., 1., 1., 1., 1., 1.])\n{\n  \"entities\": [\n    {\n      \"label\": \"DATE\",\n      \"text\": \"14 May 2026\",\n      \"start\": 13,\n      \"end\": 24\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Jordan Ellison\",\n      \"start\": 26,\n      \"end\": 40\n    },\n    {\n      \"label\": \"DATE_OF_BIRTH\",\n      \"text\": \"03/04/1982\",\n      \"start\": 46,\n      \"end\": 56\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Casey Ellison\",\n      \"start\": 101,\n      \"end\": 114\n    },\n    {\n      \"label\": \"PHONE\",\n      \"text\": \"617-555-0142\",\n      \"start\": 125,\n      \"end\": 137\n    },\n    {\n      \"label\": \"EMAIL\",\n      \"text\": \"jordan.ellison@example.com\",\n      \"start\": 139,\n      \"end\": 165\n    },\n    {\n      \"label\": \"ADDRESS\",\n      \"text\": \"42 Maple Lane, Springfield, MA 01105\",\n      \"start\": 176,\n      \"end\": 212\n    },\n    {\n      \"label\": \"ID\",\n      \"text\": \"MRN-0048213\",\n      \"start\": 236,\n      \"end\": 247\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Priya Raman\",\n      \"start\": 265,\n      \"end\": 276\n    }\n  ]\n}\n\n",
+    "stdout": "DATE_TIME  14 May 2026\nPERSON     Jordan Ellison\nDATE_TIME  03/04/1982\nPERSON     Casey Ellison\nCONTACT    617-555-0142\nCONTACT    jordan.ellison@example.com\nLOCATION   42 Maple Lane, Springfield\nLOCATION   01105\nID         MRN-0048213\nPERSON     Priya Raman\n{\n  \"entities\": [\n    {\n      \"label\": \"DATE\",\n      \"text\": \"14 May 2026\",\n      \"start\": 13,\n      \"end\": 24\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Jordan Ellison\",\n      \"start\": 26,\n      \"end\": 40\n    },\n    {\n      \"label\": \"DATE_OF_BIRTH\",\n      \"text\": \"03/04/1982\",\n      \"start\": 46,\n      \"end\": 56\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Casey Ellison\",\n      \"start\": 101,\n      \"end\": 114\n    },\n    {\n      \"label\": \"PHONE\",\n      \"text\": \"617-555-0142\",\n      \"start\": 125,\n      \"end\": 137\n    },\n    {\n      \"label\": \"EMAIL\",\n      \"text\": \"jordan.ellison@example.com\",\n      \"start\": 139,\n      \"end\": 165\n    },\n    {\n      \"label\": \"ADDRESS\",\n      \"text\": \"42 Maple Lane, Springfield, MA 01105\",\n      \"start\": 176,\n      \"end\": 212\n    },\n    {\n      \"label\": \"ID\",\n      \"text\": \"MRN-0048213\",\n      \"start\": 236,\n      \"end\": 247\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Priya Raman\",\n      \"start\": 265,\n      \"end\": 276\n    }\n  ]\n}\n\n",
     "stderr_tail": "",
     "calls": [
         {
@@ -19,10 +19,10 @@
             "reused": null
         }
     ],
-    "started": "2026-12-26T16:19:53+00:00",
-    "seconds": 372.6,
-    "senselab_commit": "27fbce1cbe217fcc87cbf876931ae58a340f7edb",
-    "source_commit": "27fbce1cbe217fcc87cbf876931ae58a340f7edb",
+    "started": "2026-12-26T18:16:27+00:00",
+    "seconds": 134.8,
+    "senselab_commit": "c9eeb866ea1334b1814fcba734077cc2deb4901f",
+    "source_commit": "c9eeb866ea1334b1814fcba734077cc2deb4901f",
     "dirty": false,
     "dataset": {
         "repo": "sensein/senselab-examples",

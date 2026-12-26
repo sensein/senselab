@@ -284,6 +284,15 @@ def test_each_question_example_names_a_question_says_where_it_runs_and_is_on_its
 
 
 @pytest.mark.contract
+def test_a_questions_note_is_under_its_example() -> None:
+    """The private-information example says why its two lists name and split the spans differently."""
+    (question,) = [q for q in QUESTIONS if q.id == "private-information"]
+    assert "reference annotation" in question.note
+    section = _pages()["index.html"].markdown.split(f'<a id="{question.id}"></a>')[1].split("<a id=")[0]
+    assert section.index("Example (`docs_site/examples/") < section.index(question.note)
+
+
+@pytest.mark.contract
 def test_samples_name_path_inputs_and_every_example_pins_the_one_dataset_commit() -> None:
     """A sample feeds a declared path input; every docs example downloads `EXAMPLE_DATASET` at its revision only."""
     for task, ports in SAMPLES.items():
