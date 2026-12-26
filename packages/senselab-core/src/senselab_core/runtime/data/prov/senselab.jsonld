@@ -66,12 +66,12 @@
             "@id": "senselab:element",
             "@type": "rdf:Property",
             "rdfs:domain": {
-                "@id": "senselab:LoopEnd"
+                "@id": "prov:Activity"
             },
             "rdfs:range": {
                 "@id": "rdf:JSON"
             },
-            "rdfs:comment": "The element of the loop node that ended, as a list of indices."
+            "rdfs:comment": "The element of the node an execution or a reuse was for, or of the loop node that ended, as a list of indices."
         },
         {
             "@id": "senselab:rounds",
@@ -178,7 +178,7 @@
             "rdfs:range": {
                 "@id": "rdf:JSON"
             },
-            "rdfs:comment": "What the activity's job read, in port and position order: each upstream value's entry, output identity, lineage, port and item, with its content identity and hasher; each accepted Absent's cause and the entry that stored it; each graph input's identity; and the positions of dropped members."
+            "rdfs:comment": "What the activity's job read, in port and position order: each upstream value's entry, output identity, lineage, port and item, with its content identity and hasher; each accepted Absent's cause and the entry that stored it; each graph input's identity; and each dropped member's position, its cause and the entry that stored it."
         },
         {
             "@id": "senselab:lineage",

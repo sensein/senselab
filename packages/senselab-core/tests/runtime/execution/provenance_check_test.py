@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 from content_keys_fixture import run_dir
-from elements_fixture import packaged_here
+from elements_fixture import DROPPED, KEPT, MAYBE, packaged_here
 from lineage_fixture import EQUAL, lineage_plan, run_plan
 from pool_stack_fixture import packaged, planned, registry, scoring
+from routes_fixture import edge, task
 from senselab_core.cli import main as cli_main
 from senselab_core.kernel import prov
 from senselab_core.runtime.execution.provenance_check import ProvenanceIncomplete, check_provenance, committed_keys
@@ -136,6 +137,26 @@ def test_a_read_entry_no_activity_made_or_served_is_named(tmp_path: Path) -> Non
             assert sorted(problems) == sorted(
                 f"key {k} read entry {address}, which has no execution and no Reuse" for k in readers
             )
+
+
+@pytest.mark.parametrize("reader", ["accept", "drop"])
+def test_a_stored_absence_no_activity_made_or_served_is_named(tmp_path: Path, reader: str) -> None:
+    """The entry of an `Absent` a job accepted or dropped needs an activity as a value's does."""
+    tail = {
+        "accept": ([task("k", KEPT)], [edge("t.value", "k.kept")]),
+        "drop": ([task("k", DROPPED)], [edge("t.value", "k.items", "gather")]),
+    }
+    nodes, edges = tail[reader]
+    with packaged_here():
+        placed = lineage_plan([task("t", MAYBE), *nodes], [edge("input.name", "t.maybe", "map"), *edges], ["content"])
+        outcome, _ = run_plan(placed, tmp_path)
+    found = run_dir(placed, tmp_path)
+    assert check_provenance(found).complete
+    [absent] = outcome.results["t"]
+    [made] = [d for d in (found / PROV_DIR).iterdir() if absent.key_digest in _made(d)]
+    made.unlink()
+    [problem] = check_provenance(found, committed=()).problems
+    assert f"read entry {absent.key_digest}/" in problem
 
 
 def _made(document: Path) -> set[str]:

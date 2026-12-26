@@ -1,8 +1,11 @@
 """The recorded lineage of a stored result: `ancestry` over entries, and `Result.lineage` of a call."""
 
+import json
 import sys
 from collections.abc import Iterator, Mapping
-from functools import partial
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +14,7 @@ from elements_fixture import DROPPED, HEAR, KEPT, MAYBE, SPLIT, TITLE, packaged_
 from lineage_fixture import EQUAL, lineage_plan, run_plan
 from loops_fixture import loop_plan, looped
 from routes_fixture import ONE_CASE, edge, route_plan, task
-from senselab_core.runtime.call import TaskCall
+from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution import portable
 from senselab_core.runtime.execution.ancestry import (
     AbsentNode,
@@ -19,6 +22,7 @@ from senselab_core.runtime.execution.ancestry import (
     Lineage,
     SourceNode,
     Stored,
+    StoredContexts,
     UnrecordedNode,
     ancestry,
 )
@@ -27,12 +31,15 @@ from senselab_core.runtime.execution.executor import EntryAddress, Producer, Res
 from senselab_core.runtime.execution.lineage import (
     READS_FORM,
     AbsentValueRead,
+    DroppedRead,
     InputRead,
     ReadRecord,
     ValueRead,
     lineage_digest,
 )
+from senselab_core.runtime.execution.run import bind_sources, start
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.vendor.pydra.engine.portable.layout import cdir_for
 
 pytestmark = pytest.mark.contract
 
@@ -70,7 +77,7 @@ def test_the_chain_is_walked_to_its_sources_each_entry_once(tmp_path: Path) -> N
             read.append(EntryAddress(checksum=ref.cdir, fingerprint=ref.fingerprint))
             return store.read(ref, *args, **kw)
 
-    found = ancestry(partial(portable.read_context, Counted()), _stored(refs["b"]))
+    found = ancestry(StoredContexts(Counted()), _stored(refs["b"]))
     both, title, source, joined = found.nodes
     assert isinstance(both, EntryNode) and isinstance(title, EntryNode) and isinstance(joined, EntryNode)
     assert [n.stored for n in (both, title, joined)] == [_stored(refs[n]) for n in "btj"] and found.complete
@@ -93,7 +100,7 @@ def test_a_reused_entry_names_the_run_that_made_it(tmp_path: Path) -> None:
     nodes, edges = EQUAL
     longer = lineage_plan([*nodes, task("z", TITLE)], [*edges, edge("b.value", "z.title")], ["x"])
     outcome, store = run_plan(longer, tmp_path / "again", results)
-    top, *made = _entries(ancestry(partial(portable.read_context, store), _stored(outcome.results["z"][0])))
+    top, *made = _entries(ancestry(StoredContexts(store), _stored(outcome.results["z"][0])))
     assert top.run == f"plan:{longer.hash}" and {n.run for n in made} == {f"plan:{first.hash}"}
 
 
@@ -102,31 +109,44 @@ def test_an_absent_ends_at_its_cause_or_follows_the_entry_that_stored_it(tmp_pat
     edges = [edge("input.name", "t.maybe", "map"), edge("t.value", "k.kept")]
     placed = lineage_plan([task("t", MAYBE), task("k", KEPT)], edges, ["content"])
     outcome, store = run_plan(placed, tmp_path / "stored")
-    kept, given = _entries(ancestry(partial(portable.read_context, store), _stored(outcome.results["k"][0])))
+    kept, given = _entries(ancestry(StoredContexts(store), _stored(outcome.results["k"][0])))
     assert given.stored == _stored(outcome.results["t"][0]) and kept.inputs[0].output == "value"
     outcome, store = run_plan(route_plan(ONE_CASE, [("no", "no")]), tmp_path / "route")
-    _, leaf = ancestry(partial(portable.read_context, store), _stored(outcome.results["q"][0])).nodes
+    _, leaf = ancestry(StoredContexts(store), _stored(outcome.results["q"][0])).nodes
     assert leaf == AbsentNode("content", "not-routed")
 
 
-def test_dropped_positions_and_items_are_shown(tmp_path: Path) -> None:
-    """A node lists the positions its port dropped, and an edge the item of a list output it read."""
+def test_a_dropped_member_is_a_node_the_walk_follows(tmp_path: Path) -> None:
+    """A dropped member's edge has its position and cause and leads to the entry that stored it, and to its source."""
     nodes, edges = [task("t", MAYBE), task("d", DROPPED)], [edge("input.name", "t.maybe", "map")]
-    placed = lineage_plan(nodes, [*edges, edge("t.value", "d.items", "gather")], ["x", "content"])
-    outcome, store = run_plan(placed, tmp_path / "drop")
-    [top, *_] = _entries(ancestry(partial(portable.read_context, store), _stored(outcome.results["d"][0])))
-    assert top.dropped == {"items": (1,)} and len(top.inputs) == 1
+    placed = lineage_plan(nodes, [*edges, edge("t.value", "d.items", "gather")], ["x", "content", "environment"])
+    outcome, store = run_plan(placed, tmp_path)
+    found = ancestry(StoredContexts(store), _stored(outcome.results["d"][0]))
+    [top, *_] = _entries(found)
+    given = {r.job.element[0]: _stored(r) for r in outcome.results["t"]}
+    shown = [(e.dropped, e.position, e.absent, found.nodes[e.node]) for e in top.inputs]
+    assert [s[:3] for s in shown] == [
+        (False, None, None),
+        (True, 1, "content: no-speech"),
+        (True, 2, "environment: resource-unavailable"),
+    ]
+    assert [n.stored for *_, n in shown if isinstance(n, EntryNode)] == [given[0], given[1], given[2]]
+    assert found.complete and len([n for n in found.nodes if isinstance(n, SourceNode)]) == 3
+
+
+def test_an_edge_names_the_item_of_a_list_output_it_read(tmp_path: Path) -> None:
+    """Each reader of one element of a list port names that item."""
     nodes = [task("s", SPLIT), task("h", HEAR)]
     edges = [edge("input.name", "s.spans", "map"), edge("s.segments", "h.audio", "map")]
-    outcome, store = run_plan(lineage_plan(nodes, edges, ["b,c"]), tmp_path / "items")
-    tops = [_entries(ancestry(partial(portable.read_context, store), _stored(r)))[0] for r in outcome.results["h"]]
+    outcome, store = run_plan(lineage_plan(nodes, edges, ["b,c"]), tmp_path)
+    tops = [_entries(ancestry(StoredContexts(store), _stored(r)))[0] for r in outcome.results["h"]]
     assert [[(e.output, e.item) for e in t.inputs] for t in tops] == [[("segments", 0)], [("segments", 1)]]
 
 
 def test_a_loops_rounds_are_each_a_node(tmp_path: Path) -> None:
     """The reader of a loop's result leads through every round's entry back to the start."""
     outcome, store = run_plan(loop_plan(looped(), ["0|u3"]), tmp_path)
-    found = ancestry(partial(portable.read_context, store), _stored(outcome.results["k"][0]))
+    found = ancestry(StoredContexts(store), _stored(outcome.results["k"][0]))
     assert [n.call.task for n in _entries(found)] == [TITLE.name, *["elements_test.step"] * 3]
     assert isinstance(found.nodes[-1], SourceNode)
 
@@ -197,10 +217,10 @@ def _plant(held: Held, name: str, reads: tuple[ReadRecord, ...], digest: str | N
 def _walk(held: Held, result: Stored) -> Lineage:
     """Return the lineage of `result` over `held`; any other entry is not stored."""
 
-    def read(entry: EntryAddress) -> Mapping[str, Any]:
-        if entry not in held:
-            raise FileNotFoundError(entry.checksum)
-        return held[entry]
+    def read(named: Stored) -> Mapping[str, Any]:
+        if named.entry not in held:
+            raise FileNotFoundError(named.entry.checksum)
+        return held[named.entry]
 
     return ancestry(read, result)
 
@@ -256,6 +276,43 @@ def test_an_absent_of_an_unnamed_producer_is_unrecorded(held: Held) -> None:
     assert _walk(held, _plant(held, "b", (read,))).nodes[1:] == (UnrecordedNode("producer-unnamed", None),)
 
 
+def test_a_dropped_member_of_an_unnamed_producer_is_unrecorded(held: Held) -> None:
+    """A dropped member whose producer is not known ends as `producer-unnamed`, and the lineage is not complete."""
+    read = DroppedRead(port="p", position=1, cause_class="content", cause="unfitted", unnamed=True)
+    found = _walk(held, _plant(held, "b", (read,)))
+    assert found.nodes[1:] == (UnrecordedNode("producer-unnamed", None),) and not found.complete
+
+
+def _member(store: Any, entry: EntryAddress, name: str) -> Path:  # noqa: ANN401 - a PortableStore
+    [found] = Path(store.path).glob(f"**/{cdir_for(entry.checksum)}/{entry.fingerprint}/{name}")
+    return found
+
+
+@pytest.mark.parametrize("member", ["context.json", "entry.json"])
+def test_a_damaged_entry_is_damaged_on_every_call(tmp_path: Path, member: str) -> None:
+    """An entry whose record is damaged ends the path as `damaged`, also after the store moved it to quarantine."""
+    placed = lineage_plan(*EQUAL, ["x"])
+    outcome, store = run_plan(placed, tmp_path)
+    refs = {n: outcome.results[n][0] for n in "tjb"}
+    entry = refs["j"].entry
+    path = _member(store, entry, member)
+    path.chmod(0o600)
+    path.write_bytes(path.read_bytes().replace(b'"', b"'", 1))
+    for _ in range(3):
+        found = ancestry(StoredContexts(store), _stored(refs["b"]))
+        assert UnrecordedNode("damaged", entry) in found.nodes and not found.complete
+
+
+def test_an_evicted_entry_is_not_in_the_store(tmp_path: Path) -> None:
+    """A whole entry that was evicted to quarantine is `not-in-store`, not damaged."""
+    outcome, store = run_plan(lineage_plan(*EQUAL, ["x"]), tmp_path)
+    [title], [both] = outcome.results["t"], outcome.results["b"]
+    document = _member(store, title.entry, "entry.json")
+    store.evict(portable.entry_ref(store, title.entry), expected_digest=json.loads(document.read_text())["digest"])
+    found = ancestry(StoredContexts(store), _stored(both))
+    assert UnrecordedNode("not-in-store", title.entry) in found.nodes
+
+
 def test_a_chain_longer_than_the_stack_is_walked(held: Held) -> None:
     """A chain of more entries than Python's recursion limit is walked to its source."""
     entries = sys.getrecursionlimit() + 1
@@ -266,13 +323,58 @@ def test_a_chain_longer_than_the_stack_is_walked(held: Held) -> None:
     assert len(found.nodes) == entries + 1 and isinstance(found.nodes[-1], SourceNode)
 
 
+def _title(title: str) -> TaskCall:
+    return TaskCall.model_validate({"task": TITLE.name, "inputs": {"title": title}})
+
+
+def _lineage_of(made: Result) -> tuple[Lineage, str]:
+    """Return the lineage of `made` and its text, as a process it was sent to reads them."""
+    found = made.lineage()
+    return found, str(found)
+
+
 def test_a_result_gives_its_lineage(tmp_path: Path) -> None:
-    """`Result.lineage` of a call names the call, the run that made it and the value given to it."""
-    given = TaskCall.model_validate({"task": TITLE.name, "inputs": {"title": "x"}})
+    """`Result.lineage` of a call names the call, the run that made it and the value given to the call."""
     with served(tmp_path / "pool") as (session, _):
-        made = call(given, profile=POOL_PROFILE, session=session)
-        again = call(given, profile=POOL_PROFILE, session=session)
+        made = call(_title("x"), profile=POOL_PROFILE, session=session)
+        again = call(_title("x"), profile=POOL_PROFILE, session=session)
     top, source = made.lineage().nodes
     assert isinstance(top, EntryNode) and top.stored.entry == made.entry and top.call.task == TITLE.name
-    assert isinstance(source, SourceNode) and top.inputs[0].node == 1
+    assert isinstance(source, SourceNode) and source.name == "a value given to the call"
+    assert top.inputs[0].node == 1 and top.first_inputs is None
     assert again.reused is not None and again.lineage() == made.lineage()
+
+
+def test_a_result_sent_to_another_process_gives_its_lineage(tmp_path: Path) -> None:
+    """A `Result` is data: unpickled in another process it is equal and gives the same lineage."""
+    with served(tmp_path / "pool") as (session, _):
+        made = call(_title("x"), profile=POOL_PROFILE, session=session)
+    with ProcessPoolExecutor(1, mp_context=get_context("spawn")) as pool:
+        assert pool.submit(_lineage_of, made).result(timeout=120) == (made.lineage(), str(made.lineage()))
+
+
+def test_a_result_whose_store_is_gone_says_so_and_makes_none(tmp_path: Path) -> None:
+    """The lineage of a result whose store was removed is an error, and no store is created in its place."""
+    with served(tmp_path / "pool") as (session, _):
+        made = call(_title("x"), profile=POOL_PROFILE, session=session)
+    gone = replace(made, store=tmp_path / "gone")
+    with pytest.raises(FileNotFoundError, match="gone"):
+        gone.lineage()
+    assert not (tmp_path / "gone").exists()
+
+
+def test_a_served_result_gives_the_calls_own_values_beside_the_first_history(tmp_path: Path) -> None:
+    """A call given what a job had made before is served that job's reader; both histories are shown."""
+    nodes, edges = [task("t", TITLE), task("u", TITLE)], [edge("input.name", "t.title", "map")]
+    placed = lineage_plan(nodes, [*edges, edge("t.value", "u.title")], ["x"])
+    with served(tmp_path / "pool") as (session, _):
+        assert start(placed, session, values=bind_sources(placed)).wait(timeout=120).done
+        made = call(_title("t:x"), profile=POOL_PROFILE, session=session)
+    found = made.lineage()
+    top = found.nodes[0]
+    assert made.reused is not None and isinstance(top, EntryNode) and top.first_inputs is not None and found.reused
+    [own], [first] = top.inputs, top.first_inputs
+    source, stored = found.nodes[own.node], found.nodes[first.node]
+    assert isinstance(source, SourceNode) and source.name == "a value given to the call"
+    assert isinstance(stored, EntryNode) and stored.node == "t"
+    assert "the same content was first made from:" in str(found) and found.complete

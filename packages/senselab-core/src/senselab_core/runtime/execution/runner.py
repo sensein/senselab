@@ -72,9 +72,11 @@ from senselab_core.runtime.execution.fragments import (
     UNIT_KINDS,
     fragment_jobs,
     job_units,
+    node_call,
     node_fragment,
 )
 from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale
+from senselab_core.runtime.execution.lineage import DroppedRead
 from senselab_core.runtime.execution.nodes import (
     ENVIRONMENT,
     KeyedLockUnreadable,
@@ -97,7 +99,7 @@ from senselab_core.runtime.execution.portable import (
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
-from senselab_core.runtime.execution.reads import Given, dropped_positions, failed_read, upstream_reads
+from senselab_core.runtime.execution.reads import Given, dropped_reads, failed_read, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, read_held
@@ -113,6 +115,7 @@ from senselab_core.vendor.pydra.engine.context import job_context as pydra_conte
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.lease import Lease
 from senselab_core.vendor.pydra.engine.partial import Block
+from senselab_core.vendor.pydra.engine.portable.store import Committed
 from senselab_core.vendor.pydra.engine.result import Result
 from senselab_core.vendor.pydra.engine.runner import (
     Failed,
@@ -748,6 +751,7 @@ class _Driver:
                 del batch.jobs[element]
         if not batch.jobs:
             return []
+        task = node_call(self.placed, batch.node, packaged().registry).task
         try:
             fragment = node_fragment(
                 self.placed,
@@ -766,6 +770,7 @@ class _Driver:
                 self.events.attempt,
                 list(batch.jobs.values()),
                 self.inputs,
+                [dropped_reads(task, graph, job, self.given) for job in batch.jobs.values()],
             )
         except Exception as error:  # noqa: BLE001 - the batch's refusal
             self._unsent(graph, batch, list(batch.jobs), error)
@@ -823,10 +828,14 @@ class _Driver:
             return None
         if (recorded_output(context), recorded_lineage(context)) != (first.output_identity, first.lineage):
             return None
-        stored = stored_context(context)
-        record_reuse(CarriedJob(job.task, carry), context, ReusePolicy.EXACT, stored, self.session.run_root)
+        self._served(job, carry, context)
         served = first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
         return framed(served, carry.job.clocks if isinstance(carry.job.clocks, JobClocks) else JobClocks())
+
+    def _served(self, job: Job, carry: JobCarry, context: Mapping[str, Any]) -> None:
+        """Record that `job` is served, exact, the entry whose recorded context is `context`."""
+        stored = stored_context(context)
+        record_reuse(CarriedJob(job.task, carry), context, ReusePolicy.EXACT, stored, self.session.run_root)
 
     def _stopped(self) -> bool:
         """Whether no job is sent any more: the run is cancelled, or the pool held its jobs."""
@@ -859,7 +868,14 @@ class _Driver:
         if isinstance(outcome, NotRun):
             self._not_run(graph, sent, outcome)
             return
-        self._given(graph, sent.batch, ref_of(pool_job, sent.carry, outcome, self.session.store))
+        ref = ref_of(pool_job, sent.carry, outcome, self.session.store)
+        if ref.entry is not None and isinstance(outcome, Committed) and not (outcome.won or outcome.served):
+            try:
+                self._served(pool_job, sent.carry, read_context(self.session.store, ref.entry))
+            except (OSError, ValueError, LookupError) as err:
+                gap = FaultRecord.gap_of("EntryUnreadable", str(err))
+                ref = ResultRef(job=ref.job, key_digest=ref.key_digest, failure=gap)
+        self._given(graph, sent.batch, ref)
 
     def _not_run(self, graph: GraphRunner, sent: _Sent, outcome: NotRun) -> None:
         """Give a job the pool did not run its outcome: a hold, raised after the run; a cancellation (`_withdraw`).
@@ -998,12 +1014,14 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     attempt: str,
     nodes: Sequence[Job],
     inputs: HeldInputs,
+    dropped: Sequence[tuple[DroppedRead, ...]],
 ) -> list[tuple[JobCarry, Loader] | FaultRecord]:
     """Return, per job of `fragment`, what its pool job carries and the loader of its model worker, or its failure.
 
     `nodes` are the graph runner's jobs of the compiled node, in the fragment's order, whose checksum each `JobCarry`
-    names. No input is read: each job's graph inputs are held once per identity by `inputs` and located by port, and
-    its upstream inputs are references. A job its clocks refuse (`job_clocks`) fails here, before any lookup. The
+    names, and `dropped` what each dropped (`reads.dropped_reads`). No input is read: each job's graph inputs are held
+    once per identity by `inputs` and located by port, and its upstream inputs are references. A job its clocks refuse
+    (`job_clocks`) fails here, before any lookup. The
     backend's env is opened and its license checked once; each job's stamps are checked, its formation picked by its
     length and its lookup context built: the context of running it when the session's workers run on this host
     (`PoolSession.here`), else the declared one. The coordinator looks a job up
@@ -1023,7 +1041,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     grid = BucketGrid.load_default()
     lookup = session.here or (ReusePolicy(run.reuse) is ReusePolicy.TOLERANT and run.verify == 0)
     made: list[tuple[JobCarry, Loader] | FaultRecord] = []
-    for given, node in zip(jobs, nodes, strict=True):
+    for given, node, missing in zip(jobs, nodes, dropped, strict=True):
         job = replace(given, call=replace(given.call, service=expected))
         picked, unrecorded = keyed_formation(job, backend, grid)
         keyed = replace(placement, **request_components(backend, job.call.task, picked))
@@ -1046,7 +1064,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             code_license=licensed,
             context=context,
             run=run,
-            dropped=dropped_positions(job.call.task, node),
+            dropped=missing,
             attempt=attempt,
             decoder=decoder,
             store=Path(session.store.path),

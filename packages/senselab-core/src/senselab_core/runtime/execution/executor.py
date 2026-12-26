@@ -508,13 +508,12 @@ class ResultRef(Frozen):
     """What one job gave: its checksum (`key_digest`) and either its output identity and entry, or its failure.
 
     `entry` is where its outputs are stored: the entry its job committed or was served; `lineage` is the lineage digest
-    that entry records, unkeyed. `served` is the reuse policy
-    under which a stored result gave it, None when the job executed. `port_identities` holds the content identity of
-    each output port under the run's identity policy and `port_hashers` the digest of the hashers each was taken under
-    (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
-    port, in item order, and `element_lengths_ns` the span of each item of a port of recordings, `element_spans_ns`
-    the span on its source's clock of each item of a list port (None for an item that is not a clip), and
-    `port_spans_ns` that of each other port's value; `scalars` holds the
+    that entry records, unkeyed. `served` is the reuse policy under which a stored result gave it, None when the job
+    executed. `port_identities` holds the content identity of each output port under the run's identity policy and
+    `port_hashers` the digest of the hashers each was taken under (`content_identity`); `element_identities` and
+    `element_hashers` hold the same of each element of each `list[T]` port, in item order, and `element_lengths_ns` the
+    span of each item of a port of recordings, `element_spans_ns` the span on its source's clock of each item of a list
+    port (None for an item that is not a clip), and `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. `port_clocks` and
     `element_clocks` hold the clocks each stored port and item carries. All are taken when the result was given.

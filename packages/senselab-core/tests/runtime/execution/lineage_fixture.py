@@ -1,6 +1,6 @@
 """Plans of the element tasks over the records' names, and `EQUAL`, whose two producers give equal bytes."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,15 +28,28 @@ EQUAL = (
 """`t` titles a record, `j` joins that one title, so `t` and `j` give equal bytes, and `b` reads both."""
 
 
-def lineage_plan(
+def lineage_plan(  # noqa: PLR0913 - a graph and its records
     nodes: Sequence[dict[str, Any]],
     edges: Sequence[dict[str, Any]],
     names: Sequence[str],
     profile: DatasetProfile | None = None,
+    outputs: Mapping[str, str] | None = None,
+    groups: Sequence[str] = (),
 ) -> Plan:
-    """Return `nodes` and `edges` planned over one record per name, read as `input.name`."""
-    document = {"inputs": {"name": "list[json]"}, "nodes": list(nodes), "edges": list(edges)}
-    records = [Record(id=f"r{i}", inputs={"name": ValueInput(value=n)}) for i, n in enumerate(names)]
+    """Return `nodes` and `edges` planned over one record per name, read as `input.name`, with graph `outputs`.
+
+    `groups` gives each record's `site`, when any is given.
+    """
+    document = {
+        "inputs": {"name": "list[json]"},
+        "nodes": list(nodes),
+        "edges": list(edges),
+        "outputs": dict(outputs or {}),
+    }
+    records = [
+        Record(id=f"r{i}", inputs={"name": ValueInput(value=n)}, entities={"site": groups[i]} if groups else {})
+        for i, n in enumerate(names)
+    ]
     return plan(
         Graph.model_validate(document),
         RecordSet(records),
@@ -49,5 +62,5 @@ def lineage_plan(
 def run_plan(placed: Plan, root: Path, results: Path | None = None) -> tuple[Any, Any]:
     """Run `placed` on a pool served here, its results in the store at `results`; return its outcome and store."""
     outcome, store, _ = ran(placed, bind_sources(placed), root, results)
-    assert outcome.done
+    assert outcome.done, [r.failure for refs in outcome.results.values() for r in refs if r.failure is not None]
     return outcome, store

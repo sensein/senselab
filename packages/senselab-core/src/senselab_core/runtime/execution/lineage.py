@@ -1,6 +1,6 @@
 """What a job read, as its entry and its activities record it: `read_records`, and the `lineage` digest over it."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter
@@ -51,31 +51,38 @@ class AbsentValueRead(Frozen):
 
 
 class DroppedRead(Frozen):
-    """The positions of the absent members input port `port` dropped from its list; none when the whole list was one."""
+    """An absent member input port `port` dropped from its list: its position there, its class and its cause.
+
+    `position` is None when one `Absent` stood for the whole list. `producer` is the output port that stored it, None
+    when no job did; `unnamed` is true when it cannot be known whether one did.
+    """
 
     kind: Literal["dropped"] = "dropped"
     port: NonEmptyStr
-    positions: tuple[Annotated[int, Field(ge=0)], ...]
+    position: Annotated[int, Field(ge=0)] | None
+    cause_class: AbsentClass
+    cause: NonEmptyStr
+    producer: Producer | None = None
+    unnamed: bool = False
 
 
 ReadRecord = Annotated[InputRead | ValueRead | AbsentValueRead | DroppedRead, Field(discriminator="kind")]
-"""One value a job read, or the members a port dropped."""
+"""One value a job read, or one absent member a port dropped."""
 READS_FORM: TypeAdapter[tuple[ReadRecord, ...]] = TypeAdapter(tuple[ReadRecord, ...])
 """The `reads` of an entry's recorded context."""
 READS_ATTRIBUTE = "senselab:reads"
 """The attribute of every execution and reuse listing what its job read."""
 
 
-def read_records(job: Job, dropped: Mapping[str, tuple[int, ...]]) -> tuple[ReadRecord, ...]:
-    """Return what `job` reads, in port and position order; `dropped` holds each port's dropped positions."""
+def read_records(job: Job, dropped: Sequence[DroppedRead]) -> tuple[ReadRecord, ...]:
+    """Return what `job` reads, by port, in position order, and after them the members of `dropped` the port dropped."""
     found: list[ReadRecord] = []
     for port, identity in sorted(job.call.inputs.items()):
         if port in job.upstream:
             found += [_record(port, ref) for ref in job.upstream[port].refs]
         else:
             found.append(InputRead(port=port, port_identity=identity))
-        if port in dropped:
-            found.append(DroppedRead(port=port, positions=dropped[port]))
+        found += [read for read in dropped if read.port == port]
     return tuple(found)
 
 
@@ -94,12 +101,16 @@ def _record(port: str, ref: Read) -> ReadRecord:
 
 
 def used(reads: Sequence[ReadRecord]) -> Iterator[tuple[str, str]]:
-    """Yield the entity each of `reads` uses, by port: a graph input, the output read, an `Absent` no job stored."""
+    """Yield the entity each of `reads` uses, by port: a graph input, the output read, an accepted `Absent`.
+
+    An `Absent` no job stored is used by its own identity when it was accepted, and is no entity when it was dropped.
+    """
     for read in reads:
-        if isinstance(read, DroppedRead):
-            continue
         producer = None if isinstance(read, InputRead) else read.producer
-        yield read.port, read.port_identity if producer is None else producer.outputs
+        if producer is not None:
+            yield read.port, producer.outputs
+        elif not isinstance(read, DroppedRead):
+            yield read.port, read.port_identity
 
 
 def lineage_digest(entry: EntryAddress, reads: Sequence[ReadRecord]) -> str:

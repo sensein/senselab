@@ -197,7 +197,9 @@ class RunConfig:
 class Result:
     """One call's result: its outputs and their identity, its job's checksum and entry, its context and placement.
 
-    `reused` is the policy that admitted a stored result, or None when the call executed. `walk` reads its lineage.
+    `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
+    result store that holds it, `lineage_digest` its entry's lineage digest and `given` the identity each input was
+    bound under, by port.
     """
 
     outputs: dict[str, object]
@@ -207,18 +209,33 @@ class Result:
     context: ExecutionContext
     placement: Placement
     reused: ReusePolicy | None
-    walk: "Callable[[], Lineage]" = field(repr=False, compare=False)
+    store: Path = field(repr=False, compare=False)
+    lineage_digest: str = field(repr=False, compare=False)
+    given: Mapping[str, InputIdentity] = field(repr=False, compare=False)
 
     def lineage(self) -> "Lineage":
         """Return what made the result, back to its sources: each entry's call, context, times and run.
 
-        It is read from the recorded contexts of the store that holds the result, with no output opened. An entry
-        served from an earlier run is shown as that run made it.
+        `print` it to read it. A value given to the call is a source. When the result was served from an earlier run
+        that made it from something else of equal content, that history is given beside the call's own values
+        (`EntryNode.first_inputs`). It is read from the recorded contexts of the store that holds the result, with no
+        output opened.
 
         Raises:
+            FileNotFoundError: the store is gone.
             OSError, ValueError, LookupError: an entry exists and its context cannot be read.
         """
-        return self.walk()
+        from senselab_core.runtime.execution.ancestry import (  # noqa: PLC0415 - needs pydra
+            GivenToCall,
+            Stored,
+            StoredContexts,
+            ancestry,
+        )
+        from senselab_core.runtime.execution.portable import reading_store  # noqa: PLC0415 - as above
+
+        result = Stored(self.entry, self.output_identity, self.lineage_digest)
+        given = GivenToCall(tuple(sorted(self.given.items())))
+        return ancestry(StoredContexts(reading_store(self.store)), result, given)
 
 
 EnvOpener = Callable[[BackendSpec, ExecutionProfile, str], EnvHandle]

@@ -56,6 +56,7 @@ from senselab_core.runtime.execution.job import Job, job_context
 from senselab_core.runtime.execution.lineage import (
     READS_ATTRIBUTE,
     READS_FORM,
+    DroppedRead,
     ReadRecord,
     lineage_digest,
     read_records,
@@ -67,6 +68,7 @@ from senselab_core.runtime.execution.outputs import PORTS
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
     CHECKSUM_ATTRIBUTE,
+    ELEMENT_ATTRIBUTE,
     INPUTS_ATTRIBUTE,
     POLICY_ATTRIBUTE,
     execution_records,
@@ -178,7 +180,7 @@ class JobCarry:
     by port (a file `held_form` wrote). `placement` is keyed by the formation the job's length picked; `context` is
     the lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in
     the execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `dropped` holds the
-    positions of the absent members each port dropped (`reads.dropped_positions`); `attempt` is the run attempt that
+    absent members its ports dropped (`reads.dropped_reads`); `attempt` is the run attempt that
     submitted the job; `store` and `work` open the store its worker reads upstream entries from (`open_store`).
     `units` is the job's size (`fragments.job_units`): recording seconds, else held characters; None when unknown.
     """
@@ -200,7 +202,7 @@ class JobCarry:
     equivalence: Equivalence = field(default_factory=lambda: NO_EQUIVALENCE)
     lookup: bool = False
     units: float | None = None
-    dropped: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    dropped: tuple[DroppedRead, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -835,6 +837,7 @@ def record_reuse(
         "senselab:storedAgent": stored_agent.id,
         **verify_attributes(doc.run),
         CHECKSUM_ATTRIBUTE: doc.checksum,
+        ELEMENT_ATTRIBUTE: list(doc.ref.element),
         CALL_ATTRIBUTE: doc.call.model_dump(mode="json"),
         INPUTS_ATTRIBUTE: doc.inputs,
         READS_ATTRIBUTE: READS_FORM.dump_python(doc.reads, mode="json"),
@@ -941,6 +944,18 @@ def stored_port(store: PortableStore, entry: EntryAddress, port: str) -> object:
     """
     name = f"{PORT}{port}"
     return blobs.resolved(store, {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]})[port]
+
+
+def reading_store(root: Path) -> PortableStore:
+    """Open the senselab store at `root` to read entries alone.
+
+    Raises:
+        FileNotFoundError: there is no directory at `root`.
+        StoreIdentityMismatch, StoreLayoutMismatch: as `open_store`.
+    """
+    if not root.is_dir():
+        raise FileNotFoundError(f"the result store {root} is gone")
+    return open_store(root, root)
 
 
 def read_context(store: PortableStore, entry: EntryAddress) -> dict[str, Any]:
