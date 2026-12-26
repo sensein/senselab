@@ -16,6 +16,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
+from senselab_core.testing.contracts import contract_items
 from senselab_core.testing.synth_video import synth_video
 from senselab_core.testing.workers import RealWorkers
 
@@ -89,3 +90,28 @@ def test_the_model_describes_a_frame(real_worker: RealWorkers, tmp_path: Path, n
     assert numpy.sum(layouts) == 1.0
     assert isinstance(tiles, Intervals)
     assert isinstance(notes, PlainText) or (isinstance(notes, Absent) and notes.cause == "not-stated")
+
+
+NEAR_TIES = ("i5", "i6", "i7", "i16", "i61", "i62")
+"""Contract items whose replies changed between runs before the arithmetic was deterministic."""
+
+
+@pytest.mark.gpu
+@pytest.mark.timeout(3600)
+def test_transformers_gives_one_reply_to_one_frame(real_worker: RealWorkers) -> None:
+    """Each frame, asked three times over two processes, has the same outputs every time."""
+    [backend] = [b for b in REGISTRY.backends("video.describe_scene") if b.name == "transformers"]
+    [task] = [t for t in REGISTRY.tasks() if t.name == "video.describe_scene"]
+    items = contract_items(task, NEAR_TIES, backend=backend)
+    params: dict[str, Any] = {**DescribeSceneParams().model_dump(mode="json"), "backend_params": {}}
+    first: dict[str, dict[str, Any]] = {}
+    changed = set()
+    for turns in (2, 1):
+        worker = real_worker("video.describe_scene", "transformers")
+        for item in items * turns:
+            [result] = worker.run([item], params)
+            assert "outputs" in result, result.get("error")
+            found = {port: from_wire_form(form) for port, form in result["outputs"].items()}
+            if first.setdefault(item["id"], found) != found:
+                changed.add(item["id"])
+    assert not changed

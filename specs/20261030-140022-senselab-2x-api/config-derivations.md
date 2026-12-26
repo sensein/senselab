@@ -1773,7 +1773,27 @@ deterministic algorithms 2 of 8 items still differed. So it is bfloat16 arithmet
 near ties, 4 times each, each alone: 3 times in one process and once in another. As shipped, 10 of 16 gave more than one reply. In 6
 only the remark differed; in 4 so did a value of the scene or its tiles, for one even `layout` and `n_tiles`. The share for ordinary frames is
 not measured, and `vllm` was not asked the same way. With PyTorch's deterministic algorithms and either eager or math attention 0 of 16 differed, at a median of 2.99 and 4.09 s
-an item against 1.96 s; that setting is #861.
+an item against 1.96 s.
+
+**Deterministic arithmetic (#861).** On cuda the `transformers` worker calls `torch.use_deterministic_algorithms(True)` and loads the
+model with eager attention, the faster of the two settings above. The call raises on an op without a deterministic version; none did.
+CUDA's matrix products need `CUBLAS_WORKSPACE_CONFIG`, which it reads when it starts, so the backend's launch sets it. Its value
+`:4096:8` is the larger of the two PyTorch documents. The launch digest holds it, and the backend is version 2.
+
+Eager attention holds the scores of every pair of tokens, in bfloat16 and in float32: 8 bytes a pair and head at its peak, one layer at a
+time. This is computed from the model's config at the pinned commit and the attention code of transformers 5.27.1, not measured:
+
+| Image sent | Patches | Image tokens | Vision attention, 16 heads |
+|---|---|---|---|
+| 896x504, from 1280x720 or 1920x1080 | 1792 | 448 | 0.41 GB |
+| 896x896, the most at the default `long_side_px` | 3136 | 784 | 1.3 GB |
+| 1280x720, `long_side_px` 1280 | 3520 | 880 | 1.6 GB |
+| 1920x1080, `long_side_px` 1920 | 8160 | 2040 | 8.5 GB |
+| the processor's own limit, 4096x4096 | 65536 | 16384 | 550 GB |
+
+The text model has 32 heads: 0.37 GB for a question with a square frame (1198 tokens), and about 3 GB for the longest repair (3400).
+So the default frame size needs little beside the weights (about 9 GB), and `long_side_px` over about 3000 does not fit an 80 GB card.
+Math attention also holds every pair, so it is no smaller.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (#828)
 
