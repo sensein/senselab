@@ -1,6 +1,7 @@
 """A transcript read as what its speakers said: timed words, the speaker of each stretch, and its utterances."""
 
-from collections.abc import Iterable, Mapping, Sequence
+import heapq
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -77,7 +78,8 @@ def rows_for(starts: numpy.ndarray, ends: numpy.ndarray, speakers: Intervals) ->
     """Return the row of `speakers` that says who spoke in each stretch `[starts[i], ends[i])`.
 
     When `speakers` has one row per stretch, over the same times in the same order, stretch `i` is row `i`. Else it is
-    the row that overlaps the stretch most, or with none the row nearest its midpoint; a tie is the earlier row.
+    the row that overlaps the stretch most, or with none the row nearest its midpoint; a tie is the earlier row. A
+    stretch is compared with the rows that touch it and the nearest on each side.
 
     Raises:
         ContentFault: there are stretches and `speakers` has no row.
@@ -86,22 +88,27 @@ def rows_for(starts: numpy.ndarray, ends: numpy.ndarray, speakers: Intervals) ->
         return numpy.arange(len(starts))
     if not len(speakers.start_ns):
         raise ContentFault("no speaker is given for the transcript's words")
-    order = numpy.argsort(speakers.start_ns, kind="stable")
-    begun, reach = speakers.start_ns[order], numpy.maximum.accumulate(speakers.end_ns[order])
-    first = numpy.maximum(numpy.searchsorted(reach, starts, side="right") - 1, 0)
-    last = numpy.minimum(numpy.searchsorted(begun, ends, side="left") + 1, len(order))
-    grows = numpy.concatenate(([True], reach[1:] > reach[:-1]))
-    furthest = numpy.maximum.accumulate(numpy.where(grows, numpy.arange(len(order)), 0))
-    return numpy.array(
-        [
-            _best({*order[a:b].tolist(), int(order[furthest[a]])}, int(s), int(e), speakers)
-            for a, b, s, e in zip(first, last, starts, ends, strict=True)
-        ],
-        dtype=numpy.int64,
-    )
+    begins, stops = speakers.start_ns, speakers.end_ns
+    by_begin, by_stop = numpy.argsort(begins, kind="stable"), numpy.lexsort((-numpy.arange(len(stops)), stops))
+    after = numpy.searchsorted(begins[by_begin], ends, side="right")
+    before = numpy.searchsorted(stops[by_stop], starts, side="left")
+    begun = numpy.searchsorted(begins[by_begin], starts, side="right")
+    found = numpy.empty(len(starts), dtype=numpy.int64)
+    still_open: list[tuple[int, int]] = []
+    seen = 0
+    for i in numpy.argsort(starts, kind="stable").tolist():
+        start, end = int(starts[i]), int(ends[i])
+        for row in by_begin[seen : begun[i]].tolist():
+            heapq.heappush(still_open, (int(stops[row]), row))
+        seen = int(begun[i])
+        while still_open and still_open[0][0] < start:
+            heapq.heappop(still_open)
+        beside = [*by_stop[max(before[i] - 1, 0) : before[i]].tolist(), *by_begin[begun[i] : after[i] + 1].tolist()]
+        found[i] = _best([row for _, row in still_open] + beside, start, end, speakers)
+    return found
 
 
-def _best(rows: Iterable[int], start: int, end: int, speakers: Intervals) -> int:
+def _best(rows: Sequence[int], start: int, end: int, speakers: Intervals) -> int:
     """Return the row overlapping `[start, end)` most, then nearest its midpoint, then first."""
 
     def rank(row: int) -> tuple[int, int, int]:

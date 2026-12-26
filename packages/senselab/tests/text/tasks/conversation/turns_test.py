@@ -6,11 +6,11 @@ from typing import Any
 import numpy
 import pytest
 from conversation_fixture import column, of, rows, run, seconds, turned, words
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab._api.packaged import register
-from senselab.text.tasks.conversation import turns
+from senselab.text.tasks.conversation import contributions, turns
 from senselab.text.tasks.conversation.contributions import rows_for
 from senselab.text.tasks.conversation.turns import TurnsParams
 from senselab_core.kernel.declare import Registry
@@ -135,25 +135,52 @@ def test_diarized_speech_attributes_each_word_to_the_span_it_overlaps_most() -> 
     assert of(out["by_speaker"], "B")["labelled_s"] == pytest.approx(1.6)
 
 
+SHORT = st.tuples(st.integers(0, 40), st.integers(0, 6))
+LONG = st.tuples(st.integers(0, 10), st.integers(20, 40))
+
+
 @pytest.mark.logic
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=300, deadline=None)
 @given(
-    spans=st.lists(st.tuples(st.integers(0, 40), st.integers(0, 12)), min_size=1, max_size=8),
-    stretches=st.lists(st.tuples(st.integers(0, 50), st.integers(0, 9)), min_size=1, max_size=8),
+    spans=st.tuples(st.lists(SHORT, min_size=1, max_size=20), st.lists(LONG, max_size=2)).flatmap(
+        lambda drawn: st.permutations([*drawn[0], *drawn[1]])
+    ),
+    stretches=st.lists(st.tuples(st.integers(0, 60), st.integers(0, 9)), min_size=1, max_size=8),
 )
+@example(spans=[(0, 40), (2, 4), (2, 4), (10, 4)], stretches=[(1, 5), (3, 2), (11, 2), (50, 3)])
+@example(spans=[(8, 2), (2, 2)], stretches=[(5, 2), (20, 0), (0, 0)])
 def test_the_search_finds_the_most_overlapping_span(spans: Any, stretches: Any) -> None:  # noqa: ANN401
-    """The row found overlaps as much, and lies as near when none does, as the best of every row."""
+    """The row found is the best of every row, under long spans over short ones, ties, and stretches in no span."""
     speakers = rows([a for a, _ in spans], [a + n for a, n in spans], ["A"] * len(spans))
     starts, ends = numpy.array([a for a, _ in stretches]), numpy.array([a + n for a, n in stretches])
     if starts.tolist() == speakers.start_ns.tolist() and ends.tolist() == speakers.end_ns.tolist():
         return
     for row, a, b in zip(rows_for(starts, ends, speakers), starts.tolist(), ends.tolist(), strict=True):
 
-        def rank(i: int, a: int = a, b: int = b) -> tuple[int, int]:
+        def rank(i: int, a: int = a, b: int = b) -> tuple[int, int, int]:
             s, e = int(speakers.start_ns[i]), int(speakers.end_ns[i])
-            return -max(0, min(b, e) - max(a, s)), max(2 * s - a - b, a + b - 2 * e, 0)
+            return -max(0, min(b, e) - max(a, s)), max(2 * s - a - b, a + b - 2 * e, 0), i
 
-        assert rank(int(row)) == min(map(rank, range(len(spans))))
+        assert row == min(range(len(spans)), key=rank)
+
+
+@pytest.mark.logic
+def test_a_long_span_adds_one_comparison_to_each_word_it_covers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A word is compared with the spans open at it and one on each side, however many the long span covers."""
+    compared = []
+    best = contributions._best
+
+    def counted(candidates: Any, *of: Any) -> int:  # noqa: ANN401
+        compared.append(len(candidates))
+        return best(candidates, *of)
+
+    monkeypatch.setattr(contributions, "_best", counted)
+    n = 500
+    starts = numpy.arange(n) * 10
+    speakers = rows([*starts.tolist(), 0], [*(starts + 8).tolist(), 10 * n], ["B"] * n + ["A"])
+    assert rows_for(starts, starts + 8, speakers).tolist() == list(range(n))
+    open_at_once, beside = 2, 2
+    assert len(compared) == n and max(compared) <= open_at_once + beside
 
 
 @pytest.mark.logic
