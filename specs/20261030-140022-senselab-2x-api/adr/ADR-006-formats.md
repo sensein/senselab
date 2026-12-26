@@ -1114,3 +1114,8 @@ while its class bodies did not move (Task 11a review). The baseline is the commi
 - `PortRef.clocks`, `ElementRef.clocks`, `UpstreamRef.frame` and `unbound`, `ResultRef.port_frames`, `element_frames`
   and `unbound_clocks` are outside every registered digest. A frame's `absolute_start_ns` is an int64 carried exactly by
   the fragment and event encodings (JSON integers, not the I-JSON canonical form), past 2^53.
+
+## Amendment 2026-12-26: the kernel type `recognizer-agreement@1.0` (PR #822)
+
+- ADR-006: the kernel type `recognizer-agreement@1.0`. It is the first type to nest other kernel values, so
+  `compare_test.py` now looks up each field's rule in the value that holds it, as the runtime does.
