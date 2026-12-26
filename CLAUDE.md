@@ -28,20 +28,13 @@ Guidance for work on **senselab 2.x** in this branch. 1.x guidance lives on `alp
   pyarrow.
 - Tests: `uv run --no-sync pytest <dirs you changed> -q`, run serially. Never `-n auto`: each worker
   loads the ML stack separately.
+- A test run that prints `STALE VENV` used a venv recorded against another `uv.lock` and is not evidence: run
+  `scripts/sync_local_venv.sh`, then rerun.
 - Lint: `uv run lint-imports` and `uv run pre-commit run --all-files`.
-
-## Local machine versus ORCD
-
-- Locally, run only scoped tests and lint, in the existing `.venv`.
-- The shared local `.venv` is rebuilt by the controller alone, with `scripts/sync_local_venv.sh`, whenever `uv.lock`
-  or a `pyproject.toml` changes. Agents run `uv run --no-sync` and never sync. A run that prints `STALE VENV` is
-  not evidence, and a branch that changes dependencies is only linted locally; its tests run in CI and on ORCD.
-- Do not run full suites, create new venvs or download models locally. The full `packages` suite and the
-  release-gate builds run on ORCD.
-- Every probe bounds itself: finite input, a file-size limit and a timeout.
 
 ## Conventions
 
+- Every probe bounds itself: finite input, a file-size limit and a timeout.
 - **No backwards compatibility (P-14).** No shims, aliases, legacy readers or "historical" vocabulary in
   `packages/`. Migration is documented, not coded.
 - **One implementation per behaviour (P-37).**
