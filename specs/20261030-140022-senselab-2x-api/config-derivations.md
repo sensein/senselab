@@ -1658,7 +1658,12 @@ because each frame is computed from the same past samples in the same order. Noi
 `DYADS` 2: two pairs of LibriSpeech test-clean speakers, the fewest that show the result is not one pair's; not a sample
 to estimate accuracy from. Frames are compared to the run config's `value` threshold, never restated. Masked channels are
 compared exactly, as both versions apply the same float32 mask. Event columns are compared within 1 ns of seconds, the
-2.x time grid. Each dyad must hold at least one shift, pause and backchannel, so that no table is compared empty. The
+2.x time grid, except the columns of `MEANS`. Those are means over a window of frames, which 1.x takes in float32 and 2.x
+in float64, so 2.x is the more exact. The float32 mean of n values that are not negative takes n operations, each off by
+at most `UNIT_ROUNDOFF` 2^-24 relatively, so it is within n * 2^-24 of the exact mean: 3.0e-7 for the 5 frames of
+`projection_window_s` and 1.2e-7 for the 2 of `pause_read_s`. With 1.x's rules run on 300 synthetic dyads the largest
+differences were 1.6e-7 and 6.0e-8. The property that tests this draws values from 2^-7 to 1 and refuses an error of three
+times the bound: 1.x's own rounding takes up to one, so three is outside whichever way it fell. Each dyad must hold at least one shift, pause and backchannel, so that no table is compared empty. The
 comparison's own test uses a bound of 1e-3 and an error of 5e-3, which only need to lie on either side of each other.
 
 The dialogue (`benchmarks/turn_taking_golden_1x.py`): `GAPS_S` 0.6004, -0.3003 and 0.9007 give an overlap between two
