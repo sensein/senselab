@@ -9,9 +9,8 @@ when the classifier is built.
 import functools
 import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass
 from importlib import resources
-from typing import Any, Final, Literal
+from typing import Any, Final
 
 import numpy
 from senselab_core.kernel.declare import BackendParams
@@ -21,24 +20,30 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab._api.declarations import ClassifyParams
-from senselab.audio.tasks.classify.common import check_names, scores_wire
+from senselab.audio.tasks.classify.common import scores_wire
 from senselab.audio.tasks.item_audio import mono_item_samples
-from senselab.item_faults import init_model
+from senselab.label_names import check_names
 from senselab.signal.tasks import series
 from senselab.signal.tasks.windows import WindowsParams, windows_of
+from senselab.transformers_classifier import (
+    Function,
+    State,
+    apply_function,
+    check_head,
+    load_classifier,
+    parameter_bytes,
+)
+
+__all__ = ["State", "handle", "load", "state_bytes"]
 
 WORKER_MODULE = "senselab.audio.tasks.classify.transformers"
 AST_MODEL = "MIT/ast-finetuned-audioset-10-10-0.4593"
 EMOTION_MODEL = "superb/wav2vec2-base-superb-er"
 EXPECTED_RATE = 16_000
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 FRAME_MS: Final = 25  # invariant: the kaldi fbank frame length of the AST feature extractor, fixed in its code
 FRAME_SAMPLES = EXPECTED_RATE * FRAME_MS // 1000
 """One fbank frame of the AST extractor and the receptive field of the wav2vec2 feature encoder: 400 samples."""
 MIN_INPUT_NS = FRAME_SAMPLES * NS_PER_S // EXPECTED_RATE
-HEAD_PREFIXES = ("classifier.", "head.", "score.", "out_proj.", "projector.")
-"""The weight names of a classification head; one the checkpoint did not fill leaves it random."""
-Function = Literal["softmax", "sigmoid", "none"]
 STUB_LABELS = 4
 
 
@@ -46,32 +51,6 @@ class TransformersParams(BackendParams):
     """Backend params of `transformers`: `function_to_apply`, the activation over the model's logits."""
 
     function_to_apply: Function = "softmax"
-
-
-def apply_function(logits: numpy.ndarray, name: Function) -> numpy.ndarray:
-    """Return the scores of `logits` under `name`: `softmax` over the labels, `sigmoid` each, or `none` as given."""
-    scores: numpy.ndarray = logits
-    if name == "softmax":
-        shifted = numpy.exp(logits - logits.max())
-        scores = shifted / shifted.sum()
-    elif name == "sigmoid":
-        scores = 1.0 / (1.0 + numpy.exp(-logits))
-    return scores
-
-
-def check_head(loading_info: Mapping[str, Any], who: str) -> None:
-    """Check the checkpoint filled the classification head of `who`.
-
-    Raises:
-        ValueError: a head weight was missing from the checkpoint or of another shape, so the head is random.
-    """
-    missing = [k for k in loading_info.get("missing_keys", ()) if k.startswith(HEAD_PREFIXES)]
-    names = (k[0] if isinstance(k, tuple) else k for k in loading_info.get("mismatched_keys", ()))
-    wrong = [k for k in names if k.startswith(HEAD_PREFIXES)]
-    if missing or wrong:
-        raise ValueError(
-            f"the checkpoint of {who} leaves its head random: missing {sorted(missing)}, shaped {sorted(wrong)}"
-        )
 
 
 @functools.cache
@@ -161,32 +140,14 @@ class Classifier:
         return out.logits[0].float().cpu().numpy()  # type: ignore[no-any-return]
 
 
-@dataclass(frozen=True)
-class State:
-    """A loaded backend: the model, a stub or a classifier."""
-
-    model: Any  # noqa: ANN401 - a StubModel or a Classifier
-
-
 def load(init: dict[str, Any]) -> State:
-    """Return the worker's state from `init`.
-
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
-    `"stub": True` for the stub model; it may hold `array_dir`.
-
-    Raises:
-        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
-    """
-    model = init_model(init, _INIT_KEYS, "transformers")
-    if model is None:
-        return State(StubModel())
-    return State(Classifier.pinned(model, str(init.get("device", "cpu"))))
+    """Return the worker's state from `init`, as `load_classifier`."""
+    return load_classifier(init, StubModel, Classifier.pinned)
 
 
 def state_bytes(state: State) -> int:
-    """Return the bytes of the loaded model's parameters, 0 for the stub."""
-    model = getattr(state.model, "model", None)
-    return 0 if model is None else int(sum(p.numel() * p.element_size() for p in model.parameters()))
+    """Return the bytes `state` holds, as `parameter_bytes`."""
+    return parameter_bytes(state)
 
 
 def windows_of_item(frames: int, task: ClassifyParams, max_samples: int | None) -> tuple[list[int], list[int]]:

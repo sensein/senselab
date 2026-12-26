@@ -76,6 +76,9 @@ import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
 import senselab.text.tasks.pii_spans.transformers_backend
+import senselab.text.tasks.classify.api
+import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.valence
 
 from collections.abc import Mapping
 from os import PathLike
@@ -4033,6 +4036,184 @@ class text:
             backend_params=backend_params,
         )(text)
 
+    class Classify(ConfiguredTask):
+        """The configured, immutable task text.classify v1 (transform): text -> scores, windows."""
+
+        name = "text.classify"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            long_text: Literal["window", "truncate"] = "window",
+            overlap_tokens: int | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            long_text: Literal["window", "truncate"] = UNSET,
+            overlap_tokens: int | None = UNSET,
+        ) -> "text.Classify":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                },
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def classify(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        long_text: Literal["window", "truncate"] = "window",
+        overlap_tokens: int | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.Classify` on the inputs: exactly `text.Classify(model, **params)(...)`."""
+        return _text_Classify(
+            model,
+            long_text=long_text,
+            overlap_tokens=overlap_tokens,
+            backend_params=backend_params,
+        )(text)
+
+    class Valence(ConfiguredTask):
+        """The configured, immutable task text.valence v1 (transform): scores -> valence."""
+
+        name = "text.valence"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            positive: str = "positive",
+            negative: str = "negative",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "positive": positive,
+                    "negative": negative,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            positive: str = UNSET,
+            negative: str = UNSET,
+        ) -> "text.Valence":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "positive": positive,
+                    "negative": negative,
+                },
+            )
+
+        def call(
+            self,
+            scores: TextSpans | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "scores": scores,
+                },
+            )
+
+        def __call__(
+            self,
+            scores: TextSpans | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "scores": scores,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def valence(
+        scores: TextSpans | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        positive: str = "positive",
+        negative: str = "negative",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.Valence` on the inputs: exactly `text.Valence(model, **params)(...)`."""
+        return _text_Valence(
+            model,
+            positive=positive,
+            negative=negative,
+            backend_params=backend_params,
+        )(scores)
+
 
 class video:
     """The `video.*` tasks."""
@@ -4781,7 +4962,9 @@ _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
 _signal_Windows = signal.Windows
+_text_Classify = text.Classify
 _text_PiiSpans = text.PiiSpans
+_text_Valence = text.Valence
 _video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings
 _video_FrameMetrics = video.FrameMetrics

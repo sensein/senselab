@@ -11,6 +11,7 @@ _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "yamnet.py"),
     "senselab.audio.tasks.classify.common": str(_HERE / "common.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
+    "senselab.label_names": str(_HERE.parents[2] / "label_names.py"),
 }
 
 
