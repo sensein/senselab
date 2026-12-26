@@ -27,10 +27,6 @@ def _agreed(over: str, resolution: str) -> Output:
     )
 
 
-_ROTATED = (
-    "A video stored with a rotation mark, as phones often record, is read as stored for now, so sideways or upside "
-    "down: run `video.standardize` first ([#921](https://github.com/sensein/senselab/issues/921))."
-)
 _SILENT = (
     "Measured on made-up clips, not on real video: without sound, times were mostly wrong with frames of 960x544 or "
     "more, without a warning; at 640x360 they were mostly right, though a reply can still be made up, and sizes "
@@ -185,10 +181,7 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Making videos from many phones and cameras readable the same way before analysis.",
-        limits=(
-            "Re-encoding loses some image quality: analyze the original when that matters, except a video stored with "
-            "a rotation mark, which this turns upright.",
-        ),
+        limits=("Re-encoding loses some image quality; analyze the original when that matters.",),
         backends={
             "libx264": "Encodes on the CPU, the default.",
             "nvenc": "Encodes on an NVIDIA GPU, faster for many videos.",
@@ -220,7 +213,6 @@ ABOUT: dict[str, About] = {
             _SILENT,
             _REDUCE,
             _DRIFT,
-            _ROTATED,
         ),
         backends={"vllm": "Qwen3-Omni 30B served by vLLM, in its own environment; the only backend."},
     ),
@@ -282,7 +274,6 @@ ABOUT: dict[str, About] = {
             "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been "
             "checked on recorded calls.",
             "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
-            _ROTATED,
         ),
         backends={"pyav": "The only backend: PyAV, in its own environment."},
     ),
@@ -307,7 +298,6 @@ ABOUT: dict[str, About] = {
             "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
             "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
             "Tiles are not detected: without boxes you give, `tiles` is absent.",
-            _ROTATED,
         ),
         backends={"pyav": "The only backend: PyAV, in its own environment; no model."},
     ),
@@ -339,7 +329,6 @@ ABOUT: dict[str, About] = {
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
             "The `transformers` backend on a GPU can describe the same frame differently from run to run.",
-            _ROTATED,
         ),
         backends={
             "transformers": "Qwen3-VL 4B through transformers, on a GPU, Apple silicon or a CPU.",
@@ -360,7 +349,6 @@ ABOUT: dict[str, About] = {
         limits=(
             "Each clip must be the model's length; window and crop a longer video first.",
             "A clip with too few frames, as a gap in its frame times leaves, is absent.",
-            _ROTATED,
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
     ),

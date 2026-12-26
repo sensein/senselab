@@ -18,6 +18,7 @@ from typing import Annotated, Any, Final, Literal
 from pydantic import AfterValidator, JsonValue, PlainSerializer
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
+from senselab_core.kernel.declare import REGISTRY, DeclaredParams, Registry, is_whole, merged
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import ConfigError, load_yaml
 
@@ -176,19 +177,42 @@ def _chain(
     return [*_chain(kind, _locate(kind, parent, source.directory), (*stack, source), require), (source, document)]
 
 
-def merge_layers(kind: ProfileKind, base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
-    """Return `top` merged over `base`: mappings merge, lists replace, and the kind's additive lists take the union."""
-    additive = ADDITIVE_KEYS.get(kind, frozenset())
-    merged = dict(base)
+def merge_layers(
+    kind: ProfileKind, base: Mapping[str, Any], top: Mapping[str, Any], registry: Registry = REGISTRY
+) -> dict[str, Any]:
+    """Return `top` merged over `base`: mappings merge, lists replace, and the kind's additive lists take the union.
+
+    Raises:
+        ConfigError: both hold a param that a task or backend of `registry` declares whole.
+    """
+    _refuse_whole_twice(kind, base, top, _whole_blocks(registry), "")
+    return merged(base, top, ADDITIVE_KEYS.get(kind, frozenset()), model=None)
+
+
+def _whole_blocks(registry: Registry) -> set[tuple[str, frozenset[str]]]:
+    """Return the name and the members of every param declared whole."""
+    models = {m for t in registry.tasks() for m in (t.params, *(b.params for b in registry.backends(t.name)))}
+    return {
+        (name, frozenset(field.annotation.model_fields))
+        for model in models
+        for name, field in model.model_fields.items()
+        if is_whole(field) and isinstance(field.annotation, type) and issubclass(field.annotation, DeclaredParams)
+    }
+
+
+def _refuse_whole_twice(
+    kind: ProfileKind,
+    base: Mapping[str, Any],
+    top: Mapping[str, Any],
+    whole: Collection[tuple[str, frozenset[str]]],
+    path: str,
+) -> None:
     for key, value in top.items():
-        held = merged.get(key)
+        held = base.get(key)
         if isinstance(held, Mapping) and isinstance(value, Mapping):
-            merged[key] = merge_layers(kind, held, value)
-        elif key in additive and isinstance(held, list) and isinstance(value, list):
-            merged[key] = [*held, *(item for item in value if item not in held)]
-        else:
-            merged[key] = value
-    return merged
+            if any(key == name and (set(held) <= members or set(value) <= members) for name, members in whole):
+                raise ConfigError(_WHAT[kind], f"{path}{key}", "given whole or not at all; give it in one layer only")
+            _refuse_whole_twice(kind, held, value, whole, f"{path}{key}.")
 
 
 def load_profile(
@@ -197,19 +221,21 @@ def load_profile(
     *,
     overrides: Mapping[str, Any] | None = None,
     require: Collection[str] = (),
+    registry: Registry = REGISTRY,
 ) -> LoadedProfile:
     """Return the profile `source` names, merged through its layers.
 
     `source` is a packaged profile (`name:version`, or a bare name when one version is packaged) or a path to a file.
     The layers are the kind's packaged default, the `extends:` chain of `source` (each `extends` a `name:version` or a
     path relative to the file that names it), `source`, then `overrides`; a sequence in `overrides` is read as a list.
-    A file that extends another states each key in `require` itself.
+    A file that extends another states each key in `require` itself. A param that a task or backend of `registry`
+    declares whole is given in one layer only.
 
     Raises:
         FileNotFoundError: `source` or an `extends` is neither a packaged profile nor a file.
         ExtendsCycle: an `extends:` chain comes back to a profile it already reads.
         ConfigError: a layer cannot be read, is not a mapping, holds an `extends` that is not a string, or extends
-            another without stating a key in `require`.
+            another without stating a key in `require`; or two layers hold a param declared whole.
     """
     chosen = _locate(kind, source, None)
     layers = _chain(kind, chosen, (), require)
@@ -225,7 +251,7 @@ def load_profile(
         documents.append(thawed(overrides))
     merged: dict[str, Any] = {}
     for document in documents:
-        merged = merge_layers(kind, merged, document)
+        merged = merge_layers(kind, merged, document, registry)
     return LoadedProfile(kind=kind, ref=chosen.ref, document=merged, layers=tuple(labels))
 
 

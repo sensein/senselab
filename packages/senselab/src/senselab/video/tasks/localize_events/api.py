@@ -201,8 +201,8 @@ class LocalizeEvents:
     In long windows, what is seen late is placed too early: by 1 to 3 s from 29 s on in windows of 58 s at 2 frames a
     second. The packaged rate and windows (2 a second, 30 s) were not measured for this.
 
-    A rotation that the file states, as many phone videos do, is not applied: turn such a
-    video upright first (`video.standardize`).
+    A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
+    mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.
     """
 
     inputs = {"video": Video, "audio": Audio}

@@ -40,8 +40,8 @@ class Embeddings:
     A longer video is windowed and cropped first, one clip per item. A clip, a `Video` with a span, is read from its
     span alone.
 
-    A rotation that the file states, as many phone videos do, is not applied: turn such a
-    video upright first (`video.standardize`).
+    A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
+    mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.
     """
 
     inputs = {"video": Video}

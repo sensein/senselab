@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal, get_type_hints
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, ValidationInfo, model_validator
 
-from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, thawed
+from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
     REGISTRY,
@@ -28,6 +28,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     kernel_types,
 )
+from senselab_core.kernel.graph import BackendEntries
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
     ExecutionContext,
@@ -35,7 +36,6 @@ from senselab_core.kernel.identity import (
     InputIdentity,
     ModelRef,
     OutputIdentity,
-    Params,
     ResolvedModel,
     ReusePolicy,
     text_identity_fields,
@@ -92,8 +92,8 @@ class TaskCall(BaseModel):
     Built from a mapping (`{task, inputs, params, model, backend_params}`, the one call shape), `params` is
     validated against the declared task's params, `model` is parsed from its reference string and an absent
     `task_version` is the declared one; tasks are looked up in the validation context's `registry`, else the
-    packaged one. `backend_params` maps a backend name to that backend's params, held as given; only the entry of the
-    backend a plan places is read, and validated against it (no entry is that backend's defaults).
+    packaged one. `backend_params` maps a backend name to that backend's params, held as given: only the values
+    that change. A plan validates every entry against its own backend and reads that of the backend it places.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
@@ -103,9 +103,7 @@ class TaskCall(BaseModel):
     inputs: Inputs
     params: TaskParams
     model: ModelRef | None = None
-    backend_params: Annotated[Mapping[str, Params], AfterValidator(FrozenMapping), PlainSerializer(thawed)] = (
-        FrozenMapping({})
-    )
+    backend_params: BackendEntries = FrozenMapping({})
 
     @model_validator(mode="before")
     @classmethod
