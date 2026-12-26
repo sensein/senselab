@@ -23,6 +23,7 @@ from senselab._api import facade
 from senselab._api.call import ConfiguredTask, callable_names
 from senselab._api.information import ABOUT
 from senselab._api.packaged import packaged_registry
+from senselab.evaluation import Comparison, compare
 from senselab.reference import _site, _specs
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
@@ -248,6 +249,8 @@ class _StandIn:
         if self._real is senselab and name in ("run", "plan"):
             return self._run if name == "run" else self._plan
         found = getattr(self._real, name)
+        if found is compare:
+            return self._compare
         if isinstance(found, ModuleType):
             return _StandIn(found, self._plans)
         if isinstance(found, type) and issubclass(found, ConfiguredTask):
@@ -270,6 +273,17 @@ class _StandIn:
         records = [Record(id="call", inputs={})] if dataset is None else list(dataset.records())
         _check_pipeline(plan, records)
         return _ran(plan, records)
+
+    def _compare(self, tools: Mapping[str, Any], recordings: Any, **given: Any) -> Comparison:  # noqa: ANN401
+        """Compare as the package does, with a sample output of each task for each recording in the task's place."""
+
+        def answers(task: ConfiguredTask) -> dict[str, Any]:
+            [port] = task.spec.outputs
+            ran = self._run(task, recordings)
+            return {r.id: _value(out.outputs[port]) for r, out in ran if isinstance(out, Output)}
+
+        held = {name: answers(tool) if isinstance(tool, ConfiguredTask) else tool for name, tool in tools.items()}
+        return compare(held, recordings, **given)
 
     def _call(self, task: ConfiguredTask, inputs: Mapping[str, Any]) -> _Called:
         bound = task._call(inputs)  # noqa: SLF001

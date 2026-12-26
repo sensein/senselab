@@ -28,6 +28,7 @@ import senselab
 from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
+from senselab.evaluation.resampling import rare_failures
 from senselab.evaluation.results import AGREEMENT_CAVEAT, DisagreementRow, Estimate, ItemRow, PairRow, ScoreRow
 from senselab.evaluation.tools import ToolRow
 from senselab.reference import _api
@@ -119,10 +120,10 @@ Without `references` the tools are compared with each other only. {AGREEMENT_CAV
 There is none either for fewer than {settings.min_groups} people, or when fewer than {settings.min_differing} of them
 have another value than the rest.
 
-An interval cannot know of people who are not in your data. When a tool fails badly on one person in fifty and small
-errors are made on everybody else, a 95 % interval of its value, or of its difference from a tool that does not fail
-on them, held the true one only 7 times in 10 with 60 people, and 9 times in 10 with about 200. Look at `largest
-group` in the print: it is the part of a tool's errors, or of the difference between two tools, that one person makes.
+An interval cannot know of people who are not in your data. {rare_failures()}
+That was measured with small errors on everybody else, for a tool's value and for its difference from a tool that does
+not fail on those people. Look at `largest group` in the print: it is the part of a tool's errors (of its correct finds,
+for a metric such as F1), or of the difference between two tools, that one person makes.
 
 A function is called with the recording's inputs: one in place, several by name. When its arguments have other names,
 say which input each reads: `sl.evaluation.Tool(my_function, bind={{"path": "audio"}})`. It runs in your own process,

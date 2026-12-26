@@ -1,5 +1,6 @@
 """What a comparison returns: its rows, how it was made, and the text it prints as."""
 
+import itertools
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
@@ -36,6 +37,14 @@ AGREEMENT_CAVEAT = (
 )
 
 
+NUMERATORS: dict[Better | None, str] = {
+    "lower": "a tool's errors (the metric's numerator)",
+    "higher": "a tool's correct finds (the metric's numerator)",
+    None: "the metric's numerator",
+}
+"""What the numerator of a metric counts, by which way the metric is better."""
+
+
 @dataclass(frozen=True)
 class ItemRow:
     """One tool on one recording, its value and the parts of it, or the fault of the tool or the metric."""
@@ -57,7 +66,8 @@ class Estimate:
     """A value pooled over `items` recordings of `groups` people, and its interval, or the `reason` one of them is None.
 
     Without `group`, each recording counts as a group. `largest_share` is the part of the metric's numerator that one
-    group makes: with .38, one person makes 38 % of a tool's errors. For a difference it is the part of all the groups'
+    group makes: with .38, one person makes 38 % of a tool's errors, or of its
+    correct finds for a metric such as F1. For a difference it is the part of all the groups'
     differences, added up without their signs. It is None without `group`, for a metric with no numerator and for a sum
     of 0.
     """
@@ -200,7 +210,7 @@ class Comparison:
         groups = f", {len({i.group for i in self.items})} groups" if self.settings.get("group") else ""
         better = f" ({self.better} is better)" if self.better else ""
         parts = [f"{self.metric}{better} on {len({i.item for i in self.items})} recordings{groups}"]
-        scores = _scores_text(self.scores, self.items) if self.scores else _outcomes_text(self.items)
+        scores = _scores_text(self) if self.scores else _outcomes_text(self.items)
         differences = _differences_text(self.differences) if self.differences else ""
         parts.extend([scores, differences] if _same_recordings(self.scores) else [differences, scores])
         if self.agreement:
@@ -239,8 +249,9 @@ def _bounds(row: Estimate) -> str:
     return "-" if row.low is None else f"{_number(row.low)} to {_number(row.high)}"
 
 
-def _scores_text(rows: Sequence[ScoreRow], items: Sequence[ItemRow]) -> str:
+def _scores_text(result: Comparison) -> str:
     """Return the scores; when the tools scored different recordings, over those all scored and over each tool's own."""
+    rows = result.scores
     shown = [c for c in OUTCOMES if c == "scored" or any(getattr(r, c) for r in rows)]
     shares = any(r.own.largest_share is not None for r in rows)
     shared, same = max(r.shared.items for r in rows), _same_recordings(rows)
@@ -256,23 +267,30 @@ def _scores_text(rows: Sequence[ScoreRow], items: Sequence[ItemRow]) -> str:
             for r in rows
         ),
     )
-    said = [] if same else [_different_recordings(rows, items)]
+    said = [] if same else [_different_recordings(rows, result.items)]
     if shares:
-        said.append("largest group: the part of a tool's errors that one group makes (of the metric's numerator).")
+        said.append(f"largest group: the part of {NUMERATORS[result.better]} that one group makes.")
     return bullets(table, said) or table
 
 
 def _different_recordings(rows: Sequence[ScoreRow], items: Sequence[ItemRow]) -> str:
-    """Return how to read the scores of tools that scored different recordings, and which tool leaves the fewest."""
+    """Return how to read the scores of tools that scored different recordings, and which tools scored the fewest."""
     scored = {r.tool: {i.item for i in items if i.tool == r.tool and i.outcome == "scored"} for r in rows if r.scored}
-    without = {tool: len(set.intersection(*(s for t, s in scored.items() if t != tool))) for tool in scored}
-    most, together = max(without, key=lambda tool: without[tool]), len(set.intersection(*scored.values()))
-    named = f"; without {most} it would be {without[most]}" if without[most] > together else ""
+    together, weak = len(set.intersection(*scored.values())), _weak({tool: len(held) for tool, held in scored.items()})
+    without = len(set.intersection(*(held for tool, held in scored.items() if tool not in weak)))
+    named = f"; without {' and '.join(weak)} it would be {without}" if without > together else ""
     return (
         "The tools scored different recordings, so values in this table cannot be compared down a column unless they "
         "cover the same recordings. To compare two tools, use their row in Differences. All tools together scored "
         f"{together} of {len({i.item for i in items})} recordings{named}."
     )
+
+
+def _weak(scored: Mapping[str, int]) -> list[str]:
+    """Return the tools below the widest gap between the numbers of recordings scored; none when all are equal."""
+    counts = sorted(scored.values())
+    gap, below = max(((b - a, a) for a, b in itertools.pairwise(counts)), key=lambda found: found[0], default=(0, 0))
+    return [tool for tool, count in scored.items() if gap and count <= below]
 
 
 def _estimate_cells(row: Estimate, *, shares: bool) -> list[str]:

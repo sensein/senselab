@@ -19,7 +19,7 @@ from senselab_core.runtime.execution.executor import FaultRecord
 from senselab._api.call import ConfiguredTask
 from senselab.evaluation._codes import group_codes
 from senselab.evaluation.pooling import MixedRatios, declared_empty, parts, ratio
-from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, interval, worst_coverage
+from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, interval, rare_failures, worst_coverage
 from senselab.evaluation.results import (
     OUTCOMES,
     Comparison,
@@ -405,10 +405,12 @@ def _notes(  # noqa: PLR0913 - what each note reads
     stray = 0 if references is None else len(references.keys() - people.of.keys())
     names = set(people.of.values())
     alike = len(names) - len({_likeness(name) for name in names}) if people.named else 0
-    fewest = min((e.groups for e in estimates if e.low is not None), default=DEFAULTS["min_groups"])
+    given = [e.groups for e in estimates if e.low is not None]
+    fewest = min(given, default=DEFAULTS["min_groups"])
     near, held = worst_coverage(fewest)
     asked, usual = how.min_differing, DEFAULTS["min_differing"]
     notes = [
+        given and rare_failures(),
         fewest < DEFAULTS["min_groups"]
         and f"with {near} groups, such 95 % intervals held the true value {held:.0%} of the time in the worst case "
         "measured",

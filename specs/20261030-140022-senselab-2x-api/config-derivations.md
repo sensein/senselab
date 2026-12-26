@@ -2130,6 +2130,12 @@ further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words 
 What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric that is
 not in it, or is a function, is printed without a direction.
 
+### rare_failures
+
+For the note beside every interval and the reference page. The lowest coverage with 60 and with 200 groups over the cells above (see
+`min_differing`) where 2 % of people fail badly and everybody else is at .03: the interval of a tool's value. That of a difference with only
+one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of 10.
+
 ### worst_coverage
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.

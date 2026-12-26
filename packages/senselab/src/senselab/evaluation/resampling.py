@@ -102,5 +102,16 @@ def worst_coverage(groups: int) -> tuple[int, float]:
     return nearest, measured[nearest]
 
 
+def rare_failures() -> str:
+    """Return the limit of an interval where a tool fails badly on few people, as `rare_failures` measured it."""
+    measured = DEFAULTS["rare_failures"]
+    (few, low), (more, high) = sorted(measured["coverage"].items())
+    return (
+        f"A 95 % interval can be too narrow: if a tool fails badly on about 1 person in {1 / measured['share']:.0f}, "
+        f"it held the true value only {10 * low:.0f} times in 10 with {few} people and "
+        f"{10 * high:.0f} in 10 with {more}."
+    )
+
+
 def _none(reason: str) -> Interval:
     return Interval(None, None, reason)

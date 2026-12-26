@@ -23,6 +23,13 @@ better:
   metrics.event_detection: higher
 # How far apart two values are that count as one: this, or this part of the largest value when that is above 1.
 same_value: 1.0e-9
+# The lowest coverage measured of a nominal 95 % interval, by number of groups, where this share of people is one a tool
+# fails badly on.
+rare_failures:
+  share: 0.02
+  coverage:
+    60: 0.692
+    200: 0.886
 # The lowest coverage measured of a nominal 95 % interval, by number of groups, below min_groups.
 worst_coverage:
   5: 0.573

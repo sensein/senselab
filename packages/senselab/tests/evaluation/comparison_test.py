@@ -3,6 +3,7 @@
 import json
 import wave
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 from senselab._api.call import ApiError
 from senselab.evaluation import ONE_RECORDING_EACH, CompareSettings, Comparison, Resampling, Tool, compare
 from senselab.evaluation.resampling import DEFAULTS
-from senselab.evaluation.scoring import better
+from senselab.evaluation.scoring import Better, better
 from senselab.evaluation.tools import plan_readable, request_time
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, Record
@@ -410,6 +411,18 @@ def test_too_few_people_or_too_few_who_differ_have_no_interval() -> None:
     assert any("with 5 groups" in note and "57%" in note for note in lowered.notes) and not default.notes
 
 
+def test_an_interval_comes_with_the_limit_that_was_measured() -> None:
+    """The note is there with any interval, and only then."""
+    said = (
+        "A 95 % interval can be too narrow: if a tool fails badly on about 1 person in 50, it held the true value only "
+        "7 times in 10 with 60 people and 9 in 10 with 200."
+    )
+    assert said in _eighty().notes and said in _compare({"a": TEXTS}).notes
+    assert said in _compare({"a": TEXTS, "b": TEXTS}, references=None, group="speaker").notes
+    for given in ({"settings": CompareSettings()}, {"group": None}):
+        assert said not in _compare({"a": TEXTS}, **given).notes
+
+
 def test_the_time_is_with_the_tools_and_not_in_the_print() -> None:
     """A function's calls are counted with their time, once each."""
     result = _compare({"a": lambda text: text, "b": TEXTS})
@@ -473,7 +486,14 @@ def test_the_share_of_the_errors_one_group_makes_stands_beside_the_interval() ->
     a, right = (few := _compare(tools, settings=CompareSettings())).scores
     assert a.own.largest_share == a.shared.largest_share == pytest.approx(0.75) and a.own.low is None
     assert right.own.largest_share is None and few.differences[0].largest_share == pytest.approx(0.75)
-    assert "75%" in str(few) and "largest group: the part of a tool's errors" in str(few)
+    assert "75%" in str(few) and "without their signs" in " ".join(str(few).split())
+    parts: dict[Better | None, str] = {
+        "lower": "a tool's errors (the metric's numerator)",
+        "higher": "a tool's correct finds (the metric's numerator)",
+        None: "the metric's numerator",
+    }
+    for direction, part in parts.items():
+        assert f"largest group: the part of {part} that one group makes." in str(replace(few, better=direction))
     unnamed = _compare(tools, group=None)
     assert unnamed.scores[0].own.largest_share is None and "largest group" not in str(unnamed)
     plain = _compare(tools, metric=lambda reference, output: float(reference != output))
@@ -503,6 +523,14 @@ def test_a_tool_that_fails_often_does_not_decide_between_the_others() -> None:
     assert text.index("Differences, first minus second") < text.index("on the 3 all scored")
     assert "use their row in Differences" in text and "Compare them on" not in text
     assert "All tools together scored 3 of 80 recordings; without weak it would be 80." in text
+
+
+def test_every_weak_tool_is_named() -> None:
+    """Both tools that scored few are named, though leaving out one of them would change nothing."""
+    weak = {"r3": "i j"}
+    result = _compare({"low": weak, "good": TEXTS, "lower": weak, "near": _says(r0=None)})
+    text = " ".join(str(result).split())
+    assert "All tools together scored 1 of 4 recordings; without low and lower it would be 3." in text
 
 
 def test_tools_with_no_recording_in_common_have_no_shared_column() -> None:
