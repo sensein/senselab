@@ -1,5 +1,6 @@
 """`video.tile_frames`: which frames of a video are analysed for each tile, and the row each one gives."""
 
+import tracemalloc
 from typing import Any
 
 import numpy
@@ -126,3 +127,19 @@ def test_a_video_that_ends_before_its_index_does_is_a_content_fault() -> None:
             tile_frames.Sampling(str(AVI_FPS), 8.0, 640),
             lambda *_: None,
         )
+
+
+def test_a_row_is_held_as_its_numbers_alone() -> None:
+    """A thousand rows of 67 values take eight bytes a value, with the buffer's spare room, and no object per value."""
+    rows = tile_frames.Rows()
+    values = numpy.random.default_rng(0).random((1000, 67))
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        for row in values:
+            rows.add(row.tolist())
+        held = tracemalloc.get_traced_memory()[0] - before
+    finally:
+        tracemalloc.stop()
+    assert held < 1.2 * values.nbytes, f"{held} bytes hold {values.nbytes} bytes of values"
+    assert numpy.array_equal(rows.values().reshape(values.shape), values)

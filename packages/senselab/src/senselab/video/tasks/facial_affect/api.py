@@ -26,6 +26,9 @@ class FacialAffect:
     `head_roll` (to their right), `gaze_pitch` and `gaze_yaw` in degrees, the probabilities of seven emotions, which
     sum to 1, `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score
     what a face shows, as raters labelled other faces; they do not measure what a person feels.
+
+    Limit: `pyfeat` runs a second model, RetinaFace, to find the faces. A plan neither names it nor checks its license,
+    and a list of models made from a plan misses it (#868).
     """
 
     inputs = {"video": Video, "tiles": Intervals}

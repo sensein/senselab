@@ -26,6 +26,9 @@ class FaceLandmarks:
     in degrees and position `head_x`, `head_y`, `head_z` in cm, the face's box as shares of the tile's sides, the iris
     offset in eye widths (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over
     width), and the model's 52 blendshapes, 0 to 1, by their own names.
+
+    Limit: `mediapipe` has no build for Linux on aarch64 (ARM). A plan for such a host is accepted, and the refusal
+    comes when the worker starts (#869).
     """
 
     inputs = {"video": Video, "tiles": Intervals}

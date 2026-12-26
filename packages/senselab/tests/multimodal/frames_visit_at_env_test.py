@@ -51,8 +51,8 @@ for video, indices, long_side, replacement in pickle.loads(Path(sys.argv[1]).rea
         answers.append(str(fault))
 Path(sys.argv[2]).write_bytes(pickle.dumps(answers))
 """
-"""Answers each `(video, positions, long side of the gray, replacement)` with the video's size and its frames by position
-and time, or a fault. `replacement` is a file copied over the video once its timeline is read."""
+"""Answers each `(video, positions, long side of the gray, replacement)` with the video's size and its frames by
+position and time, or a fault. `replacement` is a file copied over the video once its timeline is read."""
 ROOT = """
 import pickle
 import sys

@@ -4,6 +4,7 @@ Imports are numpy and the frame and tile readers, so a worker's env needs `av` b
 """
 
 import math
+from array import array
 from collections.abc import Callable, Iterable, Mapping
 from fractions import Fraction
 from typing import Any, NamedTuple
@@ -38,36 +39,38 @@ class Sampling(NamedTuple):
 
 
 class Rows:
-    """The rows measured so far, one per sample in time order."""
+    """The rows measured so far, one per sample in time order, eight bytes a value."""
 
     def __init__(self) -> None:
-        self._held: list[list[float]] = []
+        """Hold no row."""
+        self._held = array("d")
 
     def add(self, row: Iterable[float]) -> None:
         """Add one row."""
-        self._held.append(list(row))
+        self._held.extend(row)
 
     def values(self) -> numpy.ndarray:
-        """Return the rows, one after the other."""
-        return numpy.array(self._held, dtype=numpy.float64)
+        """Return every value in the order added, in the memory it is held in; no row can be added while it is."""
+        return numpy.frombuffer(self._held, dtype=numpy.float64)
 
 
 class Analysed:
     """What was read: the tile and the time span of each sample in time order, and the step between analysed frames."""
 
     def __init__(self, step_ns: int) -> None:
+        """Hold no sample; `step_ns` is the time between analysed frames."""
         self.step_ns = step_ns
         self.tiles: list[Any] = []
-        self._spans: list[tuple[int, int]] = []
+        self._spans = array("q")
 
     def add(self, sample: Sample) -> None:
         """Add one sample."""
         self.tiles.append(sample.place.tile)
-        self._spans.append((sample.start_ns, sample.end_ns))
+        self._spans.extend((sample.start_ns, sample.end_ns))
 
     def spans(self) -> numpy.ndarray:
         """Return the start and end of each sample, `(samples, 2)`."""
-        return numpy.array(self._spans, dtype=numpy.int64).reshape(-1, 2)
+        return numpy.frombuffer(self._spans, dtype=numpy.int64).reshape(-1, 2)
 
     def wire(self, columns: Mapping[str, str], rows: Rows, clock_id: str) -> dict[str, Any]:
         """Return the `intervals@3.0` wire form of `rows`, one per sample, labelled by its tile."""

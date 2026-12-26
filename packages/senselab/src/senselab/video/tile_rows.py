@@ -42,7 +42,8 @@ def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their
     """Return the `intervals@3.0` wire form of rows `labels` over `spans`, `values` in `columns` (name to unit)."""
     held = numpy.asarray(spans, dtype=numpy.int64).reshape(-1, 2)
     names = numpy.asarray(labels) if len(held) else numpy.zeros(0, dtype="<U1")
-    return wire_of(held[:, 0], held[:, 1], names, clock_id, step_ns, list(columns.items()), values)
+    starts, ends = held.T.tolist() if len(held) else ([], [])
+    return wire_of(starts, ends, names, clock_id, step_ns, list(columns.items()), values)
 
 
 def placements(tiles: Mapping[str, Any]) -> list[Placement]:

@@ -2087,6 +2087,27 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 - The call with a shared screen allows 10 pixels a side at half size, chosen: it holds the border inset, codec blur and the
   rounding of the analysis scale.
 
+## packages/senselab/src/senselab/video/tile_frames.py
+
+Peak memory of the landmark worker on a call of two tiles analysed at 10 frames a second, on an M1 with the network denied
+(macOS physical footprint; two runs of each at 3 and 15 min, one at an hour):
+
+| Length (file) | Rows as lists of floats | Rows in one `array` |
+| --- | --- | --- |
+| 3 min (7 MB) | 214, 215 MB | 180, 183 MB |
+| 15 min (37 MB) | 345, 351 MB | 309, 309 MB |
+| 1 h (147 MB) | not run | 372 MB |
+
+- With the rows dropped, 15 min of tracking left the memory level (217 MB), and so did the model alone (230 MB) and reading
+  alone (226 MB). With them kept it grew by 25 MB over the last 9 min. So the lists were what grew with the length.
+- What is left at 15 min against 3 is there before the first frame is measured: the checked reader (`ChunkChecked`) holds
+  up to two chunks of the file, of 64 MiB, and a third while it reads one. Alone, it peaked at 62 MB on the 7 MB file, 180 on
+  37, 366 on 147 and 382 on 586: it levels off, so the peak follows the file's size until about 150 MB, and not the length.
+- A row of 68 values and its span is 560 bytes, which is the output itself: at most 32 MB an hour for two tiles at `max_fps`
+  8. The labels are references until the end. The frame times of the video add a few MB an hour.
+- The outputs of `video.tiles`, `video.face_landmarks` and `video.facial_affect` were the same bytes before and after this
+  change and that of the frame reader, on the parity call and on one read at a reduced size.
+
 ## packages/senselab/tests/video/tiles_test.py
 
 `data/tiles_1x.json` is 1.x's output at the commit the file names, on the ten cases of `gallery_fixture.py`, whose tile
@@ -2098,6 +2119,8 @@ pytest's default tolerance. `SETTINGS` and `PAIR` are inputs.
 Their numbers are inputs, or values computed by hand from them: a 20 degree rotation, an iris a fifth of an eye off centre,
 faces of a set size, frames of the 25 fps synthetic video. The tolerances 1e-6 degrees and 1e-9 are for rounding in float64.
 A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames give 7; at most 2 is every 13th, so 2.
+1.2 times the size of the values is the room a growing `array` may take: CPython adds a sixteenth when it grows, and the rest is
+spare. A list of floats for each row takes 4.1 times.
 
 ## benchmarks/exit/orcd/step-facial-analysis.sh
 
