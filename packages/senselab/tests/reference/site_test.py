@@ -2,9 +2,11 @@
 
 import ast
 import hashlib
+import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 import typing
 from functools import cache
@@ -12,16 +14,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import BaseModel
-from pydantic_core import to_jsonable_python
+from pydantic import BaseModel, TypeAdapter
 from senselab._api.call import callable_names
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES
-from senselab._api.packaged import env_lock
+from senselab._api.packaged import env_lock, packaged_registry
 from senselab.metrics.tasks import _agreement
 from senselab.reference import _catalog, _site, _specs
 from senselab.video.tasks.frame_metrics import pyav as frame_metrics
 from senselab.video.tasks.sample_frames import pyav as sample_frames
-from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.envs import lock_file_sha
 
@@ -33,6 +33,9 @@ def _entries() -> dict[str, dict[str, Any]]:
     return {e["name"]: e for e in _catalog.catalogue()["tasks"]}
 
 
+PACKAGED_REGISTRY = packaged_registry()
+
+
 def _root() -> Path:
     root = _specs.checkout_root()
     assert root is not None
@@ -42,30 +45,30 @@ def _root() -> Path:
 @pytest.mark.contract
 def test_the_catalogue_has_one_entry_per_declared_task_in_declaration_order() -> None:
     """`tasks.json` lists every declared task once, in the registry's order."""
-    assert list(_entries()) == [s.name for s in REGISTRY.tasks()]
+    assert list(_entries()) == [s.name for s in PACKAGED_REGISTRY.tasks()]
 
 
 @pytest.mark.contract
 def test_each_entry_carries_the_declared_ports_backends_and_param_defaults() -> None:
     """Each entry's ports, backends and params are the declaration's, each param with its declared default."""
-    for spec in REGISTRY.tasks():
+    for spec in PACKAGED_REGISTRY.tasks():
         entry = _entries()[spec.name]
         assert {p: v["type"] for p, v in entry["inputs"].items()} == dict(spec.inputs)
         assert {p: v["type"] for p, v in entry["outputs"].items()} == dict(spec.outputs)
-        assert [b["name"] for b in entry["backends"]] == [b.name for b in REGISTRY.backends(spec.name)]
+        assert [b["name"] for b in entry["backends"]] == [b.name for b in PACKAGED_REGISTRY.backends(spec.name)]
         fields = spec.params.model_fields
         assert list(entry["params"]) == list(fields)
         for name, field in fields.items():
             param = entry["params"][name]
             assert param["required"] is field.is_required()
             default = field.get_default(call_default_factory=True)
-            assert field.is_required() or param["default"] == to_jsonable_python(default)
+            assert field.is_required() or param["default"] == TypeAdapter(Any).dump_python(default, mode="json")
 
 
 @pytest.mark.contract
 def test_each_entry_names_its_modality_and_the_callables_it_generates() -> None:
     """The modality is the task's namespace, one of `MODALITIES`; the function and class resolve under `senselab`."""
-    for spec in REGISTRY.tasks():
+    for spec in PACKAGED_REGISTRY.tasks():
         entry = _entries()[spec.name]
         assert entry["modality"] == spec.name.split(".")[0] and entry["modality"] in _catalog.MODALITIES
         for path in callable_names(spec):
@@ -78,9 +81,9 @@ def test_each_entry_names_its_modality_and_the_callables_it_generates() -> None:
 @pytest.mark.contract
 def test_each_backend_states_its_licence_devices_and_env_and_each_model_its_licence() -> None:
     """A backend's devices, env and license flags and a model's license come from the declarations and catalogue."""
-    for spec in REGISTRY.tasks():
+    for spec in PACKAGED_REGISTRY.tasks():
         entry = _entries()[spec.name]
-        for declared, backend in zip(REGISTRY.backends(spec.name), entry["backends"], strict=True):
+        for declared, backend in zip(PACKAGED_REGISTRY.backends(spec.name), entry["backends"], strict=True):
             assert backend["devices"] == list(declared.devices)
             assert backend["env"] == {"kind": declared.env.kind, "name": declared.env.name}
             assert backend["device_memory_bytes"] == declared.device_memory_bytes
@@ -99,7 +102,7 @@ def test_the_example_calls_the_generated_function_with_each_required_param() -> 
 
     A task whose `About` gives its own example is planned by `site_snippets_test`.
     """
-    for spec in REGISTRY.tasks():
+    for spec in PACKAGED_REGISTRY.tasks():
         if ABOUT[spec.name].example:
             continue
         entry = _entries()[spec.name]
@@ -123,11 +126,11 @@ def _pages() -> dict[str, _site.Page]:
 @pytest.mark.contract
 def test_every_task_and_pipeline_says_what_each_output_measures_and_when_to_pick_each_backend() -> None:
     """`ABOUT` covers exactly the declared tasks, each one's output ports and backends; `PIPELINES` the pipelines."""
-    assert set(ABOUT) == {s.name for s in REGISTRY.tasks()}
-    for spec in REGISTRY.tasks():
+    assert set(ABOUT) == {s.name for s in PACKAGED_REGISTRY.tasks()}
+    for spec in PACKAGED_REGISTRY.tasks():
         about = ABOUT[spec.name]
         assert set(about.outputs) == set(spec.outputs), spec.name
-        assert set(about.backends) == {b.name for b in REGISTRY.backends(spec.name)}, spec.name
+        assert set(about.backends) == {b.name for b in PACKAGED_REGISTRY.backends(spec.name)}, spec.name
     for pipeline in senselab.packaged_pipelines():
         assert set(PIPELINES[pipeline["name"]].outputs) == set(pipeline["outputs"])
     assert set(PIPELINES) == {p["name"] for p in senselab.packaged_pipelines()}
@@ -302,10 +305,24 @@ def test_the_video_pipeline_example_reduces_the_frames_first() -> None:
 
 
 @pytest.mark.contract
+def test_a_task_the_user_declares_is_not_in_the_catalogue() -> None:
+    """The pages are of the packaged tasks, whatever else the process has declared."""
+    code = (
+        "from senselab_core.kernel.declare import REGISTRY\n"
+        "from senselab.reference import _catalog\n"
+        "spec = next(s for s in REGISTRY.tasks() if s.name == 'signal.resample')\n"
+        "REGISTRY.add_task(spec.model_copy(update={'name': 'mine.resample'}), (), __name__)\n"
+        "assert 'mine.resample' not in [t['name'] for t in _catalog.catalogue()['tasks']]\n"
+    )
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False)
+    assert ran.returncode == 0, ran.stderr[-2000:]
+
+
+@pytest.mark.contract
 def test_samples_name_path_inputs_and_every_example_pins_the_one_dataset_commit() -> None:
     """A sample feeds a declared path input; every docs example downloads `EXAMPLE_DATASET` at its revision only."""
     for task, ports in SAMPLES.items():
-        (spec,) = [s for s in REGISTRY.tasks() if s.name == task]
+        (spec,) = [s for s in PACKAGED_REGISTRY.tasks() if s.name == task]
         for port, path in ports.items():
             assert input_binding(spec.inputs[port]) == "path", (task, port)
             assert f'"{path}"' in _entries()[task]["example"]["python"]
@@ -392,7 +409,7 @@ def test_no_output_carries_an_example_value_until_one_is_recorded_from_a_run() -
 def _current_call(task: str, backend: str) -> dict[str, Any]:
     """Return the record of a call of `task` on `backend` with its default model, as this build would make it."""
     entry = _entries()[task]
-    (spec,) = [b for b in REGISTRY.backends(task) if b.name == backend]
+    (spec,) = [b for b in PACKAGED_REGISTRY.backends(task) if b.name == backend]
     return {
         "task": task,
         "version": entry["version"],
@@ -505,9 +522,8 @@ def test_markup_in_any_record_field_renders_inert_through_the_docs_renderer(tmp_
     the text itself, not HTML entities.
     """
     if os.environ.get(REQUIRE_RENDERER):
-        import pdoc.render_helpers as pdoc_html  # noqa: PLC0415 - required where the docs build runs
-    else:
-        pdoc_html = pytest.importorskip("pdoc.render_helpers")
+        assert importlib.util.find_spec("pdoc") is not None, "the docs preview job renders with pdoc"
+    pdoc_html = pytest.importorskip("pdoc.render_helpers")
     path = _record(
         tmp_path,
         "src",

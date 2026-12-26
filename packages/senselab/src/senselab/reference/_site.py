@@ -12,6 +12,7 @@ import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from string import Template
 from typing import Any
 
 from senselab_core.kernel.declare import REGISTRY
@@ -19,6 +20,7 @@ from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
 
 from senselab._api.information import EXAMPLE_DATASET
+from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import env_lock
 from senselab.reference._catalog import MODALITIES, catalogue
 from senselab.reference._render import table
@@ -563,17 +565,17 @@ def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
         mapped = "small.out.video"
     outputs = ", ".join(f"{out}=found.out.{out}" for out in pipeline["outputs"])
     first = next(iter(pipeline["outputs"]))
-    return (
-        "from pathlib import Path\n\n"
-        f"import senselab as sl\n{imports}from senselab.pipelines import {name}\n\n"
-        f'batch = sl.Pipeline("{name}_over_files")\n'
-        f"{converted}"
-        f"found = batch.add({name}.build({config}), {port}={mapped})\n"
-        f"batch.output({outputs})\n"
-        f'files = sorted(Path("{folder}").glob("*.{suffix}"))\n'
-        f'dataset = sl.Dataset.from_records([{{"id": p.stem, "inputs": {{"{port}": str(p)}}}} for p in files])\n'
-        "results = sl.run(batch, dataset)\n"
-        f'{first} = results.outputs("{first}")  # by record id; a fault stands in for a record that failed\n'
+    return Template(CODE_EXAMPLES["packaged_pipeline"]).substitute(
+        imports=imports,
+        name=name,
+        converted=converted,
+        config=config,
+        port=port,
+        mapped=mapped,
+        outputs=outputs,
+        folder=folder,
+        suffix=suffix,
+        first=first,
     )
 
 

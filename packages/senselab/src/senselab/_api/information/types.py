@@ -1,6 +1,14 @@
 """The records of what a task or pipeline tells you: `Question`, `Output`, `About` and `PipelineAbout`."""
 
+from importlib import resources
+
 from pydantic import BaseModel, ConfigDict, Field
+from senselab_core.runtime.config import load_yaml
+
+CODE_EXAMPLES: dict[str, str] = load_yaml(
+    resources.files("senselab._api.information").joinpath("examples.yaml"), "examples.yaml"
+)
+"""The multi-line code examples of `examples.yaml`, beside this module."""
 
 
 class _Record(BaseModel):

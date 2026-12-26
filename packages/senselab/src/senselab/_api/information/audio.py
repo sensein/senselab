@@ -1,6 +1,6 @@
 """What the `audio.*` tasks tell you about a recording."""
 
-from senselab._api.information.types import About, Output
+from senselab._api.information.types import CODE_EXAMPLES, About, Output
 
 _EMBEDDING = Output(
     measures="A vector that places the recording in the model's space: recordings that sound alike are close.",
@@ -16,30 +16,6 @@ _ONE_EMBEDDING = (
 def _vector(measures: str) -> Output:
     return Output(measures=measures, units=_EMBEDDING.units, resolution=_EMBEDDING.resolution)
 
-
-_ENROLL = """import senselab as sl
-
-pipeline = sl.Pipeline("enroll")
-audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
-embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
-pooled = pipeline.add(sl.audio.SpeakerEnrollment(), embeddings=pipeline.gather(embedded.out.embedding))
-pipeline.output(embedding=pooled.out.embedding)
-paths = ["rec1.wav", "rec2.wav"]  # one speaker's recordings
-dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
-results = sl.run(pipeline, dataset)
-"""
-
-_MEAN = """import senselab as sl
-
-pipeline = sl.Pipeline("pool")
-audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
-embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
-pooled = pipeline.add(sl.audio.EmbeddingMean(), embeddings=pipeline.gather(embedded.out.embedding))
-pipeline.output(mean=pooled.out.mean)
-paths = ["rec1.wav", "rec2.wav"]  # the recordings to pool
-dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
-results = sl.run(pipeline, dataset)
-"""
 
 ABOUT: dict[str, About] = {
     "audio.speech_to_text": About(
@@ -189,7 +165,7 @@ ABOUT: dict[str, About] = {
             "largest group.",
         ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
-        example=_ENROLL,
+        example=CODE_EXAMPLES["audio.speaker_enrollment"],
     ),
     "audio.speaker_similarity": About(
         questions=("who-is-speaking-and-when",),
@@ -212,7 +188,7 @@ ABOUT: dict[str, About] = {
         "`audio.embedding_centre`.",
         limits=("Needs at least two embeddings from one model.",),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
-        example=_MEAN,
+        example=CODE_EXAMPLES["audio.embedding_mean"],
     ),
     "audio.embedding_centre": About(
         questions=("who-is-speaking-and-when",),

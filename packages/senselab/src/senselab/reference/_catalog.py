@@ -15,7 +15,7 @@ from senselab_core.runtime.catalogue import Catalogue
 
 from senselab._api.describe import describe, packaged_pipelines
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES, Output
-from senselab._api.packaged import CATALOGUE
+from senselab._api.packaged import CATALOGUE, packaged_registry
 
 FORMAT = "senselab-tasks@2"
 """The format tag of `tasks.json`."""
@@ -229,8 +229,12 @@ def pipeline_entries() -> list[dict[str, Any]]:
     return found
 
 
-def catalogue(registry: Registry = REGISTRY, models: Catalogue | None = None) -> dict[str, Any]:
-    """Return `tasks.json`: its format, the questions, one `task_entry` per declared task and the pipelines."""
+def catalogue(registry: Registry | None = None, models: Catalogue | None = None) -> dict[str, Any]:
+    """Return `tasks.json`: its format, the questions, one `task_entry` per task of `registry` and the pipelines.
+
+    `registry` is by default the packaged tasks alone, whatever else the process has declared.
+    """
+    registry = packaged_registry() if registry is None else registry
     tasks = [task_entry(s.name, registry, models) for s in registry.tasks()]
     pipelines = pipeline_entries()
     questions = [

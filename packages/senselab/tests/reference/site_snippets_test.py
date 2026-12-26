@@ -5,23 +5,27 @@ channels of each file are followed to the tasks that take mono 16 kHz audio. Wha
 limits, and faults and real values of a model.
 """
 
+import builtins
+import inspect
 import re
 import shutil
 import wave
 from collections.abc import Iterator, Mapping
 from functools import cache
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import huggingface_hub
 import numpy
 import pytest
 from senselab._api import facade
-from senselab._api.call import ConfiguredTask
+from senselab._api.call import ConfiguredTask, callable_names
 from senselab._api.information import ABOUT
+from senselab._api.packaged import packaged_registry
 from senselab.reference import _site, _specs
 from senselab_core.kernel.dataset import Record
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -29,7 +33,6 @@ from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
-from senselab_core.runtime.planner import plan as real_plan
 from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
 
@@ -46,6 +49,7 @@ HOST = HardwareInfo(
     platform="linux-x86_64",
 )
 """A described host with a large GPU, so placement does not depend on the machine running the test."""
+PACKAGED_REGISTRY = packaged_registry()
 
 
 @cache
@@ -108,7 +112,7 @@ def _check_pipeline(plan: Any, records: list[Record]) -> None:  # noqa: ANN401 -
                 shape = next((shapes[s] for s in feeds if shapes.get(s) is not None), None)
                 _check_shape(node.task, shape)
                 made = _converted(node.task, node.node.params, shape)
-                for port in REGISTRY.spec(node.task).outputs:
+                for port in PACKAGED_REGISTRY.spec(node.task).outputs:
                     shapes[f"{node.id}.{port}"] = made
                 waiting.remove(node)
 
@@ -119,7 +123,7 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
     outputs: dict[str, object] = {}
     for name, ref in plan.graph.outputs.items():
         node, port = split(ref)
-        kind = REGISTRY.spec(tasks[node]).outputs[port]
+        kind = PACKAGED_REGISTRY.spec(tasks[node]).outputs[port]
         if kind == "RegularSeries":  # audio, as the run's JSON form holds it
             outputs[name] = wire_form(Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000))
         else:
@@ -136,7 +140,7 @@ class _Called:
     """
 
     def __init__(self, task: str, params: Any, inputs: dict[str, Any], clock: str | None) -> None:  # noqa: ANN401
-        spec = REGISTRY.spec(task)
+        spec = PACKAGED_REGISTRY.spec(task)
         self.outputs: dict[str, Any] = {}
         for port, kind in spec.outputs.items():
             if port in spec.like:
@@ -222,7 +226,7 @@ def _tree(root: Path, code: str) -> None:
 def _values(page: str) -> dict[str, Any]:
     """Return the values a task page's example names without defining them: what an earlier call returned."""
     name = page.removeprefix("tasks/").split(".html")[0]
-    specs = [s for s in REGISTRY.tasks() if page.startswith("tasks/") and s.name == name]
+    specs = [s for s in PACKAGED_REGISTRY.tasks() if page.startswith("tasks/") and s.name == name]
     if not specs:
         return {}
     [item] = contract_items(specs[0], ids=("a",))
@@ -230,32 +234,96 @@ def _values(page: str) -> dict[str, Any]:
     return {port: _value(wire) for port, wire in item["inputs"].items()}
 
 
-@pytest.fixture
-def planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
-    """Replace every run and call with its plan, in an empty directory and cache; return the plans made."""
-    plans: list[Any] = []
+class _StandIn:
+    """Stands for `senselab`, or a namespace of it, in a snippet: `run`, `plan` and task calls are the test's.
 
-    def plan_runtime(target: Any, dataset: Any = None, **kwargs: Any) -> Any:  # noqa: ANN401
+    Everything else is the package's own.
+    """
+
+    def __init__(self, real: ModuleType, plans: list[Any]) -> None:
+        self._real = real
+        self._plans = plans
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - whatever the package holds under `name`
+        if self._real is senselab and name in ("run", "plan"):
+            return self._run if name == "run" else self._plan
+        found = getattr(self._real, name)
+        if isinstance(found, ModuleType):
+            return _StandIn(found, self._plans)
+        if isinstance(found, type) and issubclass(found, ConfiguredTask):
+            return self._answered(found)
+        spec = next((s for s in PACKAGED_REGISTRY.tasks() if f"{self._real.__name__}.{name}" == _function(s)), None)
+        return (
+            found
+            if spec is None
+            else self._one_call(found, getattr(self._real, callable_names(spec)[0].split(".")[-1]), spec)
+        )
+
+    def _plan(self, target: Any, dataset: Any = None, **kwargs: Any) -> Any:  # noqa: ANN401
         if dataset is not None:
             assert any(dataset.records()), "the snippet's dataset has no record"
-        plans.append(real_plan(target, dataset, **{**kwargs, "hardware": HOST}))
-        return plans[-1]
+        self._plans.append(facade.plan(target, dataset, hardware=HOST, **kwargs))
+        return self._plans[-1]
 
-    def run(target: Any, dataset: Any = None, **kwargs: Any) -> ResultSet:  # noqa: ANN401
-        plan = facade.plan(target, dataset, **kwargs)
+    def _run(self, target: Any, dataset: Any = None, **kwargs: Any) -> ResultSet:  # noqa: ANN401
+        plan = self._plan(target, dataset, **kwargs)
         records = [Record(id="call", inputs={})] if dataset is None else list(dataset.records())
         _check_pipeline(plan, records)
         return _ran(plan, records)
 
-    def call(task: ConfiguredTask, inputs: dict[str, Any]) -> _Called:
+    def _call(self, task: ConfiguredTask, inputs: Mapping[str, Any]) -> _Called:
         bound = task._call(inputs)  # noqa: SLF001
-        facade.plan(bound)
+        self._plan(bound)
         values = {port: bind_input(port, task.spec.inputs[port], value)[1] for port, value in bound.inputs.items()}
         anchors = [getattr(v, "anchor", None) for v in values.values()]
         clocks = [a.clock_id for a in anchors if a is not None]
         for value in values.values():
             _check_shape(task.name, _shape_of(value))
         return _Called(task.name, bound.params, values, clocks[0] if clocks else None)
+
+    def _answered(self, real: type[ConfiguredTask]) -> type[ConfiguredTask]:
+        """Return the task class `real` with its calls and `map` answered here."""
+        stand_in = self
+
+        class Answered(real):  # type: ignore[misc, valid-type]
+            def _run(self, inputs: Mapping[str, Any]) -> Any:  # noqa: ANN401
+                return stand_in._call(self, inputs)
+
+            def _map(self, dataset: Any, bind: Mapping[str, str] | None) -> ResultSet:  # noqa: ANN401
+                return stand_in._run(self, dataset, bind=bind)
+
+        return Answered
+
+    def _one_call(self, function: Any, task: type, spec: TaskSpec) -> Any:  # noqa: ANN401
+        """Return `function`, the one-call form of `task`, with its call answered here."""
+
+        def call(*args: object, **kwargs: object) -> object:
+            given = dict(inspect.signature(function).bind(*args, **kwargs).arguments)
+            inputs = {port: given.pop(port) for port in spec.inputs}
+            return self._answered(task)(**given)._run(inputs)  # noqa: SLF001
+
+        return call
+
+
+def _function(spec: TaskSpec) -> str:
+    """Return the dotted name of the one-call function of the task `spec`."""
+    return f"senselab.{callable_names(spec)[1]}"
+
+
+def _namespace(values: Mapping[str, Any], plans: list[Any]) -> dict[str, Any]:
+    """Return the globals a snippet runs in: `values`, and an import of `senselab` that gives its stand-in."""
+    stand_in = _StandIn(senselab, plans)
+
+    def imported(name: str, *args: Any) -> Any:  # noqa: ANN401 - as `__import__`
+        found = builtins.__import__(name, *args)
+        return stand_in if found is senselab else found
+
+    return {**values, "__builtins__": {**vars(builtins), "__import__": imported}}
+
+
+@pytest.fixture
+def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Run in an empty directory and cache, offline, with downloads written from nothing."""
 
     def download(repo: str, filename: str, **kwargs: object) -> str:
         _write(tmp_path / "dataset" / filename)
@@ -264,20 +332,18 @@ def planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    monkeypatch.setattr(facade, "plan_runtime", plan_runtime)
-    monkeypatch.setattr(facade, "run", run)
-    monkeypatch.setattr(senselab, "run", run)
-    monkeypatch.setattr(ConfiguredTask, "_run", call)
     monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
-    return plans
+    return tmp_path
 
 
 @pytest.mark.contract
 @pytest.mark.parametrize("name", sorted(_snippets()))
-def test_each_python_snippet_on_a_page_plans(name: str, tmp_path: Path, planned: list[Any]) -> None:
+def test_each_python_snippet_on_a_page_plans(name: str, scratch: Path) -> None:
     """A snippet runs as written up to planning: its paths, dataset, calls, params and graph are accepted."""
     code = _snippets()[name]
-    _tree(tmp_path, code)
-    exec(compile(code, name, "exec"), _values(name.split("#", maxsplit=1)[0]))  # noqa: S102 - the pages' own snippets
-    assert planned, "the snippet plans nothing"
-    shutil.rmtree(tmp_path / "cache", ignore_errors=True)
+    _tree(scratch, code)
+    plans: list[Any] = []
+    namespace = _namespace(_values(name.split("#", maxsplit=1)[0]), plans)
+    exec(compile(code, name, "exec"), namespace)  # noqa: S102 - the pages' own snippets
+    assert plans, "the snippet plans nothing"
+    shutil.rmtree(scratch / "cache", ignore_errors=True)

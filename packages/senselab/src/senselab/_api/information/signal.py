@@ -1,6 +1,6 @@
 """What the `signal.*` tasks give you: preparing, cutting, timing and summarizing series of any modality."""
 
-from senselab._api.information.types import About, Output
+from senselab._api.information.types import CODE_EXAMPLES, About, Output
 
 _NS = "`start_ns`/`end_ns`, integer nanoseconds on the input's clock"
 _NO_MODEL = {"numpy": "The only backend: plain signal processing, no model."}
@@ -15,59 +15,6 @@ def _series(measures: str) -> Output:
 def _spans(measures: str, units: str = f"{_NS}.") -> Output:
     return Output(measures=measures, units=units, resolution="Sample-exact edges.")
 
-
-_PEAKS = """import numpy
-from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.kernel.signals import ChannelInfo, RegularGroup
-from senselab_core.runtime.call import TaskCall
-
-import senselab as sl
-
-samples = numpy.zeros((1, 250 * 60), dtype=numpy.float32)  # your ECG in mV, one row per channel
-ecg = RegularGroup(channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),), sampling_rate=250.0, data=samples)
-# the prominence a peak must have, fitted on your data
-profile = DatasetProfile(name="study", fitted={"peaks": {"ecg_rpeak": {"prominence": 0.3}}})
-call = TaskCall(task="signal.detect_peaks", task_version="1", inputs={"series": ecg})
-results = sl.run(call, dataset_profile=profile)
-peaks = results.outputs("peaks")
-"""
-
-_SPANS = """import senselab as sl
-
-pipeline = sl.Pipeline("speech_from_two_sources")
-audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
-turns = pipeline.add(sl.audio.Diarize(), audio=audio)
-windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=5.0), series=audio)
-union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
-pipeline.output(spans=union.out.spans)
-results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
-"""
-
-_PLACE = """import senselab as sl
-
-pipeline = sl.Pipeline("transcribe_clips")
-audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
-windows = pipeline.add(sl.signal.Windows(length_s=20.0), series=audio)
-clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
-asr = pipeline.add(sl.audio.SpeechToText(), audio=pipeline.map(clips.out.clips))
-placed = pipeline.add(sl.signal.Place(), elements=pipeline.gather(asr.out.transcript), spans=clips.out.extents)
-pipeline.output(placed=placed.out.placed)
-results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
-"""
-
-_MERGE = """import senselab as sl
-
-pipeline = sl.Pipeline("dropouts_over_clips")
-audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
-windows = pipeline.add(sl.signal.Windows(length_s=60.0), series=audio)
-clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
-checked = pipeline.add(sl.signal.Qc(), series=pipeline.map(clips.out.clips))
-merged = pipeline.add(  # a dropout cut by a clip boundary becomes one again
-    sl.signal.MergeWindows(gap_s=0.001), elements=pipeline.gather(checked.out.gaps), windows=clips.out.extents
-)
-pipeline.output(merged=merged.out.merged)
-results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
-"""
 
 ABOUT: dict[str, About] = {
     "signal.resample": About(
@@ -139,7 +86,7 @@ ABOUT: dict[str, About] = {
         use="Combining event detections made clip by clip on a long recording into one list.",
         limits=("Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",),
         backends=_NO_MODEL,
-        example=_MERGE,
+        example=CODE_EXAMPLES["signal.merge_windows"],
     ),
     "signal.place": About(
         questions=("preparing-recordings",),
@@ -162,7 +109,7 @@ ABOUT: dict[str, About] = {
             "was found.",
         ),
         backends=_NO_MODEL,
-        example=_PLACE,
+        example=CODE_EXAMPLES["signal.place"],
     ),
     "signal.envelope": About(
         questions=("how-the-voice-sounds", "speech-rate-and-pauses"),
@@ -217,7 +164,7 @@ ABOUT: dict[str, About] = {
         use="Combining speaker turns into talk time, removing one speaker's turns, or merging short gaps.",
         limits=("All inputs must be on one clock.",),
         backends=_NO_MODEL,
-        example=_SPANS,
+        example=CODE_EXAMPLES["signal.spans"],
     ),
     "signal.qc": About(
         questions=("recording-quality",),
@@ -330,7 +277,7 @@ ABOUT: dict[str, About] = {
             "dataset profile, as the example does.",
         ),
         backends=_NO_MODEL,
-        example=_PEAKS,
+        example=CODE_EXAMPLES["signal.detect_peaks"],
     ),
     "signal.mask_by_label": About(
         questions=("preparing-recordings",),
