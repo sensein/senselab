@@ -88,6 +88,29 @@ def test_an_env_records_each_library_its_wheels_bundle(env: str, packages: list[
     assert declared == {n: e for n, e in bundled.items() if n.partition(" bundles ")[0] in packages}
 
 
+REFUSED = {("vllm-video", "torch")}
+"""The records that the policy of their env does not allow yet."""
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("env", sorted(p.stem for p in LOCKS.glob("*.txt")))
+def test_the_policy_allows_each_record_of_an_env_and_says_the_same(env: str) -> None:
+    """Each license is one that the env's entry of the policy allows, and the one the policy records by hand."""
+    policy = lic.load_policy()
+    refused, differ = set(), set()
+    for name, held in RECORDS["envs"][env].items():
+        package, _, library = name.partition(" bundles ")
+        record = lic.Record(held["expression"], held["verified"]["how"], held["source"])
+        if lic._judge(name, record, {lic.installer_of(env, policy)}, policy, bundled=bool(library)).problem:
+            refused.add((env, name))
+        by_hand = policy.bundled.get(package, {}).get(library) if library else policy.overrides.get(name)
+        by_hand = by_hand or policy.manual.get(name)
+        if by_hand and by_hand.expression.lower() != record.expression.lower():
+            differ.add(name)
+    assert refused == {r for r in REFUSED if r[0] == env}
+    assert not differ
+
+
 @pytest.mark.contract
 def test_the_host_records_cover_the_root_lock_closure() -> None:
     """The host env records are the pins of the senselab closure in `uv.lock`, own packages apart, and vendored code."""

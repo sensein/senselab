@@ -60,8 +60,8 @@ distributions:
   env-lock/qwen-asr:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, gpl-3-only]
   env-lock/opencv:
-    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
-    allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok]
+    allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
   env-lock/mediapipe-face:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
