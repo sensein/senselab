@@ -98,36 +98,37 @@ def check_module(module: Any, declared: str, who: str, *, quantized: bool = Fals
     check_precision((p.dtype for p in parameters if p.is_floating_point()), declared, who)
 
 
-def _tf32(torch: Any) -> tuple[bool, bool, str]:  # noqa: ANN401 - the torch module
-    return (
-        torch.backends.cudnn.allow_tf32,
-        torch.backends.cuda.matmul.allow_tf32,
-        torch.get_float32_matmul_precision(),
-    )
+def _tf32(torch: Any) -> tuple[bool, bool]:  # noqa: ANN401 - the torch module
+    return torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
 
 
-def _set_tf32(torch: Any, conv: bool, matmul: bool, precision: str) -> None:  # noqa: ANN401 - as above
-    torch.backends.cudnn.allow_tf32 = conv
-    torch.backends.cuda.matmul.allow_tf32 = matmul
-    torch.set_float32_matmul_precision(precision)
+def _set_tf32(torch: Any, conv: bool, matmul: bool) -> None:  # noqa: ANN401 - as above
+    torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32 = conv, matmul
+
+
+def _allowed(torch: Any) -> str:  # noqa: ANN401 - as above
+    """The float32 precision that torch's flags allow now."""
+    return next((f"{EXACT}/{name}" for name, flags in TF32.items() if flags == _tf32(torch)), EXACT)
 
 
 @contextmanager
-def computing(precision: str | None) -> Iterator[None]:
+def computing(precision: str | None) -> Iterator[set[str]]:
     """Allow TF32 where a float32 `precision` names it and nowhere else, whatever the process holds; restore on exit.
 
-    Nothing is set for another dtype, for None, or before torch is imported.
+    Gives a set that holds, after the block, the precision its flags were left in: `precision` unless they were changed.
+    Nothing is set or given for another dtype, for None, or before torch is imported.
     """
+    left: set[str] = set()
     torch = sys.modules.get("torch")
     if torch is None or precision is None or weights_dtype(precision) != EXACT:
-        yield
+        yield left
         return
     saved = _tf32(torch)
-    conv, matmul = TF32.get(precision.partition("/")[2], _OFF)
-    _set_tf32(torch, conv, matmul, "high" if matmul else "highest")
+    _set_tf32(torch, *TF32.get(precision.partition("/")[2], _OFF))
     try:
-        yield
+        yield left
     finally:
+        left.add(_allowed(torch))
         _set_tf32(torch, *saved)
 
 
@@ -156,8 +157,7 @@ def forwards(precision: str | None) -> Iterator[set[str]]:
                 found.add(f"{dtype} under autocast to {to}")
                 return
         if kind == "cuda" and dtype == EXACT:
-            allowed = _tf32(torch)[:2]
-            found.add(next((f"{EXACT}/{name}" for name, flags in TF32.items() if flags == allowed), EXACT))
+            found.add(_allowed(torch))
         else:
             found.add(precision)
 

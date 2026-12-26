@@ -107,14 +107,11 @@ def cuda_torch(monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: ANN401 - a stan
         hooks.append(hook)
         return SimpleNamespace(remove=lambda: hooks.remove(hook))
 
-    held = SimpleNamespace(highest="highest")
     torch = SimpleNamespace(
         Tensor=Tensor,
         backends=SimpleNamespace(
             cudnn=SimpleNamespace(allow_tf32=True), cuda=SimpleNamespace(matmul=SimpleNamespace(allow_tf32=False))
         ),
-        get_float32_matmul_precision=lambda: held.highest,
-        set_float32_matmul_precision=lambda name: setattr(held, "highest", name),
         nn=SimpleNamespace(modules=SimpleNamespace(module=SimpleNamespace(register_module_forward_pre_hook=register))),
         forward=lambda: [hook(SimpleNamespace(children=lambda: iter(())), (Tensor(),)) for hook in hooks],
     )
@@ -133,7 +130,10 @@ def test_a_cuda_forward_is_read_by_where_tf32_is_allowed(cuda_torch: Any, precis
     assert cuda_torch.backends.cudnn.allow_tf32 and not cuda_torch.backends.cuda.matmul.allow_tf32
 
 
-LIBRARY_TURNS_TF32_ON = "the model computed in float32/tf32, but its backend declares float32"
+LIBRARY_TURNS_TF32_ON = (
+    "the model computed in float32/tf32, but its backend declares float32: "
+    "correct the backend's `precision` for this device, or undo in its worker what the library set"
+)
 
 
 def test_a_refused_model_answers_nothing_more(cuda_torch: Any) -> None:  # noqa: ANN401 - as above
@@ -163,6 +163,23 @@ def test_a_refused_model_answers_nothing_more(cuda_torch: Any) -> None:  # noqa:
             assert [str(a) for a in answers] == [message] * 2 and all(isinstance(a, PrecisionMismatch) for a in answers)
         assert len(calls) == 1 and held.state is None and held.refused is not None
         assert held.refused.__traceback__ is None
+
+
+@pytest.mark.parametrize(("device", "refuses"), [("cuda", True), ("cuda:1", True), ("cpu", False), ("mps", False)])
+def test_a_change_of_the_flags_is_refused_in_any_request_on_a_gpu(cuda_torch: Any, device: str, refuses: bool) -> None:  # noqa: ANN401 - as above
+    """The flags are compared after every request, not only the one whose forwards were read, on CUDA alone."""
+
+    def handle(_state: object, _items: object, params: dict[str, Any]) -> list[dict[str, Any]]:
+        if device.startswith("cuda"):
+            cuda_torch.forward()
+        cuda_torch.backends.cudnn.allow_tf32 = cuda_torch.backends.cuda.matmul.allow_tf32 = params["on"]
+        return [{"outputs": {}}]
+
+    held = Loaded(lambda init: init["dtype"], handle, {"dtype": "float32", "device": device})
+    assert "error" not in held.answer([{}], {"on": False})[0]
+    assert ("error" in held.answer([{}], {"on": True})[0]) is refuses
+    assert str(held.refused) == (LIBRARY_TURNS_TF32_ON if refuses else "None")
+    assert cuda_torch.backends.cudnn.allow_tf32 and not cuda_torch.backends.cuda.matmul.allow_tf32
 
 
 def test_a_state_is_loaded_and_run_in_its_precision_given_the_dtype_of_its_weights(cuda_torch: Any) -> None:  # noqa: ANN401 - as above

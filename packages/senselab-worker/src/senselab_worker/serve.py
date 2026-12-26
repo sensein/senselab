@@ -75,9 +75,10 @@ class Loaded:
     """A backend's loaded state, answering requests in the precision its init names.
 
     The backend is given the dtype of its weights as `init["dtype"]`; TF32 is allowed as the precision says while it
-    loads and answers (`computing`), and the first request that runs a forward has its forwards read (`forwards`). A
-    model found not to run in that precision, by `load` or a request, is refused: that request and every later one
-    answer each item with the `PrecisionMismatch`; the state is dropped and neither is called again.
+    loads and answers (`computing`). The first request that runs a forward has its forwards read (`forwards`), and on
+    CUDA the flags every request leaves are compared. A model found not to run in that precision, by `load` or a
+    request, is refused: that request and every later one answer each item with the `PrecisionMismatch`; the state is
+    dropped and neither is called again.
     """
 
     def __init__(self, load: Load, handle: Handle, init: dict[str, Any]) -> None:
@@ -86,6 +87,7 @@ class Loaded:
         self.refused: PrecisionMismatch | None = None
         self._handle = handle
         self._read = False
+        self._cuda = str(init.get("device")).startswith("cuda")
         self.state: object = None
         given = init if self.precision is None else {**init, "dtype": weights_dtype(self.precision)}
         with computing(self.precision):
@@ -98,13 +100,16 @@ class Loaded:
         """Return one entry per item: `call_handle`'s, or the refusal."""
         entries: list[dict[str, Any]] = []
         if self.refused is None:
-            with computing(self.precision), forwards(None if self._read else self.precision) as ran:
+            with computing(self.precision) as left, forwards(None if self._read else self.precision) as ran:
                 entries = call_handle(self._handle, self.state, items, params)
             self._read = self._read or bool(ran)
-            other = sorted(name for name in ran if name != self.precision)
+            other = sorted((ran | left if self._cuda else ran) - {self.precision})
             found = [str(e["error"]) for e in entries if isinstance(e.get("error"), PrecisionMismatch)]
             if other:
-                found = [f"the model computed in {', '.join(other)}, but its backend declares {self.precision}"]
+                found = [
+                    f"the model computed in {', '.join(other)}, but its backend declares {self.precision}: correct the "
+                    "backend's `precision` for this device, or undo in its worker what the library set"
+                ]
             if found:
                 self._refuse(found[0])
         return entries if self.refused is None else [{"error": self.refused} for _ in items]
