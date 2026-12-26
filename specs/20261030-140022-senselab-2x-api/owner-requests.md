@@ -139,3 +139,6 @@ be a future enhancement. the voice dataset is bids-like."
 - On recorded video calls: "a zoom video is effectively two cameras but not at the same place observing the same objects",
   "two or more". So each tile is a view of its own: measured by itself, with its own direction toward the camera; positions
   are not compared between views, and a view is not a person (#951). Several cameras in one room are the opposite case.
+- On calls that switch between cameras: "for my zoom use case it's side by side, but any pipeline should consider
+  switches including switches that are not because of speaker's voice but microphone picking up something", though call
+  systems do this less than they did. So side by side comes first, and a switch is never taken as proof of who speaks.
