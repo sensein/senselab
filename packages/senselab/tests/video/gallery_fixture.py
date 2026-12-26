@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import numpy
+import pytest
 
 CANVAS = 26
 BLACK = 0
@@ -72,7 +73,7 @@ def finder(name: str) -> Any:  # noqa: ANN401 - a face finder of either version
 
 def write_video(path: Path, images: list[numpy.ndarray], fps: int) -> Path:
     """Encode gray frames as MPEG-4 with PyAV, and return `path`."""
-    import av
+    av = pytest.importorskip("av")
 
     with av.open(str(path), mode="w") as container:
         stream: Any = container.add_stream("mpeg4", rate=fps)
