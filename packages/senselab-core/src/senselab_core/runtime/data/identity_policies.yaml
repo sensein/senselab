@@ -1,7 +1,8 @@
 format: identity-policies@2.0
 # Per policy and kernel type (`<name>@<major>`): `canonical` is `exact` (the default) or `quantised`, whose precision is
 # the type's close fields in comparison.yaml at the run config's thresholds. A type a policy does not list is hashed
-# exact. A policy's `environment` maps a backend name, or `*`, to `context` (the env lock is in the entry's slot) or
+# exact. No policy here lists a type that holds embeddings: their scale is their model's own, so one precision is not
+# small for every model. A policy's `environment` maps a backend name, or `*`, to `context` (the env lock is in the entry's slot) or
 # `keyed` (it is a keyed input); without one every backend is `context`. What a type is not made of (a recording's `identity` and `anchor.*`) is left out under every policy and is
 # declared by the type, not here.
 policies:
@@ -11,13 +12,9 @@ policies:
       canonical: quantised
     audio@3:
       canonical: quantised
-    embedding@1:
-      canonical: quantised
     events@2:
       canonical: quantised
     intervals@3:
-      canonical: quantised
-    layer-embeddings@1:
       canonical: quantised
     metric@2:
       canonical: quantised
@@ -30,6 +27,4 @@ policies:
     timemap@1:
       canonical: quantised
     transcript@3:
-      canonical: quantised
-    trials@1:
       canonical: quantised

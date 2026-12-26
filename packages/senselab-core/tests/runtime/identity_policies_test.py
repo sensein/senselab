@@ -82,16 +82,20 @@ def _grid_of(rule: Rule) -> Grid | FrameGrid:
     return Grid(step=bound.atol, relative=bound.rtol)
 
 
+EXACT_UNDER_CLOSE = {"embedding@1", "layer-embeddings@1", "trials@1"}
+"""The types `close` hashes exact though their comparison has a tolerance: an embedding's scale is its model's own."""
+
+
 def test_close_takes_each_precision_from_the_comparison_of_its_type() -> None:
     """Each `close` field of a type's comparison is a precision of its `close` hasher: step `atol`, relative `rtol`.
 
-    A `frames` field is a `FrameGrid` of its frames.
+    A `frames` field is a `FrameGrid` of its frames. A type that holds embeddings is exact.
     """
     close = packaged_policies(THRESHOLDS)["close"]
     for tag, comparison in COMPARISONS.items():
         wanted = {p: r for p, r in comparison.fields if r.kind == "close"}
         hasher = close.hasher(tag)
-        if not wanted:
+        if not wanted or tag in EXACT_UNDER_CLOSE:
             assert hasher.canonical == "exact"
             continue
         assert hasher.canonical == "quantised", tag
@@ -105,7 +109,7 @@ def test_close_agrees_with_the_comparison_on_every_path_it_names() -> None:
     close = packaged_policies(THRESHOLDS)["close"]
     for tag, comparison in COMPARISONS.items():
         for pattern, rule in comparison.fields:
-            if rule.kind != "close":
+            if rule.kind != "close" or tag in EXACT_UNDER_CLOSE:
                 continue
             path = pattern.replace("*", "x")
             assert comparison.rule(path) == rule, (tag, pattern)
@@ -273,11 +277,11 @@ GOLDEN = {
     ("bytes", "audio"): "content:eff82c2a3ebf26621523f15ec91009ca00187f73814fac441083d6facf120bae",
     ("bytes", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
     ("close", "audio"): "content:e563bc4a9a9e45445253e1020ebb710c502ae441a6fb1a4773e1f925654ac9d8",
-    ("close", "embedding"): "content:3e344883795dfa7b009850e33afba07652262eececd3d03ac40103dc48915dbb",
+    ("close", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
     ("bytes", "audio-between-steps"): "content:c68bee2d61b76e1de3022113ba1becb59535b2bb9a27820e64717f34f778481c",
     ("close", "audio-between-steps"): "content:d78a3eb9b5202eba08da17abbd9aee659b3cf9000397a85e7616b638ad084c08",
     ("bytes", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
-    ("close", "embedding-between-steps"): "content:bb99497cfdc6430fe13ed4aeed96689e3c85594f3231e8d71e578def3909798c",
+    ("close", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("bytes", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
     ("close", "metric-above-seam"): "content:8ea4d3c7f3cb6ca339015e415eab02423a3c3dddac78255c926e9fd32220f1dd",
 }

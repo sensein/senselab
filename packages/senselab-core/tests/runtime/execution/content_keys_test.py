@@ -160,7 +160,7 @@ def _wav(path: Path, frequency: float) -> str:
 def test_source_only_job_has_one_key_under_every_policy(tmp_path: Path) -> None:
     """A job fed by files alone has one key under `bytes` and `close`; a job reading a quantised type does not."""
     close = identity_policy("close")
-    assert close.hasher("audio@3") != EXACT and close.hasher("embedding@1") != EXACT
+    assert close.hasher("audio@3") != EXACT
     rows = [{"audio": _wav(tmp_path / f"r{i}.wav", f), "number": "1"} for i, f in enumerate((0.1, 0.2))]
     graph = _graph(
         [("h", HEAR), *EMBEDDED],

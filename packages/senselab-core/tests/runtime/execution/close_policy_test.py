@@ -35,7 +35,7 @@ from senselab_core.kernel.identity import (
     bucket_edge,
     quantised,
 )
-from senselab_core.kernel.results import Embedding, Transcript, TranscriptNode
+from senselab_core.kernel.results import Embedding, LayerEmbeddings, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import WIRE_FORMATS, from_wire_form, type_tag, wire_form
 from senselab_core.runtime.call import RunConfig, TaskCall
@@ -64,6 +64,13 @@ NOISE_ULPS = 4  # invariant: a few units in the last place, the noise of one com
 PROPERTY_SEED = 11  # invariant: any seed; the pairs only have to cover each grid's linear and relative regions
 PROPERTY_PAIRS = 2000  # invariant: enough pairs per grid that both regions and both signs are drawn
 SPAN = 1000  # invariant: wide enough to reach the relative region of every grid and many linear buckets
+ROUNDED = RunConfig(
+    config=RunConfigFile.load(
+        {"identity": {"policy": "rounded", "policies": {"rounded": {"embedding@1": {"canonical": "quantised"}}}}}
+    )
+)
+"""A run config whose policy quantises an embedding at the packaged tolerance, which `close` does not."""
+SCALES = (1e-6, 1e-3, 0.05, 1.0, 30.0)  # invariant: from far under to far over the tolerance of 0.1
 VECTOR = 0.25  # invariant: the centre of a 0.1-wide bucket, far from either edge
 
 
@@ -150,13 +157,13 @@ def _draw(rng: random.Random, grid: Grid) -> float:
 @pytest.mark.contract
 def test_boundary_value_misses_never_wrong_hit(tmp_path: Path) -> None:
     """A value just across a bucket edge misses and reruns; values farther apart than the precision never share one."""
-    grid = identity_policy(CLOSE).hasher("embedding@1").precision["vector"]
+    grid = ROUNDED.identity_policy.hasher("embedding@1").precision["vector"]
     assert isinstance(grid, Grid)
     below, above = bucket_edge(grid, VECTOR)
     graph = _graph(EMBEDDED, EMBEDDED_EDGES, number="list[json]")
-    placed, values = _plan(graph, [{"number": repr(below)}], _config(CLOSE))
+    placed, values = _plan(graph, [{"number": repr(below)}], ROUNDED)
     first, _, _ = _run(placed, values, tmp_path / "below")
-    across, across_values = _plan(graph, [{"number": repr(above)}], _config(CLOSE))
+    across, across_values = _plan(graph, [{"number": repr(above)}], ROUNDED)
     second, _, events = _run(across, across_values, tmp_path / "above", results=tmp_path / "below" / "pool" / "store")
     assert first.done and second.done and _keys(first, "u") != _keys(second, "u")
     assert _terminal(events, "u") == [("finished", None)]
@@ -173,10 +180,13 @@ def test_boundary_value_misses_never_wrong_hit(tmp_path: Path) -> None:
 
 @pytest.mark.logic
 def test_an_rtol_below_the_floor_never_shares_a_digest_beyond_the_tolerance() -> None:
-    """Under `close` at `rtol` 1e-15, embeddings farther apart than `atol + rtol * |x|` above the seam differ."""
+    """Quantised at `rtol` 1e-15, embeddings farther apart than `atol + rtol * |x|` above the seam differ."""
     config = RunConfig(
         config=RunConfigFile.load(
-            {"identity": {"policy": CLOSE}, "thresholds": {"embedding": {"atol": 1e-9, "rtol": 1e-15}}}
+            {
+                "identity": ROUNDED.config.identity.model_dump(),
+                "thresholds": {"embedding": {"atol": 1e-9, "rtol": 1e-15}},
+            }
         )
     )
     held, near = (Embedding(vector=[v], space="s") for v in (1e6, 1e6 + 1e-8))
@@ -192,15 +202,18 @@ def _embedding_call(vector: float, config: RunConfig) -> tuple[Plan, dict[str, o
 
 
 @pytest.mark.contract
-def test_in_memory_graph_input_within_tolerance_hits_under_close(tmp_path: Path) -> None:
-    """An in-memory graph input a few ulps from a stored job's is served under `close` and reruns under `bytes`."""
+def test_in_memory_graph_input_within_tolerance_hits_when_quantised(tmp_path: Path) -> None:
+    """An in-memory graph input a few ulps from a stored job's is served when quantised; under `close` it reruns."""
     near_value = float(numpy.nextafter(VECTOR, numpy.inf))
     store = tmp_path / "first" / "pool" / "store"
-    for policy, expected in ((CLOSE, ("cache_hit", "exact")), ("bytes", ("finished", None))):
-        placed, values = _embedding_call(VECTOR, _config(policy))
+    for name, config, expected in (
+        ("rounded", ROUNDED, ("cache_hit", "exact")),
+        (CLOSE, _config(CLOSE), ("finished", None)),
+    ):
+        placed, values = _embedding_call(VECTOR, config)
         first, _, _ = _run(placed, values, tmp_path / "first", results=store)
-        near, near_values = _embedding_call(near_value, _config(policy))
-        again, _, events = _run(near, near_values, tmp_path / f"near-{policy}", results=store)
+        near, near_values = _embedding_call(near_value, config)
+        again, _, events = _run(near, near_values, tmp_path / f"near-{name}", results=store)
         assert first.done and again.done and near.manifest != placed.manifest
         assert _terminal(events, CALL_NODE) == [expected]
 
@@ -209,9 +222,9 @@ def test_in_memory_graph_input_within_tolerance_hits_under_close(tmp_path: Path)
 def test_manifest_and_plan_hash_independent_of_policy() -> None:
     """The manifest and the plan hash are one under every policy; a quantised graph input's key is not."""
     exact, exact_values = _embedding_call(VECTOR, _config("bytes"))
-    close, close_values = _embedding_call(VECTOR, _config(CLOSE))
-    assert exact.manifest == close.manifest and exact.hash == close.hash and exact_values == close_values
-    assert plan_keys(exact, input_refs(exact, exact_values)) != plan_keys(close, input_refs(close, close_values))
+    near, near_values = _embedding_call(VECTOR, ROUNDED)
+    assert exact.manifest == near.manifest and exact.hash == near.hash and exact_values == near_values
+    assert plan_keys(exact, input_refs(exact, exact_values)) != plan_keys(near, input_refs(near, near_values))
 
 
 @pytest.mark.logic
@@ -224,7 +237,7 @@ def test_user_registered_policy_changes_keys() -> None:
     register_identity_policy(mine)
     try:
         keys = {}
-        for name in ("bytes", CLOSE, mine.name):
+        for name in ("bytes", mine.name):
             placed, values = _embedding_call(VECTOR, _config(name))
             keys[name] = plan_keys(placed, input_refs(placed, values))
         section = {"policy": "own", "policies": {"own": {"embedding@1": {"canonical": "quantised"}}}}
@@ -235,6 +248,36 @@ def test_user_registered_policy_changes_keys() -> None:
         unregister_identity_policy(mine.name)
     assert len({tuple(sorted(k.values())) for k in keys.values()}) == len(keys)
     assert own.config_hash != _config(CLOSE).config_hash
+
+
+def _embedding_values(vector: numpy.ndarray) -> list[Frozen]:
+    """Return a value of each type that holds embeddings, each made of `vector`."""
+    return [
+        Embedding(vector=vector, space="s"),
+        LayerEmbeddings(
+            states=vector[None, None, :],
+            layers=(1,),
+            start_ns=[0],
+            end_ns=[10**9],
+            clock_id="c",
+            time_step_ns=10**9,
+            space="s",
+        ),
+        Trials(first=vector[None, :], second=numpy.ones((1, vector.size)), same=[True], space="s"),
+        Trials(first=numpy.ones((1, vector.size)), second=vector[None, :], same=[True], space="s"),
+    ]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("scale", SCALES)
+def test_different_embeddings_have_different_keys_at_every_scale(scale: float) -> None:
+    """Under `close`, clearly different vectors of one scale, all their entries positive, are of different identity."""
+    entries = 192
+    ramp = (numpy.arange(entries, dtype=numpy.float32) + 1) / entries * numpy.float32(scale)
+    close = identity_policy(CLOSE)
+    for one, other in zip(_embedding_values(ramp), _embedding_values(ramp[::-1].copy()), strict=True):
+        held, found = content_identity(one, close), content_identity(other, close)
+        assert held.identity != found.identity and held.hasher == EXACT_SLICE, type(one).__name__
 
 
 @pytest.mark.logic
