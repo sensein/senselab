@@ -57,7 +57,7 @@ class TurnMarkers:
     """Count the words of each turn that manage the conversation, and those taken up from the other speaker.
 
     A segment of `transcript` is what one speaker said in one turn, and `speakers` says who: `text.turns` writes both.
-    `markers` has one row per turn, labelled with its speaker, backchannels left out: `turn` (the segment), `words`,
+    `markers` has one row per turn, labeled with its speaker, backchannels left out: `turn` (the segment), `words`,
     and counts of discourse markers, hedges, pronouns and each politeness strategy of Danescu-Niculescu-Mizil et al.
     (2013) that a word list finds. `content_words` counts the turn's distinct words that are neither function words
     nor filled pauses, and `lexical_alignment` is the share of them in the latest earlier turn of another speaker, NaN

@@ -1,0 +1,85 @@
+# The multi-line code examples the docs pages show, by task name, and the packaged pipeline's template.
+audio.embedding_mean: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("pool")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
+  pooled = pipeline.add(sl.audio.EmbeddingMean(), embeddings=pipeline.gather(embedded.out.embedding))
+  pipeline.output(mean=pooled.out.mean)
+  paths = ["rec1.wav", "rec2.wav"]  # the recordings to pool
+  dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+  results = sl.run(pipeline, dataset)
+audio.speaker_enrollment: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("enroll")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
+  pooled = pipeline.add(sl.audio.SpeakerEnrollment(), embeddings=pipeline.gather(embedded.out.embedding))
+  pipeline.output(embedding=pooled.out.embedding)
+  paths = ["rec1.wav", "rec2.wav"]  # one speaker's recordings
+  dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+  results = sl.run(pipeline, dataset)
+packaged_pipeline: |
+  from pathlib import Path
+
+  import senselab as sl
+  ${imports}from senselab.pipelines import $name
+
+  batch = sl.Pipeline("${name}_over_files")
+  ${converted}found = batch.add($name.build($config), $port=$mapped)
+  batch.output($outputs)
+  files = sorted(Path("$folder").glob("*.$suffix"))
+  dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"$port": str(p)}} for p in files])
+  results = sl.run(batch, dataset)
+  $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
+signal.detect_peaks: |
+  import numpy
+  from senselab_core.kernel.dataset_profile import DatasetProfile
+  from senselab_core.kernel.signals import ChannelInfo, RegularGroup
+  from senselab_core.runtime.call import TaskCall
+
+  import senselab as sl
+
+  samples = numpy.zeros((1, 250 * 60), dtype=numpy.float32)  # your ECG in mV, one row per channel
+  ecg = RegularGroup(channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),), sampling_rate=250.0, data=samples)
+  # the prominence a peak must have, fitted on your data
+  profile = DatasetProfile(name="study", fitted={"peaks": {"ecg_rpeak": {"prominence": 0.3}}})
+  call = TaskCall(task="signal.detect_peaks", task_version="1", inputs={"series": ecg})
+  results = sl.run(call, dataset_profile=profile)
+  peaks = results.outputs("peaks")
+signal.merge_windows: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("dropouts_over_clips")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  windows = pipeline.add(sl.signal.Windows(length_s=60.0), series=audio)
+  clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+  checked = pipeline.add(sl.signal.Qc(), series=pipeline.map(clips.out.clips))
+  merged = pipeline.add(  # a dropout cut by a clip boundary becomes one again
+      sl.signal.MergeWindows(gap_s=0.001), elements=pipeline.gather(checked.out.gaps), windows=clips.out.extents
+  )
+  pipeline.output(merged=merged.out.merged)
+  results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+signal.place: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("transcribe_clips")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  windows = pipeline.add(sl.signal.Windows(length_s=20.0), series=audio)
+  clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+  asr = pipeline.add(sl.audio.SpeechToText(), audio=pipeline.map(clips.out.clips))
+  placed = pipeline.add(sl.signal.Place(), elements=pipeline.gather(asr.out.transcript), spans=clips.out.extents)
+  pipeline.output(placed=placed.out.placed)
+  results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+signal.spans: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("speech_from_two_sources")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  turns = pipeline.add(sl.audio.Diarize(), audio=audio)
+  windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=5.0), series=audio)
+  union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
+  pipeline.output(spans=union.out.spans)
+  results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))

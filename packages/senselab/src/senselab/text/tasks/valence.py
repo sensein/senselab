@@ -47,7 +47,7 @@ class ValenceParams(TaskParams):
 class Valence:
     """Reduce each scored span of a text to one signed number: its positive less its negative score, in [-1, 1].
 
-    The output is a row per span, labelled `valence`. A span that does not hold both labels once is refused.
+    The output is a row per span, labeled `valence`. A span that does not hold both labels once is refused.
     """
 
     inputs = {"scores": TextSpans}

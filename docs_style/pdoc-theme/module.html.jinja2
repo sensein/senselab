@@ -1,0 +1,5 @@
+{% extends "default/module.html.jinja2" %}
+{% block nav_title %}
+    <a class="site-home" href="{{ "../" * (module.modulename.count(".") + 1) }}index.html">senselab docs</a>
+    {{ super() }}
+{% endblock %}

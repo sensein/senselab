@@ -195,3 +195,14 @@ def register(registry: Registry) -> Packaged:
     for name in DECLARATION_MODULES:
         declare_module(registry, importlib.import_module(name))
     return PACKAGED
+
+
+def packaged_registry() -> Registry:
+    """Return a new registry of the packaged tasks and backends alone.
+
+    Raises:
+        As `register`.
+    """
+    registry = Registry()
+    register(registry)
+    return registry
