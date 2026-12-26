@@ -107,3 +107,57 @@ def test_the_stub_pixels_of_a_clip_are_the_frames_of_its_span_counted_from_its_s
     assert numpy.array_equal(out, _rgb(video)[[3, 8]])
     with pytest.raises(ContentFault, match="holds 6 frames"):
         frames.StubFrames().pixels(clip, numpy.array([6]))
+
+
+def test_a_reduced_size_keeps_the_shape_in_even_sides_as_1x() -> None:
+    """The longer side is the one asked, the other in proportion, both even and at least 2."""
+    sizes = {(1920, 1080): (896, 504), (1080, 1920): (504, 896), (1000, 3): (896, 2)}
+    assert {size: frames.reduced(*size, 896) for size in sizes} == sizes
+
+
+def test_the_pixels_are_reduced_to_the_long_side_and_never_enlarged() -> None:
+    """A frame over the long side is read reduced; one within it is read as it is."""
+    video = _video()
+    assert frames.StubFrames().pixels(video, numpy.array([4]), 8).shape == (1, 8, 8, 3)
+    assert numpy.array_equal(frames.StubFrames().pixels(video, numpy.array([4]), 32), _rgb(video)[[4]])
+
+
+def _visited(video: dict[str, Any], stop: int | None = None) -> tuple[list[tuple[int, int]], numpy.ndarray, Any]:
+    """Return the `(index, time)` of the frames `visit` shows, their RGB, and its timeline; stop after index `stop`."""
+    seen: list[tuple[int, int]] = []
+    shown: list[numpy.ndarray] = []
+
+    def see(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
+        seen.append((index, t))
+        shown.append(frames.rgb(frame))
+        return index != stop
+
+    line = frames.StubFrames().visit(video, see)
+    return seen, numpy.stack(shown), line
+
+
+def test_a_visit_shows_every_frame_once_in_order_with_its_time() -> None:
+    """The frames shown are the video's, and the timeline is the one `timeline` reads."""
+    video = _video()
+    seen, shown, line = _visited(video)
+    assert seen == [(i, i * STEP) for i in range(FRAMES)] and numpy.array_equal(shown, _rgb(video))
+    whole = frames.StubFrames().timeline(video)
+    assert (line.times_ns.tolist(), line.end_ns, line.step_ns) == (whole.times_ns.tolist(), whole.end_ns, whole.step_ns)
+
+
+def test_a_visit_ends_when_told_and_its_timeline_holds_the_frames_shown() -> None:
+    """The frame that ends the pass is the last one shown and timed."""
+    seen, _, line = _visited(_video(), stop=4)
+    assert [i for i, _ in seen] == list(range(5)) and line.times_ns.size == 5
+
+
+def test_a_visit_of_a_clip_shows_its_span_on_its_own_clock() -> None:
+    """A clip's frames are those of its span, counted and timed from its start."""
+    video = _video()
+    span = (3 * STEP, 9 * STEP)
+    [(_, root)] = frames.StubFrames().roots(video, [span])
+    bound = from_wire_form(clip_wire(video, span, str(root), None))
+    assert isinstance(bound, Video)
+    seen, shown, line = _visited(wire_form(bound.model_copy(update={"stamp": video_io.stamp(bound.source)})))
+    assert seen == [(i, i * STEP) for i in range(6)] and numpy.array_equal(shown, _rgb(video)[3:9])
+    assert line.end_ns == 6 * STEP

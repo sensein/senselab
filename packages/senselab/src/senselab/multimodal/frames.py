@@ -6,10 +6,11 @@ container is first read. `StubFrames` reads the uncompressed AVI of
 `senselab_core.testing.synth_video`, so the fake stack needs no container library.
 """
 
+import itertools
 import struct
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from fractions import Fraction
-from typing import Any, BinaryIO, NamedTuple
+from typing import Any, BinaryIO, NamedTuple, TypeVar
 
 import numpy
 from senselab_worker import container
@@ -35,6 +36,7 @@ __all__ = [
     "on_grid",
     "require_grid",
     "require_video",
+    "rgb",
     "rgb_of",
     "native_rate",
     "sample",
@@ -43,15 +45,20 @@ __all__ = [
     "timeline_of",
 ]
 
+NOT_ASCENDING = "the video's frames are not in time order, so their positions are not defined"
 INT64 = "<q"
 """The struct format of a frame's time in the digested stream."""
 TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@6`, a millisecond
 EARLIEST_TICKS = -(1 << 62)  # invariant: a timestamp before any container's first packet, within int64
 
+Read = TypeVar("Read")
 Span = tuple[int, int]
 """A clip's `[start, end)` in ns on its source container's clock."""
 Range = tuple[int, int]
 """The frames `[first, stop)` of a timeline."""
+See = Callable[[int, int, Any], bool]
+"""What `visit` calls with each frame's index, its time in ns from the video's zero and the decoded frame (`rgb` reads
+it); False stops the pass."""
 Frame = tuple[int, str, tuple[int, int], numpy.ndarray]
 """A decoded frame: its time in ns on the container's clock, pixel layout, (width, height) and pixels."""
 
@@ -317,10 +324,34 @@ def digested(spans: Sequence[Span], frames: Iterable[Frame]) -> list[tuple[list[
     ]
 
 
-def rgb_of(decoded: Iterable[tuple[int, Any]], span: Span | None, indices: numpy.ndarray) -> numpy.ndarray:  # noqa: ANN401
+def reduced(width: int, height: int, long_side: int) -> tuple[int, int]:
+    """Return the `(width, height)` of a frame reduced to `long_side` on its longer side, each even and at least 2."""
+    longest = max(width, height)
+    even = [max(2, round(side * long_side / longest / 2) * 2) for side in (width, height)]
+    return even[0], even[1]
+
+
+def rgb(frame: Any, long_side: int | None = None) -> numpy.ndarray:  # noqa: ANN401 - a decoded frame
+    """Return the `(height, width, 3)` uint8 RGB pixels of a decoded `frame`.
+
+    A frame with a longer side over `long_side` is `reduced` to it; any other, and every frame when it is None, is read
+    as it is.
+    """
+    if long_side is None or max(frame.width, frame.height) <= long_side:
+        return numpy.asarray(frame.to_ndarray(format="rgb24"))
+    width, height = reduced(frame.width, frame.height, long_side)
+    return numpy.asarray(frame.to_ndarray(format="rgb24", width=width, height=height))
+
+
+def rgb_of(
+    decoded: Iterable[tuple[int, Any]],  # noqa: ANN401
+    span: Span | None,
+    indices: numpy.ndarray,
+    long_side: int | None = None,
+) -> numpy.ndarray:
     """Return the `(len(indices), height, width, 3)` uint8 RGB frames at `indices` of the frames `decoded`.
 
-    `decoded` are `(time_ns, frame)` in time order, a frame having `to_ndarray(format="rgb24")`. With a `span`, position
+    `decoded` are `(time_ns, frame)` in time order; each frame taken is read by `rgb`. With a `span`, position
     0 is the first frame at or after its start and the frames at or after its end are not read; frames before the start
     (where a seek landed) are dropped. Decoding stops after the last index, and a frame taken more than once is
     converted once.
@@ -335,7 +366,7 @@ def rgb_of(decoded: Iterable[tuple[int, Any]], span: Span | None, indices: numpy
     position, previous = 0, None
     for t, frame in decoded:
         if previous is not None and t < previous:
-            raise ContentFault("the video's frames are not in time order, so their positions are not defined")
+            raise ContentFault(NOT_ASCENDING)
         previous = t
         if span is not None:
             if t >= span[1]:
@@ -343,13 +374,35 @@ def rgb_of(decoded: Iterable[tuple[int, Any]], span: Span | None, indices: numpy
             if t < span[0]:
                 continue
         if position in needed:
-            held[position] = frame.to_ndarray(format="rgb24")
+            held[position] = rgb(frame, long_side)
         position += 1
         if position > last:
             break
     if position <= last:
         raise ContentFault(f"the item holds {position} frames, position {last} was asked")
     return numpy.stack([held[i] for i in wanted.tolist()]) if wanted.size else numpy.zeros((0, 0, 0, 3), numpy.uint8)
+
+
+def _shown(decoded: Iterable[tuple[int, Any]], see: See) -> list[int]:
+    """Show `see` each `(time_ns, frame)` of `decoded` until it returns False, and return the times shown.
+
+    Raises:
+        ContentFault: if the times do not ascend.
+    """
+    times: list[int] = []
+    for t, frame in decoded:
+        if times and t < times[-1]:
+            raise ContentFault(NOT_ASCENDING)
+        times.append(t)
+        if not see(len(times) - 1, t, frame):
+            break
+    return times
+
+
+def _within(decoded: Iterable[tuple[int, Any]], span: Span, times_ns: numpy.ndarray) -> Iterator[tuple[int, Any]]:
+    """Yield the frames of `decoded` inside `span`, each with its time in `times_ns`, the clip's own."""
+    inside = (frame for t, frame in itertools.takewhile(lambda f: f[0] < span[1], decoded) if t >= span[0])
+    yield from zip(times_ns.tolist(), inside, strict=False)
 
 
 def _check_root(video: Mapping[str, Any], found: str | None) -> None:
@@ -368,10 +421,18 @@ class _Rgb:
 
     def __init__(self, pixels: numpy.ndarray) -> None:
         self._pixels = pixels
+        self.height, self.width = pixels.shape[:2]
 
-    def to_ndarray(self, format: str) -> numpy.ndarray:  # noqa: A002 - PyAV's keyword
+    def to_ndarray(  # noqa: D102 - PyAV's method
+        self,
+        format: str,  # noqa: A002 - PyAV's keyword
+        width: int | None = None,
+        height: int | None = None,
+    ) -> numpy.ndarray:
         assert format == "rgb24"
-        return self._pixels[..., ::-1]
+        rows = numpy.arange(height or self.height) * self.height // (height or self.height)
+        columns = numpy.arange(width or self.width) * self.width // (width or self.width)
+        return self._pixels[numpy.ix_(rows, columns)][..., ::-1]
 
 
 class StubFrames:
@@ -402,8 +463,10 @@ class StubFrames:
             if start_ns <= t < end_ns:
                 yield t, self.LAYOUT, (pixels.shape[1], pixels.shape[0]), pixels
 
-    def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray) -> numpy.ndarray:
+    def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray, long_side: int | None = None) -> numpy.ndarray:
         """Return the RGB frames at `indices` of the checked file `video` names, or of its span for a clip.
+
+        Each is reduced to `long_side` as `rgb` does.
 
         Raises:
             ContentFault: if the file differs from its stamp or an index is past the last frame.
@@ -412,7 +475,18 @@ class StubFrames:
         span = _span(video)
         start, end = (0, 1 << 62) if span is None else span
         found = [(t, _Rgb(pixels)) for t, _, _, pixels in self.frames(data, start, end)]
-        return rgb_of(found, None, indices)
+        return rgb_of(found, None, indices, long_side)
+
+    def visit(self, video: Mapping[str, Any], see: See) -> Timeline:
+        """Show `see` the frames in order and return the timeline of those shown, as `PyAvFrames.visit`."""
+        line, found = self.read(through_checked(video, lambda file: file.read()))
+        decoded = list(zip(line.times_ns.tolist(), map(_Rgb, found), strict=True))
+        span = _span(video)
+        if span is not None:
+            line = self.timeline(video)
+            _shown(_within(decoded, span, line.times_ns), see)
+            return line
+        return timeline_of(_shown(decoded, see), line.declared_rate)
 
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
         """Return the timeline of the checked file `video` names, or of its span for a clip, whose root is checked.
@@ -509,6 +583,28 @@ class PyAvFrames:
         times = through_checked(video, lambda file: _times(file, found["index"], origin))
         return timeline_of(times, found["frame_rate"], origin, found["index"])
 
+    def visit(self, video: Mapping[str, Any], see: See) -> Timeline:
+        """Show `see` the frames of the checked file `video` names, or of its span for a clip, in order; one is held.
+
+        The result is the timeline: of the frames shown for a whole video, read in the same decode; of the clip for a
+        clip, whose span is decoded once before to check its root.
+
+        Raises:
+            ContentFault: as `timeline`, or if the frame times do not ascend.
+        """
+        span = _span(video)
+        if span is not None:
+            line = self.timeline(video)
+            through_checked(
+                video,
+                lambda file: _visited(file, span, lambda frames: _shown(_within(frames, span, line.times_ns), see)),
+            )
+            return line
+        times, found, origin = through_checked(
+            video, lambda file: _visited(file, None, lambda frames: _shown(frames, see))
+        )
+        return timeline_of(times, found["frame_rate"], origin, found["index"])
+
     def roots(self, video: Mapping[str, Any], spans: Sequence[Span]) -> list[tuple[list[int], str | None]]:
         """Return the frame times and root of each span of the source of the checked file `video` names.
 
@@ -517,8 +613,10 @@ class PyAvFrames:
         """
         return through_checked(video, lambda file: _spans_of(file, spans))[0]
 
-    def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray) -> numpy.ndarray:
+    def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray, long_side: int | None = None) -> numpy.ndarray:
         """Return the RGB frames at `indices` of the checked file `video` names, or of its span for a clip.
+
+        Each is reduced to `long_side` as `rgb` does.
 
         A clip is read from a seek to its span's start and decoding stops after the last index; the clip's root is
         checked by `timeline`, which the caller has read.
@@ -527,7 +625,7 @@ class PyAvFrames:
             ContentFault: if the file differs from its stamp, has no video stream, or an index is past the last frame.
         """
         span = _span(video)
-        return through_checked(video, lambda file: _rgb_frames(file, span, indices))
+        return through_checked(video, lambda file: _rgb_frames(file, span, indices, long_side))
 
 
 def _video_stream(streams: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
@@ -604,8 +702,13 @@ def _spans_of(
         return digested(spans, frames()), found, origin
 
 
-def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray) -> numpy.ndarray:
-    """Return the RGB frames at `indices` of the video stream of `source`, or of `span` of it."""
+def _visited(
+    source: BinaryIO, span: Span | None, read: Callable[[Iterator[tuple[int, Any]]], Read]
+) -> tuple[Read, Mapping[str, Any], int]:
+    """Return `read` of the decoded frames of `source`'s video stream, from a seek to `span`'s start when given.
+
+    The other two are the video stream's plain form and the container's start.
+    """
     av = container.load_av()
     with container.open_container(av, source) as opened:
         streams = container.streams_of(opened)
@@ -614,4 +717,9 @@ def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray) -> 
         video = opened.streams[found["index"]]
         if span is not None:
             _seek(opened, video, origin, span[0])
-        return rgb_of(_decoded(opened, video, origin), span, indices)
+        return read(_decoded(opened, video, origin)), found, origin
+
+
+def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray, long_side: int | None) -> numpy.ndarray:
+    """Return the RGB frames at `indices` of the video stream of `source`, or of `span` of it."""
+    return _visited(source, span, lambda frames: rgb_of(frames, span, indices, long_side))[0]
