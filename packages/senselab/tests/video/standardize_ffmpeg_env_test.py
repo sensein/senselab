@@ -171,6 +171,25 @@ def test_rotation_applied(tmp_path: Path) -> None:
     assert worker.probe_streams(TOOLS, str(out), 60.0)["rotation"] == 0
 
 
+@pytest.mark.parametrize(
+    "stated", [["-display_hflip"], ["-display_rotation", "90", "-display_hflip"], ["-display_rotation", "30"]]
+)
+def test_a_stated_mirroring_or_angle_is_applied(tmp_path: Path, stated: list[str]) -> None:
+    """No display matrix is left, so the frame reader takes the output of a file that it refuses."""
+    stating = tmp_path / "stating.mp4"
+    source = ["-i", str(_make(tmp_path / "raw.mp4"))]
+    command = [str(FFMPEG), "-nostdin", "-v", "error", "-y", *stated, *source, "-c", "copy", str(stating)]
+    subprocess.run(command, capture_output=True, check=True)
+
+    def matrices(path: Path) -> list[str]:
+        [video] = [s for s in _streams(path) if s["codec_type"] == "video"]
+        return [side["side_data_type"] for side in video.get("side_data_list", [])]
+
+    assert "Display Matrix" in matrices(stating)
+    out, _ = _output(tmp_path, stating)
+    assert "Display Matrix" not in matrices(out)
+
+
 def test_odd_size_cropped_to_even(tmp_path: Path) -> None:
     """Odd dimensions are cropped to even ones."""
     src = _make(tmp_path / "odd.mp4", size="321x241", pix="yuv444p")

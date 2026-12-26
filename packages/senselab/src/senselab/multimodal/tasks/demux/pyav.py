@@ -105,11 +105,11 @@ class StubEngine:
 
 
 class PyAvEngine:
-    """PyAV over the container's own probe: the streams and the first decoded timestamp come from the file."""
+    """PyAV over the container itself: the streams and the first decoded timestamp come from the file."""
 
     def __init__(
         self,
-        probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.probe,
+        probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.streams,
         decode: Callable[[BinaryIO, int], container.Decoded] = container.decode_audio,
     ) -> None:
         """Read streams with `probe` and samples with `decode`, PyAV's by default."""
