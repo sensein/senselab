@@ -438,7 +438,8 @@ def test_the_measures_are_those_of_1x(
     device = "cuda" if runs.real_worker.device == "cuda" else "cpu"
     golden = run_golden(python, GENERATOR, runs.call, len(TILES), out, str(float(FPS)), device)
     tiles = runs.rows("video.tiles", "tiles")
-    assert tiles.values is not None and tiles.values[:, :4].tolist() == [t["box"] for t in golden["items"]]
+    assert tiles.values is not None
+    assert tiles.values[:, :8].tolist() == [t["box"] + t["label"][0] for t in golden["items"]]
     faces = runs.outputs("video.face_landmarks")[0]["faces"]
     [looks] = gaze.handle(None, [{"id": "a", "inputs": {"faces": faces}}], {})
     found = {

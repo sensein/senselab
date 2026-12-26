@@ -2087,6 +2087,14 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 - The call with a shared screen allows 10 pixels a side at half size, chosen: it holds the border inset, codec blur and the
   rounding of the analysis scale.
 
+## packages/senselab/src/senselab/video/tile_rows.py
+
+`FILL_STRIDE` 8: 1.x's. It fills a tile's name label with the mean of every eighth pixel each way, cut to a whole level. The
+mean of all pixels, which this module took at first, gives another level on some frames. On the photograph's call (90
+crops, CPU, 1.x and 2.x in one env) 362,880 of 34,473,600 crop bytes then differed from 1.x's, by one level; the model's
+features moved by up to 2.1e-4, AU25 by 2.0e-4 and the gaze by 0.0033 degrees. With the stride, crops and measures are
+equal.
+
 ## packages/senselab/src/senselab/video/tile_frames.py
 
 Peak memory of the landmark worker on a call of two tiles analysed at 10 frames a second, on an M1 with the network denied

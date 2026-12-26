@@ -5,7 +5,8 @@ Usage, in the environment of a synced 1.x checkout that holds `senselab.video.ta
     python benchmarks/video_facial_golden_1x.py OUT.json VIDEO TILES FPS DEVICE
 
 The tiles are 1.x's own, `TILES` of them; `DEVICE` (`cpu` or `cuda`) is the affect model's. Each of the record's
-`items` is a tile: its box, and per table (`geometry`, `affect`) its columns by 1.x's names, a missing value null.
+`items` is a tile: its box, its name label, and per table (`geometry`, `affect`) its columns by 1.x's names, a missing
+value null.
 """
 
 import json
@@ -30,7 +31,11 @@ def main() -> None:
         "affect": extract_facial_affect(video, layout=layout, fps=float(fps), device=device),
     }
     items = [
-        {"box": list(t.box), **{name: _columns(table.tiles[t.tile_id]) for name, table in tables.items()}}
+        {
+            "box": list(t.box),
+            "label": [list(m) for m in t.masks],
+            **{name: _columns(table.tiles[t.tile_id]) for name, table in tables.items()},
+        }
         for t in layout.tiles
     ]
     with open(out, "w") as handle:

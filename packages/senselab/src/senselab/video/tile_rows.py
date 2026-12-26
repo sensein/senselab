@@ -15,6 +15,8 @@ TILE_ROWS = ("senselab.video.tile_rows", "senselab.video.tasks.rows", "senselab.
 """This module and the ones it imports, which a worker that imports it is given the source of."""
 BOX = ("x", "y", "width", "height")
 LABEL_BOX = ("label_x", "label_y", "label_width", "label_height")
+FILL_STRIDE = 8
+"""The step, in pixels each way, of the pixels whose mean colour a blanked label takes."""
 Box = tuple[int, int, int, int]
 """A rectangle `(x, y, width, height)` in pixels."""
 
@@ -102,7 +104,7 @@ def widest(rows: Iterable[Placement], frame_width: int) -> int:
 def crop(frame: numpy.ndarray, place: Placement, scale: float) -> numpy.ndarray:
     """Return a copy of the part of `frame`, read at `scale`, that `place` takes, its name label blanked.
 
-    The label is filled with the tile's mean colour.
+    The label is filled with the mean colour of every `FILL_STRIDE`th pixel of the tile each way.
 
     Raises:
         UnsupportedInput: when the box is outside the frame.
@@ -115,6 +117,6 @@ def crop(frame: numpy.ndarray, place: Placement, scale: float) -> numpy.ndarray:
         raise UnsupportedInput(f"the box {list(place.box)} of tile {place.tile!r} is outside the frame")
     if place.label is not None:
         across, down, width, height = (round(v * scale) for v in place.label)
-        mean = part.mean(axis=(0, 1))
+        mean = part[::FILL_STRIDE, ::FILL_STRIDE].mean(axis=(0, 1))
         part[down : down + height, across : across + width] = mean.astype(part.dtype)
     return part

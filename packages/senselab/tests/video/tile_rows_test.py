@@ -85,6 +85,15 @@ def test_a_crop_is_a_copy_at_the_scale_with_the_label_blanked() -> None:
     assert tile_rows.crop(frame, place._replace(box=None, label=None), 0.5).shape == frame.shape
 
 
+def test_the_label_takes_the_colour_1x_gives_it() -> None:
+    """The mean of every eighth pixel of every eighth row, cut to a whole level: not the mean of all pixels."""
+    frame = numpy.zeros((32, 32, 3), numpy.uint8)
+    frame[::8, ::8] = 90
+    frame[0, 0] = 89
+    placed = tile_rows.Placement("T0", 0, 1, (0, 0, 32, 32), (1, 1, 3, 2))
+    assert numpy.unique(tile_rows.crop(frame, placed, 1.0)[1:3, 1:4]).tolist() == [89]
+
+
 def test_a_crop_outside_the_frame_is_refused() -> None:
     """A box past the frame's edge has no pixel."""
     with pytest.raises(UnsupportedInput, match="outside the frame"):
