@@ -2206,7 +2206,8 @@ this rate on one laptop.
 
 ### batch_size
 
-16, set in 1.x to bound memory on one shared laptop, where 32 was no faster. It is not measured on CUDA.
+16, set in 1.x to bound memory on one shared laptop, where 32 was no faster. On an H100 a worker at 16 used 1.82 GB of the
+card (`data/device_memory/facial_affect_pyfeat.yaml`); other sizes were not measured there.
 
 ### face_detection_threshold
 
@@ -2333,6 +2334,31 @@ face. Rows grow with the frames analysed and the tiles, and the reader's chunks 
 written down. `MEMORY_EVERY` 10 gives a figure for each 160 tiles, 90 in an hour. No figure has a bound. The 7200 s a process
 may take is a hang cap: 1.x's worker, start included, took 11.2 s for 45 frames on an H100 (job 34672586), which puts an hour
 below 30 minutes.
+
+On an H100 (job 34697643, commit 5d541b13c, 2 frames a second, peaks in MB of 10^6 bytes):
+
+| Minutes | Seconds | File | Main memory | GPU allocated | GPU reserved | Whole GPU in use |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3 | 5 | 9 | 2363 | 659 | 1086 | 1822 |
+| 15 | 16 | 44 | 2426 | 659 | 1086 | 1822 |
+| 30 | 31 | 89 | 2476 | 659 | 1086 | 1822 |
+| 60 | 59 | 177 | 2563 | 659 | 1086 | 1822 |
+
+GPU memory does not grow. Main memory grows by 200 MB from 3 to 60 minutes, and the samples taken during the run show where:
+file-backed memory stays at 0.80 to 0.81 GB, so the growth is anonymous. In the hour it is flat within 8 MB but for two steps, both where
+the reader passes a multiple of 64 MiB (crops 5456 and 10913): up by 67 MB, the next chunk, then a peak 45 MB higher as the
+last, 43 MB piece is read, after which the sample is 24 MB lower, a chunk let go. At the peak the reader so holds the whole
+file, 168 MB more than at 3 minutes. The rows add 5 MB. Without the file and the rows the peak is 27, 31 and 27 MB higher at
+15, 30 and 60 minutes than at 3: it does not grow, and its cause was not traced. So nothing accumulates but the rows.
+The reader holds three chunks at most, 201 MB, so a longer file should add little; none was measured.
+
+## packages/senselab/src/senselab/data/device_memory/facial_affect_pyfeat.yaml
+
+### device_memory_bytes
+
+1 822 490 624 bytes: the most of an H100 in use, the CUDA context included, while `pyfeat` ran on 3, 15, 30 and 60 minutes
+of two tiles at `batch_size` 16 (job 34697643); it was the same for all four. torch had reserved 1 086 324 736 of it. The
+context's size differs between cards, and a larger `batch_size` needs more, so the figure is a floor and not a guarantee.
 
 ## packages/senselab/src/senselab/video/tile_rows.py
 

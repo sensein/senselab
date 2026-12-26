@@ -17,7 +17,9 @@ from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.profiles import ExecutionProfile, resource_class
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
@@ -224,6 +226,20 @@ def test_the_task_the_backend_and_its_models_are_declared() -> None:
     assert detector.revision == worker.DETECTOR["identity"] and detector.license.commercial_use == "unknown"
     assert not entry.license.gated and not detector.license.gated
     assert len(worker.ACTION_UNITS) == 20 and len(set(NAMES)) == len(NAMES)
+
+
+@logic
+def test_a_gpu_with_less_memory_than_the_measured_peak_is_not_used() -> None:
+    """The backend declares its packaged figure, a file it reads: a smaller card leaves the worker on the CPU."""
+    [backend] = REGISTRY.backends(TASK)
+    assert "data/device_memory/facial_affect_pyfeat.yaml" in backend.data_sources
+    need = backend.device_memory_bytes
+    assert need == 1822490624
+    for memory, device in ((need, "cuda"), (need - 1, "cpu")):
+        card = GpuInfo(name="H100", memory_bytes=memory, driver=None, index=0, uuid="GPU-0", compute_capability="9.0")
+        host = HardwareInfo(cpu_count=1, memory_bytes=2**34, gpus=(card,), apple_silicon=False, platform="linux-x86_64")
+        found = resource_class(backend, ExecutionProfile.load("laptop"), host)
+        assert found is not None and found[1].device == device
 
 
 @pytest.mark.contract

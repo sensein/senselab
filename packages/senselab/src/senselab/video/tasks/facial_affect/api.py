@@ -56,8 +56,10 @@ class FacialAffect:
 
     Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
 
-    Limit: memory grows slowly with the length of the video and the size of its file. Two tiles took 1.7 GB on a CPU for
-    3 minutes, nearly all of it the models. An hour was not measured; its rows add about 5 MB at 2 frames a second.
+    Limit: memory grows slowly with the size of the video's file, and hardly with its length. The worker took 2.4 GB of
+    main memory for two tiles of 3 minutes on a computer with an H100 and 2.6 GB for an hour, nearly all of it the
+    models; up to 0.2 GB is the file being read. The GPU held 1.8 GB at both, at the default `batch_size`; a GPU with
+    less is not used. On a CPU alone, 3 minutes took 1.7 GB; an hour was not measured there.
     """
 
     inputs = {"video": Video, "tiles": Intervals}

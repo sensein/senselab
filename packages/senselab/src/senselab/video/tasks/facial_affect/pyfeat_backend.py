@@ -1,11 +1,16 @@
 """Backend `pyfeat` of `video.facial_affect`: py-feat's multitask model behind RetinaFace, in its isolated env."""
 
+from importlib import resources
+
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams, Env
 
+from senselab.device_memory import device_memory_bytes
 from senselab.video.backend import tile_backend
 from senselab.video.tasks.facial_affect.pyfeat import MODEL_ID, WORKER_MODULE
 from senselab.video.tasks.facial_affect.settings import SETTINGS_SOURCE, AffectSettings, packaged_settings
+
+MEMORY_FILE = "data/device_memory/facial_affect_pyfeat.yaml"
 
 
 class PyfeatParams(BackendParams):
@@ -18,12 +23,14 @@ class PyfeatParams(BackendParams):
     "video.facial_affect",
     WORKER_MODULE,
     SETTINGS_SOURCE,
+    MEMORY_FILE,
     name="pyfeat",
     stack="pyfeat",
     env=Env.isolated("pyfeat"),
     models=(MODEL_ID,),
     devices=("cuda", "cpu"),
     params=PyfeatParams,
+    device_memory_bytes=device_memory_bytes(resources.files("senselab").joinpath(MEMORY_FILE)),
 )
 class Pyfeat:
     """RetinaFace, then the multitask model on each face; the tiles of one item are batched, items never."""
