@@ -3,13 +3,12 @@
 Declarations only: no graph, planner or execution (ADR-001).
 """
 
-import difflib
 import re
 import types
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Set
 from enum import Enum
-from typing import Annotated, Any, Literal, TypeVar, Union
+from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import (
     AfterValidator,
@@ -20,6 +19,7 @@ from pydantic import (
     StringConstraints,
     TypeAdapter,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -28,7 +28,8 @@ from senselab_worker.faults import ContentFault
 
 import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
-from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, closest
+from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, wrong_kind
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
 from senselab_core.kernel.formats import Formatted
@@ -93,8 +94,43 @@ class InconsistentInputs(ContentFault, ValueError):
     """A call's inputs or params contradict a constraint its task declares."""
 
 
+def merged(base: Mapping[str, Any], top: Mapping[str, Any], additive: Set[str] = frozenset()) -> dict[str, Any]:
+    """Return `top` over `base`: mappings merge at any depth, and any other value of `top` replaces the one of `base`.
+
+    Lists under a key in `additive` take the union.
+    """
+    out = dict(base)
+    for key, value in top.items():
+        held = out.get(key)
+        if isinstance(held, Mapping) and isinstance(value, Mapping):
+            out[key] = merged(held, value, additive)
+        elif key in additive and isinstance(held, list) and isinstance(value, list):
+            out[key] = [*held, *(item for item in value if item not in held)]
+        else:
+            out[key] = value
+    return out
+
+
+def refuse_unknown(what: str, given: Iterable[object], known: Iterable[str]) -> None:
+    """Refuse the first name of `given` that is not in `known`; `what` says what the names are.
+
+    Raises:
+        ValueError: naming it, the closest known name and every known one.
+    """
+    names = sorted(known)
+    for key in sorted(set(given) - set(names), key=str):
+        close = closest(str(key), names)
+        hint = f"; did you mean {close[0]!r}?" if close else ""
+        raise ValueError(f"unknown {what} {key!r}{hint}; known {what}s: {names}")
+
+
 class DeclaredParams(BaseModel):
-    """Base for declared params: immutable, unknown keys refused with the closest known key suggested."""
+    """Base for declared params: immutable, checked for unknown names and wrong kinds, blocks filled from defaults.
+
+    A mapping given for a field whose default is itself a `DeclaredParams` is merged over that default (`merged`), so
+    it holds only the values that change. A boolean or text for a number, and anything but a boolean for a boolean,
+    is refused; an integer serves for a number.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -102,12 +138,46 @@ class DeclaredParams(BaseModel):
     @classmethod
     def _refuse_unknown(cls, data: object) -> object:
         if isinstance(data, Mapping):
-            known = sorted(cls.model_fields)
-            for key in sorted(set(data) - set(known), key=str):
-                close = difflib.get_close_matches(str(key), known, n=1)
-                hint = f"; did you mean {close[0]!r}?" if close else f"; known params: {known}"
-                raise ValueError(f"unknown param {key!r} for {cls.__name__}{hint}")
+            refuse_unknown("param", data, cls.model_fields)
         return data
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _fill_block_and_check_kind(cls, value: Any, info: ValidationInfo) -> Any:  # noqa: ANN401 - whatever was given
+        assert info.field_name is not None
+        field = cls.model_fields[info.field_name]
+        if isinstance(value, Mapping):
+            default = field.get_default(call_default_factory=True)
+            if isinstance(default, DeclaredParams):
+                return merged(default.model_dump(), value)
+        refused = wrong_kind(field.annotation, value)
+        if refused is not None:
+            raise ValueError(info.field_name + refused)
+        return value
+
+
+def differences(params: DeclaredParams) -> dict[str, tuple[Any, Any]]:
+    """Return each value of `params` that differs from its default, by dotted path, as `(value, default)`.
+
+    A block with a default is compared value by value; a param without a default is left out. `None` stands for a value
+    that one side lacks.
+    """
+    held = {n: f for n, f in type(params).model_fields.items() if not f.is_required()}
+    return {
+        path: pair
+        for name, field in held.items()
+        for path, pair in _differing(name, getattr(params, name), field.get_default(call_default_factory=True))
+    }
+
+
+def _differing(path: str, value: object, default: object) -> Iterator[tuple[str, tuple[Any, Any]]]:
+    if isinstance(value, DeclaredParams) and isinstance(default, DeclaredParams):
+        value, default = dict(value), dict(default)
+    if isinstance(value, Mapping) and isinstance(default, Mapping):
+        for key in dict.fromkeys((*default, *value)):
+            yield from _differing(f"{path}.{key}", value.get(key), default.get(key))
+    elif value != default:
+        yield path, (value, default)
 
 
 PROBE_KEY = "contract_probe"
@@ -137,9 +207,6 @@ class NonCanonicalParams(TypeError):
 
 
 _SCALARS: tuple[type, ...] = (type(None), bool, int, float, str)
-_SEQUENCES: frozenset[object] = frozenset({list, tuple})
-_MAPPINGS: frozenset[object] = frozenset({dict, Mapping, typing.Mapping})
-_UNIONS: frozenset[object] = frozenset({Union, types.UnionType})
 
 
 def check_canonical_params(model: type[BaseModel]) -> None:
@@ -180,11 +247,11 @@ def _check_generic(origin: object, args: tuple[object, ...], t: object, where: s
         bad = [a for a in args if type(a) not in _SCALARS]
         if bad:
             raise NonCanonicalParams(f"{where}: Literal values must be JSON scalars, got {bad!r}")
-    elif origin in _UNIONS or (origin in _SEQUENCES and args):
+    elif origin in UNIONS or (origin in SEQUENCES and args):
         for arg in args:
             if arg is not Ellipsis:
                 _check_type(arg, where, seen)
-    elif origin in _MAPPINGS and len(args) == 2:  # noqa: PLR2004 - a mapping type has a key and a value parameter
+    elif origin in MAPPINGS and len(args) == 2:  # noqa: PLR2004 - a mapping type has a key and a value parameter
         if args[0] is not str:
             raise NonCanonicalParams(f"{where}: mapping keys must be str, got {args[0]!r}")
         _check_type(args[1], where, seen)

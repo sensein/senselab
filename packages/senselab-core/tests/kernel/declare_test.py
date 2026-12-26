@@ -1,5 +1,6 @@
 """Declaration registry: task and backend specs, refusal of duplicates (P-37), the logical key builder."""
 
+import copy
 import re
 import types
 from collections.abc import Callable, Mapping
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 from typing import Annotated, Any, Literal, Optional
 
 import jsonschema
+import numpy
 import pytest
 from pydantic import BaseModel, Field, ValidationError, create_model
 from senselab_core.kernel._base import NonEmptyStr
@@ -18,6 +20,7 @@ from senselab_core.kernel.declare import (
     SCHEMA_DIALECT,
     BackendParams,
     BackendSpec,
+    DeclaredParams,
     DuplicateDeclaration,
     Env,
     Fixed,
@@ -36,8 +39,10 @@ from senselab_core.kernel.declare import (
     call_identity,
     check_canonical_params,
     declare_module,
+    differences,
     json_schema,
     kernel_types,
+    merged,
     task,
 )
 from senselab_core.kernel.identity import CallIdentity, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
@@ -167,6 +172,194 @@ def test_unknown_param_suggests(model: type[BaseModel]) -> None:
     with pytest.raises(ValidationError, match=r"'zzz'.*known params: \['window'\]"):
         model.model_validate({"zzz": 4})
     assert model.model_validate({"window": 4}).window == 4  # type: ignore[attr-defined]
+
+
+class _Profile(DeclaredParams):
+    preset: str
+    crf: int = Field(ge=0)
+
+
+class _Settings(DeclaredParams):
+    threshold: float = Field(gt=0)
+    fast: bool
+    sizes: tuple[int, ...]
+    profiles: dict[str, _Profile]
+    inner: _Profile
+
+
+PACKAGED = _Settings(
+    threshold=0.5,
+    fast=True,
+    sizes=(1, 2),
+    profiles={"a": _Profile(preset="slow", crf=1), "b": _Profile(preset="fast", crf=2)},
+    inner=_Profile(preset="mid", crf=3),
+)
+
+
+class _Blocked(BackendParams):
+    settings: _Settings = Field(default_factory=lambda: PACKAGED)
+    required: _Profile | None = None
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "given",
+    [
+        {},
+        {"threshold": 0.5},
+        {"inner": {"crf": 3}},
+        {"profiles": {"b": {"crf": 2}}},
+        PACKAGED.model_dump(),
+        PACKAGED.model_dump(mode="json"),
+    ],
+)
+def test_a_block_given_in_part_takes_the_rest_from_its_default(given: dict[str, Any]) -> None:
+    """Naming defaults at any depth, giving the full block and giving nothing are the same params."""
+    assert _Blocked.model_validate({"settings": given}) == _Blocked()
+
+
+@pytest.mark.logic
+def test_one_changed_value_of_a_block_leaves_the_others() -> None:
+    """Mappings merge at any depth and a list replaces; the packaged default is not changed."""
+    before = PACKAGED.model_dump()
+    changed = _Blocked.model_validate({"settings": {"sizes": [9], "profiles": {"b": {"crf": 20}}}}).settings
+    expected = PACKAGED.model_dump()
+    expected["sizes"] = (9,)
+    expected["profiles"]["b"]["crf"] = 20
+    assert changed.model_dump() == expected
+    assert PACKAGED.model_dump() == before
+
+
+@pytest.mark.logic
+def test_a_block_without_a_default_must_be_whole() -> None:
+    """A block whose default is None has nothing to fill it from."""
+    with pytest.raises(ValidationError, match=r"required\.preset\n\s+Field required"):
+        _Blocked.model_validate({"required": {"crf": 1}})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "where", "name", "close", "known"),
+    [
+        ({"threshold_": 1}, "settings", "threshold_", "threshold", ["fast", "inner", "profiles", "sizes", "threshold"]),
+        ({"inner": {"crv": 1}}, "settings.inner", "crv", "crf", ["crf", "preset"]),
+        ({"profiles": {"a": {"crv": 1}}}, "settings.profiles.a", "crv", "crf", ["crf", "preset"]),
+    ],
+)
+def test_an_unknown_name_in_a_block_is_refused(
+    given: dict[str, Any], where: str, name: str, close: str, known: list[str]
+) -> None:
+    """The error gives the path, the closest name and every known one."""
+    with pytest.raises(ValidationError) as raised:
+        _Blocked.model_validate({"settings": given})
+    (error,) = raised.value.errors()
+    assert ".".join(map(str, error["loc"])) == where
+    assert f"unknown param {name!r}" in error["msg"]
+    assert f"did you mean {close!r}?" in error["msg"]
+    assert f"known params: {known}" in error["msg"]
+
+
+@pytest.mark.logic
+def test_merged_lays_one_mapping_over_another() -> None:
+    """Mappings merge at any depth, a list or a None replaces, and neither argument changes."""
+    base = {"a": {"x": 1, "y": [1, 2]}, "b": 2, "c": 3}
+    top = {"a": {"y": [9]}, "b": None, "d": {"z": 1}}
+    before = copy.deepcopy((base, top))
+    assert merged(base, top) == {"a": {"x": 1, "y": [9]}, "b": None, "c": 3, "d": {"z": 1}}
+    assert (base, top) == before
+
+
+@pytest.mark.logic
+def test_differences_lists_the_changed_values_of_a_block() -> None:
+    """Each changed value is listed by its path with the default; a named default is not."""
+    given = {"settings": {"threshold": 0.5, "fast": False, "profiles": {"b": {"crf": 20}}}}
+    assert differences(_Blocked.model_validate(given)) == {
+        "settings.fast": (False, True),
+        "settings.profiles.b.crf": (20, 2),
+    }
+    assert differences(_Blocked()) == {}
+    whole = _Blocked.model_validate({"required": {"preset": "x", "crf": 1}})
+    assert differences(whole) == {"required": (_Profile(preset="x", crf=1), None)}
+
+
+class _Size(Enum):
+    SMALL = "small"
+    LARGE = "large"
+
+
+class _Kinds(TaskParams):
+    number: float = 1.0
+    count: int | None = None
+    flag: bool = False
+    zero: Literal[0] = 0
+    level: Literal["auto"] | float = "auto"
+    text: str | float = 1.0
+    language: str | None = None
+    mode: Literal["yes", "no"] = "yes"
+    size: _Size = _Size.SMALL
+    boxes: tuple[tuple[int, int], ...] = ()
+    weights: dict[str, float] = {}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ({"number": True}, "takes a number, got True"),
+        ({"number": numpy.bool_(True)}, "takes a number, got"),
+        ({"number": "8000"}, "takes a number, got '8000'"),
+        ({"number": b"8"}, "takes a number, got b'8'"),
+        ({"count": True}, "takes an integer or None, got True"),
+        ({"count": "2"}, "takes an integer or None, got '2'"),
+        ({"flag": 1}, "takes True or False, got 1"),
+        ({"flag": numpy.int64(1)}, "takes True or False, got"),
+        ({"flag": 0.0}, "takes True or False, got 0.0"),
+        ({"flag": "yes"}, "takes True or False, got 'yes'"),
+        ({"zero": False}, "takes 0, got False"),
+        ({"level": "8"}, "takes 'auto' or a number, got '8'"),
+        ({"level": True}, "takes 'auto' or a number, got True"),
+        ({"text": True}, "takes text or a number, got True; quote it to give text"),
+        ({"language": False}, "takes text or None, got False; quote it to give text"),
+        ({"mode": False}, "takes 'yes' or 'no', got False; quote it to give text"),
+        ({"size": False}, "got False; quote it to give text"),
+        ({"boxes": [[1, 2], [3, "4"]]}, "[1][1] takes an integer, got '4'"),
+        ({"weights": {"a": True}}, "['a'] takes a number, got True"),
+    ],
+)
+def test_a_value_of_the_wrong_kind_is_refused(given: dict[str, Any], message: str) -> None:
+    """A boolean or text for a number, and anything else for a boolean, is refused naming path, value and kind."""
+    with pytest.raises(ValidationError) as raised:
+        _Kinds.model_validate(given)
+    (error,) = raised.value.errors()
+    assert error["loc"] == tuple(given)
+    assert message in error["msg"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "kept"),
+    [
+        ({"number": 2}, 2.0),
+        ({"number": numpy.float32(2)}, 2.0),
+        ({"count": 2.0}, 2),
+        ({"count": numpy.int64(2)}, 2),
+        ({"count": None}, None),
+        ({"flag": True}, True),
+        ({"zero": 0}, 0),
+        ({"level": "auto"}, "auto"),
+        ({"level": 2}, 2.0),
+        ({"text": "8"}, "8"),
+        ({"language": "no"}, "no"),
+        ({"size": "large"}, _Size.LARGE),
+        ({"boxes": [[1, 2]]}, ((1, 2),)),
+        ({"weights": {"a": 1}}, {"a": 1.0}),
+    ],
+)
+def test_a_value_of_the_right_kind_is_taken(given: dict[str, Any], kept: object) -> None:
+    """An integer serves for a number, and a whole number for an integer."""
+    (name,) = given
+    found = getattr(_Kinds.model_validate(given), name)
+    assert (type(found), found) == (type(kept), kept)
 
 
 @pytest.mark.logic

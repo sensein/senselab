@@ -18,6 +18,7 @@ from typing import Annotated, Any, Final, Literal
 from pydantic import AfterValidator, JsonValue, PlainSerializer
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
+from senselab_core.kernel.declare import merged
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import ConfigError, load_yaml
 
@@ -178,17 +179,7 @@ def _chain(
 
 def merge_layers(kind: ProfileKind, base: Mapping[str, Any], top: Mapping[str, Any]) -> dict[str, Any]:
     """Return `top` merged over `base`: mappings merge, lists replace, and the kind's additive lists take the union."""
-    additive = ADDITIVE_KEYS.get(kind, frozenset())
-    merged = dict(base)
-    for key, value in top.items():
-        held = merged.get(key)
-        if isinstance(held, Mapping) and isinstance(value, Mapping):
-            merged[key] = merge_layers(kind, held, value)
-        elif key in additive and isinstance(held, list) and isinstance(value, list):
-            merged[key] = [*held, *(item for item in value if item not in held)]
-        else:
-            merged[key] = value
-    return merged
+    return merged(base, top, ADDITIVE_KEYS.get(kind, frozenset()))
 
 
 def load_profile(
