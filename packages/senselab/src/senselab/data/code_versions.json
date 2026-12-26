@@ -10,12 +10,12 @@
         "senselab.audio.tasks.embedding_centring.centre": "4112f8eda06d9f177a58c26d5cca8745ae6bdb0ba3b96cf05f7b225ff6c6fb6f",
         "senselab.audio.tasks.embedding_centring.mean": "36f360b8e81167b9ebca55184ef776e1225706e109fb45cda4c0fc97d8609873",
         "senselab.audio.tasks.embedding_checks": "49c4448925ca40b18bb6a377a8d005a69b92db79293882ac827109e56d30506a",
-        "senselab.audio.tasks.embeddings.common": "5444c139f6390146daa03394c18883c2395be55b1eab7639015460c13aabdd65",
+        "senselab.audio.tasks.embeddings.common": "a1e3fa4459393c733394802505664e79b9206846aea56ccb1ec6488e9e6d63a1",
         "senselab.audio.tasks.embeddings.memory": "8bc47e23a5b35bf1092163c1b4e067d9fd49f6bdb064d2ba99eefdfb679e7090",
         "senselab.audio.tasks.embeddings.speechbrain": "b644945583e0283927148fd36687fc6cfb71707ea1b2357ca0908f3a1ffb2822",
         "senselab.audio.tasks.embeddings.speechbrain_backend": "efcc375eda36a84423f2683c8391252af4feb868ea0b7e64c5c5c22e99de1d3d",
         "senselab.audio.tasks.embeddings.transformers": "64a791061dcb2cf0403a49d388abb8a0343e0b54ecd53364e39e3f3d5145101c",
-        "senselab.audio.tasks.embeddings.transformers_backend": "1220428dd0b6940e7438d6b4ca261fdc34d9dc670c5fa7691a0e7ae3045c18e1",
+        "senselab.audio.tasks.embeddings.transformers_backend": "43f27deca868300de89259e6d654f77af71c6f058c352e842ca0d3ab5cde8d50",
         "senselab.audio.tasks.enhancement.data.sepformer_memory": "417e8a63c6dc66a869f47b8597ec7c4dc10e9bc3f95ec6e7df2d42dd772eb54a",
         "senselab.audio.tasks.enhancement.speechbrain": "cb5e6e22541bfcc92890099ae2f2e24d3196a94f6d09910e09765d7a9464d607",
         "senselab.audio.tasks.enhancement.speechbrain_backend": "e2c281c4f6adb2d6550b02af1747ea7a4c0f74e48ef9f24a99bd31e6967ebe97",
@@ -55,12 +55,12 @@
         "senselab.audio.tasks.transformers_host": "9a9b3a227df50b23577e4321722f4dbf577ff2b31d967ad8ab9033af342c3323",
         "senselab.audio.tasks.voice_features.common": "1d10044694d41ed1ce226a0ae7363fcff63fdd7dae5a639c1163327740d439b5",
         "senselab.audio.tasks.voice_features.declaration": "ee6372fbb998900b72877e3a312574a1dc74588b089f64d3534fff9b3d8871f5",
-        "senselab.audio.tasks.voice_features.opensmile": "46ae9704494cb904f4fb1cb1079a8b07a066800ae4a004557f1fea96f6e3f893",
-        "senselab.audio.tasks.voice_features.opensmile_backend": "bc788ef22be342d4ac6298081d0dc92c6fa9dd74fc37dae1d654042fcec5101c",
-        "senselab.audio.tasks.voice_features.praat": "b7b4f18bd0905198af5276a971295447108c14dc2530c53c1e5b225cbcff63e8",
-        "senselab.audio.tasks.voice_features.praat_backend": "4f58e10e018add9433ab849841b046dfeb0ffd8d60ad7d070a9879ec3ee9d114",
+        "senselab.audio.tasks.voice_features.opensmile": "1278227b797edd8058d09398a623d057354b122072251f8a2678649c581ee327",
+        "senselab.audio.tasks.voice_features.opensmile_backend": "081512a523e5f887d3a48b5a8fffce9d22339453f2351253c14eba56170b39c1",
+        "senselab.audio.tasks.voice_features.praat": "96581b4656bf541c74ec12780caf444708f4b86ec66a6b50d1a044cedac26525",
+        "senselab.audio.tasks.voice_features.praat_backend": "eee3305f382f3191cc596c049859ef698d01b38d1838cf14a98f2b675321a3de",
         "senselab.float32": "8dcaac2b68cd22115edd9bf60f59bbc94bcbe672423f10245a861676b559740c",
-        "senselab.item_faults": "a0c4ee7fc5707f4c5428325d9ae22865fc8a71c376927fdcae56c19a137fe6c0",
+        "senselab.item_faults": "1b4cee15055bd7f0d75051ccde06bf1c2752c68f05ee97e49d19223b10b81fea",
         "senselab.labels.tasks.membership": "afe64aa770ba70c9c37a976c29e2d1d04822c34200dcd73ef81ca2b27cfee08f",
         "senselab.metrics.open_asr.normalizer": "35ccafe02983740e5190f6aa492e252fc224d33b50e50b2d63bf5a281f81a0fa",
         "senselab.metrics.tasks._detection": "dc1a6a8be5c40e7734cc1aafb2320416ac50d5fac3a358b9170bcc83554f58f8",
@@ -670,7 +670,7 @@
             ]
         },
         "audio.embeddings/speechbrain": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.audio.tasks.embeddings.common",
                 "senselab.audio.tasks.embeddings.speechbrain",
@@ -700,7 +700,7 @@
             ]
         },
         "audio.embeddings/transformers": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab.audio.tasks.embeddings.common",
                 "senselab.audio.tasks.embeddings.memory",
@@ -1230,7 +1230,7 @@
             ]
         },
         "audio.voice_features/opensmile": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.audio.tasks.voice_features.common",
                 "senselab.audio.tasks.voice_features.declaration",
@@ -1260,7 +1260,7 @@
             ]
         },
         "audio.voice_features/praat": {
-            "version": "4",
+            "version": "5",
             "sources": [
                 "senselab.audio.tasks.voice_features.common",
                 "senselab.audio.tasks.voice_features.declaration",

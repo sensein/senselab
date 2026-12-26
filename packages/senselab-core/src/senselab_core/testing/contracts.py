@@ -44,6 +44,7 @@ from senselab_worker.files import OUTPUT_DIR_KEY
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import thawed
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
     BackendSpec,
@@ -385,6 +386,10 @@ def contract_cases(
 Start = Callable[[TaskSpec, BackendSpec], AbstractContextManager[Any]]
 """Starts a worker of a backend for a task and stops it on exit: what `batch_invariance_cases` runs requests on."""
 
+NOT_REQUESTED: Final = "not-requested"
+"""The `Absent` cause of an output the call's params chose not to compute (`absent_causes.yaml`)."""
+ABSENT_FORMAT: Final = Absent.model_fields["format"].default
+"""The format tag of an `Absent` wire form."""
 LENGTH_CYCLE: Final = 4  # invariant: item i's audio is (1 + i % 4) contract lengths, so every batch mixes lengths
 """How many audio lengths the items of a batch-invariance case cycle through."""
 
@@ -408,8 +413,10 @@ def batch_invariance_cases(
     starts the backend's worker with `start` (`started_by` a `RealWorkers` runs it on its env and model),
     runs `max(sizes)` items alone and then in batches of each of `sizes` (`probed_sizes`), each request carrying the
     backend's default params as a pool call sends them (`backend_params`; its evidence records their
-    `catalogue.backend_params_digest`). Every item must succeed alone with every output port holding content
-    (`compare.holds_content`), and its batched outputs must agree with them under `thresholds` (the packaged run
+    `catalogue.backend_params_digest`). Every item must succeed alone and fill an output port, and every port must
+    hold content (`compare.holds_content`) on all but the backend's `empty_outputs_allowed` items, a port every item
+    answers `Absent` of cause `not-requested` being satisfied; its batched outputs must agree with them under
+    `thresholds` (the packaged run
     config's when None) by `compare`. An audio input is a prefix of `speech` (mono samples at `AUDIO_RATE`), the
     items' lengths cycling through `LENGTH_CYCLE` fractions of it; without `speech`, a tone of that many
     `AUDIO_FRAMES`.
@@ -465,13 +472,24 @@ def _batch_items(
     ]
 
 
+def _not_requested(value: object) -> bool:
+    """Whether wire form `value` is an `Absent` of cause `NOT_REQUESTED`: an output the params chose not to compute."""
+    return isinstance(value, Mapping) and value.get("format") == ABSENT_FORMAT and value.get("cause") == NOT_REQUESTED
+
+
 def _check_filled(outputs: Sequence[Mapping[str, Any]], allowed: int) -> None:
-    """Check that on every output port at most `allowed` of the items' `outputs` are empty.
+    """Check that each item fills a port, and that every port is filled on all but `allowed` of the items' `outputs`.
+
+    A port that every item answers `NOT_REQUESTED` is satisfied; any other `Absent` is empty.
 
     Raises:
-        AssertionError: naming the port and how many items left it empty.
+        AssertionError: naming the item that fills no port, or the port and how many items left it empty.
     """
+    for i, one in enumerate(outputs):
+        assert any(holds_content(value) for value in one.values()), f"item i{i} fills no output port alone"
     for port in sorted({port for one in outputs for port in one}):
+        if all(_not_requested(one.get(port)) for one in outputs):
+            continue
         empty = sum(1 for one in outputs if not holds_content(one.get(port)))
         assert empty <= allowed, (
             f"port {port!r} is empty for {empty} of {len(outputs)} items alone; the backend allows {allowed}"

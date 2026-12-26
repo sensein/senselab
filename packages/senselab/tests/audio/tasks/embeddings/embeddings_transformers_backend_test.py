@@ -423,7 +423,7 @@ def test_the_output_not_asked_for_is_absent(layers: str, pool: str) -> None:
     default = (layers, pool) == ("output", "mean")
     filled, empty = ("embedding", "layer_embeddings") if default else ("layer_embeddings", "embedding")
     absent = from_wire_form(outputs[empty])
-    assert isinstance(absent, Absent) and absent.cause == "not-measured"
+    assert isinstance(absent, Absent) and absent.cause == "not-requested"
     assert outputs[filled]["format"] == ("embedding@1.0" if default else "layer-embeddings@1.0")
 
 

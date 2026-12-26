@@ -1465,6 +1465,12 @@ imports no container library). `exclude_newer` is the day the lock was compiled.
 
 ### content
 
+`not-requested`: an output the call's params chose not to compute, one of a task's outputs that a param
+chooses between (`layer_embeddings` of `audio.embeddings` under the default pooling, `tracks` of
+`audio.voice_features` under `output="summary"`, and the reverse). It is not `not-measured`, which says the task has no
+method for the input: the batch-invariance case counts a port `not-requested` on every item as satisfied and
+`not-measured` as empty.
+
 `too-long`: a clip that `video.localize_events`' engine refuses as too long for its context even at the shortest window
 halving allows. The item cannot have the value at that setting, so it is a content absence and is reused.
 

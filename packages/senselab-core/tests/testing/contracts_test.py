@@ -511,6 +511,41 @@ def test_batch_invariance_fails_one_empty_item_unless_the_backend_allows_it() ->
     tolerant()
 
 
+def _absent(cause: str) -> dict[str, Any]:
+    return wire_form(Absent(cause_class="content", cause=cause))
+
+
+@pytest.mark.contract
+def test_batch_invariance_passes_a_port_not_requested_on_every_item_beside_a_filled_one() -> None:
+    """A port every item answers `not-requested` (the params chose another output) is satisfied, not empty."""
+    outputs = json.dumps({"value": "held", "other": _absent("not-requested")})
+    start = _fake_worker(FakeFaults(), {"outputs_json": outputs})
+    registry = _registry({"outputs": {"value": "sha256", "other": "sha256"}})
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2, 4), start=start)
+    case()
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("cause", ["not-measured", "no-audio"])
+def test_batch_invariance_fails_a_port_absent_on_every_item_for_a_content_cause(cause: str) -> None:
+    """A port every item answers with an `Absent` of any cause but `not-requested` is empty, and fails."""
+    outputs = json.dumps({"value": "held", "other": _absent(cause)})
+    start = _fake_worker(FakeFaults(), {"outputs_json": outputs})
+    registry = _registry({"outputs": {"value": "sha256", "other": "sha256"}})
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2, 4), start=start)
+    with pytest.raises(AssertionError, match="port 'other' is empty for 4 of 4 items"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_an_item_that_fills_no_port() -> None:
+    """Every port `not-requested` on an item leaves it filling none, and the case fails."""
+    start = _fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": _absent("not-requested")})})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=start)
+    with pytest.raises(AssertionError, match="item i0 fills no output port alone"):
+        case()
+
+
 @pytest.mark.contract
 def test_batch_invariance_fails_a_backend_answering_absent_for_every_item() -> None:
     """An `Absent` on every item holds no content, so the case fails however its batches agree."""
