@@ -153,6 +153,10 @@ NOTE: TypeAdapter[Unplaced | EncodeMode | Validation] = TypeAdapter(Unplaced | E
 """A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, or reply counts."""
 
 
+TIMED_OUT = "Timeout"
+"""The `type` of the failure record of a job whose call passed the pool's time limit (the profile's `request_s`)."""
+
+
 class FaultRecord(Frozen):
     """A job's failure: its fault class, the exception's type and message, whether it is a gap, whether it is charged.
 
@@ -214,14 +218,15 @@ class FaultRecord(Frozen):
     def from_pool(cls, fault: Mapping[str, Any], name: str) -> "FaultRecord":
         """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`).
 
-        A `policy` fault is content, or infrastructure when it is a gap. `name` is the type when the fault names none.
+        A `policy` fault is content, or infrastructure when it is a gap. `name` is the type when the fault names none,
+        and a call that passed its time limit is `TIMED_OUT`.
         """
         gap = bool(fault.get("gap", False))
         policy = FaultClass.INFRASTRUCTURE.value if gap else FaultClass.CONTENT.value
         kind = {"content": "content", "resource": "resource", "policy": policy}.get(str(fault.get("kind")))
         return cls.of(
             {
-                "type": fault.get("type") or name,
+                "type": TIMED_OUT if fault.get("reason") == "timeout" else fault.get("type") or name,
                 "message": str(fault.get("message", "")),
                 "fault": kind or FaultClass.INFRASTRUCTURE.value,
                 "gap": gap,
