@@ -38,7 +38,7 @@ class Place:
     times become times on the spans' clock. The joined result `placed` is on the coarsest `time_step_ns` of its
     elements, of the elements' type: `Intervals`, `Events` or `Transcript`, whose extent covers every element's. A
     result with no times is joined as it is. An `Absent` element adds nothing to `placed`, as an element that found
-    nothing adds nothing: `absent` tells them apart. It holds the spans whose element is absent, each labelled
+    nothing adds nothing: `absent` tells them apart. It holds the spans whose element is absent, each labeled
     `<class>:<cause>` (`content:not-measured`), and is empty when none is. With every element absent `placed` is the
     first's absence.
     """

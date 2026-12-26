@@ -83,7 +83,7 @@ class LocalizeEventsParams(TaskParams):
     instruction: str = Field(
         min_length=1,
         description="One sentence of what to list, as the prompt states it.",
-        examples=["List every interval in which the child shows one of the behaviours below."],
+        examples=["List every interval in which the child shows one of the behaviors below."],
         json_schema_extra={"contract_probe": "List when a picture is on screen, and the instant it first appears."},
     )
     labels: tuple[Label, ...] = Field(
@@ -174,7 +174,7 @@ class LocalizeEventsParams(TaskParams):
     span_keyed=("video",),
 )
 class LocalizeEvents:
-    """List when the labelled events of a closed set occur in one clip, as a video-language model answers.
+    """List when the labeled events of a closed set occur in one clip, as a video-language model answers.
 
     The item is one clip (a `Video`, or a `Video` with a span) and its source recording's audio (`multimodal.demux` of
     the source), of which the clip's span is taken as `signal.crop` takes it; an `Absent` audio (a video without sound)

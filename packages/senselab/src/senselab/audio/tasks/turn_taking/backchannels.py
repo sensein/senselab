@@ -40,7 +40,7 @@ class BackchannelsParams(TaskParams):
 class Backchannels:
     """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker, ordered by start.
 
-    `ipus` (stretches of one speaker's speech between pauses) and `turns` are labelled by speaker.
+    `ipus` (stretches of one speaker's speech between pauses) and `turns` are labeled by speaker.
     """
 
     inputs = {"ipus": Intervals, "turns": Intervals}

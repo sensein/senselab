@@ -40,8 +40,9 @@ class Changes:
     """Find where a value column of intervals changes from one row to the next.
 
     `changes` has a row per change, from the start of the last row with the old value to the start of the first with
-    the new one, labelled by the column, with the values `before` and `after`; rows are in time order, then in the
-    order of the columns. A missing reading (NaN) is no value: the reading before it is compared with the one after.
+    the new one, labeled by the column, with the values `before` and `after`; rows are in time order, then in the
+    order of the columns. Values are compared with exact `!=`, so any difference, floating-point jitter included, is a
+    change. A missing reading (NaN) is no value: the reading before it is compared with the one after.
     The rows of `measures` must be in order of their starts.
     """
 

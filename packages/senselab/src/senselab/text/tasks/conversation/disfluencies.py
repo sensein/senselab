@@ -69,7 +69,7 @@ class Disfluencies:
     """Find the disfluencies in what each speaker said, over the times of their words.
 
     A segment of `transcript` is what one speaker said in one turn, and `speakers` says who: `text.turns` writes both.
-    Backchannels are left out. `disfluencies` has one row per event, in start order, labelled `filled_pause_uh`,
+    Backchannels are left out. `disfluencies` has one row per event, in start order, labeled `filled_pause_uh`,
     `filled_pause_um`, `filled_pause_other`, `repetition` (words said again at once, filled pauses between them
     skipped), `cutoff` (a word that breaks off) or `prolongation`. Its `turn` is the segment, `word` the place of its
     first word there and `words` how many it spans; a filled pause has the silence `pause_before_s` and

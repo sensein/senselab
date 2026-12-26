@@ -66,7 +66,7 @@ class AsrAgreementParams(TaskParams):
     )
     filler_words: tuple[str, ...] = Field(
         default_factory=lambda: tuple(packaged()["filler_words"]),
-        description="Normalised words left out of both transcripts. Omitted, the packaged English hesitations.",
+        description="Normalized words left out of both transcripts. Omitted, the packaged English hesitations.",
     )
     low_confidence_threshold: float = Field(
         default_factory=lambda: float(packaged()["low_confidence_threshold"]),
@@ -80,7 +80,7 @@ class AsrAgreementParams(TaskParams):
     def _are_normalised(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         bad = [w for w in value if tokens(w) != [w]]
         if bad:
-            raise ValueError(f"filler words {bad} are not single normalised words, so none would ever match")
+            raise ValueError(f"filler words {bad} are not single normalized words, so none would ever match")
         return value
 
 
