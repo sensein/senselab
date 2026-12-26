@@ -346,7 +346,7 @@ ABOUT: dict[str, About] = {
         questions=("who-is-speaking-and-when",),
         outputs={
             "backchannels": Output(
-                measures="The short stretches of one speaker's speech that fall inside another speaker's turn.",
+                measures="Short stretches of one speaker's speech whose midpoint lies inside another speaker's turn.",
                 units="Speaker labels; `start_ns`/`end_ns`, integer nanoseconds on the recording's clock.",
                 resolution="One row per backchannel.",
             )
@@ -387,7 +387,8 @@ ABOUT: dict[str, About] = {
                 (
                     "opportunities",
                     "OPPORTUNITY_COLUMNS",
-                    "The moments a listener is projected to give a backchannel, and whether one answered.",
+                    "The moments a listener is projected to give a backchannel, and whether one answered; absent "
+                    "when the frames were made with `backchannel=False`.",
                     "A probability and a row number",
                     "One row per opportunity, at 100 ms frames.",
                 ),

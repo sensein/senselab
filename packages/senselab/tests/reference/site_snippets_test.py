@@ -1,9 +1,14 @@
-"""Every Python snippet on the docs pages plans: calls and runs are planned over a temporary tree, never run."""
+"""Every Python snippet on the docs pages plans: calls and runs are planned over a temporary tree, never run.
+
+A run gives a `ResultSet` of sample outputs and one fault, so code that reads results runs too, and the rate and
+channels of each file are followed to the tasks that take mono 16 kHz audio. What this cannot see: GPU memory, token
+limits, and faults and real values of a model.
+"""
 
 import re
 import shutil
 import wave
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -13,10 +18,16 @@ import numpy
 import pytest
 from senselab._api import facade
 from senselab._api.call import ConfiguredTask
+from senselab._api.information import ABOUT
 from senselab.reference import _site, _specs
+from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.graph import split
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
+from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.planner import plan as real_plan
 from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
@@ -46,20 +57,96 @@ def _snippets() -> dict[str, str]:
     }
 
 
+Shape = tuple[float, int]
+"""The sampling rate and channel count of an audio value."""
+
+
+def _check_shape(task: str, shape: Shape | None) -> None:
+    """Fail when `task` takes mono 16 kHz audio and `shape` is another."""
+    if shape is not None and any("mono 16 kHz" in limit for limit in ABOUT[task].limits):
+        assert shape == (16000, 1), f"{task} takes mono 16 kHz audio, the snippet gives {shape}"
+
+
+def _converted(task: str, params: Any, shape: Shape | None) -> Shape | None:  # noqa: ANN401 - a params mapping
+    """Return the shape of what `task` gives from audio of `shape`."""
+    if shape is None:
+        return None
+    rate, channels = shape
+    given = params if isinstance(params, Mapping) else dict(params)
+    if task == "signal.resample":
+        return given["target_rate"], channels
+    if task == "signal.channels":
+        return rate, len(given["channels"]) if given["op"] in ("select", "rereference") else 1
+    return shape
+
+
+def _shape_of(value: object) -> Shape | None:
+    rate = getattr(value, "sampling_rate", None)
+    return None if rate is None else (rate, len(getattr(value, "channels")))  # noqa: B009 - an untyped value
+
+
+def _file_shape(value: object) -> Shape | None:
+    value = getattr(value, "value", value)  # a record holds a path as a value input
+    if not isinstance(value, str) or not value.endswith(".wav"):
+        return None
+    with wave.open(value, "rb") as found:
+        return found.getframerate(), found.getnchannels()
+
+
+def _check_pipeline(plan: Any, records: list[Record]) -> None:  # noqa: ANN401 - a `Plan`
+    """Follow each record's audio shape through the plan's nodes, checking what each task takes."""
+    graph = plan.graph
+    for record in records:
+        shapes = {f"input.{port}": _file_shape(value) for port, value in record.inputs.items()}
+        waiting = list(graph.nodes)
+        while waiting:
+            known = {e.target for e in graph.edges if e.source.startswith("input.") or e.source in shapes}
+            ready = [n for n in waiting if all(e.target in known for e in graph.edges if split(e.target)[0] == n.id)]
+            assert ready, "the plan's nodes have no order"
+            for node in ready:
+                feeds = [e.source for e in graph.edges if split(e.target)[0] == node.id]
+                shape = next((shapes[s] for s in feeds if shapes.get(s) is not None), None)
+                _check_shape(node.task, shape)
+                made = _converted(node.task, node.node.params, shape)
+                for port in REGISTRY.spec(node.task).outputs:
+                    shapes[f"{node.id}.{port}"] = made
+                waiting.remove(node)
+
+
+def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Plan`
+    """Return a sample of every graph output for each record, and one more record that failed."""
+    tasks = {node.id: node.task for node in plan.graph.nodes}
+    outputs: dict[str, object] = {}
+    for name, ref in plan.graph.outputs.items():
+        node, port = split(ref)
+        kind = REGISTRY.spec(tasks[node]).outputs[port]
+        if kind == "RegularSeries":  # audio, as the run's JSON form holds it
+            outputs[name] = wire_form(Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000))
+        else:
+            outputs[name] = WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {}
+    fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
+    return ResultSet([*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)])
+
+
 class _Called:
     """A single call's result: a sample value on each output port, on the clock of the call's inputs.
 
-    An output declared `like` an input is that input, so it has its class.
+    An output declared `like` an input is that input; audio that `signal.resample` or `signal.channels` gives has the
+    rate and channels they give.
     """
 
-    def __init__(self, task: str, inputs: dict[str, Any], clock: str | None) -> None:
+    def __init__(self, task: str, params: Any, inputs: dict[str, Any], clock: str | None) -> None:  # noqa: ANN401
         spec = REGISTRY.spec(task)
         self.outputs: dict[str, Any] = {}
         for port, kind in spec.outputs.items():
             if port in spec.like:
                 like = inputs[spec.like[port]]
-                is_file = isinstance(like, (str, Path)) and Path(like).suffix in (".wav", ".flac")
-                self.outputs[port] = _value(WIRE_INPUTS["Audio"]("a", port)) if is_file else like
+                shape = _converted(task, params, _shape_of(like))
+                if shape is None:
+                    self.outputs[port] = like
+                else:
+                    rate, channels = shape
+                    self.outputs[port] = Audio.from_array(numpy.zeros((channels, int(rate)), numpy.float32), rate)
                 continue
             if kind not in WIRE_INPUTS:
                 self.outputs[port] = _Result()
@@ -95,12 +182,13 @@ class _Result:
         return iter(())
 
 
-def _wav(path: Path) -> None:
+def _wav(path: Path, rate: int = 16000, channels: int = 1) -> None:
     with wave.open(str(path), "wb") as out:
-        out.setnchannels(1)
+        out.setnchannels(channels)
         out.setsampwidth(2)
-        out.setframerate(16000)
-        out.writeframes((8000 * numpy.sin(numpy.arange(16000) / 6)).astype("<i2").tobytes())
+        out.setframerate(rate)
+        samples = (8000 * numpy.sin(numpy.arange(rate) / 6)).astype("<i2")
+        out.writeframes(numpy.repeat(samples, channels).tobytes())
 
 
 def _write(path: Path) -> None:
@@ -115,14 +203,20 @@ def _write(path: Path) -> None:
 
 
 def _tree(root: Path, code: str) -> None:
-    """Write every file `code` names, a plain folder of recordings and of videos, and a BIDS-like tree."""
+    """Write every file `code` names, a plain folder of recordings and of videos, and a BIDS-like tree.
+
+    A file whose name says stereo, and the second of the recordings, are stereo at 44.1 kHz.
+    """
     for name in FILE.findall(code):
         _write(root / name)
+        if "stereo" in name:
+            _wav(root / name, 44100, 2)
     for n in (1, 2):
         _write(root / "recordings" / f"clip{n}.wav")
         _write(root / "videos" / f"clip{n}.mp4")
         _write(root / "study" / f"sub-0{n}" / "audio" / f"sub-0{n}_task-read_audio.wav")
         _write(root / "study" / f"sub-0{n}" / "video" / f"sub-0{n}_task-read_video.mp4")
+    _wav(root / "recordings" / "clip2.wav", 44100, 2)
 
 
 def _values(page: str) -> dict[str, Any]:
@@ -147,9 +241,11 @@ def planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         plans.append(real_plan(target, dataset, **{**kwargs, "hardware": HOST}))
         return plans[-1]
 
-    def run(target: Any, dataset: Any = None, **kwargs: Any) -> _Result:  # noqa: ANN401
-        facade.plan(target, dataset, **kwargs)
-        return _Result()
+    def run(target: Any, dataset: Any = None, **kwargs: Any) -> ResultSet:  # noqa: ANN401
+        plan = facade.plan(target, dataset, **kwargs)
+        records = [Record(id="call", inputs={})] if dataset is None else list(dataset.records())
+        _check_pipeline(plan, records)
+        return _ran(plan, records)
 
     def call(task: ConfiguredTask, inputs: dict[str, Any]) -> _Called:
         bound = task._call(inputs)  # noqa: SLF001
@@ -157,7 +253,9 @@ def planned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         values = {port: bind_input(port, task.spec.inputs[port], value)[1] for port, value in bound.inputs.items()}
         anchors = [getattr(v, "anchor", None) for v in values.values()]
         clocks = [a.clock_id for a in anchors if a is not None]
-        return _Called(task.name, dict(bound.inputs), clocks[0] if clocks else None)
+        for value in values.values():
+            _check_shape(task.name, _shape_of(value))
+        return _Called(task.name, bound.params, values, clocks[0] if clocks else None)
 
     def download(repo: str, filename: str, **kwargs: object) -> str:
         _write(tmp_path / "dataset" / filename)

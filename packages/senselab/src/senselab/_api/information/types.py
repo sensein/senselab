@@ -45,9 +45,10 @@ class About(_Record):
 
 
 class PipelineAbout(_Record):
-    """What a packaged pipeline is for: the `questions` it answers, the research `need`, its `steps` and `outputs`."""
+    """What a packaged pipeline is for: its `questions`, the research `need`, its `steps`, `outputs` and `limits`."""
 
     questions: tuple[str, ...]
     need: str
     steps: str
     outputs: dict[str, Output]
+    limits: tuple[str, ...] = ()

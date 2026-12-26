@@ -219,6 +219,7 @@ def pipeline_entries() -> list[dict[str, Any]]:
                 "questions": list(about.questions),
                 "need": about.need,
                 "steps": about.steps,
+                "limits": list(about.limits),
                 "inputs": pipeline["inputs"],
                 "outputs": {p: output_entry(t, about.outputs[p]) for p, t in pipeline["outputs"].items()},
                 "listing": pipeline["listing"],

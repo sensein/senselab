@@ -8,7 +8,8 @@ step never reruns the early ones.
 
 ## Building your own
 
-`sl.Pipeline` chains any tasks. This one resamples each recording to 16 kHz and transcribes it. `pipeline.map` over a
+`sl.Pipeline` chains any tasks. This one mixes each recording to mono,
+resamples it to 16 kHz and transcribes it. `pipeline.map` over a
 list input runs the steps once per record:
 
 ```python
@@ -18,7 +19,8 @@ import senselab as sl
 
 pipeline = sl.Pipeline("transcribe_at_16k")
 audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
-rated = pipeline.add(sl.signal.Resample(target_rate=16000), series=audio)
+mono = pipeline.add(sl.signal.Channels(op="mean"), series=audio)
+rated = pipeline.add(sl.signal.Resample(target_rate=16000), series=mono.out.channels)
 asr = pipeline.add(sl.audio.SpeechToText(), audio=rated.out.series)
 pipeline.output(transcript=asr.out.transcript)
 assert not sl.validate(pipeline)

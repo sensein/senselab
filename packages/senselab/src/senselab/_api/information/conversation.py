@@ -15,6 +15,8 @@ def _speakers(measures: str, units: str) -> Output:
     return _rows(measures, units, "One row per speaker.")
 
 
+_MEMORY = "The whole transcript is held in memory, so memory use grows with its length."
+
 ABOUT: dict[str, About] = {
     "text.turns": About(
         questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),
@@ -37,6 +39,7 @@ ABOUT: dict[str, About] = {
         },
         use="Turning a timed transcript and a diarization into turns, for talk time and other conversation measures.",
         limits=(
+            _MEMORY,
             "Needs a transcript with word times, and speaker spans on the same clock.",
             "The packaged backchannel words are for English; another language is read with them without a warning.",
         ),
@@ -56,10 +59,14 @@ ABOUT: dict[str, About] = {
         },
         use="Counting questions, directives and agreements in interviews and clinical conversations.",
         limits=(
+            _MEMORY,
             "On 1,594 human-tagged utterances of American English telephone conversations, `rules` matches the human's "
             "act for 88.5% and `vllm` for 90.7%; `statement` for every utterance would match 60.7%. Expect less on "
             "recognized speech.",
             "Agreements are often taken for backchannels, mostly by `rules`.",
+            "In a transcript without punctuation a whole turn is one utterance, and with `vllm` a turn too long for "
+            "the model fails the whole conversation.",
+            "The test corpus is public and the `vllm` model may have seen it, so its figure may be too high.",
             "The rules, word lists and sentence-final marks are for English; another language is labeled with them "
             "without a warning.",
         ),
@@ -84,6 +91,7 @@ ABOUT: dict[str, About] = {
         },
         use="Measuring fluency in conversational speech.",
         limits=(
+            _MEMORY,
             "Finds only what the transcript holds: a recognizer that drops filled pauses leaves them uncounted.",
             _ENGLISH,
         ),
@@ -104,7 +112,11 @@ ABOUT: dict[str, About] = {
             ),
         },
         use="Describing how each speaker manages a conversation in words.",
-        limits=("Counts come from word lists, which do not read meaning or context.", _ENGLISH),
+        limits=(
+            _MEMORY,
+            "Counts come from word lists, which do not read meaning or context.",
+            _ENGLISH,
+        ),
         backends=_NUMPY,
     ),
     "labels.floor_transfers": About(

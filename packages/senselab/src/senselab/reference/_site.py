@@ -511,6 +511,7 @@ def pipelines_section(document: Mapping[str, Any]) -> str:
         )
         inputs = ", ".join(f"`{port}` ({t})" for port, t in p["inputs"].items())
         answers = ", ".join(f"[{asked[q]}](index.html#{q})" for q in p["questions"])
+        limits = "".join(f"\n- {limit}" for limit in p["limits"])
         sections.append(
             f"""<a id="{p["name"]}"></a>
 
@@ -526,6 +527,8 @@ Input: {inputs}.
 
 {outputs}
 
+{f"**Limits:**{chr(10)}{limits}" if limits else ""}
+
 {_code(_pipeline_example(p))}
 
 The graph it builds:
@@ -536,21 +539,32 @@ The graph it builds:
 
 
 def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
-    """Return the packaged pipeline run over a folder of files: nested in a pipeline that maps the recordings."""
+    """Return the packaged pipeline run over a folder of files: nested in a pipeline that maps the recordings.
+
+    Audio recordings are first mixed to mono and resampled to 16 kHz.
+    """
     name = pipeline["name"]
     example = getattr(importlib.import_module(f"senselab.pipelines.{name}"), "EXAMPLE", None)
     imports = "" if example is None else "from senselab_core.runtime.layers import load_profile\n"
     config = "" if example is None else f'load_profile("run", "default", overrides={example!r})'
     ((port, kind),) = pipeline["inputs"].items()
     folder, suffix = ("videos", "mp4") if kind == "Video" else ("recordings", "wav")
+    mapped = f'batch.map(batch.input("{port}", "list[{kind}]"))'
+    converted = ""
+    if kind == "Audio":
+        converted = (
+            f'mono = batch.add(sl.signal.Channels(op="mean"), series={mapped})\n'
+            "rated = batch.add(sl.signal.Resample(target_rate=16000), series=mono.out.channels)\n"
+        )
+        mapped = "rated.out.series"
     outputs = ", ".join(f"{out}=found.out.{out}" for out in pipeline["outputs"])
     first = next(iter(pipeline["outputs"]))
     return (
         "from pathlib import Path\n\n"
         f"import senselab as sl\n{imports}from senselab.pipelines import {name}\n\n"
         f'batch = sl.Pipeline("{name}_over_files")\n'
-        f"found = batch.add({name}.build({config}), "
-        f'{port}=batch.map(batch.input("{port}", "list[{kind}]")))\n'
+        f"{converted}"
+        f"found = batch.add({name}.build({config}), {port}={mapped})\n"
         f"batch.output({outputs})\n"
         f'files = sorted(Path("{folder}").glob("*.{suffix}"))\n'
         f'dataset = sl.Dataset.from_records([{{"id": p.stem, "inputs": {{"{port}": str(p)}}}} for p in files])\n'

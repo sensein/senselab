@@ -34,7 +34,8 @@ transcript = sl.audio.speech_to_text(audio, language="en").outputs["transcript"]
 
 ## Many recordings
 
-List the files of a folder as records, configure the task once and run it over them:
+List the files of a folder as records and run a pipeline over them. It mixes each recording to mono and resamples it
+to 16 kHz before `audio.diarize`, so stereo and 44.1 kHz files work:
 
 ```python
 from pathlib import Path
@@ -43,7 +44,14 @@ import senselab as sl
 
 files = sorted(Path("recordings").glob("*.wav"))
 dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"audio": str(p)}} for p in files])
-results = sl.run(sl.audio.Diarize(), dataset)
+
+pipeline = sl.Pipeline("who_speaks")
+audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+mono = pipeline.add(sl.signal.Channels(op="mean"), series=audio)
+rated = pipeline.add(sl.signal.Resample(target_rate=16000), series=mono.out.channels)
+turns = pipeline.add(sl.audio.Diarize(), audio=rated.out.series)
+pipeline.output(turns=turns.out.turns)
+results = sl.run(pipeline, dataset)
 ```
 
 A tree laid out like [BIDS](https://bids.neuroimaging.io), such as `study/sub-01/audio/sub-01_task-read_audio.wav`,
@@ -69,7 +77,14 @@ import senselab as sl
 
 files = sorted(Path("recordings").glob("*.wav"))
 dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"audio": str(p)}} for p in files])
-results = sl.run(sl.audio.Diarize(), dataset)
+
+pipeline = sl.Pipeline("who_speaks")
+audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+mono = pipeline.add(sl.signal.Channels(op="mean"), series=audio)
+rated = pipeline.add(sl.signal.Resample(target_rate=16000), series=mono.out.channels)
+turns = pipeline.add(sl.audio.Diarize(), audio=rated.out.series)
+pipeline.output(turns=turns.out.turns)
+results = sl.run(pipeline, dataset)
 
 with open("turns.csv", "w", newline="") as out:
     rows = csv.writer(out)

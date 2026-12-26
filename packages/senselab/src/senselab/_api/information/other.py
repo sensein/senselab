@@ -27,6 +27,17 @@ def _agreed(over: str, resolution: str) -> Output:
     )
 
 
+_ROTATED = (
+    "A video stored with a rotation mark, as phones often record, is read sideways for now: run `video.standardize` "
+    "first ([#921](https://github.com/sensein/senselab/issues/921))."
+)
+_SILENT = (
+    "On silent video, times were mostly wrong with frames of 960x544 or more, without a warning; at 640x360 they were "
+    "mostly right, though a reply can still be made up, and sizes between were not measured "
+    "([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter against the video."
+)
+_REDUCE = 'Reduce a larger video first with `sl.video.standardize(video, profile="transient", resolution=640)`.'
+
 ABOUT: dict[str, About] = {
     "text.pii_spans": About(
         questions=("private-information",),
@@ -169,7 +180,10 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Making videos from many phones and cameras readable the same way before analysis.",
-        limits=("Re-encoding loses some image quality; analyze the original when that matters.",),
+        limits=(
+            "Re-encoding loses some image quality: analyze the original when that matters, except a video stored with "
+            "a rotation mark, which this turns upright.",
+        ),
         backends={
             "libx264": "Encodes on the CPU, the default.",
             "nvenc": "Encodes on an NVIDIA GPU, faster for many videos.",
@@ -198,6 +212,9 @@ ABOUT: dict[str, About] = {
             "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
             "pipeline does this).",
             "Needs a GPU served by vLLM.",
+            _SILENT,
+            _REDUCE,
+            _ROTATED,
         ),
         backends={"vllm": "Qwen3-Omni 30B served by vLLM, in its own environment; the only backend."},
     ),
@@ -259,6 +276,7 @@ ABOUT: dict[str, About] = {
             "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been "
             "checked on recorded calls.",
             "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
+            _ROTATED,
         ),
         backends={"pyav": "The only backend: PyAV, in its own environment."},
     ),
@@ -283,6 +301,7 @@ ABOUT: dict[str, About] = {
             "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
             "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
             "Tiles are not detected: without boxes you give, `tiles` is absent.",
+            _ROTATED,
         ),
         backends={"pyav": "The only backend: PyAV, in its own environment; no model."},
     ),
@@ -314,6 +333,7 @@ ABOUT: dict[str, About] = {
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
             "The `transformers` backend on a GPU can describe the same frame differently from run to run.",
+            _ROTATED,
         ),
         backends={
             "transformers": "Qwen3-VL 4B through transformers, on a GPU, Apple silicon or a CPU.",
@@ -331,7 +351,10 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Clustering, searching or classifying video clips, and features for models of behavior.",
-        limits=("Each clip must be the model's length; window and crop a longer video first.",),
+        limits=(
+            "Each clip must be the model's length; window and crop a longer video first.",
+            _ROTATED,
+        ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
     ),
 }
@@ -371,6 +394,12 @@ PIPELINES: dict[str, PipelineAbout] = {
         need="Find when the events of a label set written for the study happen across a whole video.",
         steps="Standardizes the video, takes its soundtrack, cuts the video into overlapping windows, asks the "
         "video-language model for the events in each window, and joins the answers on the video's timeline.",
+        limits=(
+            "The answers come from a language model: check them against human annotation before use.",
+            _SILENT,
+            "The pipeline keeps the source size: its `Standardize` step gets no `resolution`, and its config cannot "
+            "set one. " + _REDUCE,
+        ),
         outputs={
             "segments": Output(
                 measures="When each labeled event occurs over the whole video.",
@@ -396,6 +425,9 @@ PIPELINES: dict[str, PipelineAbout] = {
             ),
         },
         steps="Diarizes each recording and merges every speaker's turns into one track of voice.",
+        limits=(
+            "Takes mono 16 kHz audio and converts nothing itself; convert other recordings first, as the example does.",
+        ),
     ),
 }
 """What each packaged pipeline is for, by module name."""
