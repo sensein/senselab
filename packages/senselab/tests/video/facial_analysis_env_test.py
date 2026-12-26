@@ -19,6 +19,8 @@ import pytest
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.video.tasks.tiles.opencv_backend  # noqa: F401 - these declare the backends
+from senselab.video.tasks import gaze
+from senselab.video.tasks.facial_affect.settings import packaged_settings
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -38,8 +40,19 @@ FPS, FRAMES, OFF = 10, 45, 30
 TILES = ((4, 182), (644, 182))
 SIZE = (632, 356)
 """The drawn tiles: their left and top, and their width and height."""
-CLOSE = 1e-2
-"""How near 1.x a measure is, relative and absolute. It is not fitted."""
+CLOSE = {
+    "cpu": {"deg": 5e-3, "cm": 5e-3, "1": 5e-4, "s": 1e-6},
+    "cuda": {"deg": 1e-2, "cm": 1e-2, "1": 1e-2, "s": 1e-6},
+}
+"""How far from 1.x a measure may be, by the device it ran on and the unit of its column. Landmarks run on the CPU."""
+NAMES_1X = {
+    **{f"head_t{axis}": f"head_{axis}" for axis in "xyz"},
+    "face_w": "face_width",
+    "face_h": "face_height",
+}
+"""1.x's names of the columns that differ by more than `bs_` before or `_deg` after."""
+ONLY_1X = {"geometry": set[str](), "affect": {"gaze_angle"}}
+"""The columns of 1.x's tables that 2.x has none for: the angle of the gaze is that of its pitch and yaw."""
 MAKE = f"""
 import sys
 
@@ -281,6 +294,56 @@ def _by_tile(found: Intervals) -> Measured:
     }
 
 
+def _from_1x(columns: dict[str, list[float | None]], table: str, sides: tuple[int, int]) -> dict[str, numpy.ndarray]:
+    """1.x's columns of one tile as 2.x has them: its names, and in `affect` its shares, presence and missing score.
+
+    `sides` are the tile's width and height as the affect model sees it: 1.x's face boxes there are in those pixels.
+    """
+    out = {
+        NAMES_1X.get(name, name.removeprefix("bs_").removesuffix("_deg")): numpy.array(values, dtype=float)
+        for name, values in columns.items()
+    }
+    if table == "affect":
+        score = out["face_score"]
+        out["face_present"] = (score > 0).astype(float)
+        out["face_score"] = numpy.where(score > 0, score, numpy.nan)
+        for side, names in zip(sides, (("face_x", "face_width"), ("face_y", "face_height")), strict=True):
+            out.update({name: out[name] / side for name in names if name in out})
+    return out
+
+
+def far_from_1x(
+    found: dict[str, list[Intervals]], items: list[dict[str, Any]], bounds: dict[str, dict[str, float]]
+) -> tuple[dict[str, float], list[str]]:
+    """The largest difference of each column from 1.x's, and what is amiss: a column only one has, or one too far.
+
+    `found` are the tables of 2.x whose columns are together those of one of 1.x's, `items` the tiles of the golden,
+    `bounds` how far a column may be, by table and unit.
+    """
+    width = packaged_settings().tile_width
+    scale = min(1.0, width / max(item["box"][2] for item in items))
+    apart: dict[str, float] = {}
+    amiss: list[str] = []
+    for table, tables in found.items():
+        units = {n: u for t in tables for n, u in zip(t.value_names, t.value_units, strict=True)} | {"time_s": "s"}
+        measured = [_by_tile(t) for t in tables]
+        for tile, item in zip(("T0", "T1"), items, strict=True):
+            ours = {n: v for m in measured for n, v in m[tile].items()}
+            ours["time_s"] = tables[0].start_ns[tables[0].label == tile] / 1e9
+            theirs = _from_1x(item[table], table, (round(item["box"][2] * scale), round(item["box"][3] * scale)))
+            amiss += [f"{table}.{n}: not in both" for n in set(ours) ^ (set(theirs) - ONLY_1X[table])]
+            for name in ours.keys() & theirs.keys():
+                key, a, b = f"{table}.{name}", ours[name], theirs[name]
+                if a.shape != b.shape or not numpy.array_equal(numpy.isnan(a), numpy.isnan(b)):
+                    amiss.append(f"{key}: other rows, or missing in other rows, of {tile}")
+                    continue
+                far = float(numpy.nan_to_num(numpy.abs(a - b)).max())
+                apart[key] = max(apart.get(key, 0.0), far)
+                if far > bounds[table][units[name]]:
+                    amiss.append(f"{key}: {far:.2g} {units[name]} apart in {tile}")
+    return apart, sorted(amiss)
+
+
 def _check_faces(measured: Measured) -> None:
     """Every frame is a row; the first tile always has a face, the second until its camera is off."""
     first, second = measured["T0"]["face_present"], measured["T1"]["face_present"]
@@ -369,31 +432,21 @@ def test_the_landmark_worker_opens_no_connection(hold_s: str, ends: str, runs: R
 def test_the_measures_are_those_of_1x(
     runs: Runs, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
-    """At the call's own rate, so both read every frame: the tiles, and each measure 1.x and 2.x share, agree."""
+    """At the call's own rate, so both read every frame: each column of 1.x but `ONLY_1X` is there, within `CLOSE`."""
     python = reference_python(VARIABLE, MARK_1X, ONE_X_MODULE)
     out = tmp_path / "reference.json"
     device = "cuda" if runs.real_worker.device == "cuda" else "cpu"
     golden = run_golden(python, GENERATOR, runs.call, len(TILES), out, str(float(FPS)), device)
     tiles = runs.rows("video.tiles", "tiles")
     assert tiles.values is not None and tiles.values[:, :4].tolist() == [t["box"] for t in golden["items"]]
-    apart: dict[str, float] = {}
-    for task, port, table in (
-        ("video.face_landmarks", "faces", "geometry"),
-        ("video.facial_affect", "affect", "affect"),
-    ):
-        measured = _by_tile(runs.rows(task, port))
-        for ours, theirs in zip(measured.values(), golden["items"], strict=True):
-            columns = theirs[table]
-            named = {n: next((c for c in (n, f"{n}_deg", f"bs_{n}") if c in columns), None) for n in ours}
-            assert sum(c is not None for c in named.values()) > len(ours) / 2, sorted(columns)
-            for column, reference in named.items():
-                if reference is not None and column != "face_score":
-                    expected = numpy.array(columns[reference], dtype=float)
-                    difference = numpy.nan_to_num(numpy.abs(ours[column] - expected))
-                    key = f"{table}.{column}"
-                    apart[key] = max(apart.get(key, 0.0), float(difference.max()))
-                    if column not in ("face_x", "face_y") or table == "geometry":
-                        numpy.testing.assert_allclose(ours[column], expected, CLOSE, CLOSE, err_msg=key)
-    worst = sorted(apart.items(), key=lambda kv: -kv[1])[:8]
+    faces = runs.outputs("video.face_landmarks")[0]["faces"]
+    [looks] = gaze.handle(None, [{"id": "a", "inputs": {"faces": faces}}], {})
+    found = {
+        "geometry": [_intervals(faces), _intervals(looks["outputs"]["gaze"])],
+        "affect": [runs.rows("video.facial_affect", "affect")],
+    }
+    apart, amiss = far_from_1x(found, golden["items"], {"geometry": CLOSE["cpu"], "affect": CLOSE[device]})
+    worst = sorted(apart.items(), key=lambda kv: -kv[1])
     record_property("largest_differences", str(worst))
-    print(f"parity with 1.x on {device}: largest absolute differences {worst}")
+    print(f"differences from 1.x on {device}, largest first: {worst}")
+    assert not amiss, amiss

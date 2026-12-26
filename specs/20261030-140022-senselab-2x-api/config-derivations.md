@@ -1819,10 +1819,14 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 
 ### Bounds
 
-- `CLOSE` 1e-2, relative and absolute, is a **placeholder**: agreement with 1.x has not been measured on the cluster. On an
-  M1 CPU, over this call, the workers of both, in 1.x's envs with `mediapipe` 0.10.33, differed by at most 3.4e-6 on 63
-  landmark measures and 2.5e-6 on 35 affect measures. The test prints the largest differences, from which the bound is to
-  be replaced.
+- `CLOSE`, an absolute difference by unit. On a cluster CPU (job 34665908) the largest differences from 1.x were 2.1e-3
+  degrees (`gaze_yaw` of affect) and 2.2e-4 for a measure without unit (`AU25`). The `cpu` bounds are twice these, rounded
+  up: 5e-3 degrees and 5e-4. That run did not compare the face box, presence and score of affect, the head position, the
+  size of the landmarks' face box, the times or `video.gaze`. On an M1 CPU, all 114 columns were compared in 1.x's envs,
+  with `mediapipe` 0.10.33, and differed by at most 4.2e-5 (`gaze_pitch`), so the same bounds are used for them. The 5e-3 cm of the
+  head position is chosen like the degrees; it was equal there. Times are compared to 1e-6 s, for rounding in float64.
+- `CLOSE["cuda"]`, 1e-2 for each unit but the time, is a **placeholder**: no run on a GPU has been compared. It is for the
+  affect model alone, since the landmarks always run on the CPU.
 - 0.9 of the frames that show a face give one, and one frame of delay when a camera goes off: chosen, not measured. The
   delay allows for a tracker that holds a face for a frame.
 - A tile found is at least 0.95 of the drawn side. The border inset takes 0.012 of the short side at each end, so about
@@ -1858,7 +1862,7 @@ and runs one `nms` on the tier's device, and ends with exit 3 if that fails. 1.x
 the env inputs above). `HF_HUB_DISABLE_TELEMETRY` stops the Hub client's reports on its transfers.
 
 3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
-as a **placeholder**: neither run has been made.
+as a **placeholder**: the CPU run fits them, and the GPU run has not been made.
 
 ## scripts/data/license_policy.yaml (facial analysis)
 
