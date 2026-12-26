@@ -33,8 +33,9 @@ def _in_process(task: TaskSpec, backend: BackendSpec) -> Iterator[HostWorker]:  
 
 @pytest.mark.contract
 def test_the_tasks_whose_outputs_need_content_declare_forms() -> None:
-    """Quality control, imputation, regularization and placing report faults, gaps and absences only of such inputs."""
-    assert {"qc", "impute", "regularize", "place"} <= {label.split("/")[0].split(".")[-1] for label in FORMED}
+    """Faults, gaps, absences, overlaps and disfluencies are reported only of an input that has them."""
+    needed = {"qc", "impute", "regularize", "place", "overlaps", "disfluencies"}
+    assert needed <= {label.split("/")[0].split(".")[-1] for label in FORMED}
 
 
 @pytest.mark.contract
