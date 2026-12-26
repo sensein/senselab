@@ -1,15 +1,9 @@
 format: facial-affect-settings@1.0
-# The frames analysed per second when the call names no rate; every frame of a slower video.
+# What each key means is said by its field in video/tasks/facial_affect/settings.py.
 max_fps: 2.0
-# Width in pixels the widest tile is scaled down to.
 tile_width: 480
-# The most tiles in one forward pass; an item's tiles alone are batched together, and only those of one size.
 batch_size: 16
-# The most pixels in one forward pass, whatever the shape of the tiles; one tile with more is read alone.
 batch_pixels: 2073600
-# The face detector's score below which a face is not one.
 face_detection_threshold: 0.5
-# Two found boxes with a larger intersection over union than this are one face.
 face_overlap: 0.4
-# The side of the square crop a face is read from, over the longer side of its box.
 face_margin: 1.2
