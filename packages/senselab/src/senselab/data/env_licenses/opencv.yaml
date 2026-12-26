@@ -1,0 +1,24 @@
+envs:
+  opencv:
+    av:
+      expression: BSD-3-Clause
+      source: av 19.1.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 19.1.0
+    numpy:
+      expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+      source: numpy 2.5.5 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.5.5
+    opencv-python-headless:
+      expression: Apache-2.0
+      source: opencv-python-headless 4.14.0.94 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 4.14.0.94
+format: env-licenses@1.0

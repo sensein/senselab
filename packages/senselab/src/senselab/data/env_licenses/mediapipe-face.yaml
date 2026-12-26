@@ -1,0 +1,255 @@
+envs:
+  mediapipe-face:
+    absl-py:
+      expression: Apache-2.0
+      source: absl-py 2.5.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.5.1
+    anyio:
+      expression: MIT
+      source: anyio 4.16.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.16.0
+    av:
+      expression: BSD-3-Clause
+      source: av 19.1.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 19.1.0
+    certifi:
+      expression: MPL-2.0
+      source: certifi 2026.11.20 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 2026.11.20
+    cffi:
+      expression: MIT-0
+      source: cffi 2.1.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.1.1
+    click:
+      expression: BSD-3-Clause
+      source: click 8.5.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 8.5.1
+    colorama:
+      expression: BSD-3-Clause
+      source: colorama 0.4.6 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.4.6
+    contourpy:
+      expression: BSD-3-Clause
+      source: contourpy 1.4.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 1.4.0
+    cycler:
+      expression: BSD-3-Clause
+      source: cycler 0.12.1 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.12.1
+    filelock:
+      expression: MIT
+      source: filelock 4.6.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.6.0
+    flatbuffers:
+      expression: Apache-2.0
+      source: flatbuffers 25.12.19 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 25.12.19
+    fonttools:
+      expression: MIT
+      source: fonttools 4.69.1 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 4.69.1
+    fsspec:
+      expression: BSD-3-Clause
+      source: fsspec 2026.9.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2026.9.0
+    h11:
+      expression: MIT
+      source: h11 0.16.0 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 0.16.0
+    hf-xet:
+      expression: Apache-2.0
+      source: hf-xet 1.8.2 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 1.8.2
+    httpcore2:
+      expression: BSD-3-Clause
+      source: httpcore2 2.18.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.18.1
+    httpx2:
+      expression: BSD-3-Clause
+      source: httpx2 2.18.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.18.1
+    httpx2-jsfetch:
+      expression: BSD-3-Clause
+      source: httpx2-jsfetch 1.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '1.0'
+    huggingface-hub:
+      expression: Apache-2.0
+      source: huggingface-hub 2.7.0 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 2.7.0
+    idna:
+      expression: BSD-3-Clause
+      source: idna 3.22 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '3.22'
+    kiwisolver:
+      expression: BSD-3-Clause
+      source: kiwisolver 1.5.1 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 1.5.1
+    matplotlib:
+      expression: PSF-2.0
+      source: matplotlib 3.11.2 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 3.11.2
+    mediapipe:
+      expression: Apache-2.0
+      source: mediapipe 1.1.1 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 1.1.1
+    numpy:
+      expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+      source: numpy 2.5.5 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.5.5
+    opencv-contrib-python:
+      expression: Apache-2.0
+      source: opencv-contrib-python 5.1.0.95 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 5.1.0.95
+    packaging:
+      expression: Apache-2.0 OR BSD-2-Clause
+      source: packaging 26.4 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '26.4'
+    pillow:
+      expression: MIT-CMU
+      source: pillow 13.0.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 13.0.0
+    pycparser:
+      expression: BSD-3-Clause
+      source: pycparser 3.12 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '3.12'
+    pyparsing:
+      expression: MIT
+      source: pyparsing 3.3.3 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.3.3
+    python-dateutil:
+      expression: BSD-3-Clause
+      source: python-dateutil 4.0.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.0.0
+    pyyaml:
+      expression: MIT
+      source: pyyaml 6.0.4 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 6.0.4
+    sounddevice:
+      expression: MIT
+      source: sounddevice 0.5.6 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 0.5.6
+    tqdm:
+      expression: MPL-2.0 AND MIT
+      source: tqdm 4.70.1 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 4.70.1
+    truststore:
+      expression: MIT
+      source: truststore 0.10.5 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 0.10.5
+    typing-extensions:
+      expression: PSF-2.0
+      source: typing-extensions 4.16.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.16.0
+    tzdata:
+      expression: Apache-2.0
+      source: tzdata 2026.6 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: '2026.6'
+format: env-licenses@1.0
