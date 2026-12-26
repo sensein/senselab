@@ -65,8 +65,12 @@ class UndeclaredData(LookupError):
     """A packaged file read in an entry's closure is not among its `data_sources`, or its path cannot be resolved."""
 
 
+UNHASHED_ARGUMENTS = frozenset({"version", "input_forms"})
+"""The class decorator arguments outside the hash: the version, and the contract harness's input forms."""
+
+
 class _Normalise(ast.NodeTransformer):
-    """Drop every bare string statement and the `version` argument of each class decorator."""
+    """Drop every bare string statement and each class decorator's `UNHASHED_ARGUMENTS`."""
 
     def visit_Expr(self, node: ast.Expr) -> ast.Expr | None:
         return None if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str) else node
@@ -74,13 +78,13 @@ class _Normalise(ast.NodeTransformer):
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         for decorator in node.decorator_list:
             if isinstance(decorator, ast.Call):
-                decorator.keywords = [k for k in decorator.keywords if k.arg != "version"]
+                decorator.keywords = [k for k in decorator.keywords if k.arg not in UNHASHED_ARGUMENTS]
         self.generic_visit(node)
         return node
 
 
 def normalised(source: str) -> str:
-    """Return `source` as hashed: unparsed without docstrings or decorator versions, non-ASCII escaped."""
+    """Return `source` as hashed: unparsed without docstrings or `UNHASHED_ARGUMENTS`, non-ASCII escaped."""
     return ast.unparse(_Normalise().visit(ast.parse(source))).encode("ascii", "backslashreplace").decode("ascii")
 
 

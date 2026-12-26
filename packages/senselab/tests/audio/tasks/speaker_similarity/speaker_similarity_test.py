@@ -9,6 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 from senselab.audio.tasks.speaker_similarity import similarity
+from senselab.untimed import UNTIMED
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -78,7 +79,7 @@ def test_the_result_is_a_scored_annotation_of_the_measure_and_no_verdict() -> No
     assert (out.label, out.value, out.guideline, out.uncertainty) == ("cosine", None, None, None)
     assert out.score is not None and numpy.isclose(out.score, 10 / 14)
     assert out.producer == "audio.speaker_similarity"
-    assert (out.span.start_ns, out.span.end_ns) == (0, 0) and out.span.clock_id == similarity.UNTIMED
+    assert (out.span.start_ns, out.span.end_ns) == (0, 0) and out.span.clock_id == UNTIMED
     assert not REGISTRY.spec("audio.speaker_similarity").params.model_fields
     assert holds_content(wire_form(out))
 
