@@ -1,5 +1,6 @@
 """`multimodal.frames` pixels: the RGB frames of a video or a clip at given positions, decoded from the span alone."""
 
+import struct
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.files import clip_wire
 
 pytestmark = pytest.mark.logic
@@ -267,3 +268,52 @@ def test_a_visit_after_the_timeline_does_not_check_the_root_again() -> None:
 
     assert reader.visit(clip, see, line) is line
     assert shown == alone[0] and reader.digested == []
+
+
+class _Decoded:
+    """A decoded frame of 3x2 pixels, `(row, column, 0)`, that states a display matrix."""
+
+    width, height, format = 3, 2, SimpleNamespace(name="rgb24")
+
+    def __init__(self, a: int, b: int, c: int, d: int) -> None:
+        self.side_data = {"DISPLAYMATRIX": struct.pack("=9i", a, b, 0, c, d, 0, 0, 0, 1 << 30)}
+
+    def to_ndarray(self, format: str, width: int = 3, height: int = 2) -> numpy.ndarray:  # noqa: A002 - PyAV's keyword
+        rows, columns = numpy.arange(height) * 2 // height, numpy.arange(width) * 3 // width
+        pixels = numpy.zeros((height, width, 3), dtype=numpy.uint8)
+        pixels[..., 0], pixels[..., 1] = rows[:, None], columns[None, :]
+        return pixels
+
+
+@pytest.mark.parametrize(
+    ("matrix", "size", "first"),
+    [((0, -1, 1, 0), (2, 3), [0, 2]), ((-1, 0, 0, -1), (3, 2), [1, 2]), ((0, 1, -1, 0), (2, 3), [1, 0])],
+)
+def test_a_frame_is_read_turned_as_its_display_matrix_states(
+    matrix: tuple[int, int, int, int], size: tuple[int, int], first: list[int]
+) -> None:
+    """Its size, its pixels and its reduced pixels are the upright ones; `first` is the stored pixel at the top left."""
+    frame = frames.upright(_Decoded(*matrix))
+    assert (frame.width, frame.height) == size
+    pixels = frames.rgb(frame)
+    assert pixels.shape == (size[1], size[0], 3) and pixels[0, 0, :2].tolist() == first
+    small = frame.to_ndarray(format="rgb24", width=2 * size[0], height=2 * size[1])
+    assert small.shape == (2 * size[1], 2 * size[0], 3) and numpy.array_equal(small[::2, ::2], pixels)
+
+
+def test_a_frame_without_a_rotation_is_given_as_it_is() -> None:
+    """No matrix, or one that turns nothing, wraps nothing, so the frame and its root are what they were."""
+    plain = SimpleNamespace(side_data={})
+    still = _Decoded(1, 0, 0, 1)
+    assert frames.upright(plain) is plain and frames.upright(still) is still
+
+
+@pytest.mark.parametrize(
+    ("matrix", "named"),
+    [((-1, 0, 0, 1), True), ((0, -1, -1, 0), True), ((2, -1, 1, 2), True), ((1, 0, 0, -1), False)],
+)
+def test_a_frame_no_quarter_turn_makes_upright_is_refused(matrix: tuple[int, int, int, int], named: bool) -> None:
+    """The refusal names `video.standardize`, but for a frame mirrored top to bottom, which it can copy as it is."""
+    with pytest.raises(UnsupportedInput, match="display matrix") as raised:
+        frames.upright(_Decoded(*matrix))
+    assert ("video.standardize" in str(raised.value)) is named

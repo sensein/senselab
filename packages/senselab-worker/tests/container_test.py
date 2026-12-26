@@ -7,8 +7,8 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab_worker import container
-from senselab_worker.fake_av import BLOCK, RATE, Container, Frame, Resampler, Stream, install
+from senselab_worker import container, fake_av
+from senselab_worker.fake_av import BLOCK, RATE, Container, Frame, Picture, Resampler, Stream, install
 from senselab_worker.faults import ContentFault
 
 pytestmark = pytest.mark.logic
@@ -32,7 +32,7 @@ def test_probe_gives_each_stream_in_nanoseconds_on_the_containers_timeline(monke
         Stream(1, "audio", start_time=None, duration=None, codec="aac", sample_rate=RATE),
         Stream(2, "subtitle"),
     ]
-    install(monkeypatch, Container(streams, []))
+    install(monkeypatch, Container(streams, [Picture()]))
     video, audio = container.probe(io.BytesIO())
     assert video == {
         "kind": "video",
@@ -40,6 +40,9 @@ def test_probe_gives_each_stream_in_nanoseconds_on_the_containers_timeline(monke
         "codec": "h264",
         "start_ns": 40_000_000,
         "duration_ns": 1_000_000_000,
+        "stored_width": 640,
+        "stored_height": 480,
+        "rotation": 0,
         "width": 640,
         "height": 480,
         "frame_rate": 25.0,
@@ -54,6 +57,48 @@ def test_probe_gives_each_stream_in_nanoseconds_on_the_containers_timeline(monke
         "sampling_rate": float(RATE),
         "channels": 2,
     }
+
+
+@pytest.mark.parametrize(
+    ("turn", "expected"),
+    [
+        ((1, 0, 0, 1), (0, 640, 480)),
+        ((0, -1, 1, 0), (90, 480, 640)),
+        ((-1, 0, 0, -1), (180, 640, 480)),
+        ((0, 1, -1, 0), (270, 480, 640)),
+        ((-1, 0, 0, 1), (None, None, None)),
+        ((1, 0, 0, -1), (None, None, None)),
+        ((0, -1, -1, 0), (None, None, None)),
+        ((0.866, -0.5, 0.5, 0.866), (None, None, None)),
+        ((0, 0, 0, 0), (None, None, None)),
+    ],
+)
+def test_a_videos_size_is_that_of_its_upright_frames(
+    monkeypatch: pytest.MonkeyPatch, turn: tuple[float, ...], expected: tuple[int | None, ...]
+) -> None:
+    """A quarter turn swaps the sides; a mirroring or another angle has no upright size, and the stored one stays."""
+    a, b, c, d = (round(v * 65536) for v in turn)
+    stream = Stream(0, "video", codec="h264", width=640, height=480)
+    install(monkeypatch, Container([stream], [Picture((a, b, 0, c, d, 0, 0, 0, 1 << 30))]))
+    [video] = container.probe(io.BytesIO())
+    assert (video["rotation"], video["width"], video["height"]) == expected
+    assert (video["stored_width"], video["stored_height"]) == (640, 480)
+
+
+def test_a_video_no_frame_of_which_decodes_is_probed_without_an_upright_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The streams of a file whose video cannot be decoded are still told, so its audio can be read."""
+
+    class Broken(Container):
+        def decode(self, stream: Stream) -> Any:  # noqa: ANN401 - never returns
+            raise fake_av.Error("invalid data")
+
+    for opened in (Broken, Container):
+        install(
+            monkeypatch,
+            opened([Stream(0, "video", codec="h264", width=2, height=4), Stream(1, "audio", sample_rate=RATE)], []),
+        )
+        video, audio = container.probe(io.BytesIO())
+        assert (video["rotation"], video["width"], video["stored_width"], audio["kind"]) == (None, None, 2, "audio")
 
 
 @pytest.mark.parametrize(

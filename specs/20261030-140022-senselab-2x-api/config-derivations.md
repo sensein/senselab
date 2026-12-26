@@ -1268,6 +1268,20 @@ from it. All are 1.x's.
 
 An encode may take 12 hours (43200 s) and a probe one hour: 1.x's bounds, which only stop a hung `ffmpeg`.
 
+## packages/senselab/src/senselab/multimodal/frames.py (#921)
+
+The rotation a file states reaches every decoded frame as FFmpeg's display matrix. PyAV's `frame.rotation` is not enough: it is -180 for a frame mirrored left to
+right and 0 for one mirrored top to bottom. So the signs of the matrix's four turning values decide, and only the four quarter turns are accepted.
+
+The stored pixels are not turned; only the RGB read from them is. A turned 4:2:2 frame has no 4:2:2 form (FFmpeg gives 4:4:4), so turning the stored planes would
+make the root depend on a conversion. The rotation is named with the pixel layout in the digested stream's header instead, so an upright and a rotated file with equal stored
+pixels have two roots, and a file without a rotation keeps its root. The RGB frames equal FFmpeg's `transpose` of the same RGB frame exactly.
+
+The reader ignores a pixel aspect ratio other than 1:1, before and after this change: sizes are counts of pixels, and the turn swaps them.
+
+A refusal does not name `video.standardize` for a frame mirrored top to bottom: FFprobe reports its rotation as 0, so a file that already conforms is copied with its matrix.
+Every other refused form came out upright, or turned by its angle, with no matrix left (FFmpeg on 320x240 clips, conforming and not).
+
 ## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
 
 A clip writes no file (owner decision 2026-12-21): its root is computed in the worker from the source's frames in its span,

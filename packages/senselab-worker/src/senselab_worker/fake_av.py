@@ -3,9 +3,10 @@
 `install(monkeypatch, Container(streams, frames))` makes `av.open` return that container, whatever the source.
 """
 
+import struct
 import sys
 import types
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from fractions import Fraction
 from typing import Any, Protocol
 
@@ -69,6 +70,14 @@ class Frame:
         return numpy.full((CHANNELS, self.samples), self.value, dtype=numpy.float32)
 
 
+class Picture:
+    """A decoded video frame that states the nine values of `matrix` as its display matrix, or none."""
+
+    def __init__(self, matrix: tuple[int, ...] | None = None) -> None:
+        """Hold `matrix` as PyAV's side data holds it: packed 32-bit integers in the machine's order."""
+        self.side_data = {} if matrix is None else {"DISPLAYMATRIX": struct.pack("=9i", *matrix)}
+
+
 class Resampler:
     """An `av.AudioResampler` that returns each frame as it is; `built` holds the fields of each one made."""
 
@@ -86,7 +95,7 @@ class Resampler:
 class Container:
     """An opened container of `streams` whose every decode yields `frames`."""
 
-    def __init__(self, streams: list[Stream], frames: list[Frame]) -> None:
+    def __init__(self, streams: list[Stream], frames: Sequence[Frame | Picture]) -> None:
         """Hold `streams` and `frames`."""
         self.streams, self._frames = streams, frames
 
@@ -98,7 +107,7 @@ class Container:
         """Close nothing."""
         return None
 
-    def decode(self, stream: Stream) -> Iterator[Frame]:
+    def decode(self, stream: Stream) -> Iterator[Frame | Picture]:
         """Yield the frames."""
         yield from self._frames
 

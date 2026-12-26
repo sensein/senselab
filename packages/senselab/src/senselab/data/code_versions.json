@@ -88,7 +88,7 @@
         "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
         "senselab.metrics.tasks.wer": "297c184a4310c88ff614983c025ac8eb19d4bcb192673c9bfaf934e448516350",
         "senselab.multimodal.backend": "7422e0874dd571fb6442fb16df4b5a5eae9cab211d1807b5a48ef2517b9e7d97",
-        "senselab.multimodal.frames": "500ef2f993310faf8efbcd5eda20f6ae240c9fa4b34b99e4c20d73975f61d66c",
+        "senselab.multimodal.frames": "af46ce00c85be942c71ad02062be003f71e64ec65abf4d75bb0688a042fad75c",
         "senselab.multimodal.tasks.demux.declaration": "340235a6f0e16074ed5bd4430bdcbd7c939b9a9134687a1878cae0d3fd558554",
         "senselab.multimodal.tasks.demux.pyav": "524a664514dd6cf4ef5143d19cb1250667ad362cec01bac81f613a8d6b1485eb",
         "senselab.multimodal.tasks.demux.pyav_backend": "6b8ca13d0828a4c7e556be2faa33883b5fb8d019ffd21a16ef30aa865e4580b3",
@@ -250,7 +250,7 @@
         "senselab_worker.canonical": "8b8894f7f3f5e293b3616b0a2ca8e62bd260af56154c43a7eee7a3db57eca3b5",
         "senselab_worker.chunked": "1b7baaaa9f2bb8fb2acdbd706e069f1e23a309c1556174d27a9dcea05b2c8862",
         "senselab_worker.codec": "0c6cc6a8d60fffa3cf8aa1f6aeb0a6be108ba2ecbb5716409360caef5efcba94",
-        "senselab_worker.container": "a5a0eba7edd68f59b241a4aacd3e9f70215909f7dfb1e79fee96ec8588c506ab",
+        "senselab_worker.container": "dba58f8d0cbf627439484dfa0c1f5b68bfcf275e8fb9f2c00aa316a76b275cd0",
         "senselab_worker.digest": "fcf09a6676ea9c40a468cdd43d33e21581c497fbfd621502b6076f767a7d31a2",
         "senselab_worker.fake": "e114be933fb5f19776ad7523d5eb33931c2892c74ffdbaa9f2895964497c8f77",
         "senselab_worker.faults": "6db05608834afbe7cb3681749eae3c05d0cb6cf0391ed6f7a5ff259f350d7c6a",
@@ -2822,7 +2822,7 @@
             ]
         },
         "signal.crop/pyav": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4035,7 +4035,7 @@
             ]
         },
         "signal.windows/pyav": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4711,7 +4711,7 @@
             ]
         },
         "video.describe_scene/transformers": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4749,7 +4749,7 @@
             ]
         },
         "video.describe_scene/vllm": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4818,7 +4818,7 @@
             ]
         },
         "video.embeddings/transformers": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.float32",
                 "senselab.item_faults",
@@ -4882,7 +4882,7 @@
             ]
         },
         "video.frame_metrics/pyav": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4947,7 +4947,7 @@
             ]
         },
         "video.localize_events/vllm": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -5016,7 +5016,7 @@
             ]
         },
         "video.sample_frames/pyav": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
