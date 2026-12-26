@@ -33,14 +33,12 @@ jobs:
       env:
         UV_PROJECT_ENVIRONMENT: .docs
       run: uv sync --locked --python 3.13 --no-default-groups --group docs
+    - name: Run the quick start
+      run: .docs/bin/python docs_site/quickstart.py
     - name: Build docs
-      run: |
-        .docs/bin/pdoc senselab_core senselab_worker senselab.reference \
-          '!senselab.reference._api' '!senselab.reference._code_pages' '!senselab.reference._render' \
-          '!senselab.reference._specs' -o docs -t docs_style/pdoc-theme --docformat google \
-          --favicon https://readthedocs.org/favicon.ico
-        if grep -rl "Page unavailable:" docs/senselab; then echo 'a reference page has no sources' >&2; exit 1; fi
-        touch docs/.nojekyll
+      env:
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: .docs/bin/python scripts/build_docs.py docs --base-url "https://sensein.group/senselab/2x/pr-$PR_NUMBER/"
     - name: Deploy preview
       id: deploy
       env:
