@@ -315,14 +315,15 @@ class _Opened(fake_av.Container):
     def seek(self, ticks: int, **options: object) -> None:
         self.at = max(0, ticks) // 400 * 4
 
+    def demux(self, stream: fake_av.Stream) -> Iterator[Any]:
+        while self.at < len(self.pictures):
+            self.at += 1
+            yield SimpleNamespace(dts=self.pictures[self.at - 1].pts, size=1, pos=0)
+
     def decode(self, stream: fake_av.Stream) -> Iterator[Any]:
         while self.at < len(self.pictures):
             self.at += 1
             yield self.pictures[self.at - 1]
-
-    def demux(self, stream: fake_av.Stream) -> Iterator[Any]:
-        for at in range(self.at, len(self.pictures)):
-            yield SimpleNamespace(dts=100 * at, size=1, pos=at)
 
 
 UPRIGHT, LEFT, OVER, RIGHT = (1, 0, 0, 1), (0, -1, 1, 0), (-1, 0, 0, -1), (0, 1, -1, 0)

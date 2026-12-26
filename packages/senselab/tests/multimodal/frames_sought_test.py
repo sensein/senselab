@@ -59,8 +59,9 @@ class _Opened(fake_av.Container):
         self.at, self.whole = self.land(ticks), False
 
     def demux(self, stream: fake_av.Stream) -> Iterator[Any]:
-        for at in range(self.at, len(self.times)):
-            yield SimpleNamespace(dts=self.times[at], size=1, pos=at if at in self.stated else None)
+        while self.at < len(self.times):
+            self.at += 1
+            yield SimpleNamespace(dts=self.times[self.at - 1], size=1, pos=0 if self.at - 1 in self.stated else None)
 
     def decode(self, stream: fake_av.Stream) -> Iterator[Any]:
         while self.at < len(self.times):
