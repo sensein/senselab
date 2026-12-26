@@ -10,8 +10,8 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab._api.packaged import register
-from senselab.text.tasks.conversation import contributions, turns
-from senselab.text.tasks.conversation.contributions import rows_for
+from senselab.text.tasks.conversation import turns
+from senselab.text.tasks.conversation.contributions import candidates, rows_for
 from senselab.text.tasks.conversation.turns import TurnsParams
 from senselab_core.kernel.declare import Registry
 from senselab_core.kernel.results import Transcript, TranscriptNode
@@ -165,20 +165,13 @@ def test_the_search_finds_the_most_overlapping_span(spans: Any, stretches: Any) 
 
 
 @pytest.mark.logic
-def test_a_long_span_adds_one_comparison_to_each_word_it_covers(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_long_span_adds_one_comparison_to_each_word_it_covers() -> None:
     """A word is compared with the spans open at it and one on each side, however many the long span covers."""
-    compared = []
-    best = contributions._best
-
-    def counted(candidates: Any, *of: Any) -> int:  # noqa: ANN401
-        compared.append(len(candidates))
-        return best(candidates, *of)
-
-    monkeypatch.setattr(contributions, "_best", counted)
     n = 500
     starts = numpy.arange(n) * 10
     speakers = rows([*starts.tolist(), 0], [*(starts + 8).tolist(), 10 * n], ["B"] * n + ["A"])
     assert rows_for(starts, starts + 8, speakers).tolist() == list(range(n))
+    compared = [len(found) for _, found in candidates(starts, starts + 8, speakers)]
     open_at_once, beside = 2, 2
     assert len(compared) == n and max(compared) <= open_at_once + beside
 

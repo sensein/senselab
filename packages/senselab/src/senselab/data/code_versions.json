@@ -116,7 +116,7 @@
         "senselab.text.tasks.classify.api": "67eff01973702bbc56d04b0ac05e8f2f35a94626ae8afb89b0fee5426d7c61a8",
         "senselab.text.tasks.classify.transformers": "08a869a434b81e428a0bb12e2b3a7884553291d4224e5fdf0463780eb91bb45d",
         "senselab.text.tasks.classify.transformers_backend": "92427e98fea40697bfe63b613da48511587761a9aa89a99aaea94bf821c2b5c2",
-        "senselab.text.tasks.conversation.contributions": "98e3c44471840ab215d7876217998a659fdf519b0f36707961088fddb5e79fff",
+        "senselab.text.tasks.conversation.contributions": "de3179bdefbb73621c3dc023fd3b624f0ea641048d1ed5380f33a57c08b26557",
         "senselab.text.tasks.conversation.dialogue_acts": "2c3e81845f869da113486af5dd773b7d079ffc1ecbecd0cbc91506fd03ab5892",
         "senselab.text.tasks.conversation.dialogue_acts_rules": "a60d02f67b6bd196cd59ec9da06c439c43914d44f73332fc2fc4c8456949892e",
         "senselab.text.tasks.conversation.dialogue_acts_vllm": "c8b2a36c641496d6264d61023e4a2f0213ceec5c7d6ce1f477cac54464d86042",

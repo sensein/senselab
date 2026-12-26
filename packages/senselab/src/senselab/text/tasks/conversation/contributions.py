@@ -1,7 +1,7 @@
 """A transcript read as what its speakers said: timed words, the speaker of each stretch, and its utterances."""
 
 import heapq
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -78,8 +78,7 @@ def rows_for(starts: numpy.ndarray, ends: numpy.ndarray, speakers: Intervals) ->
     """Return the row of `speakers` that says who spoke in each stretch `[starts[i], ends[i])`.
 
     When `speakers` has one row per stretch, over the same times in the same order, stretch `i` is row `i`. Else it is
-    the row that overlaps the stretch most, or with none the row nearest its midpoint; a tie is the earlier row. A
-    stretch is compared with the rows that touch it and the nearest on each side.
+    the row that overlaps the stretch most, or with none the row nearest its midpoint; a tie is the earlier row.
 
     Raises:
         ContentFault: there are stretches and `speakers` has no row.
@@ -88,24 +87,29 @@ def rows_for(starts: numpy.ndarray, ends: numpy.ndarray, speakers: Intervals) ->
         return numpy.arange(len(starts))
     if not len(speakers.start_ns):
         raise ContentFault("no speaker is given for the transcript's words")
+    found = numpy.empty(len(starts), dtype=numpy.int64)
+    for i, rows in candidates(starts, ends, speakers):
+        found[i] = _best(rows, int(starts[i]), int(ends[i]), speakers)
+    return found
+
+
+def candidates(starts: numpy.ndarray, ends: numpy.ndarray, speakers: Intervals) -> Iterator[tuple[int, list[int]]]:
+    """Yield each stretch, in start order, with the rows of `speakers` that touch it and the nearest on each side."""
     begins, stops = speakers.start_ns, speakers.end_ns
     by_begin, by_stop = numpy.argsort(begins, kind="stable"), numpy.lexsort((-numpy.arange(len(stops)), stops))
     after = numpy.searchsorted(begins[by_begin], ends, side="right")
     before = numpy.searchsorted(stops[by_stop], starts, side="left")
     begun = numpy.searchsorted(begins[by_begin], starts, side="right")
-    found = numpy.empty(len(starts), dtype=numpy.int64)
     still_open: list[tuple[int, int]] = []
     seen = 0
     for i in numpy.argsort(starts, kind="stable").tolist():
-        start, end = int(starts[i]), int(ends[i])
         for row in by_begin[seen : begun[i]].tolist():
             heapq.heappush(still_open, (int(stops[row]), row))
         seen = int(begun[i])
-        while still_open and still_open[0][0] < start:
+        while still_open and still_open[0][0] < starts[i]:
             heapq.heappop(still_open)
         beside = [*by_stop[max(before[i] - 1, 0) : before[i]].tolist(), *by_begin[begun[i] : after[i] + 1].tolist()]
-        found[i] = _best([row for _, row in still_open] + beside, start, end, speakers)
-    return found
+        yield i, [row for _, row in still_open] + beside
 
 
 def _best(rows: Sequence[int], start: int, end: int, speakers: Intervals) -> int:
