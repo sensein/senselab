@@ -33,6 +33,7 @@ import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.resample_error
+import senselab.metrics.tasks.asr_agreement
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speech_to_text.qwen_asr_backend
@@ -83,6 +84,7 @@ from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab.video.tasks.localize_events.api import Label, PromptTemplate
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
@@ -1948,6 +1950,111 @@ class metrics:
             backend_params=backend_params,
         )(reference, hypothesis)
 
+    class AsrAgreement(ConfiguredTask):
+        """The configured, immutable task metrics.asr_agreement v1 (transform): primary, secondary, spans -> recording, by_span."""
+
+        name = "metrics.asr_agreement"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            resolution: Literal["recording", "spans"] = "recording",
+            filler_words: tuple[str, ...] = UNSET,
+            low_confidence_threshold: float = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "resolution": resolution,
+                    "filler_words": filler_words,
+                    "low_confidence_threshold": low_confidence_threshold,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            resolution: Literal["recording", "spans"] = UNSET,
+            filler_words: tuple[str, ...] = UNSET,
+            low_confidence_threshold: float = UNSET,
+        ) -> "metrics.AsrAgreement":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "resolution": resolution,
+                    "filler_words": filler_words,
+                    "low_confidence_threshold": low_confidence_threshold,
+                },
+            )
+
+        def call(
+            self,
+            primary: Transcript | str | PathLike[str],
+            secondary: Transcript | str | PathLike[str],
+            spans: Intervals | Absent | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "primary": primary,
+                    "secondary": secondary,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            primary: Transcript | str | PathLike[str],
+            secondary: Transcript | str | PathLike[str],
+            spans: Intervals | Absent | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "primary": primary,
+                    "secondary": secondary,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def asr_agreement(
+        primary: Transcript | str | PathLike[str],
+        secondary: Transcript | str | PathLike[str],
+        spans: Intervals | Absent | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        resolution: Literal["recording", "spans"] = "recording",
+        filler_words: tuple[str, ...] = UNSET,
+        low_confidence_threshold: float = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `metrics.AsrAgreement` on the inputs: exactly `metrics.AsrAgreement(model, **params)(...)`."""
+        return _metrics_AsrAgreement(
+            model,
+            resolution=resolution,
+            filler_words=filler_words,
+            low_confidence_threshold=low_confidence_threshold,
+            backend_params=backend_params,
+        )(primary, secondary, spans)
+
 
 class multimodal:
     """The `multimodal.*` tasks."""
@@ -2595,7 +2702,7 @@ class signal:
 
         def call(
             self,
-            elements: object,
+            elements: object | Absent,
             windows: Intervals | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
@@ -2608,7 +2715,7 @@ class signal:
 
         def __call__(
             self,
-            elements: object,
+            elements: object | Absent,
             windows: Intervals | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
@@ -2634,7 +2741,7 @@ class signal:
 
     @staticmethod
     def merge_windows(
-        elements: object,
+        elements: object | Absent,
         windows: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
@@ -4135,7 +4242,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -4148,7 +4255,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -4174,7 +4281,7 @@ class video:
     @staticmethod
     def localize_events(
         video: Video | str | PathLike[str],
-        audio: Audio | str | PathLike[str],
+        audio: Audio | Absent | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         instruction: str,
@@ -4565,6 +4672,7 @@ _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
+_metrics_AsrAgreement = metrics.AsrAgreement
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection

@@ -5,6 +5,7 @@ format: absent-causes@1.0
 # The item cannot have the value: the absence is a result and is reused.
 content:
 - unfitted
+- no-verified-producer
 - not-routed
 - no-speech
 - out-of-protocol

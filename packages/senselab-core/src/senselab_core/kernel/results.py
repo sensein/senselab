@@ -1,4 +1,4 @@
-"""Result types: annotations, embeddings, intervals, events, transcripts, text spans, trials and metrics."""
+"""Result types: annotations, embeddings, intervals, agreement, events, transcripts, text spans, trials and metrics."""
 
 from collections.abc import Iterator
 from typing import Annotated, ClassVar, Protocol, runtime_checkable
@@ -19,6 +19,7 @@ from senselab_core.kernel._base import (
     as_numeric_array,
     require_finite,
 )
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.identity import TextIdentity
 from senselab_core.kernel.signals import PlainText, Text
@@ -185,6 +186,18 @@ class Intervals(Formatted):
         if self.values.shape != (len(self.start_ns), len(names)):
             raise ValueError(f"values are {self.values.shape}, expected {(len(self.start_ns), len(names))}")
         return self
+
+
+class RecognizerAgreement(Formatted):
+    """How far two recognisers' transcripts of one recording agree, over each of some spans.
+
+    `measures` are what was measured, a row per span. `estimate` says why no error rate is predicted from them.
+    """
+
+    format: FormatTag = "recognizer-agreement@1.0"
+
+    measures: Intervals
+    estimate: Absent
 
 
 class Events(Formatted):
