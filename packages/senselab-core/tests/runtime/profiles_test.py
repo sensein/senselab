@@ -3,14 +3,18 @@
 import importlib.util
 import os
 import platform
+import re
 from collections.abc import Callable
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
+from senselab_core.kernel.formats import EXECUTION_PROFILE_FORMAT
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
+from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, with_visible
 from senselab_core.runtime.keys import call_identity_of
@@ -472,14 +476,14 @@ def test_profile1_refused(tmp_path: Path) -> None:
     """An `execution-profile@1.0` to `@5.0` override or file is refused as retired, naming both tags."""
     for old in ("1", "2", "3", "4", "5"):
         retired = f"execution-profile@{old}.0"
-        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@8\.1"):
+        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@9\.0"):
             ExecutionProfile.load("laptop", {"format": retired})
     path = tmp_path / "site.yaml"
     path.write_text("format: execution-profile@1.0\nnetwork: offline\n")
     with pytest.raises(ProfileFormatRetired, match="retired format execution-profile@1.0"):
         ExecutionProfile.load(CLUSTER, path)
-    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@8.1"}
-    assert _packaged("slurm").format == "execution-profile@8.1"
+    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@9.0"}
+    assert _packaged("slurm").format == "execution-profile@9.0"
 
 
 @pytest.mark.logic
@@ -489,6 +493,36 @@ def test_a_profile7_file_is_refused_naming_the_dropped_cache_budget(tmp_path: Pa
     path.write_text("format: execution-profile@7.0\nmodel_cache_budget_bytes:\n")
     with pytest.raises(ProfileFormatRetired, match=r"drop model_cache_budget_bytes.*mem_bytes"):
         ExecutionProfile.load(CLUSTER, path)
+
+
+@pytest.mark.logic
+def test_a_profile8_file_is_refused_with_the_two_keys_and_their_packaged_values(tmp_path: Path) -> None:
+    """A whole site file at `execution-profile@8.0` is refused; the message's two lines, or its `extends:`, mend it."""
+    document = yaml.safe_load(CLUSTER.read_text()) | {"format": "execution-profile@8.0"}
+    added = {key: document["pool"].pop(key) for key in ("first_poll_s", "poll_cost_factor")}
+    path = tmp_path / "site.yaml"
+    path.write_text(yaml.safe_dump(document))
+    pool = _packaged("slurm").pool
+    said = " and ".join(f"pool.{key}: {getattr(pool, key):g}" for key in added)
+    with pytest.raises(ProfileFormatRetired, match=re.escape(said) + ".*extends: slurm:1"):
+        ExecutionProfile.load(path)
+    current = document | {"format": EXECUTION_PROFILE_FORMAT}
+    path.write_text(yaml.safe_dump(current))
+    with pytest.raises(
+        IncompleteProfile, match=r"lacks pool\.first_poll_s, pool\.poll_cost_factor.*slurm:1"
+    ) as refused:
+        ExecutionProfile.load(path)
+    assert "errors.pydantic.dev" not in str(refused.value)
+    path.write_text(yaml.safe_dump(current | {"extends": "slurm:1"}))
+    assert ExecutionProfile.load(path).pool.first_poll_s == pool.first_poll_s
+
+
+@pytest.mark.logic
+def test_an_invalid_value_is_refused_naming_its_key_and_no_url() -> None:
+    """A value the profile cannot hold is a `ConfigError` with its key, the reason and the value given."""
+    with pytest.raises(ConfigError, match=r"pool\.idle_polls: .*greater than.*given 0") as refused:
+        ExecutionProfile.load("laptop", {"pool": {"idle_polls": 0}})
+    assert "errors.pydantic.dev" not in str(refused.value)
 
 
 @pytest.mark.logic
@@ -578,7 +612,7 @@ def test_senselab_ships_only_generic_profiles() -> None:
 def test_a_partial_file_passed_as_a_profile_says_to_use_an_override(tmp_path: Path) -> None:
     """One clear error, not a list of missing fields, and `load(name, file)` is the layering that works."""
     partial = tmp_path / "partial.yaml"
-    partial.write_text("format: execution-profile@8.1\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
+    partial.write_text("format: execution-profile@9.0\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
     with pytest.raises(IncompleteProfile, match=r"lacks name.*extends: laptop:1.*override"):
         ExecutionProfile.load(partial)
     assert ExecutionProfile.load("laptop", partial).retry.attempts == 6

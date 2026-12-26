@@ -1,4 +1,4 @@
-"""The execution profile (`execution-profile@8`) and `resolve_execution`, which places a task call under it.
+"""The execution profile (`execution-profile@9`) and `resolve_execution`, which places a task call under it.
 
 A profile holds stack preferences per task, device preference, env roots, the torch index override, the model-source
 allowlist, the model-cache budget, the retry policy, the network policy, the resource classes, the substrate, the
@@ -30,7 +30,7 @@ from senselab_core.kernel.formats import (
 )
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
-from senselab_core.runtime.config import ConfigError, load_yaml
+from senselab_core.runtime.config import ConfigError, invalid, load_yaml
 from senselab_core.runtime.execution_settings import (
     CACHE_ROOT_VARIABLE,
     CalibrationSettings,
@@ -81,7 +81,7 @@ class DeviceTooSmall(NoDevice):
     """The chosen backend declares more device memory than any card of the node has."""
 
 
-_DROPPED_KEYS: Final = {
+_CHANGED_KEYS: Final = {
     "execution-profile@3": "; drop calibration.probe_items and calibration.resolve_s, which are now derived",
     "execution-profile@4": (
         "; add the keys it lacks: lease.{missed_beats,wait_s,poll_s,record_attempts,dir_mode},"
@@ -100,18 +100,22 @@ _DROPPED_KEYS: Final = {
         "; drop model_cache_budget_bytes: a host backend's state is budgeted by its worker class's memory"
         " (`resource_classes.<name>.mem_bytes`) and the device memory its worker sees"
     ),
+    "execution-profile@8": (
+        "; add pool.first_poll_s: 0.25 and pool.poll_cost_factor: 20, the packaged values, or start the file with"
+        " `extends: slurm:1` (or `laptop:1`), which supplies them"
+    ),
 }
 
 
 class ProfileFormatRetired(ValueError, Refused):
-    """A profile in a retired format; it is rewritten as `execution-profile@8.1`."""
+    """A profile in a retired format; it is rewritten as `execution-profile@9.0`."""
 
     def __init__(self, found: str) -> None:
-        """Name the declared format, and the keys a newer major dropped from it."""
-        dropped = _DROPPED_KEYS.get(found.split(".", maxsplit=1)[0], "")
+        """Name the declared format, and what to change for a newer major."""
+        change = _CHANGED_KEYS.get(found.split(".", maxsplit=1)[0], "")
         super().__init__(
             f"the profile declares the retired format {found}; it is not read. Rewrite it as"
-            f" {EXECUTION_PROFILE_FORMAT}, whose keys `ExecutionProfile` documents{dropped}"
+            f" {EXECUTION_PROFILE_FORMAT}, whose keys `ExecutionProfile` documents{change}"
         )
         self.found = found
 
@@ -136,7 +140,7 @@ class IncompleteProfile(ValueError, Refused):
         """Name the file and the keys it lacks."""
         super().__init__(
             f"{source}: the profile lacks {', '.join(missing)}. To change a few values of a packaged profile,"
-            " start the file with `extends: laptop:1` and `name:`, or pass them as an override:"
+            " start the file with `extends: laptop:1` (or `slurm:1`) and `name:`, or pass them as an override:"
             " `ExecutionProfile.load(name, file)`, or `--override FILE` where a command takes one"
         )
         self.source, self.missing = source, missing
@@ -300,7 +304,11 @@ class ExecutionProfile(Formatted):
         try:
             read = cls.model_validate(expanded).model_dump(mode="json")
         except ValidationError as err:
-            raise ConfigError("execution profile", os.fspath(source), str(err)) from err
+            problems = err.errors(include_url=False)
+            lacks = [".".join(map(str, p["loc"])) for p in problems if p["type"] == "missing"]
+            if len(lacks) == len(problems):
+                raise IncompleteProfile(os.fspath(source), lacks) from err
+            raise ConfigError("execution profile", os.fspath(source), invalid(err)) from err
         written = {
             json.dumps(p): (json.dumps(old), json.dumps(_at(read, p))) for p, old, _ in _changed(merged, expanded)
         }
