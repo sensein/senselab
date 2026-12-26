@@ -10,10 +10,15 @@ from typing import Any
 import pytest
 from senselab._api.call import ApiError
 from senselab.evaluation import ONE_RECORDING_EACH, CompareSettings, Comparison, Resampling, Tool, compare
-from senselab.evaluation.tools import request_time
+from senselab.evaluation.resampling import DEFAULTS
+from senselab.evaluation.scoring import better
+from senselab.evaluation.tools import plan_readable, request_time
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset import Dataset
+from senselab_core.kernel.dataset import Dataset, Record
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Metric
+from senselab_core.runtime.call import InputUnreadable
+from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import NotRun
 
@@ -211,10 +216,9 @@ def test_tools_that_scored_different_recordings_are_compared_on_those_all_scored
     assert (steady.own.value, picky.own.value) == pytest.approx((0.4, 1 / 3))
     assert (steady.shared.value, picky.shared.value) == pytest.approx((0.0, 1 / 3))
     assert (steady.shared.items, picky.shared.items, none.shared.items) == (3, 3, 0)
-    table = str(result).splitlines()
-    assert table[2].startswith("tool    on the 3 all scored  interval") and "on its own" in table[2]
-    assert "The tools scored different recordings" in str(result)
-    assert "on the" not in str(_compare({"a": TEXTS, "b": TEXTS})).splitlines()[2]
+    text = " ".join(str(result).split())
+    assert "tool on the 3 all scored interval" in text and "on its own" in text
+    assert "without picky it would be 4" in text
 
 
 def _exit(value: object) -> object:
@@ -265,7 +269,7 @@ def test_an_output_the_metric_cannot_score_is_not_the_tools_failure() -> None:
     [row], [refused] = result.scores, [i for i in result.items if i.outcome == "not_scorable"]
     assert (row.scored, row.not_scorable, row.failed) == (3, 1, 0)
     assert (refused.item, refused.fault_type) == ("r2", "ValueError")
-    assert "given gave an output the metric cannot score on 1: ValueError" in str(result)
+    assert "the metric has no value for 1 recording of given: ValueError" in str(result)
     assert result.outputs["given"]["r2"] == "too many words"
 
 
@@ -467,10 +471,167 @@ def test_the_share_of_the_errors_one_group_makes_stands_beside_the_interval() ->
     """Three of four errors are one person's, whether or not there is an interval; without a group nobody is named."""
     tools = {"a": _says(r0="x x c d", r1="e x", r2="x h"), "right": TEXTS}
     a, right = (few := _compare(tools, settings=CompareSettings())).scores
-    assert a.own.largest_share == a.shared.largest_share == 0.75 and a.own.low is None
-    assert right.own.largest_share is None and few.differences[0].largest_share is None
+    assert a.own.largest_share == a.shared.largest_share == pytest.approx(0.75) and a.own.low is None
+    assert right.own.largest_share is None and few.differences[0].largest_share == pytest.approx(0.75)
     assert "75%" in str(few) and "largest group: the part of a tool's errors" in str(few)
     unnamed = _compare(tools, group=None)
     assert unnamed.scores[0].own.largest_share is None and "largest group" not in str(unnamed)
     plain = _compare(tools, metric=lambda reference, output: float(reference != output))
     assert plain.scores[0].own.largest_share is None and "largest group" not in str(plain)
+
+
+def _eighty() -> Comparison:
+    """Return three tools on 80 people: `weak` fails on 77, and `good` is at its worst on the 3 it does not."""
+    ids = [f"r{n:02d}" for n in range(80)]
+    texts = dict.fromkeys(ids, "a b c d e f g h i j")
+    rows = sl.Dataset.from_records(
+        {"id": i, "entities": {"speaker": f"p{i}"}, "inputs": {"text": t}} for i, t in texts.items()
+    )
+
+    def wrong(words: list[int]) -> dict[str, str]:
+        return {i: " ".join(["x"] * n + texts[i].split()[n:]) for i, n in zip(ids, words, strict=True)}
+
+    good, bad = wrong([9] * 3 + [1] * 39 + [0] * 38), wrong([0] * 3 + [6] * 39 + [5] * 38)
+    weak = {i: texts[i] if i in ids[:3] else FaultRecord.gap_of("Lost", "gone") for i in ids}
+    return compare({"weak": weak, "good": good, "bad": bad}, rows, _errors, texts, "speaker")
+
+
+def test_a_tool_that_fails_often_does_not_decide_between_the_others() -> None:
+    """The differences come first, and the text sends the reader there and names the tool that leaves so few."""
+    text = " ".join(str(result := _eighty()).split())
+    assert result.differences[2].value == pytest.approx(-0.4475)
+    assert text.index("Differences, first minus second") < text.index("on the 3 all scored")
+    assert "use their row in Differences" in text and "Compare them on" not in text
+    assert "All tools together scored 3 of 80 recordings; without weak it would be 80." in text
+
+
+def test_tools_with_no_recording_in_common_have_no_shared_column() -> None:
+    """There is nothing to show in it."""
+    halves = {"a": _says(r0=None, r1=None), "b": _says(r2=None, r3=None)}
+    text = " ".join(str(_compare(halves)).split())
+    assert "all scored" not in text and "on its own" in text and "together scored 0 of 4 recordings" in text
+
+
+def test_tools_that_scored_the_same_recordings_are_printed_scores_first() -> None:
+    """One value per tool, above the differences, and no text about other recordings."""
+    text = str(_compare({"a": TEXTS, "b": _says(r0="x b c d")}))
+    assert text.splitlines()[2].split() == ["tool", "value", "interval", "largest", "group", "scored"]
+    assert text.index("tool") < text.index("Differences") and "different recordings" not in text
+
+
+def test_the_largest_group_of_a_difference_is_its_part_of_all_the_differences() -> None:
+    """One person's four-word recording has one error more, the other person's one less: each makes half."""
+    [row] = (result := _compare({"a": _says(r0="x b c d"), "b": _says(r2="x h")})).differences
+    assert (row.value, row.largest_share) == (0.0, 0.5)
+    [alone] = _compare({"a": _says(r0="x b c d"), "b": TEXTS}).differences
+    assert alone.largest_share == 1.0 and "without their signs" in " ".join(str(result).split())
+
+
+def test_a_reason_for_no_interval_names_whose_it_is() -> None:
+    """A tool that differs on nobody is told from one that does; a reason all share is given once, without names."""
+    how = CompareSettings(intervals=Resampling(min_groups=2, min_differing=1, draws=50))
+    text = str(_compare({"right": TEXTS, "wrong": _says(r0="x b c d")}, settings=how))
+    assert "- right: only 0 of 2 groups differ" in text and "wrong:" not in text
+    assert "- 2 groups, below the minimum of 60" in str(_compare({"a": TEXTS}, settings=CompareSettings()))
+
+
+def test_a_constant_difference_that_is_rounded_has_no_interval() -> None:
+    """Every person has the value 0.1, which their one, two or three recordings add up to with other last digits."""
+    ids = [(who, n) for who in range(60) for n in range(1 + who % 3)]
+    texts = {f"r{who:02d}{n}": str(n) for who, n in ids}
+    rows = sl.Dataset.from_records(
+        {"id": i, "entities": {"speaker": i[:3]}, "inputs": {"text": t}} for i, t in texts.items()
+    )
+    [row] = compare({"a": texts}, rows, lambda r, o: 0.1, texts, "speaker").scores
+    assert "only 0 of 60 groups differ" in (row.own.reason or "")
+
+
+def test_the_metric_is_named_with_its_direction() -> None:
+    """A packaged metric says whether lower or higher is better; a function does not know."""
+    assert better(sl.metrics.Wer()) == "lower" and better(sl.metrics.SpanF1()) == "higher"
+    judging = {
+        s.name
+        for s in REGISTRY.tasks()
+        if set(s.inputs) == {"reference", "hypothesis"} and s.outputs == {"metric": "Metric"}
+    }
+    assert judging - {"metrics.resample_error"} == set(DEFAULTS["better"])
+    assert "is better" not in str(_compare({"a": TEXTS})) and _compare({"a": TEXTS}).better is None
+
+
+def test_a_function_that_does_not_take_the_inputs_is_refused_before_any_tool_runs() -> None:
+    """The message says how it would be called and how to bind it; its own binding goes before the shared one."""
+    rows = sl.Dataset.from_records({"id": i, "inputs": {"near": t, "note": "?"}} for i, t in TEXTS.items())
+
+    def mine(audio: str) -> str:
+        return audio
+
+    def never(**given: object) -> str:
+        raise AssertionError(given)
+
+    for settings in (None, FEW.model_copy(update={"bind": {"audio": "near", "series": "near"}})):
+        with pytest.raises(TypeError, match=r"'mine' takes \(audio.*bind=\{'audio'") as raised:
+            compare({"never": never, "mine": mine}, rows, _errors, TEXTS, settings=settings)
+        assert "note" in str(raised.value) or "series" in str(raised.value)
+        own = {"mine": Tool(mine, bind={"audio": "near"})}
+        assert compare(own, rows, _errors, TEXTS, settings=settings).scores[0].own.value == 0
+
+
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ({"tools": {"a": sl.audio.SpeechToText}}, r"add `\(\)`"),
+        ({"metric": sl.metrics.Wer}, r"add `\(\)`"),
+        ({"recordings": {"r0": {"text": "a"}}}, "Dataset.from_mapping"),
+        ({"recordings": [{"id": "r0"}]}, "Dataset.from_records"),
+        ({"references": ["a"]}, "by record id"),
+        ({"tools": ["a"]}, "by name"),
+        ({"settings": CompareSettings(port="transcrit")}, "'transcrit'.*CompareSettings"),
+        ({"group": {"a": "p"}}, "ONE_RECORDING_EACH"),
+        ({"tools": {"a": Tool(len, bind={"text": "wav"})}}, "'wav'"),
+    ],
+    ids=[
+        "task_class",
+        "metric_class",
+        "dict",
+        "list",
+        "references_list",
+        "tools_list",
+        "port",
+        "group",
+        "own_bind",
+    ],
+)
+def test_a_wrong_argument_is_refused_with_its_cause_and_fix(given: Mapping[str, Any], message: str) -> None:
+    """The message says what to write instead."""
+    held = {"tools": {"a": TEXTS}, "recordings": RECORDINGS, "metric": _errors, "references": TEXTS, **given}
+    with pytest.raises((TypeError, ValueError), match=message):
+        compare(**held)
+
+
+def test_a_tool_that_cannot_be_run_as_asked_is_refused() -> None:
+    """A stack is one of a task, a bound port is one the task has, and a task is configured."""
+    with pytest.raises(ValueError, match="stack"):
+        Tool(len, stack="one")
+    with pytest.raises(ValueError, match="'truth'"):
+        Tool(sl.metrics.Wer(), bind={"truth": "text"})
+    with pytest.raises(TypeError, match=r"add `\(\)`"):
+        Tool(sl.audio.SpeechToText)
+
+
+@pytest.mark.parametrize("bad", [{7}, {0, 63}, set(), set(range(64))], ids=["one", "two", "none", "all"])
+def test_unreadable_records_are_found_by_halves(bad: set[int]) -> None:
+    """The rest is planned together, and one bad record of 64 takes a dozen plans, not 64."""
+    records = tuple(Record(id=f"r{n:02d}", inputs={}) for n in range(64))
+    planned: list[int] = []
+
+    def plan(dataset: Dataset) -> tuple[str, ...]:
+        ids = tuple(r.id for r in dataset.records())
+        planned.append(len(ids))
+        if any(int(i[1:]) in bad for i in ids):
+            raise InputUnreadable("no such file")
+        return ids
+
+    kept, unread = plan_readable(plan, RecordSet(records), records)
+    assert set(unread) == {f"r{n:02d}" for n in bad}
+    assert (kept or ()) == tuple(r.id for r in records if r.id not in unread)
+    assert len(bad) > 1 or len(planned) <= 14

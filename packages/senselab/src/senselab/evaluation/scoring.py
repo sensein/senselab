@@ -5,7 +5,7 @@ import functools
 import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TypeVar, cast
+from typing import Literal, TypeVar, cast
 
 import numpy
 from senselab_core.kernel._base import Frozen
@@ -19,15 +19,34 @@ from senselab_core.runtime.execution.results import NotRun, Output
 
 from senselab._api.call import ConfiguredTask, reraise
 from senselab._api.facade import plan_map, results_on, session
+from senselab.evaluation.resampling import DEFAULTS
 
 T = TypeVar("T")
 K = TypeVar("K")
+
+Better = Literal["lower", "higher"]
+"""Which way a metric is better."""
 
 AnyMetric = ConfiguredTask | Callable[..., Metric | float]
 """What a comparison takes as a metric."""
 
 REFERENCE, OUTPUT = "reference", "hypothesis"
 """The input ports of a metric task a comparison can use."""
+
+
+def better(metric: AnyMetric) -> Better | None:
+    """Return whether `metric` is better lower or higher, None when it is not said, as for a function."""
+    return DEFAULTS["better"].get(metric.spec.name) if isinstance(metric, ConfiguredTask) else None
+
+
+def refuse_class(given: object) -> None:
+    """Refuse a task's class given instead of the task.
+
+    Raises:
+        TypeError: `given` is one.
+    """
+    if isinstance(given, type) and issubclass(given, ConfiguredTask):
+        raise TypeError(f"{given.__name__} is a class; add `()` to give the task: `{given.__name__}()`")
 
 
 def guarded(call: Callable[[], T]) -> T | FaultRecord:
@@ -51,8 +70,9 @@ class Scorer:
 
         Raises:
             ValueError: the task is no such metric; the message names what to use instead.
-            TypeError: the function does not take two arguments.
+            TypeError: the function does not take two arguments, or the metric is a task's class.
         """
+        refuse_class(self.metric)
         if not isinstance(self.metric, ConfiguredTask):
             _check_signature(self.metric)
             return

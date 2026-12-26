@@ -2104,7 +2104,31 @@ with 2, none. The coverage of the intervals given with 2, and how many datasets 
 
 What it cannot see: when everybody else makes a few errors too (rate .03), every group differs and an interval is always given. With
 2 % of people failing, an interval of a tool's value then holds the true value .69 to .71 of the time at 60 groups, .80 to .86 at 100,
-.89 to .90 at 200 and .91 to .93 at 300; with 5 % failing, .86 to .89 at 60 and .90 to .92 at 100. A difference stays at .89 or more.
+.89 to .90 at 200 and .91 to .93 at 300; with 5 % failing, .86 to .89 at 60 and .90 to .92 at 100. A difference stays at .89 or more
+when the two tools are equally good. When only one of them fails on those people, which is what a comparison is to find, it does
+not. `benchmarks/evaluation_coverage.py alone` (5000 datasets of 2000 draws, everybody else at .03 with both tools, an interval always
+given) has the share of intervals that hold the true difference:
+
+| data | 60 groups | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|---|
+| 2 % fail, 1 recording each | .780 | .824 | .876 | .905 | .917 | .931 |
+| 2 % fail, 10 recordings each | .707 | .851 | .891 | .906 | .928 | .931 |
+| 5 % fail, 1 recording each | .870 | .904 | .927 | .927 | .934 | .952 |
+| 5 % fail, 10 recordings each | .889 | .919 | .930 | .938 | .938 | .945 |
+
+This is a stated limit and sets no minimum: people so rare may not be in the data at all, and no rule on the data can repair that. The
+page states it, and the print shows the part of the errors, and of a difference, that the largest group makes.
+
+### same_value
+
+1e-9 of the largest value, or 1e-9 when that is below 1. A value pooled from recordings has a rounding error of about 1.1e-16 per term, so
+at most 1e-10 over a million of them, and two people's equal values can differ in the last digits. Two rates that really differ are
+further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words of a person.
+
+### better
+
+What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric that is
+not in it, or is a function, is printed without a direction.
 
 ### worst_coverage
 

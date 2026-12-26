@@ -7,12 +7,14 @@ between two tools on the same recordings whose rates are correlated within a per
 `groups` finds the fewest people an interval may be given for; people's rates are drawn from a beta distribution.
 `differing` finds the fewest people who must differ from the rest; a few people fail badly and the rest hardly or not.
 Both ask for coverage of a nominal 95 % interval of at least `FLOOR`, by a margin of `ERRORS` standard errors.
+`alone` sets no limit: it measures the difference between two tools when only one of them fails badly on a few people.
 
 Usage::
 
     uv run python benchmarks/evaluation_coverage.py groups                                       # about two minutes
     uv run python benchmarks/evaluation_coverage.py groups --datasets 5000 --draws 2000 --jobs 16
     uv run python benchmarks/evaluation_coverage.py differing --datasets 5000 --draws 2000 --jobs 16
+    uv run python benchmarks/evaluation_coverage.py alone --datasets 5000 --draws 2000 --jobs 16
 """
 
 import argparse
@@ -42,7 +44,8 @@ class Case:
     """One kind of data.
 
     `rate` is the mean error rate and `concentration` how alike people are (higher is more alike). With `failing`, that
-    share of people has a rate from `FAILED` and everybody else has `rate`.
+    share of people has a rate from `FAILED` and everybody else has `rate`. With `alone`, the second tool
+    fails on nobody.
     """
 
     name: str
@@ -51,12 +54,15 @@ class Case:
     recordings: int
     paired: bool
     failing: float | None = None
+    alone: bool = False
 
     @property
     def truth(self) -> float:
         """The true value."""
-        if self.paired:
+        if self.paired and not self.alone:
             return 0.0
+        if self.alone and self.failing is not None:
+            return self.failing * (FAILED[0] / sum(FAILED) - self.rate)
         if self.failing is None:
             return self.rate
         return self.failing * FAILED[0] / sum(FAILED) + (1 - self.failing) * self.rate
@@ -88,17 +94,32 @@ RARE = tuple(
     for recordings in (1, 10)
     for paired in (False, True)
 )
-CASES = VARIED + RARE
+ALONE = tuple(
+    Case(
+        f"{failing:.0%} fail with one tool only, others {others}, {recordings} per person, difference",
+        others,
+        0.0,
+        recordings,
+        True,
+        failing,
+        alone=True,
+    )
+    for others in (0.0, 0.03)
+    for failing in (0.02, 0.05)
+    for recordings in (1, 10)
+)
+CASES = VARIED + RARE + ALONE
 
 
 def group_sums(case: Case, groups: int, rng: numpy.random.Generator) -> numpy.ndarray:
     """Return `(tools, groups, 2)` summed errors and words of one simulated dataset.
 
     For a `SHARED` of the people the second tool's rate is the first tool's, else a fresh one, so both tools have one
-    true value.
+    true value; a tool that fails `alone` is the first.
     """
     first, fresh = case.rates((2, groups), rng)
-    rates = numpy.stack([first, numpy.where(rng.random(groups) < SHARED, first, fresh)])
+    second = numpy.full(groups, case.rate) if case.alone else numpy.where(rng.random(groups) < SHARED, first, fresh)
+    rates = numpy.stack([first, second])
     words = rng.integers(WORDS[0], WORDS[1] + 1, size=(groups, case.recordings))
     errors = rng.binomial(words, rates[:, :, None])
     return numpy.stack([errors.sum(axis=2), numpy.broadcast_to(words.sum(axis=1), rates.shape)], axis=2).astype(float)
@@ -174,6 +195,12 @@ def differing_study(measured: dict[tuple[int, int], tuple[numpy.ndarray, numpy.n
     }
 
 
+def alone_study(measured: dict[tuple[int, int], tuple[numpy.ndarray, numpy.ndarray]]) -> dict[str, object]:
+    """Return per cell how often the packaged settings give an interval, and how often it holds the true difference."""
+    fewest = Resampling().min_differing
+    return {"min_differing": fewest, "given": _by_case(measured, lambda differ, held: _given(differ, held, fewest))}
+
+
 def _given(differ: numpy.ndarray, held: numpy.ndarray, fewest: int) -> dict[str, float | None]:
     given = differ >= fewest
     return {"given": float(given.mean()), "coverage": float(held[given].mean()) if given.any() else None}
@@ -192,6 +219,7 @@ def _by_case(
 STUDIES = {
     "groups": (VARIED, (5, 8, 10, 12, 15, 20, 25, 30, 40, 60, 100, 150, 200), groups_study),
     "differing": (RARE, (60, 100, 150, 200, 300, 500), differing_study),
+    "alone": (ALONE, (60, 100, 150, 200, 300, 500), alone_study),
 }
 
 

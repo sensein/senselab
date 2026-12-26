@@ -14,6 +14,15 @@ block_cells: 1000000
 min_groups: 60
 # The fewest groups with another value than the most common one an interval is given for.
 min_differing: 2
+# Which way each metric task is better.
+better:
+  metrics.wer: lower
+  metrics.der: lower
+  metrics.span_f1: higher
+  metrics.interval_detection: higher
+  metrics.event_detection: higher
+# How far apart two values are that count as one: this, or this part of the largest value when that is above 1.
+same_value: 1.0e-9
 # The lowest coverage measured of a nominal 95 % interval, by number of groups, below min_groups.
 worst_coverage:
   5: 0.573

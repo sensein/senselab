@@ -8,12 +8,14 @@ from typing import Any, Literal
 from senselab_core.kernel._base import value_digest
 
 from senselab.evaluation._output import bullets, data_frame, plain, text_table
+from senselab.evaluation.scoring import Better
 from senselab.evaluation.tools import NoValue, ToolRow
 
 Outcome = Literal["scored", "not_scorable", "unscored"] | NoValue
 """What became of one tool on one recording.
 
-`failed`: the tool raised or gave something unreadable. `not_scorable`: it gave an output the metric has no value for.
+`failed`: the tool raised or gave something unreadable. `not_scorable`: it gave an output and the metric
+has no value for the recording, be it for the output or the reference.
 `unscored`: it gave an output and there is no reference.
 """
 
@@ -55,8 +57,9 @@ class Estimate:
     """A value pooled over `items` recordings of `groups` people, and its interval, or the `reason` one of them is None.
 
     Without `group`, each recording counts as a group. `largest_share` is the part of the metric's numerator that one
-    group makes: with .38, one person makes 38 % of a tool's errors. It is None without `group`, for a metric with no
-    numerator, for a sum of 0 and for a difference.
+    group makes: with .38, one person makes 38 % of a tool's errors. For a difference it is the part of all the groups'
+    differences, added up without their signs. It is None without `group`, for a metric with no numerator and for a sum
+    of 0.
     """
 
     value: float | None
@@ -72,9 +75,10 @@ class Estimate:
 class ScoreRow:
     """How one tool did.
 
-    Compare tools by `shared`: it is over the recordings every tool scored, leaving out a tool that scored none.
-    `own` is over all this tool scored, so a tool that failed on the hard recordings looks better by it. The rest
-    counts the recordings by outcome.
+    `own` is over all the recordings this tool scored: compare it only between tools that scored the same ones, for a
+    tool that fails on the hard recordings looks better by it. `shared` is over the recordings every tool scored,
+    leaving out a tool that scored none; one tool that fails often leaves few. To compare two tools, read their row in
+    `differences`. The rest counts the recordings by outcome.
     """
 
     tool: str
@@ -135,6 +139,7 @@ class Comparison:
     Attributes:
         metric: The metric and its version.
         metric_params: The metric's params.
+        better: Whether `lower` or `higher` is better, None when the metric does not say.
         scores: One row per tool; none without references.
         differences: One row per pair of tools, on the recordings both have a value for.
         agreement: One row per pair of tools: the metric between their outputs. It is not a score.
@@ -150,6 +155,7 @@ class Comparison:
 
     metric: str
     metric_params: Mapping[str, object]
+    better: Better | None
     scores: tuple[ScoreRow, ...]
     differences: tuple[PairRow, ...]
     agreement: tuple[PairRow, ...]
@@ -192,18 +198,23 @@ class Comparison:
     def __str__(self) -> str:
         """Return the tables a reader needs first, as text; no output and no error message is in it."""
         groups = f", {len({i.group for i in self.items})} groups" if self.settings.get("group") else ""
-        parts = [f"{self.metric} on {len({i.item for i in self.items})} recordings{groups}"]
-        parts.append(_scores_text(self.scores) if self.scores else _outcomes_text(self.items))
-        if self.differences:
-            parts.append(_pairs_text("Differences, first minus second, on the recordings both have", self.differences))
+        better = f" ({self.better} is better)" if self.better else ""
+        parts = [f"{self.metric}{better} on {len({i.item for i in self.items})} recordings{groups}"]
+        scores = _scores_text(self.scores, self.items) if self.scores else _outcomes_text(self.items)
+        differences = _differences_text(self.differences) if self.differences else ""
+        parts.extend([scores, differences] if _same_recordings(self.scores) else [differences, scores])
         if self.agreement:
             parts.append(_pairs_text("Agreement: the metric between the outputs of two tools", self.agreement))
             parts.append(AGREEMENT_CAVEAT)
-        estimates = [*(e for s in self.scores for e in (s.shared, s.own)), *self.differences, *self.agreement]
         parts.append(bullets("Problems", _problems(self)))
-        parts.append(bullets("No interval", dict.fromkeys(e.reason for e in estimates if e.items and e.reason)))
+        parts.append(bullets("No interval", _without_interval(self)))
         parts.append(bullets("Notes", self.notes))
         return "\n\n".join(part for part in parts if part)
+
+
+def _same_recordings(rows: Sequence[ScoreRow]) -> bool:
+    """Whether all the tools that scored any recording scored the same ones."""
+    return all(r.shared.items == r.own.items for r in rows)
 
 
 def _columns(row: type) -> list[str]:
@@ -228,32 +239,40 @@ def _bounds(row: Estimate) -> str:
     return "-" if row.low is None else f"{_number(row.low)} to {_number(row.high)}"
 
 
-def _scores_text(rows: Sequence[ScoreRow]) -> str:
-    """Return the scores: over the recordings every tool scored first and, where these are fewer, over each own."""
+def _scores_text(rows: Sequence[ScoreRow], items: Sequence[ItemRow]) -> str:
+    """Return the scores; when the tools scored different recordings, over those all scored and over each tool's own."""
     shown = [c for c in OUTCOMES if c == "scored" or any(getattr(r, c) for r in rows)]
     shares = any(r.own.largest_share is not None for r in rows)
-    shared = max(r.shared.items for r in rows)
-    alike = all(r.shared.items == r.own.items for r in rows if r.own.items)
-    titles = ["value"] if alike else [f"on the {shared} all scored", "on its own"]
+    shared, same = max(r.shared.items for r in rows), _same_recordings(rows)
+    both = not same and shared > 0
+    titles = ["value"] if same else [*([f"on the {shared} all scored"] if both else []), "on its own"]
     header = [name for title in titles for name in (title, "interval", *(["largest group"] if shares else []))]
     table = text_table(
         ["tool", *header, *(c.replace("_", " ") for c in shown)],
         (
             [r.tool]
-            + [cell for e in ([r.own] if alike else [r.shared, r.own]) for cell in _estimate_cells(e, shares=shares)]
+            + [cell for e in ([r.shared, r.own] if both else [r.own]) for cell in _estimate_cells(e, shares=shares)]
             + [str(getattr(r, c)) for c in shown]
             for r in rows
         ),
     )
-    said = []
-    if not alike:
-        said.append(
-            f"The tools scored different recordings. Compare them on the {shared} that all scored; a value on its own "
-            "recordings leaves out those the tool has no value for."
-        )
+    said = [] if same else [_different_recordings(rows, items)]
     if shares:
         said.append("largest group: the part of a tool's errors that one group makes (of the metric's numerator).")
     return bullets(table, said) or table
+
+
+def _different_recordings(rows: Sequence[ScoreRow], items: Sequence[ItemRow]) -> str:
+    """Return how to read the scores of tools that scored different recordings, and which tool leaves the fewest."""
+    scored = {r.tool: {i.item for i in items if i.tool == r.tool and i.outcome == "scored"} for r in rows if r.scored}
+    without = {tool: len(set.intersection(*(s for t, s in scored.items() if t != tool))) for tool in scored}
+    most, together = max(without, key=lambda tool: without[tool]), len(set.intersection(*scored.values()))
+    named = f"; without {most} it would be {without[most]}" if without[most] > together else ""
+    return (
+        "The tools scored different recordings, so values in this table cannot be compared down a column unless they "
+        "cover the same recordings. To compare two tools, use their row in Differences. All tools together scored "
+        f"{together} of {len({i.item for i in items})} recordings{named}."
+    )
 
 
 def _estimate_cells(row: Estimate, *, shares: bool) -> list[str]:
@@ -269,18 +288,45 @@ def _outcomes_text(items: Sequence[ItemRow]) -> str:
     return text_table(["tool", *names], ([t, *(str(counted[t, k]) for k in kinds)] for t in tools))
 
 
+def _differences_text(rows: Sequence[PairRow]) -> str:
+    table = _pairs_text("Differences, first minus second, on the recordings both have", rows)
+    if all(r.largest_share is None for r in rows):
+        return table
+    said = "largest group: the part one group makes of all the groups' differences, added up without their signs."
+    return bullets(table, [said])
+
+
 def _pairs_text(title: str, rows: Sequence[PairRow]) -> str:
+    shares = any(r.largest_share is not None for r in rows)
     return f"{title}\n" + text_table(
-        ["first", "second", "value", "interval", "recordings", "left out"],
-        ([r.first, r.second, _number(r.value), _bounds(r), str(r.items), str(r.left_out)] for r in rows),
+        ["first", "second", "value", "interval", *(["largest group"] if shares else []), "recordings", "left out"],
+        ([r.first, r.second, *_estimate_cells(r, shares=shares), str(r.items), str(r.left_out)] for r in rows),
         names=2,
     )
+
+
+def _without_interval(result: Comparison) -> list[str]:
+    """Return a line per reason with whose it is, or without names when it is everybody's."""
+    named = [(r.tool, r.own) for r in result.scores]
+    if not _same_recordings(result.scores):
+        named += [(f"{r.tool} on those all scored", r.shared) for r in result.scores]
+    named += [(f"{r.first} and {r.second}", r) for r in (*result.differences, *result.agreement)]
+    held = [(name, e.reason) for name, e in named if e.items]
+    whose: dict[str, list[str]] = {}
+    for name, reason in held:
+        if reason:
+            whose.setdefault(reason, []).append(name)
+    return [r if len(names) == len(held) else f"{', '.join(dict.fromkeys(names))}: {r}" for r, names in whose.items()]
 
 
 def _problems(result: Comparison) -> list[str]:
     """Return a line per refused tool, and per type of error of a tool, with how many recordings it took."""
     refused = [f"{t.tool} could not run here: {t.refusal}" for t in result.tools if t.refusal]
-    said = {"failed": "failed", "not_scorable": "gave an output the metric cannot score"}
-    alike = Counter((i.tool, said[i.outcome], i.fault_type) for i in result.items if i.outcome in said)
-    faults = [f"{tool} {what} on {n}: {kind}" for (tool, what, kind), n in alike.items()]
+    alike = Counter((i.tool, i.outcome, i.fault_type) for i in result.items if i.outcome in ("failed", "not_scorable"))
+    faults = [
+        f"{tool} failed on {n}: {kind}"
+        if outcome == "failed"
+        else f"the metric has no value for {n} recording{'s' * (n != 1)} of {tool}: {kind}"
+        for (tool, outcome, kind), n in alike.items()
+    ]
     return [*refused, *faults, *(["the message of each error is in the table `items`"] if faults else [])]

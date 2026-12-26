@@ -70,8 +70,21 @@ def test_an_interval_is_withheld_when_too_many_draws_have_no_value(undefined: in
         ([0.1, 0.2, 0.3], 2),
         ([0, 0, numpy.nan, 1], 1),
         ([], 0),
+        ([0.1, 0.09999999999999998, 0.10000000000000002, 0.2], 1),
+        ([1000.1, 1000.0999999999999, 2.0], 1),
+        ([0.1, 0.1001, 0.1001], 1),
     ],
-    ids=["few_with_errors", "few_below_full_marks", "all_equal", "all_different", "a_group_without_a_value", "none"],
+    ids=[
+        "few_with_errors",
+        "few_below_full_marks",
+        "all_equal",
+        "all_different",
+        "a_group_without_a_value",
+        "none",
+        "rounding",
+        "rounding_of_large_values",
+        "a_small_real_difference",
+    ],
 )
 def test_the_groups_that_differ_are_those_without_the_most_common_value(values: list[float], count: int) -> None:
     """Whether less or more is better, the groups that make an interval wide are counted."""

@@ -85,6 +85,7 @@ def _comparison_text() -> str:
         f"### `{row.__name__}`\n\n{_api.doc(row)}\n\nFields: {_api.field_names(row)}.\n"
         for row in (ScoreRow, Estimate, PairRow, DisagreementRow, ItemRow, ToolRow)
     )
+    settings = evaluation.Resampling()
     return f"""## Comparing tools
 
 How well a tool does what it says changes with the recordings. `senselab.evaluation.compare` runs several tools on your
@@ -115,17 +116,23 @@ Without `references` the tools are compared with each other only. {AGREEMENT_CAV
 
 `group` names the person of each recording. An interval says how far the value could move with other people, so without
 `group` there is none; if every recording is of a different person, say `group=sl.evaluation.ONE_RECORDING_EACH`.
-There is none either for too few people, or when too few of them differ. An interval cannot know of people who are not
-in your data: when a tool fails badly on one person in fifty and makes small errors on everybody else, a 95 % interval
-held the true value only 7 times in 10 with 60 people, and 9 times in 10 with about 200. Look at `largest group` in
-the print: it is the part of a tool's errors that one person makes.
+There is none either for fewer than {settings.min_groups} people, or when fewer than {settings.min_differing} of them
+have another value than the rest.
 
-A function runs in your own process, one recording at a time, on a copy of the inputs. A tool that fails on a recording,
-or that this host cannot run, is counted beside its value and does not stop the others. A function that never returns
-cannot be stopped from outside: give it a time limit of its own, or press Ctrl-C, which ends the comparison.
+An interval cannot know of people who are not in your data. When a tool fails badly on one person in fifty and small
+errors are made on everybody else, a 95 % interval of its value, or of its difference from a tool that does not fail
+on them, held the true one only 7 times in 10 with 60 people, and 9 times in 10 with about 200. Look at `largest
+group` in the print: it is the part of a tool's errors, or of the difference between two tools, that one person makes.
 
-A failed recording is left out of a tool's value, and tools are compared on the recordings all of them scored. To count
-a failure as an empty output instead, wrap the tool:
+A function is called with the recording's inputs: one in place, several by name. When its arguments have other names,
+say which input each reads: `sl.evaluation.Tool(my_function, bind={{"path": "audio"}})`. It runs in your own process,
+one recording at a time, on a copy of the inputs. A tool that fails on a recording, or that this host cannot run, is
+counted beside its value and does not stop the others. A function that never returns cannot be stopped from outside:
+give it a time limit of its own, or press Ctrl-C, which ends the comparison.
+
+A failed recording is left out of a tool's value, so values over different recordings cannot be compared. To compare two
+tools, read their row in `differences`, which is over the recordings both scored. `shared` is over those all the tools
+scored, and one tool that fails often leaves few of them. To count a failure as an empty output instead, wrap the tool:
 
 ```python
 def strict(audio):
@@ -148,9 +155,14 @@ computed at once. It is not a speed test.
 
 {_api.doc(evaluation.CompareSettings)}
 
+By default nothing is bound, `port` is the one output the metric can take, and `between_tools` is on without
+`references` and off with them.
+
 ### `Resampling`
 
 {_api.doc(evaluation.Resampling)}
+
+Defaults: {", ".join(f"`{name}` {value}" for name, value in settings)}.
 
 ### `ONE_RECORDING_EACH`
 

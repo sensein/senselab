@@ -16,6 +16,7 @@ from senselab_core.kernel.results import Metric
 from senselab_core.kernel.time import clocks_in
 from senselab_core.runtime.execution.executor import FaultRecord
 
+from senselab._api.call import ConfiguredTask
 from senselab.evaluation._codes import group_codes
 from senselab.evaluation.pooling import MixedRatios, declared_empty, parts, ratio
 from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, interval, worst_coverage
@@ -28,9 +29,9 @@ from senselab.evaluation.results import (
     PairRow,
     ScoreRow,
 )
-from senselab.evaluation.scoring import AnyMetric, Scorer, on_clock
+from senselab.evaluation.scoring import AnyMetric, Scorer, better, on_clock
 from senselab.evaluation.splits import _likeness
-from senselab.evaluation.tools import Answer, AnyTool, Reading, ToolRow, prepare
+from senselab.evaluation.tools import Answer, AnyTool, Reading, Tool, ToolRow, prepare
 
 
 class Grouping(enum.Enum):
@@ -47,7 +48,8 @@ class CompareSettings(Frozen):
     """What a comparison rarely needs to change.
 
     Attributes:
-        bind: The record input each port of a task, or argument of a function, reads; by name when empty.
+        bind: The record input each port of a task, or argument of a function, reads; by name when empty. A function
+            is called with all of them. `Tool` gives one tool its own.
         port: The output of the tasks to judge, when the metric could take several.
         between_tools: Whether to run the metric between the tools' outputs too, for `agreement` and `disagreements`.
             It takes one more metric per recording and ordered pair of tools. None: only without references.
@@ -93,9 +95,9 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
 ) -> Comparison:
     """Run every tool on every recording and compare them by `metric`.
 
-    A tool is a configured task (`sl.audio.SpeechToText()`), a `Tool` naming its stack, a function called with the
-    recording's inputs, or a mapping of outputs you already have by record id. A tool that fails on a recording, or
-    cannot run here at all, is counted and does not stop the others.
+    A tool is a configured task (`sl.audio.SpeechToText()`), a function called with the recording's inputs, a `Tool`
+    saying how to run either, or a mapping of outputs you already have by record id. A tool that fails on a recording,
+    or cannot run here at all, is counted and does not stop the others.
 
     Args:
         tools: The tools by name.
@@ -111,6 +113,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     Raises:
         ValueError, TypeError, ApiError: the comparison cannot be made as asked. Raised before any tool runs.
     """
+    _check_kinds(tools, recordings, references, group)
     settings, judged = settings or CompareSettings(), references is not None
     between = not judged if settings.between_tools is None else settings.between_tools
     scorer, records = Scorer(metric), tuple(recordings.records())
@@ -135,6 +138,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     return Comparison(
         metric=scorer.name,
         metric_params=scorer.params,
+        better=better(metric),
         scores=estimated,
         differences=differences,
         agreement=agreement,
@@ -149,6 +153,28 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     )
 
 
+def _check_kinds(tools: object, recordings: object, references: object, group: object) -> None:
+    """Refuse arguments of another kind than a comparison takes.
+
+    Raises:
+        TypeError: one is; the message has what to give.
+    """
+    if not isinstance(tools, Mapping):
+        raise TypeError(f"tools are given by name, as {{'mine': tool}}, not as a {type(tools).__name__}")
+    if not hasattr(recordings, "records"):
+        makers = {"dict": "from_mapping(recordings)", "list": "from_records(recordings)"}
+        make = makers.get(type(recordings).__name__, "from_...")
+        raise TypeError(f"recordings are a {type(recordings).__name__}, not a dataset; give sl.Dataset.{make}")
+    if references is not None and not isinstance(references, Mapping):
+        kind = type(references).__name__
+        raise TypeError(f"references are given by record id, as {{'rec-01': 'good morning'}}, not as a {kind}")
+    if group is not None and not isinstance(group, str | Grouping):
+        raise TypeError(
+            "group is the name of the entity or sidecar field with each recording's person, or ONE_RECORDING_EACH, "
+            f"not a {type(group).__name__}"
+        )
+
+
 def _check(
     tools: Mapping[str, AnyTool], settings: CompareSettings, records: Sequence[Record], *, judged: bool, between: bool
 ) -> None:
@@ -156,9 +182,14 @@ def _check(
         raise ValueError("a comparison needs at least one tool and one recording")
     if not judged and (len(tools) < 2 or not between):  # noqa: PLR2004 - a pair
         raise ValueError("without references a comparison is between at least two tools (`between_tools`)")
-    for wanted in settings.bind.values():
+    tasks = [t.task if isinstance(t, Tool) else t for t in tools.values()]
+    ports = {port for task in tasks if isinstance(task, ConfiguredTask) for port in task.spec.outputs}
+    if settings.port is not None and settings.port not in ports:
+        raise ValueError(f"no tool has an output {settings.port!r}, as CompareSettings(port=...) asks; {sorted(ports)}")
+    bound = [settings.bind, *(t.bind for t in tools.values() if isinstance(t, Tool))]
+    for wanted in dict.fromkeys(source for bind in bound for source in bind.values()):
         if lacking := sum(wanted not in r.inputs for r in records):
-            raise ValueError(f"{lacking} of {len(records)} recordings have no input {wanted!r}")
+            raise ValueError(f"{lacking} of {len(records)} recordings have no input {wanted!r}, which `bind` names")
 
 
 def _people(records: Sequence[Record], group: str | Grouping | None, how: Resampling) -> _People:
@@ -276,14 +307,22 @@ def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People
         if people.known
         else Interval(None, None, people.ask)
     )
-    share = _largest_share(sums[0]) if people.known and len(columns) == 1 and flat[0][0].numerator is not None else None
+    share = _largest_share(sums) if people.known and flat[0][0].numerator is not None else None
     return Estimate(value, bounds.low, bounds.high, bounds.reason, groups, len(items), share)
 
 
-def _largest_share(sums: numpy.ndarray) -> float | None:
-    """Return the largest group's share of the summed numerators in `sums`, None when they add up to 0."""
-    total = float(sums[:, 0].sum())
-    return float(sums[:, 0].max()) / total if total else None
+def _largest_share(sums: Sequence[numpy.ndarray]) -> float | None:
+    """Return the largest part one group has in the numerators of one tool, or in the difference between two.
+
+    A group's part in a difference is that of its first ratio's numerator less that of its second's, each over its
+    tool's whole denominator; the parts are added up without their signs. None when they add up to 0.
+    """
+    made = [tool[:, 0] / tool[:, 1].sum() for tool in sums if tool[:, 1].sum() > 0]
+    if len(made) < len(sums):
+        return None
+    apart = numpy.abs(made[0] if len(made) == 1 else made[0] - made[1])
+    total = float(apart.sum())
+    return float(apart.max()) / total if total else None
 
 
 def _valued(tool: str, scores: Scores, people: _People) -> dict[str, list[Metric]]:
