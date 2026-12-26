@@ -5,10 +5,12 @@ the `register` function its `PACKAGES_GROUP` entry point names (`packaged`). Unt
 and no env opens.
 """
 
+import contextlib
 import functools
+import json
 import os
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from os import PathLike
@@ -18,6 +20,7 @@ from typing import Annotated, Any, Literal, get_type_hints
 from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, ValidationInfo, model_validator
 
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
     REGISTRY,
@@ -27,7 +30,9 @@ from senselab_core.kernel.declare import (
     TaskParams,
     TaskSpec,
     kernel_types,
+    list_item,
 )
+from senselab_core.kernel.formats import readable
 from senselab_core.kernel.graph import BackendEntries
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
@@ -38,6 +43,7 @@ from senselab_core.kernel.identity import (
     OutputIdentity,
     ResolvedModel,
     ReusePolicy,
+    gather_identity,
     text_identity_fields,
 )
 from senselab_core.kernel.license import License
@@ -50,6 +56,7 @@ from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 from senselab_core.runtime.compare import RunConfigFile, Thresholds
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT
 from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.hardware import HardwareInfo, probe_hardware, with_visible
 from senselab_core.runtime.identity_policies import config_policy
@@ -482,28 +489,100 @@ def _checked_mapping(port: str, port_type: str, value: Mapping[str, Any]) -> obj
     Raises:
         InputUnreadable: the mapping is no series or video.
     """
-    if port_type != "Sequenced":
-        model = input_model(port_type)
-        return value if model is None else model.model_validate(_with_identities(model, value))
+    model = input_model(port_type)
+    if model is not None and port_type != "Sequenced":
+        return model.model_validate(_with_identities(model, value))
+    wanted = "a series or a video" if port_type == "Sequenced" else f"a {port_type}"
     try:
         found = from_wire_form(value)
     except ValueError as err:
-        raise InputUnreadable(f"input {port!r} is not a series or a video: {err}") from err
-    if not isinstance(found, kernel_types()["Sequenced"]):
-        raise InputUnreadable(f"input {port!r} is a {type(found).__name__}, not a series or a video")
+        raise InputUnreadable(f"input {port!r} is not {wanted}: {err}") from err
+    if not isinstance(found, kernel_types()[port_type]):
+        raise InputUnreadable(f"input {port!r} is a {type(found).__name__}, not {wanted}")
     return found
+
+
+class NotAList(ValueError):
+    """An input of a `list[T]` port that is no list, an empty one, or one holding a value of another type."""
+
+    @classmethod
+    def of(cls, port: str, item: str, found: str) -> "NotAList":
+        """Return the error naming the port, what it takes and what it was given."""
+        return cls(f"input {port!r} takes a list of {item}, got {found}; give a list of at least one {item}")
+
+
+@contextlib.contextmanager
+def naming(where: str) -> Iterator[None]:
+    """Begin the message of a `NotAList` raised within with `where`, the task or record the input is of."""
+    try:
+        yield
+    except NotAList as err:
+        raise NotAList(f"{where}: {err}") from err
+
+
+def _bind_member(port: str, item: str, value: object) -> tuple[InputIdentity, object, str | None]:
+    """Return `bind_input` of a list's member of type `item`; an `Absent`, or its wire form, is itself."""
+    if isinstance(value, Mapping) and readable(ABSENT_FORMAT, value.get("format")):
+        value = from_wire_form(value)
+    return (input_identity(value), value, None) if isinstance(value, Absent) else bind_input(port, item, value)
+
+
+def _bind_list(port: str, item: str, value: object) -> tuple[InputIdentity, list[object], str | None]:
+    """Return a list input bound member by member: its identity is the gather of its members' (`gather_identity`).
+
+    A member may be an `Absent`, which a run refuses when its port does not accept one (`nodes.input_refs`).
+
+    Raises:
+        NotAList: `value` is not a list of at least one `item`.
+        InputUnreadable: as `bind_input`, for a member.
+    """
+    if not isinstance(value, list | tuple):
+        raise NotAList.of(port, item, f"one {type(value).__name__}")
+    if not value:
+        raise NotAList.of(port, item, "an empty list")
+    bound = [_bind_member(f"{port}[{i}]", item, member) for i, member in enumerate(value)]
+    wanted = kernel_types().get(item)
+    for i, (_, member, _) in enumerate(bound):
+        if wanted is not None and not isinstance(member, wanted | Absent):
+            raise NotAList.of(port, item, f"{type(member).__name__} at position {i}")
+    decoders = {decoder for _, _, decoder in bound if decoder is not None}
+    return gather_identity([identity for identity, _, _ in bound]), [v for _, v, _ in bound], next(iter(decoders), None)
+
+
+def bind_shared(port: str, port_type: str, value: object) -> tuple[InputIdentity, object, str | None]:
+    """Return `bind_input` of a value given once for every record; a list given as JSON is one value, held as given.
+
+    Raises:
+        NotAList, InputUnreadable: as `bind_input`.
+    """
+    if list_item(port_type) is not None and is_json(value):
+        return input_identity(value), value, None
+    return bind_input(port, port_type, value)
+
+
+def is_json(value: object) -> bool:
+    """Whether `value` is a JSON value as it is."""
+    try:
+        json.dumps(value)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity, object, str | None]:
     """Return an input's identity, the value its item carries and the decoder that read it from a path, if one did.
 
     A `str` for a `Text` port is held as `PlainText`; a path or a wire mapping for a `Sequenced` port is the audio or
-    the video it is.
+    the video it is. A `list[T]` port takes a list of at least one `T`, each bound so, and its identity is that of the
+    gather of its members.
 
     Raises:
+        NotAList: a `list[T]` port is given no list, an empty one or a member of another type.
         InputUnreadable: a path's file cannot be read or decoded by its port type's reader, for any cause, a wire
             mapping is not what its port takes, or a clip's root is not the one recorded for its span (`clips`).
     """
+    if (item := list_item(port_type)) is not None:
+        return _bind_list(port, item, value)
     decoder = None
     if isinstance(value, Mapping) and port_type in kernel_types():
         value = _checked_mapping(port, port_type, value)

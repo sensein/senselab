@@ -425,6 +425,13 @@ are recorded here (R-200).
 - **Model pinning.** A catalogue model at its catalogue revision is the catalogue's pin, read without a lookup, so a
   call on the default model needs no network and the license comes from the reviewed catalogue entry. Any other model
   is `resolve()`d. The planner then rewrites a hub reference to its commit, so the plan names exactly what is loaded.
+- **A list given whole is keyed by its members.** A `list[T]` input of a direct call, of one record under `.map`, or
+  broadcast into a pipeline as kernel values is bound member by member, and its reference is the list of the members'
+  references. That is the reference a pipeline's `gather` or `collect` gives the port, so a call and a pipeline on the
+  same members are one key (#936). Two lists keep another key: one broadcast as JSON into a pipeline, which was keyed
+  as one JSON value before and still is, and the list output of one node wired whole, which is keyed as that output. A list that
+  holds an `Absent` beside values is never served from the store, given or gathered: pydra has no content digest for its
+  `Absent`, so it hashes the references as objects. A digest for it would change the key of every accepted `Absent`.
 - **One worker per model.** A worker process loads one model; host backends share one `ModelCache` per budget, so two
   tasks on one model and one backend code share the weights. A host cache key names its backend code,
   `<name>:<worker module>@<version>`, so backends of different code never share a loaded state, and its identity is

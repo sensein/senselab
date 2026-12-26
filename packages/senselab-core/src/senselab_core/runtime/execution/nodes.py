@@ -1,8 +1,9 @@
 """The compiled node of a placed plan: the pydra task each graph node is, and the checksum pydra gives its job.
 
 A node's inputs are `call` (its `CallIdentity`), one typed reference per input port as `in_<port>` (`InputRef` for a
-graph input, `PortRef` for an upstream port, `ElementRef` for an item of a mapped list port, a list of `PortRef` in
-position order for a gather) and, when the identity policy keys its backend's env, `environment` (an `EnvLock`).
+graph input, a list of them for one given as a list, `PortRef` for an upstream port, `ElementRef` for an item of a
+mapped list port, a list of `PortRef` in position order for a gather) and, when the identity policy keys its backend's
+env, `environment` (an `EnvLock`).
 `worker` is provided by a provider whose name is not keyed, and `carried` is not keyed: the node's `Carried` in the
 graph, the pool job's `portable.JobCarry` once the driver submits it. A port input takes an `Absent` in its task's
 `absent` mode, as pydra's field mode; a node absent at plan time has the input `ABSENT_AT_PLAN`, a constant pydra
@@ -32,11 +33,12 @@ from senselab_core.kernel.identity import (
     IdentityPolicy,
     InputIdentity,
     ReusePolicy,
+    is_gather,
 )
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import lock_file_sha
-from senselab_core.runtime.execution.absence import to_pydra
+from senselab_core.runtime.execution.absence import check_accepted, to_pydra
 from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.execution.executor import (
     Carried,
@@ -62,7 +64,7 @@ from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import (
     call_identity_of,
     environment_input,
-    graph_input_identity,
+    graph_input_key,
     request_components,
 )
 from senselab_core.runtime.planner import Plan
@@ -381,23 +383,31 @@ def checksum_of(task: object) -> str:
     return typing.cast(str, record_checksum(task_record(task)))
 
 
-InputRefs = Mapping[InputIdentity, InputRef]
-"""The reference each graph input of a plan is keyed by, by its manifest identity (`input_refs`)."""
+InputRefs = Mapping[InputIdentity, InputRef | list[InputRef | PydraAbsent]]
+"""The reference each graph input of a plan is keyed by, a list of them for a list, by its manifest identity
+(`input_refs`)."""
 
 
-def input_refs(placed: Plan, values: Mapping[InputIdentity, object]) -> dict[InputIdentity, InputRef]:
+def input_refs(placed: Plan, values: Mapping[InputIdentity, object]) -> InputRefs:
     """Return the reference of every graph input of `placed`, its value in `values`, under the plan's identity policy.
 
-    Each is `keys.graph_input_identity` of the input's manifest identity and value.
+    Each is `keys.graph_input_key` of the input's manifest identity and value.
 
     Raises:
-        ValueError: `values` holds no value of an input of the manifest; as `graph_input_identity`.
+        ValueError: `values` holds no value of an input of the manifest; as `graph_input_key`.
+        AbsentNotAccepted: a list given for an input holds an `Absent` that a port it feeds does not accept.
     """
     policy = plan_config(placed).identity_policy
     held = {identity for row in placed.manifest.rows for identity in row.inputs.values()}
     if missing := sorted(held - set(values)):
         raise ValueError(f"graph inputs {missing} have no value; bind them (`run.bind_sources`) before keying them")
-    return {identity: graph_input_identity(identity, values[identity], policy) for identity in sorted(held)}
+    tasks = {n.id: packaged().registry.spec(n.task) for n in placed.graph.nodes}
+    for edge in (e for e in placed.graph.edges if split(e.source)[0] == INPUT):
+        node, port = split(edge.target)
+        for identity in {row.inputs[split(edge.source)[1]] for row in placed.manifest.rows}:
+            if is_gather(identity):
+                check_accepted(tasks[node], port, values[identity])
+    return {identity: graph_input_key(identity, values[identity], policy) for identity in sorted(held)}
 
 
 def fragment_tasks(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy, refs: InputRefs) -> list[Any]:

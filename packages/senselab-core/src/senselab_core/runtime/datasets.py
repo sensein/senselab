@@ -13,6 +13,7 @@ from senselab_core.kernel._base import FrozenMapping, thawed, value_digest
 from senselab_core.kernel.dataset import (
     Dataset,
     FileInput,
+    HeldInput,
     IgnoredReason,
     InputManifest,
     InputRef,
@@ -23,7 +24,7 @@ from senselab_core.kernel.dataset import (
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import InputIdentity
-from senselab_core.runtime.call import bind_input
+from senselab_core.runtime.call import bind_input, naming
 from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.storage import publish
 
@@ -125,16 +126,24 @@ def load_dataset_profile(source: str | Path, *, overrides: Mapping[str, Any] | N
     return DatasetProfile.model_validate(thawed(loaded.document))
 
 
-def _ref(value: Any) -> InputRef:  # noqa: ANN401 - a row's input is any JSON value or a path
+def _ref(value: Any) -> InputRef:  # noqa: ANN401 - a row's input is any path, JSON value or kernel value
+    """Return a row's input: a path is a file, a JSON value itself, a kernel value or a list of them held in memory.
+
+    Raises:
+        ValidationError: `value` is none of these.
+    """
     if isinstance(value, PurePath):
         return FileInput(path=value.as_posix())
-    return ValueInput(value=value)
+    try:
+        return ValueInput(value=value)
+    except ValidationError:
+        return HeldInput(value=value)
 
 
 def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Dataset:
     """Return a dataset of `rows`: mappings with the id at `id_key` and optional `entities`, `inputs` and `sidecar`.
 
-    An input given as a `Path` is a file, used as given; any other input is a JSON value.
+    An input given as a `Path` is a file, used as given; any other is a JSON value, a kernel value or a list of them.
 
     Raises:
         ValueError: if a row has no `id_key` or two rows share an id.
@@ -159,7 +168,7 @@ class EmbeddedFileChanged(ValueError):
 
 
 class UnsupportedCell(ValueError):
-    """A cell of a row that is not a path or a JSON value, or an entity that is not a string or an integer."""
+    """A cell that is not a path, a JSON value or a kernel value, or an entity that is not a string or an integer."""
 
 
 def _at(document: Mapping[str, Any], path: str) -> tuple[bool, Any]:
@@ -204,7 +213,7 @@ def _embedded_audio(value: object) -> bool:
 
 
 def _input(key: str, column: str, value: Any) -> InputRef:  # noqa: ANN401 - a cell
-    """Return a cell as an input: a `Path` or a not-decoded audio cell is a file, a JSON value is itself."""
+    """Return a cell as an input: a `Path` or a not-decoded audio cell is a file, any other as `_ref`."""
     if isinstance(value, Mapping) and set(value) == {"path", "bytes"} and value["bytes"] is None:
         return FileInput(path=str(value["path"]))
     if _embedded_audio(value):
@@ -221,7 +230,8 @@ def _input(key: str, column: str, value: Any) -> InputRef:  # noqa: ANN401 - a c
             else ""
         )
         raise UnsupportedCell(
-            f"row {key!r} column {column!r} holds a {type(value).__name__}, not a path or a JSON value{hint}"
+            f"row {key!r} column {column!r} holds a {type(value).__name__}, not a path, a JSON value or a kernel value"
+            f"{hint}"
         ) from err
 
 
@@ -292,12 +302,12 @@ def from_mapping(
     names, a sidecar field from the key path in its columns, and every other column is an input, named by the view
     of that suffix if the profile has one. `entities` is shorthand for a profile naming those columns as entities,
     outermost first. An input given as a `Path`, or as a not-decoded audio cell, is a file used as given; any other
-    value is a JSON value.
+    value is a JSON value, a kernel value or a list of kernel values, which the port it binds reads as one input.
 
     Raises:
         ValueError: if a row lacks a column the profile reads, or `profile` and `entities` are both given.
         UnsupportedCell: if an entity cell is not a string or an integer (a missing one included), or an input
-            is neither a path nor a JSON value.
+            is neither a path, a JSON value, a kernel value nor a list of kernel values.
     """
     chosen = _shorthand(profile, entities)
     return RecordSet([_record(str(key), row, chosen) for key, row in mapping.items()])
@@ -415,10 +425,11 @@ def record_bind(dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] 
 
 def sourced_manifest(
     dataset: Dataset, ports: Mapping[str, str], *, bind: Mapping[str, str] | None = None
-) -> tuple[InputManifest, list[dict[str, object]]]:
-    """Return the manifest of `dataset` for a graph whose inputs are `ports`, and each row's input sources by port.
+) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
+    """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
-    A source is what `bind_input` reads the input from: the file's path as text, or the JSON value.
+    A source is what `bind_input` reads the input from: the file's path as text, or the JSON value; an input held in
+    memory is `{"memory": <identity>}`, its value the live value of that identity.
 
     Each port binds to the record input of the same name; `bind[port]` names another input instead (for a layout, a
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
@@ -431,6 +442,7 @@ def sourced_manifest(
     chosen = record_bind(dataset, ports, bind)
     rows = []
     sources: list[dict[str, object]] = []
+    live: dict[InputIdentity, object] = {}
     for record in dataset.records():
         identities: dict[str, InputIdentity] = {}
         read: dict[str, object] = {}
@@ -447,8 +459,11 @@ def sourced_manifest(
                 value: object = dataset.locate(ref.path)
             else:
                 value = ref.value
-            identities[port] = bind_input(port, port_type, value)[0]
-            read[port] = value
+            with naming(f"record {record.id!r}"):
+                identity, bound, _ = bind_input(port, port_type, value)
+            identities[port], read[port] = identity, value
+            if isinstance(ref, HeldInput):
+                live[identity], read[port] = bound, {"memory": identity}
         rows.append(ManifestRow(id=record.id, entities=record.entities, inputs=identities))
         sources.append(read)
-    return InputManifest(rows=tuple(rows)), sources
+    return InputManifest(rows=tuple(rows)), sources, live

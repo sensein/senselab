@@ -6,9 +6,7 @@ logical plan under an execution profile on this host (`runtime.placement`), givi
 """
 
 import functools
-import json
 import os
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -19,7 +17,7 @@ from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import UNFITTED, Absent
 from senselab_core.kernel.dataset import DATA_LOSS, Dataset, IgnoredReason, InputManifest, ManifestRow
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
-from senselab_core.kernel.declare import Registry, TaskSpec
+from senselab_core.kernel.declare import Registry, TaskSpec, list_item
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
@@ -54,8 +52,10 @@ from senselab_core.runtime.call import (
     RunConfig,
     TaskCall,
     bind_input,
+    bind_shared,
     env_license,
     host_hardware,
+    is_json,
     packaged,
     pin_model,
 )
@@ -92,8 +92,6 @@ if TYPE_CHECKING:
 
 CALL_NODE = "call"
 """The id of the one node a task call is planned as."""
-
-_LIST = re.compile(r"^list\[(.+)\]$")
 
 
 class IgnoredInputs(ValueError):
@@ -353,7 +351,8 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
 
     The node is `call`; the graph input of the first declared input port is `list[T]` and joined by a `map` edge,
     every other is `T` and joined by a plain edge, and each output port is a graph output of the same name. With
-    `every_port`, every input port is a `list[T]` joined by a `map` edge, so each record binds every port. The
+    `every_port`, every input port is a `list[T]` joined by a `map` edge, so each record binds every port. `T` is the
+    port's declared type: a port that takes a list is given one list per record. The
     node holds the call's params, its per-backend `backend_params` and its model reference as given.
     """
     spec = registry.spec(call.task)
@@ -388,10 +387,10 @@ def _record_ports(graph: Graph) -> tuple[dict[str, str], dict[str, str]]:
     record: dict[str, str] = {}
     broadcast: dict[str, str] = {}
     for port, declared in sorted(graph.inputs.items()):
-        listed = _LIST.match(declared)
+        item = list_item(declared)
         kinds = {e.kind for e in graph.edges if e.source == f"input.{port}"}
-        if listed is not None and kinds == {"map"}:
-            record[port] = listed[1]
+        if item is not None and kinds == {"map"}:
+            record[port] = item
         elif "map" in kinds:
             raise RecordBinding((port,), f"a record list is fed only by map edges, got {sorted(kinds)}")
         else:
@@ -427,10 +426,10 @@ def _manifest(  # noqa: PLR0913 - the graph and what binds its inputs
             )
         if set(bind) - set(record):
             raise RecordBinding(tuple(sorted(set(bind) - set(record))), "bind names record-bound inputs only")
-        bound = {port: bind_input(port, kind, inputs[port]) for port, kind in broadcast.items()}
+        bound = {port: bind_shared(port, kind, inputs[port]) for port, kind in broadcast.items()}
         shared = {port: identity for port, (identity, _, _) in bound.items()}
         bind = record_bind(dataset, record, bind)
-        built, rows = sourced_manifest(dataset, record, bind=bind)
+        built, rows, live = sourced_manifest(dataset, record, bind=bind)
         manifest = InputManifest(
             rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)
         )
@@ -459,12 +458,10 @@ def _source(given: object, identity: InputIdentity, value: object, live: dict[In
     """
     if isinstance(given, os.PathLike):
         return os.fspath(given)
-    try:
-        json.dumps(given)
-    except (TypeError, ValueError):
-        live[identity] = value
-        return {"memory": identity}
-    return given
+    if is_json(given):
+        return given
+    live[identity] = value
+    return {"memory": identity}
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:

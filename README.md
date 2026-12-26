@@ -41,8 +41,9 @@ environments.
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
-  audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrolment vector (run over a
-  participant key), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
+  audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrollment vector
+  (called on a list of them, mapped over a dataset of one list per person, or run over a participant key in a
+  pipeline), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
   `audio.embedding_centre` centre them; all run on the host and rerun no model. For a dialogue of two, `signal.mask_by_label`
   gives each speaker a channel by masking the mix with their turns (any number of speakers), `audio.backchannels` finds the short units said inside
   the other's turn, `audio.turn_taking` projects who will speak in every 100 ms frame (MaAI, in its own env), and

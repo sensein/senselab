@@ -1,19 +1,20 @@
 """Datasets: records of named inputs, the `Dataset` protocol, and the input manifest `input-manifest@1.0`.
 
-A `Record` names its inputs, either files under a dataset's root or values. A `Dataset` is read through `records`,
+A `Record` names its inputs, files under a dataset's root or values. A `Dataset` is read through `records`,
 `entities`, `filter`, `shard`, `groups` and `layers`. `InputManifest` lists each record's id, entities and the content
 identity of every input a graph binds; `InputManifest.digest` identifies it and does not depend on where the root is.
 """
 
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Annotated, ClassVar, Literal, Protocol
+from typing import Annotated, Any, ClassVar, Literal, Protocol
 
-from pydantic import AfterValidator, JsonValue, PlainSerializer, StringConstraints, model_validator
+from pydantic import AfterValidator, JsonValue, PlainSerializer, PlainValidator, StringConstraints, model_validator
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr
 from senselab_core.kernel.formats import INPUT_MANIFEST_FORMAT, FormatTag, Formatted, later_minor
 from senselab_core.kernel.identity import InputIdentity, Params
+from senselab_core.kernel.wire import from_wire_form, wire_form
 
 MANIFEST_DIGEST_TAG = "input-manifest@1"
 """The identity tag of an input manifest's canonical JSON."""
@@ -42,8 +43,25 @@ class ValueInput(Frozen):
     value: JsonValue
 
 
-InputRef = FileInput | ValueInput
-"""What a record's input names: a file or a value."""
+def _kernel_value(value: object) -> Frozen:
+    found = from_wire_form(value) if isinstance(value, Mapping) else value
+    if not isinstance(found, Frozen):
+        raise ValueError(f"a {type(found).__name__} is not a kernel value")  # noqa: TRY004 - pydantic reads ValueError
+    return found
+
+
+KernelValue = Annotated[Any, PlainValidator(_kernel_value), PlainSerializer(wire_form)]
+"""A kernel value held as it is, given as itself or as its wire form."""
+
+
+class HeldInput(Frozen):
+    """An input held in memory: a kernel value, or a list of them for a port that takes a list."""
+
+    value: KernelValue | tuple[KernelValue, ...]
+
+
+InputRef = FileInput | ValueInput | HeldInput
+"""What a record's input names: a file, a JSON value or a value held in memory."""
 
 
 class Record(Frozen):

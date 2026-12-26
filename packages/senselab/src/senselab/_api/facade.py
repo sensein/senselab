@@ -12,7 +12,7 @@ from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.pipeline import Pipeline
-from senselab_core.runtime.call import RunConfig, TaskCall
+from senselab_core.runtime.call import RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
 from senselab_core.runtime.execution.results import ResultSet
@@ -254,6 +254,7 @@ def map_over(task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, 
     """
     graph = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
     try:
-        return run(graph, dataset, bind=dict(bind or {}))
+        with naming(f"task {task.name!r}"):
+            return run(graph, dataset, bind=dict(bind or {}))
     except Exception as error:
         reraise(error)

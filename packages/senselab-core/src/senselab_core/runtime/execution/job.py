@@ -14,7 +14,15 @@ from senselab_worker import WIRE_VERSION
 
 from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.declare import InconsistentInputs, TaskSpec
-from senselab_core.kernel.identity import Attestation, ExecutionContext, IdentityPolicy, ResolvedModel
+from senselab_core.kernel.identity import (
+    Attestation,
+    ExecutionContext,
+    IdentityPolicy,
+    InputIdentity,
+    ResolvedModel,
+    gather_identity,
+    is_gather,
+)
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import (
@@ -118,13 +126,25 @@ def stale(job: Job) -> FaultRecord | None:
 
 
 def _stamped(value: object) -> Iterator[tuple[str, FileStamp, Callable[[Any, str], None]]]:
-    """Yield `(path, stamp, check)` of each file a value is read from: a recording's stamped groups, a video."""
+    """Yield `(path, stamp, check)` of each file a value is read from: a recording's stamped groups, a video.
+
+    A list yields those of its members.
+    """
+    if isinstance(value, list):
+        for member in value:
+            yield from _stamped(member)
     if isinstance(value, Video):
         yield value.source, value.stamp, video_io.check
     for group in value.groups.values() if isinstance(value, Recording) else ():
         source, stamp = getattr(group, "source", None), getattr(group, "source_stamp", None)
         if source is not None and stamp is not None:
             yield source, stamp, audio_io.check
+
+
+def member_identities(value: object) -> list[InputIdentity]:
+    """Return the identity of each member of a graph input given as a list, in order."""
+    assert isinstance(value, list)
+    return [input_identity(v) for v in value]
 
 
 def read_held_input(held: InputReader, locator: Path, identity: str) -> object:
@@ -136,7 +156,8 @@ def read_held_input(held: InputReader, locator: Path, identity: str) -> object:
         ValueError: the file cannot be decoded.
     """
     value = held(locator)
-    if input_identity(value) != identity:
+    found = gather_identity(member_identities(value)) if is_gather(identity) else input_identity(value)
+    if found != identity:
         raise IdentitiesMismatch(f"the held value is no longer {identity}")
     return value
 
@@ -242,11 +263,18 @@ def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy:
 
 
 def used(job: Job) -> tuple[tuple[str, str], ...]:
-    """Return what a job's execution uses, by port: each graph input, each upstream entry and each `Absent` it reads."""
+    """Return what a job's execution uses, by port: each graph input, each upstream entry and each `Absent` it reads.
+
+    A graph input given as a list is each of its members, as a gather is each result it reads.
+    """
     found: list[tuple[str, str]] = []
     for port, identity in job.call.inputs.items():
         up = job.upstream.get(port)
-        found += [(port, identity)] if up is None else [(port, _used(ref)) for ref in up.refs]
+        if up is not None:
+            found += [(port, _used(ref)) for ref in up.refs]
+        else:
+            given = member_identities(job.values[port]) if is_gather(identity) else [identity]
+            found += [(port, member) for member in given]
     return tuple(found)
 
 
@@ -281,7 +309,7 @@ def job_decoder(job: Job) -> str | None:
 
 def held_decoder(values: Iterable[object]) -> str | None:
     """Return the decoder the file-backed recordings among `values` are read by, or None when none is."""
-    for value in values:
+    for value in (m for v in values for m in (v if isinstance(v, list) else [v])):
         if isinstance(value, Recording) and any(getattr(g, "source", None) is not None for g in value.groups.values()):
             return audio_io.DECODER
     return None

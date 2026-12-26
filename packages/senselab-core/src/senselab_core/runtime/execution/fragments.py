@@ -11,7 +11,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.declare import InconsistentInputs, Registry, TaskSpec
 from senselab_core.kernel.graph import INPUT, Leaf, LeafEdge, group_key, node_splits, order
-from senselab_core.kernel.identity import InputIdentity, gather_identity
+from senselab_core.kernel.identity import InputIdentity, gather_identity, is_gather
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import AmbiguousClock, ClockFrame
@@ -337,4 +337,4 @@ def _upstream_input(
         raise ValueError(f"input {identity} reads ports {sources}, and is stored from others")
     node, port = sources[0]
     task = nodes[node].task
-    return Upstream(tuple(refs), task, registry.spec(task).outputs[port], gathered=identity.startswith("gather:"))
+    return Upstream(tuple(refs), task, registry.spec(task).outputs[port], gathered=is_gather(identity))

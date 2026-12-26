@@ -51,14 +51,20 @@ TaskKind = Literal["transform", "fit"]
 
 PORT_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 """A kernel port type name, a node id or a graph port name."""
-LIST_PORT = re.compile(rf"^list\[({PORT_NAME})\]$")
-"""A `list[T]` port type; group 1 is `T`."""
+LIST_PORT = re.compile(rf"^list\[({PORT_NAME}|list\[{PORT_NAME}\])\]$")
+"""A `list[T]` port type; group 1 is `T`, itself a list where a graph maps a list port over the records."""
 
 
 def list_item(port_type: str) -> str | None:
     """Return `T` of a `list[T]` port type, None for any other."""
     found = LIST_PORT.match(port_type)
     return found[1] if found else None
+
+
+def member_type(port_type: str) -> str:
+    """Return the type of what a port holds, out of every list around it."""
+    item = list_item(port_type)
+    return port_type if item is None else member_type(item)
 
 
 OUTPUT_AFFECTING: frozenset[str] = frozenset({"batch_formation", "chunk_grid"})
