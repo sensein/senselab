@@ -186,6 +186,9 @@ def _video(item: str, port: str) -> dict[str, Any]:
     return contract_video(item, port, _digits(item, port))
 
 
+_DIGIT_VALUES = 16**4  # `_digits` is four hex digits: 0 .. _DIGIT_VALUES - 1
+
+
 def _digits(item: str, port: str) -> int:
     return int(identity_digest("contract-probe@1", [item, port])[:4], 16)
 
@@ -204,6 +207,8 @@ def _recording_audio(inputs: dict[str, Any], types: Mapping[str, str], item: str
     return {p: _audio(item, p, frames) if types[p] == "Audio" else v for p, v in inputs.items()}
 
 
+CONTRACT_SPAN_NS = 1_000_000_000  # invariant: the generated intervals and events lie within one second
+CONTRACT_TIMES_NS = (100_000_000, 900_000_000)  # invariant: where an item sets a boundary, inside the span
 CONTRACT_STEP_NS = 1  # invariant: a nanosecond grid holds any time a contract value carries
 TRANSCRIPT_PORT = "transcript"
 """The port whose contract transcript has the text the contract `TextSpans` are over; others add a digit of the port."""
@@ -236,13 +241,19 @@ def _transcript(item: str, port: str) -> dict[str, Any]:
     )
 
 
+def _spread_time(item: str, port: str) -> int:
+    """Return a time inside `CONTRACT_TIMES_NS`, spread over all of it by the item and port."""
+    low, high = CONTRACT_TIMES_NS
+    return low + _digits(item, port) * ((high - low) // _DIGIT_VALUES)
+
+
 def _intervals(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of two speaker turns with one value column, their boundary set by the item and port."""
-    cut = 400_000_000 + _digits(item, port) % 200_000_000
+    cut = _spread_time(item, port)
     return wire_form(
         Intervals(
             start_ns=[0, cut],
-            end_ns=[cut, 1_000_000_000],
+            end_ns=[cut, CONTRACT_SPAN_NS],
             label=numpy.array(["spk0", "spk1"]),
             clock_id="contract-clock",
             time_step_ns=CONTRACT_STEP_NS,
@@ -255,10 +266,10 @@ def _intervals(item: str, port: str) -> dict[str, Any]:
 
 def _events(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of two labelled instants, the first set by the item and port."""
-    first = 100_000_000 + _digits(item, port) % 200_000_000
+    first = _spread_time(item, port)
     return wire_form(
         Events(
-            time_ns=numpy.array([first, 700_000_000], dtype=numpy.int64),
+            time_ns=numpy.array([first, CONTRACT_SPAN_NS], dtype=numpy.int64),
             label=numpy.array(["spk0", "spk1"]),
             value=None,
             clock_id="contract-clock",
@@ -896,13 +907,13 @@ def _formed_items(
     """Return an item per id of `generated` with each input in its declared form, on one clock (`_on_one_clock`).
 
     Raises:
-        InputFormError: as `_formed`, or a form makes two items whose generated values differ equal.
+        InputFormError: as `_formed`, or a form collapses items whose generated values differ to one value.
     """
     formed = {i: {p: _formed(task, p, types[p], v) for p, v in inputs.items()} for i, inputs in generated.items()}
     for port in sorted(task.input_forms.keys() & types.keys()):
         before = {_fingerprint(inputs[port]) for inputs in generated.values()}
         after = {_fingerprint(inputs[port]) for inputs in formed.values()}
-        if len(after) < len(before):
+        if len(before) > 1 and len(after) == 1:
             raise InputFormError(
                 f"{task.name}: input form {task.input_forms[port]} of port {port!r} made {len(before)} distinct "
                 f"inputs {len(after)} values; a form keeps items apart"

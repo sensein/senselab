@@ -802,6 +802,20 @@ def _constant(audio: Audio) -> Audio:  # noqa: ARG001 - a form that ignores its 
     return fixed
 
 
+def _frames_100ms(intervals: Intervals) -> Intervals:
+    """Return `intervals` with its times floored to 100 ms frames and no values: the form of a framewise port."""
+    frame = 100_000_000
+    return intervals.model_copy(
+        update={
+            "start_ns": intervals.start_ns // frame * frame,
+            "end_ns": intervals.end_ns // frame * frame,
+            "values": None,
+            "value_names": (),
+            "value_units": (),
+        }
+    )
+
+
 def _formed_task(form: str, ports: dict[str, str] | None = None, port: str = "pair") -> TaskSpec:
     inputs = ports or {"pair": "Audio", "whole": "Audio"}
     fields = {"name": "t.formed", "inputs": inputs, "input_forms": {port: f"{__name__}:{form}"}}
@@ -817,6 +831,29 @@ def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
         assert isinstance(audio, Audio) and [c.name for c in audio.channels] == ["left", "right"]
         frames = contracts.video_frames(item["id"], "video")
         assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("kind", ["intervals", "events"])
+def test_generated_times_survive_quantising_to_100_ms(kind: str) -> None:
+    """The time an item sets spans the range it is drawn from, so 100 ms frames keep most of 8 items apart."""
+    frames = set()
+    for n in range(8):
+        value = from_wire_form(getattr(contracts, f"_{kind}")(f"i{n}", "pair"))
+        if isinstance(value, Intervals):
+            frames.add(int(_frames_100ms(value).end_ns[0]))
+        else:
+            assert isinstance(value, Events)
+            frames.add(int(value.time_ns[0]) // 100_000_000)
+    assert len(frames) >= 4
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("ids", [["a", "b", "c"], [f"i{n}" for n in range(8)]])
+def test_a_form_that_quantises_time_to_100_ms_is_accepted(ids: list[str]) -> None:
+    """A form may merge some items, as 100 ms frames do; it is refused only when it leaves one value."""
+    spec = _formed_task("_frames_100ms", {"pair": "Intervals"})
+    assert [item["id"] for item in contract_items(spec, ids)] == ids
 
 
 @pytest.mark.logic

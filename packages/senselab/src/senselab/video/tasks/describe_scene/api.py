@@ -106,8 +106,8 @@ class DescribeScene:
     never filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`
     `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies are in the result's provenance.
 
-    On a GPU `transformers` does not give the same reply in every run: with `Qwen/Qwen3-VL-4B-Instruct` on an H100, 10
-    of 16 frames chosen near ties changed in four runs, 4 of them in more than the remark.
+    Outputs of `transformers` on a GPU are not reproducible from run to run: the same frame may get another
+    description.
     """
 
     inputs = {"video": Video}
