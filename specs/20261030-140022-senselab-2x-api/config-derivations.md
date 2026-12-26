@@ -748,6 +748,8 @@ Both values are inherited from 1.x (`src/senselab/audio/tasks/speech_to_text_eva
 
 The rest of that 1.x file, a linear map from these measures to an error rate, is not packaged. It was fitted on two recognisers as 1.x ran them, the task cannot read which call produced a transcript, and no 2.x backend is established to run as they did. `metrics.asr_agreement` therefore predicts no error rate. Restoring it needs #850 (a port that declares a read of its producing call's provenance), #849 (workers record their real precision) and #832 (the refit).
 
+The task holds both transcripts whole, so its memory grows about linearly with their words: 84 MB at the peak for 10,000 words in each, measured once on a loaded laptop, so an upper bound.
+
 ### filler_words
 
 Hesitations, removed from both transcripts, since one recogniser writes them and another leaves them out inconsistently. The list is a choice of 1.x, not fitted.

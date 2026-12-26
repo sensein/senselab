@@ -42,12 +42,9 @@ class AsrAgreement:
     edits over the longer count, `inter_system_disagreement`; and the primary's word confidences. An undefined value is
     NaN. None of them is an error rate of the primary: `metrics.wer` measures that against a reference.
 
-    No error rate is predicted from them: `estimate` is always `Absent` (`no-verified-producer`), because such a
-    prediction holds only for the recognisers it was fitted on, and the task cannot read which call produced a
-    transcript. Restoring it needs #850, #849 and #832.
+    `estimate`, a predicted error rate, is always `Absent` (`no-verified-producer`).
 
-    Limits: both transcripts are held whole, so memory grows about linearly with their words: 84 MB at the peak for
-    10,000 words in each.
+    Memory grows about linearly with the length of the transcripts.
     """
 
     inputs = {"primary": Transcript, "secondary": Transcript, "spans": Intervals}
