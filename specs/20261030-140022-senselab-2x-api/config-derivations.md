@@ -2040,6 +2040,106 @@ sides is reported from the last row before it to the first after it, where 1.x c
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
 
+## packages/senselab/src/senselab/evaluation/data/evaluation.yaml
+
+### confidence
+
+The usual nominal coverage, and the one #645 reports.
+
+### draws
+
+#645's default. The Monte Carlo error of a 2.5 % bound's tail share over 2000 draws is `sqrt(.025 * .975 / 2000)`, 0.35 %.
+
+### seed
+
+Any fixed number: the default makes a comparison repeatable, and the result records it.
+
+### max_undefined
+
+#645's limit: past 5 % the draws with a value are no longer a sample of all draws, and the interval covers too little.
+
+### block_cells
+
+Memory only, never a result. A cell is an 8-byte integer, so a block of draws holds at most about 8 MB, and the sums made from
+it a few times that. A block is never less than one draw.
+
+### min_groups
+
+60, from `benchmarks/evaluation_coverage.py groups`: 5000 simulated datasets of 2000 draws per cell, one seed. Each person has an
+error rate; in one case the people are alike, in the other a few hard speakers carry most of the errors, as with disordered
+speech. Each has 1 or 10 recordings, and the interval is of a tool's value or of the difference between two tools. The table is the
+share of intervals that hold the true value:
+
+| data | 10 groups | 20 | 30 | 40 | 60 | 100 | 200 |
+|---|---|---|---|---|---|---|---|
+| people alike, one recording each, a tool's value | .890 | .926 | .927 | .931 | .941 | .947 | .942 |
+| people alike, ten each, a tool's value | .898 | .920 | .942 | .932 | .944 | .943 | .947 |
+| a few hard speakers, one each, a tool's value | .715 | .814 | .859 | .890 | .911 | .921 | .935 |
+| a few hard speakers, ten each, a tool's value | .723 | .842 | .885 | .902 | .920 | .930 | .940 |
+| a few hard speakers, ten each, a difference | .880 | .880 | .886 | .902 | .924 | .928 | .941 |
+
+The rule, written before the run: the smallest number of groups from which on, in every cell, the coverage less 1.645 standard
+errors is at least .90. 40 misses it (.890) and 60 meets it (.911). Nothing in a small sample tells people who are alike from
+people who are not, so the worst case sets the minimum.
+
+### min_differing
+
+2, from `benchmarks/evaluation_coverage.py differing`: 5000 datasets of 2000 draws per cell. 2 % or 5 % of people fail badly (error
+rate about .8) and nobody else makes an error, so the interval rests on a few people. A group differs when its value is not the most
+common one. The rule, written before the run: the smallest number for which, in every cell, (a) the share of all datasets that get
+an interval and one that misses the true value, plus 1.645 standard errors, is at most .10, and (b) where at least half the datasets
+get an interval, the share of those that hold the true value, less 1.645 standard errors, is at least .90. With 1, six cells fail;
+with 2, none. The coverage of the intervals given with 2, and how many datasets get one:
+
+| data | 60 groups | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|---|
+| 2 % fail, 1 recording each, a tool's value | .990 (34 %) | .978 (60 %) | .953 (81 %) | .946 (91 %) | .920 (98 %) | .930 (100 %) |
+| 2 % fail, 1 recording each, a difference | .981 (50 %) | .958 (76 %) | .923 (93 %) | .916 (97 %) | .910 (100 %) | .928 (100 %) |
+| 2 % fail, 10 recordings each, a tool's value | .993 (35 %) | .990 (61 %) | .991 (79 %) | .980 (92 %) | .942 (98 %) | .936 (100 %) |
+| 2 % fail, 10 recordings each, a difference | .976 (51 %) | .953 (80 %) | .928 (94 %) | .916 (98 %) | .918 (100 %) | .933 (100 %) |
+| 5 % fail, 1 recording each, a tool's value | .963 (81 %) | .930 (96 %) | .922 (100 %) | .938 (100 %) | .935 (100 %) | .939 (100 %) |
+| 5 % fail, 1 recording each, a difference | .936 (92 %) | .912 (99 %) | .919 (100 %) | .924 (100 %) | .941 (100 %) | .944 (100 %) |
+| 5 % fail, 10 recordings each, a tool's value | .989 (81 %) | .953 (97 %) | .938 (100 %) | .935 (100 %) | .940 (100 %) | .940 (100 %) |
+| 5 % fail, 10 recordings each, a difference | .931 (93 %) | .916 (99 %) | .937 (100 %) | .934 (100 %) | .943 (100 %) | .945 (100 %) |
+
+What it cannot see: when everybody else makes a few errors too (rate .03), every group differs and an interval is always given. With
+2 % of people failing, an interval of a tool's value then holds the true value .69 to .71 of the time at 60 groups, .80 to .86 at 100,
+.89 to .90 at 200 and .91 to .93 at 300; with 5 % failing, .86 to .89 at 60 and .90 to .92 at 100. A difference stays at .89 or more
+when the two tools are equally good. When only one of them fails on those people, which is what a comparison is to find, it does
+not. `benchmarks/evaluation_coverage.py alone` (5000 datasets of 2000 draws, everybody else at .03 with both tools, an interval always
+given) has the share of intervals that hold the true difference:
+
+| data | 60 groups | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|---|
+| 2 % fail, 1 recording each | .780 | .824 | .876 | .905 | .917 | .931 |
+| 2 % fail, 10 recordings each | .707 | .851 | .891 | .906 | .928 | .931 |
+| 5 % fail, 1 recording each | .870 | .904 | .927 | .927 | .934 | .952 |
+| 5 % fail, 10 recordings each | .889 | .919 | .930 | .938 | .938 | .945 |
+
+This is a stated limit and sets no minimum: people so rare may not be in the data at all, and no rule on the data can repair that. The
+page states it, and the print shows the part of the errors, and of a difference, that the largest group makes.
+
+### same_value
+
+1e-9 of the largest value, or 1e-9 when that is below 1. A value pooled from recordings has a rounding error of about 1.1e-16 per term, so
+at most 1e-10 over a million of them, and two people's equal values can differ in the last digits. Two rates that really differ are
+further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words of a person.
+
+### better
+
+What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric that is
+not in it, or is a function, is printed without a direction.
+
+### rare_failures
+
+For the note beside every interval and the reference page. The lowest coverage with 60 and with 200 groups over the cells above (see
+`min_differing`) where 2 % of people fail badly and everybody else is at .03: the interval of a tool's value. That of a difference with only
+one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of 10.
+
+### worst_coverage
+
+The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
+
 ## packages/senselab/src/senselab/multimodal/frames.py (#841)
 
 One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after

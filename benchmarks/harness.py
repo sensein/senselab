@@ -24,6 +24,7 @@ from typing import Any, BinaryIO, Literal, Protocol
 
 import numpy
 import soundfile
+from senselab.evaluation.pooling import pool
 from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.formats import (
     BENCHMARK_RESULT_FORMAT,
@@ -412,10 +413,6 @@ class BenchmarkResultRetired(ValueError):
     """A `result.json` is of a retired `benchmark-result` format."""
 
 
-class MixedRatios(ValueError):
-    """The rows of one split mix results with ratio parts and results without."""
-
-
 class SuiteError(ValueError):
     """A suite file is unreadable, or names an adapter or manifest that does not exist."""
 
@@ -492,12 +489,7 @@ class Row(Frozen):
 
 
 class Aggregate(Frozen):
-    """A split's value over its rows: the sum of their numerators over the sum of their denominators.
-
-    A split whose summed denominator is 0 (nothing to score) is the `empty_value` its metric declares, else None.
-    Rows without a ratio (a pooled metric, or one that is not a ratio of sums) give the mean of their values
-    weighted by their `items`.
-    """
+    """A split's value over its rows (`senselab.evaluation.pooling.pool`), with the items, rows and faults behind it."""
 
     split: NonEmptyStr
     value: float | None
@@ -556,21 +548,8 @@ def _aggregate(rows: Sequence[Row]) -> tuple[Aggregate, ...]:
         mine = [r for r in rows if r.split == split]
         scored = [r for r in mine if r.value is not None and r.items]
         weight = sum(r.items or 0 for r in scored)
-        ratios = {r.numerator is not None for r in scored}
-        if len(ratios) > 1:
-            raise MixedRatios(f"split {split}: rows {sorted(r.label for r in scored)} mix ratio parts and none")
-        if ratios == {True}:
-            denominator = sum(r.denominator or 0.0 for r in scored)
-            value: float | None = (
-                sum(r.numerator or 0.0 for r in scored) / denominator if denominator else scored[0].empty_value
-            )
-        else:
-            value = sum((r.value or 0.0) * (r.items or 0) for r in scored) / weight if weight else None
-        out.append(
-            Aggregate(
-                split=split, value=value, items=weight, rows=len(mine), faults=sum(r.fault is not None for r in mine)
-            )
-        )
+        faults = sum(r.fault is not None for r in mine)
+        out.append(Aggregate(split=split, value=pool(scored), items=weight, rows=len(mine), faults=faults))
     return tuple(out)
 
 
@@ -748,7 +727,6 @@ __all__ = [
     "Benchmark",
     "BenchmarkResult",
     "BenchmarkResultRetired",
-    "MixedRatios",
     "Suite",
     "SuiteError",
     "load_result",

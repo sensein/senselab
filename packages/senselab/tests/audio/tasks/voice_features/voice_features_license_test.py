@@ -1,5 +1,6 @@
 """`audio.voice_features` licenses: praat is GPL and opensmile non-commercial, both visible and checked at plan time."""
 
+import itertools
 from pathlib import Path
 from typing import Any
 
@@ -7,7 +8,8 @@ import numpy
 import pytest
 import soundfile
 from senselab._api.describe import describe
-from senselab.reference._render import tasks_page
+from senselab.reference._catalog import task_entry
+from senselab.reference._site import task_page
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.licenses import (
     LicensePolicy,
@@ -55,14 +57,24 @@ def test_the_opensmile_backend_license_is_non_commercial_and_praats_is_strong_co
     assert RESEARCH not in praat["expression"] and "GPL-3.0-or-later" in praat["expression"]
 
 
+def _rows(page: str, column: str) -> dict[str, dict[str, str]]:
+    """Return the rows of the page's one table that has `column`, each by its header, by their first cell."""
+    lines = page.splitlines()
+    (at,) = [i for i, line in enumerate(lines) if f"| {column} |" in line]
+    header, *rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in itertools.takewhile(lambda line: line.startswith("|"), lines[at:])
+    ]
+    return {row[0].strip("`"): dict(zip(header, row, strict=True)) for row in rows[1:]}
+
+
 @pytest.mark.logic
 def test_the_task_reference_shows_each_backends_commercial_use_and_copyleft() -> None:
     """Anyone choosing a backend sees from the reference page that opensmile is not for commercial use."""
-    page = tasks_page()
-    (opensmile_row,) = [line for line in page.splitlines() if line.startswith("| `opensmile` ")]
-    (praat_row,) = [line for line in page.splitlines() if line.startswith("| `praat` ")]
-    assert "| no |" in opensmile_row and RESEARCH in opensmile_row
-    assert "| yes |" in praat_row and "strong" in praat_row
+    page = task_page(task_entry(TASK))
+    use, detail = _rows(page, "Code: commercial use"), _rows(page, "Copyleft")
+    assert (use["opensmile"]["Code: commercial use"], use["praat"]["Code: commercial use"]) == ("no", "yes")
+    assert RESEARCH in str(detail["opensmile"]) and detail["praat"]["Copyleft"] == "strong"
 
 
 @pytest.mark.logic

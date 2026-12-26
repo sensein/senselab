@@ -34,7 +34,7 @@ class FloorTransfersParams(TaskParams):
 class FloorTransfers:
     """Measure the gap or overlap at every change of speaker between consecutive turns.
 
-    `transfers` has one row per change, over the gap or the overlap, labelled `gap`, `overlap` or `no_gap_no_overlap`:
+    `transfers` has one row per change, over the gap or the overlap, labeled `gap`, `overlap` or `no_gap_no_overlap`:
     `offset_s` is the next turn's start less the previous turn's end (negative in an overlap), `from_turn` and
     `to_turn` are the rows of `turns`, and `after_question` is the previous turn's `ends_in_question`, NaN when that
     is missing or `turns` has no such column. `by_speaker` has one row per speaker, over the changes that gave them the

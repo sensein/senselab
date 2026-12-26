@@ -67,7 +67,7 @@ class Regularize:
     A channel's NaN is a missing sample and is not read. A channel that has no sample at all is refused. A stretch
     longer than `max_gap_s` between two samples of a channel, or between the grid's start or end and the channel's
     first or last sample, is an interval of `gaps`, on the clock of `regular` (whose zero
-    is the first timestamp), labelled by the channel's index; the samples there are the line across the stretch, or
+    is the first timestamp), labeled by the channel's index; the samples there are the line across the stretch, or
     the edge sample's value, and carry no information, so a consumer reads `gaps`. Nothing is zero-filled.
     """
 
