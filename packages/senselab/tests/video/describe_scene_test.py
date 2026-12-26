@@ -1,7 +1,9 @@
 """`video.describe_scene`: the reply's validation by 1.x's rules, the repair, both stub workers and the summary."""
 
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -191,8 +193,25 @@ OVERLISTED = json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1))
         json.dumps(_scene(tiles=[1, 2], n_tiles=1)),
         OVERLISTED[: OVERLISTED.rindex("camera_on") + 14],
         OVERLISTED.replace("}, {", ", {"),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="1")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1.0)),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=-1)),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="1"))[:-1],
     ],
-    ids=["only", "over-max-tiles", "bad-tile", "bad-layout", "unknown-key", "no-tiles", "cut-off", "broken"],
+    ids=[
+        "only",
+        "over-max-tiles",
+        "bad-tile",
+        "bad-layout",
+        "unknown-key",
+        "no-tiles",
+        "cut-off",
+        "broken",
+        "count-as-text",
+        "count-as-float",
+        "negative-count",
+        "broken-count-as-text",
+    ],
 )
 def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair(text: str) -> None:
     """Which of the two is right only the frame tells, so the text is not sent back, whatever else is wrong with it."""
@@ -207,9 +226,11 @@ def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair
     "text",
     [
         json.dumps(_scene(tiles=[_tile(lighting="bright")])),
+        json.dumps(_scene(n_tiles="1")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="three")),
         json.dumps(_scene(tiles=[_tile()], notes='he said "camera_on": "camera_on": twice'))[:-1],
     ],
-    ids=["bad-tile", "keys-in-the-remark"],
+    ids=["bad-tile", "count-as-text", "count-as-word", "keys-in-the-remark"],
 )
 def test_an_invalid_reply_with_as_many_tiles_as_it_counts_is_repaired(text: str) -> None:
     """The rule on tiles does not take replies whose text can be corrected."""
@@ -443,6 +464,38 @@ def test_a_transformers_answer_ran_out_when_its_last_token_ends_nothing(ends: in
     """An answer of as many tokens as allowed ran out unless the last one is an end token."""
     assert transformers_worker.ran_out([1, 2, 3], 3, ends)
     assert not transformers_worker.ran_out([1, 2, 7], 3, ends) and not transformers_worker.ran_out([1, 7], 3, ends)
+
+
+@logic
+@pytest.mark.parametrize(
+    ("device", "deterministic", "attention"), [("cuda", [True], "eager"), ("cpu", [], None), ("mps", [], None)]
+)
+def test_the_model_decodes_deterministically_on_a_gpu(
+    monkeypatch: pytest.MonkeyPatch, device: str, deterministic: list[bool], attention: str | None
+) -> None:
+    """On cuda PyTorch refuses an op without a deterministic version, and attention is eager; elsewhere as it was."""
+    set_to: list[bool] = []
+    given: dict[str, Any] = {}
+    loaded: Any = SimpleNamespace(to=lambda _: loaded, eval=lambda: loaded)
+
+    def from_pretrained(name: str, **options: Any) -> Any:  # noqa: ANN401, ARG001 - transformers' signature
+        given.update(options)
+        return loaded
+
+    torch = SimpleNamespace(bfloat16="bf16", float32="fp32", use_deterministic_algorithms=set_to.append)
+    classes = {name: SimpleNamespace(from_pretrained=from_pretrained) for name in ("AutoModelForImageTextToText",)}
+    processor = SimpleNamespace(from_pretrained=lambda name, revision: name + revision)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(**classes, AutoProcessor=processor))
+    transformers_worker.Model({"id": "m", "identity": "c"}, device)
+    assert (set_to, given.get("attn_implementation")) == (deterministic, attention)
+
+
+@logic
+def test_the_transformers_worker_starts_with_reproducible_matrix_products() -> None:
+    """CUDA reads the variable when it starts, so the launch sets it, for this backend."""
+    [backend] = [b for b in REGISTRY.backends("video.describe_scene") if b.name == "transformers"]
+    assert backend.launch_variables == {"CUBLAS_WORKSPACE_CONFIG": ":4096:8"}
 
 
 class _Processor:

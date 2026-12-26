@@ -64,7 +64,8 @@ class DescribeSceneParams(TaskParams):
         default_factory=lambda: packaged_settings().long_side_px,
         ge=2,
         multiple_of=2,
-        description="The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is.",
+        description="The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is. "
+        "The GPU memory `transformers` needs beside the weights grows with its fourth power.",
         examples=[896],
     )
     max_new_tokens: int = Field(
@@ -106,8 +107,8 @@ class DescribeScene:
     never filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`
     `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies are in the result's provenance.
 
-    Outputs of `transformers` on a GPU are not reproducible from run to run: the same frame may get another
-    description.
+    On cuda, `transformers` gives the same reply to the same frame in every run on one kind of GPU with the locked env.
+    Another GPU or driver may give another reply. `vllm`, and `transformers` on mps or cpu, state no such guarantee.
     """
 
     inputs = {"video": Video}

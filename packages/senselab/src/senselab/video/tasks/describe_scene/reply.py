@@ -33,7 +33,7 @@ _TILE_KEYS = (
 """A tile's keys in the prompt's order, in which a constrained model has to write them."""
 _KEYS = frozenset({"layout", "n_tiles", "tiles", "notes"})
 _FENCE = re.compile(r"```(?:json)?", re.IGNORECASE)
-_N_TILES = re.compile(r'"n_tiles"\s*:\s*(\d+)')
+_N_TILES = re.compile(r'"n_tiles"\s*:\s*"?(-?\d+)')
 _SEPARATORS = re.compile(r"[\s\-]+")
 
 
@@ -149,12 +149,15 @@ def _tile(value: object, where: str) -> dict[str, Any]:
 
 
 def _check_tiles(value: object) -> None:
-    """Refuse a decoded reply that lists more tiles than it counts, whatever else is wrong with it."""
+    """Refuse a decoded reply that lists more tiles than it counts, whatever else is wrong with it.
+
+    A count written as text or with a decimal point is read here as in `_check_broken`; `parse` refuses it afterwards.
+    """
     if not isinstance(value, dict):
         return
-    listed, counted = value.get("tiles"), value.get("n_tiles")
-    if isinstance(listed, list) and isinstance(counted, int) and not isinstance(counted, bool):
-        _refuse_over(len(listed), counted)
+    listed, counted = value.get("tiles"), _N_TILES.match(f'"n_tiles": {json.dumps(value.get("n_tiles"))}')
+    if isinstance(listed, list) and counted:
+        _refuse_over(len(listed), int(counted[1]))
 
 
 def _check_broken(body: str) -> None:

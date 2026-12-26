@@ -4,13 +4,13 @@ from senselab_core.kernel.declare import Env, backend
 
 from senselab.multimodal.backend import FRAMES, ROWS, WINDOWING, worker_sources
 from senselab.video.tasks.describe_scene.describe import QWEN3_VL, SHARED
-from senselab.video.tasks.describe_scene.transformers import WORKER_MODULE
+from senselab.video.tasks.describe_scene.transformers import LAUNCH_VARIABLES, WORKER_MODULE
 
 
 @backend(
     task="video.describe_scene",
     name="transformers",
-    version="1",
+    version="2",
     stack="transformers",
     env=Env.isolated("video-transformers"),
     models=(QWEN3_VL,),
@@ -18,6 +18,7 @@ from senselab.video.tasks.describe_scene.transformers import WORKER_MODULE
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=False,
     output_affecting=("batch_formation",),
+    launch_variables=LAUNCH_VARIABLES,
     reads_clips=True,
     worker=WORKER_MODULE,
     worker_sources=worker_sources(WORKER_MODULE, *SHARED, FRAMES, ROWS, WINDOWING),

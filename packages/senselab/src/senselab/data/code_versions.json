@@ -121,11 +121,11 @@
         "senselab.transformers_classifier": "56ad86f33eefcb4218b95227c014810bc36b3fd9dec85de37d84848d76622334",
         "senselab.transformers_host": "9a9b3a227df50b23577e4321722f4dbf577ff2b31d967ad8ab9033af342c3323",
         "senselab.untimed": "49029872882ff39e6a48e1042fa8e0efbe7d2375d532d92b6633de86895f86b5",
-        "senselab.video.tasks.describe_scene.api": "3199f434bdc9aaba42f287a4e2e7e5ef5d05a7a4b529adcf9ced25a8b8f9e00e",
+        "senselab.video.tasks.describe_scene.api": "5fc7f05864ab913b2c99545039cb0c05733fac0e6323ab5d7b47b78d0462cff4",
         "senselab.video.tasks.describe_scene.describe": "5a21e0b333e0327af6d4ddf4d464a9cc18d1c28f5dd411a03152f587ea767ab6",
-        "senselab.video.tasks.describe_scene.reply": "46c357115ea75d6308f1875bf741b4a3d2ddec1f0486f47d367609ed6f1e2d26",
-        "senselab.video.tasks.describe_scene.transformers": "44fb3738e6c6da6144308414a52c5a4501e1447fce21ce5c68501544e3c6761d",
-        "senselab.video.tasks.describe_scene.transformers_backend": "bc8d3ee9760de76d1599fc0f7afe54a1c047973abedc001e3187210ba2618a7e",
+        "senselab.video.tasks.describe_scene.reply": "d8f84fea36d72ba8e79a0002d63de74625cac4544c7431a4c9ba46e3a6b97151",
+        "senselab.video.tasks.describe_scene.transformers": "0212234092cb9133b6c5315b9be9a378a8f743f1ffcfcf86eb5341b0a18a99af",
+        "senselab.video.tasks.describe_scene.transformers_backend": "0de80b76725a4578785ca8639b120034dbbc40adef1efd7f33e1b7b792d1b61c",
         "senselab.video.tasks.describe_scene.vllm": "5fe93aa336b4883a21bf00b8aec456baeac7ff83bbf4f20ce5dfd6b769a9d931",
         "senselab.video.tasks.describe_scene.vllm_backend": "6c9cf9e6aecb5687ba3a3e13059c9e6466b1cb3a9edb5e35cb9758a170e23cf1",
         "senselab.video.tasks.embeddings.api": "0dd826905b44cfb6e1520681be4ce49d39fc2681004841461da2acc41c1716dd",
@@ -3765,7 +3765,7 @@
             ]
         },
         "video.describe_scene/transformers": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
