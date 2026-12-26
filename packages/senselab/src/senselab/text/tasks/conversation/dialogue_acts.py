@@ -78,11 +78,17 @@ class DialogueActs:
     counts. The other utterances keep their acts. The counts of invalid and cut-off replies are in the result's
     provenance.
 
-    Limits: on 1 594 human-tagged utterances of 100 telephone conversations (Switchboard Dialog Act Corpus), `rules`
-    gives the human's act to 88.5%, where always answering `statement` gives it to 60.7%. It finds 18 of 111
-    agreements, taking most for backchannels, and 4 of 12 declarative questions. Thanks, apologies and directives were
-    too few to judge. That corpus has human punctuation, which the rules read, so expect less on recognised speech.
-    The model of `vllm` may have seen the corpus in training, so its agreement there may be too high.
+    The rules need no GPU and take well under a second a conversation: use them for most work. The model needs a GPU
+    of the size its server declares and several seconds a conversation: use it when agreements have to be told from
+    backchannels, or questions found that no question mark or opening word shows.
+
+    Limits: both were compared with human tags on 1 594 utterances of 100 telephone conversations in American English
+    (Switchboard Dialog Act Corpus). `rules` gives the human's act to 1 411 (88.5%), `vllm` to 1 446 (90.7%), and
+    `statement` for every utterance to 968 (60.7%). Of 111 agreements `rules` finds 18, taking most for backchannels,
+    and `vllm` 66, but `vllm` calls 129 utterances agreements and finds 352 of 411 backchannels where `rules` finds
+    383. Of 12 declarative questions they find 4 and 6. Greetings, thanks, apologies and directives were too few to
+    judge. The corpus has human punctuation, which the rules read, so expect less on recognised speech. It is public:
+    the model may have seen it in training, and its agreement may be too high.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}
