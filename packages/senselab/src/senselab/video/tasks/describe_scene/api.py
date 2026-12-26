@@ -110,6 +110,9 @@ class DescribeScene:
 
     On cuda, `transformers` gives the same reply to the same frame in every run on one kind of GPU with the locked env.
     Another GPU or driver may give another reply. `vllm`, and `transformers` on mps or cpu, state no such guarantee.
+
+    `transformers` is not placed on a GPU with too little memory for the default frame size. Where the profile also has
+    a CPU class, the task then runs on the CPU, without a warning and much more slowly; elsewhere it is refused.
     """
 
     inputs = {"video": Video}
