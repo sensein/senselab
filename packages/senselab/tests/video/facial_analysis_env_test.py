@@ -4,6 +4,7 @@ The call is two tiles on a dark canvas: a photograph of a person's head, moving 
 last third the second tile is plain gray, a camera turned off.
 """
 
+import pickle
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -60,6 +61,20 @@ for packet in stream.encode():
     out.mux(packet)
 out.close()
 """
+IMPORTED = """
+import pickle
+import sys
+from pathlib import Path
+
+from senselab.video.tasks.facial_affect import pyfeat
+
+init, item, params = pickle.loads(Path(sys.argv[1]).read_bytes())
+[result] = pyfeat.handle(pyfeat.load(init), [item], params)
+assert "outputs" in result, result
+assert "feat" in sys.modules
+print("easing_functions" in sys.modules)
+"""
+"""Runs the affect worker's functions on one item, and says whether the env's GPL package was imported."""
 Measured = dict[str, dict[str, numpy.ndarray]]
 
 
@@ -141,6 +156,27 @@ def test_the_face_of_each_tile_is_measured(
         shown = face["face_present"] == 1
         assert numpy.allclose(numpy.asarray(emotions)[shown], 1.0, atol=1e-3)
         assert numpy.abs(face["valence"][shown]).max() <= 1 and numpy.abs(face["arousal"][shown]).max() <= 1
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_the_affect_worker_does_not_import_the_gpl_package(
+    real_worker: RealWorkers, call: Path, tmp_path: Path
+) -> None:
+    """A model load and one item leave `easing_functions`, which a drawing helper of py-feat uses, unloaded."""
+    _, inputs = _tiles(real_worker, call)
+    [backend] = REGISTRY.backends("video.facial_affect")
+    entry = packaged().catalogue.backend_entry(backend)
+    assert entry is not None
+    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": real_worker.device}
+    params = {"fps": "1", "backend_params": backend.params().model_dump(mode="json")}
+    given = tmp_path / "given.pickle"
+    given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": inputs}, params)))
+    python = str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
+    command = [python, "-I", "-c", IMPORTED, str(given)]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.split()[-1] == "False"
 
 
 @pytest.mark.usecase

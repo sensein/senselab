@@ -1784,3 +1784,29 @@ A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames gi
 
 3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
 as a **placeholder**: neither run has been made.
+
+## scripts/data/license_policy.yaml (facial analysis)
+
+### distributions
+
+`env-lock/pyfeat` allows what `env-lock` does and `gpl-3-only`, as `env-lock/qwen-asr` does, because the lock holds
+`easing-functions` 1.0.4 (GPL-3.0-only), a dependency of `py-feat`. This is a policy exception, for this lock alone: any
+other lock, and the three published distributions, still fail the package.
+
+- `easing-functions` comes in through `py-feat` only. The env is isolated: a worker process runs in it and no senselab
+  distribution links it.
+- In the `py-feat` 2.1.5 wheel one statement imports it, inside a function body (`feat/plotting.py`, line 1473), in a
+  helper that interpolates action-unit values for animation. No other module names it.
+- The worker imports `feat.detector_v2`, `feat.face_detectors.Retinaface.Retinaface_test` and
+  `feat.multitask.inference`, so it does not import `easing-functions` unless that helper is called. This was read from
+  the source on 2026-12-26; `test_the_affect_worker_does_not_import_the_gpl_package` in
+  `packages/senselab/tests/video/facial_analysis_env_test.py` checks it in the env.
+- A later lock could leave the package out. `scripts/lock_envs.py` has no option to exclude or override a dependency, so
+  that needs a change to the script first.
+
+### manual
+
+`skops` 0.16.0 names no license beyond the classifier `License :: OSI Approved`, and its wheel ships the MIT text.
+`nvidia-nccl-cu13` 2.28.9 declares `LicenseRef-NVIDIA-Proprietary` in its wheel's metadata, which the PyPI release JSON
+omits. `easing-functions` 1.0.4 declares `GPL 3.0`, with no "or later", and ships the text of version 3. All three were
+read from the wheels on 2026-12-26.

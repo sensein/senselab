@@ -1,0 +1,423 @@
+envs:
+  pyfeat:
+    anyio:
+      expression: MIT
+      source: anyio 4.16.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.16.0
+    av:
+      expression: BSD-3-Clause
+      source: av 19.1.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 19.1.0
+    celluloid:
+      expression: MIT
+      source: celluloid 0.2.0 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.2.0
+    click:
+      expression: BSD-3-Clause
+      source: click 8.5.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 8.5.1
+    cloudpickle:
+      expression: BSD-3-Clause
+      source: cloudpickle 3.1.3 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.1.3
+    colorama:
+      expression: BSD-3-Clause
+      source: colorama 0.4.6 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.4.6
+    contourpy:
+      expression: BSD-3-Clause
+      source: contourpy 1.4.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 1.4.0
+    cycler:
+      expression: BSD-3-Clause
+      source: cycler 0.12.1 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.12.1
+    easing-functions:
+      expression: GPL-3.0-only
+      source: easing-functions 1.0.4 manual
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 1.0.4
+    filelock:
+      expression: MIT
+      source: filelock 4.6.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.6.0
+    fonttools:
+      expression: MIT
+      source: fonttools 4.69.1 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 4.69.1
+    fsspec:
+      expression: BSD-3-Clause
+      source: fsspec 2026.9.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2026.9.0
+    h11:
+      expression: MIT
+      source: h11 0.16.0 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 0.16.0
+    h5py:
+      expression: BSD-3-Clause
+      source: h5py 3.16.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.16.0
+    hf-xet:
+      expression: Apache-2.0
+      source: hf-xet 1.8.2 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 1.8.2
+    httpcore2:
+      expression: BSD-3-Clause
+      source: httpcore2 2.18.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.18.1
+    httpx2:
+      expression: BSD-3-Clause
+      source: httpx2 2.18.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.18.1
+    httpx2-jsfetch:
+      expression: BSD-3-Clause
+      source: httpx2-jsfetch 1.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '1.0'
+    huggingface-hub:
+      expression: Apache-2.0
+      source: huggingface-hub 2.7.0 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 2.7.0
+    idna:
+      expression: BSD-3-Clause
+      source: idna 3.22 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '3.22'
+    imageio:
+      expression: BSD-2-Clause
+      source: imageio 2.38.2 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.38.2
+    jinja2:
+      expression: BSD-3-Clause
+      source: jinja2 3.1.6 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 3.1.6
+    joblib:
+      expression: BSD-3-Clause
+      source: joblib 1.6.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 1.6.0
+    kiwisolver:
+      expression: BSD-3-Clause
+      source: kiwisolver 1.5.1 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 1.5.1
+    lazy-loader:
+      expression: BSD-3-Clause
+      source: lazy-loader 0.6 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '0.6'
+    markupsafe:
+      expression: BSD-3-Clause
+      source: markupsafe 3.0.4 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.0.4
+    matplotlib:
+      expression: PSF-2.0
+      source: matplotlib 3.11.2 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 3.11.2
+    mpmath:
+      expression: BSD-3-Clause
+      source: mpmath 1.3.0 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 1.3.0
+    narwhals:
+      expression: MIT
+      source: narwhals 2.31.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.31.0
+    networkx:
+      expression: BSD-3-Clause
+      source: networkx 3.7 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '3.7'
+    numexpr:
+      expression: MIT
+      source: numexpr 2.14.2 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.14.2
+    numpy:
+      expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+      source: numpy 2.5.5 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 2.5.5
+    nvidia-nccl-cu13:
+      expression: LicenseRef-NVIDIA-Proprietary
+      source: nvidia-nccl-cu13 2.28.9 manual
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 2.28.9
+    packaging:
+      expression: Apache-2.0 OR BSD-2-Clause
+      source: packaging 26.4 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: '26.4'
+    pandas:
+      expression: BSD-3-Clause
+      source: pandas 3.1.2 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.1.2
+    pillow:
+      expression: MIT-CMU
+      source: pillow 13.0.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 13.0.0
+    plotly:
+      expression: MIT
+      source: plotly 7.2.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 7.2.0
+    prettytable:
+      expression: BSD-3-Clause
+      source: prettytable 3.19.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.19.0
+    py-feat:
+      expression: MIT
+      source: py-feat 2.1.5 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 2.1.5
+    pyparsing:
+      expression: MIT
+      source: pyparsing 3.3.3 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.3.3
+    python-dateutil:
+      expression: BSD-3-Clause
+      source: python-dateutil 4.0.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.0.0
+    pyyaml:
+      expression: MIT
+      source: pyyaml 6.0.4 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 6.0.4
+    safetensors:
+      expression: Apache-2.0
+      source: safetensors 0.8.0 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.8.0
+    scikit-image:
+      expression: BSD-3-Clause
+      source: scikit-image 0.26.0 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.26.0
+    scikit-learn:
+      expression: BSD-3-Clause
+      source: scikit-learn 1.10.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 1.10.0
+    scipy:
+      expression: BSD-3-Clause
+      source: scipy 1.18.1 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 1.18.1
+    seaborn:
+      expression: BSD-3-Clause
+      source: seaborn 0.13.2 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.13.2
+    setuptools:
+      expression: MIT
+      source: setuptools 81.0.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 81.0.0
+    skops:
+      expression: MIT
+      source: skops 0.16.0 manual
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 0.16.0
+    sympy:
+      expression: BSD-3-Clause
+      source: sympy 1.14.0 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 1.14.0
+    threadpoolctl:
+      expression: BSD-3-Clause
+      source: threadpoolctl 3.8.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.8.0
+    tifffile:
+      expression: BSD-3-Clause
+      source: tifffile 2026.12.12 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 2026.12.12
+    timm:
+      expression: Apache-2.0
+      source: timm 1.0.32 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 1.0.32
+    torchcodec:
+      expression: BSD-3-Clause
+      source: torchcodec 1.0.0 manual
+      verified:
+        date: '2026-11-01'
+        how: manual
+      version: 1.0.0
+    tqdm:
+      expression: MPL-2.0 AND MIT
+      source: tqdm 4.70.1 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: 4.70.1
+    truststore:
+      expression: MIT
+      source: truststore 0.10.5 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 0.10.5
+    typing-extensions:
+      expression: PSF-2.0
+      source: typing-extensions 4.16.0 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 4.16.0
+    tzdata:
+      expression: Apache-2.0
+      source: tzdata 2026.6 license-field
+      verified:
+        date: '2026-12-26'
+        how: license-field
+      version: '2026.6'
+    wcwidth:
+      expression: MIT
+      source: wcwidth 0.9.6 classifier
+      verified:
+        date: '2026-12-26'
+        how: classifier
+      version: 0.9.6
+    xgboost:
+      expression: Apache-2.0
+      source: xgboost 3.4.1 License-Expression
+      verified:
+        date: '2026-12-26'
+        how: pep639
+      version: 3.4.1
+format: env-licenses@1.0
