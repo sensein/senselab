@@ -61,7 +61,11 @@ environments.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
   list of rows; `classification_report` scores them beside chance (balanced accuracy, macro-F1, MCC, AUROC, PR-AUC,
   recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or
-  ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). It has no confidence intervals yet.
+  ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). Its values have no intervals
+  yet.
+- `sl.evaluation.compare` runs several tools on your own recordings (packaged tasks, Python functions, or
+  outputs you already have), scores them by a `metrics.*` task or a function, and reports each tool's value with an
+  interval over people, the differences between tools, the recordings they disagree on, and every failure.
 - Environments are built with uv-managed Python interpreters only.
 - 1.x is developed on the `alpha` branch and released on PyPI as `senselab` 1.x. On this branch
   `src/` is the frozen 1.x source pool that use cases are ported from, one at a time; triage's

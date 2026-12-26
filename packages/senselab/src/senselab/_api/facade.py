@@ -195,10 +195,26 @@ def plan(
     override the session's. A configured task is planned as its call, over the dataset's records, and a pipeline as
     its checked graph. A session's pool supplies the store and run root the plan's storage is checked on.
     """
-    current = session()
+    return plan_on(session(), target, dataset, **plan_kwargs)
+
+
+def plan_on(
+    current: Session,
+    target: Graph | TaskCall | ConfiguredTask | Pipeline,
+    dataset: DatasetProtocol | None = None,
+    **plan_kwargs: Unpack[PlanKwargs],
+) -> Plan:
+    """Return `plan` with `current` as the session's defaults."""
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
     return plan_runtime(_target(target), dataset, session=current.pool, **plan_kwargs)
+
+
+def results_on(current: Session, planned: Plan) -> ResultSet:
+    """Run `planned` on the pool and store of `current`, wait and return its results."""
+    started = planned.run(current.pool, store=current.store)
+    started.wait()
+    return started.results()
 
 
 def run(
@@ -207,10 +223,7 @@ def run(
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> ResultSet:
     """Plan `target` over `dataset` (`plan`), run it on the session's pool, wait and return its results."""
-    current = session()
-    started = plan(target, dataset, **plan_kwargs).run(current.pool, store=current.store)
-    started.wait()
-    return started.results()
+    return results_on(session(), plan(target, dataset, **plan_kwargs))
 
 
 def resume(
@@ -246,15 +259,21 @@ def resume(
     return started.results()
 
 
-def map_over(task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> ResultSet:
-    """Run `task` on every record of `dataset`.
+def plan_map(current: Session, task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> Plan:
+    """Return `task` over every record of `dataset`, planned with `current` as the session's defaults.
 
     A port reads `bind[port]`, else the record input of its name; the one port with neither reads the records' single
     input when no other port reads it.
     """
     graph = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
+    with naming(f"task {task.name!r}"):
+        return plan_on(current, graph, dataset, bind=dict(bind or {}))
+
+
+def map_over(task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> ResultSet:
+    """Run `task` on every record of `dataset`, its ports bound as in `plan_map`."""
+    current = session()
     try:
-        with naming(f"task {task.name!r}"):
-            return run(graph, dataset, bind=dict(bind or {}))
+        return results_on(current, plan_map(current, task, dataset, bind))
     except Exception as error:
         reraise(error)
