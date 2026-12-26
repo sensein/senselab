@@ -280,7 +280,7 @@ def recorded_output(path: Path) -> str:
         for name, t in run["tasks"].items()
     )
     return (
-        f"Output, recorded by {where} on {run['started']} at senselab `{run['senselab_commit'][:12]}` from dataset "
+        f"Output, recorded by {where} on {run['started']} at senselab `{run['source_commit'][:12]}` from dataset "
         f"revision `{run['dataset']['revision'][:12]}`; tasks {tasks}:\n\n{_code(run['stdout'], 'text')}"
     )
 

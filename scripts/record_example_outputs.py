@@ -1,7 +1,8 @@
 """Run the docs' question examples and record each one's output with the provenance needed to reproduce it.
 
 Each ``docs_site/examples/<question>.py`` whose ``# runs-on:`` line matches ``--runs-on`` is run in its own process,
-and ``<out>/<question>.json`` records its stdout, exit status and stderr tail, the senselab commit, the example
+and ``<out>/<question>.json`` records its stdout, exit status and stderr tail, the senselab commit that ran and the
+one it was built from (``SOURCE_COMMIT``, a pull request's head; else the same), the example
 dataset and the commit it was read at, each task the example calls with its version and default model, the
 platform, and the CI run when there is one. The docs build shows a recorded output beside its example.
 
@@ -33,9 +34,7 @@ CALLS = re.compile(r"\bsl\.([a-z]+)\.([a-z_]+)\(")
 
 
 def _commit() -> str:
-    found = os.environ.get("GITHUB_SHA")
-    if found:
-        return found
+    """The commit checked out, which ran: for a pull request, its merge with the base."""
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
 
 
@@ -77,6 +76,7 @@ def record(example: Path, timeout_s: float, stderr_lines: int) -> dict[str, obje
         "started": started.isoformat(timespec="seconds"),
         "seconds": round((datetime.datetime.now(datetime.UTC) - started).total_seconds(), 1),
         "senselab_commit": _commit(),
+        "source_commit": os.environ.get("SOURCE_COMMIT") or _commit(),
         "dataset": {"repo": repo, "revision": revision},
         "tasks": _tasks(source),
         "platform": {"system": platform.system(), "machine": platform.machine(), "python": platform.python_version()},

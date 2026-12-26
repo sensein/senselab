@@ -39,6 +39,7 @@ jobs:
       timeout-minutes: 75
       env:
         HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
       run: .docs/bin/python scripts/record_example_outputs.py --runs-on cpu
     - name: Build docs
       if: ${{ !cancelled() }}
