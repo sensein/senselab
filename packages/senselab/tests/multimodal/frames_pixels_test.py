@@ -282,7 +282,7 @@ class _RgbPlane(bytes):
 class _Decoded:
     """A decoded frame of 3x2 pixels, `(row, column, 0)`, at `t_ms`, that states a display matrix or none."""
 
-    width, height, time_base = 3, 2, Fraction(1, 1000)
+    width, height, time_base, key_frame = 3, 2, Fraction(1, 1000), True
     format = SimpleNamespace(name="rgb24", has_palette=False, padded_bits_per_pixel=24, chroma_width=lambda width: 0)
 
     def __init__(self, *matrix: int, t_ms: int = 0) -> None:
@@ -304,6 +304,8 @@ class _Decoded:
 class _Opened(fake_av.Container):
     """A container of one video stream, 12 frames 100 ms apart, of which every fourth can be sought."""
 
+    format = SimpleNamespace(name="mp4")
+
     def __init__(self, stated: dict[int, tuple[int, int, int, int]]) -> None:
         """State the matrices of `stated` at the frames that are its keys; no other frame states one."""
         super().__init__([fake_av.Stream(0, "video", width=3, height=2)], [])
@@ -312,6 +314,11 @@ class _Opened(fake_av.Container):
 
     def seek(self, ticks: int, **options: object) -> None:
         self.at = max(0, ticks) // 400 * 4
+
+    def demux(self, stream: fake_av.Stream) -> Iterator[Any]:
+        while self.at < len(self.pictures):
+            self.at += 1
+            yield SimpleNamespace(dts=self.pictures[self.at - 1].pts, size=1, pos=0)
 
     def decode(self, stream: fake_av.Stream) -> Iterator[Any]:
         while self.at < len(self.pictures):
