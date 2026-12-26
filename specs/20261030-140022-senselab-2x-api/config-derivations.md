@@ -1415,14 +1415,13 @@ the coarser of this and the model's temporal grid.
 
 ### fps
 
-2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). An exact
-rate (Task 29f's rule), so it applies only where it divides the frame rate: 30 fps and its divisors' multiples take it,
-25 fps does not and a call gives `5/2`. 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
+2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
 temporal grid steps (temporal patch 2).
 
 ### min_window_s
 
-1.x's `min_win_s` (4 s): a refused window is halved while each half is at least this long.
+1.x's `min_win_s` (4 s): a refused window is halved if it lasts at least twice this. Since version 4 the split is at an instant, so a half
+may be up to half a period of `fps` shorter.
 
 ### max_new_tokens
 
@@ -2015,6 +2014,189 @@ Two differences from 1.x's `change_points`. A row whose value is missing is pass
 sides is reported from the last row before it to the first after it, where 1.x compared neighbours only and reported nothing. And a
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
+
+## packages/senselab/src/senselab/multimodal/frames.py (#841)
+
+One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after
+each instant `k / fps` by the frame's own time, no frame twice.
+
+The early tolerance is max(0.1 ms, the timestamps' rounding error). Where times are rounded to a tick, the error is half a tick.
+Where the container counts frames (AVI, MXF), times are exact and the error is zero, and so it is for any tick that is a whole
+fraction of a frame, such as 1/50 s at 25 fps. Half the 40 ms tick of a 25 fps AVI would take the frame at 0.48 s for the instant
+0.5 s, whose frame is the one at 0.52 s.
+
+The tick and the stated rate alone cannot tell the two apart: 1 ms divides the 40 ms of 25 fps, and an uneven video on 1 ms ticks can
+state 25 fps. The times can. They count as exact when every frame is a whole number of stated frame periods after the first (`on_period`,
+to the ns times are kept in); one frame off its period shows that the tick rounds. A task that reads a video in one pass
+(`video.sample_frames`) counts them exact until the first such frame.
+
+Known limit: a 60000/1001 GIF states 100 fps on 10 ms ticks. Its stated period is itself one tick, so its times read as exact although they
+are rounded, and it gets 0.1 ms.
+
+`EARLY_NS`, the 0.1 ms, is 1.x's tolerance, and covers the 90 kHz ticks of MPEG streams (error 5.6 us). It is a fortieth of the
+4.2 ms between frames at 240 fps, so it takes no frame of the instant before. 1.x applied it once in seconds and once in steps, so a
+frame a little early could be followed by a second one for the same instant; here both are the same.
+
+Read back from 8 s files written by ffmpeg 9.0.2 and PyAV 17.0.1 at 24000/1001, 24, 30000/1001, 30 and 60000/1001 fps (GIF, WMV and MXF
+by ffmpeg alone; Ogg not tried, for want of an encoder):
+
+| Container | Tick | Error in ticks, least and most |
+| --- | --- | --- |
+| Matroska, WebM, FLV, WMV | 1 ms | -0.48, +0.50 |
+| GIF | 10 ms | -0.50, +0.50 |
+| MP4, MOV, 3GP, NUT | 0.016 to 0.08 ms, a whole fraction of a frame | 0, 0 |
+| MPEG-TS | 1/90000 s | -0.25, +0.50 |
+| MPEG-PS by ffmpeg | 1/90000 s | -2 (0.02 ms), +0.50 |
+| MPEG-PS by PyAV | 1/90000 s | -9.25 (0.103 ms), +0.50 |
+| AVI without B-frames, MXF | one frame | 0, 0 |
+
+No format rounds down a time it stores. Three errors are not rounding, and the tolerance is deliberately not widened for them:
+
+- **MPEG-PS, up to 0.103 ms early.** The format stores a time per packet, not per frame: 15 for the 191 frames of the 24000/1001 file by
+  PyAV. The stored ones are within half a tick. FFmpeg's demuxer fills in the others by steps of a whole number of ticks, 3753 for 3753.75,
+  and falls behind until the next stored one. Files with few frames to a packet stay within 0.02 ms.
+- **MPEG-PS, some frames one whole frame late** in four of the ten files. In the three examined, 3 to 14 frames in a row are late: one stored
+  time in the file is that of the next frame, and the demuxer counts on from it: a defect of the writer, FFmpeg's muxer, which PyAV also uses.
+- **H.264 AVI with B-frames, up to three frames off** (written by ffmpeg or PyAV alike). AVI stores no presentation times, so the
+  demuxer gives the decoding order. This is how such files behave, not a writer's defect. Their times do not ascend, and the
+  frame reader refuses that (`NOT_ASCENDING`).
+
+An instant is counted from the first
+frame, whose time is rounded too, so two errors can add up to a whole tick. An instant whose frame before reads within twice the
+tolerance of it, but not within the tolerance, may therefore have a frame one too late; `Taken.late` names it and
+`video.localize_events` records it (`late_frames`). Only a tolerance of half a tick comes from rounding. Where the tolerance
+is 0.1 ms, a frame that reads 0.1 to 0.2 ms early, such as the 0.103 ms of MPEG-PS above, is passed over for the next one, and `Taken.passed_over`
+names the instant (`passed_over` in the record). A confirmed constant rate names neither.
+
+A confirmed constant rate needs no tolerance for rounding. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms,
+its instant, and reads 200 ms. Where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time
+stands for. Confirmed means `native_rate` finds a rate: one ratio, the stream's stated one or a standard rate, puts every frame of the
+item within 2 ms (`REPRODUCE_NS`, two roundings to the 1 ms grid) of its place counted from the first frame, and without a stated
+rate only one standard rate does. One frame further off, or two rates the times cannot tell apart, and every frame is taken by the
+time read. A rate that divides a confirmed rate therefore takes every `d`th frame, as before #841.
+
+A rate just under the frames' own must leave some out. 30000/1001 of a 30 fps video on 1 ms ticks:
+
+| Video | Frames left out | Instants without a frame |
+| --- | --- | --- |
+| 30000 frames, rate confirmed | 30, one in 1001 (4, 1005, 2006, ...) | 0 |
+| 30000 frames, one moved 5 ms, so not confirmed | 220, about 7 in 1000, in clusters (7, 10, 13, 16, 18, 21, 24, 1009, ...) | 190 |
+| 10 frames, no stated rate, so not confirmed | 1 (7) | 1 |
+| 40 frames, no stated rate, so not confirmed | 7 (7, 10, 13, 16, 18, 21, 24) | 6 |
+
+The clusters are where the two rates have drifted apart by about half a tick, so that rounding puts one frame before its instant and the
+next after. With no stated rate, 60 frames are enough to confirm 30 fps.
+
+`video.embeddings` and `video.frame_metrics` keep their versions. The requests of `video.localize_events` are compared in the next section.
+
+## packages/senselab/src/senselab/video/tasks/localize_events/vllm.py (#841)
+
+An instant without a frame is sent the frame on screen then, a step of this task alone. The model reads the frames as evenly spaced at
+`fps` and interleaves the audio by time. With a gap left out, the frames after it would run ahead of the audio, and one mapping of the
+reply's times could not be right for an event seen and an event heard. `held_frames` counts these instants and its spans say where they
+are, so a mostly frozen recording can be told from a normal one.
+
+**Version 4: windows are split at an instant.** The model places frame `j` of a window at the window's start plus `j / fps`. Version 3
+chose a window's frames by the times they read and split a refused window at the middle of its length. The first frame of the
+second half could then lie up to one period after the half's start, and all its frames ran ahead of their sound by that much. With #841 a frame that
+reads early by the tolerance could also fall in the half before its instant: 20 s at 2 fps, with the frame of 10 s reading 44 us early, was
+sent as 21 and 19 frames for 10 s of sound each. Now each frame sent is at its instant, and a refused window is split at the instant nearest its middle. So:
+
+- Every half but the first starts at the instant of its first frame. Frame `j` is at `start + j / fps` exactly, to the rounding of each instant to 1 ns.
+- The sound of both halves is cut at the same time, at the first sample at or after it (`frame_at`), so none is lost or sent twice.
+  The cut is less than one sample after the instant, 0.0625 ms at 16 kHz.
+- Reply times are offset by the same boundary.
+- A half is split again at one of its own instants. One with a single instant, or shorter than twice `min_window_s`, is not split, and the item is
+  `Absent` (`too-long`) as before. Each split leaves fewer instants on both sides, so it ends.
+- A half may be shorter than `min_window_s` by at most half a period, 0.25 s at 2 fps: the instant nearest the middle is at most that far from it.
+  The exception is an item whose first frame comes after its middle (#847): it is split at the instant after that frame, wherever that is.
+- The halves' items are put together as they are. An interval across the split is two that touch there, and an instant exactly at the split that both
+  halves report is there twice. The `localize_events` pipeline chains both within `gap_s`; the task alone does not.
+- An item's first window starts at the item's zero, not at an instant: a clip cut between two frames has its first frame up to one frame step later.
+  That offset, and the longer one of a clip that starts in a gap, stays in the first window (#847).
+- An instant at or after the item's end is not sent: its frame belongs to the time after the item, though it may read just before the end.
+  Version 3 sent such a frame, one more than the item's sound has room for.
+
+The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
+(`tests/video/localize_requests_fixture.py`, first recorded at 290f6351b): seven standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks,
+whole videos and clips, stated and unstated rates. The 165 requests that fit one window are the same. All 660 that were halved moved, for every kind of item:
+the split is at another time and one half has another number of frames. In 144 of them a prompt also states another length, in tenths of a second. As each
+item is halved at some rate, all 165 digests were recorded again. They all moved because the items have 121 frames: the middle, where version 3 cut, falls
+between two instants, and version 4 cuts at one of them. A window whose middle is an instant is split as before, unless a frame's read time put it on
+the other side.
+
+## packages/senselab/tests/video/localize_events_split_model_test.py
+
+Two kinds of video at 30 fps. The pinned processor keeps a video frame between 131 072 and 786 432 pixels (`Qwen3OmniMoeProcessorKwargs`, which
+overrides `preprocessor_config.json`), so 640x360 becomes 640x352 and 1280x720 becomes 1152x640.
+
+| Size | Length, rate asked | Tokens for two frames | Frames and video tokens of the whole | Of a half | Split |
+|---|---|---|---|---|---|
+| 640x360 | 40.1 s, 6 fps | 11x20 = 220 | 241, 26 620 | 120 or 121, about 13 300 | 20 s, middle at 20.05 s |
+| 1280x720 | 41.3 s, 2 fps | 20x36 = 720 | 83, 30 240 | 41 or 42, 15 120 | 20.5 s, middle at 20.65 s |
+
+vLLM refuses each whole because its encoder cache holds 25 088 tokens, the largest video it plans for: two steps of 12 544, the most tokens of one image
+(12 845 056 pixels). It does not refuse them for `max_model_len`: the prompt of a 1280x720 video with its sound is 30 792 tokens, measured with the processor
+(job 34683577), under 32 768. `localize_events_env_test.py` counts the tokens with the processor on a CPU node. The
+engine's limit is taken from vLLM's own rule on a GPU node, in the split test's file: importing `vllm.multimodal` imports TorchCodec's CUDA build, whose library
+`libnvrtc.so.13` is not found on a CPU node (job 34692550).
+
+The reply must equal the replies to the two halves given as clips, the second moved by the split: they are the same requests, as at 30 fps each instant of
+2 or 6 fps is a frame's time. A split elsewhere sends other frames and sound. An event counts as found when a reply in its own half has both edges within 1 s,
+which is the output's time step at 2 fps: two frames of the model's temporal grid. The mark is kept at 6 fps, where the step is 1/3 s. The event across the split
+counts as two parts. Of each group of 8 far events, and of the 5 parts near the split, 2 may be missed, the margin of the usecase's minimums. These marks were set
+before any run at these lengths and sizes.
+
+The silent videos were 1280x720 at first and missed the mark: 4 of 8, 0 of 8 and 2 of 5 (job 34683578), while the tone met it (8 of 8, 7 of 8, 5 of 5). Job
+34685407 found the cause in the frame size (#883): of one square in 29 silent clips of 1280x720 at 2 fps, from 7 to 20 s long, 28 replies started at 3.7 s and 7
+had both edges within 1 s. At 640x360 (20 s) 6 of 6 did, and at 320x240 (7 to 40 s) the replies followed the square, 23 of 41 within 1 s. The square covered the same share of
+the height at every size, and every frame sent was the right one. So the judged silent videos are 640x360. Those of 1280x720 stay: their split is asserted and
+their events are counted without a mark until #883 is settled.
+
+Job 34689406 asked the same of vLLM and of transformers, on silent clips of 7 and 14 s at 2 fps with one square of 3 s, 12 for each size. The inputs were
+the same in both, and so was the result:
+
+| Size | vLLM, both edges within 1 s | transformers |
+|---|---|---|
+| 320x240 | 11 of 12 | 11 of 12 |
+| 640x360 | 11 of 12 | 11 of 12 |
+| 960x544 | 2 of 12 | 3 of 12 |
+| 1152x640 | 1 of 12 | 2 of 12 |
+| 1152x672 | 1 of 12 | 1 of 12 |
+| 1280x720 | 2 of 12 | 2 of 12 |
+
+From 960x544 up, 86 of the 96 replies started at 3.6 to 3.8 s. Sizes between 640x360 and 960x544 are not measured.
+
+Job 34688372 measured the halves of three candidates at 640x360, each half as a whole video in one window with the test's own events, on one H100:
+
+| Rate | Whole, halves | First half | Second half | Near the split |
+|---|---|---|---|---|
+| 6 fps | 40.1 s, 20 s | 8 of 8 | 8 of 8 | 5 of 5 |
+| 4 fps | 60.2 s, 30 s | 6 of 8 | 8 of 8 | 3 of 5 |
+| 2 fps | 116.2 s, 58 s | 4 of 8 | 3 of 8 | 3 of 5 |
+
+6 fps was taken: 4 fps meets the mark with nothing to spare and 2 fps misses it. At 2 fps, all 10 events that begin 29 s or
+more into the window were placed 1.1 to 2.6 s early, and 10 of the 11 before 20 s were within 1 s. Rate and length changed together, so which of them
+matters is not known. The rate was picked on the clips the test uses, so the test shows that splitting works, not how accurate the task is. The packaged setting, 2 fps
+with windows of 30 s, was not measured for the drift. One of the eight replies at
+6 fps also held an event that was not there, 18.5 to 20.1 s. The test asks for the true events and does not count extra ones.
+
+The test itself then ran whole (job 34692554, one H100) and passed. Every video was refused once and every reply equalled those of its halves. Events within 1 s:
+
+| Event | First half | Second half | Near the split | All |
+|---|---|---|---|---|
+| Square, silent, 640x360, 6 fps | 8 of 8 | 6 of 8 | 3 of 5 | 17 of 21 |
+| Tone, 1280x720, 2 fps | 7 of 8 | 6 of 8 | 5 of 5 | 18 of 21 |
+| Square, silent, 1280x720, 2 fps (counted only) | 6 of 8 | 0 of 8 | 4 of 5 | 10 of 21 |
+
+The silent 640x360 videos hold the events for which the halves job gave 21 of 21. One second half came back as 20 made-up events of 0.5 s, one a second, and lost its
+three events. One event near the split, 16.9 to 19.9 s, came back as 15 to 17 s and 19 to 20 s. The halves job drew and encoded each half as a video of its own,
+so the pictures differ in small details. That such details tip the model is a reading and was not tested. Three groups are at the mark's limit of 2 missed.
+
+## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
+
+Version 2: a regular frame may read before its instant by the shared chooser's tolerance, 0.1 ms or half a tick, where version 1
+allowed 1 us. A frame between the two is now kept; version 1 kept the next frame.
 
 ## packages/senselab/src/senselab/audio/data/turn_taking.yaml
 
