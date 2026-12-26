@@ -1711,7 +1711,7 @@ Inherited from 1.x and unfitted. 1.x says only that they are the strength of eac
 
 The word lists of 1.x (`conversation_analysis/data/lexicons.yaml`), unchanged and not validated against labelled speech. The sources 1.x names: discourse markers from Schiffrin (1987), hedges from Lakoff (1973) and Prince et al. (1982), politeness cues from the lexical subset of Danescu-Niculescu-Mizil et al. (2013) with small positive and negative lists in place of the opinion lexicon that work used, and the `uh` and `um` families from Clark & Fox Tree (2002).
 
-## packages/senselab/src/senselab/labels/data/turn_taking.yaml
+## packages/senselab/src/senselab/labels/data/floor_and_overlaps.yaml
 
 Every value is inherited from 1.x and unfitted, as those of `conversation.yaml`.
 
@@ -1727,21 +1727,31 @@ Every value is inherited from 1.x and unfitted, as those of `conversation.yaml`.
 
 2.0 s: from the 1.x task brief, with no other reason given.
 
+## packages/senselab/src/senselab/labels/data/entrainment.yaml
+
+### n_surrogates
+
+1000: the 1.x default, with no derivation there. It makes 1/1001 the smallest p-value.
+
+### seed
+
+0: the 1.x default. Any whole number serves; it only fixes which re-pairings are drawn.
+
 ## packages/senselab/src/senselab/labels/tasks/entrainment.py
 
-`n_surrogates` 1000 and `seed` 0 are the 1.x defaults, with no derivation there; 1000 re-pairings make 1/1001 the smallest p-value. `TIE` 1e-12, also from 1.x, keeps a re-pairing equal to the observed one from being missed by rounding; it is absolute, in the unit of the measurement for the proximity. `BLOCK` 1024 re-pairings are drawn at once, a power of two that holds the default in one draw and bounds the memory; it is new here and not tuned. It fixes the random stream, so changing it changes the surrogates.
+`TIE` 1e-12, also from 1.x, keeps a re-pairing equal to the observed one from being missed by rounding; it is absolute, in the unit of the measurement for the proximity. `BLOCK` 1024 re-pairings are drawn at once, a power of two that holds the default in one draw and bounds the memory; it is new here and not tuned. It fixes the random stream, so changing it changes the surrogates.
 
 ## packages/senselab/tests/labels/entrainment_test.py
 
 The bound 0.05 on the p-values is the usual level, far above what the inputs give. Seven pairs of distinct values have 5 040 orders, of which one reaches the observed proximity. Six distances that fall steadily have 720, of which two reach the observed convergence. The absolute 1e-9 on a mean of distances between whole numbers up to 100 is for float rounding only. The random inputs of the seed test have 16 turns, enough for two seeds to give different surrogate means; their mean and spread are arbitrary. The property test draws 60 examples of up to 20 turns by three speakers, chosen to keep it quick and not from a measured detection rate.
 
-## packages/senselab/tests/labels/turn_taking_test.py
+## packages/senselab/tests/labels/floor_and_overlaps_test.py
 
 The property test draws 100 examples of up to 12 spans of three speakers on a whole-second grid, small enough to compare every pair and coarse enough that spans often touch or coincide. The count is a choice for speed, not measured.
 
 ## packages/senselab/tests/text/tasks/conversation/turns_test.py
 
-The property tests draw 100 and 60 examples, chosen for speed and not from a measured detection rate; the second runs the whole task, so it has fewer. Times in the examples sit well clear of the packaged thresholds. Comparisons of seconds use pytest's default relative tolerance of 1e-6, for float rounding only, as in the other conversation tests.
+The property tests draw 300 and 60 examples, chosen for speed and not from a measured detection rate; the second runs the whole task, so it has fewer. The spans drawn for the search are up to 20 short and 2 long ones on a grid of about 60 steps, coarse enough that ties and stretches in no span are common. The comparison count uses 500 words; its bound of 4 a word is the 2 spans open at once and one on each side, and does not depend on the 500. Times in the examples sit well clear of the packaged thresholds. Comparisons of seconds use pytest's default relative tolerance of 1e-6, for float rounding only, as in the other conversation tests.
 
 ## packages/senselab/tests/text/tasks/conversation/disfluencies_test.py
 

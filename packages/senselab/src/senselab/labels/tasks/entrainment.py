@@ -2,18 +2,22 @@
 
 import math
 from collections.abc import Mapping
+from importlib import resources
 from typing import Any, Final, NamedTuple
 
 import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
+from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
 from senselab.labels.tasks import _table
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.labels.tasks.entrainment"
+SETTINGS_FILE = "labels/data/entrainment.yaml"
+SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), "entrainment.yaml")
 EVERYONE = "all"
 """The label of the row over every speaker's responses."""
 FEWEST_PAIRS: Final = 3  # invariant: a correlation of two points is always 1 or -1
@@ -45,12 +49,14 @@ class EntrainmentParams(TaskParams):
         default=None, min_length=1, description="The value columns to measure; None takes every one."
     )
     n_surrogates: int = Field(
-        default=1000, ge=0, description="Random re-pairings each statistic is compared with; 0 gives no p-value."
+        default=SETTINGS["n_surrogates"],
+        ge=0,
+        description="Random re-pairings each statistic is compared with; 0 gives no p-value.",
     )
-    seed: int = Field(default=0, ge=0, description="The seed of the re-pairings.")
+    seed: int = Field(default=SETTINGS["seed"], ge=0, description="The seed of the re-pairings.")
 
 
-@task(name="labels.entrainment", version="1", kind="transform")
+@task(name="labels.entrainment", version="1", kind="transform", data_sources=(SETTINGS_FILE,))
 class Entrainment:
     """Compare each turn's measurements with those of the turn by another speaker just before it.
 
@@ -74,7 +80,7 @@ class Entrainment:
     Params = EntrainmentParams
 
 
-@series.host_backend("labels.entrainment", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("labels.entrainment", WORKER_MODULE, requirements=("numpy",), data_sources=(SETTINGS_FILE,))
 class Numpy:
     """The statistics and their seeded surrogates, in numpy."""
 
