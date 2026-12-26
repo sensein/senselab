@@ -7,7 +7,8 @@ import senselab as sl
 
 frames = sl.audio.scene_quality(fetch("audio/read_speech_noisy.flac")).outputs["frames"]
 summary = sl.signal.summarize(frames, stats=["mean"]).outputs["summary"]
-print(dict(zip(summary.value_names, summary.values[0], strict=True)))  # mean vad, snr (dB) and c50 (dB)
+for name, unit, value in zip(summary.value_names, summary.value_units, summary.values[0], strict=True):
+    print(f"{name}: {value:.2f} {unit}")
 
 faults = sl.signal.qc(fetch("audio/read_speech_telephone.wav")).outputs
 print(f"{len(faults['clipping'].start_ns)} clipped runs")
