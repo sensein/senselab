@@ -437,7 +437,8 @@ def test_crop_of_a_clip_equals_a_direct_crop(real_worker: RealWorkers, tmp_path:
 def test_windows_over_a_clip_decode_only_its_span(real_worker: RealWorkers, tmp_path: Path) -> None:
     """A clip of 10 frames of a 60-frame video is read from a seek: far fewer frames decode than the video holds.
 
-    The video's first frame, read for its rotation, is counted.
+    The video's first frame, read for its rotation, is counted, and so are the 10 frames of the keyframe before the
+    clip's: the clip starts at a keyframe, and a frame before its start has to be seen.
     """
     python = _python(real_worker, "signal.windows")
     mp4, _ = _clips(python, tmp_path / "src", frames=60)
@@ -445,7 +446,7 @@ def test_windows_over_a_clip_decode_only_its_span(real_worker: RealWorkers, tmp_
     held = _held(clip)
     found = json.loads(_in_env(python, COUNTED, json.dumps(wire_form(held))))
     assert found["ok"], found["error"]
-    assert 10 <= found["decoded"] < 20
+    assert 10 <= found["decoded"] < 30
     windows = _windows(real_worker, held)
     out = from_wire_form(windows["outputs"]["windows"])
     assert isinstance(out, Intervals) and out.clock_id == held.identity and out.end_ns[-1] == 10 * STEP
