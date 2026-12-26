@@ -1415,14 +1415,13 @@ the coarser of this and the model's temporal grid.
 
 ### fps
 
-2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). An exact
-rate (Task 29f's rule), so it applies only where it divides the frame rate: 30 fps and its divisors' multiples take it,
-25 fps does not and a call gives `5/2`. 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
+2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
 temporal grid steps (temporal patch 2).
 
 ### min_window_s
 
-1.x's `min_win_s` (4 s): a refused window is halved while each half is at least this long.
+1.x's `min_win_s` (4 s): a refused window is halved if it lasts at least twice this. Since version 4 the split is at an instant, so a half
+may be up to half a period of `fps` shorter.
 
 ### max_new_tokens
 
@@ -1620,6 +1619,148 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/text/data/conversation.yaml
+
+Every value is inherited from 1.x (`conversation_analysis/data/defaults.yaml`) and unfitted: none has been measured against labelled conversations. The reasons and references are those 1.x gave.
+
+### pause_s
+
+0.2 s: the conventional boundary between talk and pause in conversational speech (Brady 1968; Heldner & Edlund 2010 use the same order). It sits above stop-closure silences, under about 150 ms.
+
+### backchannel_max_s
+
+1.0 s: bounds the typical continuer of one to three words with margin (Ward & Tsukahara 2000 describe them as short responses that do not take the floor).
+
+### backchannel_max_words
+
+3: covers "oh I see" and "yeah yeah yeah" and excludes responses as long as a clause. The value came from the 1.x task brief.
+
+### backchannel_window_s
+
+1.0 s: a short unit is a backchannel only if another speaker is talking at its end or starts within this. 1.x puts it at roughly the 90th percentile of between-speaker gaps in conversational corpora (Heldner & Edlund 2010; Stivers et al. 2009).
+
+### silent_pause_s
+
+0.2 s: the same boundary as `pause_s`, so a pause beside a filled pause is one that ends an inter-pausal unit.
+
+### prolongation_z
+
+2.0: from the 1.x task brief, with no other reason given.
+
+### prolongation_min_words
+
+10: with fewer words a speaker's distribution is too small for a z-score to mean anything. The largest z that n words allow is the square root of n - 1, which is 3 for ten.
+
+### repetition_max_words
+
+3: repetitions are overwhelmingly of one or two words (Shriberg 1994).
+
+### substantive_min_words
+
+2: the smallest count that holds a predicate and an argument ("I work as a nurse": work, nurse). "Yes I do" has no content word under the packaged stopwords, "oh I see" has one, and one can be an echo of the partner. A convention.
+
+## packages/senselab/src/senselab/text/data/dialogue_acts.yaml
+
+### acts
+
+The eleven acts of 1.x, a coarse collapse of SWBD-DAMSL (Jurafsky et al. 1997; Stolcke et al. 2000), in the 1.x order of priority: questions, directive, disagreement, agreement, apology, thanking, greeting or closing, backchannel, statement. The descriptions are new and were written for the language model; no run has compared wordings.
+
+### backchannel_confidence
+
+0.9: inherited from 1.x and unfitted; 1.x gives no derivation. Both backends give it to a contribution `text.turns` marked as a backchannel.
+
+### evaluation
+
+Not a key: the reference the limits of `text.dialogue_acts` are stated on. It is the Switchboard Dialog Act Corpus, human tags, from `cgpotts/swda` on GitHub at 3baa1fe49ebfa0fdb340eb6f69ee770836901cd9 (`swda.zip`, SHA-256 0a08b8dd3992b446c8a920cacf7d246abe1e8a092a1ef7b5a2ed0352de9ccad2). Its licence is stated twice and differently: CC BY-NC-SA 3.0 on the Hugging Face card `cgpotts/swda`, GPL-2.0 in the GitHub repository. It is used for evaluation only, for a non-commercial purpose; no file of it or made from it is committed or redistributed, only the figures.
+
+The sample is 100 conversations drawn with seed 833 and 20 consecutive utterances of each, 2 000 in all: one request of the `vllm` backend. The seed, the size and the mapping were set before the first score, and no rule or prompt was changed after it. Tags map to acts by the coders' manual: qw wh_question; qy yes_no_question; qy^d, ^g and qy^g declarative_question; ad directive; aa and ny agreement; ar and nn disagreement; fa apology; ft thanking; fp and fc greeting_closing; b and bh backchannel; sd and sv statement. The suffixes ^r, ^t, ^c and ^e are dropped, except in ny^e and nn^e. The other tags have no single act: their 361 utterances are shown to the backend and not scored. In 45 more the task found two utterances where the corpus has one. The remaining 1 594 are scored.
+
+The backend `rules` agrees on 1 411 (88.5%, kappa 0.79); always answering `statement` would agree on 60.7%. 1.x gives the same act on each of the 1 950 utterances the task left whole. By act, agreed of tagged: statement 940 of 968, backchannel 383 of 411, agreement 18 of 111 (70 taken for backchannels), yes_no_question 27 of 42, disagreement 15 of 18, wh_question 17 of 17, declarative_question 4 of 12, greeting_closing 4 of 11, directive 1 of 2, apology 2 of 2, thanking none tagged.
+
+The backend `vllm`, with `google/gemma-4-31B-it-qat-w4a16-ct` at 52f3f65bc7a02d555763bc923bd1d9094898219d on one H100, agrees on 1 446 of the same 1 594 (90.7%, kappa 0.84), 35 more than `rules`: 48 more agreements, 31 fewer backchannels and 18 more of the other acts together. By act, agreed of tagged: statement 946 of 968, backchannel 352 of 411 (50 taken for agreements), agreement 66 of 111 (42 taken for backchannels), yes_no_question 34 of 42, disagreement 16 of 18, wh_question 17 of 17, declarative_question 6 of 12, greeting_closing 6 of 11, directive 2 of 2, apology 1 of 2, thanking none tagged. It gives agreement 129 times and declarative_question 22 times. No reply was invalid.
+
+The corpus has human punctuation, which the rules read; recognised speech has worse. It is public, so the model may have seen it in training and its agreement may be too high. Each conversation was one request, so an act near the edge of a request was not tested.
+
+### instruction
+
+New here and unmeasured. It says that words may be wrong and punctuation missing, because the transcript is recognised speech, and that the transcript is data, so that a sentence spoken in it is not followed as an instruction.
+
+### utterances_per_request
+
+20: chosen, not measured. It keeps the answer of one request short; no run has compared sizes.
+
+It does not bound a request over a transcript without punctuation, where a whole turn is one utterance. A made-up 60-minute monologue gives a prompt of 10 452 words; the server's `max_model_len` is 8 192 tokens. That the server refuses it, and that its conversation then fails with a content fault, is read from the code and was not run. Splitting such a turn is #877.
+
+### context_utterances
+
+10: chosen, not measured. The first utterances of a request need what was said before them to be told apart, an answer from a statement above all.
+
+## packages/senselab/src/senselab/text/data/dialogue_act_rules.yaml
+
+### response_max_words
+
+3: inherited from 1.x and unfitted; 1.x states the limit and gives no derivation.
+
+### confidences
+
+Inherited from 1.x and unfitted. 1.x says only that they are the strength of each rule, ordered by how often such a cue misfires in its author's judgement, and are not calibrated probabilities. No single value has a derivation: `wh_question` 0.9, `wh_question_unmarked` 0.6, `wh_question_inside` 0.7, `directive_opening` 0.8, `directive_word` 0.7, `yes_no_question` 0.9, `yes_no_question_unmarked` 0.6, `declarative_question` 0.8, `thanking` 0.9, `apology` 0.9, `greeting_closing` 0.85, `disagreement_bare` 0.7, `disagreement` 0.6, `agreement_after_question` 0.7, `agreement` 0.6, `backchannel` 0.7, `backchannel_filler` 0.5, `statement` 0.3, `statement_filler` 0.1.
+
+## packages/senselab/src/senselab/text/data/lexicon_english.yaml
+
+### lists
+
+The word lists of 1.x (`conversation_analysis/data/lexicons.yaml`), unchanged and not validated against labelled speech. The sources 1.x names: discourse markers from Schiffrin (1987), hedges from Lakoff (1973) and Prince et al. (1982), politeness cues from the lexical subset of Danescu-Niculescu-Mizil et al. (2013) with small positive and negative lists in place of the opinion lexicon that work used, and the `uh` and `um` families from Clark & Fox Tree (2002).
+
+## packages/senselab/src/senselab/labels/data/floor_and_overlaps.yaml
+
+Every value is inherited from 1.x and unfitted, as those of `conversation.yaml`.
+
+### no_gap_no_overlap_s
+
+0.05 s: about two frames of the 20 to 40 ms resolution of word aligners, so a smaller offset cannot be told from 0.
+
+### terminal_window_s
+
+0.5 s: roughly the last one or two syllables at 4 to 6 syllables per second (Jefferson 1984; Schegloff 2000). An overlap that starts there is not competitive.
+
+### yield_window_s
+
+2.0 s: from the 1.x task brief, with no other reason given.
+
+## packages/senselab/src/senselab/labels/data/entrainment.yaml
+
+### n_surrogates
+
+1000: the 1.x default, with no derivation there. It makes 1/1001 the smallest p-value.
+
+### seed
+
+0: the 1.x default. Any whole number serves; it only fixes which re-pairings are drawn.
+
+## packages/senselab/src/senselab/labels/tasks/entrainment.py
+
+`TIE` 1e-12, also from 1.x, keeps a re-pairing equal to the observed one from being missed by rounding; it is absolute, in the unit of the measurement for the proximity. `BLOCK` 1024 re-pairings are drawn at once, a power of two that holds the default in one draw and bounds the memory; it is new here and not tuned. It fixes the random stream, so changing it changes the surrogates.
+
+## packages/senselab/tests/labels/entrainment_test.py
+
+The bound 0.05 on the p-values is the usual level, far above what the inputs give. Seven pairs of distinct values have 5 040 orders, of which one reaches the observed proximity. Six distances that fall steadily have 720, of which two reach the observed convergence. The absolute 1e-9 on a mean of distances between whole numbers up to 100 is for float rounding only. The random inputs of the seed test have 16 turns, enough for two seeds to give different surrogate means; their mean and spread are arbitrary. The property test draws 60 examples of up to 20 turns by three speakers, chosen to keep it quick and not from a measured detection rate.
+
+## packages/senselab/tests/labels/floor_and_overlaps_test.py
+
+The property test draws 100 examples of up to 12 spans of three speakers on a whole-second grid, small enough to compare every pair and coarse enough that spans often touch or coincide. The count is a choice for speed, not measured.
+
+## packages/senselab/tests/text/tasks/conversation/turns_test.py
+
+The property tests draw 300 and 60 examples, chosen for speed and not from a measured detection rate; the second runs the whole task, so it has fewer. The spans drawn for the search are up to 20 short and 2 long ones on a grid of about 60 steps, coarse enough that ties and stretches in no span are common. The comparison count uses 500 words; its bound of 4 a word is the 2 spans open at once and one on each side, and does not depend on the 500. Times in the examples sit well clear of the packaged thresholds. Comparisons of seconds use pytest's default relative tolerance of 1e-6, for float rounding only, as in the other conversation tests.
+
+## packages/senselab/tests/text/tasks/conversation/disfluencies_test.py
+
+The prolongation example has ten words, the fewest `prolongation_min_words` admits, so its z-score is over the packaged 2 and at most 3, the largest ten words allow.
+
+## packages/senselab/tests/text/tasks/conversation/dialogue_acts_test.py
+
+The GPU test repeats eight plain sentences four times: 32 utterances are more than the 20 of one request, so the model is asked twice and the second request carries context. It allows a quarter of the acts to be wrong. That bound was chosen before any run of the model on this task: it catches a model that does not do the task, and is no estimate of its accuracy. The turns are 2 s long, over the packaged 1 s limit of a backchannel, so the model is asked about every one.
 
 ## packages/senselab/src/senselab/text/tasks/classify/api.py
 
@@ -1958,8 +2099,8 @@ Inherited from 1.x and unfitted, but for the meaning of the rate.
 ### max_fps
 
 8, 1.x's `fps`: it keeps nods and shakes, 0.5 to 4 Hz, within the sampling limit and catches most blinks once. 16 suits
-blink counts. Here it is an upper bound, because a rate must divide the video's exactly: a 30 fps video is read at 7.5,
-which places a 4 Hz movement just above the limit of 3.75 Hz.
+blink counts. The frames are the first at or after each eighth of a second, by their own
+times, as in 1.x.
 
 ### tile_width
 
@@ -2035,7 +2176,7 @@ Inherited from 1.x and unfitted.
 ### max_fps
 
 2, 1.x's `fps`, set by throughput: expression changes over seconds, and 1.x read two tiles at about 7.5 times real time at
-this rate on one laptop. Here it is an upper bound, as for the landmarks.
+this rate on one laptop.
 
 ### tile_width
 
@@ -2273,3 +2414,340 @@ torchcodec's are those of its CPU wheel.
 `nvidia-nccl-cu13` 2.28.9 declares `LicenseRef-NVIDIA-Proprietary` in its wheel's metadata, which the PyPI release JSON
 omits. `easing-functions` 1.0.4 declares `GPL 3.0`, with no "or later", and ships the text of version 3. All three were
 read from the wheels on 2026-12-26.
+
+## packages/senselab/src/senselab/multimodal/frames.py (#841)
+
+One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after
+each instant `k / fps` by the frame's own time, no frame twice.
+
+The early tolerance is max(0.1 ms, the timestamps' rounding error). Where times are rounded to a tick, the error is half a tick.
+Where the container counts frames (AVI, MXF), times are exact and the error is zero, and so it is for any tick that is a whole
+fraction of a frame, such as 1/50 s at 25 fps. Half the 40 ms tick of a 25 fps AVI would take the frame at 0.48 s for the instant
+0.5 s, whose frame is the one at 0.52 s.
+
+The tick and the stated rate alone cannot tell the two apart: 1 ms divides the 40 ms of 25 fps, and an uneven video on 1 ms ticks can
+state 25 fps. The times can. They count as exact when every frame is a whole number of stated frame periods after the first (`on_period`,
+to the ns times are kept in); one frame off its period shows that the tick rounds. A task that reads a video in one pass
+(`video.sample_frames`) counts them exact until the first such frame.
+
+Known limit: a 60000/1001 GIF states 100 fps on 10 ms ticks. Its stated period is itself one tick, so its times read as exact although they
+are rounded, and it gets 0.1 ms.
+
+`EARLY_NS`, the 0.1 ms, is 1.x's tolerance, and covers the 90 kHz ticks of MPEG streams (error 5.6 us). It is a fortieth of the
+4.2 ms between frames at 240 fps, so it takes no frame of the instant before. 1.x applied it once in seconds and once in steps, so a
+frame a little early could be followed by a second one for the same instant; here both are the same.
+
+Read back from 8 s files written by ffmpeg 9.0.2 and PyAV 17.0.1 at 24000/1001, 24, 30000/1001, 30 and 60000/1001 fps (GIF, WMV and MXF
+by ffmpeg alone; Ogg not tried, for want of an encoder):
+
+| Container | Tick | Error in ticks, least and most |
+| --- | --- | --- |
+| Matroska, WebM, FLV, WMV | 1 ms | -0.48, +0.50 |
+| GIF | 10 ms | -0.50, +0.50 |
+| MP4, MOV, 3GP, NUT | 0.016 to 0.08 ms, a whole fraction of a frame | 0, 0 |
+| MPEG-TS | 1/90000 s | -0.25, +0.50 |
+| MPEG-PS by ffmpeg | 1/90000 s | -2 (0.02 ms), +0.50 |
+| MPEG-PS by PyAV | 1/90000 s | -9.25 (0.103 ms), +0.50 |
+| AVI without B-frames, MXF | one frame | 0, 0 |
+
+No format rounds down a time it stores. Three errors are not rounding, and the tolerance is deliberately not widened for them:
+
+- **MPEG-PS, up to 0.103 ms early.** The format stores a time per packet, not per frame: 15 for the 191 frames of the 24000/1001 file by
+  PyAV. The stored ones are within half a tick. FFmpeg's demuxer fills in the others by steps of a whole number of ticks, 3753 for 3753.75,
+  and falls behind until the next stored one. Files with few frames to a packet stay within 0.02 ms.
+- **MPEG-PS, some frames one whole frame late** in four of the ten files. In the three examined, 3 to 14 frames in a row are late: one stored
+  time in the file is that of the next frame, and the demuxer counts on from it: a defect of the writer, FFmpeg's muxer, which PyAV also uses.
+- **H.264 AVI with B-frames, up to three frames off** (written by ffmpeg or PyAV alike). AVI stores no presentation times, so the
+  demuxer gives the decoding order. This is how such files behave, not a writer's defect. Their times do not ascend, and the
+  frame reader refuses that (`NOT_ASCENDING`).
+
+An instant is counted from the first
+frame, whose time is rounded too, so two errors can add up to a whole tick. An instant whose frame before reads within twice the
+tolerance of it, but not within the tolerance, may therefore have a frame one too late; `Taken.late` names it and
+`video.localize_events` records it (`late_frames`). Only a tolerance of half a tick comes from rounding. Where the tolerance
+is 0.1 ms, a frame that reads 0.1 to 0.2 ms early, such as the 0.103 ms of MPEG-PS above, is passed over for the next one, and `Taken.passed_over`
+names the instant (`passed_over` in the record). A confirmed constant rate names neither.
+
+A confirmed constant rate needs no tolerance for rounding. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms,
+its instant, and reads 200 ms. Where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time
+stands for. Confirmed means `native_rate` finds a rate: one ratio, the stream's stated one or a standard rate, puts every frame of the
+item within 2 ms (`REPRODUCE_NS`, two roundings to the 1 ms grid) of its place counted from the first frame, and without a stated
+rate only one standard rate does. One frame further off, or two rates the times cannot tell apart, and every frame is taken by the
+time read. A rate that divides a confirmed rate therefore takes every `d`th frame, as before #841.
+
+A rate just under the frames' own must leave some out. 30000/1001 of a 30 fps video on 1 ms ticks:
+
+| Video | Frames left out | Instants without a frame |
+| --- | --- | --- |
+| 30000 frames, rate confirmed | 30, one in 1001 (4, 1005, 2006, ...) | 0 |
+| 30000 frames, one moved 5 ms, so not confirmed | 220, about 7 in 1000, in clusters (7, 10, 13, 16, 18, 21, 24, 1009, ...) | 190 |
+| 10 frames, no stated rate, so not confirmed | 1 (7) | 1 |
+| 40 frames, no stated rate, so not confirmed | 7 (7, 10, 13, 16, 18, 21, 24) | 6 |
+
+The clusters are where the two rates have drifted apart by about half a tick, so that rounding puts one frame before its instant and the
+next after. With no stated rate, 60 frames are enough to confirm 30 fps.
+
+`video.embeddings` and `video.frame_metrics` keep their versions. The requests of `video.localize_events` are compared in the next section.
+
+## packages/senselab/src/senselab/video/tasks/localize_events/vllm.py (#841)
+
+An instant without a frame is sent the frame on screen then, a step of this task alone. The model reads the frames as evenly spaced at
+`fps` and interleaves the audio by time. With a gap left out, the frames after it would run ahead of the audio, and one mapping of the
+reply's times could not be right for an event seen and an event heard. `held_frames` counts these instants and its spans say where they
+are, so a mostly frozen recording can be told from a normal one.
+
+**Version 4: windows are split at an instant.** The model places frame `j` of a window at the window's start plus `j / fps`. Version 3
+chose a window's frames by the times they read and split a refused window at the middle of its length. The first frame of the
+second half could then lie up to one period after the half's start, and all its frames ran ahead of their sound by that much. With #841 a frame that
+reads early by the tolerance could also fall in the half before its instant: 20 s at 2 fps, with the frame of 10 s reading 44 us early, was
+sent as 21 and 19 frames for 10 s of sound each. Now each frame sent is at its instant, and a refused window is split at the instant nearest its middle. So:
+
+- Every half but the first starts at the instant of its first frame. Frame `j` is at `start + j / fps` exactly, to the rounding of each instant to 1 ns.
+- The sound of both halves is cut at the same time, at the first sample at or after it (`frame_at`), so none is lost or sent twice.
+  The cut is less than one sample after the instant, 0.0625 ms at 16 kHz.
+- Reply times are offset by the same boundary.
+- A half is split again at one of its own instants. One with a single instant, or shorter than twice `min_window_s`, is not split, and the item is
+  `Absent` (`too-long`) as before. Each split leaves fewer instants on both sides, so it ends.
+- A half may be shorter than `min_window_s` by at most half a period, 0.25 s at 2 fps: the instant nearest the middle is at most that far from it.
+  The exception is an item whose first frame comes after its middle (#847): it is split at the instant after that frame, wherever that is.
+- The halves' items are put together as they are. An interval across the split is two that touch there, and an instant exactly at the split that both
+  halves report is there twice. The `localize_events` pipeline chains both within `gap_s`; the task alone does not.
+- An item's first window starts at the item's zero, not at an instant: a clip cut between two frames has its first frame up to one frame step later.
+  That offset, and the longer one of a clip that starts in a gap, stays in the first window (#847).
+- An instant at or after the item's end is not sent: its frame belongs to the time after the item, though it may read just before the end.
+  Version 3 sent such a frame, one more than the item's sound has room for.
+
+The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
+(`tests/video/localize_requests_fixture.py`, first recorded at 290f6351b): seven standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks,
+whole videos and clips, stated and unstated rates. The 165 requests that fit one window are the same. All 660 that were halved moved, for every kind of item:
+the split is at another time and one half has another number of frames. In 144 of them a prompt also states another length, in tenths of a second. As each
+item is halved at some rate, all 165 digests were recorded again. They all moved because the items have 121 frames: the middle, where version 3 cut, falls
+between two instants, and version 4 cuts at one of them. A window whose middle is an instant is split as before, unless a frame's read time put it on
+the other side.
+
+## packages/senselab/tests/video/localize_events_split_model_test.py
+
+Two kinds of video at 30 fps. The pinned processor keeps a video frame between 131 072 and 786 432 pixels (`Qwen3OmniMoeProcessorKwargs`, which
+overrides `preprocessor_config.json`), so 640x360 becomes 640x352 and 1280x720 becomes 1152x640.
+
+| Size | Length, rate asked | Tokens for two frames | Frames and video tokens of the whole | Of a half | Split |
+|---|---|---|---|---|---|
+| 640x360 | 40.1 s, 6 fps | 11x20 = 220 | 241, 26 620 | 120 or 121, about 13 300 | 20 s, middle at 20.05 s |
+| 1280x720 | 41.3 s, 2 fps | 20x36 = 720 | 83, 30 240 | 41 or 42, 15 120 | 20.5 s, middle at 20.65 s |
+
+vLLM refuses each whole because its encoder cache holds 25 088 tokens, the largest video it plans for: two steps of 12 544, the most tokens of one image
+(12 845 056 pixels). It does not refuse them for `max_model_len`: the prompt of a 1280x720 video with its sound is 30 792 tokens, measured with the processor
+(job 34683577), under 32 768. `localize_events_env_test.py` counts the tokens with the processor on a CPU node. The
+engine's limit is taken from vLLM's own rule on a GPU node, in the split test's file: importing `vllm.multimodal` imports TorchCodec's CUDA build, whose library
+`libnvrtc.so.13` is not found on a CPU node (job 34692550).
+
+The reply must equal the replies to the two halves given as clips, the second moved by the split: they are the same requests, as at 30 fps each instant of
+2 or 6 fps is a frame's time. A split elsewhere sends other frames and sound. An event counts as found when a reply in its own half has both edges within 1 s,
+which is the output's time step at 2 fps: two frames of the model's temporal grid. The mark is kept at 6 fps, where the step is 1/3 s. The event across the split
+counts as two parts. Of each group of 8 far events, and of the 5 parts near the split, 2 may be missed, the margin of the usecase's minimums. These marks were set
+before any run at these lengths and sizes.
+
+The silent videos were 1280x720 at first and missed the mark: 4 of 8, 0 of 8 and 2 of 5 (job 34683578), while the tone met it (8 of 8, 7 of 8, 5 of 5). Job
+34685407 found the cause in the frame size (#883): of one square in 29 silent clips of 1280x720 at 2 fps, from 7 to 20 s long, 28 replies started at 3.7 s and 7
+had both edges within 1 s. At 640x360 (20 s) 6 of 6 did, and at 320x240 (7 to 40 s) the replies followed the square, 23 of 41 within 1 s. The square covered the same share of
+the height at every size, and every frame sent was the right one. So the judged silent videos are 640x360. Those of 1280x720 stay: their split is asserted and
+their events are counted without a mark until #883 is settled.
+
+Job 34689406 asked the same of vLLM and of transformers, on silent clips of 7 and 14 s at 2 fps with one square of 3 s, 12 for each size. The inputs were
+the same in both, and so was the result:
+
+| Size | vLLM, both edges within 1 s | transformers |
+|---|---|---|
+| 320x240 | 11 of 12 | 11 of 12 |
+| 640x360 | 11 of 12 | 11 of 12 |
+| 960x544 | 2 of 12 | 3 of 12 |
+| 1152x640 | 1 of 12 | 2 of 12 |
+| 1152x672 | 1 of 12 | 1 of 12 |
+| 1280x720 | 2 of 12 | 2 of 12 |
+
+From 960x544 up, 86 of the 96 replies started at 3.6 to 3.8 s. Sizes between 640x360 and 960x544 are not measured.
+
+Job 34688372 measured the halves of three candidates at 640x360, each half as a whole video in one window with the test's own events, on one H100:
+
+| Rate | Whole, halves | First half | Second half | Near the split |
+|---|---|---|---|---|
+| 6 fps | 40.1 s, 20 s | 8 of 8 | 8 of 8 | 5 of 5 |
+| 4 fps | 60.2 s, 30 s | 6 of 8 | 8 of 8 | 3 of 5 |
+| 2 fps | 116.2 s, 58 s | 4 of 8 | 3 of 8 | 3 of 5 |
+
+6 fps was taken: 4 fps meets the mark with nothing to spare and 2 fps misses it. At 2 fps, all 10 events that begin 29 s or
+more into the window were placed 1.1 to 2.6 s early, and 10 of the 11 before 20 s were within 1 s. Rate and length changed together, so which of them
+matters is not known. The rate was picked on the clips the test uses, so the test shows that splitting works, not how accurate the task is. The packaged setting, 2 fps
+with windows of 30 s, was not measured for the drift. One of the eight replies at
+6 fps also held an event that was not there, 18.5 to 20.1 s. The test asks for the true events and does not count extra ones.
+
+The test itself then ran whole (job 34692554, one H100) and passed. Every video was refused once and every reply equalled those of its halves. Events within 1 s:
+
+| Event | First half | Second half | Near the split | All |
+|---|---|---|---|---|
+| Square, silent, 640x360, 6 fps | 8 of 8 | 6 of 8 | 3 of 5 | 17 of 21 |
+| Tone, 1280x720, 2 fps | 7 of 8 | 6 of 8 | 5 of 5 | 18 of 21 |
+| Square, silent, 1280x720, 2 fps (counted only) | 6 of 8 | 0 of 8 | 4 of 5 | 10 of 21 |
+
+The silent 640x360 videos hold the events for which the halves job gave 21 of 21. One second half came back as 20 made-up events of 0.5 s, one a second, and lost its
+three events. One event near the split, 16.9 to 19.9 s, came back as 15 to 17 s and 19 to 20 s. The halves job drew and encoded each half as a video of its own,
+so the pictures differ in small details. That such details tip the model is a reading and was not tested. Three groups are at the mark's limit of 2 missed.
+
+## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
+
+Version 2: a regular frame may read before its instant by the shared chooser's tolerance, 0.1 ms or half a tick, where version 1
+allowed 1 us. A frame between the two is now kept; version 1 kept the next frame.
+
+## packages/senselab/src/senselab/audio/data/turn_taking.yaml
+
+Every value is inherited from 1.x (`turn_taking_projection`) and unfitted: none was chosen from labelled dialogue. The
+reasons below say what each value corresponds to; they are not evidence that it is the best one.
+
+### backchannel_max_s
+
+1.0 s, inherited and unfitted. Single backchannel tokens run about 0.2 to 0.7 s, so 1 s holds one or two of them.
+
+### projection_window_s
+
+0.5 s, inherited and unfitted. Five frames, inside the 0 to 0.6 s ahead that `p_now` covers.
+
+### pause_offset_s
+
+0.05 s, inherited and unfitted. Half a frame, to pass the tail of the last syllable.
+
+### pause_read_s
+
+0.2 s, inherited and unfitted. Two frames.
+
+### min_pause_s
+
+0.25 s, inherited and unfitted. `pause_offset_s` plus `pause_read_s`, so a pause holds its whole reading.
+
+### shift_threshold
+
+0.5, inherited and unfitted. The two speakers' shares of `p_now` sum to 1, so above 0.5 a speaker has the larger one.
+
+### opportunity_threshold
+
+0.5, inherited and unfitted. The midpoint of the sigmoid that gives `p_bc`; the model's calibration was not measured.
+
+### opportunity_separation_s
+
+1.0 s, inherited and unfitted. Longer than one backchannel token and shorter than a usual interpausal unit.
+
+### response_early_s
+
+0.5 s, inherited and unfitted. Allows a listener who anticipates the opportunity.
+
+### response_late_s
+
+1.0 s, inherited and unfitted. Allows a listener who reacts within a second.
+
+## packages/senselab/src/senselab/signal/data/mask.yaml
+
+### ramp_s
+
+0.05 s, inherited from 1.x and unfitted. 1.x's specification of a speaker mask: a ramp of half a projection frame, long
+enough that the edge of a span is not a click.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_maai_backend_test.py
+
+`SHARES_ATOL` 1e-3: MaAI divides each speaker's projected activity by their sum S plus 1e-5, so the two shares sum to 1
+less about 1e-5 / S. The shortfall was 1.6e-5 at most over 250 frames of noise on one CPU. 1e-3 admits an S down to
+0.01; it is a bound from that formula, not a fitted one. The real-weight test projects 250 frames (25 s) and the same
+audio cut to 210 (21 s): both pass the 20 s context, so the cut is compared where frames have left it, and exactly,
+because each frame is computed from the same past samples in the same order. Noise of amplitude 0.3 is inside full scale.
+`RATE`, `FRAME` and `FRAME_NS` restate the model's 16 kHz and 100 ms. Other counts are the smallest that show the rule.
+
+The passes at once: 1, 2 and 3 are every count there can be. The fake model's 9 and 8 ask for an error and an exit, and
+are no sample of real audio. Nor are 7, 6 and 5, which ask for a result that cannot be read, an error in the worker's own
+pass and a pass that never ends. The items of a fault test have the same length, so a result left over from one would fit
+the next. 60 s bounds a process that would never end; nothing is judged by time.
+
+## packages/senselab/src/senselab/audio/tasks/turn_taking/maai.py
+
+How many passes run at once is not a setting: `PASSES` counts them (the projection, and the backchannels of each
+speaker), and torch's own thread count bounds them, which is the process's CPUs or `OMP_NUM_THREADS`. Each pass then has
+one thread, as in 1.x. More threads in a pass did not help: 16.4 s with four against 16.8 s with one, for 60 s of audio.
+
+On a laptop CPU, for 60 s of audio and all three passes, the frames being equal in every case: one process 17.5 s, two
+12.4 s, three 7.2 s. Three threads in one process took 10.0 s, held back by the interpreter lock. For 600 s with three
+processes, 0.4 s of 70.8 s lay outside the slowest pass, and each process did all its work on one thread, with torch's
+count at 1; on a Linux node too, one thread of each process used a full core and no other thread more than 1 % of one
+(job 34679340). The times are design figures from a laptop in use; `benchmarks/turn_taking_speed.py` measures both versions on
+one node.
+
+Memory for 600 s of audio on a Linux node (ORCD job 34677254): the peak resident sizes of the worker, its two helpers
+and multiprocessing's tracker sum to 1.9 GB. That is an upper bound: pages the processes share are counted in each, and
+the peaks need not fall together. With one CPU there are no helpers.
+
+An item that fails ends the helpers, so that no result of it is left for the next. The cost is that the next item with
+helper passes starts them again and they load their models again. That time was not measured.
+
+On a GPU the passes run in turn in the worker's process. The memory the pool counts as held does include a worker's
+child processes (`nvidia-smi`, by process), but the device peak of a request, which batch sizes are fitted to, is read
+from torch in the worker's process alone, so it would miss what helpers use. This costs time: for 600 s of audio on an H100 (ORCD
+job 34677259, three runs each) the median was 101.4 s, against 62.5 s for the three processes of 1.x. 8 CPU cores of
+other nodes took 76.8 s (job 34679340) and 97.2 s (34677254), so a CPU is the sensible device for now. #874 tracks it.
+
+On the CPU the two versions take about the same time. Over ten runs each in turns (job 34679340) the medians were 79.6 s
+for 1.x and 76.8 s for 2.x, which was faster in every pair. Three runs each on a busier node (34677254) gave 89.2 s and
+97.2 s, with overlapping ranges. Both are one length of audio.
+
+The worker reads the whole recording, and each helper process receives a copy, so memory grows with the length of the
+recording. Only one length was measured, so the rate of growth is not known. Reading in bounded windows is #821.
+
+The pinned checkpoints are the English ones trained only on MaAI's Online Conversation Dataset, by the package's
+`readme/vap.md` (`en_kyoto`) and `readme/vap_bc.md` (`en`); the model cards name no language. The encoder's Libri-light
+is English audiobooks. No other language was tried.
+
+## benchmarks/turn_taking_speed.py
+
+`--seconds` 600 is the length 1.x was timed on (`speed_10min.json` of its turn-taking spec: 73.7 s with three workers).
+`--repeats` 3 is the fewest that give a median; the versions alternate, so a change in the node's load falls on both.
+`WARM_S` 2 is a few frames, enough to load everything. The noise, at a tenth of full scale, does not clip.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_parity_test.py
+
+`DYADS` 2: two pairs of LibriSpeech test-clean speakers, the fewest that show the result is not one pair's; not a sample
+to estimate accuracy from. On the CPU frames are compared exactly, because both versions run the same code on one
+thread; on another device, to the run config's `value` threshold, never restated. Masked channels are
+compared exactly, as both versions apply the same float32 mask. Rows of every table are compared in label, times and
+all columns; 1.x's numbering of opportunities and backchannels is turned into 2.x's rows. Times and columns are compared within 1 ns of seconds, the
+2.x time grid, except the columns of `MEANS`. Those are means over a window of frames, which 1.x takes in float32 and 2.x
+in float64, so 2.x is the more exact. The float32 mean of n values that are not negative takes n operations, each off by
+at most `UNIT_ROUNDOFF` 2^-24 relatively, so it is within n * 2^-24 of the exact mean: 3.0e-7 for the 5 frames of
+`projection_window_s` and 1.2e-7 for the 2 of `pause_read_s`. With 1.x's rules run on 300 synthetic dyads the largest
+differences were 1.6e-7 and 6.0e-8. A mean of such means, in `speakers` and `dyad`, has the same bound. The property that tests this draws values from 2^-7 to 1 and refuses an error of three
+times the bound: 1.x's own rounding takes up to one, so three is outside whichever way it fell. Each dyad must hold at least one shift, pause, opportunity and backchannel, so that no table is compared empty. The
+comparison's own test uses a bound of 1e-3 and an error of 5e-3, which only need to lie on either side of each other.
+
+The dialogue (`benchmarks/turn_taking_golden_1x.py`): `GAPS_S` 0.6004, -0.3003 and 0.9007 give an overlap between two
+gaps longer than `min_pause_s`; the odd ten-thousandths keep a turn from ending on a frame, where the two versions'
+times round differently. `LISTENER_CUT_S` 0.5 is under `backchannel_max_s`, so the insertion is a backchannel.
+`LISTENER_AT_S` 1.5003 puts it inside the other speaker's turn, off the frame grid. All are constructed, none is fitted.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_events_test.py
+
+`STEP_S` 0.1 is the model's frame. Expected values follow by hand from the constructed tracks and times. The peak
+property runs at most 60 frames and separations of 1 to 8 frames: tracks several separations long, small enough to check
+against a direct search. It draws many frames from 0.25, 0.75 and 1.0, so that ties and flat tops occur on both sides of
+the 0.5 threshold. The 80 frames of alternating 0.1 and 0.9 hold 40 ties, more than the 16 that a sort may order by
+insertion.
+
+## packages/senselab/tests/signal/mask_by_label_test.py
+
+`RATE` 1000 Hz makes a sample 1 ms, so spans read as sample indices; `RAMP_S` 0.01 is then `RAMP` 10 samples. `1e-6`
+is several float32 steps at 1, for a mask computed in float32 and compared with one in float64. The property uses 200
+samples, up to 8 spans and ramps up to 60 samples, so that spans overlap, touch both ends and share ramps.
+
+`signal.mask_by_label` holds the whole series: its peak was 2.3 GB for one hour of audio with two labels, on a laptop.
+Reading in bounded windows is #821.
+
+## packages/senselab/src/senselab/audio/tasks/turn_taking/forms.py
+
+The contract inputs, on the harness's 1 s of two turns whose boundary lies anywhere from 0.1 to 0.9 s. The projection
+gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, so events are found. `units` starts a 300
+ms pause, longer than `min_pause_s`, a tenth of the span plus half the first turn in: from 0.15 to 0.55 s, so it always
+ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
+at its shortest, so there is a backchannel. All are constructed, none is fitted.

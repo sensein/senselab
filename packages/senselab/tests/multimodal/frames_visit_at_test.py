@@ -3,6 +3,7 @@
 The PyAV reader is held to the same in `frames_visit_at_env_test.py`, where `av` is.
 """
 
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,7 @@ def _shown(
     """Return the RGB of the frames shown by `(index, time)`; index `stop` ends the visit."""
     found: dict[tuple[int, int], numpy.ndarray] = {}
 
-    def see(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
+    def see(index: int, t: int, frame: Any, _: Fraction) -> bool:  # noqa: ANN401
         found[index, t] = frames.rgb(frame)
         return index != stop
 
@@ -86,7 +87,7 @@ def test_gray_is_reduced_as_rgb_and_has_no_channel_axis(engine: frames.StubFrame
     video = _video()
     found: list[numpy.ndarray] = []
 
-    def see(_: int, __: int, frame: Any) -> bool:  # noqa: ANN401
+    def see(_: int, __: int, frame: Any, ___: Fraction) -> bool:  # noqa: ANN401
         found.extend([frames.gray(frame), frames.gray(frame, 8.9)])
         return False
 

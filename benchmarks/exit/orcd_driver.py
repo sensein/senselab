@@ -346,6 +346,7 @@ ENV_IMPORTS = {
     "av": ("isolated", ["av"]),
     "brouhaha": ("isolated", ["torch", "pyannote.audio", "brouhaha"]),
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
+    "maai": ("isolated", ["torch", "einops", "transformers"]),
     "mediapipe-face": ("isolated", ["mediapipe", "av", "huggingface_hub"]),
     "nemo": ("isolated", ["torch", "nemo.collections.asr", "nemo.collections.speechlm2"]),
     "opencv": ("isolated", ["cv2", "av"]),

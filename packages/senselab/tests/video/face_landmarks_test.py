@@ -20,7 +20,7 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault
 
 import senselab
 
@@ -235,11 +235,11 @@ def test_no_tile_gives_no_row() -> None:
 
 
 @logic
-def test_with_no_rate_the_settings_cap_it_and_a_rate_that_does_not_divide_is_refused() -> None:
-    """At most 8 of 25 frames per second is every fourth, 7 of a second; 8 itself divides no 25 and is refused."""
+def test_with_no_rate_it_is_the_settings_one() -> None:
+    """A second at 25 frames has eight at the settings' 8 a second, as when 8 is asked for."""
     item = _item("a", [("T0", (0, 25 * STEP), (0, 0, 16, 16))], frames=25)
-    assert _faces(_run([item], fps=None)[0]).label.size == 7 and SETTINGS["max_fps"] == 8
-    assert isinstance(_run([item], fps="8")[0]["error"], UnsupportedInput)
+    given, asked = (_faces(_run([item], fps=fps)[0]) for fps in (None, "8"))
+    assert given.label.size == 8 == SETTINGS["max_fps"] and numpy.array_equal(given.start_ns, asked.start_ns)
 
 
 @logic

@@ -13,7 +13,7 @@ class TileParams(TaskParams):
 
     fps: ExactRate = Field(
         default=None,
-        description=f"{DESCRIPTION} None: the fastest such rate that is at most the backend's `max_fps`.",
+        description=f"{DESCRIPTION} None: the backend's `max_fps`.",
         examples=["15/2"],
         json_schema_extra={"contract_probe": "5"},
     )

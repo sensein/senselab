@@ -131,6 +131,7 @@ manual:
 - {package: skops, expression: MIT, source: 'skops 0.16.0 wheel dist-info/licenses/LICENSE (MIT License, Copyright (C) 2021 Hugging Face Inc.)', verified: {date: '2026-12-26', how: manual}, reason: 'The metadata names no license but the classifier `License :: OSI Approved`.'}
 - {package: nvidia-nccl-cu13, expression: LicenseRef-NVIDIA-Proprietary, source: nvidia_nccl_cu13 2.28.9 wheel METADATA License-Expression, verified: {date: '2026-12-26', how: manual}, reason: The PyPI release JSON omits the wheel's License-Expression; the wheel METADATA carries it.}
 - {package: easing-functions, expression: GPL-3.0-only, source: easing_functions 1.0.4 wheel METADATA License field GPL 3.0; dist-info/LICENCE.md is the GPL version 3 text, verified: {date: '2026-12-26', how: manual}, reason: 'The License field reads `GPL 3.0`, which no alias spells and which does not say "or later".'}
+- {package: maai, expression: MIT, source: 'maai 0.2.24 License field text: MIT License, Copyright (c) 2025 MaAI Development Team', verified: {date: '2026-12-26', how: manual}, reason: Installed metadata holds the full license text in the License field and no classifier or SPDX expression.}
 - package: colorama
   expression: BSD-3-Clause
   source: https://github.com/tartley/colorama/blob/master/LICENSE.txt

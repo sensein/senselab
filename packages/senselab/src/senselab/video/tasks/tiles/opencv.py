@@ -6,6 +6,7 @@ container is first read. Under `"stub": True` the frame reader is the stub and n
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -113,7 +114,7 @@ def _read(state: State, video: Mapping[str, Any], line: Timeline, indices: numpy
     size = state.frames.size(video)
     long_side = max(size) * min(1.0, width / size[0])
 
-    def see(_: int, __: int, frame: Any) -> bool:  # noqa: ANN401 - a frame reader's `See`
+    def see(_: int, __: int, frame: Any, ___: Fraction) -> bool:  # noqa: ANN401 - a frame reader's `See`
         held.append(gray(frame, long_side))
         return True
 

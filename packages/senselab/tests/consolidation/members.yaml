@@ -25,10 +25,10 @@ groups:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
     replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
-    line: 178
+    line: 195
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 9e9135d9c592e4210f8c6604bee8acd408717164fba1d6792a2b3a4ef0f8acc2
+    sha256: 8b501e0ba4f13a8214b4782ec300e6ad5c1e3c626e079b2260c8708af8a54d7e
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,10 +1158,10 @@ groups:
     backend: transformers
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
-    line: 105
+    line: 122
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 9e9135d9c592e4210f8c6604bee8acd408717164fba1d6792a2b3a4ef0f8acc2
+    sha256: 8b501e0ba4f13a8214b4782ec300e6ad5c1e3c626e079b2260c8708af8a54d7e
     owner: 1b
     status: open
     former_defaults: {}
@@ -2109,10 +2109,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 154
+    line: 171
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 9e9135d9c592e4210f8c6604bee8acd408717164fba1d6792a2b3a4ef0f8acc2
+    sha256: 8b501e0ba4f13a8214b4782ec300e6ad5c1e3c626e079b2260c8708af8a54d7e
     owner: 1b
     status: open
     former_defaults: {}

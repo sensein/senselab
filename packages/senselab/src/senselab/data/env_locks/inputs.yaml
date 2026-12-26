@@ -80,6 +80,23 @@ envs:
     - numpy<2.0
     - huggingface-hub>=0.19,<0.24
     - soundfile
+  maai:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    # Microphone, playback, GUI and Mimi-encoder dependencies, which offline projection imports none of.
+    excluded:
+    - onnxruntime
+    - onnxruntime-gpu
+    - pyaudio
+    - pyaudiowpatch
+    - pygame-ce
+    - pyqt5
+    - pyqt5-qt5
+    - pyqt5-sip
+    - pyqtgraph
+    requirements:
+    - maai==0.2.24
+    - torch>=2.8
   nemo:
     python: '3.12'
     exclude_newer: '2026-10-02T00:00:00Z'

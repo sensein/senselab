@@ -37,7 +37,7 @@ engine, answers = PyAvFrames(), []
 for video, indices, long_side, replacement in pickle.loads(Path(sys.argv[1]).read_bytes()):
     found = {}
 
-    def see(index, t, frame):
+    def see(index, t, frame, _):
         found[index, t] = rgb(frame), gray(frame, long_side)
         return True
 

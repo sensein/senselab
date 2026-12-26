@@ -3,16 +3,16 @@
 Imports are numpy and the frame and tile readers, so a worker's env needs `av` besides.
 """
 
-import math
 from array import array
 from collections.abc import Callable, Iterable, Mapping
 from fractions import Fraction
 from typing import Any, NamedTuple
 
 import numpy
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
 
-from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, no_rate, rgb, stride_or_refuse
+from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate, rgb
 from senselab.video.tile_rows import TILE_ROWS, Placement, crop, placements, rows_wire, widest
 
 TILE_FRAMES = ("senselab.video.tile_frames", "senselab.multimodal.frames", *TILE_ROWS)
@@ -30,7 +30,7 @@ class Sample(NamedTuple):
 class Sampling(NamedTuple):
     """Which frames are taken, and the width in pixels the widest tile is scaled down to.
 
-    `fps` is a rate that divides the video's exactly; when None, it is the fastest such rate that is at most `max_fps`.
+    `fps` is an exact rate; when None, it is `max_fps`.
     """
 
     fps: str | None
@@ -86,20 +86,6 @@ class Analysed:
         return rows_wire(labels, spans, columns, rows.values(), clock_id, self.step_ns)
 
 
-def taken_every(line: Timeline, sampling: Sampling) -> int:
-    """Return how many frames of `line` apart the frames taken are.
-
-    Raises:
-        UnsupportedInput: when `sampling.fps` does not divide the video's frame rate, or its frame times tell no rate.
-    """
-    if sampling.fps is not None:
-        return stride_or_refuse(line, Fraction(sampling.fps))
-    rate = native_rate(line)
-    if rate is None:
-        raise UnsupportedInput(no_rate(line))
-    return max(1, math.ceil(rate / Fraction(str(sampling.max_fps))))
-
-
 def each(
     frames: StubFrames | PyAvFrames,
     video: Mapping[str, Any],
@@ -109,32 +95,33 @@ def each(
 ) -> Analysed:
     """Give `visit` the RGB crop of each tile on screen in each frame of `video` taken at the rate, in time order.
 
-    The first frame is taken, then every `taken_every`th. A row starts at its frame and lasts until the next frame
-    taken, within its tile's row and the video. Frames are reduced so that the widest tile has `sampling.tile_width`.
+    The frames taken are those of `at_rate`. A row starts at its frame and lasts until the next frame taken, within its
+    tile's row and the video. Frames are reduced so that the widest tile has `sampling.tile_width`.
 
     Raises:
         ContentFault: if the video ends before a frame its timeline holds.
     """
     line = frames.timeline(video)
     rows = placements(tiles)
-    stride = taken_every(line, sampling)
-    times = line.times_ns[::stride]
-    ends = numpy.append(times[1:], min(times[-1] + stride * line.step_ns, line.end_ns))
-    found = Analysed(stride * line.step_ns)
+    fps = Fraction(str(sampling.max_fps) if sampling.fps is None else sampling.fps)
+    indices = at_rate(line, fps).frames
+    times, step_ns = line.times_ns[indices], max(round(NS_PER_S / fps), line.step_ns)
+    ends = numpy.append(times[1:], min(times[-1] + step_ns, line.end_ns))
+    found = Analysed(step_ns)
     shown = numpy.zeros(times.size, dtype=bool)
     for place in rows:
         shown |= (place.start_ns <= times) & (times < place.end_ns)
     if not shown.any():
         return found
-    size, last = frames.size(video), int(numpy.flatnonzero(shown)[-1]) * stride
+    read = {int(indices[at]): at for at in numpy.flatnonzero(shown).tolist()}
+    size, last = frames.size(video), max(read)
     scale = min(1.0, sampling.tile_width / widest(rows, size[0]))
     long_side, reached = max(size) * scale, -1
 
-    def see(index: int, _: int, frame: Any) -> bool:  # noqa: ANN401 - a frame reader's `See`
+    def see(index: int, _: int, frame: Any, __: Fraction) -> bool:  # noqa: ANN401 - a frame reader's `See`
         nonlocal reached
         reached = index
-        at, between = divmod(index, stride)
-        if not between and shown[at]:
+        if (at := read.get(index)) is not None:
             pixels, start, end = rgb(frame, long_side), int(times[at]), int(ends[at])
             for place in rows:
                 if place.start_ns <= start < place.end_ns:

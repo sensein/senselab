@@ -1,0 +1,6 @@
+# Defaults of labels.entrainment.
+
+# Random re-pairings each statistic is compared with.
+n_surrogates: 1000
+# The seed of the re-pairings.
+seed: 0

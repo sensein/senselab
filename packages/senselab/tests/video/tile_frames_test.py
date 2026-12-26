@@ -5,12 +5,12 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.multimodal.frames import StubFrames
+from senselab.multimodal.frames import StubFrames, timeline_of
 from senselab.video import tile_frames
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.wire import wire_form
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault
 
 pytestmark = pytest.mark.logic
 STEP = 1_000_000_000 // AVI_FPS
@@ -58,37 +58,52 @@ def test_the_videos_own_rate_gives_each_frame_once() -> None:
     assert (found.spans()[:, 0] // STEP).tolist() == list(range(10)) and found.step_ns == STEP
 
 
-@pytest.mark.parametrize("fps", ["8", "10", "100"])
-def test_a_rate_that_does_not_divide_the_frame_rate_is_refused(fps: str) -> None:
-    """25 frames per second are not taken at 8, 10 or 100; the refusal names the video's rate."""
-    with pytest.raises(UnsupportedInput, match="25"):
-        _read(_tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8))), fps)
+def test_a_rate_that_does_not_divide_the_frame_rate_takes_the_first_frame_at_each_instant() -> None:
+    """25 frames per second at 10: the instants 0, 100, 200 and 300 ms have the frames at 0, 120, 200 and 320 ms."""
+    _, found = _read(_tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8))), "10")
+    assert (found.spans() // STEP).tolist() == [[0, 3], [3, 5], [5, 8], [8, 10]]
+    assert found.step_ns == 100_000_000
 
 
-@pytest.mark.parametrize(("most", "stride"), [(8.0, 4), (12.5, 2), (25.0, 1), (100.0, 1), (0.5, 50)])
-def test_with_no_rate_it_is_the_fastest_divisor_the_settings_allow(most: float, stride: int) -> None:
-    """At most 8 of 25 frames per second is every fourth; at most the video's own rate or more is every frame."""
+def test_a_rate_above_the_frame_rate_gives_each_frame_once() -> None:
+    """At 100 a second each of 25 is a sample, a frame's step long."""
+    _, found = _read(_tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8))), "100")
+    assert (found.spans()[:, 0] // STEP).tolist() == list(range(10)) and found.step_ns == STEP
+
+
+@pytest.mark.parametrize(
+    ("most", "taken"), [(8.0, [0, 4, 7]), (12.5, [0, 2, 4, 6, 8]), (25.0, [*range(10)]), (0.5, [0])]
+)
+def test_with_no_rate_it_is_the_settings_highest(most: float, taken: list[int]) -> None:
+    """At most 8 of 25 frames per second is the first frame at or after each eighth of a second."""
     _, found = _read(_tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8))), None, most=most)
-    assert (found.spans()[:, 0] // STEP).tolist() == list(range(0, 10, stride))
-    assert found.step_ns == stride * STEP
+    assert (found.spans()[:, 0] // STEP).tolist() == taken
 
 
-def test_a_video_whose_times_tell_no_rate_is_refused_with_and_without_one() -> None:
-    """Uneven frame times have no rate to divide."""
+UNEVEN_MS = (0, 90, 110, 180, 230, 700, 760, 810, 890, 1000)
+"""Frame times with a jitter and a gap: at 10 a second no frame is there for the instants 300 to 600 ms."""
+
+
+@pytest.mark.parametrize("fps", ["10", None])
+def test_uneven_frame_times_are_sampled_by_the_frames_own_times(fps: str | None) -> None:
+    """The first frame at or after each tenth of a second is read, once; its row lasts to the next, through a gap."""
+    ms = 1_000_000
 
     class Uneven(StubFrames):
-        def timeline(self, video: Any) -> Any:  # noqa: ANN401
-            line = super().timeline(video)
-            times = line.times_ns.copy()
-            times[3:] += 9_000_000
-            return line._replace(times_ns=times, declared_rate=None)
+        def timeline(self, video: Any) -> Any:  # noqa: ANN401, ARG002
+            return timeline_of([t * ms for t in UNEVEN_MS], None)
 
-    tiles = _tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8)))
-    for fps in ("5", None):
-        with pytest.raises(
-            UnsupportedInput, match=r"uneven frame times, measured .* fps.*video\.standardize\(fps=\.\.\.\)"
-        ):
-            tile_frames.each(Uneven(), _video(), tiles, tile_frames.Sampling(fps, 8.0, 640), lambda *_: None)
+    video, read = _video(), []
+    pixels = StubFrames().pixels(video, numpy.arange(10))
+
+    def visit(sample: tile_frames.Sample, crop: numpy.ndarray) -> None:
+        read.append((sample.start_ns // ms, [i for i in range(10) if numpy.array_equal(pixels[i], crop)]))
+
+    height, width = pixels.shape[1:3]
+    tiles = _tiles(("T0", (0, 1050 * ms), (0, 0, width, height)))
+    found = tile_frames.each(Uneven(), video, tiles, tile_frames.Sampling(fps, 10.0, 640), visit)
+    assert read == [(0, [0]), (110, [2]), (230, [4]), (700, [5]), (810, [7]), (1000, [9])]
+    assert (found.spans() // ms).tolist() == [[0, 110], [110, 230], [230, 700], [700, 810], [810, 1000], [1000, 1050]]
 
 
 def test_a_video_shorter_than_a_period_is_analysed_at_its_first_frame() -> None:
