@@ -262,6 +262,14 @@ def test_a_run_over_wire_forms_is_resumed_and_one_over_kernel_values_is_not(task
         sl.resume(ran("held", lambda value: value)[0])
 
 
+@pytest.mark.logic
+@pytest.mark.parametrize("given", [[[1], [2]], {"p01": [1]}], ids=["list", "dict"])
+def test_map_over_what_is_not_a_dataset_is_refused_by_task(given: Any) -> None:  # noqa: ANN401
+    """`.map` on a list or a dict names the task, what it takes and what it got."""
+    with pytest.raises(ApiError, match=f"'audio.embedding_mean': .map takes a Dataset, got {type(given).__name__}"):
+        sl.audio.EmbeddingMean().map(given)
+
+
 @pytest.mark.contract
 @by_listed_task
 def test_a_list_input_given_otherwise_is_refused_by_task_and_input(task: TaskSpec) -> None:
