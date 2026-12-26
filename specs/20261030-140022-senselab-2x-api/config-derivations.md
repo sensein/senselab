@@ -1936,7 +1936,9 @@ because each frame is computed from the same past samples in the same order. Noi
 `RATE`, `FRAME` and `FRAME_NS` restate the model's 16 kHz and 100 ms. Other counts are the smallest that show the rule.
 
 The passes at once: 1, 2 and 3 are every count there can be. The fake model's 9 and 8 ask for an error and an exit, and
-are no sample of real audio. 60 s bounds a process that would never end; nothing is judged by time.
+are no sample of real audio. Nor are 7, 6 and 5, which ask for a result that cannot be read, an error in the worker's own
+pass and a pass that never ends. The items of a fault test have the same length, so a result left over from one would fit
+the next. 60 s bounds a process that would never end; nothing is judged by time.
 
 ## packages/senselab/src/senselab/audio/tasks/turn_taking/maai.py
 
@@ -1955,8 +1957,9 @@ Memory for 600 s of audio on a Linux node (ORCD job 34677254): the peak resident
 and multiprocessing's tracker sum to 1.9 GB. That is an upper bound: pages the processes share are counted in each, and
 the peaks need not fall together. With one CPU there are no helpers.
 
-On a GPU the passes run in turn in the worker's process, because the pool reads the device memory of that process alone:
-models in other processes would hold memory that it does not count. This costs time: for 600 s of audio on an H100 (ORCD
+On a GPU the passes run in turn in the worker's process. The memory the pool counts as held does include a worker's
+child processes (`nvidia-smi`, by process), but the device peak of a request, which batch sizes are fitted to, is read
+from torch in the worker's process alone, so it would miss what helpers use. This costs time: for 600 s of audio on an H100 (ORCD
 job 34677259, three runs each) the median was 101.4 s, against 62.5 s for the three processes of 1.x. 8 CPU cores of
 other nodes took 76.8 s (job 34679340) and 97.2 s (34677254), so a CPU is the sensible device for now. #874 tracks it.
 

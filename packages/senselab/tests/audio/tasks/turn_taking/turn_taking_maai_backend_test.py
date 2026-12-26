@@ -3,12 +3,14 @@
 import hashlib
 import http.server
 import json
+import multiprocessing
 import os
 import queue
 import subprocess
 import sys
 import threading
 from collections.abc import Callable
+from multiprocessing.context import BaseContext, SpawnProcess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -32,7 +34,7 @@ from senselab_core.runtime.models import WEIGHTS
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
+from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, ResourceFault
 
 RATE = 16_000
 FRAME = 1_600
@@ -381,7 +383,12 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
 
 
 FAKE_MAAI = """
-import os, pathlib, queue, time
+import os, pathlib, queue, threading, time
+
+class Odd(Exception):
+    "It is sent, and cannot be made again where it is received."
+    def __init__(self, first, second):
+        super().__init__("odd")
 
 class Maai:
     def __init__(self, mode, **kwargs):
@@ -399,34 +406,68 @@ class Maai:
         self.met = True
 
     def process(self, x1, x2):
+        if self.mode == "vap" and x1[0] == 6:
+            raise ValueError("six")
         self.met or self.meet()
         a, b = float(x1[0]), float(x2[0])
         if self.mode == "bc" and b == 9:
             raise ValueError("nine")
+        if self.mode == "bc" and b == 5:
+            threading.Event().wait()
+        if self.mode == "bc" and b == 7:
+            raise Odd(1, 2)
         if self.mode == "bc" and b == 8:
             os._exit(1)
         out = {"p_now": [a, b], "p_future": [b, a], "vad": [a, a]}
         self.result_dict_queue.put(out if self.mode == "vap" else {"p_bc": b})
 """
-"""MaAI's wrapper with a fake model, whose first frame of a pass waits for the other passes. 9 raises, 8 ends it."""
+"""MaAI's wrapper with a fake model, whose first frame of a pass waits for the other passes.
+
+A second speaker of 9 raises in the backchannel model, 7 raises `Odd`, 8 ends the process and 5 never
+finishes. A first speaker of 6 raises in the projection model.
+"""
 PASSES = """
-import json, os, sys
+import builtins, json, os, sys
+from multiprocessing import connection, context
 import numpy
 from senselab.audio.tasks.turn_taking import maai
 
 projector = maai.Projector(maai.Models({}, "", "cpu"), at_once=int(sys.argv[1]))
 projector.warm()
-for first, second in json.loads(sys.argv[2]):
+CALLS = {
+    "send": (connection.Connection, "send"),
+    "recv": (connection.Connection, "recv"),
+    "start": (context.SpawnProcess, "start"),
+}
+
+def fail(call, error, after):
+    "Make one call raise: the one that follows `after` others."
+    owner, name = CALLS[call]
+    real, left = getattr(owner, name), [after]
+    def once(*args, **kwargs):
+        left[0] -= 1
+        if left[0] == -1:
+            raise getattr(builtins, error)(call)
+        return real(*args, **kwargs)
+    setattr(owner, name, once)
+
+for first, second, *fault in json.loads(sys.argv[2]):
+    if fault:
+        fail(*fault)
     x = numpy.full((2, 2 * maai.FRAME_SAMPLES), [[first], [second]], dtype=numpy.float32)
     try:
         print(json.dumps(projector.frames(x, True, "multi-condition").tolist()), flush=True)
-    except Exception as exc:
+    except BaseException as exc:
         print(json.dumps([type(exc).__name__, str(exc)]), flush=True)
 os.kill(os.getpid(), 9)
 """
 
 
-def _passes(tmp_path: Path, at_once: int, *dyads: tuple[int, int], meet: int = 1) -> list[Any]:
+Dyad = tuple[int, int] | tuple[int, int, str, str, int]
+"""The value of each speaker's channel, then a call of `CALLS` that fails, its error and how many go before it."""
+
+
+def _passes(tmp_path: Path, at_once: int, *dyads: Dyad, meet: int = 1) -> list[Any]:
     """Return the frames, or the error, of each dyad of constant channels, projected in a process killed at the end.
 
     Reading to the end of its output waits for every process that holds it, so one left running fails the test.
@@ -482,6 +523,81 @@ def test_a_failed_pass_fails_its_item_and_the_next_item_is_projected(tmp_path: P
 def test_the_encoder_is_the_one_the_packaged_weights_pin() -> None:
     """The worker cannot read the package's list, so its digest is held to it here."""
     assert worker.ENCODER["sha256"] == WEIGHTS["maai-cpc"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("dyad", "error"),
+    [
+        pytest.param((7, 3), "TypeError", id="a result that cannot be read"),
+        pytest.param((3, 3, "recv", "MemoryError", 0), "MemoryError", id="memory for the first result"),
+        pytest.param((3, 3, "recv", "KeyboardInterrupt", 1), "KeyboardInterrupt", id="interrupt at the second result"),
+        pytest.param((3, 3, "send", "MemoryError", 1), "MemoryError", id="memory for the second pass"),
+        pytest.param((3, 3, "send", "KeyboardInterrupt", 1), "KeyboardInterrupt", id="interrupt at the second pass"),
+    ],
+)
+def test_after_a_fault_between_processes_the_next_item_has_its_own_results(
+    tmp_path: Path, dyad: Dyad, error: str
+) -> None:
+    """The other process's result of the failed item, of the same length, is not taken for the next item's."""
+    found = _passes(tmp_path, 3, dyad, (1, 2), (2, 1))
+    assert found[0][0] == error
+    assert found[1:] == [[[1, 2, 2, 1, 1, 1, 1, 2]] * 2, [[2, 1, 1, 2, 2, 2, 2, 1]] * 2]
+
+
+@pytest.mark.logic
+def test_a_fault_of_the_worker_s_own_pass_ends_the_passes_under_way(tmp_path: Path) -> None:
+    """One of the others never finishes, so the fault is reported only if they are not waited for."""
+    found = _passes(tmp_path, 3, (6, 5), (1, 2))
+    assert found == [["ValueError", "six"], [[1, 2, 2, 1, 1, 1, 1, 2]] * 2]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("after", [0, 1])
+def test_a_process_that_cannot_be_started_fails_its_item_only(tmp_path: Path, after: int) -> None:
+    """A process ends, the next item cannot start another, and the item after that is projected."""
+    found = _passes(tmp_path, 3, (1, 8), (3, 3, "start", "BlockingIOError", after), (1, 2))
+    assert [found[0][0], found[1][0]] == ["InfrastructureFault"] * 2
+    assert found[2] == [[1, 2, 2, 1, 1, 1, 1, 2]] * 2
+
+
+@pytest.mark.logic
+def test_a_process_that_cannot_be_started_leaves_no_pipe_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both ends are closed, and nothing is held as if a pass had been sent."""
+    ends: list[Any] = []
+    pipe = multiprocessing.get_context("spawn").Pipe
+
+    def made(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as `Pipe`
+        ends.extend(pipe(*args, **kwargs))
+        return tuple(ends)
+
+    def start(process: object) -> None:
+        raise BlockingIOError("no more processes")
+
+    monkeypatch.setattr(BaseContext, "Pipe", lambda context, *args, **kwargs: made(*args, **kwargs))
+    monkeypatch.setattr(SpawnProcess, "start", start)
+    helper = worker.Helper(worker.Models({}, "", "cpu"))
+    with pytest.raises(InfrastructureFault):
+        helper.send(worker.Pass("bc", "", numpy.zeros((2, 1))))
+    assert [end.closed for end in ends] == [True, True]
+    with pytest.raises(RuntimeError, match="no pass"):
+        helper.answer()
+
+
+@pytest.mark.logic
+def test_a_result_of_another_pass_is_a_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A result carries the number of its pass, so one left from before is refused, never returned."""
+    near, far = multiprocessing.get_context("spawn").Pipe()
+    monkeypatch.setattr(BaseContext, "Pipe", lambda context: (near, far.__class__(os.dup(far.fileno()))))
+    monkeypatch.setattr(SpawnProcess, "start", lambda process: None)
+    helper = worker.Helper(worker.Models({}, "", "cpu"))
+    given = worker.Pass("bc", "", numpy.zeros((2, 1)))
+    helper.send(given)
+    number, _ = far.recv()
+    helper.send(given)
+    far.send((number, numpy.zeros((1, 1))))
+    with pytest.raises(InfrastructureFault, match="another pass"):
+        helper.answer()
 
 
 @pytest.mark.contract

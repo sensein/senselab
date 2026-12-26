@@ -54,7 +54,7 @@
         "senselab.audio.tasks.speech_to_text.window_confidence": "742c831baa7444b7034eda041ada04eab8f4b81aab4f15f784846eb20a6d734a",
         "senselab.audio.tasks.turn_taking.backchannels": "978550bf448097855320996de2598d15c09453af7fb9679055477307496dec93",
         "senselab.audio.tasks.turn_taking.events": "75b3623fc0df77ac4a66a99ef8cf8bd981517db8c08714c1696990171cd6c009",
-        "senselab.audio.tasks.turn_taking.maai": "ed5f30850d4bfb6133fcf63c480590d13207fbaa27627322afd9b0e95092062b",
+        "senselab.audio.tasks.turn_taking.maai": "4c1141e03baeb3d9bdf30643a771386d965cd4e936f6d656524d4b710d291859",
         "senselab.audio.tasks.turn_taking.maai_backend": "7dac11b75ba6ffbea66501d26104701ccd47fdd32b5398f53227cae9f8a531df",
         "senselab.audio.tasks.turn_taking.projection": "dc929ec3c0bca403f2d30b5d687913dc051bd46451284c20d465e5b549c9174f",
         "senselab.audio.tasks.turn_taking.settings": "fc871430a241267ac470e354f26479f776eb0ea5c8286c062495f5a8fc66632e",

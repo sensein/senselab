@@ -13,9 +13,10 @@ import os
 import sys
 import tempfile
 import types
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any, Final, Literal, NamedTuple, get_args
 
@@ -190,55 +191,100 @@ class Models:
 
 
 def _serve(models: Models, pipe: Connection) -> None:
-    """Answer each `Pass` read from `pipe` with its rows or its error, on one thread, until the other end closes."""
+    """Answer each numbered `Pass` read from `pipe` with its number and its rows or error, until the other end closes.
+
+    Passes run on one thread.
+    """
     import torch  # noqa: PLC0415 - loads in the helper process
 
     torch.set_num_threads(1)
     while True:
         try:
-            given = pipe.recv()
+            number, given = pipe.recv()
         except EOFError:
             return
         try:
             answer: numpy.ndarray | Exception = models.run(given)
         except Exception as exc:  # noqa: BLE001 - the worker raises it for the item
             answer = exc
-        pipe.send(answer)
+        pipe.send((number, answer))
+
+
+@contextlib.contextmanager
+def _helping() -> Iterator[None]:
+    """Raise what a lost process or its pipe raises as an `InfrastructureFault`."""
+    try:
+        yield
+    except (EOFError, OSError) as exc:
+        raise InfrastructureFault(
+            f"a process of MaAI's passes could not start, or ended before its result: {exc!r}"
+        ) from exc
 
 
 class Helper:
-    """A process that runs passes beside the worker's. It ends with the worker, and is started again if it ended."""
+    """A process that runs passes beside the worker's, one at a time. It starts with a pass and ends with the worker.
+
+    After any exception of `send` or `answer`, or a pass sent and not answered, `close` it before the next pass.
+    """
 
     def __init__(self, models: Models) -> None:
         """Start nothing; `models` is what the process will build."""
         self._models = models.unbuilt()
-        self._pipe: Connection | None = None
+        self._held: tuple[Connection, BaseProcess] | None = None
+        self._sent = 0
+
+    def _start(self) -> tuple[Connection, BaseProcess]:
+        context = multiprocessing.get_context("spawn")
+        ours, theirs = context.Pipe()
+        try:
+            process = context.Process(target=_serve, args=(self._models, theirs), daemon=True)
+            process.start()
+        except BaseException:
+            ours.close()
+            raise
+        finally:
+            theirs.close()
+        return ours, process
 
     def send(self, given: Pass) -> None:
-        """Start `given`, whose result `answer` returns."""
-        if self._pipe is None:
-            context = multiprocessing.get_context("spawn")
-            self._pipe, theirs = context.Pipe()
-            context.Process(target=_serve, args=(self._models, theirs), daemon=True).start()
-            theirs.close()
-        with contextlib.suppress(OSError):  # `answer` reports a process that ended
-            self._pipe.send(given)
+        """Start `given`, whose result `answer` returns.
 
-    def answer(self) -> numpy.ndarray | Exception:
-        """Return the rows of the pass sent, or its error.
+        Raises:
+            InfrastructureFault: the process could not start, or has ended.
+        """
+        with _helping():
+            if self._held is None:
+                self._held = self._start()
+            self._sent += 1
+            self._held[0].send((self._sent, given))
+
+    def answer(self) -> numpy.ndarray:
+        """Return the rows of the pass sent last.
 
         Raises:
             RuntimeError: no pass was sent.
+            InfrastructureFault: the process ended, or gave the result of another pass.
+            Exception: as the pass.
         """
-        if self._pipe is None:
+        if self._held is None:
             raise RuntimeError("no pass was sent")
-        try:
-            found: numpy.ndarray | Exception = self._pipe.recv()
-        except (EOFError, OSError):
-            self._pipe.close()
-            self._pipe = None
-            return InfrastructureFault("the process of a MaAI pass ended before its result")
-        return found
+        with _helping():
+            number, found = self._held[0].recv()
+        if number != self._sent:
+            raise InfrastructureFault(f"a process of MaAI's passes gave the result of another pass, {number}")
+        if isinstance(found, Exception):
+            raise found
+        rows: numpy.ndarray = found
+        return rows
+
+    def close(self) -> None:
+        """End the process, whatever it is doing; the next pass starts another."""
+        held, self._held = self._held, None
+        if held is not None:
+            pipe, process = held
+            pipe.close()
+            process.kill()
+            process.join()
 
 
 class Projector:
@@ -264,29 +310,26 @@ class Projector:
         The backchannel model predicts its second channel's speaker while the first speaks, so it reads the pair in
         both orders.
 
+        No helper keeps a pass or a result of a call that raised.
+
         Raises:
             ValueError: a model gave another number of results than the audio has frames.
-            InfrastructureFault: a helper process ended.
+            InfrastructureFault: a helper process could not start or ended.
         """
         passes = [Pass(VAP_MODE, checkpoint, samples)]
         if backchannel:
             passes += [Pass(BACKCHANNEL_MODE, BACKCHANNEL_FILE, pair) for pair in (samples[::-1], samples)]
         away = dict(zip(range(1, len(passes)), self._helpers, strict=False))
-        for k, helper in away.items():
-            helper.send(passes[k])
         try:
-            rows: dict[int, numpy.ndarray | Exception] = {
-                k: self._models.run(given) for k, given in enumerate(passes) if k not in away
-            }
-        finally:
-            answers = {k: helper.answer() for k, helper in away.items()}
-        found = []
-        for k in range(len(passes)):
-            result = answers[k] if k in away else rows[k]
-            if isinstance(result, Exception):
-                raise result
-            found.append(result)
-        return numpy.concatenate(found, axis=1)
+            for k, helper in away.items():
+                helper.send(passes[k])
+            rows = {k: self._models.run(given) for k, given in enumerate(passes) if k not in away}
+            rows |= {k: helper.answer() for k, helper in away.items()}
+        except BaseException:
+            for helper in self._helpers:
+                helper.close()
+            raise
+        return numpy.concatenate([rows[k] for k in range(len(passes))], axis=1)
 
 
 def _streamed(model: Any, samples: numpy.ndarray, read: Callable[[dict[str, Any]], list[float]]) -> numpy.ndarray:  # noqa: ANN401 - a `maai.model.Maai`
@@ -318,8 +361,8 @@ class State:
 def _at_once(device: str) -> int:
     """Return how many passes run together, and on the CPU leave torch one thread for each.
 
-    On the CPU, one per thread torch would use: the process's CPUs, or `OMP_NUM_THREADS`. On a GPU one, because the
-    pool counts the device memory of the worker's process alone.
+    On the CPU, one per thread torch would use: the process's CPUs, or `OMP_NUM_THREADS`. On a GPU one, because a
+    request's device peak is read in the worker's process alone.
     """
     if device != "cpu":
         return 1
