@@ -13,10 +13,21 @@ import numpy
 from senselab_worker.fake import injected
 
 from senselab.item_faults import per_item
-from senselab.multimodal import frames as reader
 from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline
-from senselab.video.tasks.tiles import gutters
-from senselab.video.tasks.tiles.gutters import Rect, Settings
+from senselab.multimodal.frames import load as frame_reader
+from senselab.video.tasks.tiles.gutters import (
+    Rect,
+    Settings,
+    frame_layout,
+    inside_border,
+    iou,
+    kind_of,
+    modal_layout,
+    reading_order,
+    refined,
+    rescaled,
+    same_layout,
+)
 from senselab.video.tasks.tiles.splits import FaceFinder, Faces, Frames, Tile, split
 from senselab.video.tile_rows import BOX, LABEL_BOX, rows_wire
 
@@ -86,7 +97,7 @@ def load(init: dict[str, Any]) -> State:
     Raises:
         ValueError: on an unknown key or a model.
     """
-    return State(reader.load(init), None if init.get("stub") else HaarFaces())
+    return State(frame_reader(init), None if init.get("stub") else HaarFaces())
 
 
 def sampled(line: Timeline, count: int, margin: float) -> numpy.ndarray:
@@ -117,28 +128,26 @@ def tiles_of(
     small = samples[0].shape[::-1]
     large = detailed[0].shape[::-1]
     match = settings["match_iou"]
-    found = [gutters.frame_layout(s, settings) for s in samples]
-    coarse = gutters.modal_layout(found, small, settings)
+    found = [frame_layout(s, settings) for s in samples]
+    coarse = modal_layout(found, small, settings)
     if not coarse:
         return [Tile((0, 0, *size), "whole_frame", 0.0)], [[] for _ in samples]
-    members = [s for s, r in zip(samples, found, strict=True) if gutters.same_layout(r, coarse, match)]
-    parents = [gutters.rescaled(r, small, size) for r in gutters.refined(members, coarse, settings)]
+    members = [s for s, r in zip(samples, found, strict=True) if same_layout(r, coarse, match)]
+    parents = [rescaled(r, small, size) for r in refined(members, coarse, settings)]
     children = [
-        [t._replace(rect=gutters.rescaled(t.rect, large, size)) for t in split(detailed, inner, settings, faces_in)]
-        for inner in (gutters.rescaled(p, size, large) for p in parents)
+        [t._replace(rect=rescaled(t.rect, large, size)) for t in split(detailed, inner, settings, faces_in)]
+        for inner in (rescaled(p, size, large) for p in parents)
     ]
-    seen = [
-        _with_children([gutters.rescaled(r, small, size) for r in rects], parents, children, match) for rects in found
-    ]
+    seen = [_with_children([rescaled(r, small, size) for r in rects], parents, children, match) for rects in found]
     tiles = {t.rect: t for held in children for t in held}
-    return [_scored(tiles[r], seen, match) for r in gutters.reading_order(list(tiles))], seen
+    return [_scored(tiles[r], seen, match) for r in reading_order(list(tiles))], seen
 
 
 def _scored(tile: Tile, seen: Sequence[Sequence[Rect]], match: float) -> Tile:
     """Return `tile` with, for a confidence it has none of, the share of the layouts `seen` that hold it."""
     if tile.confidence is not None:
         return tile
-    shown = [any(gutters.iou(r, tile.rect) >= match for r in rects) for rects in seen]
+    shown = [any(iou(r, tile.rect) >= match for r in rects) for rects in seen]
     return tile._replace(confidence=sum(shown) / len(shown))
 
 
@@ -148,10 +157,10 @@ def _with_children(
     """Return `rects` with each that is a split parent replaced by its tiles, in reading order."""
     out: list[Rect] = []
     for rect in rects:
-        of = (c for p, c in zip(parents, children, strict=True) if len(c) > 1 and gutters.iou(rect, p) >= match)
+        of = (c for p, c in zip(parents, children, strict=True) if len(c) > 1 and iou(rect, p) >= match)
         held = next(of, None)
         out += [rect] if held is None else [t.rect for t in held]
-    return gutters.reading_order(out)
+    return reading_order(out)
 
 
 def tile_values(tiles: Sequence[Tile], settings: Settings) -> list[list[float]]:
@@ -160,7 +169,7 @@ def tile_values(tiles: Sequence[Tile], settings: Settings) -> list[list[float]]:
     for tile in tiles:
         box, label = (tile.rect, (0, 0, 0, 0))
         if tile.rule != "whole_frame":
-            box, label = gutters.inside_border(tile.rect, settings)
+            box, label = inside_border(tile.rect, settings)
         rows.append([*box, *label, tile.confidence or 0.0, *(float(tile.rule == r) for r in RULES)])
     return rows
 
@@ -169,10 +178,10 @@ def layout_rows(
     seen: Sequence[Sequence[Rect]], reference: Sequence[Rect], times_ns: Sequence[int], end_ns: int, match: float
 ) -> tuple[list[str], list[tuple[int, int]], list[list[float]]]:
     """Return the label, span and `LAYOUT_COLUMNS` of each run of samples `seen` at `times_ns` with one arrangement."""
-    kinds = [gutters.kind_of(rects, reference, match) for rects in seen]
+    kinds = [kind_of(rects, reference, match) for rects in seen]
     heads = [0]
     for i in range(1, len(seen)):
-        if kinds[i] != kinds[heads[-1]] or not gutters.same_layout(seen[i], seen[heads[-1]], match):
+        if kinds[i] != kinds[heads[-1]] or not same_layout(seen[i], seen[heads[-1]], match):
             heads.append(i)
     stops = [*heads[1:], len(seen)]
     bounds = [0, *(int(times_ns[i]) for i in heads[1:]), end_ns]
