@@ -1793,6 +1793,12 @@ A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames gi
 
 ## benchmarks/exit/orcd/step-facial-analysis.sh
 
+1.x runs with certifi's root certificates in `SSL_CERT_FILE`, for its process alone: it downloads the landmarker with
+`urllib`, and uv's CPython found no roots on a cluster node (`CERTIFICATE_VERIFY_FAILED`). The workers of this package
+download through `huggingface_hub`, which brings its own. 1.x's `pyfeat` lock holds `torchcodec` 0.17.0 from PyPI, which
+links CUDA 13 beside a `cu128` torch, so the step replaces it in 1.x's env with the CPU build of the same version. 1.x
+does not decode with it either.
+
 3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
 as a **placeholder**: neither run has been made.
 
