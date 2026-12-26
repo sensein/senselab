@@ -48,7 +48,7 @@ class FaceLandmarks:
     Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
 
     Limit: memory grows slowly with the length of the video and the size of its file. Two tiles at 10 frames a second
-    took 180 MB for 3 minutes and 372 MB for an hour.
+    took 208 MB for 3 minutes and 386 MB for an hour.
     """
 
     inputs = {"video": Video, "tiles": Intervals}

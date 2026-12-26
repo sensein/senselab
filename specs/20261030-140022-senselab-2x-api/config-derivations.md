@@ -2179,6 +2179,7 @@ Peak memory of the landmark worker on a call of two tiles analysed at 10 frames 
 | 15 min (37 MB) | 345, 351 MB | 309, 309 MB |
 | 1 h (147 MB) | not run | 372 MB |
 
+- Counting the faces with a detector of its own, added later, makes it 208, 327 and 386 MB (one run each).
 - With the rows dropped, 15 min of tracking left the memory level (217 MB), and so did the model alone (230 MB) and reading
   alone (226 MB). With them kept it grew by 25 MB over the last 9 min. So the lists were what grew with the length.
 - What is left at 15 min against 3 is there before the first frame is measured: the checked reader (`ChunkChecked`) holds
