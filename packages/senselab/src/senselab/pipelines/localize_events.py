@@ -10,11 +10,8 @@ the model's rate (`signal.resample`), `signal.windows` of its frames, `signal.cr
 `length_s`, `hop_s`, `gap_s` and `min_duration_s`; the windows and the gap default to
 `video/data/localize_events.yaml`'s.
 
-The model's limits are in `video.localize_events`: its times are rough. They are mostly right only in made-up
-landscape clips at 640x360; portrait video fails at every size measured, and on the one real video measured most
-events had a start or an end wrong by more than 1 s. The pipeline does not reduce the frames: reduce a video larger
-than 640x360 first (`video.standardize` with `resolution=640`). That does not make the times safe, so check those that
-matter against the video.
+The times are rough: the model's limits are in `video.localize_events`. The pipeline does not reduce the frames, so
+reduce a video larger than 640x360 first (`video.standardize` with `resolution=640`).
 """
 
 from typing import Any

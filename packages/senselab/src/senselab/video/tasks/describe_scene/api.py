@@ -66,7 +66,7 @@ class DescribeSceneParams(TaskParams):
         multiple_of=2,
         description="The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is. "
         "The GPU memory `transformers` needs beside the weights grows with its fourth power: about 20 GB in all at "
-        "1920. Placement checks a card for the default only.",
+        "1920, or 10 with its backend param `deterministic` false. Placement checks a card for the default only.",
         examples=[896],
     )
     max_new_tokens: int = Field(
@@ -108,8 +108,10 @@ class DescribeScene:
     never filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`
     `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies are in the result's provenance.
 
-    On cuda, `transformers` gives the same reply to the same frame in every run on one kind of GPU with the locked env.
-    Another GPU or driver may give another reply. `vllm`, and `transformers` on mps or cpu, state no such guarantee.
+    On cuda, `transformers` gives the same reply to the same frame in every run on one kind of GPU with the locked env,
+    alone or in a batch. Another GPU or driver may give another reply. That costs memory and time; its backend param
+    `deterministic: false` gives it up for a smaller card. `vllm`, and `transformers` on mps or cpu, state no such
+    guarantee.
 
     `transformers` is not placed on a GPU with too little memory for the default frame size. Where the profile also has
     a CPU class, the task then runs on the CPU, without a warning and much more slowly; elsewhere it is refused.

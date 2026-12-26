@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy
 
-from senselab.deterministic import load_options
+from senselab.deterministic import deterministic
 from senselab.item_faults import init_model
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.tasks.describe_scene.describe import Describer, Reply, StubDescriber, describe_items, messages
@@ -22,10 +22,7 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 
 
 class Model:
-    """A transformers image-text model and its processor on one device: bfloat16 on cuda, float32 elsewhere.
-
-    On cuda it is loaded with the deterministic setting (`senselab.deterministic`).
-    """
+    """A transformers image-text model and its processor on one device: bfloat16 on cuda, float32 elsewhere."""
 
     def __init__(self, model: Mapping[str, Any], device: str) -> None:
         """Load hub model `model` (`id`, `identity` a 40-hex commit) on `device` in eval mode."""
@@ -36,14 +33,12 @@ class Model:
         processors: Any = AutoProcessor  # untyped in some transformers releases
         self.processor = processors.from_pretrained(name, revision=commit)
         dtype = torch.bfloat16 if device.startswith("cuda") else torch.float32
-        loaded: Any = AutoModelForImageTextToText.from_pretrained(
-            name, revision=commit, dtype=dtype, **load_options(device)
-        )
+        loaded: Any = AutoModelForImageTextToText.from_pretrained(name, revision=commit, dtype=dtype)
         self.model = loaded.to(device).eval()
         self.device = device
 
     def reply(self, prompt: str, image: numpy.ndarray | None, params: Mapping[str, Any]) -> Reply:
-        """Return the greedy reply, as `Describer.reply`."""
+        """Return the greedy reply, as `Describer.reply`; the backend param `deterministic` is set for it alone."""
         import torch  # noqa: PLC0415 - loads with the model
         from PIL import Image  # noqa: PLC0415 - as above
 
@@ -53,7 +48,8 @@ class Model:
         limit = int(params["max_new_tokens"])
         images = {} if image is None else {"images": [Image.fromarray(image)]}
         inputs = self.processor(text=[chat], return_tensors="pt", **images).to(self.device)
-        with torch.inference_mode():
+        on = bool(params["backend_params"]["deterministic"])
+        with torch.inference_mode(), deterministic(self.model, self.device, on):
             out = self.model.generate(**inputs, max_new_tokens=limit, do_sample=False)
         answer = out[:, inputs["input_ids"].shape[1] :]
         [text] = self.processor.batch_decode(answer, skip_special_tokens=True)
@@ -94,11 +90,11 @@ def state_bytes(state: State) -> int:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"scene", "tiles", "notes"}, "notes": [<validation>]}` per item, or its typed fault.
 
-    `params` holds the task's params; the backend takes no other.
+    `params` holds the task's params, with `deterministic` in `backend_params`.
 
     Raises:
-        ValueError: on a backend param.
+        ValueError: unless that is the one backend param.
     """
-    if params.get("backend_params"):
-        raise ValueError(f"unknown backend params {sorted(params['backend_params'])}; known: []")
+    if params["backend_params"].keys() != {"deterministic"}:
+        raise ValueError(f"backend params {sorted(params['backend_params'])} are not ['deterministic']")
     return describe_items(BACKEND, state.model, state.frames, items, params)

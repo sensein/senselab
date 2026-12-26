@@ -1614,6 +1614,13 @@ It does not cover a repair of an invalid reply near the token limit, which by co
 a cpu or mps class is not held to it. Where the profile also has a cpu class, a card that is too small is passed over and the task runs on the CPU without a warning (#872), as on
 a host with no card; it is refused only where no other class takes it.
 
+## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers_not_deterministic.yaml
+
+### device_memory_bytes
+
+10.1 GB, the same need with the backend param `deterministic` false: 9.4 GB reserved by PyTorch in the same job for a frame of 3520 patches, more than the 3136 of the largest frame at the default, and
+the same 0.7 GB for what is held outside PyTorch. The memory hardly grows with the frame there: 10.0 GB were reserved at 8160 patches.
+
 ## packages/senselab/tests/data/localize_events_usecase.yaml
 
 The accuracy the `localize_events` usecase asserts on the synthetic clips, against the clips' reference times (owner,
@@ -2010,7 +2017,7 @@ had 249 tokens. Asked without the schema, the model gave the same description fo
 alone. In that job 17 of the 64 first replies of `transformers` differed when the same items were sent in batches of 2. For those
 compared in detail, the frame, the tokens, the pixel values and the first logits were equal, and the replies part at a token whose two best
 scores differ by at most 0.25. Clearing the position offsets the model keeps (`rope_deltas`) changed nothing. With PyTorch's
-deterministic algorithms 2 of 8 items still differed. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
+deterministic algorithms as warnings only, and the model's own scaled dot-product attention, 2 of 8 items still differed; that is not the setting below, which has eager attention. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
 0 of 16 differed, and 0 of 64 in job 34666118. That is one model on frames of 16x16 px, so it is not declared invariant on it.
 
 **Repeats.** Without a deterministic setting `transformers` is not reproducible between runs on a GPU. Job 34666118 asked 16 of these frames, chosen to include known
@@ -2019,8 +2026,10 @@ only the remark differed; in 4 so did a value of the scene or its tiles, for one
 not measured, and `vllm` was not asked the same way. With PyTorch's deterministic algorithms and either eager or math attention 0 of 16 differed, at a median of 2.99 and 4.09 s
 an item against 1.96 s.
 
-**Deterministic arithmetic (#861).** On cuda the `transformers` worker calls `torch.use_deterministic_algorithms(True)` and loads the
-model with eager attention, the faster of the two settings above. The call raises on an op without a deterministic version; none did.
+**Deterministic arithmetic (#861).** On cuda the `transformers` worker calls `torch.use_deterministic_algorithms(True)` and sets the
+model's attention to eager, the faster of the two settings above, around each reply. The call raises on an op without a deterministic version; none did.
+It is the default of the backend param `deterministic`, as a caller cannot see that a reply would change. False is for the memory: at 1920 it allocates 9.7 GB against 19.9, so a 16 GB card holds the
+frame. The mode is a request's, not the worker's: both are put back after each reply. The launch variable stays in both modes, as CUDA reads it once.
 Both are in `senselab.deterministic`, for any generative transformers backend. CUDA's matrix products need `CUBLAS_WORKSPACE_CONFIG`, which it reads when it starts, so the backend's launch sets it. Its value
 `:4096:8` is the larger of the two PyTorch documents. The launch digest holds it, and the backend is version 3 (2 reads a rotated video upright).
 

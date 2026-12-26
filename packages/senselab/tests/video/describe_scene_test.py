@@ -2,6 +2,7 @@
 
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,12 +13,12 @@ from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal import frames, vllm_engine, vllm_settings
 from senselab.signal.tasks import changes, place, summarize
-from senselab.video.tasks.describe_scene import describe, reply, vllm_backend
+from senselab.video.tasks.describe_scene import describe, reply, transformers_backend, vllm_backend
 from senselab.video.tasks.describe_scene import transformers as transformers_worker
 from senselab.video.tasks.describe_scene import vllm as vllm_worker
 from senselab.video.tasks.describe_scene.api import DescribeSceneParams, packaged_settings
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, json_schema
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import PlainText
@@ -31,6 +32,8 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.reply_schemas import schema_keys, shown_keys
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.files import clip_wire
+
+import senselab as sl
 
 logic = pytest.mark.logic
 
@@ -230,9 +233,22 @@ def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair
         json.dumps(_scene(tiles=[_tile(lighting="bright")])),
         json.dumps(_scene(n_tiles="1")),
         json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="three")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="1 or 3")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="2-3")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1e16)),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="1 or 3"))[:-1],
         json.dumps(_scene(tiles=[_tile()], notes='he said "camera_on": "camera_on": twice'))[:-1],
     ],
-    ids=["bad-tile", "count-as-text", "count-as-word", "keys-in-the-remark"],
+    ids=[
+        "bad-tile",
+        "count-as-text",
+        "count-as-word",
+        "two-counts",
+        "range",
+        "power",
+        "broken-two-counts",
+        "keys-in-the-remark",
+    ],
 )
 def test_an_invalid_reply_with_as_many_tiles_as_it_counts_is_repaired(text: str) -> None:
     """The rule on tiles does not take replies whose text can be corrected."""
@@ -305,6 +321,10 @@ def _video(count: int = 3) -> Video:
 
 def _params(**given: Any) -> dict[str, Any]:  # noqa: ANN401
     return DescribeSceneParams.model_validate(given).model_dump(mode="json")
+
+
+def _mode(deterministic: bool) -> dict[str, Any]:
+    return {"backend_params": {"deterministic": deterministic}}
 
 
 def _described(model: describe.Describer, **given: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -450,13 +470,13 @@ def test_both_stub_workers_give_one_answer() -> None:
     """The backends share the frame, prompts and validation: their stubs agree but for the backend's name."""
     item = {"id": "a", "inputs": {"video": wire_form(_video())}}
     init = {"stub": True, "device": "cpu"}
-    [a] = transformers_worker.handle(transformers_worker.load(init), [item], _params())
+    [a] = transformers_worker.handle(transformers_worker.load(init), [item], {**_params(), **_mode(True)})
     settings = {"backend_params": {"settings": vllm_backend.VllmParams().settings.model_dump()}}
     [b] = vllm_worker.handle(vllm_worker.load(init), [item], {**_params(), **settings})
     for port in ("scene", "tiles", "notes"):
         assert from_wire_form(a["outputs"][port]) == from_wire_form(b["outputs"][port])
     assert (a["notes"][0]["backend"], b["notes"][0]["backend"]) == ("transformers", "vllm")
-    with pytest.raises(ValueError, match="unknown backend params"):
+    with pytest.raises(ValueError, match="are not .'deterministic'."):
         transformers_worker.handle(transformers_worker.load(init), [item], {**_params(), **settings})
 
 
@@ -468,29 +488,77 @@ def test_a_transformers_answer_ran_out_when_its_last_token_ends_nothing(ends: in
     assert not transformers_worker.ran_out([1, 2, 7], 3, ends) and not transformers_worker.ran_out([1, 7], 3, ends)
 
 
+class _Tokens(list[Any]):
+    """A token array of one row: enough of a tensor for `Model.reply`."""
+
+    shape = (1, 1)
+
+    def __getitem__(self, at: Any) -> Any:  # noqa: ANN401 - an index or the reply's slice
+        return self if isinstance(at, tuple) else SimpleNamespace(tolist=lambda: [7])
+
+
 @logic
-@pytest.mark.parametrize(
-    ("device", "deterministic", "attention"), [("cuda", [True], "eager"), ("cpu", [], None), ("mps", [], None)]
-)
-def test_the_model_decodes_deterministically_on_a_gpu(
-    monkeypatch: pytest.MonkeyPatch, device: str, deterministic: list[bool], attention: str | None
-) -> None:
-    """On cuda PyTorch refuses an op without a deterministic version, and attention is eager; elsewhere as it was."""
-    set_to: list[bool] = []
-    given: dict[str, Any] = {}
-    loaded: Any = SimpleNamespace(to=lambda _: loaded, eval=lambda: loaded)
+def test_each_request_of_a_worker_sets_its_own_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mode is set when the model generates, both ways round, and none is left for the next request."""
+    seen: list[tuple[bool, str]] = []
+    torch: Any = SimpleNamespace(on=False, bfloat16="bf16", inference_mode=nullcontext)
+    torch.use_deterministic_algorithms = lambda on: setattr(torch, "on", on)
+    torch.are_deterministic_algorithms_enabled = lambda: torch.on
+    loaded: Any = SimpleNamespace(config=SimpleNamespace(_attn_implementation="sdpa"))
+    loaded.set_attn_implementation = lambda name: setattr(loaded.config, "_attn_implementation", name)
+    loaded.to, loaded.eval = lambda _: loaded, lambda: loaded
+    loaded.generation_config = SimpleNamespace(eos_token_id=7)
 
-    def from_pretrained(name: str, **options: Any) -> Any:  # noqa: ANN401, ARG001 - transformers' signature
-        given.update(options)
-        return loaded
+    def generate(**_: Any) -> _Tokens:  # noqa: ANN401 - transformers' signature
+        seen.append((torch.on, loaded.config._attn_implementation))
+        return _Tokens()
 
-    torch = SimpleNamespace(bfloat16="bf16", float32="fp32", use_deterministic_algorithms=set_to.append)
-    classes = {name: SimpleNamespace(from_pretrained=from_pretrained) for name in ("AutoModelForImageTextToText",)}
-    processor = SimpleNamespace(from_pretrained=lambda name, revision: name + revision)
+    class Inputs(dict[str, Any]):
+        """The processor's output."""
+
+        def to(self, _: str) -> "Inputs":
+            return self
+
+    class Processor:
+        """A processor whose reply is always the same."""
+
+        def __call__(self, **_: Any) -> Inputs:  # noqa: ANN401 - transformers' signature
+            return Inputs(input_ids=_Tokens())
+
+        def apply_chat_template(self, *_: Any, **__: Any) -> str:  # noqa: ANN401 - as above
+            return "chat"
+
+        def batch_decode(self, *_: Any, **__: Any) -> list[str]:  # noqa: ANN401 - as above
+            return [GOOD]
+
+    loaded.generate = generate
     monkeypatch.setitem(sys.modules, "torch", torch)
-    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(**classes, AutoProcessor=processor))
-    transformers_worker.Model({"id": "m", "identity": "c"}, device)
-    assert (set_to, given.get("attn_implementation")) == (deterministic, attention)
+    monkeypatch.setitem(sys.modules, "PIL", SimpleNamespace(Image=SimpleNamespace(fromarray=lambda image: image)))
+    library = SimpleNamespace(
+        AutoModelForImageTextToText=SimpleNamespace(from_pretrained=lambda *_, **__: loaded),
+        AutoProcessor=SimpleNamespace(from_pretrained=lambda *_, **__: Processor()),
+    )
+    monkeypatch.setitem(sys.modules, "transformers", library)
+    state = transformers_worker.State(
+        transformers_worker.Model({"id": "m", "identity": "c"}, "cuda"), frames.StubFrames()
+    )
+    item = {"id": "a", "inputs": {"video": wire_form(_video())}}
+    for on in (True, False, True, False):
+        [result] = transformers_worker.handle(state, [item], {**_params(), **_mode(on)})
+        assert "outputs" in result, result
+        assert (torch.on, loaded.config._attn_implementation) == (False, "sdpa")
+    assert seen == [(True, "eager"), (False, "sdpa")] * 2
+
+
+@logic
+def test_the_mode_is_given_alone_and_described() -> None:
+    """The packaged choice is the deterministic one; `describe` shows the param and what each choice costs."""
+    configured = sl.video.DescribeScene.from_mapping(backend_params={"transformers": {"deterministic": False}})
+    assert configured.backend_params == {"transformers": {"deterministic": False}}
+    assert transformers_backend.TransformersParams().deterministic
+    published = json_schema(REGISTRY.spec("video.describe_scene"), REGISTRY)["backend_params"]["transformers"]
+    shown = published["properties"]["deterministic"]
+    assert shown["default"] is True and "20 GB" in shown["description"]
 
 
 @logic
@@ -508,29 +576,37 @@ def _host(card_gb: float | None, *, apple: bool = False) -> HardwareInfo:
 
 @logic
 @pytest.mark.parametrize(
-    ("devices", "host", "placed"),
+    ("devices", "host", "on", "placed"),
     [
-        (("cuda",), _host(8), None),
-        (("cuda",), _host(12), "cuda"),
-        (("cuda", "cpu"), _host(8), "cpu"),
-        (("cpu",), _host(None), "cpu"),
-        (("mps", "cpu"), _host(None, apple=True), "mps"),
+        (("cuda",), _host(8), True, None),
+        (("cuda",), _host(12), True, "cuda"),
+        (("cuda",), _host(11), True, None),
+        (("cuda",), _host(11), False, "cuda"),
+        (("cuda",), _host(8), False, None),
+        (("cuda", "cpu"), _host(8), True, "cpu"),
+        (("cpu",), _host(None), True, "cpu"),
+        (("mps", "cpu"), _host(None, apple=True), True, "mps"),
     ],
-    ids=["small-card", "card", "small-card-and-cpu", "cpu", "mps"],
+    ids=["small-card", "card", "between", "between-not-deterministic", "small-card-too", "cpu-too", "cpu", "mps"],
 )
 def test_transformers_is_placed_only_on_a_card_that_holds_the_default_frame(
-    devices: tuple[str, ...], host: HardwareInfo, placed: str | None
+    devices: tuple[str, ...], host: HardwareInfo, on: bool, placed: str | None
 ) -> None:
-    """A card under the declared memory is refused, or passed over for the CPU; the CPU and mps are not held to it."""
+    """A card under the memory its mode needs is refused, or passed over for the CPU; the CPU and mps are not held."""
     laptop = ExecutionProfile.load("laptop", {"stack_preferences": {"video.describe_scene": ["transformers"]}})
     classes = {name: c for name, c in laptop.resource_classes.items() if c.device in devices}
     profile = laptop.model_copy(update={"devices": devices, "resource_classes": classes})
     task, entry = REGISTRY.spec("video.describe_scene"), CATALOGUE.entry(describe.QWEN3_VL)
+
+    def place() -> str:
+        params = transformers_backend.TransformersParams(deterministic=on)
+        return resolve_execution(task, entry, profile, host, REGISTRY, CATALOGUE, lambda _: params).device
+
     if placed is None:
         with pytest.raises(DeviceTooSmall):
-            resolve_execution(task, entry, profile, host, REGISTRY, CATALOGUE)
+            place()
     else:
-        assert resolve_execution(task, entry, profile, host, REGISTRY, CATALOGUE).device == placed
+        assert place() == placed
 
 
 class _Processor:

@@ -33,7 +33,7 @@ _TILE_KEYS = (
 """A tile's keys in the prompt's order, in which a constrained model has to write them."""
 _KEYS = frozenset({"layout", "n_tiles", "tiles", "notes"})
 _FENCE = re.compile(r"```(?:json)?", re.IGNORECASE)
-_N_TILES = re.compile(r'"n_tiles"\s*:\s*"?(-?\d+)')
+_N_TILES = re.compile(r'"n_tiles"\s*:\s*"?(-?\d+)(?:\.0+)?"?\s*(?=[,}]|$)')
 _SEPARATORS = re.compile(r"[\s\-]+")
 
 

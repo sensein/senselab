@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
+from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, with_visible
-from senselab_core.runtime.keys import call_identity_of
+from senselab_core.runtime.keys import Placement, call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
     DeviceTooSmall,
@@ -172,6 +172,36 @@ def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declar
         resolve_execution(TASK, _entry(), _profile(), host(48, 80), registry, CAT)
     assert resolve_execution(TASK, _entry(), _profile(), host(80, 48), registry, CAT).device == "cuda"
     assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
+
+
+class _Smaller(BackendParams):
+    """Params of which one choice needs less memory than the backend states."""
+
+    small: bool = False
+
+    def needed_device_memory(self, stated: int | None) -> int | None:
+        """Return 40 GiB for the small choice."""
+        return 40 * 2**30 if self.small else stated
+
+
+@pytest.mark.logic
+def test_a_card_is_held_to_the_memory_the_chosen_params_need() -> None:
+    """The params decide, in the placement and in its refusal; without any given they are the backend's defaults."""
+    backend = _backend("b1", "one", devices=("cuda",), device_memory_bytes=73 * 2**30)
+    registry = _registry(backend.model_copy(update={"params": _Smaller}))
+
+    def place(gib: int, **given: Any) -> Placement:  # noqa: ANN401
+        return resolve_execution(
+            TASK, _entry(), _profile(), _cards(("GPU", gib)), registry, CAT, lambda b: b.params.model_validate(given)
+        )
+
+    assert place(48, small=True).backend_params == _Smaller(small=True)
+    with pytest.raises(DeviceTooSmall, match=str(40 * 2**30)):
+        place(24, small=True)
+    with pytest.raises(DeviceTooSmall, match=str(73 * 2**30)):
+        place(48)
+    with pytest.raises(DeviceTooSmall):
+        resolve_execution(TASK, _entry(), _profile(), _cards(("GPU", 48)), registry, CAT)
 
 
 def _cards(*cards: tuple[str, int]) -> HardwareInfo:

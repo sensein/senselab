@@ -196,11 +196,12 @@ class LocalizeEvents:
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
     Limits of the default model; a result does not show them, so check times that matter against the video. Times are
-    mostly right only in made-up landscape clips at 640x360, and even there a reply can be made up. Portrait video
-    fails at every size measured: most times are wrong by more than 1 s, and in the larger sizes events are made up. On
-    the one real video measured, most events had a start or an end wrong by more than 1 s at every size. Landscape
-    clips of 7 and 14 s at 960x544 and above got times that did not follow the event, so reduce a larger video first
-    (`video.standardize` with `resolution=640`). In windows of 58 s at 2 frames a second, what is seen late is often
+    rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can be made up.
+    Portrait video failed at every size measured: most times were wrong by more than 1 s, and in the larger sizes events
+    were made up. In the one real video measured, with 10 events whose annotated times may be up to 1 s off, most events
+    had a start or an end more than 1 s from the annotation at every size. Landscape clips of 7 and 14 s at 960x544 and
+    above got times that did not follow the event, so reduce a larger video first (`video.standardize` with
+    `resolution=640`). In windows of 58 s at 2 frames a second, what is seen late is often
     placed too early.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a

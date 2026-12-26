@@ -4,6 +4,7 @@
 params; `node_licenses` gives each node the union of its own licenses and its upstream nodes'.
 """
 
+import functools
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
@@ -141,7 +142,13 @@ def place_nodes(
         spec = registry.spec(node.task)
         try:
             placement = resolve_execution(
-                spec, _entry(catalogue, plan.models[node.id]), profile, here, registry, catalogue
+                spec,
+                _entry(catalogue, plan.models[node.id]),
+                profile,
+                here,
+                registry,
+                catalogue,
+                functools.partial(_params, node.node),
             )
         except (NoBackend, NoDevice) as err:
             raise type(err)(f"node {node.id!r}: {err}") from err
@@ -155,11 +162,8 @@ def place_nodes(
             )
         _check_input_bounds(node, spec, _entry(catalogue, plan.models[node.id]))
         _refuse_undeclared(node.node, registry)
-        params = _params(node.node, placement.backend)
         formation = fixed_formation(placement.backend, spec)
-        placed[node.id] = replace(
-            placement, backend_params=params, **request_components(placement.backend, spec, formation)
-        )
+        placed[node.id] = replace(placement, **request_components(placement.backend, spec, formation))
     return placed
 
 
