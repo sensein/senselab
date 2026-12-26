@@ -51,7 +51,12 @@ class RegularizeParams(TaskParams):
     )
 
 
-@task(name="signal.regularize", version="2", kind="transform")
+@task(
+    name="signal.regularize",
+    version="2",
+    kind="transform",
+    input_forms={"recording": "senselab.signal.tasks.forms:with_gap"},
+)
 class Regularize:
     """The one irregular group of a recording, linearly interpolated onto a grid at `rate` from its first timestamp.
 
