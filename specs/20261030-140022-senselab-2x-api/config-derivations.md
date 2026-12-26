@@ -1645,8 +1645,24 @@ given there is refused, and the resolved params stay valid when a worker reads t
 32 windows of one text in a forward pass, 1.x's default `batch_size`. It bounds a pass at 32 x 512 = 16 384 tokens however
 long the text is. It shapes speed and memory, not scores: short windows are padded on the right and masked, and one pass
 against one window per pass differed by under 1e-6 on both models on CPU (11 windows of a LibriSpeech transcript), where
-the run config's `probability` threshold is 0.01. Windows of different texts never share a pass. The time and the peak
-memory of a full pass are not measured, so 32 is not fitted to a device.
+the run config's `probability` threshold is 0.01. A text of 36 windows, so one full pass, peaked at 1 054 MB of GPU memory
+for the sentiment model and 884 MB for the emotion model on an H100 (ORCD job 34656397), against 501 and 331 MB for a text
+of one 20-token window. Other values were not timed, so 32 is not fitted to a device.
+
+Windows of different texts never share a pass, so that a text's scores do not depend on what it is batched with; 1.x
+packed them. A single text costs what it did in 1.x, and many texts cost more. Warm ms per text, sentiment model, median
+of 5 calls (job 34656397, one H100, Xeon Platinum 8462Y+ with 8 threads; all texts of a row are of one length):
+
+| | 1 text, 1.x | 1 text, 2.x | 100 texts, 1.x | 100 texts, 2.x | slower at 100 |
+|---|---|---|---|---|---|
+| H100, 20 tokens | 6.8 | 5.4 | 0.33 | 5.2 | 15.5x |
+| H100, 512 tokens | 9.5 | 8.8 | 2.98 | 8.3 | 2.8x |
+| H100, 5000 tokens | 43 | 45 | 32 | 44 | 1.4x |
+| CPU, 20 tokens | 31 | 31 | 8.0 | 30 | 3.8x |
+| CPU, 512 tokens | 222 | 237 | 197 | 207 | 1.05x |
+
+The emotion model is 17x, 3.3x and 1.5x slower on the H100 at 100 texts. Peak GPU memory at 100 texts of 512 tokens is
+519 MB against 1 088 MB in 1.x. Packing windows of different texts is #863.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (text.classify)
 
