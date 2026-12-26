@@ -17,6 +17,7 @@ CLOCK_AGNOSTIC = {
     "signal.place": "maps each element's own clock onto the spans'",
     "signal.synchronize": "relates two clocks that are not one",
     "metrics.wer": "compares text",
+    "metrics.asr_accuracy_estimate": "compares text",
     "metrics.resample_error": "compares samples by position",
 }
 """Tasks with two or more clocked inputs whose backends compare no clock across them."""

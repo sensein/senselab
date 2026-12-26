@@ -1,0 +1,25 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# The calibration's name and version, which the estimate's basis carries.
+name: crisperwhisper2-turbo_vs_qwen3-asr-1.7b_ami
+version: 1
+# Hub ids of the recognisers it was fitted on: the one whose error rate is estimated, and the one compared with it.
+primary: nyralabs/CrisperWhisper2.0_turbo
+secondary: Qwen/Qwen3-ASR-1.7B
+# Normalised words removed from both transcripts before they are compared.
+filler_words: [uh, um, uhm, umm, er, erm, ah, eh, ehm, hm, hmm, mm, mhm]
+# Confidence below which a primary word counts as low.
+low_confidence_threshold: 0.45
+# estimated_wer = intercept + disagreement * d + one_minus_confidence * (1 - mean word confidence).
+with_confidence:
+  intercept: 0.0776
+  disagreement: 0.8791
+  one_minus_confidence: 0.1335
+  # Half-width of the interval times the square root of the number of primary words.
+  residual_quantile: 0.831
+# The same without a confidence term, for a primary transcript that has none.
+confidence_free:
+  intercept: 0.0833
+  disagreement: 0.9267
+  residual_quantile: 0.857
+# Nominal coverage of the interval.
+interval_coverage: 0.8
