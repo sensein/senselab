@@ -20,7 +20,8 @@
 #          step-facial-analysis.sh
 # Optional: REF_1X_SRC (clone source of the 1.x checkout; default CHECKOUT_SRC, else GitHub), SYNC_ARGS_1X (default
 # `--locked --all-extras`).
-# Results in $WORK_ROOT/results/orcd-facial-analysis-<tier>-<job>/: pytest.log, junit.xml, sync-1x.log.
+# Results in $WORK_ROOT/results/orcd-facial-analysis-<tier>-<job>/: pytest.log, junit.xml, sync-1x.log; on the GPU tier
+# also affect-memory.json, pytest-memory.log and junit-memory.xml.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: pytest exited 0, tests ran, none failed or errored.
 # The summary prints each passing test's output (-rP), which carries the largest differences from 1.x.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
@@ -122,4 +123,14 @@ uv run --no-sync pytest "${TESTS[@]}" -m "$MARKS" -p no:cacheprovider -q -rfEsxP
   --timeout=1800 --basetemp="$WORK/pytest-facial-analysis" -o log_cli=true --log-cli-level=WARNING \
   --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 STATUS=${PIPESTATUS[0]}
+# The affect worker's memory on 3 to 60 minutes of video, two faces in each frame, whether or not a test above failed.
+if [ "$TIER" = gpu ]; then
+  SENSELAB_FACIAL_AFFECT_MEMORY="$OUT/affect-memory.json" uv run --no-sync pytest \
+    "$VIDEO/facial_analysis_env_test.py::test_the_memory_of_affect_is_written_for_calls_of_growing_length" -m "$MARKS" \
+    -p no:cacheprovider -q -rfEsxP --timeout=7200 --basetemp="$WORK/pytest-affect-memory" \
+    --junitxml="$OUT/junit-memory.xml" 2>&1 | tee "$OUT/pytest-memory.log"
+  MEMORY_STATUS=${PIPESTATUS[0]}
+  [ -s "$OUT/affect-memory.json" ] || { echo "the affect worker's memory was not measured"; MEMORY_STATUS=1; }
+  [ "$STATUS" != 0 ] || STATUS=$MEMORY_STATUS
+fi
 orcd_driver suite --out "$WORK/verdict.json" --tier "$TIER" --junit "$OUT/junit.xml" --status "$STATUS"

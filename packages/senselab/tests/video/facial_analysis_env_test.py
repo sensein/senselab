@@ -4,6 +4,8 @@ The call is two tiles on a dark canvas: a photograph of a person's head, moving 
 last third the second tile is plain gray, a camera turned off. Each task runs on it once: the tests share what it gave.
 """
 
+import json
+import os
 import pickle
 import platform
 import signal
@@ -21,6 +23,7 @@ import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.video.tasks.tiles.opencv_backend  # noqa: F401 - these declare the backends
 from senselab.video.tasks import gaze
 from senselab.video.tasks.facial_affect.settings import packaged_settings
+from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -28,6 +31,7 @@ from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
 from senselab_core.testing.golden import reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
+from senselab_worker.units import NS_PER_S
 
 ROOT = Path(__file__).resolve().parents[4]
 PHOTO = ROOT / "src" / "tests" / "data_for_testing" / "pose_data" / "single_person.jpg"
@@ -40,6 +44,12 @@ FPS, FRAMES, OFF = 10, 45, 30
 TILES = ((4, 182), (644, 182))
 SIZE = (632, 356)
 """The drawn tiles: their left and top, and their width and height."""
+MEMORY_FILE = "SENSELAB_FACIAL_AFFECT_MEMORY"
+"""The environment variable naming the file the affect worker's memory is written to; unset, that test is skipped."""
+MEMORY_MINUTES = (3, 15, 30, 60)
+"""The lengths it is measured at."""
+MEMORY_EVERY = 10
+"""How many batches apart the figures within a run are."""
 CLOSE = {
     "geometry": {"deg": 3e-4, "cm": 0.0, "1": 5e-6, "s": 1e-9},
     "affect": {"deg": 2e-5, "1": 0.0, "s": 1e-9},
@@ -70,7 +80,7 @@ context.width, context.height, context.pix_fmt, context.bit_rate = 1280, 720, "y
 for i in range({FRAMES}):
     head = large[80 + i : 80 + i + height, 230 : 230 + width]
     canvas = numpy.full((720, 1280, 3), 26, numpy.uint8)
-    for (x, y), tile in zip({TILES}, (head, head[:, ::-1] if i < {OFF} else 120), strict=True):
+    for (x, y), tile in zip({TILES}, (head, head[:, ::-1] if i < int(sys.argv[3]) else 120), strict=True):
         canvas[y : y + height, x : x + width] = tile
     for packet in stream.encode(av.VideoFrame.from_ndarray(canvas, format="rgb24")):
         out.mux(packet)
@@ -78,6 +88,83 @@ for packet in stream.encode():
     out.mux(packet)
 out.close()
 """
+"""Encodes the call from the photograph; the second camera is on for as many frames as the last argument says."""
+LOOP = """
+import sys
+
+import av
+
+with av.open(sys.argv[1]) as given, av.open(sys.argv[2], "w") as out:
+    source = given.streams.video[0]
+    packets = [(bytes(p), p.pts, p.is_keyframe) for p in given.demux(source) if p.size]
+    assert packets[0][2]
+    stream = out.add_stream_from_template(source)
+    step = packets[1][1] - packets[0][1]
+    for i in range(int(sys.argv[3]) * len(packets)):
+        data, _, key = packets[i % len(packets)]
+        packet = av.Packet(data)
+        packet.stream, packet.time_base = stream, source.time_base
+        packet.pts = packet.dts = i * step
+        packet.is_keyframe = key
+        out.mux(packet)
+"""
+"""Writes the packets of a video several times over, one after the other."""
+MEMORY = """
+import json
+import pickle
+import resource
+import sys
+import time
+from pathlib import Path
+
+from senselab.video.tasks.facial_affect import pyfeat
+
+
+def held():
+    status = Path("/proc/self/status")
+    if not status.exists():
+        return {"peak_resident_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}
+    lines = dict(line.split(":", 1) for line in status.read_text().splitlines())
+    names = {"peak_resident_bytes": "VmHWM", "resident_bytes": "VmRSS", "resident_anonymous_bytes": "RssAnon"}
+    out = {name: int(lines[field].split()[0]) * 1024 for name, field in names.items()}
+    if cuda is not None:
+        out["device_allocated_bytes"] = cuda.memory_allocated()
+        out["device_peak_allocated_bytes"] = cuda.max_memory_allocated()
+        out["device_peak_reserved_bytes"] = cuda.max_memory_reserved()
+        free, total = cuda.mem_get_info()
+        out["whole_device_used_bytes"] = total - free
+    return out
+
+
+init, item, params = pickle.loads(Path(sys.argv[1]).read_bytes())
+state = pyfeat.load(init)
+torch = sys.modules["torch"]
+cuda = torch.cuda if init["device"] == "cuda" else None
+record = {"loaded": held(), "during": []}
+detect, crops, batches = state.model.detect, 0, 0
+
+
+def counted(given, threshold):
+    global crops, batches
+    found = detect(given, threshold)
+    crops, batches = crops + len(given), batches + 1
+    if batches % int(sys.argv[2]) == 1:
+        record["during"].append({"crops": crops, **held()})
+    return found
+
+
+state.model.detect = counted
+began = time.monotonic()
+[result] = pyfeat.handle(state, [item], params)
+assert "outputs" in result, result
+record |= {"seconds": time.monotonic() - began, "ended": held(), "crops": crops}
+affect = result["outputs"]["affect"]
+present = list(affect["value_names"]).index("face_present")
+record["rows"], record["faces"] = len(affect["values"]), int(sum(row[present] for row in affect["values"]))
+record["rows_bytes"] = 8 * len(affect["values"]) * len(affect["value_names"])
+print(json.dumps(record))
+"""
+"""Runs the affect worker's functions on one item and prints its memory: once loaded, every n batches and at the end."""
 ENCODE = """
 import sys
 
@@ -194,22 +281,27 @@ def _python(real_worker: RealWorkers, task: str) -> str:
     return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
 
 
-def _in_env(python: str, code: str, *args: object) -> str:
+def _in_env(python: str, code: str, *args: object, timeout: float = 1800) -> str:
     command = [python, "-I", "-c", code, *map(str, args)]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
+    done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
     assert done.returncode == 0, done.stderr[-2000:]
     return done.stdout
 
 
 def _given(runs: "Runs", task: str, directory: Path) -> Path:
-    """A file of what the worker of `task` gets: its init, an item of the call, and params of one frame a second."""
+    """What `_given_to` writes for an item of the call and one frame a second."""
+    return _given_to(runs.real_worker, task, runs.inputs, "1", directory)
+
+
+def _given_to(real_worker: RealWorkers, task: str, inputs: dict[str, Any], fps: str | None, directory: Path) -> Path:
+    """A file of what the worker of `task` gets: its init, an item of `inputs`, and params of `fps`."""
     [backend] = REGISTRY.backends(task)
     entry = packaged().catalogue.backend_entry(backend)
     assert entry is not None
-    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": runs.real_worker.device}
-    params = {"fps": "1", "backend_params": backend.params().model_dump(mode="json")}
+    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": real_worker.device}
+    params = {"fps": fps, "backend_params": backend.params().model_dump(mode="json")}
     given = directory / "given.pickle"
-    given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": runs.inputs}, params)))
+    given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": inputs}, params)))
     return given
 
 
@@ -234,7 +326,7 @@ class Runs:
         """The synthetic call, encoded in the env of `video.tiles`."""
         path = self._directory / "call.mp4"
         if "call" not in self._held:
-            _in_env(_python(self.real_worker, "video.tiles"), MAKE, PHOTO, path)
+            _in_env(_python(self.real_worker, "video.tiles"), MAKE, PHOTO, path, OFF)
             self._held["call"] = wire_form(video_io.open_video(path))
         return path
 
@@ -406,6 +498,33 @@ def test_the_affect_worker_does_not_import_the_gpl_package(runs: Runs, tmp_path:
     """A model load and one item leave `easing_functions`, which a drawing helper of py-feat uses, unloaded."""
     given = _given(runs, "video.facial_affect", tmp_path)
     assert _in_env(_python(runs.real_worker, "video.facial_affect"), IMPORTED, given).split()[-1] == "False"
+
+
+@pytest.mark.env
+@pytest.mark.model
+@pytest.mark.skipif(MEMORY_FILE not in os.environ, reason=f"{MEMORY_FILE} names no file for the figures")
+def test_the_memory_of_affect_is_written_for_calls_of_growing_length(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """One process per length, on the same frames over and over, two faces in each; the figures have no bound here."""
+    encoder, python = _python(real_worker, "video.tiles"), _python(real_worker, "video.facial_affect")
+    short, tiles = tmp_path / "short.mp4", dict.fromkeys(BOX, "px")
+    _in_env(encoder, MAKE, PHOTO, short, FRAMES)
+    boxes = [[*corner, *SIZE] for corner in TILES]
+    written = []
+    for minutes in MEMORY_MINUTES:
+        frames = minutes * 60 * FPS
+        path = tmp_path / f"{minutes}.mp4"
+        _in_env(encoder, LOOP, short, path, frames // FRAMES)
+        video = wire_form(video_io.open_video(path))
+        whole = [(0, frames * NS_PER_S // FPS)] * len(TILES)
+        rows = rows_wire(["T0", "T1"], whole, tiles, boxes, video["anchor"]["clock_id"], 1)
+        given = _given_to(real_worker, "video.facial_affect", {"video": video, "tiles": rows}, None, tmp_path)
+        found = json.loads(_in_env(python, MEMORY, given, MEMORY_EVERY, timeout=7200).splitlines()[-1])
+        rate = packaged_settings().max_fps
+        assert found["rows"] == found["crops"] == 2 * minutes * 60 * rate and found["faces"] >= 0.9 * found["rows"]
+        read = {"minutes": minutes, "file_bytes": path.stat().st_size, "video_frames": frames, "analysed_per_s": rate}
+        written.append({"device": real_worker.device, **read, **found})
+        Path(os.environ[MEMORY_FILE]).write_text(json.dumps(written, indent=1))
+        print({k: v for k, v in written[-1].items() if k != "during"})
 
 
 @pytest.mark.env
