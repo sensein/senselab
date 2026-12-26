@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, ValidationError, create_model
 from senselab_core.kernel._base import NonEmptyStr
 from senselab_core.kernel.declare import (
     SCHEMA_DIALECT,
+    WHOLE_KEY,
     BackendParams,
     BackendSpec,
     DeclaredParams,
@@ -39,7 +40,6 @@ from senselab_core.kernel.declare import (
     call_identity,
     check_canonical_params,
     declare_module,
-    differences,
     json_schema,
     kernel_types,
     merged,
@@ -169,7 +169,7 @@ def test_unknown_param_suggests(model: type[BaseModel]) -> None:
     """Task and backend params forbid unknown keys and name the close match, or list the known keys."""
     with pytest.raises(ValidationError, match="'windw'.*did you mean 'window'"):
         model.model_validate({"windw": 4})
-    with pytest.raises(ValidationError, match=r"'zzz'.*known params: \['window'\]"):
+    with pytest.raises(ValidationError, match=r"'zzz'.*known: \['window'\]"):
         model.model_validate({"zzz": 4})
     assert model.model_validate({"window": 4}).window == 4  # type: ignore[attr-defined]
 
@@ -177,6 +177,7 @@ def test_unknown_param_suggests(model: type[BaseModel]) -> None:
 class _Profile(DeclaredParams):
     preset: str
     crf: int = Field(ge=0)
+    note: str | None = None
 
 
 class _Settings(DeclaredParams):
@@ -191,7 +192,7 @@ PACKAGED = _Settings(
     threshold=0.5,
     fast=True,
     sizes=(1, 2),
-    profiles={"a": _Profile(preset="slow", crf=1), "b": _Profile(preset="fast", crf=2)},
+    profiles={"a": _Profile(preset="slow", crf=1), "b": _Profile(preset="fast", crf=2, note="packaged")},
     inner=_Profile(preset="mid", crf=3),
 )
 
@@ -230,6 +231,72 @@ def test_one_changed_value_of_a_block_leaves_the_others() -> None:
     assert PACKAGED.model_dump() == before
 
 
+class _Asked(DeclaredParams):
+    question: str
+    kinds: tuple[str, ...]
+    exceptions: tuple[str, ...] = ()
+
+
+class _Asks(BackendParams):
+    asked: _Asked = Field(
+        default=_Asked(question="q", kinds=("a",), exceptions=("not b",)), json_schema_extra={WHOLE_KEY: True}
+    )
+
+
+@pytest.mark.logic
+def test_an_omitted_optional_member_takes_the_packaged_value() -> None:
+    """A block filled from its default takes the packaged value of an optional member too."""
+    found = _Blocked.model_validate({"settings": {"profiles": {"b": {"preset": "fast", "crf": 2}}}})
+    assert found.settings.profiles["b"].note == "packaged"
+
+
+@pytest.mark.logic
+def test_a_block_declared_whole_takes_nothing_from_the_packaged_one() -> None:
+    """An omitted optional member is the member's own default, as in an instance; a missing part is named."""
+    given = {"question": "mine", "kinds": ("x",)}
+    assert _Asks.model_validate({"asked": given}).asked == _Asked(**given)
+    assert _Asks.model_validate({}).asked.exceptions == ("not b",)
+    for part, missing in (({"question": "mine"}, ["kinds"]), ({}, ["kinds", "question"])):
+        with pytest.raises(ValidationError) as raised:
+            _Asks.model_validate({"asked": part})
+        (error,) = raised.value.errors()
+        assert f"asked is given whole or not at all; missing: {missing}" in error["msg"]
+    with pytest.raises(ValidationError, match="unknown param 'kindz'.*did you mean 'kinds'"):
+        _Asks.model_validate({"asked": {"question": "mine", "kindz": ()}})
+
+
+@pytest.mark.logic
+def test_merged_replaces_a_block_the_model_declares_whole() -> None:
+    """With the params' model, layers of raw mappings keep a whole block whole, also inside another block."""
+    base = {"asked": {"question": "q", "exceptions": ("not b",)}, "gain": {"x": 1}}
+    top = {"asked": {"question": "mine"}, "gain": {"y": 2}}
+    assert merged(base, top, model=_Asks) == {"asked": {"question": "mine"}, "gain": {"x": 1, "y": 2}}
+    outer = create_model("_Outer", __base__=BackendParams, inner=(_Asks, _Asks()))
+    assert merged({"inner": base}, {"inner": top}, model=outer)["inner"]["asked"] == {"question": "mine"}
+
+
+@pytest.mark.logic
+def test_nested_settings_are_optional_in_the_schema_but_in_a_whole_block() -> None:
+    """The published schema takes and refuses what the params do."""
+    registry = Registry()
+    registry.add_task(_task())
+    registry.add_backend(_backend(name="blocked", params=_Blocked))
+    registry.add_backend(_backend(name="asks", params=_Asks))
+    schemas = json_schema(registry.spec("t.measure"), registry)["backend_params"]
+    cases: list[dict[str, Any]] = [{}, {"settings": {"profiles": {"b": {"crf": 1}}}}, {"settings": {}}]
+    for taken in cases:
+        jsonschema.validate(taken, schemas["blocked"])
+        _Blocked.model_validate(taken)
+    jsonschema.validate({"asked": {"question": "q", "kinds": ["a"]}}, schemas["asks"])
+    for name, refused in (
+        ("blocked", {"settings": {"inner": {"crv": 1}}}),
+        ("blocked", {"required": {"crf": 1}}),
+        ("asks", {"asked": {"question": "q"}}),
+    ):
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(refused, schemas[name])
+
+
 @pytest.mark.logic
 def test_a_block_without_a_default_must_be_whole() -> None:
     """A block whose default is None has nothing to fill it from."""
@@ -242,8 +309,8 @@ def test_a_block_without_a_default_must_be_whole() -> None:
     ("given", "where", "name", "close", "known"),
     [
         ({"threshold_": 1}, "settings", "threshold_", "threshold", ["fast", "inner", "profiles", "sizes", "threshold"]),
-        ({"inner": {"crv": 1}}, "settings.inner", "crv", "crf", ["crf", "preset"]),
-        ({"profiles": {"a": {"crv": 1}}}, "settings.profiles.a", "crv", "crf", ["crf", "preset"]),
+        ({"inner": {"crv": 1}}, "settings.inner", "crv", "crf", ["crf", "note", "preset"]),
+        ({"profiles": {"a": {"crv": 1}}}, "settings.profiles.a", "crv", "crf", ["crf", "note", "preset"]),
     ],
 )
 def test_an_unknown_name_in_a_block_is_refused(
@@ -256,7 +323,7 @@ def test_an_unknown_name_in_a_block_is_refused(
     assert ".".join(map(str, error["loc"])) == where
     assert f"unknown param {name!r}" in error["msg"]
     assert f"did you mean {close!r}?" in error["msg"]
-    assert f"known params: {known}" in error["msg"]
+    assert f"known: {known}" in error["msg"]
 
 
 @pytest.mark.logic
@@ -267,19 +334,6 @@ def test_merged_lays_one_mapping_over_another() -> None:
     before = copy.deepcopy((base, top))
     assert merged(base, top) == {"a": {"x": 1, "y": [9]}, "b": None, "c": 3, "d": {"z": 1}}
     assert (base, top) == before
-
-
-@pytest.mark.logic
-def test_differences_lists_the_changed_values_of_a_block() -> None:
-    """Each changed value is listed by its path with the default; a named default is not."""
-    given = {"settings": {"threshold": 0.5, "fast": False, "profiles": {"b": {"crf": 20}}}}
-    assert differences(_Blocked.model_validate(given)) == {
-        "settings.fast": (False, True),
-        "settings.profiles.b.crf": (20, 2),
-    }
-    assert differences(_Blocked()) == {}
-    whole = _Blocked.model_validate({"required": {"preset": "x", "crf": 1}})
-    assert differences(whole) == {"required": (_Profile(preset="x", crf=1), None)}
 
 
 class _Size(Enum):
@@ -299,6 +353,7 @@ class _Kinds(TaskParams):
     size: _Size = _Size.SMALL
     boxes: tuple[tuple[int, int], ...] = ()
     weights: dict[str, float] = {}
+    weights_in_order: tuple[float, ...] | None = None
 
 
 @pytest.mark.logic
@@ -318,12 +373,16 @@ class _Kinds(TaskParams):
         ({"zero": False}, "takes 0, got False"),
         ({"level": "8"}, "takes 'auto' or a number, got '8'"),
         ({"level": True}, "takes 'auto' or a number, got True"),
-        ({"text": True}, "takes text or a number, got True; quote it to give text"),
+        ({"text": True}, "takes text or a number, got True"),
         ({"language": False}, "takes text or None, got False; quote it to give text"),
         ({"mode": False}, "takes 'yes' or 'no', got False; quote it to give text"),
         ({"size": False}, "got False; quote it to give text"),
         ({"boxes": [[1, 2], [3, "4"]]}, "[1][1] takes an integer, got '4'"),
         ({"weights": {"a": True}}, "['a'] takes a number, got True"),
+        ({"weights_in_order": {True}}, "takes a list, got a set"),
+        ({"weights_in_order": frozenset({1.0})}, "takes a list, got a frozenset"),
+        ({"weights_in_order": (x for x in (True,))}, "takes a list, got a generator"),
+        ({"boxes": [{1, 2}]}, "boxes[0] takes a list, got a set"),
     ],
 )
 def test_a_value_of_the_wrong_kind_is_refused(given: dict[str, Any], message: str) -> None:
@@ -333,6 +392,7 @@ def test_a_value_of_the_wrong_kind_is_refused(given: dict[str, Any], message: st
     (error,) = raised.value.errors()
     assert error["loc"] == tuple(given)
     assert message in error["msg"]
+    assert ("quote it" in error["msg"]) == ("quote it" in message)
 
 
 @pytest.mark.logic
@@ -396,7 +456,7 @@ def test_backend_params_validated_per_backend() -> None:
     registry.add_backend(_backend(name="chunk", params=_Chunk))
     beam, chunk = registry.backends("t.measure")
     assert beam.params.model_validate({"beam": 4}) == _Beam(beam=4)
-    with pytest.raises(ValidationError, match="'beam'.*known params: \\['chunk_s'\\]"):
+    with pytest.raises(ValidationError, match="'beam'.*known: \\['chunk_s'\\]"):
         chunk.params.model_validate({"beam": 4})
     with pytest.raises(NonCanonicalParams, match="_Generated.field"):
         registry.add_backend(
@@ -810,6 +870,7 @@ class _Rich(TaskParams):
     window: Annotated[int, Field(ge=1)] = 3
     pair: tuple[int, str] = (1, "a")
     weights: dict[str, float] = {}
+    weights_in_order: tuple[float, ...] | None = None
     inner: _Inner = _Inner()
 
 

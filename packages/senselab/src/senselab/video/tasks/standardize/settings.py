@@ -5,7 +5,8 @@ from functools import cache
 from importlib import resources
 
 from pydantic import Field, field_validator
-from senselab_core.kernel.declare import DeclaredParams, refuse_unknown
+from senselab_core.kernel._base import refuse_unknown
+from senselab_core.kernel.declare import DeclaredParams
 from senselab_core.runtime.config import load_yaml
 
 SETTINGS_FORMAT = "standardize-settings@1.0"

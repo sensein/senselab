@@ -4,13 +4,14 @@ import json
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 from pydantic import ValidationError
 from senselab.video.tasks.standardize import ffmpeg as worker
 from senselab.video.tasks.standardize import ffmpeg_backend  # noqa: F401 - declares the backends
 from senselab.video.tasks.standardize.api import StandardizeParams
 from senselab.video.tasks.standardize.settings import StandardizeSettings, packaged_settings
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, json_schema
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import RunConfig
@@ -118,7 +119,9 @@ def test_one_setting_is_changed_by_naming_it_alone() -> None:
     packaged = packaged_settings().model_dump()
     packaged["profiles"]["transient"]["crf"] = 20
     assert changed.model_dump()["settings"] == packaged
-    with pytest.raises(ValidationError, match="'transiant'; did you mean 'transient'.*known profiles: \\['archival'"):
+    published = json_schema(REGISTRY.spec(TASK), REGISTRY)["backend_params"]["libx264"]
+    jsonschema.validate({"settings": {"threads": 2}}, published)
+    with pytest.raises(ValidationError, match="'transiant'; did you mean 'transient'.*known: \\['archival'"):
         model.model_validate({"settings": {"profiles": {"transiant": {"crf": 20}}}})
 
 

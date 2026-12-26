@@ -11,7 +11,7 @@ with `key_builder` (default `call_identity_of`): `key_deterministic`; `key_chang
 `key_ignores_<field>`; `key_ignores_<field>` for every other `Placement` field and every
 `ExecutionContext` field (none is a `CallIdentity` field); `key_independent_of_hash_seed`; and
 `content_fault_isolated`, which runs the backend's worker on its load stub. Each param of the task or the backend whose
-default is a `DeclaredParams` adds `block_<param>_filled`.
+default is a `DeclaredParams` adds `block_<param>_given`.
 
 `backend_license` derives the backend's code license from `lock_records(backend)` and checks every package record
 and the result against the license table; it is skipped when no `lock_records` is given.
@@ -49,13 +49,14 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
     PROBE_KEY,
+    WHOLE_KEY,
     BackendSpec,
     DeclaredParams,
     Registry,
     TaskParams,
     TaskSpec,
     backend_label,
-    differences,
+    blocks,
     kernel_types,
     list_item,
 )
@@ -76,7 +77,6 @@ from senselab_core.testing.synth_video import AVI_FPS, VIDEO_ALIGN, contract_fra
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
-D = TypeVar("D", bound=DeclaredParams)
 KeyBuilder = Callable[[Call, Placement], CallIdentity]
 """`call_identity_of`'s call shape."""
 
@@ -456,8 +456,8 @@ def contract_cases(
                 for case, fn in _backend_cases(backend, key_builder, hash_seed_timeout_s, lock_records)
             ]
             cases += [
-                (f"{label}::block_{name}_filled", functools.partial(_block_filled, key_builder, name, task, backend))
-                for name in (*_blocks(task.params), *_blocks(backend.params))
+                (f"{label}::block_{name}_given", functools.partial(_block_given, key_builder, name, task, backend))
+                for name in (*blocks(task.params), *blocks(backend.params))
             ]
     return cases
 
@@ -791,56 +791,85 @@ def _others(value: object) -> list[object]:
     return [value + "~"] if isinstance(value, str) else []
 
 
-def _blocks(model: type[BaseModel]) -> dict[str, DeclaredParams]:
-    """Return the default of each param of `model` whose default is a `DeclaredParams`."""
-    defaults = {n: f.get_default(call_default_factory=True) for n, f in model.model_fields.items()}
-    return {n: d for n, d in defaults.items() if isinstance(d, DeclaredParams)}
-
-
-def _block_filled(build: KeyBuilder, name: str, task: TaskSpec, backend: BackendSpec) -> None:
-    """Check the block `name` of `task`'s or `backend`'s params.
-
-    Leaving it out, naming one default of it and giving it whole are one key; one changed value is another key and the
-    one difference; an unknown name, and a boolean for a number, are refused at their path.
-    """
+def _block_given(build: KeyBuilder, name: str, task: TaskSpec, backend: BackendSpec) -> None:
+    """Check the block `name` of `task`'s or `backend`'s params (`_check_block`)."""
     call, placement = base_call(task, backend)
-    if name in _blocks(task.params):
+    if name in blocks(task.params):
         _check_block(name, call.params, lambda p: build(replace(call, params=p), placement).digest())
-    if name in _blocks(backend.params):
+    if name in blocks(backend.params):
         _check_block(
             name, placement.backend_params, lambda p: build(call, replace(placement, backend_params=p)).digest()
         )
 
 
-def _check_block(name: str, params: D, key_of: Callable[[D], str]) -> None:
-    model, default = type(params), _blocks(type(params))[name]
+def _check_block(name: str, params: P, key_of: Callable[[P], str]) -> None:
+    """Check that the block `name` given whole or left out is one key, that a changed value is another, and its errors.
+
+    A value left out of a filled block, an optional one too, is the packaged one. A block declared whole refuses a
+    missing part, and an optional one left out is the member's own default.
+    """
+    model, default = type(params), blocks(type(params))[name]
     others = params.model_dump(mode="json", exclude={name})
+    whole = default.model_dump(mode="json")
+    is_whole = WHOLE_KEY in model.model_json_schema()["properties"][name]
 
-    def given(path: tuple[str, ...], value: object) -> D:
-        for part in reversed(path):
-            value = {part: value}
-        return model.model_validate({**others, name: value})
+    def given(block: Mapping[str, Any]) -> P:
+        return model.model_validate({**others, name: block})
 
-    block = default.model_dump(mode="json")
     key = key_of(model.model_validate(others))
-    assert key_of(given((), block)) == key, f"{name} given whole is another key"
+    assert key_of(given(whole)) == key, f"{name} given whole is another key"
     varied = set[str]()
-    for path, value in _leaves(block):
+    for path, value in _leaves(whole):
         at = ".".join((name, *path))
-        assert key_of(given(path, value)) == key, f"naming the default of {at} is another key"
+        rest = _with(whole, path)
+        if is_whole:
+            _check_part_of_whole(given, rest, path, at, default)
+        else:
+            assert key_of(given(_with({}, path, value))) == key, f"naming the default of {at} is another key"
+            assert key_of(given(rest)) == key, f"{at} left out is not the packaged value"
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            _refused(functools.partial(given, path, True), at, "got True")
+            _refused(functools.partial(given, _with(whole, path, True)), at, "got True")
         for other in _others(value):
             try:
-                changed = given(path, other)
+                changed = given(_with(whole, path, other))
             except ValidationError:
                 continue
             varied.add(at)
             assert key_of(changed) != key, f"changing {at} did not change the key"
-            assert set(differences(changed)) - set(differences(params)) == {at}, f"differences does not list {at} alone"
     assert varied, f"no value of {name} can be varied generically"
     unknown = f"{next(iter(type(default).model_fields))}_"
-    _refused(functools.partial(given, (unknown,), 0), name, f"unknown param {unknown!r}; did you mean")
+    _refused(functools.partial(given, {**whole, unknown: 0}), name, f"unknown param {unknown!r}; did you mean")
+
+
+def _check_part_of_whole(
+    given: Callable[[Mapping[str, Any]], BaseModel],
+    rest: Mapping[str, Any],
+    path: tuple[str, ...],
+    at: str,
+    default: DeclaredParams,
+) -> None:
+    """Check what a whole block makes of the member `path` left out of it, when it is a part of the block itself."""
+    if len(path) > 1:
+        return
+    (part,), name = path, at.partition(".")[0]
+    field = type(default).model_fields[part]
+    if field.is_required():
+        _refused(functools.partial(given, rest), name, f"whole or not at all; missing: {[part]}")
+    else:
+        found = getattr(getattr(given(rest), name), part)
+        assert found == field.get_default(call_default_factory=True), f"{at} left out is not its own default"
+
+
+_LEFT_OUT: Final = object()
+
+
+def _with(block: Mapping[str, Any], path: tuple[str, ...], value: object = _LEFT_OUT) -> dict[str, Any]:
+    """Return `block` with the member at `path` set to `value`, or left out."""
+    head, *tail = path
+    if tail:
+        return {**block, head: _with(block.get(head, {}), tuple(tail), value)}
+    rest = {k: v for k, v in block.items() if k != head}
+    return rest if value is _LEFT_OUT else {**rest, head: value}
 
 
 def _refused(build: Callable[[], object], at: str, message: str) -> None:

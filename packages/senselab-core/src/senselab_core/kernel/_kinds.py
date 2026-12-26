@@ -3,15 +3,15 @@
 import numbers
 import types
 import typing
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from enum import Enum
 from typing import Annotated, Any, Literal, Union
 
 import numpy
 
-SEQUENCES: frozenset[object] = frozenset({list, tuple})
-MAPPINGS: frozenset[object] = frozenset({dict, Mapping, typing.Mapping})
-UNIONS: frozenset[object] = frozenset({Union, types.UnionType})
+SEQUENCES: tuple[object, ...] = (list, tuple)
+MAPPINGS: tuple[object, ...] = (dict, Mapping, typing.Mapping)
+UNIONS: tuple[object, ...] = (Union, types.UnionType)
 """The origins of the annotations a param's list, mapping and union may have."""
 
 _BOOLEANS = (bool, numpy.bool_)
@@ -35,14 +35,19 @@ def _alternatives(t: object) -> list[object]:
 def wrong_kind(t: object, value: object) -> str | None:
     """Return where in `value` a scalar is of a kind its place in the annotation `t` does not take, else None.
 
-    A place that takes neither a number nor a boolean is judged for a boolean only.
+    A place that takes neither a number nor a boolean is judged for a boolean only. A list
+    is given as a list or a tuple: a set has no order and a generator is read once.
     """
     options = _alternatives(t)
     if isinstance(value, (*_BOOLEANS, numbers.Number, str, bytes)):
         if _takes(options, value):
             return None
-        quote = "; quote it to give text" if isinstance(value, _BOOLEANS) and any(map(_is_text, options)) else ""
-        return f" takes {' or '.join(map(_named, options))}, got {value!r}{quote}"
+        numeric = any(option in (int, float) for option in options)
+        quote = isinstance(value, _BOOLEANS) and any(map(_is_text, options)) and not numeric
+        return f" takes {' or '.join(map(_named, options))}, got {value!r}{'; quote it to give text' * quote}"
+    listed = any(typing.get_origin(option) in SEQUENCES for option in options)
+    if listed and isinstance(value, Iterable) and not isinstance(value, (list, tuple, Mapping)):
+        return f" takes a list, got a {type(value).__name__}"
     refusals = [_wrong_member(option, value) for option in options if _holds(option, value)]
     return refusals[0] if refusals and None not in refusals else None
 

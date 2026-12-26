@@ -242,6 +242,19 @@ def closest(word: str, known: Iterable[str], n: int = SUGGESTIONS) -> list[str]:
     return difflib.get_close_matches(word, sorted(known), n=n)
 
 
+def refuse_unknown(what: str, given: Iterable[object], known: Iterable[str], prefix: str = "") -> None:
+    """Refuse the first name of `given` that is not in `known`; `what` says what the names are.
+
+    Raises:
+        ValueError: naming it after `prefix`, the closest known name and every known one.
+    """
+    names = sorted(known)
+    for key in sorted(set(given) - set(names), key=str):
+        close = closest(str(key), names, n=1)
+        hint = f"; did you mean {close[0]!r}?" if close else ""
+        raise ValueError(f"unknown {what} {prefix + str(key)!r}{hint}; known: {names}")
+
+
 def thawed(value: object, walk: Walk | None = None) -> Any:  # noqa: ANN401
     """Return `value` with every `Mapping` as a `dict` and every `list` or `tuple` as a `list`.
 
