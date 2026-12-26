@@ -7,6 +7,7 @@ import struct
 import sys
 import types
 from collections.abc import Iterator, Sequence
+from enum import IntFlag
 from fractions import Fraction
 from typing import Any, Protocol
 
@@ -19,6 +20,12 @@ CHANNELS = 2
 
 class Error(Exception):
     """The stand-in's `av.error.FFmpegError`."""
+
+
+class Disposition(IntFlag):
+    """The one of PyAV's stream dispositions that is read: a picture attached to the file, such as a cover."""
+
+    attached_pic = 1024
 
 
 class Layout:
@@ -41,12 +48,13 @@ class Stream:
     """A stream of `index` and `kind` (`"video"`, `"audio"`, ...), with PyAV's stream fields; others go to its codec."""
 
     def __init__(self, index: int, kind: str, **fields: Any) -> None:  # noqa: ANN401 - a stream's fields
-        """Make the stream; `start_time`, `duration`, `time_base`, `average_rate` and `frames` are its own."""
+        """Make the stream; its own are its times, rates and base, `frames` and `disposition`."""
         self.index, self.type = index, kind
         self.start_time, self.duration = fields.pop("start_time", None), fields.pop("duration", None)
         self.time_base = fields.pop("time_base", Fraction(1, 1000))
         self.average_rate, self.frames = fields.pop("average_rate", None), fields.pop("frames", 0)
         self.guessed_rate, self.base_rate = fields.pop("guessed_rate", None), fields.pop("base_rate", None)
+        self.disposition = fields.pop("disposition", Disposition(0))
         self.codec_context = Context(fields.pop("codec", "c"), **fields)
 
 
@@ -128,7 +136,11 @@ def install(monkeypatch: Patcher, opened: Container | None) -> None:
         return opened
 
     fake = types.SimpleNamespace(
-        open=open_, error=types.SimpleNamespace(FFmpegError=Error), AudioResampler=Resampler, __version__="0.0"
+        open=open_,
+        error=types.SimpleNamespace(FFmpegError=Error),
+        AudioResampler=Resampler,
+        __version__="0.0",
+        stream=types.SimpleNamespace(Disposition=Disposition),
     )
     Resampler.built = []
     monkeypatch.setitem(sys.modules, "av", fake)

@@ -61,6 +61,46 @@ data[at : at + 36] = struct.pack(">9i", a, b, 0, c, d, 0, 0, 0, 1 << 30)
 open(path, "wb").write(data)
 """
 """Writes a lossless video of four colors, then states the display matrix in its track header."""
+STATE = """
+import json
+import sys
+from fractions import Fraction
+
+import av
+import numpy
+
+SEI = {"libx264": ("06", "0a"), "libx265": ("4e01", "18")}  # the NAL unit's header, and the message's last byte
+path, codec, stated = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+out = av.open(path, "w")
+stream = out.add_stream(codec, rate=10, options={"g": "4", "bf": "0", "x265-params": "keyint=4:bframes=0:log-level=0"})
+stream.width, stream.height, stream.pix_fmt = 320, 240, "yuv420p"
+image = numpy.zeros((240, 320, 3), numpy.uint8)
+image[:120, :160], image[:120, 160:] = (220, 20, 20), (20, 200, 20)
+image[120:, :160], image[120:, 160:] = (20, 20, 220), 230
+packets = []
+for i in range(12):
+    frame = av.VideoFrame.from_ndarray(image, format="rgb24")
+    frame.pts, frame.time_base = i, Fraction(1, 10)
+    packets += stream.encode(frame)
+for packet in [*packets, *stream.encode()]:
+    if packet.dts is None:
+        continue
+    data, degrees = bytes(packet), stated.get(str(round(packet.pts * packet.time_base * 10)))
+    if degrees is not None:
+        header, last = SEI[codec]
+        turn = {0: "0000", 90: "0800", 180: "1000", 270: "1800"}[degrees]
+        data = bytes.fromhex("00000001" + header + "2f03" + turn + last + "80") + data
+    made = av.Packet(data)
+    made.pts, made.dts, made.time_base = packet.pts, packet.dts, packet.time_base
+    made.stream, made.is_keyframe = stream, packet.is_keyframe
+    out.mux(made)
+out.close()
+"""
+"""Writes a video of 12 frames, a keyframe every fourth, that states a rotation in its stream at the frames named.
+
+The message is the display orientation SEI of H.264 and HEVC (payload 47): not cancelled, no mirroring, 16 bits of the
+turn counterclockwise, and that it persists.
+"""
 LOOK = """
 import json
 import sys
@@ -79,6 +119,81 @@ def quarters(image):
 form, params = json.loads(sys.argv[1]), json.loads(sys.argv[2])
 item, seen = {"id": "a", "inputs": {"video": form}}, []
 """
+STATED = (
+    LOOK
+    + """
+import av
+from senselab.multimodal import frames
+from senselab_worker import container
+from senselab_worker.faults import UnsupportedInput
+from senselab_worker.files import clip_wire
+
+reader, span = frames.PyAvFrames(), (500_000_000, 1_200_000_000)
+stated = [f.side_data.get("DISPLAYMATRIX") is not None for f in av.open(form["source"]).decode(video=0)]
+found = {"stated": stated, "rotation": container.probe(open(form["source"], "rb"))[0]["rotation"]}
+
+
+def seen(video):
+    given = []
+    reader.visit(video, lambda i, t, frame: given.append(quarters(frames.rgb(frame))) or True)
+    return given
+
+
+def late():
+    [(times, root)] = reader.roots(form, [span])
+    return seen({**clip_wire(form, span, root, None), "stamp": form["stamp"]})
+
+
+for name, read in {"whole": lambda: seen(form), "late": late}.items():
+    try:
+        found[name] = read()
+    except UnsupportedInput as error:
+        found[name] = str(error)
+print(json.dumps(found))
+"""
+)
+COVERED = """
+import io
+import json
+import struct
+import sys
+
+import av
+import numpy
+from senselab_worker import container
+
+
+class Counted(io.FileIO):
+    taken = 0
+
+    def read(self, size=-1):
+        data = super().read(size)
+        self.taken += len(data)
+        return data
+
+
+path = sys.argv[1]
+out = av.open(path, "w")
+sound = out.add_stream("pcm_s16le", rate=48000, layout="mono")
+cover = out.add_stream("png", rate=1)
+cover.width, cover.height, cover.pix_fmt = 64, 48, "rgb24"
+cover.disposition = av.stream.Disposition.attached_pic
+[picture] = [*cover.encode(av.VideoFrame.from_ndarray(numpy.zeros((48, 64, 3), numpy.uint8))), *cover.encode()][:1]
+out.mux(picture)
+for i in range(60):
+    frame = av.AudioFrame.from_ndarray(numpy.zeros((1, 48000), numpy.int16), format="s16", layout="mono")
+    frame.rate, frame.pts = 48000, i * 48000
+    out.mux(sound.encode(frame))
+out.mux(sound.encode())
+out.close()
+found = {}
+for name, read in {"streams": container.streams, "probe": container.probe}.items():
+    source = Counted(path)
+    found[name] = {"video": [s for s in read(source) if s["kind"] == "video"], "taken": source.taken}
+    [found[name]["video"][0].pop(k) for k in ("frame_rate",)]
+print(json.dumps(found))
+"""
+"""Reads the streams of a minute of sound with a cover, and counts the bytes read."""
 READER = (
     LOOK
     + """
@@ -295,3 +410,43 @@ def test_a_clip_of_a_rotated_video_is_told_from_the_upright_ones(real_worker: Re
     assert plain["size"] == [64, 48] and turned["size"] == [48, 64], found
     assert plain["root"] != turned["root"] and plain["windows"] == turned["windows"]
     assert all("display matrix" in error for error in found["no"]["errors"])
+
+
+@pytest.mark.parametrize("codec", ["libx264", "libx265"])
+def test_a_rotation_stated_in_the_stream_holds_between_the_frames_that_state_it(
+    real_worker: RealWorkers, tmp_path: Path, codec: str
+) -> None:
+    """A message on some keyframes turns every frame, also after a seek past it; another rotation later is refused.
+
+    PyAV shows the message of H.264 on the frames that carry it, and that of HEVC on those after it as well.
+    """
+    python = _python(real_worker, "video.sample_frames")
+
+    def read(name: str, stated: dict[int, int]) -> dict[str, Any]:
+        path = tmp_path / f"{name}.mkv"
+        _in_env(python, STATE, str(path), codec, json.dumps(stated))
+        video = video_io.open_video(path)
+        form = json.dumps(wire_form(video.model_copy(update={"stamp": video_io.stamp(video.source)})))
+        found = json.loads(_in_env(python, STATED, form, "{}"))
+        if codec == "libx264":
+            assert [i for i, has in enumerate(found["stated"]) if has] == list(stated), found
+        return dict(found)
+
+    for name, stated in {"each keyframe": {0: 90, 4: 90, 8: 90}, "once": {0: 90}}.items():
+        found = read(name, stated)
+        assert found["rotation"] == 90
+        assert found["whole"] == [[UPRIGHT[90], 240, 320]] * 12 and found["late"] == [[UPRIGHT[90], 240, 320]] * 7
+    found = read("changed", {0: 90, 8: 270})
+    assert "rotation changes from 90 to 270" in found["whole"] and "rotation changes" in found["late"]
+
+
+def test_a_cover_is_not_decoded_and_the_sound_behind_it_is_not_read(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """The streams of a long recording with a cover are told from its header; the cover has no upright size."""
+    python = _python(real_worker, "multimodal.demux")
+    path = tmp_path / "covered.mp4"
+    found = json.loads(_in_env(python, COVERED, str(path)))
+    assert path.stat().st_size > 5_000_000
+    for told in found.values():
+        [cover] = told["video"]
+        assert cover["stored_width"] == 64 and cover.get("rotation") is None
+        assert told["taken"] < path.stat().st_size / 4

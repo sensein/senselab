@@ -70,7 +70,7 @@ def test_probe_gives_each_stream_in_nanoseconds_on_the_containers_timeline(monke
         ((1, 0, 0, -1), (None, None, None)),
         ((0, -1, -1, 0), (None, None, None)),
         ((0.866, -0.5, 0.5, 0.866), (None, None, None)),
-        ((0, 0, 0, 0), (None, None, None)),
+        ((0, 0, 0, 0), (0, 640, 480)),
     ],
 )
 def test_a_videos_size_is_that_of_its_upright_frames(
@@ -83,6 +83,22 @@ def test_a_videos_size_is_that_of_its_upright_frames(
     [video] = container.probe(io.BytesIO())
     assert (video["rotation"], video["width"], video["height"]) == expected
     assert (video["stored_width"], video["stored_height"]) == (640, 480)
+
+
+def test_streams_are_read_without_a_decode_and_a_cover_is_never_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`streams` decodes nothing, and `probe` leaves an attached picture without an upright size."""
+
+    class Sealed(Container):
+        def decode(self, stream: Stream) -> Any:  # noqa: ANN401 - never returns
+            raise AssertionError(f"stream {stream.index} was decoded")
+
+    cover = Stream(0, "video", codec="mjpeg", width=2, height=4, disposition=fake_av.Disposition.attached_pic)
+    install(monkeypatch, Sealed([cover, Stream(1, "video", codec="h264", width=6, height=8)], []))
+    first, second = container.streams(io.BytesIO())
+    assert [first["stored_width"], second["stored_width"]] == [2, 6] and "rotation" not in second
+    install(monkeypatch, Sealed([cover], []))
+    [found] = container.probe(io.BytesIO())
+    assert (found["rotation"], found["width"], found["height"], found["stored_width"]) == (None, None, None, 2)
 
 
 def test_a_video_no_frame_of_which_decodes_is_probed_without_an_upright_size(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1270,17 +1270,25 @@ An encode may take 12 hours (43200 s) and a probe one hour: 1.x's bounds, which 
 
 ## packages/senselab/src/senselab/multimodal/frames.py (#921)
 
-The rotation a file states reaches every decoded frame as FFmpeg's display matrix. PyAV's `frame.rotation` is not enough: it is -180 for a frame mirrored left to
+The rotation a file states reaches a decoded frame as FFmpeg's display matrix. PyAV's `frame.rotation` is not enough: it is -180 for a frame mirrored left to
 right and 0 for one mirrored top to bottom. So the signs of the matrix's four turning values decide, and only the four quarter turns are accepted.
+A matrix of zeros turns nothing, as in FFmpeg.
+
+The rotation is the stream's, not a frame's. A matrix in the track header is on every frame, but H.264 can state the rotation in a message at keyframes (display orientation
+SEI), and PyAV shows it on those frames alone. So the first frame's rotation holds until another is stated. A read that seeks decodes the stream's first frame before
+it, as the keyframe it lands on may not state it. FFmpeg's program shows the whole of such a file by its first frame, also when a later message states another rotation; here
+that is refused, since the frames' true rotation is then not one. A change before a seek's landing that is not stated again after it is not seen.
 
 The stored pixels are not turned; only the RGB read from them is. A turned 4:2:2 frame has no 4:2:2 form (FFmpeg gives 4:4:4), so turning the stored planes would
 make the root depend on a conversion. The rotation is named with the pixel layout in the digested stream's header instead, so an upright and a rotated file with equal stored
-pixels have two roots, and a file without a rotation keeps its root. The RGB frames equal FFmpeg's `transpose` of the same RGB frame exactly.
+pixels have two roots, and a file without a rotation keeps its root.
+The root of a clip of a rotated file changed with this, and a clip made before it holds the root of an upright twin; so the identity's tag went up, to `video-frames@7`, and the stored
+results of every clip are computed once more. The RGB frames equal FFmpeg's `transpose` of the same RGB frame exactly.
 
 The reader ignores a pixel aspect ratio other than 1:1, before and after this change: sizes are counts of pixels, and the turn swaps them.
 
 A refusal does not name `video.standardize` for a frame mirrored top to bottom: FFprobe reports its rotation as 0, so a file that already conforms is copied with its matrix.
-Every other refused form came out upright, or turned by its angle, with no matrix left (FFmpeg on 320x240 clips, conforming and not).
+The other refused forms (mirrored left to right, along either diagonal, and turned by 30 degrees) came out upright, or turned by their angle, with no matrix left (FFmpeg on 320x240 clips, conforming and not).
 
 ## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
 
@@ -1294,7 +1302,7 @@ digest again; the cost grows with the clip's length, never with the source's. A 
 took 0.036 s for one item and 0.011 s per item over 100 items, at 289 MB peak RSS in both (same job).
 
 `TIME_GRID_NS` is 1 ms: Matroska's tick, the coarsest container time base in common use, so a stream that two containers
-time to their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@6`, so it
+time to their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@7`, so it
 is not a setting: another grid is another tag. Frames that round to one cell (a video over 1000 fps) cannot be timed on it,
 and a crop of them is refused with `UnsupportedInput` naming the grid and the rate (R-385).
 

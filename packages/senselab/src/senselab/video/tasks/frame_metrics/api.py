@@ -79,8 +79,8 @@ class FrameMetricsParams(TaskParams):
     )
     tiles: tuple[tuple[int, int, int, int], ...] = Field(
         default=(),
-        description="The participant tiles of a recorded call, each `[x, y, width, height]` in the source's pixels; "
-        "each is measured on its own, in the output `tiles`.",
+        description="The participant tiles of a recorded call, each `[x, y, width, height]` in the pixels of "
+        "the upright frame, before it is reduced; each is measured on its own, in the output `tiles`.",
         examples=[[[0, 0, 640, 720], [640, 0, 640, 720]]],
     )
     near_black: NearBlack = Field(
