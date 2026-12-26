@@ -37,22 +37,30 @@ jobs:
     - name: Run the quick start
       run: .docs/bin/python docs_site/quickstart.py
     - name: Fetch the last recorded example outputs
-      # From the last successful 2x Docs Examples run of this branch, else of the base branch. The build marks a
-      # record of another example source or dataset revision as stale and says when one is from another commit.
+      # From the newest successful 2x Docs Examples run of a commit of this pull request, else the newest successful
+      # run of a push to the base branch; a run of another pull request, whatever its branch name, is never taken.
+      # The build marks a record of another example source or dataset revision as stale and escapes every field.
       env:
         GH_TOKEN: ${{ github.token }}
         HEAD_REF: ${{ github.head_ref }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
-        for branch in "$HEAD_REF" "$GITHUB_BASE_REF"; do
-          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$branch" \
-            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run_id" ]; then
-            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n example-outputs -D docs_site/example_outputs
-            echo "example outputs from run $run_id ($branch)"
-            exit 0
-          fi
-        done
-        echo "no recorded example outputs yet"
+        commits=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json commits --jq '.commits[].oid')
+        run_id=""
+        while read -r id sha; do
+          if [ -n "$sha" ] && grep -qx "$sha" <<<"$commits"; then run_id=$id; break; fi
+        done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$HEAD_REF" \
+          --event pull_request --status success --limit 50 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+        if [ -z "$run_id" ]; then
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$GITHUB_BASE_REF" \
+            --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+        fi
+        if [ -n "$run_id" ]; then
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n example-outputs -D docs_site/example_outputs
+          echo "example outputs from run $run_id"
+        else
+          echo "no recorded example outputs yet"
+        fi
     - name: Build docs
       env:
         PR_NUMBER: ${{ github.event.pull_request.number }}

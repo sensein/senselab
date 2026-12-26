@@ -11,7 +11,10 @@ checkout. The docs build shows a record only beside the example source and datas
 
 Usage::
 
-    uv run python scripts/record_example_outputs.py --runs-on cpu [--out docs_site/example_outputs]
+    uv run python scripts/record_example_outputs.py --runs-on cpu|gpu --timeout-s S [--out DIR]
+
+A record goes to ``docs_site/example_outputs/`` for a CPU example (a CI artifact, never committed) and to
+``docs_site/example_records/`` for a GPU example (made on a cluster and committed), unless ``--out`` is given.
 """
 
 from __future__ import annotations
@@ -22,7 +25,6 @@ import hashlib
 import json
 import os
 import platform
-import re
 import runpy
 import subprocess
 import sys
@@ -30,12 +32,11 @@ from pathlib import Path
 from typing import Any
 
 from senselab._api.information import EXAMPLE_DATASET
-from senselab.reference._site import EXAMPLES, OUTPUTS, SOURCES, git, source_commit
+from senselab.reference._site import EXAMPLES, OUTPUTS, RUNS_ON, SOURCES, git, record_path, source_commit
 
 import senselab
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNS_ON = re.compile(r"^# runs-on: (cpu|gpu)\b(.*)$", re.MULTILINE)
 
 
 def _child(example: Path, calls_file: Path) -> None:
@@ -123,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
     """Record every selected example; return 1 when one failed or a GPU record would come from a modified tree."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--runs-on", choices=("cpu", "gpu", "all"))
-    parser.add_argument("--out", type=Path, default=ROOT / SOURCES / OUTPUTS)
+    parser.add_argument("--out", type=Path, help="one directory for every record; by default each example's own")
     parser.add_argument("--timeout-s", type=float, required=False, help="per example; its step's timeout bounds the sum")
     parser.add_argument("--stderr-lines", type=int, default=40, help="the stderr lines kept in a record")
     parser.add_argument("--child", nargs=2, type=Path, help=argparse.SUPPRESS)
@@ -136,7 +137,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.runs_on != "cpu" and _dirty():
         print("refused: a GPU record must come from a checkout without local modifications", file=sys.stderr)
         return 1
-    args.out.mkdir(parents=True, exist_ok=True)
     failed = []
     for example in sorted((ROOT / SOURCES / EXAMPLES).glob("*.py")):
         found = RUNS_ON.search(example.read_text("utf-8"))
@@ -145,8 +145,14 @@ def main(argv: list[str] | None = None) -> int:
         if "needs HF_TOKEN" in found[2] and not os.environ.get("HF_TOKEN"):
             print(f"{example.stem}: skipped, HF_TOKEN is not set")
             continue
-        result = record(example, args.out, args.timeout_s, args.stderr_lines)
-        (args.out / f"{example.stem}.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        target = (
+            args.out / f"{example.stem}.json"
+            if args.out
+            else record_path(ROOT, example.stem, example.read_text("utf-8"))
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        result = record(example, target.parent, args.timeout_s, args.stderr_lines)
+        target.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         print(f"{example.stem}: exit {result['returncode']} in {result['seconds']} s, {len(result['calls'])} calls")
         if result["returncode"] != 0 or not result["calls"]:
             failed.append(example.stem)

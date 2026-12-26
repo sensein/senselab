@@ -71,13 +71,19 @@ ABOUT: dict[str, About] = {
     "signal.merge_windows": About(
         questions=("events-in-video", "preparing-recordings"),
         outputs={
-            "merged": _spans(
-                "Intervals or events found in overlapping windows, joined into one result on the whole recording's "
-                "timeline: spans of one label that overlap or lie close are chained into one."
+            "merged": Output(
+                measures="Intervals or events found in overlapping windows, joined into one result on the whole "
+                "recording's timeline. Spans of one label that overlap or lie at most `gap_s` apart are chained into "
+                "one; a chain of events is one event at its first time; a chain shorter than `min_duration_s` is "
+                "dropped.",
+                units="`Intervals` with `start_ns`/`end_ns`, or `Events` with `time_ns` when the elements are events; "
+                "integer nanoseconds on the windows' clock.",
+                resolution="The elements' own time step, unchanged (for example the model's grid in the "
+                "`localize_events` pipeline).",
             )
         },
         use="Combining event detections made clip by clip on a long recording into one list.",
-        limits=("Spans of one label closer than `gap_s` are merged, so two nearby events may become one.",),
+        limits=("Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",),
         backends=_NO_MODEL,
     ),
     "signal.place": About(

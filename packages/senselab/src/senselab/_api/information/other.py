@@ -223,7 +223,8 @@ PIPELINES: dict[str, PipelineAbout] = {
                 resolution="As `video.localize_events`.",
             ),
             "points": Output(
-                measures="The instants of the labels declared as points.",
+                measures="The instants of the labels declared as points; instants of one label at most `gap_s` "
+                "apart become one, at the first.",
                 units="`time_ns`, integer nanoseconds on the video's clock.",
                 resolution="As `video.localize_events`.",
             ),

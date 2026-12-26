@@ -379,7 +379,15 @@ def _record(tmp_path: Path, source: str, **changes: Any) -> Path:  # noqa: ANN40
 def test_a_current_record_shows_its_output_with_what_ran(tmp_path: Path) -> None:
     """A record of this example, dataset and commit shows its stdout, the merge and head commits, and each call."""
     shown = _site.recorded_output(_record(tmp_path, "src"), "src", "a" * 40)
-    for part in ("SPEAKER_00: 0.00-4.21 s", "c" * 12, "a" * 12, "`audio.diarize` v2", "`pyannote`", "cpu", "m@ddd"):
+    for part in (
+        "SPEAKER_00: 0.00-4.21 s",
+        "c" * 12,
+        "a" * 12,
+        "<code>audio.diarize</code> v<code>2</code>",
+        "<code>pyannote</code>",
+        "cpu",
+        "m@ddd",
+    ):
         assert part in shown
     assert "another commit" not in shown
 
@@ -407,6 +415,72 @@ def test_a_failed_or_missing_record_shows_no_output(tmp_path: Path) -> None:
     failed = _site.recorded_output(_record(tmp_path, "src", returncode=1), "src", "a" * 40)
     assert "failed" in failed and "SPEAKER_00" not in failed
     assert "not been recorded" in _site.recorded_output(tmp_path / "absent.json", "src", "a" * 40)
+
+
+@pytest.mark.logic
+def test_markup_in_any_record_field_renders_inert(tmp_path: Path) -> None:
+    """Every record field is escaped: a fence, a script or an image in stdout, a model or a link stays text."""
+    hostile = "```\n</code></pre><script>alert(1)</script>"
+    path = _record(
+        tmp_path,
+        "src",
+        stdout=hostile,
+        ci_run="javascript:alert(1)",
+        platform={"system": "<b>x</b>"},
+        calls=[
+            {
+                "task": "<i>t</i>",
+                "version": "1",
+                "backend": "`b`",
+                "backend_version": "1",
+                "device": "<u>d</u>",
+                "model": "<img src=x onerror=alert(1)>",
+                "model_given": True,
+            }
+        ],
+    )
+    shown = _site.recorded_output(path, "src", "a" * 40)
+    for markup in ("<script", "<img", "<b>", "<i>", "<u>", "](javascript"):
+        assert markup not in shown, markup
+    assert shown.count("</code></pre>") == 1 and shown.endswith("</code></pre>")
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in shown
+
+
+def _example(root: Path, name: str, runs_on: str) -> str:
+    source = f'"""An example."""\n# runs-on: {runs_on}\n'
+    (root / _site.SOURCES / _site.EXAMPLES).mkdir(parents=True, exist_ok=True)
+    (root / _site.SOURCES / _site.EXAMPLES / f"{name}.py").write_text(source, encoding="utf-8")
+    return source
+
+
+@pytest.mark.logic
+def test_a_gpu_example_shows_its_committed_record_and_a_cpu_example_its_ci_record(tmp_path: Path) -> None:
+    """A GPU example reads `RECORDS` (committed, from the cluster); a CPU example reads `OUTPUTS` (CI artifacts)."""
+    for name, runs_on, folder in (("g", "gpu", _site.RECORDS), ("c", "cpu", _site.OUTPUTS)):
+        source = _example(tmp_path, name, runs_on)
+        (tmp_path / _site.SOURCES / folder).mkdir(parents=True, exist_ok=True)
+        _record(tmp_path / _site.SOURCES / folder, source).rename(tmp_path / _site.SOURCES / folder / f"{name}.json")
+        assert "SPEAKER_00" in _site.example_slot(tmp_path, name, "a" * 40)
+
+
+@pytest.mark.logic
+def test_a_committed_record_of_a_cpu_example_is_refused(tmp_path: Path) -> None:
+    """Only a GPU example may have a committed record; one for a CPU example fails the build, naming it."""
+    source = _example(tmp_path, "c", "cpu")
+    (tmp_path / _site.SOURCES / _site.RECORDS).mkdir(parents=True)
+    _record(tmp_path / _site.SOURCES / _site.RECORDS, source).rename(
+        tmp_path / _site.SOURCES / _site.RECORDS / "c.json"
+    )
+    with pytest.raises(ValueError, match="c.json"):
+        _site.check_records(tmp_path)
+
+
+@pytest.mark.contract
+def test_merge_windows_states_both_kinds_of_time_it_returns() -> None:
+    """`signal.merge_windows` returns `Intervals` or `Events` (a Protocol port the field walk cannot read)."""
+    out = _entries()["signal.merge_windows"]["outputs"]["merged"]
+    assert all(f"`{f}`" in out["units"] for f in ("start_ns", "end_ns", "time_ns"))
+    assert "time step" in out["resolution"] and "Sample-exact" not in out["resolution"]
 
 
 @pytest.mark.logic

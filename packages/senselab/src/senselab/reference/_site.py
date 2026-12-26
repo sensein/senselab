@@ -4,6 +4,7 @@
 """
 
 import hashlib
+import html
 import importlib
 import json
 import os
@@ -27,7 +28,10 @@ EXAMPLES = "examples"
 """The directory under `SOURCES` holding one runnable example per question, `<question id>.py`."""
 
 OUTPUTS = "example_outputs"
-"""The directory under `SOURCES` of the recorded outputs, `<question id>.json` (`scripts/record_example_outputs.py`)."""
+"""The directory under `SOURCES` of the CPU examples' records, `<question id>.json`, fetched from CI."""
+
+RECORDS = "example_records"
+"""The directory under `SOURCES` of the GPU examples' records, `<question id>.json`, made on a cluster and committed."""
 
 FROM_1X = "from_1x.yaml"
 """The file under `SOURCES` mapping each 1.x audio task to its 2.x counterpart."""
@@ -268,6 +272,32 @@ def source_commit(root: Path) -> str:
     return os.environ.get("SOURCE_COMMIT") or git(root, "rev-parse", "HEAD")
 
 
+RUNS_ON = re.compile(r"^# runs-on: (cpu|gpu)\b(.*)$", re.MULTILINE)
+"""The line of an example stating where it runs, and what else it needs."""
+
+_CI_RUN = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/actions/runs/\d+")
+
+
+def record_path(root: Path, question: str, source: str) -> Path:
+    """Return where the record of example `question` is read: `RECORDS` for a GPU example, else `OUTPUTS`."""
+    found = RUNS_ON.search(source)
+    folder = RECORDS if found is not None and found[1] == "gpu" else OUTPUTS
+    return root / SOURCES / folder / f"{question}.json"
+
+
+def check_records(root: Path) -> None:
+    """Refuse a committed record (`RECORDS`) that is not of a GPU example.
+
+    Raises:
+        ValueError: a record's example is missing or does not run on a GPU; the message names the record.
+    """
+    for record in sorted((root / SOURCES / RECORDS).glob("*.json")):
+        example = root / SOURCES / EXAMPLES / f"{record.stem}.py"
+        source = example.read_text("utf-8") if example.is_file() else ""
+        if record_path(root, record.stem, source) != record:
+            raise ValueError(f"{record.relative_to(root)} is committed for an example that does not run on a GPU")
+
+
 def example_slot(root: Path, question: str, commit: str) -> str:
     """Return the runnable example of `question`, `SOURCES/EXAMPLES/<question>.py`, with its recorded output.
 
@@ -281,15 +311,20 @@ def example_slot(root: Path, question: str, commit: str) -> str:
     return (
         f"Example (`{path.relative_to(root)}`), reading the public [{repo}](https://huggingface.co/datasets/{repo}) "
         f"dataset at a pinned commit:\n\n{_code(source)}\n\n"
-        + recorded_output(root / SOURCES / OUTPUTS / f"{question}.json", source, commit)
+        + recorded_output(record_path(root, question, source), source, commit)
     )
+
+
+def _text(value: object) -> str:
+    """Return `value` as inert inline HTML: escaped, in a code element."""
+    return f"<code>{html.escape(str(value))}</code>"
 
 
 def _call_text(call: Mapping[str, Any]) -> str:
     default = "" if call.get("model_given") else ", the default"
-    model = f", model `{call['model']}`{default}" if call.get("model") else ""
-    backend = f"`{call['backend']}` v{call['backend_version']}"
-    return f"`{call['task']}` v{call['version']} on {backend} ({call['device']}{model})"
+    model = f", model {_text(call['model'])}{default}" if call.get("model") else ""
+    backend = f"{_text(call['backend'])} v{_text(call['backend_version'])}"
+    return f"{_text(call['task'])} v{_text(call['version'])} on {backend} ({_text(call['device'])}{model})"
 
 
 def recorded_output(path: Path, source: str, commit: str) -> str:
@@ -298,7 +333,7 @@ def recorded_output(path: Path, source: str, commit: str) -> str:
     A record of another example source or dataset revision is stale and its output is not shown; one made at another
     commit, or from a checkout with local modifications, says so. Otherwise the output, with what ran: the commit run
     (a pull request's merge commit) and the one it was built from, the dataset revision and each call's task,
-    backend, device and model.
+    backend, device and model. Every field of the record is escaped, so it renders as text.
     """
     if not path.is_file():
         return "_Its output has not been recorded in this build._"
@@ -308,20 +343,24 @@ def recorded_output(path: Path, source: str, commit: str) -> str:
         or run["dataset"]["revision"] != EXAMPLE_DATASET[1]
     ):
         return "_Its last recorded output is stale: it was made from another version of this example or dataset._"
-    where = f"[CI run]({run['ci_run']})" if run["ci_run"] else f"a {run['platform']['system']} run"
+    ci_run = run.get("ci_run")
+    if ci_run and _CI_RUN.fullmatch(str(ci_run)):
+        where = f"[CI run]({ci_run})"
+    else:
+        where = f"a run on {_text(run['platform']['system'])}"
     if run["returncode"] != 0:
-        return f"_This example failed when last run ({where}, exit {run['returncode']})._"
+        return f"_This example failed when last run ({where}, exit {_text(run['returncode'])})._"
     notes = []
     if run["source_commit"] != commit:
-        notes.append(f"recorded at another commit than this build (`{commit[:12]}`)")
+        notes.append(f"recorded at another commit than this build ({_text(commit[:12])})")
     if run["dirty"]:
         notes.append("recorded from a checkout with local modifications")
     calls = "; ".join(_call_text(c) for c in run["calls"])
     caveat = f" **Note: {'; '.join(notes)}.**" if notes else ""
     return (
-        f"Output, recorded by {where} on {run['started']}: senselab `{run['senselab_commit'][:12]}` (built from "
-        f"`{run['source_commit'][:12]}`), dataset revision `{run['dataset']['revision'][:12]}`; calls: {calls}."
-        f"{caveat}\n\n{_code(run['stdout'], 'text')}"
+        f"Output, recorded by {where} on {_text(run['started'])}: senselab {_text(run['senselab_commit'][:12])} "
+        f"(built from {_text(run['source_commit'][:12])}), dataset revision {_text(run['dataset']['revision'][:12])}; "
+        f"calls: {calls}.{caveat}\n\n<pre><code>{html.escape(str(run['stdout']).rstrip())}</code></pre>"
     )
 
 
@@ -474,7 +513,9 @@ def pages(root: Path, document: Mapping[str, Any] | None = None, commit: str = "
     Raises:
         FileNotFoundError: a hand-written page is missing.
         KeyError: a page names an unknown include.
+        ValueError: a committed record is not of a GPU example (`check_records`).
     """
+    check_records(root)
     found_document = document if document is not None else catalogue()
     entries = found_document["tasks"]
     source = root / SOURCES
