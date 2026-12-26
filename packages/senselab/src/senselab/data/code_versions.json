@@ -230,7 +230,7 @@
         "senselab_core.runtime.catalogue": "846c4dea5b0214de3593d30a85c419c9db67ee675123b849f6107f72e5820c1c",
         "senselab_core.runtime.clock": "3a7734eb2b20d3a4eadf7d840030d64513f5fe51738dbfab9cadc018b1d8c7dd",
         "senselab_core.runtime.compare": "6bcf9ef44b03e8a3931a6fdb658428d86e2b5135efc308a0aad4cb2c87986157",
-        "senselab_core.runtime.config": "2c8c7e02b85343e9fda70093fc27d3c123422d585870b18046527e99395b1dde",
+        "senselab_core.runtime.config": "053b291f8c37a47cb108cfddaad721b3fcbdcbdc009643aa7195c89e367af0d1",
         "senselab_core.runtime.execution.executor": "888afb183a12804aa4f5fc11f91344e07dd5399434dfd103a9755327c515ec01",
         "senselab_core.runtime.execution_settings": "25dee07cef0cc9b2ee0902aa2984714e646255de709559ef11584a26fb77b31e",
         "senselab_core.runtime.faults": "82a93ab50e2f95d5915f9aebc0d12e7231322a3b233fb410808a3822807aba85",
