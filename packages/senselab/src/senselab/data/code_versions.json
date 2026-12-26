@@ -172,7 +172,7 @@
         "senselab.video.tasks.standardize.ffmpeg_backend": "39e8b1aacf78aaec73aa63f7848ff4edb95636ca7995e76b0ee48d8b46f383a8",
         "senselab.video.tasks.standardize.settings": "15d77cede7211fb6fbc4c377828b5ca7b3a81b02016a851b4c34a40bccb05d6f",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
-        "senselab/data/catalogue.yaml": "9aae4901362fcf00674c5ccc70a6e9b43ce7cc72c09e28d0bd7e78c27c6f60f9",
+        "senselab/data/catalogue.yaml": "2e5ad6aaf71e2543a5fcaffd8f68004bb638c5d80e58d2cdec7c154141bf5824",
         "senselab/data/device_memory/pii_spans_transformers.yaml": "904eeeb4b115d740dcfd90bdd5e80bf80a472f8c2429792191b24913bc033c20",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
         "senselab/data/embedding_memory.yaml": "1eea75a96113ddb7cefd8ecdbbe37ec98d2fa6baeca9d690cab8140474d6b6bd",

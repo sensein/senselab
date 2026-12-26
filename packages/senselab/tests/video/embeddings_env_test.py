@@ -9,6 +9,7 @@ from typing import Any
 import numpy
 import pytest
 import senselab.video.tasks.embeddings.transformers_backend  # noqa: F401 - declares the backend
+from counted_frames_fixture import COUNTING
 from senselab._api.packaged import CATALOGUE
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.media import Video
@@ -65,35 +66,21 @@ for index, frame in enumerate(opened.decode(opened.streams.video[0])):
 encoder = worker.Encoder.pinned({"id": name, "identity": revision}, device)
 print(json.dumps(encoder.embed(numpy.stack(frames)).astype("float64").tolist()))
 """
-COUNTED = """
+COUNTED = (
+    COUNTING
+    + """
 import json
 import sys
 
-from senselab.multimodal import frames
 from senselab.video.tasks.embeddings import transformers as worker
 
-decoded = []
-every, first = frames._decoded, frames.container.first_frame
-
-
-def counting(*given):
-    for t, frame in every(*given):
-        decoded.append(t)
-        yield t, frame
-
-
-def counting_first(*given):
-    decoded.append("first")
-    return first(*given)
-
-
-frames._decoded, frames.container.first_frame = counting, counting_first
 clip = json.loads(sys.argv[1])
 state = worker.State(worker.StubModel(), frames.PyAvFrames(), "stub")
 params = {"fps": None, "frames_per_clip": int(sys.argv[2]), "layers": "output", "pool": "mean", "backend_params": {}}
 [result] = worker.handle(state, [{"id": "a", "inputs": {"video": clip}}], params)
 print(json.dumps({"ok": "outputs" in result, "decoded": len(decoded), "error": str(result.get("error"))}))
 """
+)
 
 
 MAKE_600 = """

@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy
 import pytest
+from counted_frames_fixture import COUNTING
 from senselab._api.call import ApiError
 from senselab.signal.tasks import crop as cr
 from senselab_core.kernel.declare import REGISTRY, backend_label
@@ -197,34 +198,20 @@ for packet in audio.encode():
     out.mux(packet)
 out.close()
 """
-COUNTED = """
+COUNTED = (
+    COUNTING
+    + """
 import json
 import sys
 
-from senselab.multimodal import frames
 from senselab.signal.tasks import windows_video
 
-decoded = []
-every, first = frames._decoded, frames.container.first_frame
-
-
-def counting(*given):
-    for t, frame in every(*given):
-        decoded.append(t)
-        yield t, frame
-
-
-def counting_first(*given):
-    decoded.append("first")
-    return first(*given)
-
-
-frames._decoded, frames.container.first_frame = counting, counting_first
 clip = json.loads(sys.argv[1])
 params = {"length_s": 0.2, "hop_s": None, "tail": "pin", "min_tail_s": 0.0, "align": "time", "backend_params": {}}
 [result] = windows_video.handle(frames.load({}), [{"id": "a", "inputs": {"series": clip}}], params)
 print(json.dumps({"ok": "outputs" in result, "decoded": len(decoded), "error": str(result.get("error"))}))
 """
+)
 SCALE_SCRIPT = """
 import json
 import math
