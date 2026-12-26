@@ -21,6 +21,7 @@ import numpy
 from pydantic import AfterValidator, Field, PlainSerializer, Strict, field_serializer, field_validator
 
 from senselab_core.kernel._base import FiniteFloat, Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import FORMAT_PATTERN, RUN_CONFIG_FORMAT, FormatTag, Formatted, FormatVerdict, check
 from senselab_core.kernel.identity import TIME_STEP_FIELD, field_pattern, index_free
 from senselab_core.kernel.wire import TYPE_TAGS
@@ -368,19 +369,26 @@ def _filled(leaf: Value) -> bool:
     return any(x is not None for x in leaf) if isinstance(leaf, list) else leaf not in ('""', "null")
 
 
+ABSENT_TYPE = Absent.model_fields["format"].default.rpartition(".")[0]
+"""The `<name>@<major>` of `Absent`, whose wire form holds no content."""
+
+
 def holds_content(value: object, comparisons: Comparisons | None = None) -> bool:
     """Whether the wire form `value` holds content.
 
-    Each kernel value in it whose type declares `holds` must have a filled leaf (a non-empty text or a number) at a
-    path below it matching that pattern. A value with no such kernel value needs any filled leaf other than a
-    `format`.
+    An `Absent` in it holds none, and its leaves are set aside. Each other kernel value in it whose type declares
+    `holds` must have a filled leaf (a non-empty text or a number) at a path below it matching that pattern. A value
+    with no such kernel value needs any filled leaf other than a `format`.
 
     Raises:
         UndeclaredComparison: as `typed_values`.
     """
     table = COMPARISONS if comparisons is None else comparisons
     fields = flatten(value)
-    held = {p: table[t].holds for p, t in typed_values(fields, table).items() if table[t].holds is not None}
+    typed = typed_values(fields, table)
+    gaps = [p for p, t in typed.items() if t == ABSENT_TYPE]
+    fields = {p: leaf for p, leaf in fields.items() if all(_below(p, gap) is None for gap in gaps)}
+    held = {p: table[t].holds for p, t in typed.items() if p not in gaps and table[t].holds is not None}
     if not held:
         return any(_filled(leaf) for path, leaf in fields.items() if path.rpartition(".")[2] != "format")
     return all(

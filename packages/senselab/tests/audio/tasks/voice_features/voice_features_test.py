@@ -170,7 +170,7 @@ def test_summary_is_one_interval_of_named_unit_columns(backend: str) -> None:
     out = _run(backend, [_item("a", audio)], features=names)[0]["outputs"]
     summary, tracks = _intervals(out["features"]), from_wire_form(out["tracks"])
     assert isinstance(tracks, Absent)
-    assert (tracks.cause_class, tracks.cause) == ("content", "not-measured")
+    assert (tracks.cause_class, tracks.cause) == ("content", "not-requested")
     assert summary.start_ns.tolist() == [0] and summary.end_ns.tolist() == [1_500_000_000]
     assert summary.clock_id == audio.anchor.clock_id and summary.value_names == tuple(names)
     assert summary.values is not None and summary.values.shape == (1, 2) and numpy.isfinite(summary.values).all()

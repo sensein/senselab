@@ -20,6 +20,7 @@ import pytest
 import senselab_core.runtime.fake_backend  # noqa: F401  registers fake.echo and its backend
 from pydantic import BaseModel, ConfigDict
 from senselab_core.kernel import declare
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     REGISTRY,
     BackendParams,
@@ -31,9 +32,10 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Events, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
-from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
@@ -46,6 +48,7 @@ from senselab_core.testing.contracts import (
     contract_cases,
     contract_items,
 )
+from senselab_core.testing.synth_video import AVI_FPS
 from senselab_worker.fake import FakeFaults
 from senselab_worker.files import OUTPUT_DIR_KEY
 
@@ -478,6 +481,136 @@ def test_batch_invariance_requires_outputs_that_hold_something() -> None:
         case()
 
 
+def _emptied(
+    start: Callable[[TaskSpec, BackendSpec], Any], empty: frozenset[str], beside: dict[str, Any] | None = None
+) -> Callable[..., Any]:
+    """Return `start` whose worker answers each item in `empty` with an empty `value`, alone and in any batch.
+
+    `beside` adds output ports with the same value on every item.
+    """
+
+    @contextlib.contextmanager
+    def emptied(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        with start(task, backend) as worker:
+
+            def run(items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+                results = worker.run(items, params)
+                for item, result in zip(items, results, strict=True):
+                    result["outputs"] = {**result["outputs"], **(beside or {})}
+                    if item["id"] in empty:
+                        result["outputs"] = {**result["outputs"], "value": ""}
+                return results  # type: ignore[no-any-return]
+
+            yield SimpleNamespace(run=run)
+
+    return emptied
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_one_empty_item_unless_the_backend_allows_it() -> None:
+    """By default every item fills every port; a backend declaring `empty_outputs_allowed=1` passes one empty item."""
+    start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3"}), {"other": "held"})
+    two = {"outputs": {"value": "sha256", "other": "sha256"}}
+    [(_, strict)] = batch_invariance_cases(_registry(two), sizes=(2, 10), start=start)
+    with pytest.raises(AssertionError, match="port 'value' is empty for 1 of 10 items"):
+        strict()
+    [(_, tolerant)] = batch_invariance_cases(_registry(two, {"empty_outputs_allowed": 1}), sizes=(2, 10), start=start)
+    tolerant()
+
+
+def _absent(cause: str) -> dict[str, Any]:
+    return wire_form(Absent(cause_class="content", cause=cause))
+
+
+@pytest.mark.contract
+def test_batch_invariance_passes_a_port_not_requested_on_every_item_beside_a_filled_one() -> None:
+    """A port every item answers `not-requested` (the params chose another output) is satisfied, not empty."""
+    outputs = json.dumps({"value": "held", "other": _absent("not-requested")})
+    start = _fake_worker(FakeFaults(), {"outputs_json": outputs})
+    registry = _registry({"outputs": {"value": "sha256", "other": "sha256"}})
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2, 4), start=start)
+    case()
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("cause", ["not-measured", "no-audio"])
+def test_batch_invariance_fails_a_port_absent_on_every_item_for_a_content_cause(cause: str) -> None:
+    """A port every item answers with an `Absent` of any cause but `not-requested` is empty, and fails."""
+    outputs = json.dumps({"value": "held", "other": _absent(cause)})
+    start = _fake_worker(FakeFaults(), {"outputs_json": outputs})
+    registry = _registry({"outputs": {"value": "sha256", "other": "sha256"}})
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2, 4), start=start)
+    with pytest.raises(AssertionError, match="port 'other' is empty for 4 of 4 items"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_a_port_not_requested_on_only_some_items() -> None:
+    """A port `not-requested` on one item and empty on the others is not satisfied: all four count as empty."""
+    inner = _fake_worker(FakeFaults())
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        with inner(task, backend) as worker:
+
+            def run(items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+                results = worker.run(items, params)
+                for item, result in zip(items, results, strict=True):
+                    other = _absent("not-requested") if item["id"] == "i0" else ""
+                    result["outputs"] = {**result["outputs"], "other": other}
+                return results  # type: ignore[no-any-return]
+
+            yield SimpleNamespace(run=run)
+
+    registry = _registry({"outputs": {"value": "sha256", "other": "sha256"}})
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2, 4), start=start)
+    with pytest.raises(AssertionError, match="port 'other' is empty for 4 of 4 items"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_an_item_that_fills_no_port() -> None:
+    """Every port `not-requested` on an item leaves it filling none, and the case fails."""
+    start = _fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": _absent("not-requested")})})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=start)
+    with pytest.raises(AssertionError, match="item i0 fills no output port alone"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_a_backend_answering_absent_for_every_item() -> None:
+    """An `Absent` on every item holds no content, so the case fails however its batches agree."""
+    gone = json.dumps({"value": wire_form(Absent(cause_class="content", cause="nothing"))})
+    absent = _fake_worker(FakeFaults(), {"outputs_json": gone})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=absent)
+    with pytest.raises(AssertionError, match="empty"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_an_item_empty_only_in_a_batch() -> None:
+    """An item that holds content alone but is empty in a batch differs from its result alone, and fails."""
+    inner = _fake_worker(FakeFaults())
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        with _emptied(inner, frozenset({"i3"}))(task, backend) as emptied, inner(task, backend) as plain:
+            yield SimpleNamespace(run=lambda items, params: (plain if len(items) == 1 else emptied).run(items, params))
+
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
+    with pytest.raises(AssertionError, match="item i3 in a batch of 2 differs"):
+        case()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_more_empty_items_than_the_backend_allows() -> None:
+    """Two items of ten empty on a port fail a backend that allows one."""
+    start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3", "i7"}))
+    [(_, case)] = batch_invariance_cases(_registry({}, {"empty_outputs_allowed": 1}), sizes=(2, 10), start=start)
+    with pytest.raises(AssertionError, match="port 'value' is empty for 2 of 10 items"):
+        case()
+
+
 @pytest.mark.contract
 def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
     """Given speech, every audio input is a prefix of it, and the items of a batch differ in length."""
@@ -708,6 +841,19 @@ def test_batch_items_of_one_recording_share_its_clock() -> None:
     task, backend = registry.tasks()[0], registry.backends("t.bad")[0]
     for item in contracts._batch_items(task, 3, None, backend=backend):  # noqa: SLF001
         assert item["inputs"]["spans"]["clock_id"] == item["inputs"]["series"]["anchor"]["clock_id"]
+
+
+@pytest.mark.logic
+def test_an_audio_beside_a_video_lasts_as_long_as_the_video() -> None:
+    """A contract or batch item holding a video and an audio is one recording: its audio covers the video's frames."""
+    registry = _registry({"inputs": {"video": "Video", "audio": "Audio"}})
+    task = registry.tasks()[0]
+    items = [*contract_items(task), *contracts._batch_items(task, 3, None)]  # noqa: SLF001
+    for item in items:
+        video, audio = from_wire_form(item["inputs"]["video"]), from_wire_form(item["inputs"]["audio"])
+        assert isinstance(video, Video) and isinstance(audio, Audio)
+        frames = contracts.video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
 
 
 @pytest.mark.logic

@@ -123,9 +123,14 @@ def classification(exc: BaseException) -> tuple[FaultClass, bool]:
     return _classify(exc)
 
 
+def wire_escape(text: str) -> str:
+    """Return `text` with every code point UTF-8 cannot encode backslash-escaped."""
+    return str.encode(text, "utf-8", "backslashreplace").decode("utf-8")
+
+
 def wire_text(text: str) -> str:
-    """Return `text` with every code point UTF-8 cannot encode backslash-escaped, cut to `MAX_TEXT_CHARS`."""
-    return str.encode(text, "utf-8", "backslashreplace").decode("utf-8")[:MAX_TEXT_CHARS]
+    """Return `wire_escape(text)` cut to `MAX_TEXT_CHARS`."""
+    return wire_escape(text)[:MAX_TEXT_CHARS]
 
 
 def _safe_text(exc: BaseException) -> str:

@@ -9,7 +9,7 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
-from senselab.item_faults import NOT_MEASURED, mono_samples
+from senselab.item_faults import NOT_REQUESTED, mono_samples
 
 STUB_DIMENSION = 192
 STUB_OUTPUT_LAYER = 2
@@ -153,11 +153,11 @@ def handle_items(  # noqa: PLR0913 - the loaded state, the request, and the audi
                 vector = state.model.embed(samples)
                 outputs = {
                     "embedding": {"format": "embedding@1.0", "vector": vector, "space": state.space},
-                    "layer_embeddings": NOT_MEASURED,
+                    "layer_embeddings": NOT_REQUESTED,
                 }
             else:
                 outputs = {
-                    "embedding": NOT_MEASURED,
+                    "embedding": NOT_REQUESTED,
                     "layer_embeddings": layer_wire(state, samples, clock_id, rate, *choice),
                 }
             results.append({"outputs": outputs})

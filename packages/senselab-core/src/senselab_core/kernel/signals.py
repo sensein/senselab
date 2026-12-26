@@ -1,9 +1,7 @@
 """Recordings made of named channel groups, and audio."""
 
-import math
 import re
 from collections.abc import Mapping
-from fractions import Fraction
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Protocol, Self, get_args, runtime_checkable
 
@@ -22,7 +20,7 @@ from pydantic import (
 from senselab_worker.canonical import canonical_text
 from senselab_worker.digest import identity_digest
 from senselab_worker.faults import ContentFault
-from senselab_worker.units import NS_PER_S
+from senselab_worker.units import frame_at
 
 from senselab_core.kernel._base import (
     ArrayForm,
@@ -154,11 +152,6 @@ def _check_channels(channels: tuple[ChannelInfo, ...], rows: int) -> None:
         raise ValueError(f"channel names must be unique, got {names}")
     if rows != len(channels):
         raise ValueError(f"{len(channels)} channels declared, {rows} channels in the data")
-
-
-def frame_at(t_ns: int, sampling_rate: float) -> int:
-    """Index of the first sample at or after `t_ns`, sample k lying at k / sampling_rate seconds."""
-    return math.ceil(Fraction(t_ns) * Fraction(sampling_rate) / NS_PER_S)
 
 
 class RegularGroup(Frozen):

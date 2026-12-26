@@ -1,10 +1,13 @@
 """The pipes of a worker process: its stdout and stderr split into lines by a thread, and the lines read in order."""
 
 import contextlib
+import fcntl
 import os
 import queue
 import selectors
 import socket
+import struct
+import termios
 import threading
 import time
 import weakref
@@ -187,6 +190,7 @@ class Pump:
         self._wake_r, self._wake_w = os.pipe()
         self._lock = threading.Lock()
         self._closed = False
+        self._reading = False
         self.ended = WakeEvent()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -199,6 +203,12 @@ class Pump:
                     os.write(self._wake_w, b"x")
                 except OSError:
                     pass
+
+    def caught_up(self) -> bool:
+        """Whether every byte the pipe held has reached the sink: none is unread, and none is being split."""
+        with self._lock:
+            reading = self._reading
+        return not reading and (self.ended.is_set() or _unread(self._fd) == 0)
 
     def close(self) -> None:
         """Release the wake pipe; call only once the thread has ended."""
@@ -221,9 +231,11 @@ class Pump:
                     if not draining and any(key.fd == self._wake_r for key, _ in sel.select()):
                         draining = True
                         os.set_blocking(self._fd, False)
+                    self._set_reading(True)
                     try:
                         chunk = os.read(self._fd, READ_BYTES)
                     except BlockingIOError:
+                        self._set_reading(False)
                         if draining:
                             break
                         continue
@@ -233,11 +245,16 @@ class Pump:
                         break
                     buf += chunk
                     scanned = self._split(buf, scanned)
+                    self._set_reading(False)
         finally:
             if buf and self._keep_partial:
                 self._sink(bytes(buf))
             self._sink(None)
             self.ended.set()
+
+    def _set_reading(self, reading: bool) -> None:
+        with self._lock:
+            self._reading = reading
 
     def _split(self, buf: bytearray, start: int) -> int:
         """Pass on every complete line in `buf`, searching from `start`; return where the next search starts."""
@@ -252,6 +269,15 @@ class Pump:
             else:
                 return len(buf)
             start = 0
+
+
+def _unread(fd: int) -> int:
+    """Return how many bytes pipe `fd` holds unread; 0 once it is closed."""
+    try:
+        held = fcntl.ioctl(fd, termios.FIONREAD, b"\0\0\0\0")
+    except OSError:
+        return 0
+    return int(struct.unpack("i", held)[0])
 
 
 def _relay_wakes(source: socket.socket, ready: threading.Event) -> None:

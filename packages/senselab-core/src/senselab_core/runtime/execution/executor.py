@@ -118,8 +118,17 @@ class EncodeMode(Frozen):
     encoder: NonEmptyStr
 
 
-NOTE: TypeAdapter[Unplaced | EncodeMode] = TypeAdapter(Unplaced | EncodeMode)
-"""A note an item's result may carry: a segment left unplaced, or the mode a video encoder ran in."""
+class Validation(Frozen):
+    """What a backend counted while validating an item's model reply: each count by name (dropped, repaired)."""
+
+    backend: NonEmptyStr
+    counts: Annotated[
+        Mapping[NonEmptyStr, Annotated[int, Field(ge=0)]], AfterValidator(FrozenMapping), PlainSerializer(dict)
+    ]
+
+
+NOTE: TypeAdapter[Unplaced | EncodeMode | Validation] = TypeAdapter(Unplaced | EncodeMode | Validation)
+"""A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, or reply counts."""
 
 
 class FaultRecord(Frozen):
@@ -217,6 +226,8 @@ class FaultRecord(Frozen):
 
 SpanNs = Annotated[int, Field(strict=True, ge=0)]
 """A recording's span in ns."""
+ClipSpanNs = tuple[SpanNs, SpanNs]
+"""A clip's span on its source's clock: its start and end in ns."""
 
 
 class EntryAddress(Frozen):
@@ -281,7 +292,10 @@ class ElementRef(Frozen):
     """One element of a list output port: the result's entry, the port, the item index, its identity and hasher.
 
     `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`;
-    `clocks` is the item's frame in the run (`ResultRef.element_frames`), unkeyed.
+    `element_span_ns` is a clip's span on its source's clock (`ResultRef.element_spans_ns`), None for any other item,
+    and `span_recorded` whether the result recorded it. `span_keyed` is set where a port keys the span
+    (`TaskSpec.span_keyed`): its digest then names the span as well. `clocks` is the item's frame in the run
+    (`ResultRef.element_frames`), unkeyed.
     """
 
     entry: EntryAddress
@@ -289,20 +303,31 @@ class ElementRef(Frozen):
     index: Annotated[int, Field(ge=0)]
     element_identity: ContentIdentity
     element_hasher: Hex64
+    element_span_ns: ClipSpanNs | None = None
+    span_recorded: bool = False
+    span_keyed: bool = False
     clocks: ClockFrame = ClockFrame()
+
+
+ELEMENT_SPAN_FIELDS = frozenset({"element_span_ns", "span_recorded", "span_keyed"})
+"""The fields of an `ElementRef` that key it, not name it: a record of the element read leaves them out."""
 
 
 class PortRef(Frozen):
     """One output port of a result as a compiled node's output: the result's entry, the port, its identity, hasher.
 
-    `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`; `clocks` is the
-    port's frame in the run (`ResultRef.port_frames`), unkeyed.
+    `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`; `port_span_ns`,
+    `span_recorded` and `span_keyed` as `ElementRef`'s, from `ResultRef.port_spans_ns`; `clocks` is the port's frame
+    in the run (`ResultRef.port_frames`), unkeyed.
     """
 
     entry: EntryAddress
     port: NonEmptyStr
     port_identity: ContentIdentity
     port_hasher: Hex64
+    port_span_ns: ClipSpanNs | None = None
+    span_recorded: bool = False
+    span_keyed: bool = False
     clocks: ClockFrame = ClockFrame()
 
 
@@ -347,10 +372,17 @@ class GraphScope(Frozen):
 
 
 class InputRef(Frozen):
-    """A graph input as a compiled node's input: its content identity and the hasher digest it was taken under."""
+    """A graph input as a compiled node's input: its content identity and the hasher digest it was taken under.
+
+    `input_span_ns` is a clip's span on its source's clock, None for any other value; `span_recorded` and
+    `span_keyed` as `ElementRef`'s.
+    """
 
     input_identity: ContentIdentity
     input_hasher: Hex64
+    input_span_ns: ClipSpanNs | None = None
+    span_recorded: bool = False
+    span_keyed: bool = False
 
 
 def _reads(v: Mapping[str, tuple[Read, ...]]) -> Mapping[str, tuple[Read, ...]]:
@@ -434,7 +466,9 @@ class ResultRef(Frozen):
     under which a stored result gave it, None when the job executed. `port_identities` holds the content identity of
     each output port under the run's identity policy and `port_hashers` the digest of the hashers each was taken under
     (`content_identity`); `element_identities` and `element_hashers` hold the same of each element of each `list[T]`
-    port, in item order, and `element_lengths_ns` the span of each item of a port of recordings; `scalars` holds the
+    port, in item order, and `element_lengths_ns` the span of each item of a port of recordings, `element_spans_ns`
+    the span on its source's clock of each item of a list port (None for an item that is not a clip), and
+    `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. `port_clocks` and
     `element_clocks` hold the clocks each stored port and item carries. All are taken when the result was given.
@@ -463,6 +497,12 @@ class ResultRef(Frozen):
     element_lengths_ns: Annotated[
         Mapping[str, tuple[SpanNs, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
     ] = FrozenMapping({})
+    element_spans_ns: Annotated[
+        Mapping[str, tuple[ClipSpanNs | None, ...]], AfterValidator(FrozenMapping), PlainSerializer(_elements_form)
+    ] = FrozenMapping({})
+    port_spans_ns: Annotated[Mapping[str, ClipSpanNs | None], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
+        FrozenMapping({})
+    )
     scalars: Annotated[
         Mapping[str, StrictBool | Absent], AfterValidator(FrozenMapping), PlainSerializer(scalars_form)
     ] = FrozenMapping({})
@@ -504,6 +544,8 @@ class ResultRef(Frozen):
             raise ValueError("a result names an absent port only among the ports it names an identity of")
         if any(len(n) != len(self.element_identities.get(p, ())) for p, n in self.element_lengths_ns.items()):
             raise ValueError("a result names a length for each element of a port it records lengths of")
+        if any(len(n) != len(self.element_identities.get(p, ())) for p, n in self.element_spans_ns.items()):
+            raise ValueError("a result names a span for each element of a port it records spans of")
         return self
 
     def port(self, port: str) -> PortRef:
@@ -519,6 +561,8 @@ class ResultRef(Frozen):
             port=port,
             port_identity=self.port_identities[port],
             port_hasher=self.port_hashers[port],
+            port_span_ns=self.port_spans_ns.get(port),
+            span_recorded=port in self.port_spans_ns,
             clocks=self.port_frames.get(port, ClockFrame()),
         )
 
@@ -537,6 +581,8 @@ class ResultRef(Frozen):
             index=index,
             element_identity=items[index],
             element_hasher=self.element_hashers[port][index],
+            element_span_ns=spans[index] if (spans := self.element_spans_ns.get(port)) is not None else None,
+            span_recorded=spans is not None,
             clocks=_item(self.element_frames.get(port, ()), index, ClockFrame()),
         )
 
