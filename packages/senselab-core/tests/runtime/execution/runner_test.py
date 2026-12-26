@@ -57,6 +57,7 @@ for _task in (SCORE, CHAIN, GATHER, PAIR):
             stack="dsp",
             env=Env.host(),
             devices=("cpu",),
+            precision={"cpu": "float32"},
             batch_invariant=True,
             worker="backends.sizes_backend_fixture",
             load_stub={},
