@@ -10,7 +10,8 @@ with `key_builder` (default `call_identity_of`): `key_deterministic`; `key_chang
 `CallIdentity` field, except that a batch formation or chunk grid the backend does not declare output-affecting gets
 `key_ignores_<field>`; `key_ignores_<field>` for every other `Placement` field and every
 `ExecutionContext` field (none is a `CallIdentity` field); `key_independent_of_hash_seed`; and
-`content_fault_isolated`, which runs the backend's worker on its load stub.
+`content_fault_isolated`, which runs the backend's worker on its load stub. Each param of the task or the backend whose
+default is a `DeclaredParams` adds `block_<param>_filled`.
 
 `backend_license` derives the backend's code license from `lock_records(backend)` and checks every package record
 and the result against the license table; it is skipped when no `lock_records` is given.
@@ -49,10 +50,12 @@ from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
     PROBE_KEY,
     BackendSpec,
+    DeclaredParams,
     Registry,
     TaskParams,
     TaskSpec,
     backend_label,
+    differences,
     kernel_types,
     list_item,
 )
@@ -73,6 +76,7 @@ from senselab_core.testing.synth_video import AVI_FPS, VIDEO_ALIGN, contract_fra
 
 Case = Callable[[], None]
 P = TypeVar("P", bound=BaseModel)
+D = TypeVar("D", bound=DeclaredParams)
 KeyBuilder = Callable[[Call, Placement], CallIdentity]
 """`call_identity_of`'s call shape."""
 
@@ -446,9 +450,14 @@ def contract_cases(
     for task in registry.tasks():
         cases += [(f"{task.name}::{case}", functools.partial(fn, task)) for case, fn in _task_cases(task)]
         for backend in registry.backends(task.name):
+            label = backend_label(registry, backend)
             cases += [
-                (f"{backend_label(registry, backend)}::{case}", functools.partial(fn, task, backend))
+                (f"{label}::{case}", functools.partial(fn, task, backend))
                 for case, fn in _backend_cases(backend, key_builder, hash_seed_timeout_s, lock_records)
+            ]
+            cases += [
+                (f"{label}::block_{name}_filled", functools.partial(_block_filled, key_builder, name, task, backend))
+                for name in (*_blocks(task.params), *_blocks(backend.params))
             ]
     return cases
 
@@ -762,6 +771,87 @@ def _varied_params(model: type[P], params: P) -> P:
         if varied != params:
             return varied
     raise unittest.SkipTest(f"no field of {model.__name__} can be varied generically; nothing to vary")
+
+
+def _leaves(block: Mapping[str, Any], *path: str) -> Iterator[tuple[tuple[str, ...], object]]:
+    """Yield the path and value of each member of `block` that is no mapping, at any depth."""
+    for name, value in block.items():
+        if isinstance(value, Mapping):
+            yield from _leaves(value, *path, name)
+        else:
+            yield (*path, name), value
+
+
+def _others(value: object) -> list[object]:
+    """Return values of the kind of `value` other than it, one of which most constraints allow."""
+    if isinstance(value, bool):
+        return [not value]
+    if isinstance(value, (int, float)):
+        return [value + 1, value / 2] if value else [value + 1]
+    return [value + "~"] if isinstance(value, str) else []
+
+
+def _blocks(model: type[BaseModel]) -> dict[str, DeclaredParams]:
+    """Return the default of each param of `model` whose default is a `DeclaredParams`."""
+    defaults = {n: f.get_default(call_default_factory=True) for n, f in model.model_fields.items()}
+    return {n: d for n, d in defaults.items() if isinstance(d, DeclaredParams)}
+
+
+def _block_filled(build: KeyBuilder, name: str, task: TaskSpec, backend: BackendSpec) -> None:
+    """Check the block `name` of `task`'s or `backend`'s params.
+
+    Leaving it out, naming one default of it and giving it whole are one key; one changed value is another key and the
+    one difference; an unknown name, and a boolean for a number, are refused at their path.
+    """
+    call, placement = base_call(task, backend)
+    if name in _blocks(task.params):
+        _check_block(name, call.params, lambda p: build(replace(call, params=p), placement).digest())
+    if name in _blocks(backend.params):
+        _check_block(
+            name, placement.backend_params, lambda p: build(call, replace(placement, backend_params=p)).digest()
+        )
+
+
+def _check_block(name: str, params: D, key_of: Callable[[D], str]) -> None:
+    model, default = type(params), _blocks(type(params))[name]
+    others = params.model_dump(mode="json", exclude={name})
+
+    def given(path: tuple[str, ...], value: object) -> D:
+        for part in reversed(path):
+            value = {part: value}
+        return model.model_validate({**others, name: value})
+
+    block = default.model_dump(mode="json")
+    key = key_of(model.model_validate(others))
+    assert key_of(given((), block)) == key, f"{name} given whole is another key"
+    varied = set[str]()
+    for path, value in _leaves(block):
+        at = ".".join((name, *path))
+        assert key_of(given(path, value)) == key, f"naming the default of {at} is another key"
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            _refused(functools.partial(given, path, True), at, "got True")
+        for other in _others(value):
+            try:
+                changed = given(path, other)
+            except ValidationError:
+                continue
+            varied.add(at)
+            assert key_of(changed) != key, f"changing {at} did not change the key"
+            assert set(differences(changed)) - set(differences(params)) == {at}, f"differences does not list {at} alone"
+    assert varied, f"no value of {name} can be varied generically"
+    unknown = f"{next(iter(type(default).model_fields))}_"
+    _refused(functools.partial(given, (unknown,), 0), name, f"unknown param {unknown!r}; did you mean")
+
+
+def _refused(build: Callable[[], object], at: str, message: str) -> None:
+    """Check that `build` is refused at the param path `at` with `message`."""
+    try:
+        build()
+    except ValidationError as err:
+        errors = [(".".join(map(str, e["loc"])), e["msg"]) for e in err.errors()]
+        assert any(loc == at and message in said for loc, said in errors), f"{at}: expected {message!r}, got {errors}"
+    else:
+        raise AssertionError(f"{at} was accepted; expected {message!r}")
 
 
 def _varied_call(field: str, call: Call, placement: Placement) -> tuple[Call, Placement]:  # noqa: PLR0911 - one return per key field
