@@ -129,7 +129,7 @@ if [ "$TIER" = gpu ]; then
   SENSELAB_FACIAL_AFFECT_MEMORY="$OUT/affect-memory.json" uv run --no-sync pytest \
     "$VIDEO/facial_analysis_env_test.py::test_the_memory_of_affect_is_written_for_calls_of_growing_length" -m "$MARKS" \
     -p no:cacheprovider -q -rfEsxP --timeout=7200 --basetemp="$WORK/pytest-affect-memory" \
-    --junitxml="$OUT/junit-memory.xml" 2>&1 | tee "$OUT/pytest-memory.log"
+    -o log_cli=true --log-cli-level=WARNING --junitxml="$OUT/junit-memory.xml" 2>&1 | tee "$OUT/pytest-memory.log"
   MEMORY_STATUS=${PIPESTATUS[0]}
   [ -s "$OUT/affect-memory.json" ] || { echo "the affect worker's memory was not measured"; MEMORY_STATUS=1; }
   [ "$STATUS" != 0 ] || STATUS=$MEMORY_STATUS
