@@ -25,14 +25,19 @@ class ServerModel:
         self.server = server
 
     def generate(self, prompt: str) -> str:
-        """Return the server's answer to `prompt`.
+        """Return the server's answer to `prompt`; raises as `answer`."""
+        return self.answer(prompt)[0]
+
+    def answer(self, prompt: str) -> tuple[str, bool]:
+        """Return the server's answer to `prompt`, and whether it was cut off at `MAX_NEW_TOKENS`.
 
         Raises:
             ValueError: if the reply has no completion text.
         """
         reply = self.server.chat([{"role": "user", "content": prompt}], sampling=SAMPLING)
         try:
-            return str(reply.body["choices"][0]["message"]["content"])
+            choice = reply.body["choices"][0]
+            return str(choice["message"]["content"]), choice.get("finish_reason") == "length"
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError(f"the server's reply holds no completion ({type(exc).__name__})") from exc
 

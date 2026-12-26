@@ -15,6 +15,7 @@ from senselab.text.tasks.conversation.contributions import Utterance
 from senselab.text.tasks.conversation.dialogue_acts import ACT_SETTINGS, ACTS, BACKCHANNEL, Label, handle_with
 from senselab.text.tasks.conversation.lexicon import Lexicon
 from senselab.text.tasks.pii_spans import vllm
+from senselab.text.tasks.pii_spans.engine import MAX_NEW_TOKENS
 
 WORKER_MODULE = "senselab.text.tasks.conversation.dialogue_acts_vllm"
 _ASKED = "Label these utterances: "
@@ -70,10 +71,29 @@ class StubModel:
         return json.dumps({"acts": [{"utterance": i, "act": "statement", "confidence": 0.5} for i in asked]})
 
 
-def load(init: Mapping[str, Any]) -> Any:  # noqa: ANN401 - a StubModel or a ServerModel
+class WholeAnswers:
+    """The served model, whose answer counts only when it ended by itself."""
+
+    def __init__(self, served: vllm.ServerModel) -> None:
+        """Hold the `served` model."""
+        self.served = served
+
+    def generate(self, prompt: str) -> str:
+        """Return the answer to `prompt`.
+
+        Raises:
+            ContentFault: the answer was cut off at the token limit; it is neither repaired nor asked for again.
+        """
+        text, cut_off = self.served.answer(prompt)
+        if cut_off:
+            raise ContentFault(f"the answer was cut off at {MAX_NEW_TOKENS} tokens; ask for fewer utterances at a time")
+        return text
+
+
+def load(init: Mapping[str, Any]) -> Any:  # noqa: ANN401 - a StubModel or WholeAnswers
     """Return the model from `init`, which is that of the `vllm` backend of `text.pii_spans`."""
     state = vllm.load(init)
-    return StubModel() if init.get("stub") else state.model
+    return StubModel() if init.get("stub") else WholeAnswers(state.model)
 
 
 def label(utterances: Sequence[Utterance], per_request: int, context: int, model: Any) -> list[Label]:  # noqa: ANN401

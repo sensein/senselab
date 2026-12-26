@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -185,6 +186,37 @@ def test_an_answer_that_is_not_what_was_asked_is_a_content_fault(answer: str, wh
     with pytest.raises(ContentFault, match=why) as raised:
         run(dialogue_acts_vllm, said(TALK[0]), _Model(answer))
     assert "word0" not in str(raised.value)
+
+
+class _Server:
+    """A server whose every reply is `content`, ended for `finish_reason`; it keeps what it was sent."""
+
+    def __init__(self, content: str, finish_reason: str) -> None:
+        self.body = {"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]}
+        self.sent: list[dict[str, Any]] = []
+
+    def chat(self, messages: list[dict[str, Any]], *, sampling: dict[str, Any]) -> SimpleNamespace:  # noqa: ARG002
+        self.sent.append(sampling)
+        return SimpleNamespace(body=self.body)
+
+
+@pytest.mark.logic
+def test_a_reply_cut_off_at_the_token_limit_is_refused_and_not_asked_again() -> None:
+    """It is named as cut off even when the object in it is whole, and the request holds no schema."""
+    whole = '{"acts": [{"utterance": 0, "act": "directive", "confidence": 0.8}]}'
+    model = {"source": "hf", "id": "org/model", "identity": "0" * 40}
+
+    def asked(server: _Server) -> dict[str, Any]:
+        return run(dialogue_acts_vllm, said(TALK[0]), dialogue_acts_vllm.load({"model": model, "server": server}))
+
+    ended = _Server(whole, "stop")
+    assert asked(ended)["acts"].label.tolist() == ["directive"]
+    assert [sorted(s) for s in ended.sent] == [["max_tokens", "temperature"]]
+    for content in (whole, whole[:30]):
+        cut = _Server(content, "length")
+        with pytest.raises(ContentFault, match="cut off"):
+            asked(cut)
+        assert len(cut.sent) == 1
 
 
 @pytest.mark.logic
