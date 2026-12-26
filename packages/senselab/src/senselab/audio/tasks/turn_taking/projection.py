@@ -1,5 +1,6 @@
 """A voice-activity projection's frames as arrays, and the readings the turn-taking read-out takes of them."""
 
+import bisect
 from dataclasses import dataclass
 
 import numpy
@@ -72,8 +73,14 @@ class Projection:
 def peaks(track: numpy.ndarray, threshold: float, separation: int) -> numpy.ndarray:
     """Return the local maxima of `track` above `threshold`, the tallest kept first, each `separation` frames apart.
 
-    The first and last frames may be maxima; a flat top is one maximum, at its middle frame (the earlier of two).
+    Of equal maxima the earlier is kept. The first and last frames may be maxima; a flat top is one maximum, at its
+    middle frame (the earlier of two).
     """
     padded = numpy.pad(track, 1, constant_values=-numpy.inf)
-    found, _ = find_peaks(padded, height=numpy.nextafter(threshold, numpy.inf), distance=separation)
-    return numpy.asarray(found, dtype=numpy.int64) - 1
+    found, shape = find_peaks(padded, height=numpy.nextafter(threshold, numpy.inf))
+    kept: list[int] = []
+    for at in found[numpy.lexsort((found, -shape["peak_heights"]))].tolist():
+        place = bisect.bisect(kept, at)
+        if all(abs(at - near) >= separation for near in kept[max(0, place - 1) : place + 1]):
+            kept.insert(place, at)
+    return numpy.array(kept, dtype=numpy.int64) - 1

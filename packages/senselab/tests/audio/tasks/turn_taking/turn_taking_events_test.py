@@ -1,5 +1,6 @@
 """`audio.turn_taking_events`: shifts, pauses and backchannels read from projection frames, with known answers."""
 
+import itertools
 import math
 from collections.abc import Callable
 from typing import Any
@@ -231,19 +232,31 @@ def test_a_speaker_s_name_may_hold_a_dot() -> None:
 @pytest.mark.logic
 @settings(deadline=None)
 @given(
-    p=st.lists(st.floats(0, 1, width=32), min_size=1, max_size=60, unique=True),
+    p=st.lists(st.one_of(st.floats(0, 1, width=32), st.sampled_from([0.25, 0.75, 1.0])), min_size=1, max_size=60),
     separation=st.integers(1, 8),
 )
 def test_peaks_are_the_greedy_tallest_first_choice(p: list[float], separation: int) -> None:
-    """Against the rule written out: local maxima over the threshold, each at least `separation` from a taller kept."""
+    """Against the rule written out: runs above both sides, each at least `separation` from a taller or earlier kept."""
     x = numpy.array(p)
-    around = numpy.concatenate([[-numpy.inf], x, [-numpy.inf]])
-    maxima = [i for i in range(x.size) if x[i] > 0.5 and around[i] < x[i] > around[i + 2]]
+    around = [-numpy.inf, *p, -numpy.inf]
+    tops, start = [], 0
+    for height, run in itertools.groupby(p):
+        stop = start + len(list(run))
+        if height > 0.5 and around[start] < height > around[stop + 1]:
+            tops.append((start + stop - 1) // 2)
+        start = stop
     kept: list[int] = []
-    for i in sorted(maxima, key=lambda i: -x[i]):
+    for i in sorted(tops, key=lambda i: (-x[i], i)):
         if all(abs(i - k) >= separation for k in kept):
             kept.append(i)
     assert events.peaks(x, 0.5, separation).tolist() == sorted(kept)
+
+
+@pytest.mark.logic
+def test_of_two_equal_peaks_too_close_together_the_earlier_is_kept() -> None:
+    """As 1.x keeps them, over any number of ties."""
+    assert events.peaks(numpy.array([0.9, 0.1, 0.9]), 0.5, 3).tolist() == [0]
+    assert events.peaks(numpy.tile([0.1, 0.9], 40), 0.5, 3).tolist() == list(range(1, 80, 4))
 
 
 @pytest.mark.logic

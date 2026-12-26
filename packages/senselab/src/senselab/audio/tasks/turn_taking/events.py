@@ -59,7 +59,8 @@ class TurnTakingEventsParams(TaskParams):
         "opportunity_threshold", "`p_bc` above which a local maximum is a backchannel opportunity."
     )
     opportunity_separation_s: float = _seconds(
-        "opportunity_separation_s", "Least seconds between two opportunities of one listener; the taller is kept."
+        "opportunity_separation_s",
+        "Least seconds between two opportunities of one listener; the taller is kept, of equal ones the earlier.",
     )
     response_early_s: float = _seconds(
         "response_early_s", "Seconds before an opportunity a backchannel answering it may start."
