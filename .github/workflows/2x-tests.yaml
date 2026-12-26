@@ -175,18 +175,20 @@ jobs:
         CORE: ${{ needs.core.result }}
       run: test "$DETECT" = success && test "$CORE" = success
 
-  # The root distribution without extras, from uv.lock: the 2.x package imports and runs with no model framework.
+  # The root distribution without extras, from uv.lock: the 2.x package imports and runs with no model framework. Its
+  # shards together collect each test file once with one selection.
   senselab-lean:
     needs: detect
     if: inputs.label != 'limits'
-    name: senselab-lean (${{ matrix.python-version }})
-    timeout-minutes: 19
+    name: senselab-lean (${{ matrix.python-version }}, ${{ matrix.shard }})
+    timeout-minutes: 34
     continue-on-error: ${{ matrix.python-version == '3.15' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         python-version: ${{ inputs.label == 'full-matrix' && fromJSON('["3.11","3.12","3.14","3.15"]') || (inputs.ref != '' || contains(github.event.pull_request.labels.*.name, 'full-matrix')) && fromJSON('["3.11","3.12","3.13","3.14","3.15"]') || fromJSON('["3.13"]') }}
+        shard: [media, other]
     steps:
     - uses: actions/checkout@v5
       with:
@@ -201,16 +203,21 @@ jobs:
         PYTHON_VERSION: ${{ matrix.python-version }}
         UV_PROJECT_ENVIRONMENT: .lean
       run: uv sync --locked --no-editable --python "$PYTHON_VERSION" --package senselab --no-default-groups --group test
-    - name: Run the senselab tests
-      run: .lean/bin/pytest packages/senselab/tests -m "(logic or contract) and not model" -p no:cacheprovider --durations=50 --junitxml=junit.xml
+    - name: Run the audio, signal and video tests
+      if: matrix.shard == 'media'
+      run: .lean/bin/pytest packages/senselab/tests/audio packages/senselab/tests/signal packages/senselab/tests/video -m "(logic or contract) and not model" -p no:cacheprovider --durations=50 --junitxml=junit.xml
+    - name: Run the other senselab tests
+      if: matrix.shard == 'other'
+      run: .lean/bin/pytest packages/senselab/tests --ignore=packages/senselab/tests/audio --ignore=packages/senselab/tests/signal --ignore=packages/senselab/tests/video -m "(logic or contract) and not model" -p no:cacheprovider --durations=50 --junitxml=junit.xml
     - name: Keep the test report
       if: always()
       uses: actions/upload-artifact@v5
       with:
-        name: junit-senselab-lean-${{ matrix.python-version }}
+        name: junit-senselab-lean-${{ matrix.python-version }}-${{ matrix.shard }}
         path: junit.xml
         if-no-files-found: ignore
     - name: Check import contracts
+      if: matrix.shard == 'other'
       run: .lean/bin/lint-imports
 
   # The model-free limits tier; limits that load a model run on ORCD. It runs on a PR carrying the `limits` label (and

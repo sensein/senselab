@@ -4,6 +4,7 @@ from typing import Any
 
 import numpy
 import pytest
+from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
 from senselab.text.tasks.pii_spans import (
     engine,
@@ -76,6 +77,23 @@ def test_prompt_built_from_profile_slice() -> None:
     assert "GUIDE-STORY" not in engine.build_prompt(profile, "Call me Sam.", "story")
     packaged = engine.build_prompt(PROFILE, "x", "productive-vocabulary")
     assert PROFILE["instruction"] in packaged and PROFILE["families"][0]["guidance"] in packaged
+
+
+@pytest.mark.logic
+def test_a_callers_profile_brings_no_packaged_guidance() -> None:
+    """The documented example, without `families`, has none in the prompt and is the params of an empty list."""
+    model = REGISTRY.spec("text.pii_spans").params
+    example: Any = (model.model_fields["profile"].examples or [])[0]
+    family = "picture-description"
+    params = model.model_validate({"profile": example, "family": family})
+    assert params == model.model_validate({"profile": {**example, "families": []}, "family": family})
+    assert params == model.model_validate({"profile": PiiProfile(**example), "family": family})
+    guidance = [f["guidance"] for f in PROFILE["families"]]
+    prompt = engine.build_prompt(params.model_dump(mode="json")["profile"], "x", family)
+    assert not [g for g in guidance if g in prompt]
+    assert [g for g in guidance if g in engine.build_prompt(PROFILE, "x", family)]
+    with pytest.raises(ValidationError, match=r"profile is given whole or not at all; missing: \['instruction'\]"):
+        model.model_validate({"profile": {"categories": example["categories"]}})
 
 
 @pytest.mark.logic

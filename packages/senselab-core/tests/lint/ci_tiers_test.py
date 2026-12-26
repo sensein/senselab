@@ -516,6 +516,7 @@ def test_a_job_without_a_timeout_or_with_a_short_one_is_found() -> None:
 
 
 CORE_SHARDS = ["lint", "other", "execution-1", "execution-2"]
+LEAN_SHARDS = ["media", "other"]
 SHARD_IF = re.compile(r"^matrix\.shard == '([a-z0-9-]+)'$")
 TEST_FILES = ("*_test.py", "test_*.py")
 """The file patterns pytest collects in this repository."""
@@ -611,6 +612,18 @@ def test_the_core_shards_collect_every_core_and_worker_test_exactly_once_with_on
     every = _test_files(["packages/senselab-core", "packages/senselab-worker"])
     assert partition_faults(shards, every) == ([], [])
     assert len(shard_selections(WORKFLOW.read_text())) == 1
+
+
+@pytest.mark.logic
+def test_the_lean_shards_collect_every_senselab_test_exactly_once_with_one_selection() -> None:
+    """The union of the shards the matrix names is the senselab tests; no file runs twice; every shard selects alike."""
+    workflow = WORKFLOW.read_text()
+    job = yaml.safe_load(workflow)["jobs"]["senselab-lean"]
+    shards = shard_files(workflow, "senselab-lean")
+    assert list(shards) == job["strategy"]["matrix"]["shard"] == LEAN_SHARDS and all(shards.values())
+    assert partition_faults(shards, _test_files(["packages/senselab/tests"])) == ([], [])
+    assert len(shard_selections(workflow, "senselab-lean")) == 1
+    assert [s["if"] for s in job["steps"] if "lint-imports" in s.get("run", "")] == ["matrix.shard == 'other'"]
 
 
 @pytest.mark.logic

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from senselab_core.runtime.config import ConfigError, load_yaml
+from senselab_core.runtime.config import ConfigError, dump_yaml, load_yaml
 
 
 @pytest.mark.logic
@@ -27,3 +27,21 @@ def test_loader_refuses_unreadable_and_non_mapping(tmp_path: Path) -> None:
     for source in (tmp_path / "absent.yaml", binary, "a: [", "- 1\n"):
         with pytest.raises(ConfigError):
             load_yaml(source, "doc")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [("1e-3", 0.001), ("5e3", 5000.0), ("-2E+2", -200.0), (".5e1", 5.0), ("1.e2", 100.0), ("1.0e-3", 0.001)],
+)
+def test_a_number_with_an_exponent_is_a_number(written: str, read: float) -> None:
+    """An exponent needs neither a point nor a sign, as in YAML 1.2; quoted, the value is text."""
+    found = load_yaml(f"a: {written}\nb: '{written}'\n", "probe")
+    assert found == {"a": read, "b": written} and type(found["a"]) is float
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("text", ["1e-3", "5e3", "12e", "e5", "1e5x", "0x1e5", "2026-11-01"])
+def test_text_that_looks_like_a_number_survives_a_dump(text: str) -> None:
+    """`dump_yaml` quotes what `load_yaml` would read as a number."""
+    assert load_yaml(dump_yaml({"a": text}), "probe") == {"a": text}

@@ -1,9 +1,11 @@
 """The packaged settings of `video.standardize`: the profiles' encoder settings, the GOP rule and the output checks."""
 
+from collections.abc import Mapping
 from functools import cache
 from importlib import resources
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator
+from senselab_core.kernel._base import refuse_unknown
 from senselab_core.kernel.declare import DeclaredParams
 
 from senselab.video.tasks.packaged import video_settings
@@ -75,11 +77,14 @@ class StandardizeSettings(DeclaredParams):
     check: Check
     timeouts: Timeouts
 
-    @model_validator(mode="after")
-    def _profiles_are_the_declared_ones(self) -> "StandardizeSettings":
-        if sorted(self.profiles) != sorted(PROFILES):
-            raise ValueError(f"profiles are {sorted(PROFILES)}, got {sorted(self.profiles)}")
-        return self
+    @field_validator("profiles", mode="before")
+    @classmethod
+    def _profiles_are_the_declared_ones(cls, value: object) -> object:
+        if isinstance(value, Mapping):
+            refuse_unknown("profile", value, PROFILES)
+            if missing := sorted(set(PROFILES) - set(value)):
+                raise ValueError(f"profiles {missing} are missing")
+        return value
 
 
 @cache

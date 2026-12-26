@@ -16,6 +16,7 @@ from typing import Annotated, Any, ClassVar, Literal, Union
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     Discriminator,
     Field,
     PlainSerializer,
@@ -24,7 +25,7 @@ from pydantic import (
     model_validator,
 )
 
-from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, backend_level, thawed
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.declare import (
     LIST_PORT,
@@ -44,6 +45,11 @@ from senselab_core.kernel.formats import (
 )
 from senselab_core.kernel.identity import Params
 from senselab_core.kernel.refused import Refused
+
+BackendEntries = Annotated[
+    Mapping[str, Params], BeforeValidator(backend_level), AfterValidator(FrozenMapping), PlainSerializer(thawed)
+]
+"""A read-only mapping of backend name to the params given for it."""
 
 INPUT = "input"
 """The node part of a reference to a graph input, `input.<name>`; no node takes this id."""
@@ -156,7 +162,7 @@ class TaskNode(_NodeFields):
     task: NonEmptyStr
     task_version: NonEmptyStr
     params: Params = _empty()
-    backend_params: Annotated[Mapping[str, Params], AfterValidator(FrozenMapping), PlainSerializer(thawed)] = _empty()
+    backend_params: BackendEntries = _empty()
     model: NonEmptyStr | None = None
 
 

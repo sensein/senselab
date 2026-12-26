@@ -3,7 +3,7 @@
 from typing import Literal
 
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import InputsAgree, ParamsOrdered, TaskParams, task
+from senselab_core.kernel.declare import WHOLE_KEY, InputsAgree, ParamsOrdered, TaskParams, task
 from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
 
@@ -367,7 +367,8 @@ class PiiSpansParams(TaskParams):
         default_factory=packaged_profile,
         description=(
             "The slice the prompt is built from: an `instruction`, the `categories` a span may carry (each a "
-            "`name` in capitals and a `description`) and optional `families` of guidance. Omitted, the packaged one."
+            "`name` in capitals and a `description`) and optional `families` of guidance (none if left out). It is "
+            "given whole; omitted, the packaged one."
         ),
         examples=[
             {
@@ -378,6 +379,7 @@ class PiiSpansParams(TaskParams):
                 ],
             }
         ],
+        json_schema_extra={WHOLE_KEY: True},
     )
     family: str | None = Field(default=None, description="The task family selecting guidance from the profile.")
 
