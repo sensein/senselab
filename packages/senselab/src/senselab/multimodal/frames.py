@@ -52,7 +52,7 @@ __all__ = [
 NOT_ASCENDING = "the video's frames are not in time order, so their positions are not defined"
 INT64 = "<q"
 """The struct format of a frame's time in the digested stream."""
-TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@6`, a millisecond
+TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@7`, a millisecond
 BYTE_BITS = 8  # invariant: the bits of a byte
 EARLIEST_TICKS = -(1 << 62)  # invariant: a timestamp before any container's first packet, within int64
 
@@ -321,10 +321,11 @@ def at_rate(line: Timeline, fps: Fraction) -> Taken:
 class FrameDigest:
     """The content root of a clip: its frames, on the chunk grid of a file's content identity.
 
-    The digested stream is a header (the grid, the pixel layout and frame size), then each frame's time and its pixel
-    bytes as decoded, then the clip's length and frame count. A time is in ns from the clip's zero, both rounded to
-    `TIME_GRID_NS` first, as little-endian int64. The stream is cut into `chunk_size`-byte chunks, each digested as a
-    file's chunk is, and `finish` returns `content_root` over them.
+    The digested stream is a header (the grid, the pixel layout, with the rotation the file states if any, and the
+    stored frame size), then each frame's time and its pixel bytes as decoded, then the clip's length and frame count.
+    A time is in ns from the clip's zero, both rounded to `TIME_GRID_NS` first, as little-endian int64. The stream is
+    cut into `chunk_size`-byte chunks, each digested as a file's chunk is, and `finish` returns `content_root` over
+    them.
     """
 
     def __init__(self, zero_ns: int, chunk_size: int = DEFAULT_CHUNK_SIZE) -> None:
@@ -416,6 +417,60 @@ def stored(frame: Any) -> numpy.ndarray:  # noqa: ANN401 - a decoded frame
         _, palette = frame.to_ndarray()
         planes.append(numpy.asarray(palette).reshape(-1))
     return numpy.concatenate(planes)
+
+
+class Upright:
+    """A decoded frame whose file states a rotation, read turned by it: its size and pixels are the upright ones."""
+
+    def __init__(self, frame: Any, degrees: int) -> None:  # noqa: ANN401 - a decoded frame
+        """Turn `frame`, kept as it is stored, by `degrees` counterclockwise, a multiple of 90."""
+        self.frame, self.degrees = frame, degrees
+        self._swapped = degrees % 180 != 0
+        self.width, self.height = self._turned(frame.width, frame.height)
+
+    def _turned(self, width: int, height: int) -> tuple[int, int]:
+        return (height, width) if self._swapped else (width, height)
+
+    def to_ndarray(  # noqa: D102 - PyAV's method
+        self,
+        format: str,  # noqa: A002 - PyAV's keyword
+        width: int | None = None,
+        height: int | None = None,
+    ) -> numpy.ndarray:
+        across, down = self._turned(width or self.width, height or self.height)
+        pixels = self.frame.to_ndarray(format=format, width=across, height=down)
+        return numpy.ascontiguousarray(numpy.rot90(pixels, self.degrees // 90))
+
+
+FLIPPED = (1, 0, 0, -1)  # invariant: the display matrix that mirrors top to bottom and turns nothing
+
+
+def upright(frame: Any, held: int | None) -> tuple[Any, int]:  # noqa: ANN401 - a decoded frame
+    """Return a decoded `frame` as its stream says it is shown, itself without a rotation, else `Upright`, and the turn.
+
+    A rotation belongs to the stream, and only some of its frames may state it: `held` is the turn of the frames before
+    this one, in degrees counterclockwise, which a frame that states none has too; None at the stream's first frame.
+
+    Raises:
+        UnsupportedInput: if the display matrix the file states mirrors the frame, or turns it by no multiple of 90
+            degrees, or by another angle than `held`.
+    """
+    matrix = container.display_matrix(frame)
+    degrees = held if matrix is None and held is not None else container.rotation_of(matrix)
+    if degrees is None:
+        way = "" if matrix == FLIPPED else ": make it upright first with `video.standardize`"
+        raise UnsupportedInput(
+            f"the video's display matrix mirrors its frames or turns them by no multiple of 90 degrees{way}"
+        )
+    if held is not None and degrees != held:
+        raise UnsupportedInput(f"the video's rotation changes from {held} to {degrees} degrees; only one can be read")
+    return (Upright(frame, degrees) if degrees else frame), degrees
+
+
+def _form(t_ns: int, frame: Any) -> Frame:  # noqa: ANN401 - a decoded frame
+    """Return a frame as `digested` takes it: as stored, a rotation named with its layout."""
+    held, turn = (frame.frame, f", turned {frame.degrees}") if isinstance(frame, Upright) else (frame, "")
+    return t_ns, f"{held.format.name}{turn}", (held.width, held.height), stored(held)
 
 
 CHROMA_PROBE = 64  # invariant: a multiple of every layout's chroma group
@@ -707,8 +762,9 @@ def load(init: Mapping[str, Any]) -> "StubFrames | PyAvFrames":
 class PyAvFrames:
     """PyAV over the checked container: decoded frame times for a timeline, a seek and a decode of a span for a clip.
 
-    Frames are given as they are stored. A rotation that the file states, as many phone videos do, is not applied and
-    not reported, so such a video is read sideways or upside down unless `video.standardize` has turned it upright.
+    Frames are upright: a rotation the file states, as many phone videos do, is applied. Every method raises
+    `UnsupportedInput` for a file that states a mirroring, an angle that is no multiple of 90 degrees, or a rotation
+    that changes among the frames read.
     """
 
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
@@ -801,13 +857,22 @@ def _origin(streams: Sequence[Mapping[str, Any]]) -> int:
     return min(int(s["start_ns"]) for s in streams)
 
 
-def _decoded(opened: Any, stream: Any, origin_ns: int) -> Iterator[tuple[int, Any]]:  # noqa: ANN401 - av objects
-    """Yield each frame the stream decodes to from where `opened` is, with its time from `origin_ns`."""
+def _decoded(
+    opened: Any,  # noqa: ANN401 - av objects
+    stream: Any,  # noqa: ANN401
+    origin_ns: int,
+    turn: int | None = None,
+) -> Iterator[tuple[int, Any]]:
+    """Yield each frame the stream decodes to from where `opened` is, `upright`, with its time from `origin_ns`.
+
+    `turn` is the stream's rotation where it is known; without it, that of the first frame read.
+    """
     for index, frame in enumerate(opened.decode(stream)):
         ticks = container.ticks_ns(frame.pts, frame.time_base)
         if ticks is None:
             raise ContentFault(f"frame {index} of the stream carries no time")
-        yield ticks - origin_ns, frame
+        shown, turn = upright(frame, turn)
+        yield ticks - origin_ns, shown
 
 
 def _seek(opened: Any, stream: Any, origin_ns: int, t_ns: int) -> None:  # noqa: ANN401 - av objects
@@ -829,7 +894,7 @@ def _seek(opened: Any, stream: Any, origin_ns: int, t_ns: int) -> None:  # noqa:
 def _formed(decoded: Iterable[tuple[int, Any]], span: Span) -> Iterator[tuple[Frame, Any]]:
     """Yield the frames of `decoded` inside `span` as `digested` takes them, each with the frame itself."""
     for t, frame in _inside(decoded, span):
-        yield (t, frame.format.name, (frame.width, frame.height), stored(frame)), frame
+        yield _form(t, frame), frame
 
 
 def _spans_of(
@@ -848,8 +913,9 @@ def _visited(
 ) -> tuple[Read, Mapping[str, Any], int]:
     """Return `read` of the decoded frames of `source`'s video stream, from a seek to `span`'s start when given.
 
-    `read` is also given the video stream's plain form with its `TICK`, which is returned next, then the container's
-    start.
+    The stream's rotation is that of its first frame, which is read before the seek: the frames from there on may not
+    state it. `read` is also given the video stream's plain form with its `TICK`, which is returned next, then the
+    container's start.
     """
     av = container.load_av()
     with container.open_container(av, source) as opened:
@@ -858,9 +924,12 @@ def _visited(
         origin = _origin(streams)
         video = opened.streams[found["index"]]
         found = {**found, TICK: Fraction(video.time_base) * NS_PER_S}
+        turn = None
         if span is not None:
+            if span[0] > 0 and (first := container.first_frame(av, opened, video)) is not None:
+                _, turn = upright(first, None)
             _seek(opened, video, origin, span[0])
-        return read(_decoded(opened, video, origin), found), found, origin
+        return read(_decoded(opened, video, origin, turn), found), found, origin
 
 
 def _rgb_frames(source: BinaryIO, span: Span | None, indices: numpy.ndarray, long_side: int | None) -> numpy.ndarray:
