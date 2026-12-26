@@ -7,7 +7,7 @@ import numpy
 import pytest
 from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.identity import EXACT, FrameGrid, Grid, IdentityPolicy, ReusePolicy, TypeHasher
-from senselab_core.kernel.results import Embedding, Metric
+from senselab_core.kernel.results import Embedding, Metric, TextSpans
 from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime import identity_policies
@@ -82,14 +82,14 @@ def _grid_of(rule: Rule) -> Grid | FrameGrid:
     return Grid(step=bound.atol, relative=bound.rtol)
 
 
-EXACT_UNDER_CLOSE = {"embedding@1", "layer-embeddings@1", "trials@1"}
-"""The types `close` hashes exact though their comparison has a tolerance: an embedding's scale is its model's own."""
+EXACT_UNDER_CLOSE = {"embedding@1", "layer-embeddings@1", "trials@1", "metric@2", "recording@3", "regular-group@3"}
+"""The types `close` hashes exact though their comparison has a tolerance: their values have no known scale."""
 
 
 def test_close_takes_each_precision_from_the_comparison_of_its_type() -> None:
     """Each `close` field of a type's comparison is a precision of its `close` hasher: step `atol`, relative `rtol`.
 
-    A `frames` field is a `FrameGrid` of its frames. A type that holds embeddings is exact.
+    A `frames` field is a `FrameGrid` of its frames. A type of `EXACT_UNDER_CLOSE` is exact.
     """
     close = packaged_policies(THRESHOLDS)["close"]
     for tag, comparison in COMPARISONS.items():
@@ -143,6 +143,23 @@ def test_a_recording_is_its_samples_not_its_place_under_every_packaged_policy() 
         audio, generic = policy.hasher("audio@3"), policy.hasher("recording@3")
         assert input_identity(_audio(samples, "a"), audio) == input_identity(_audio(samples, "b"), audio)
         assert input_identity(recording("a"), generic) == input_identity(recording("b"), generic)
+
+
+def test_signals_and_metrics_below_every_step_keep_their_identities_under_close() -> None:
+    """Recordings, groups and metrics whose values are far below audio's step differ under `close`, as in `bytes`."""
+    channels = (ChannelInfo(name="m", type="meg", units="T"),)
+
+    def group(scale: float) -> RegularGroup:
+        data = (numpy.arange(8, dtype=numpy.float32) * scale).reshape(1, -1)
+        return RegularGroup(channels=channels, sampling_rate=100.0, data=data)
+
+    def held(scale: float) -> tuple[object, ...]:
+        recording = Recording(groups={"m": group(scale)}, anchor=TimeAnchor(clock_id="a", absolute_start_ns=None))
+        return recording, group(scale), Metric(name="m", value=scale, unit="T", items=1)
+
+    for policy in packaged_policies(THRESHOLDS).values():
+        for one, other in zip(held(1e-13), held(2e-13), strict=True):
+            assert content_identity(one, policy) != content_identity(other, policy), type(one)
 
 
 def test_a_type_without_an_entry_is_exact() -> None:
@@ -269,9 +286,17 @@ GOLDEN_VALUES: dict[str, Callable[[], object]] = {
     "metric-above-seam": lambda: Metric(
         name="m", value=0.731256, unit="u", items=3, numerator=2.193768, denominator=3.0
     ),
+    "text-spans-above-seam": lambda: TextSpans(
+        text="text:" + "0" * 64,
+        length=4,
+        start=numpy.array([0]),
+        end=numpy.array([4]),
+        label=numpy.array(["l"]),
+        score=numpy.array([3.731256]),
+    ),
 }
 """Fixed values: on bucket points, between them on both sides of half a step, and in the relative (logarithmic) region
-(a `metric@2` value above the seam `step / relative` of its `close` grid)."""
+(a `text-spans@1` score above the seam `step / relative` of its `close` grid)."""
 
 GOLDEN = {
     ("bytes", "audio"): "content:eff82c2a3ebf26621523f15ec91009ca00187f73814fac441083d6facf120bae",
@@ -283,7 +308,9 @@ GOLDEN = {
     ("bytes", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("close", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("bytes", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
-    ("close", "metric-above-seam"): "content:8ea4d3c7f3cb6ca339015e415eab02423a3c3dddac78255c926e9fd32220f1dd",
+    ("close", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
+    ("bytes", "text-spans-above-seam"): "B",
+    ("close", "text-spans-above-seam"): "C",
 }
 """The content identity of a fixed value per packaged policy. Stored port identities are read without a form version,
 so a change here goes with a bump of the store identity (`portable.IDENTITY`)."""
