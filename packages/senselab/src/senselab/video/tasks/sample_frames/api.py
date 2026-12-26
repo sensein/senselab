@@ -74,7 +74,7 @@ class SampleFramesParams(TaskParams):
         ge=0,
         le=1,
         description="Also keep a frame whose histogram distance to the frame compared before it is above this, from 0 "
-        "(one colour distribution) to 1 (disjoint).",
+        "(one color distribution) to 1 (disjoint).",
         examples=[0.3],
     )
     max_frames: int | None = Field(
@@ -106,9 +106,9 @@ class SampleFrames:
     no such choice: they are the first frames of `signal.windows` of the interval's length.
 
     `frames` has a row per kept frame, from its time to the next frame's (so `signal.crop` cuts a clip of that frame
-    alone), labelled `interval` or `scene_cut`; a cut that falls on a regular instant is `interval`. The column
+    alone), labeled `interval` or `scene_cut`; a cut that falls on a regular instant is `interval`. The column
     `histogram_distance` is the distance to the frame compared before it: half the L1 distance between the two
-    frames' per-channel colour histograms, averaged over channels, from 0 to 1; missing for a frame that was not
+    frames' per-channel color histograms, averaged over channels, from 0 to 1; missing for a frame that was not
     compared. A cut inside a cross-fade gives one frame, since cuts are `min_scene_gap_s` from the frame kept before.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a

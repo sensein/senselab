@@ -64,8 +64,8 @@ class DialogueActs:
     """Label what each utterance of a conversation does: ask, state, direct, agree, thank and so on.
 
     A segment of `transcript` is what one speaker said in one turn, and `speakers` says who: `text.turns` writes both.
-    Its utterances end at sentence-final marks. `acts` has one row per utterance, in start order, labelled with its
-    act, with its `turn` (segment) and `confidence`. `turn_acts` has one row per segment, labelled with the act of
+    Its utterances end at sentence-final marks. `acts` has one row per utterance, in start order, labeled with its
+    act, with its `turn` (segment) and `confidence`. `turn_acts` has one row per segment, labeled with the act of
     the utterance that says most, a question before a directive before a response before a statement. `turns` is the
     speaker rows with a column `ends_in_question`, which `labels.floor_transfers` reads. `by_speaker` counts the acts
     of each speaker.
@@ -73,7 +73,7 @@ class DialogueActs:
     The backend `rules` reads an English lexicon and punctuation; its confidence is the strength of the rule, not a
     probability. The backend `vllm` asks a language model, and runs when `model` names one. No act is taken from a
     reply of the model that is cut off at the token limit or is not the answer asked for, and it is not asked again:
-    each utterance asked for is labelled `content:invalid-reply`, its `confidence` NaN, and so is its turn in
+    each utterance asked for is labeled `content:invalid-reply`, its `confidence` NaN, and so is its turn in
     `turn_acts`. `ends_in_question` is NaN when the turn's last utterance is one, and so are all of its speaker's
     counts. The other utterances keep their acts. The counts of invalid and cut-off replies are in the result's
     provenance.
@@ -87,12 +87,12 @@ class DialogueActs:
     `statement` for every utterance to 968 (60.7%). Of 111 agreements `rules` finds 18, taking most for backchannels,
     and `vllm` 66, but `vllm` calls 129 utterances agreements and finds 352 of 411 backchannels where `rules` finds 383.
     Of 12 declarative questions they find 4 and 6. Greetings, thanks, apologies and directives were too few to judge.
-    The corpus has human punctuation, which the rules read, so expect less on recognised speech. It is public: the model
+    The corpus has human punctuation, which the rules read, so expect less on recognized speech. It is public: the model
     may have seen it in training, and its agreement may be too high. In a transcript without punctuation a whole turn is
     one utterance, and with `vllm` a turn too long for the served model's context makes its conversation fail with a
     content fault. The whole transcript is held in memory, so memory use grows with its length. The packaged word lists,
     the rules and the sentence-final marks are for English. A transcript carries no language, so one in another language
-    is labelled with them without a warning; the param `lexicon` replaces the lists, not the rules. `vllm` runs on Linux
+    is labeled with them without a warning; the param `lexicon` replaces the lists, not the rules. `vllm` runs on Linux
     only, and a plan for another system is accepted and fails later. An offline plan is accepted although the
     environment or the weights of `vllm` are missing; the run then fails when it prepares the environment or starts the
     server.
