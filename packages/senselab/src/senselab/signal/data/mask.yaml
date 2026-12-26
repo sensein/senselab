@@ -1,0 +1,3 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Raised-cosine ramp outside each span of a label's mask, in seconds.
+ramp_s: 0.05

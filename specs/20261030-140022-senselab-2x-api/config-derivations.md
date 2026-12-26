@@ -1873,3 +1873,129 @@ Two differences from 1.x's `change_points`. A row whose value is missing is pass
 sides is reported from the last row before it to the first after it, where 1.x compared neighbours only and reported nothing. And a
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
+
+## packages/senselab/src/senselab/audio/data/turn_taking.yaml
+
+Every value is inherited from 1.x (`turn_taking_projection`) and unfitted: none was chosen from labelled dialogue. The
+reasons below say what each value corresponds to; they are not evidence that it is the best one.
+
+### backchannel_max_s
+
+1.0 s, inherited and unfitted. Single backchannel tokens run about 0.2 to 0.7 s, so 1 s holds one or two of them.
+
+### projection_window_s
+
+0.5 s, inherited and unfitted. Five frames, inside the 0 to 0.6 s ahead that `p_now` covers.
+
+### pause_offset_s
+
+0.05 s, inherited and unfitted. Half a frame, to pass the tail of the last syllable.
+
+### pause_read_s
+
+0.2 s, inherited and unfitted. Two frames.
+
+### min_pause_s
+
+0.25 s, inherited and unfitted. `pause_offset_s` plus `pause_read_s`, so a pause holds its whole reading.
+
+### shift_threshold
+
+0.5, inherited and unfitted. The two speakers' shares of `p_now` sum to 1, so above 0.5 a speaker has the larger one.
+
+### opportunity_threshold
+
+0.5, inherited and unfitted. The midpoint of the sigmoid that gives `p_bc`; the model's calibration was not measured.
+
+### opportunity_separation_s
+
+1.0 s, inherited and unfitted. Longer than one backchannel token and shorter than a usual interpausal unit.
+
+### response_early_s
+
+0.5 s, inherited and unfitted. Allows a listener who anticipates the opportunity.
+
+### response_late_s
+
+1.0 s, inherited and unfitted. Allows a listener who reacts within a second.
+
+## packages/senselab/src/senselab/signal/data/mask.yaml
+
+### ramp_s
+
+0.05 s, inherited from 1.x and unfitted. 1.x's specification of a speaker mask: a ramp of half a projection frame, long
+enough that the edge of a span is not a click.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_maai_backend_test.py
+
+`SHARES_ATOL` 1e-3: MaAI divides each speaker's projected activity by their sum S plus 1e-5, so the two shares sum to 1
+less about 1e-5 / S. The shortfall was 1.6e-5 at most over 250 frames of noise on one CPU. 1e-3 admits an S down to
+0.01; it is a bound from that formula, not a fitted one. The real-weight test projects 250 frames (25 s) and the same
+audio cut to 210 (21 s): both pass the 20 s context, so the cut is compared where frames have left it, and exactly,
+because each frame is computed from the same past samples in the same order. Noise of amplitude 0.3 is inside full scale.
+`RATE`, `FRAME` and `FRAME_NS` restate the model's 16 kHz and 100 ms. Other counts are the smallest that show the rule.
+
+The passes at once: 1, 2 and 3 are every count there can be. The fake model's 9 and 8 ask for an error and an exit, and
+are no sample of real audio. 60 s bounds a process that would never end; nothing is judged by time.
+
+## packages/senselab/src/senselab/audio/tasks/turn_taking/maai.py
+
+How many passes run at once is not a setting: `PASSES` counts them (the projection, and the backchannels of each
+speaker), and torch's own thread count bounds them, which is the process's CPUs or `OMP_NUM_THREADS`. Each pass then has
+one thread, as in 1.x. More threads in a pass did not help: 16.4 s with four against 16.8 s with one, for 60 s of audio.
+
+On a laptop CPU, for 60 s of audio and all three passes, the frames being equal in every case: one process 17.5 s, two
+12.4 s, three 7.2 s. Three threads in one process took 10.0 s, held back by the interpreter lock. Each further process
+holds about 0.35 GB resident and the worker 0.4 to 0.5 GB, so three passes hold about 1.2 GB. These are design figures
+from a laptop in use; `benchmarks/turn_taking_speed.py` measures both versions on one node.
+
+On a GPU the passes run in turn in the worker's process, because the pool reads the device memory of that process alone:
+models in other processes would hold memory that it does not count.
+
+## benchmarks/turn_taking_speed.py
+
+`--seconds` 600 is the length 1.x was timed on (`speed_10min.json` of its turn-taking spec: 73.7 s with three workers).
+`--repeats` 3 is the fewest that give a median; the versions alternate, so a change in the node's load falls on both.
+`WARM_S` 2 is a few frames, enough to load everything. The noise, at a tenth of full scale, does not clip.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_parity_test.py
+
+`DYADS` 2: two pairs of LibriSpeech test-clean speakers, the fewest that show the result is not one pair's; not a sample
+to estimate accuracy from. On the CPU frames are compared exactly, because both versions run the same code on one
+thread; on another device, to the run config's `value` threshold, never restated. Masked channels are
+compared exactly, as both versions apply the same float32 mask. Rows of every table are compared in label, times and
+all columns; 1.x's numbering of opportunities and backchannels is turned into 2.x's rows. Times and columns are compared within 1 ns of seconds, the
+2.x time grid, except the columns of `MEANS`. Those are means over a window of frames, which 1.x takes in float32 and 2.x
+in float64, so 2.x is the more exact. The float32 mean of n values that are not negative takes n operations, each off by
+at most `UNIT_ROUNDOFF` 2^-24 relatively, so it is within n * 2^-24 of the exact mean: 3.0e-7 for the 5 frames of
+`projection_window_s` and 1.2e-7 for the 2 of `pause_read_s`. With 1.x's rules run on 300 synthetic dyads the largest
+differences were 1.6e-7 and 6.0e-8. A mean of such means, in `speakers` and `dyad`, has the same bound. The property that tests this draws values from 2^-7 to 1 and refuses an error of three
+times the bound: 1.x's own rounding takes up to one, so three is outside whichever way it fell. Each dyad must hold at least one shift, pause, opportunity and backchannel, so that no table is compared empty. The
+comparison's own test uses a bound of 1e-3 and an error of 5e-3, which only need to lie on either side of each other.
+
+The dialogue (`benchmarks/turn_taking_golden_1x.py`): `GAPS_S` 0.6004, -0.3003 and 0.9007 give an overlap between two
+gaps longer than `min_pause_s`; the odd ten-thousandths keep a turn from ending on a frame, where the two versions'
+times round differently. `LISTENER_CUT_S` 0.5 is under `backchannel_max_s`, so the insertion is a backchannel.
+`LISTENER_AT_S` 1.5003 puts it inside the other speaker's turn, off the frame grid. All are constructed, none is fitted.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_events_test.py
+
+`STEP_S` 0.1 is the model's frame. Expected values follow by hand from the constructed tracks and times. The peak
+property runs at most 60 frames and separations of 1 to 8 frames: tracks several separations long, small enough to check
+against a direct search. It draws many frames from 0.25, 0.75 and 1.0, so that ties and flat tops occur on both sides of
+the 0.5 threshold. The 80 frames of alternating 0.1 and 0.9 hold 40 ties, more than the 16 that a sort may order by
+insertion.
+
+## packages/senselab/tests/signal/mask_by_label_test.py
+
+`RATE` 1000 Hz makes a sample 1 ms, so spans read as sample indices; `RAMP_S` 0.01 is then `RAMP` 10 samples. `1e-6`
+is several float32 steps at 1, for a mask computed in float32 and compared with one in float64. The property uses 200
+samples, up to 8 spans and ramps up to 60 samples, so that spans overlap, touch both ends and share ramps.
+
+## packages/senselab/src/senselab/audio/tasks/turn_taking/forms.py
+
+The contract inputs, on the harness's 1 s of two turns whose boundary lies anywhere from 0.1 to 0.9 s. The projection
+gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, so events are found. `units` starts a 300
+ms pause, longer than `min_pause_s`, a tenth of the span plus half the first turn in: from 0.15 to 0.55 s, so it always
+ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
+at its shortest, so there is a backchannel. All are constructed, none is fitted.

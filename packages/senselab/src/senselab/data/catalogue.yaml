@@ -164,6 +164,28 @@ entries:
     source: pyannote/brouhaha README.md at c93c9b537732dd50c28c0366c73f560c3a7aeb02 (license openrail)
     verified: {date: 2026-12-15, how: hf-card}
     gated: true
+- id: maai-kyoto/vap_en_kyoto
+  revision: 8450d1d8bba95f1e240a82667b29cbc105b4ef78
+  tasks: [audio.turn_taking]
+  backends: [maai]
+  stacks: [maai]
+  default_for: [audio.turn_taking]
+  license:
+    expression: MIT AND LicenseRef-none-stated
+    source: maai-kyoto/vap_en_kyoto README.md at 8450d1d8bba95f1e240a82667b29cbc105b4ef78 (license mit), and the Libri-light CPC encoder it runs on, whose weights state none
+    verified: {date: 2026-12-26, how: manual}
+    gated: false
+- id: maai-kyoto/vap_bc_en
+  revision: 3ff203ce14de279045eb1b145a1dd24caa8f1c9d
+  tasks: []
+  backends: []
+  stacks: [maai]
+  default_for: []
+  license:
+    expression: MIT AND LicenseRef-none-stated
+    source: maai-kyoto/vap_bc_en README.md at 3ff203ce14de279045eb1b145a1dd24caa8f1c9d (license mit), and the Libri-light CPC encoder it runs on, whose weights state none
+    verified: {date: 2026-12-26, how: manual}
+    gated: false
 - id: nvidia/diar_sortformer_4spk-v1
   revision: 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996
   tasks: [audio.diarize]

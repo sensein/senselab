@@ -8,6 +8,7 @@ Regenerate with `uv run python scripts/generate_task_api.py`.
 import senselab._api.declarations
 import senselab.signal.tasks.resample
 import senselab.signal.tasks.channels
+import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
@@ -54,6 +55,9 @@ import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.turn_taking.backchannels
+import senselab.audio.tasks.turn_taking.maai_backend
+import senselab.audio.tasks.turn_taking.events
 import senselab.multimodal.tasks.demux.declaration
 import senselab.multimodal.tasks.demux.pyav_backend
 import senselab.video.tasks.standardize.api
@@ -1252,6 +1256,323 @@ class audio:
             backend_params=backend_params,
         )(audio, spans, transcript)
 
+    class Backchannels(ConfiguredTask):
+        """The configured, immutable task audio.backchannels v1 (transform): ipus, turns -> backchannels."""
+
+        name = "audio.backchannels"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            max_s: float = 1.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "max_s": max_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            max_s: float = UNSET,
+        ) -> "audio.Backchannels":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "max_s": max_s,
+                },
+            )
+
+        def call(
+            self,
+            ipus: Intervals | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "ipus": ipus,
+                    "turns": turns,
+                },
+            )
+
+        def __call__(
+            self,
+            ipus: Intervals | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "ipus": ipus,
+                    "turns": turns,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def backchannels(
+        ipus: Intervals | str | PathLike[str],
+        turns: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        max_s: float = 1.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.Backchannels` on the inputs: exactly `audio.Backchannels(model, **params)(...)`."""
+        return _audio_Backchannels(
+            model,
+            max_s=max_s,
+            backend_params=backend_params,
+        )(ipus, turns)
+
+    class TurnTaking(ConfiguredTask):
+        """The configured, immutable task audio.turn_taking v1 (transform): audio -> frames."""
+
+        name = "audio.turn_taking"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backchannel: bool = True,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "backchannel": backchannel,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            backchannel: bool = UNSET,
+        ) -> "audio.TurnTaking":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "backchannel": backchannel,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def turn_taking(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backchannel: bool = True,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.TurnTaking` on the inputs: exactly `audio.TurnTaking(model, **params)(...)`."""
+        return _audio_TurnTaking(
+            model,
+            backchannel=backchannel,
+            backend_params=backend_params,
+        )(audio)
+
+    class TurnTakingEvents(ConfiguredTask):
+        """The configured, immutable task audio.turn_taking_events v1 (transform): frames, turns, ipus, backchannels -> shifts, pauses, opportunities, backchannels, speakers, dyad."""
+
+        name = "audio.turn_taking_events"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            projection_window_s: float = 0.5,
+            pause_offset_s: float = 0.05,
+            pause_read_s: float = 0.2,
+            min_pause_s: float = 0.25,
+            shift_threshold: float = 0.5,
+            opportunity_threshold: float = 0.5,
+            opportunity_separation_s: float = 1.0,
+            response_early_s: float = 0.5,
+            response_late_s: float = 1.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "projection_window_s": projection_window_s,
+                    "pause_offset_s": pause_offset_s,
+                    "pause_read_s": pause_read_s,
+                    "min_pause_s": min_pause_s,
+                    "shift_threshold": shift_threshold,
+                    "opportunity_threshold": opportunity_threshold,
+                    "opportunity_separation_s": opportunity_separation_s,
+                    "response_early_s": response_early_s,
+                    "response_late_s": response_late_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            projection_window_s: float = UNSET,
+            pause_offset_s: float = UNSET,
+            pause_read_s: float = UNSET,
+            min_pause_s: float = UNSET,
+            shift_threshold: float = UNSET,
+            opportunity_threshold: float = UNSET,
+            opportunity_separation_s: float = UNSET,
+            response_early_s: float = UNSET,
+            response_late_s: float = UNSET,
+        ) -> "audio.TurnTakingEvents":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "projection_window_s": projection_window_s,
+                    "pause_offset_s": pause_offset_s,
+                    "pause_read_s": pause_read_s,
+                    "min_pause_s": min_pause_s,
+                    "shift_threshold": shift_threshold,
+                    "opportunity_threshold": opportunity_threshold,
+                    "opportunity_separation_s": opportunity_separation_s,
+                    "response_early_s": response_early_s,
+                    "response_late_s": response_late_s,
+                },
+            )
+
+        def call(
+            self,
+            frames: Intervals | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+            ipus: Intervals | str | PathLike[str],
+            backchannels: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "frames": frames,
+                    "turns": turns,
+                    "ipus": ipus,
+                    "backchannels": backchannels,
+                },
+            )
+
+        def __call__(
+            self,
+            frames: Intervals | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+            ipus: Intervals | str | PathLike[str],
+            backchannels: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "frames": frames,
+                    "turns": turns,
+                    "ipus": ipus,
+                    "backchannels": backchannels,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def turn_taking_events(
+        frames: Intervals | str | PathLike[str],
+        turns: Intervals | str | PathLike[str],
+        ipus: Intervals | str | PathLike[str],
+        backchannels: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        projection_window_s: float = 0.5,
+        pause_offset_s: float = 0.05,
+        pause_read_s: float = 0.2,
+        min_pause_s: float = 0.25,
+        shift_threshold: float = 0.5,
+        opportunity_threshold: float = 0.5,
+        opportunity_separation_s: float = 1.0,
+        response_early_s: float = 0.5,
+        response_late_s: float = 1.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.TurnTakingEvents` on the inputs: exactly `audio.TurnTakingEvents(model, **params)(...)`."""
+        return _audio_TurnTakingEvents(
+            model,
+            projection_window_s=projection_window_s,
+            pause_offset_s=pause_offset_s,
+            pause_read_s=pause_read_s,
+            min_pause_s=min_pause_s,
+            shift_threshold=shift_threshold,
+            opportunity_threshold=opportunity_threshold,
+            opportunity_separation_s=opportunity_separation_s,
+            response_early_s=response_early_s,
+            response_late_s=response_late_s,
+            backend_params=backend_params,
+        )(frames, turns, ipus, backchannels)
+
 
 class labels:
     """The `labels.*` tasks."""
@@ -2324,6 +2645,106 @@ class signal:
             channels=channels,
             backend_params=backend_params,
         )(series)
+
+    class MaskByLabel(ConfiguredTask):
+        """The configured, immutable task signal.mask_by_label v1 (transform): series, spans -> masked."""
+
+        name = "signal.mask_by_label"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            labels: tuple[str, ...] | None = None,
+            top_k: int | None = None,
+            ramp_s: float = 0.05,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "labels": labels,
+                    "top_k": top_k,
+                    "ramp_s": ramp_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            labels: tuple[str, ...] | None = UNSET,
+            top_k: int | None = UNSET,
+            ramp_s: float = UNSET,
+        ) -> "signal.MaskByLabel":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "labels": labels,
+                    "top_k": top_k,
+                    "ramp_s": ramp_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def mask_by_label(
+        series: RegularSeries | str | PathLike[str],
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        labels: tuple[str, ...] | None = None,
+        top_k: int | None = None,
+        ramp_s: float = 0.05,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.MaskByLabel` on the inputs: exactly `signal.MaskByLabel(model, **params)(...)`."""
+        return _signal_MaskByLabel(
+            model,
+            labels=labels,
+            top_k=top_k,
+            ramp_s=ramp_s,
+            backend_params=backend_params,
+        )(series, spans)
 
     class Filter(ConfiguredTask):
         """The configured, immutable task signal.filter v1 (transform): series -> filtered."""
@@ -4921,6 +5342,7 @@ class video:
 
 
 _audio_Align = audio.Align
+_audio_Backchannels = audio.Backchannels
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
 _audio_EmbeddingCentre = audio.EmbeddingCentre
@@ -4932,6 +5354,8 @@ _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
+_audio_TurnTaking = audio.TurnTaking
+_audio_TurnTakingEvents = audio.TurnTakingEvents
 _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
 _metrics_AsrAgreement = metrics.AsrAgreement
@@ -4951,6 +5375,7 @@ _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_Impute = signal.Impute
+_signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc

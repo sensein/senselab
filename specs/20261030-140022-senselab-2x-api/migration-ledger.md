@@ -99,8 +99,11 @@ Unported in Task 9b, at `36aa9615:src/senselab/utils/vllm_server.py`: `ensure_vl
 | 1.x module (alpha commit) | Moved to | Task |
 |---|---|---|
 | `src/senselab/audio/tasks/speech_to_text_evaluation/accuracy_estimate.py`, `data/accuracy_calibration.yaml` (`156acfc2`) | the measures, rewritten: `packages/senselab/src/senselab/metrics/tasks/` (`asr_agreement.py`, `_agreement.py`, `_edits.py`) and `metrics/data/asr_agreement.yaml`; task `metrics.asr_agreement`, result `recognizer-agreement@1`. The predicted error rate is withheld | #799 |
+| `src/senselab/audio/tasks/turn_taking_projection/` (`156acfc2`) | `separation.py` masking and `choose_speakers`: `signal.mask_by_label` (`packages/senselab/src/senselab/signal/tasks/mask_by_label.py`). `maai.py`, `project_voice_activity`: `audio.turn_taking`, backend `maai`. `derive_backchannels`: `audio.backchannels`. The rest of `measures.py`: `audio.turn_taking_events`. All three in `packages/senselab/src/senselab/audio/tasks/turn_taking/`, defaults in `audio/data/turn_taking.yaml` and `signal/data/mask.yaml` | #797 |
 
 Unported from that package, at `156acfc2`: `utils.py` `calculate_wer`, `calculate_mer`, `calculate_wil`, `calculate_wip` and `calculate_cer` (C-39; `metrics.wer` has the word error rate only). `exclude_fillers=False` is `filler_words: []`. Also unported: `predict_wer`, `load_calibration`, `calibration_path` and the fitted map, which holds only for the recognisers it was fitted on, while the task cannot read which call produced a transcript. Restoring them needs #850, #849 and #832. The mark of `src/senselab/audio/tasks/` above does not move: only this module was reconciled.
+
+Unported from `turn_taking_projection`, at `156acfc2`: the source separators, `separate_dyad(method="mossformer2")` and `"pyannote"` with `separate_mix`, `separate_windows`, `assign_sources` and `stitch_windows` (C-42 `audio.separate`), and `num_workers`, which the worker now takes from its CPUs. `find_peaks` stays an open member of C-26: `signal.detect_peaks` band-passes its input and needs a fitted prominence. No commit on `alpha` has touched the module since.
 
 ## Open 1.x work (2026-11-28, at Phase 4 planning)
 
