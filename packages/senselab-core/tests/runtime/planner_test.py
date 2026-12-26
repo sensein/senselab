@@ -10,9 +10,17 @@ from typing import Any
 
 import pytest
 import senselab_core.runtime.fake_backend as fake
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec, UnsupportedParams
+from senselab_core.kernel.declare import (
+    BackendParams,
+    BackendSpec,
+    Env,
+    Registry,
+    TaskParams,
+    TaskSpec,
+    UnsupportedParams,
+)
 from senselab_core.kernel.graph import Graph, task_nodes
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.license import License
@@ -77,6 +85,18 @@ SCORE = TaskSpec(
 )
 
 
+class _Gain(BackendParams):
+    """Params of the backend the test task is placed on."""
+
+    gain: float = 1.0
+
+
+class _Beam(BackendParams):
+    """Params of the backend the test task is not placed on."""
+
+    beam: int = Field(default=1, gt=0)
+
+
 class _Window(TaskParams):
     """Params of a task whose `win_s` the model's input bounds."""
 
@@ -128,8 +148,8 @@ CAPPED = SCORE.model_copy(update={"name": "planner_test.capped", "outputs": {"ca
 REGISTRY = Registry()
 for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED, BOUNDED):
     REGISTRY.add_task(_task)
-REGISTRY.add_backend(_backend("alpha", SCORE))
-REGISTRY.add_backend(_backend("beta", SCORE))
+REGISTRY.add_backend(_backend("alpha", SCORE).model_copy(update={"params": _Gain}))
+REGISTRY.add_backend(_backend("beta", SCORE).model_copy(update={"params": _Beam}))
 REGISTRY.add_backend(_backend("alpha", READS))
 REGISTRY.add_backend(_backend("alpha", BOUNDED))
 REGISTRY.add_backend(_backend("gamma", TAIL))
@@ -306,7 +326,7 @@ def test_call_backend_params_are_held_per_backend_as_given() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("given", [{}, {"alpha": {"beam": 2}}], ids=["none", "alpha"])
+@pytest.mark.parametrize("given", [{}, {"alpha": {"gain": 2}}], ids=["none", "alpha"])
 def test_installed_backends_never_reach_the_plan(given: dict[str, Any]) -> None:
     """Installing a backend for the task, or removing one, leaves the plan hash unchanged."""
     base, _ = resolve(_call(backend_params=given), _records("x"), config=RunConfig())
@@ -320,7 +340,7 @@ def test_installed_backends_never_reach_the_plan(given: dict[str, Any]) -> None:
             other = Registry()
             for task in (SCORE, READS, PAIR):
                 other.add_task(task)
-            other.add_backend(_backend("alpha", SCORE))
+            other.add_backend(next(b for b in REGISTRY.backends(SCORE.name) if b.name == "alpha"))
         previous = use_packaged(Packaged(CATALOGUE, _no_env, other))
         try:
             changed, _ = resolve(_call(backend_params=given), _records("x"), config=RunConfig())
@@ -620,15 +640,46 @@ def test_taint_unions_upstream_licenses() -> None:
 
 @pytest.mark.logic
 def test_backend_params_mismatch_at_plan_time() -> None:
-    """The placed backend's entry is validated at plan time; another backend's is not; an undeclared name is refused."""
+    """Every entry is validated against its own backend at plan time; a good one of a backend not placed is unused."""
     with pytest.raises(BackendParamsMismatch, match="node 'call'.*'alpha'.*beam") as raised:
         _plan(_call(backend_params={"alpha": {"beam": 2}}), _records("x"))
     assert (raised.value.node, raised.value.backend) == (CALL_NODE, "alpha")
+    with pytest.raises(BackendParamsMismatch, match="node 'call'.*'beta'.*unknown param 'beem'.*did you mean 'beam'"):
+        _plan(_call(backend_params={"beta": {"beem": 2}}), _records("x"))
+    with pytest.raises(BackendParamsMismatch, match="'beta' are refused: beam takes an integer, got True"):
+        _plan(_call(backend_params={"beta": {"beam": True}}), _records("x"))
+    with pytest.raises(BackendParamsMismatch, match="'beta'.*beam"):
+        _plan(_call(backend_params={"alpha": {"gain": 2}, "beta": {"beam": True}}), _records("x"))
     placed = _plan(_call(backend_params={"beta": {"beam": 2}}), _records("x"))
-    assert dict(placed.placement.nodes[CALL_NODE].backend_params) == {}
-    with pytest.raises(BackendParamsMismatch, match="declares no backend 'delta'") as raised:
+    assert placed.placement.nodes[CALL_NODE].backend == "alpha"
+    assert dict(placed.placement.nodes[CALL_NODE].backend_params) == {"gain": 1.0}
+    with pytest.raises(
+        BackendParamsMismatch, match="'delta'; did you mean 'beta'.; known: .*'alpha', 'beta'"
+    ) as raised:
         _plan(_call(backend_params={"delta": {}}), _records("x"))
     assert raised.value.backend == "delta"
+
+
+@pytest.mark.logic
+def test_backend_params_without_the_backend_level_say_how_to_write_them() -> None:
+    """A param given where a backend's name belongs is refused with the corrected form."""
+    with pytest.raises(ValidationError, match=r"first level .* name: write \{'<backend>': \{'gain': 2\}\}"):
+        _call(backend_params={"gain": 2})
+    with pytest.raises(BackendParamsMismatch, match=r"unknown backend 'gain'.*write \{'alpha': \{'gain': ...\}\}"):
+        _plan(_call(backend_params={"gain": {}}), _records("x"))
+    with pytest.raises(BackendParamsMismatch, match="did you mean 'alpha'"):
+        _plan(_call(backend_params={"alpa": {}}), _records("x"))
+
+
+@pytest.mark.logic
+def test_a_refused_backend_param_reads_without_the_validators_words() -> None:
+    """The message gives the path and the value, also for a value out of range, and no pydantic label."""
+    cases = (({"beam": 0}, "beam: Input should be greater than 0, got 0"), ({"bean": 1}, "refused: unknown param"))
+    for given, message in cases:
+        with pytest.raises(BackendParamsMismatch) as raised:
+            _plan(_call(backend_params={"beta": given}), _records("x"))
+        assert message in str(raised.value)
+        assert "Value error" not in str(raised.value) and "<root>" not in str(raised.value)
 
 
 @pytest.mark.logic

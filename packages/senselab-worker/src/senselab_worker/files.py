@@ -36,7 +36,7 @@ CONTAINER_TAG = "video-info@1"
 """The identity tag of a container stamp's header, which describes no stream: the digest of an empty description."""
 VIDEO_FILE_TAG = "video-file@1"
 """The identity tag of a video file: its content root."""
-VIDEO_FRAMES_TAG = "video-frames@6"
+VIDEO_FRAMES_TAG = "video-frames@7"
 """The identity tag of a clip: the content root of its video frames and length (`senselab.multimodal.frames`)."""
 VIDEO_FORMAT = "video@3.0"
 

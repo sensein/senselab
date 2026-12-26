@@ -80,9 +80,9 @@ def test_the_package_ships_no_equivalence_table_and_no_site_profile() -> None:
 @pytest.mark.parametrize(
     ("section", "key", "known"),
     [
-        ("store", "probe_bound_s", r"known keys: \['commit_attempts'\]"),
-        ("store", "probe_poll_s", r"known keys: \['commit_attempts'\]"),
-        ("store", "clock_tolerance_s", r"known keys: \['commit_attempts'\]"),
+        ("store", "probe_bound_s", r"known: \['commit_attempts'\]"),
+        ("store", "probe_poll_s", r"known: \['commit_attempts'\]"),
+        ("store", "clock_tolerance_s", r"known: \['commit_attempts'\]"),
         ("lease", "remove_attempts", "did you mean 'record_attempts'"),
     ],
 )

@@ -287,7 +287,7 @@ GOLDEN_VALUES: dict[str, Callable[[], object]] = {
         name="m", value=0.731256, unit="u", items=3, numerator=2.193768, denominator=3.0
     ),
     "text-spans-above-seam": lambda: TextSpans(
-        text="text:" + "0" * 64,
+        text="content:" + "0" * 64,
         length=4,
         start=numpy.array([0]),
         end=numpy.array([4]),
@@ -309,8 +309,8 @@ GOLDEN = {
     ("close", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("bytes", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
     ("close", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
-    ("bytes", "text-spans-above-seam"): "B",
-    ("close", "text-spans-above-seam"): "C",
+    ("bytes", "text-spans-above-seam"): "content:de685fcecc8cba3c260a38b835347174095ef7b4b84498b8508c871137b5c395",
+    ("close", "text-spans-above-seam"): "content:a5d54e2cdaa2b73485306f1c91c0ffb0e8ea90c3c6716d757f30dfdb50644c00",
 }
 """The content identity of a fixed value per packaged policy. Stored port identities are read without a form version,
 so a change here goes with a bump of the store identity (`portable.IDENTITY`)."""

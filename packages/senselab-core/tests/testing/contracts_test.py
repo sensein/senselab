@@ -18,13 +18,15 @@ from typing import Any
 import numpy
 import pytest
 import senselab_core.runtime.fake_backend  # noqa: F401  registers fake.echo and its backend
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator
 from senselab_core.kernel import declare
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     REGISTRY,
+    WHOLE_KEY,
     BackendParams,
     BackendSpec,
+    DeclaredParams,
     Registry,
     TaskParams,
     TaskSpec,
@@ -175,6 +177,68 @@ def test_a_backend_shared_by_name_across_tasks_is_qualified() -> None:
     ids = {name for name, _ in contract_cases(registry)}
     assert {"t.bad/fake::key_deterministic", "t.two/fake::key_deterministic"} <= ids
     assert "fake::key_deterministic" not in ids
+
+
+class _Tuning(DeclaredParams):
+    beam: int
+    decay: float
+
+
+class _Tuned(BackendParams):
+    tuning: _Tuning = _Tuning(beam=4, decay=0.5)
+
+
+class _AllOrNothing(_Tuned):
+    @field_validator("*", mode="before")
+    @classmethod
+    def _fill_block_and_check_kind(cls, value: Any, info: ValidationInfo) -> Any:  # noqa: ANN401, ARG003 - the base's
+        return value
+
+
+class _Unit(DeclaredParams):
+    text: str
+    extra: tuple[str, ...] = ()
+
+
+class _Whole(BackendParams):
+    tuning: _Unit = Field(default=_Unit(text="a", extra=("b",)), json_schema_extra={WHOLE_KEY: True})
+
+
+class _WholeButFilled(_Whole):
+    @field_validator("tuning", mode="before")
+    @classmethod
+    def _fill(cls, value: Any) -> Any:  # noqa: ANN401 - whatever was given
+        return {"text": "a", "extra": ("b",), **value}
+
+
+class _LaxTuning(DeclaredParams):
+    beam: int
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _fill_block_and_check_kind(cls, value: Any, info: ValidationInfo) -> Any:  # noqa: ANN401, ARG003 - the base's
+        return value
+
+
+class _LaxlyTuned(BackendParams):
+    tuning: _LaxTuning = _LaxTuning(beam=4)
+
+
+@pytest.mark.logic
+def test_a_block_param_is_checked_and_an_all_or_nothing_one_fails() -> None:
+    """A param with a block default gets a case; a block that must be whole, or takes True for a number, fails it."""
+    name = "fake::block_tuning_given"
+    assert not [n for n, _ in contract_cases(_registry({})) if "::block_" in n]
+    _case(_registry({}, {"params": _Tuned}), name)()
+    with pytest.raises(ValidationError, match="Field required"):
+        _case(_registry({}, {"params": _AllOrNothing}), name)()
+    _case(_registry({}, {"params": _Whole}), name)()
+    with pytest.raises(AssertionError, match="tuning was accepted"):
+        _case(_registry({}, {"params": _WholeButFilled}), name)()
+    with pytest.raises(AssertionError, match="tuning.beam was accepted"):
+        _case(_registry({}, {"params": _LaxlyTuned}), name)()
+    with pytest.raises(AssertionError, match="changing tuning.beam did not change the key"):
+        _case(_registry({}, {"params": _Tuned}), name, key_builder=_drops_backend_params)()
 
 
 def _drops_params(call: Call, placement: Placement) -> CallIdentity:

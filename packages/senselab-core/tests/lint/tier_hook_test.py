@@ -9,6 +9,13 @@ HOOK = Path(__file__).resolve().parents[3] / "conftest.py"
 MARKERS = "[pytest]\nmarkers =\n    logic\n    contract\n    limits\n    usecase\n    env\n    network\n    model\n"
 
 
+@pytest.fixture(autouse=True)
+def lock(pytester: pytest.Pytester) -> None:
+    """Put a `uv.lock` beside each `packages/` the hook is copied into, as a checkout has one."""
+    for root in (pytester.path, pytester.path.parent):
+        (root / "uv.lock").touch()
+
+
 @pytest.fixture
 def project(pytester: pytest.Pytester, budgets_file: Path) -> Callable[[str], None]:
     """Return a function that sets up a project holding the hook, its budgets and a test module of the given body."""

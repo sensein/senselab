@@ -10,7 +10,7 @@ from senselab.video.tasks.describe_scene.transformers import WORKER_MODULE
 @backend(
     task="video.describe_scene",
     name="transformers",
-    version="1",
+    version="2",
     stack="transformers",
     env=Env.isolated("video-transformers"),
     models=(QWEN3_VL,),

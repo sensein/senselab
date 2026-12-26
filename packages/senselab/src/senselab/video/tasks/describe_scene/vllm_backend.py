@@ -26,7 +26,7 @@ class VllmParams(EngineParams):
 @backend(
     task="video.describe_scene",
     name="vllm",
-    version="1",
+    version="2",
     stack="vllm",
     env=Env.isolated("vllm-video"),
     models=(QWEN3_VL,),

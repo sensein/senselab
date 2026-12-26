@@ -3,13 +3,12 @@
 Declarations only: no graph, planner or execution (ADR-001).
 """
 
-import difflib
 import re
 import types
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from enum import Enum
-from typing import Annotated, Any, Literal, TypeVar, Union
+from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import (
     AfterValidator,
@@ -20,16 +19,19 @@ from pydantic import (
     StringConstraints,
     TypeAdapter,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
+from pydantic.fields import FieldInfo
 from pydantic.json_schema import GenerateJsonSchema
 from senselab_worker.faults import ContentFault
-from senselab_worker.precision import EXACT, TF32
 
 import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
-from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
+from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
+from senselab_core.kernel._precision import check_declared
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
 from senselab_core.kernel.formats import Formatted
@@ -94,8 +96,61 @@ class InconsistentInputs(ContentFault, ValueError):
     """A call's inputs or params contradict a constraint its task declares."""
 
 
+WHOLE_KEY = "given_whole"
+"""The `json_schema_extra` key that declares a block param as one unit: given whole or not at all."""
+
+
+def is_whole(field: FieldInfo) -> bool:
+    """Whether `field` is a block declared whole (`WHOLE_KEY`)."""
+    extra = field.json_schema_extra
+    return isinstance(extra, dict) and extra.get(WHOLE_KEY) is True
+
+
+def merged(
+    base: Mapping[str, Any],
+    top: Mapping[str, Any],
+    additive: Set[str] = frozenset(),
+    *,
+    model: "type[BaseModel] | None",
+) -> dict[str, Any]:
+    """Return `top` over `base`: mappings merge at any depth, and any other value of `top` replaces the one of `base`.
+
+    Lists under a key in `additive` take the union. `model` is the params model both are values of: a block it declares
+    whole (`WHOLE_KEY`) is replaced. None says that they are values of no params model.
+    """
+    fields = {} if model is None else model.model_fields
+    out = dict(base)
+    for key, value in top.items():
+        held, field = out.get(key), fields.get(key)
+        if isinstance(held, Mapping) and isinstance(value, Mapping) and not (field and is_whole(field)):
+            out[key] = merged(held, value, additive, model=_block_type(field))
+        elif key in additive and isinstance(held, list) and isinstance(value, list):
+            out[key] = [*held, *(item for item in value if item not in held)]
+        else:
+            out[key] = value
+    return out
+
+
+def _block_type(field: FieldInfo | None) -> "type[DeclaredParams] | None":
+    kind = None if field is None else field.annotation
+    return kind if isinstance(kind, type) and issubclass(kind, DeclaredParams) else None
+
+
+def blocks(model: type[BaseModel]) -> "dict[str, DeclaredParams]":
+    """Return the default of each param of `model` that is a block of settings: its default is a `DeclaredParams`."""
+    defaults = {n: f.get_default(call_default_factory=True) for n, f in model.model_fields.items()}
+    return {n: d for n, d in defaults.items() if isinstance(d, DeclaredParams)}
+
+
 class DeclaredParams(BaseModel):
-    """Base for declared params: immutable, unknown keys refused with the closest known key suggested."""
+    """Base for declared params: immutable, checked for unknown names and wrong kinds, blocks filled from defaults.
+
+    A mapping given for a field whose default is itself a `DeclaredParams` (a block) is merged over that default
+    (`merged`), so it holds only the values that change: a member left out takes the packaged value, an optional one
+    too. A block declared whole (`WHOLE_KEY`) is given with all its parts or not at all, and a member left out takes
+    the member's own default. A boolean or text for a number, and anything but a boolean for a boolean,
+    is refused; an integer serves for a number.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -103,12 +158,33 @@ class DeclaredParams(BaseModel):
     @classmethod
     def _refuse_unknown(cls, data: object) -> object:
         if isinstance(data, Mapping):
-            known = sorted(cls.model_fields)
-            for key in sorted(set(data) - set(known), key=str):
-                close = difflib.get_close_matches(str(key), known, n=1)
-                hint = f"; did you mean {close[0]!r}?" if close else f"; known params: {known}"
-                raise ValueError(f"unknown param {key!r} for {cls.__name__}{hint}")
+            refuse_unknown("param", data, cls.model_fields)
         return data
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _fill_block_and_check_kind(cls, value: Any, info: ValidationInfo) -> Any:  # noqa: ANN401 - whatever was given
+        assert info.field_name is not None
+        field = cls.model_fields[info.field_name]
+        value = plain(value)
+        if isinstance(value, Mapping):
+            default = field.get_default(call_default_factory=True)
+            if isinstance(default, DeclaredParams):
+                if is_whole(field):
+                    _refuse_part(info.field_name, value, type(default))
+                name = info.field_name
+                return merged({name: default.model_dump()}, {name: value}, model=cls)[name]
+        refused = wrong_kind(field.annotation, value)
+        if refused is not None:
+            raise ValueError(info.field_name + refused)
+        return value
+
+
+def _refuse_part(name: str, value: Mapping[str, Any], block: type[DeclaredParams]) -> None:
+    refuse_unknown("param", value, block.model_fields)
+    missing = sorted(n for n, f in block.model_fields.items() if f.is_required() and n not in value)
+    if missing:
+        raise ValueError(f"{name} is given whole or not at all; missing: {missing}")
 
 
 PROBE_KEY = "contract_probe"
@@ -138,9 +214,6 @@ class NonCanonicalParams(TypeError):
 
 
 _SCALARS: tuple[type, ...] = (type(None), bool, int, float, str)
-_SEQUENCES: frozenset[object] = frozenset({list, tuple})
-_MAPPINGS: frozenset[object] = frozenset({dict, Mapping, typing.Mapping})
-_UNIONS: frozenset[object] = frozenset({Union, types.UnionType})
 
 
 def check_canonical_params(model: type[BaseModel]) -> None:
@@ -181,11 +254,11 @@ def _check_generic(origin: object, args: tuple[object, ...], t: object, where: s
         bad = [a for a in args if type(a) not in _SCALARS]
         if bad:
             raise NonCanonicalParams(f"{where}: Literal values must be JSON scalars, got {bad!r}")
-    elif origin in _UNIONS or (origin in _SEQUENCES and args):
+    elif origin in UNIONS or (origin in SEQUENCES and args):
         for arg in args:
             if arg is not Ellipsis:
                 _check_type(arg, where, seen)
-    elif origin in _MAPPINGS and len(args) == 2:  # noqa: PLR2004 - a mapping type has a key and a value parameter
+    elif origin in MAPPINGS and len(args) == 2:  # noqa: PLR2004 - a mapping type has a key and a value parameter
         if args[0] is not str:
             raise NonCanonicalParams(f"{where}: mapping keys must be str, got {args[0]!r}")
         _check_type(args[1], where, seen)
@@ -526,12 +599,6 @@ def reserved_variable(name: str) -> bool:
     return name in RESERVED_VARIABLE_NAMES or name.startswith(RESERVED_VARIABLE_PREFIXES)
 
 
-FLOAT_DTYPES = frozenset({"float16", "bfloat16", "float32", "float64"})
-"""The dtypes a backend may run a model in, by torch's names."""
-CUDA_PRECISIONS = FLOAT_DTYPES | {f"{EXACT}/{name}" for name in TF32}
-"""The precisions a backend may declare on CUDA: a dtype, or float32 weights that may compute in TF32."""
-
-
 class BackendSpec(Frozen):
     """A declared implementation of a task.
 
@@ -597,14 +664,7 @@ class BackendSpec(Frozen):
 
     @model_validator(mode="after")
     def _check_precision(self) -> "BackendSpec":
-        for device, name in self.precision.items():
-            known = CUDA_PRECISIONS if device == "cuda" else FLOAT_DTYPES
-            if name not in known:
-                raise ValueError(f"precision names {name!r} on {device!r}, not one of {sorted(known)}")
-        if self.precision and set(self.precision) != set(self.devices):
-            raise ValueError(f"precision covers {sorted(self.precision)}, not the devices {sorted(self.devices)}")
-        if not self.precision and (self.models or self.recorded_precision):
-            raise ValueError("a backend that declares `models` or `recorded_precision` declares its `precision`")
+        check_declared(self.precision, self.devices, bool(self.models or self.recorded_precision))
         return self
 
     @field_validator("launch_variables")
@@ -1039,7 +1099,8 @@ def json_schema(spec: TaskSpec, registry: Registry = REGISTRY) -> dict[str, Any]
 
     The result maps `inputs`, `params` and `outputs` to a schema each, and `backend_params` to a
     mapping of backend name to schema. Every schema names `SCHEMA_DIALECT` in `$schema`. A port's
-    schema is titled by its kernel type name; its value's encoding is that type's format.
+    schema is titled by its kernel type name; its value's encoding is that type's format. A block's settings are
+    optional, as a call gives only those that change, except in a block given whole.
 
     Raises:
         UnknownTask: if `spec` is not declared in `registry`.
@@ -1053,7 +1114,23 @@ def json_schema(spec: TaskSpec, registry: Registry = REGISTRY) -> dict[str, Any]
 
 
 def _model_schema(model: type[BaseModel]) -> dict[str, Any]:
-    return {"$schema": SCHEMA_DIALECT, **model.model_json_schema()}
+    schema = model.model_json_schema()
+    for name in blocks(model):
+        schema["properties"][name] = _partial(schema["properties"][name], schema["$defs"])
+    return {"$schema": SCHEMA_DIALECT, **schema}
+
+
+def _partial(schema: Mapping[str, Any], defs: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the `schema` of a block with nothing required in it at any depth, but in a block given whole."""
+    if schema.get(WHOLE_KEY):
+        return dict(schema)
+    ref = schema.get("$ref", "").rpartition("/")[2]
+    out = {k: v for k, v in {**defs.get(ref, {}), **schema}.items() if k not in {"$ref", "required"}}
+    if "properties" in out:
+        out["properties"] = {n: _partial(p, defs) for n, p in out["properties"].items()}
+    if isinstance(out.get("additionalProperties"), Mapping):
+        out["additionalProperties"] = _partial(out["additionalProperties"], defs)
+    return out
 
 
 def _ports_schema(title: str, ports: Mapping[str, str]) -> dict[str, Any]:

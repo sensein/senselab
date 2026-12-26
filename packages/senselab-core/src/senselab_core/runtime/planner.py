@@ -75,7 +75,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
-from senselab_core.runtime.placement import check_licenses, node_licenses, place_nodes
+from senselab_core.runtime.placement import check_backend_params, check_licenses, from_store, node_licenses, place_nodes
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver, cache_root
 from senselab_core.runtime.site_placement import (
@@ -470,12 +470,16 @@ def _source(given: object, identity: InputIdentity, value: object, live: dict[In
 def _completed(graph: Graph, registry: Registry) -> Graph:
     """Return `graph` with each task node's params, at every level, validated and completed with their defaults.
 
+    Every `backend_params` entry is validated too, and kept as given.
+
     Raises:
         pydantic.ValidationError, InconsistentInputs: as `TaskCall.parse_params`.
+        BackendParamsMismatch: as `check_backend_params`.
     """
 
     def completed(n: TaskNode) -> TaskNode:
         params = TaskCall.parse_params(n.task, n.params, registry)
+        check_backend_params(n, registry)
         return n.model_copy(update={"params": params.model_dump(mode="json")})
 
     return map_tasks(graph, completed)
@@ -595,6 +599,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         ValueError: the records do not bind the graph's inputs, a call over a dataset gives inputs itself, or `bind`
             or `inputs` is given without a dataset.
         MissingProfileSlice: a declared profile slice is absent.
+        BackendParamsMismatch: a `backend_params` entry its own backend rejects, whether or not that backend runs, or
+            one naming a backend the task does not declare.
         UnpinnedModel, RevisionResolutionError, ModelResolutionError: a model cannot be pinned; or what `admit` raises.
     """
     if dataset is not None and not allow_ignored:
@@ -1170,9 +1176,10 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         raise laxer
     profile = ExecutionProfile.load(execution) if isinstance(execution, str) else execution or ExecutionProfile.load()
     overrides = load_overrides(placement)
-    placed_at = place(
-        stored.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides
-    )
+    with from_store():
+        placed_at = place(
+            stored.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides
+        )
     values = bind_sources(stored)
     placed = replace(
         stored,
