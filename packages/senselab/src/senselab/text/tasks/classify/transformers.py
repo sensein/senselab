@@ -83,8 +83,16 @@ def token_limit(model: Any, tokenizer: Any) -> int:  # noqa: ANN401 - transforme
 class Classifier:
     """A transformers sequence classifier and its fast tokenizer on one device, scoring the windows of a text."""
 
-    def __init__(self, model: Any, tokenizer: Any, device: str) -> None:  # noqa: ANN401 - transformers objects
+    def __init__(
+        self,
+        model: Any,  # noqa: ANN401 - a transformers object
+        tokenizer: Any,  # noqa: ANN401 - as above
+        device: str,
+        windows_per_pass: int = WINDOWS_PER_PASS,
+    ) -> None:
         """Put `model` on `device` in eval mode, name its labels by id and find how much text it takes.
+
+        A forward pass takes at most `windows_per_pass` windows.
 
         Raises:
             ValueError: two labels share a name, or the model's labels do not exclude each other.
@@ -96,6 +104,7 @@ class Classifier:
         self.model = model.to(device).eval()
         self.tokenizer = tokenizer
         self.device = device
+        self.windows_per_pass = windows_per_pass
         self.max_tokens = token_limit(model, tokenizer)
         self.body_tokens: int | None = self.max_tokens - tokenizer.num_special_tokens_to_add()
 
@@ -138,7 +147,12 @@ class Classifier:
         return found
 
     def logits(self, windows: Sequence[Window]) -> numpy.ndarray:
-        """Return the model's `(windows, labels)` float32 logits from one pass, shorter windows padded and masked."""
+        """Return the model's `(windows, labels)` float32 logits, at most `windows_per_pass` windows to a pass."""
+        size = self.windows_per_pass
+        return numpy.concatenate([self._pass(windows[i : i + size]) for i in range(0, len(windows), size)])
+
+    def _pass(self, windows: Sequence[Window]) -> numpy.ndarray:
+        """Return the logits of `windows` from one forward pass, the shorter ones padded and masked."""
         import torch  # noqa: PLC0415 - loads when the classifier is built
 
         given = self.tokenizer.pad(
@@ -179,9 +193,7 @@ def _outputs(model: Any, text: Text, overlap: int, truncate: bool) -> dict[str, 
     if not windows:
         none = numpy.empty((0, len(model.names)))
         return {port: _spans(text, [], model.names, none) for port in ("scores", "windows")}
-    passes = [windows[i : i + WINDOWS_PER_PASS] for i in range(0, len(windows), WINDOWS_PER_PASS)]
-    logits = numpy.concatenate([model.logits(one) for one in passes])
-    each = numpy.stack([apply_function(row, "softmax") for row in logits]).astype(numpy.float64)
+    each = numpy.stack([apply_function(row, "softmax") for row in model.logits(windows)]).astype(numpy.float64)
     mean = numpy.average(each, axis=0, weights=[len(w.ids) for w in windows])
     return {
         "scores": _spans(text, [Window(0, windows[-1].end, ())], model.names, mean),

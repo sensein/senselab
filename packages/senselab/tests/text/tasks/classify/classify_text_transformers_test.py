@@ -78,20 +78,19 @@ def test_a_long_text_is_scored_in_overlapping_windows_and_their_token_weighted_m
 
 @pytest.mark.logic
 @pytest.mark.parametrize("count", [6 * 9 + 2 + 1, 6 * 9 + 2 + 6], ids=["short-last-window", "full-last-window"])
-def test_windows_scored_together_equal_windows_scored_alone(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_windows_scored_together_equal_windows_scored_alone(count: int) -> None:
     """A pass takes at most `windows_per_pass` windows, and padding a short one changes no score or mean."""
-    state, text = _state(initializer_range=1.0), words(count)
+    model, text = tiny_model(initializer_range=1.0), words(count)
+    single, four = (tf.State(tf.Classifier(model, word_tokenizer(), "cpu", windows_per_pass=n)) for n in (1, 4))
     read: list[list[int]] = []
-    state.model.model.register_forward_pre_hook(
+    model.register_forward_pre_hook(
         lambda _, __, kw: read.append(kw["attention_mask"].sum(dim=1).tolist()), with_kwargs=True
     )
-    monkeypatch.setattr(tf, "WINDOWS_PER_PASS", 1)
-    alone = _run(state, text)
+    alone = _run(single, text)
     lengths = [tokens for [tokens] in read]
     assert len(lengths) == 10 and lengths[-1] == count - 6 * 9 + 2
     read.clear()
-    monkeypatch.setattr(tf, "WINDOWS_PER_PASS", 4)
-    together = _run(state, text)
+    together = _run(four, text)
     assert read == [lengths[:4], lengths[4:8], lengths[8:]]
     bound = RunConfigFile.load().thresholds.by_name["probability"]
     assert numpy.ptp(_matrix(alone[1]), axis=0).max() > 10 * bound.atol
