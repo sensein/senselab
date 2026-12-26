@@ -119,6 +119,7 @@ manual:
 - {package: overrides, expression: Apache-2.0, source: 'overrides 7.7.0 wheel dist-info/LICENSE (Apache License, Version 2.0)', verified: {date: '2026-12-15', how: manual}, reason: 'The License field reads `Apache License, Version 2.0`, which no alias of the policy spells.'}
 - {package: text-unidecode, expression: GPL-2.0-or-later OR LicenseRef-Artistic-1.0, source: 'text_unidecode 1.3 wheel dist-info/LICENSE.txt: either the GPL or GPLv2+, or the Artistic License (the original text, Package and Standard Version)', verified: {date: '2026-12-15', how: manual}, reason: 'The installed metadata names the license Artistic License and the classifiers three licenses, with no expression.'}
 - {package: wget, expression: LicenseRef-public-domain, source: 'wget 3.2 sdist PKG-INFO: License Public Domain (the sdist ships no license text)', verified: {date: '2026-12-15', how: manual}, reason: 'The package declares Public Domain, which is no SPDX identifier.'}
+- {package: maai, expression: MIT, source: 'maai 0.2.24 License field text: MIT License, Copyright (c) 2025 MaAI Development Team', verified: {date: '2026-12-26', how: manual}, reason: Installed metadata holds the full license text in the License field and no classifier or SPDX expression.}
 - package: colorama
   expression: BSD-3-Clause
   source: https://github.com/tartley/colorama/blob/master/LICENSE.txt
