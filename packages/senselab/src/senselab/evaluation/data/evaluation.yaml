@@ -1,0 +1,43 @@
+# Settings of senselab.evaluation.
+
+# The nominal coverage of an interval.
+confidence: 0.95
+# How many times the groups are drawn for an interval.
+draws: 2000
+# The seed of the draws.
+seed: 0
+# The largest share of draws with no value an interval is given for.
+max_undefined: 0.05
+# The most group numbers held at once.
+block_cells: 1000000
+# The fewest groups an interval is given for.
+min_groups: 60
+# The fewest groups with another value than the most common one an interval is given for.
+min_differing: 2
+# Which way each metric task is better.
+better:
+  metrics.wer: lower
+  metrics.der: lower
+  metrics.span_f1: higher
+  metrics.interval_detection: higher
+  metrics.event_detection: higher
+# How far apart two values are that count as one: this, or this part of the largest value when that is above 1.
+same_value: 1.0e-9
+# The lowest coverage measured of a nominal 95 % interval, by number of groups, where this share of people is one a tool
+# fails badly on.
+rare_failures:
+  share: 0.02
+  coverage:
+    60: 0.692
+    200: 0.886
+# The lowest coverage measured of a nominal 95 % interval, by number of groups, below min_groups.
+worst_coverage:
+  5: 0.573
+  8: 0.676
+  10: 0.715
+  12: 0.752
+  15: 0.785
+  20: 0.814
+  25: 0.853
+  30: 0.859
+  40: 0.890
