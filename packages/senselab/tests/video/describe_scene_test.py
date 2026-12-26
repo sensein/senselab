@@ -24,6 +24,7 @@ from senselab_core.runtime import video_io
 from senselab_core.runtime.keys import SINGLE, fixed_formation
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.reply_schemas import schema_keys, shown_keys
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.files import clip_wire
 
@@ -167,6 +168,21 @@ def test_the_prompt_states_the_words_the_reply_is_held_to() -> None:
     keys = set(schema) | set(schema["tiles"]["items"]["properties"])
     quoted = set(TEMPLATE["schema_text"].split('"')[1::2]) - {"<one short sentence>"}
     assert quoted == words | keys
+
+
+@logic
+def test_the_schema_asks_for_the_keys_in_the_order_of_the_prompt() -> None:
+    """The constrained model writes the keys in the schema's order, which is the one the prompt shows it."""
+    assert schema_keys(reply.schema(LIMITS)) == shown_keys(TEMPLATE["schema_text"])
+
+
+@logic
+def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair() -> None:
+    """Which of the two is right only the frame tells, so the text is not sent back for correction."""
+    model = _Canned(json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1)))
+    result = _described(model)
+    assert len(model.asked) == 1 and _counts(result) == {"invalid_replies": 1, "repaired": 0, "cut_off": 0}
+    assert {form["cause"] for form in result["outputs"].values()} == {"invalid-reply"}
 
 
 @logic

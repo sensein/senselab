@@ -1693,8 +1693,12 @@ make. 1.x had 1024: its full reply to a 3x3 gallery took 554, and 512 cut it off
 ### max_tiles
 
 25, one page of a gallery view of 5x5; not fitted. Without a limit nothing in the schema ends the list, so a constrained model that
-repeats a tile runs into the token limit and its reply is no JSON. A longer list is refused on both backends, and `n_tiles` still
-holds the model's own count. A recording of larger pages needs this and the token limit raised together.
+repeats a tile runs into the token limit. A longer list is refused on both backends. A recording of larger pages needs this and the
+token limit raised together.
+
+The limit alone would make a runaway list a valid reply of 25 tiles. So a reply that lists more tiles than its own `n_tiles` is
+refused, and not sent back for correction, as only the frame could tell which is right. In the 209 valid replies of ORCD job 34653771 the
+two were equal, and every runaway list was longer than its count.
 
 ### max_notes_chars
 
@@ -1741,12 +1745,22 @@ the core's, so it also applies to every other task with a text output, such as `
 
 ## packages/senselab/src/senselab/video/tasks/describe_scene/ (#828)
 
-Both backends declare `batch_invariant=False`, with the formation of a batch in the key. Each item is sent to the model alone, so
-the declaration is not about padding or about state: `transformers` 5.27.1 recomputes the position offsets it keeps (`rope_deltas`) at
-every prompt, and on a small random Qwen3-VL on the CPU the logits were equal before and after another image and a text. Still, in
-ORCD job 34651303 on an H100 one item of 64, the first request of the process, had another remark when it was asked again in a
-batch of 2; its scene and tiles were equal. That leaves the arithmetic of the GPU, which is not shown yet. `vllm` states no
-such guarantee either.
+**Order of a tile's keys.** The schema holds them in the prompt's order. In ORCD job 34653771 (one H100, 64 synthetic frames of 16x16 px, of
+which 58 are distinct) the schema asked for `head_framing` before `other_people_present` and `distractions`, and the prompt showed it
+last. Of the 64 first replies of `vllm` 32 were invalid, and so were their repairs. Each counted 1 tile, listed 13 or 14 and ran into the
+1024 tokens; one of them asked with 4096 tokens listed 52. The other replies ended within 273 tokens. Three of these frames failed as well with the
+arrays bounded at 25 tiles, and with no free whitespace, and were valid without the schema, in the prompt's order. `transformers`, which has no schema, gave 64 valid
+first replies of 64. The likely cause is that the model takes a tile to end after `head_framing`; that the new order removes the
+failure is not measured yet.
+
+**Batches.** Both backends declare `batch_invariant=False`, with the formation of a batch in the key, though each item is sent to the model
+alone. In that job 17 of the 64 first replies of `transformers` differed when the same items were sent in batches of 2. For those
+compared in detail, the frame, the tokens, the pixel values and the first logits were equal, and the replies part at a token whose two best
+scores differ by at most 0.25. Clearing the position offsets the model keeps (`rope_deltas`) changed nothing. With PyTorch's
+deterministic algorithms 2 of 8 items still differed. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
+0 of 16 differed, too few to declare it invariant.
+
+**Repeats.** A reply can also differ between two runs of the same item alone: 1 of 6 frames asked more than once did.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (#828)
 
