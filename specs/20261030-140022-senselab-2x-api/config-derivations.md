@@ -2140,6 +2140,74 @@ one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
 
+## packages/senselab/src/senselab/evaluation/data/robustness.yaml
+
+None of these decides whether a tool is accurate. They choose what is tried and when a hint is printed (#914).
+
+### time_limit_s
+
+The longest generated recording is 300 s, so a tool three times slower than the recording still ends. Chosen, not measured; set it
+for a slower tool or longer recordings.
+
+### slack_steps
+
+A time read from a grid can be off by one of its own steps, as when the last frame reaches past the end. More than one step is not
+explained by rounding.
+
+### same_answer_min
+
+Two recordings can well have one answer (a language, no speech in either). Three is the fewest for which one answer to all of them is
+worth a look; it stays a hint.
+
+### max_rows
+
+The 20 sound conditions twice. More recordings are counted instead of listed.
+
+### max_reason
+
+About two lines of a terminal. The full text is in the tables.
+
+### max_names
+
+As many recordings or columns as fit a line with the message. The tables have all of them.
+
+### ranges
+
+What the unit allows by definition: a probability lies in 0 to 1, a count, a number of words or a frequency is not negative, and a sample
+relative to full scale lies in -1 to 1. A sample of a float file may lie outside; that is what the hint is to show. Units without
+a bound, such as dB, are not listed.
+
+### voice
+
+A sound with the pitch, formants and rhythm of speech, not speech. `vowels` are the mean formants of five vowels of men (a, i, u, epsilon
+and open o) from Peterson and Barney (1952, doi:10.1121/1.1906875). Four syllables a second is within the usual 3 to 6 of
+read speech, and seven of them before a pause make a phrase of about two seconds. The other values shape the sound only: a
+formant width that covers a harmonic of a high voice, harmonics to 5 kHz so that each formant is excited, and a slow movement of
+the pitch by a tenth. A stretch of 10 s keeps the 300 s recording fast to make. The seed makes each file the same every time.
+
+### audio
+
+One property is changed at a time from `defaults`: a mono 16 kHz 16-bit WAV of 5 s, the form most speech tools read, at 50 dB over the
+noise and 6 dB under full scale. `distant` changes three, since a far microphone does. The strengths are past what a good recording
+has, so that a tool that needs one is seen, and are chosen, not measured:
+
+- `noise` 0 dB: as much noise as voice.
+- `echo` 0.25 s at 0.6: longer than the 50 ms in which an echo is heard as one sound with its source.
+- `distant`: a reverberation time of 0.8 s, a room's sound 6 dB over the direct one, noise at 15 dB, and a peak of -30 dBFS.
+- `low_level` -60 dBFS: a peak of about 33 steps of 16 bits.
+- `clipping` +12 dBFS: peaks four times over full scale, cut off.
+- `very_short` 0.02 s: shorter than the 25 ms window of most speech features, so a tool that needs one window must say so.
+- `long` 300 s: ten times the 30 s window of Whisper, so a tool must cut or refuse.
+- `two_speakers`: pitches of 120 and 210 Hz, about the means of men and women, with turns of 1.5 s that overlap by 0.3 s.
+- rates: telephone (8 kHz), CD (44.1 kHz) and video (48 kHz). Channels: 2, and 6 for a 5.1 recording.
+- formats: those libsndfile writes and people send (24-bit and float WAV, FLAC, Ogg Vorbis, MP3).
+
+### video
+
+`defaults` is 3 s at 10 frames a second of 320 by 240, small enough to make in a moment. `small_frames` is under the input size of common
+detectors, `large_frames` is full HD, with 10 frames so that the file, which is not compressed, stays near 60 MB. `uneven_rate` leaves
+out single frames and runs of two and three, as a phone or a call does. `one_frame` has no movement to follow.
+
 ## packages/senselab/src/senselab/multimodal/frames.py (#841)
 
 One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after

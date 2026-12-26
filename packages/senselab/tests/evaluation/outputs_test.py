@@ -1,0 +1,106 @@
+"""What two outputs differ by, whatever their type, and the numbers and times one holds."""
+
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from senselab.evaluation.outputs import ABOUT_INPUT, Column, Times, columns, difference, times
+from senselab.evaluation.plausibility import implausible
+from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
+from senselab_core.kernel.signals import PlainText
+from senselab_core.kernel.time import Span
+from senselab_core.runtime.audio_io import open_audio
+from senselab_core.testing.synth import tone, write_wav
+from senselab_core.testing.synth_video import synth_video
+
+pytestmark = pytest.mark.logic
+
+
+def _turns(value: float = 1.0, clock: str = "one", label: str = "a") -> Intervals:
+    return Intervals.model_validate(
+        {
+            "start_ns": [0, 5],
+            "end_ns": [5, 9],
+            "label": [label, "b"],
+            "clock_id": clock,
+            "time_step_ns": 1,
+            "value_names": ["level"],
+            "value_units": ["dB"],
+            "values": [[value], [float("nan")]],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "apart"),
+    [
+        (_turns(), _turns(), 0),
+        (_turns(), _turns(clock="two"), 0),
+        (_turns(), _turns(1.5), 0.5),
+        (_turns(), _turns(label="c"), None),
+        (_turns(), _turns(float("nan")), None),
+        (Embedding(vector=[1, 2], space="s"), Embedding(vector=[1, 4], space="s"), 2),
+        (Embedding(vector=[1, 2], space="s"), Embedding(vector=[1, 2, 3], space="s"), None),
+        ({"a": [1, 2]}, {"a": [1, 2]}, 0),
+        ({"a": [1, 2]}, {"b": [1, 2]}, None),
+        ([1, "x"], [3, "x"], 2),
+        ([], [1.0], None),
+        (1, 1.0, None),
+        (numpy.array([True]), numpy.array([False]), None),
+        (float("inf"), float("inf"), 0),
+        (None, None, 0),
+    ],
+)
+def test_the_difference_of_two_outputs(first: Any, second: Any, apart: float | None) -> None:  # noqa: ANN401
+    """Numbers give the largest difference; anything else that differs gives None, a clock's name nothing."""
+    assert difference(first, second) == apart
+
+
+def test_a_file_is_compared_by_its_content_and_not_its_place(tmp_path: Path) -> None:
+    """Two files of one sound or video are the same; samples a little apart give how far."""
+    low, high = tone(100, duration_s=0.1, amplitude=0.25), tone(100, duration_s=0.1, amplitude=0.5)
+    one, two = (open_audio(write_wav(low, tmp_path / f"{n}.wav")) for n in "ab")
+    assert difference(one, two) == 0 and difference(low, high) == pytest.approx(0.25, abs=1e-3)
+    films = [synth_video(tmp_path / f"{i}.avi", frames=1 + i // 2) for i in range(3)]
+    assert (difference(films[0], films[1]), difference(films[0], films[2])) == (0, None)
+
+
+def test_the_same_answer_to_two_recordings_differs_only_in_what_it_says_of_them() -> None:
+    """A transcript's answer is its text and that of spans over a text their offsets, not the text they are over."""
+
+    def said(text: str, end: int) -> Transcript:
+        span = Span(start_ns=0, end_ns=end, clock_id=f"clock {end}")
+        return Transcript(segments=(TranscriptNode(text=text, span=span),), extent=span, time_step_ns=end)
+
+    assert difference(said("oak", 5), said("oak", 7), ABOUT_INPUT) == 0 != difference(said("oak", 5), said("oak", 7))
+    assert difference(said("oak", 5), said("elm", 5), ABOUT_INPUT) is None
+    first, second = (
+        TextSpans.over(PlainText(content=t), start=[0], end=[2], label=["name"]) for t in ("ann here", "bob is here")
+    )
+    assert difference(first, second, ABOUT_INPUT) == 0 and difference(first, second) is None
+
+
+def test_the_columns_and_times_of_an_output(tmp_path: Path) -> None:
+    """Each number has its name and unit, a sound's samples are read, and a span's step is that of what holds it."""
+
+    def told(value: object) -> list[tuple[str, str | None, int, bool]]:
+        return [(c.name, c.unit, c.values.size, c.may_miss) for c in columns(value)]
+
+    assert told({"turns": _turns(), "score": 0.5, "text": "x", "on": True}) == [
+        ("level", "dB", 2, True),
+        ("score", None, 1, False),
+    ]
+    sound = open_audio(write_wav(tone(100, duration_s=0.1), tmp_path / "a.wav"))
+    assert told([sound]) == [("ch0", "FS", 1600, True)]
+    span = Span(start_ns=2, end_ns=7, clock_id="c")
+    spoken = Transcript(segments=(TranscriptNode(text="oak", span=span),), extent=span, time_step_ns=3)
+    assert set(times({"words": spoken, "turns": [_turns()]})) == {Times(2, 7, 3), Times(0, 9, 1)}
+    assert isinstance(next(iter(columns(1.0))), Column)
+
+
+def test_an_output_that_cannot_be_read_is_said_to_be_unchecked() -> None:
+    """An output that holds itself stops nothing."""
+    loop: list[object] = []
+    loop.append(loop)
+    assert implausible(loop, 1.0, {}, 1) == {"unchecked": "its values could not be read: RecursionError"}

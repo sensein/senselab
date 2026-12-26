@@ -31,7 +31,7 @@ from senselab.evaluation.results import (
 )
 from senselab.evaluation.scoring import AnyMetric, Scorer, better, on_clock
 from senselab.evaluation.splits import _likeness
-from senselab.evaluation.tools import Answer, AnyTool, Reading, Tool, ToolRow, prepare
+from senselab.evaluation.tools import Answer, AnyTool, Reading, Tool, ToolRow, check_bound, prepare
 
 
 class Grouping(enum.Enum):
@@ -186,10 +186,7 @@ def _check(
     ports = {port for task in tasks if isinstance(task, ConfiguredTask) for port in task.spec.outputs}
     if settings.port is not None and settings.port not in ports:
         raise ValueError(f"no tool has an output {settings.port!r}, as CompareSettings(port=...) asks; {sorted(ports)}")
-    bound = [settings.bind, *(t.bind for t in tools.values() if isinstance(t, Tool))]
-    for wanted in dict.fromkeys(source for bind in bound for source in bind.values()):
-        if lacking := sum(wanted not in r.inputs for r in records):
-            raise ValueError(f"{lacking} of {len(records)} recordings have no input {wanted!r}, which `bind` names")
+    check_bound(tools, settings.bind, records)
 
 
 def _people(records: Sequence[Record], group: str | Grouping | None, how: Resampling) -> _People:

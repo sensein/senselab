@@ -4,6 +4,7 @@ import copy
 import functools
 import inspect
 import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -16,7 +17,7 @@ from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution.events import terminal_events
+from senselab_core.runtime.execution.events import Event, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import Run
@@ -27,6 +28,7 @@ from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice
 from senselab._api.call import ConfiguredTask, reraise
 from senselab._api.facade import Session, plan_map, results_on, session
 from senselab.evaluation.scoring import guarded, kernel_value, refuse_class
+from senselab.evaluation.time_limit import time_limit
 
 P = TypeVar("P")
 
@@ -81,12 +83,18 @@ AnyTool = ConfiguredTask | Tool | Callable[..., object] | Mapping[str, object]
 
 @dataclass(frozen=True)
 class Answer:
-    """What a tool gave for one record: its `value`, or `none`, why there is none, with the fault or reason."""
+    """What a tool gave for one record: its `value`, or `none`, why there is none, with the fault or reason.
+
+    `seconds` is the time of the call that gave it, shared by the `batch` recordings of that call. It is None where
+    nothing was computed, or the run keeps no time, as for a task that failed.
+    """
 
     value: object = None
     none: NoValue | None = None
     fault: FaultRecord | None = None
     reason: str = ""
+    seconds: float | None = None
+    batch: int | None = None
 
 
 @dataclass(frozen=True)
@@ -108,6 +116,7 @@ class ToolRow:
         compute_s: Seconds of computing, those of a batch counted once. Loading a task's model is not included; a
             function's time includes whatever it loads.
         unused: How many given outputs are of no record.
+        device_peak_bytes: The largest GPU memory the run's records hold; None for a tool that used none.
     """
 
     tool: str
@@ -123,6 +132,7 @@ class ToolRow:
     computed: int = 0
     compute_s: float | None = None
     unused: int = 0
+    device_peak_bytes: int | None = None
 
 
 Ran = tuple[ToolRow, dict[str, Answer]]
@@ -134,7 +144,9 @@ class Reading:
     """What of a record a tool reads, and which output of a task is judged.
 
     `bind` maps a task's port, or a function's argument, to the record input it reads. `port` names the output; with
-    none it is the task's one output of a type `accepts` takes. `read` returns an output as the metric takes it.
+    none it is the task's one output of a type `accepts` takes, or with `every_port` all of them, as a mapping. `read`
+    returns an output as the caller takes it. A call of a function is ended after `time_limit_s` seconds; a task is
+    bounded by its profile. Tasks run on `session`, or on the one in force with none.
     """
 
     records: tuple[Record, ...]
@@ -143,6 +155,21 @@ class Reading:
     port: str | None
     accepts: Callable[[str], bool]
     read: Callable[[object], object]
+    every_port: bool = False
+    time_limit_s: float | None = None
+    session: Session | None = None
+
+
+def check_bound(tools: Mapping[str, AnyTool], shared: Mapping[str, str], records: Sequence[Record]) -> None:
+    """Refuse a `bind`, `shared` or of one of `tools`, that names an input a record does not have.
+
+    Raises:
+        ValueError: one does; the message has the input and how many records lack it.
+    """
+    bound = [shared, *(t.bind for t in tools.values() if isinstance(t, Tool))]
+    for wanted in dict.fromkeys(source for bind in bound for source in bind.values()):
+        if lacking := sum(wanted not in r.inputs for r in records):
+            raise ValueError(f"{lacking} of {len(records)} recordings have no input {wanted!r}, which `bind` names")
 
 
 def prepare(name: str, tool: AnyTool, reading: Reading) -> Callable[[], Ran]:
@@ -237,24 +264,28 @@ def _check_arguments(name: str, function: Callable[..., object], reading: Readin
 
 
 def _run_function(name: str, function: Callable[..., object], reading: Reading) -> Ran:
-    spent = 0.0
+    spent: dict[str, float] = {}
 
     def call(record: Record) -> object:
-        nonlocal spent
         arguments = _arguments(record, reading)
         began = time.perf_counter()
         try:
-            given = function(*arguments.values()) if len(arguments) == 1 else function(**arguments)
+            with time_limit(reading.time_limit_s):
+                given = function(*arguments.values()) if len(arguments) == 1 else function(**arguments)
         finally:
-            spent += time.perf_counter() - began
+            spent[record.id] = time.perf_counter() - began
         return copy.deepcopy(given)
 
-    answers = {r.id: _answer(functools.partial(call, r), reading) for r in reading.records}
+    answered = {r.id: _answer(functools.partial(call, r), reading) for r in reading.records}
+    answers = {i: replace(a, seconds=spent.get(i), batch=1) for i, a in answered.items()}
     what = getattr(function, "__qualname__", type(function).__qualname__)
-    return ToolRow(name, "function", what=what, computed=len(answers), compute_s=spent), answers
+    return ToolRow(name, "function", what=what, computed=len(answers), compute_s=sum(spent.values())), answers
 
 
-def _output_port(task: ConfiguredTask, reading: Reading) -> str:
+def _output_port(task: ConfiguredTask, reading: Reading) -> str | None:
+    """Return the output to judge, None for all of them."""
+    if reading.every_port:
+        return None
     outputs = task.spec.outputs
     fitting = [port for port, kind in outputs.items() if reading.accepts(kind)]
     if reading.port is not None and reading.port in outputs:
@@ -267,9 +298,8 @@ def _output_port(task: ConfiguredTask, reading: Reading) -> str:
     return fitting[0]
 
 
-def _session_of(task: ConfiguredTask, stack: str | None) -> Session:
+def _session_of(task: ConfiguredTask, stack: str | None, current: Session) -> Session:
     """Return the session `task` runs on: with a stack, one of its own, on a profile that prefers that stack."""
-    current = session()
     if stack is None:
         return current
     profile = current.execution if current.execution is not None else ExecutionProfile.load()
@@ -281,7 +311,8 @@ def _session_of(task: ConfiguredTask, stack: str | None) -> Session:
 
 
 def _prepare_task(name: str, tool: Tool, task: ConfiguredTask, reading: Reading) -> Callable[[], Ran]:
-    spec, port, current = task.spec, _output_port(task, reading), _session_of(task, tool.stack)
+    spec, port = task.spec, _output_port(task, reading)
+    current = _session_of(task, tool.stack, reading.session or session())
     row = ToolRow(
         name,
         "task",
@@ -370,7 +401,7 @@ def _refused(row: ToolRow, refusal: str, reading: Reading) -> Ran:
     return replace(row, refusal=refusal), {r.id: Answer(none="refused", reason=refusal) for r in reading.records}
 
 
-def _run_task(row: ToolRow, planned: Plan, current: Session, port: str, reading: Reading) -> Ran:
+def _run_task(row: ToolRow, planned: Plan, current: Session, port: str | None, reading: Reading) -> Ran:
     try:
         results = results_on(current, planned)
     except KeyboardInterrupt:
@@ -382,26 +413,45 @@ def _run_task(row: ToolRow, planned: Plan, current: Session, port: str, reading:
         return row, {r.id: Answer(none="failed", fault=fault) for r in reading.records}
     assert results.run is not None
     answers = {record.id: _answer(functools.partial(_output, given, port), reading) for record, given in results}
-    return _with_time(row, results, results.run, port), answers
+    return _with_time(row, results, results.run, answers)
 
 
-def _output(given: Output | FaultRecord | NotRun, port: str) -> object:
-    return given.outputs[port] if isinstance(given, Output) else given
+def _output(given: Output | FaultRecord | NotRun, port: str | None) -> object:
+    if not isinstance(given, Output):
+        return given
+    return given.outputs if port is None else given.outputs[port]
 
 
-def _with_time(row: ToolRow, results: ResultSet, run: Run, port: str) -> ToolRow:
-    """Return `row` with how many outputs were computed or reused, and the time that took."""
-    ended = {element: event.kind for (_, element), event in terminal_events(run.events()).items()}
-    requests = []
+def _with_time(row: ToolRow, results: ResultSet, run: Run, answers: Mapping[str, Answer]) -> Ran:
+    """Return `row` with how many outputs were computed or reused and what that took, and each answer with its time."""
+    events = run.events()
+    ended = {element: event.kind for (_, element), event in terminal_events(events).items()}
+    worked: dict[str, tuple[datetime, datetime]] = {}
     reused = 0
-    for index, (_, given) in enumerate(results):
-        if not isinstance(given, Output) or port not in given.entries:
+    for index, (record, given) in enumerate(results):
+        if not isinstance(given, Output) or not given.entries:
             continue
         if ended[(index,)] == "cache_hit":
             reused += 1
         else:
-            requests.append(_worked(run, given.entries[port]))
-    return replace(row, reused=reused, computed=len(requests), compute_s=request_time(requests) if requests else None)
+            worked[record.id] = _worked(run, next(iter(given.entries.values())))
+    batches = Counter(start for start, _ in worked.values())
+    timed = {
+        i: replace(a, seconds=(worked[i][1] - worked[i][0]).total_seconds(), batch=batches[worked[i][0]])
+        if i in worked
+        else a
+        for i, a in answers.items()
+    }
+    spent = request_time(worked.values()) if worked else None
+    peak = _device_peak(events)
+    return replace(row, reused=reused, computed=len(worked), compute_s=spent, device_peak_bytes=peak), timed
+
+
+def _device_peak(events: Sequence[Event]) -> int | None:
+    """Return the largest device peak the classes of the run's latest attempt closed with, None when none has one."""
+    latest = max((e.ordinal for e in events), default=0)
+    closed = [e.placement.closing for e in events if e.ordinal == latest and e.placement and e.placement.closing]
+    return max((c.device_peak_bytes for c in closed if c.device_peak_bytes is not None), default=None)
 
 
 def request_time(outputs: Iterable[tuple[datetime, datetime]]) -> float:
