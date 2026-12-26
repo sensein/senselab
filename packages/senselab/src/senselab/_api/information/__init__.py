@@ -49,14 +49,16 @@ QUESTIONS = (
         id="emotion-and-affect",
         question="What emotion or affect is expressed?",
         answer="Scores for categorical emotion labels from a speech emotion model, window by window, and the top "
-        "labels per window; from a transcript's words, sentiment or emotion scores and a signed valence. Voice "
+        "labels per window; from a transcript's words, sentiment or emotion scores and a signed valence; from a face "
+        "in a video, emotions, valence, arousal and action units. Voice "
         "measures such as pitch and loudness variability are under the voice question.",
     ),
     Question(
         id="events-in-video",
         question="What is in the video, and when do events happen?",
         answer="A video embedding per clip, its soundtrack on the video's clock, sound events in that soundtrack, "
-        "fixed windows and cuts on the video's timeline, still frames at scene cuts, a description of the visible "
+        "fixed windows and cuts on the video's timeline, still frames at scene cuts, each participant's tile in a "
+        "recorded call with head pose, gaze and face movement, a description of the visible "
         "environment in a frame, and a standardized copy that every tool can seek in.",
     ),
     Question(

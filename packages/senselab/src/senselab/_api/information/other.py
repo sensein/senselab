@@ -37,6 +37,12 @@ _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
     "few seconds; the packaged rate and window length were not measured for this."
 )
+_TWO_PEOPLE = (
+    "With two people in a tile, `video.face_landmarks` follows one face by default and `video.facial_affect` takes the "
+    "largest, so they can measure different people in the same frame. A result's record counts the frames with more "
+    "than one face (`frames_with_several_faces`); do not join the two by tile and time alone there, unless both took "
+    '`face="largest"`.'
+)
 _REDUCE = 'Reduce a larger video first with `sl.video.standardize(video, profile="transient", resolution=640)`.'
 
 ABOUT: dict[str, About] = {
@@ -351,6 +357,102 @@ ABOUT: dict[str, About] = {
             "A clip with too few frames, as a gap in its frame times leaves, is absent.",
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
+    ),
+    "video.tiles": About(
+        questions=("preparing-recordings", "events-in-video"),
+        outputs={
+            "tiles": Output(
+                measures="Where each participant's tile is in a recorded video call, where its name label is, and "
+                "which rule found it.",
+                units=f"{_NS} on the video's clock; boxes in pixels of the upright frame; a confidence from 0 to 1.",
+                resolution="One row per tile, over the whole video.",
+                columns={"opencv": "senselab.video.tasks.tiles.opencv:TILE_COLUMNS"},
+            ),
+            "layout": Output(
+                measures="When the call shows these tiles (`reference`), some of them (`subset`) or another layout "
+                "(`different`).",
+                units=f"{_NS} on the video's clock; counts.",
+                resolution="One row per run of sampled frames; a change is timed to the sample that first shows it.",
+                columns={"opencv": "senselab.video.tasks.tiles.opencv:LAYOUT_COLUMNS"},
+            ),
+        },
+        use="Telling the participants of a recorded call apart before measuring each one's face.",
+        limits=(
+            "For calls recorded in gallery view with fixed tiles: a row of `layout` that is not `reference` marks "
+            "where the tiles do not hold.",
+            "A tile is a place on the screen, not a person; when none is found, the whole frame is one tile with "
+            "confidence 0.",
+            "The settings come from senselab 1.x and are not fitted.",
+        ),
+        backends={"opencv": "The only backend: image rules and OpenCV's face detector, on the CPU."},
+    ),
+    "video.face_landmarks": About(
+        questions=("emotion-and-affect", "events-in-video"),
+        outputs={
+            "faces": Output(
+                measures="Head pose and position, iris offset, mouth opening, movement and 52 expression scores of "
+                "the face in each tile, with the number of faces the model could find (`n_faces`).",
+                units=f"{_NS} on the video's clock; degrees, cm, and shares or scores without a unit.",
+                resolution="One row per tile and analysed frame: 8 frames a second unless you set `fps`, or every "
+                "frame of a slower video.",
+                columns={"mediapipe": "senselab.video.tasks.face_landmarks.mediapipe:COLUMNS"},
+            )
+        },
+        use="Following head movement, blinks, mouth movement and expression of each participant.",
+        limits=(
+            "Small faces are neither counted nor measured: one photograph, at five places in tiles of 640 and 320 "
+            "pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of "
+            "640 was enough), and never below 8 %.",
+            "`n_faces` is the number of faces the model could find, at most 2 by default: 1 does not mean that one "
+            "person is in view.",
+            _TWO_PEOPLE,
+            "No build for Linux on ARM or for Macs with an Intel processor.",
+        ),
+        backends={"mediapipe": "The only backend: Google's Face Landmarker, on the CPU."},
+    ),
+    "video.gaze": About(
+        questions=("events-in-video",),
+        outputs={
+            "gaze": Output(
+                measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
+                "how near that is to the camera.",
+                units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1.",
+                resolution="The rows of `video.face_landmarks`.",
+            )
+        },
+        use="Ranking the moments of one recording by how much a person looks toward the camera.",
+        limits=(
+            "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
+            "recording only.",
+            "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
+            "looks at the screen.",
+        ),
+        backends={"numpy": "The only backend: geometry, no model."},
+    ),
+    "video.facial_affect": About(
+        questions=("emotion-and-affect",),
+        outputs={
+            "affect": Output(
+                measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of the largest "
+                "face in each tile, or of every face, with the number of faces found (`n_faces`).",
+                units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
+                "action units from 0 to 1, degrees.",
+                resolution="One row per tile and analysed frame: 2 frames a second unless you set `fps`, or every "
+                "frame of a slower video.",
+                columns={"pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS"},
+            )
+        },
+        use="Scoring the facial expression of each participant over a call.",
+        limits=(
+            "Scores what a face shows, as raters labeled other faces; it does not measure what a person feels.",
+            "Small faces are missed: one photograph, at five places in a tile of 480 pixels, was always found when "
+            "the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.",
+            "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
+            _TWO_PEOPLE,
+            "On another device an action unit can differ by a few hundredths in rare frames.",
+            "The license of the face detector, RetinaFace, is unclear, and a license policy does not check it yet.",
+        ),
+        backends={"pyfeat": "The only backend: py-feat's model, on a GPU of at least 1.8 GB, else on the CPU."},
     ),
 }
 """What each of these tasks tells you, by task name."""
