@@ -1,6 +1,5 @@
 """`metrics.asr_accuracy_estimate`: the 1.x values, words, spans, and what the estimate rests on."""
 
-import inspect
 import json
 import math
 from pathlib import Path
@@ -11,7 +10,6 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from senselab._api.call import ApiError
 from senselab.metrics.tasks import asr_accuracy, asr_accuracy_estimate
 from senselab.metrics.tasks._edits import edit_distance
 from senselab.untimed import UNTIMED
@@ -24,8 +22,6 @@ from senselab_core.runtime.call import packaged
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.faults import ContentFault
-
-from senselab import metrics
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 GOLDEN = json.loads((Path(__file__).parent / "data" / "asr_accuracy_1x.json").read_text("utf-8"))
@@ -247,16 +243,17 @@ def test_absent_spans_leave_the_estimate_by_span_absent() -> None:
 
 
 @pytest.mark.logic
-def test_a_direct_call_takes_absent_spans_and_no_other_absent_input() -> None:
-    """The generated call accepts, and is annotated with, an `Absent` on the port whose declaration accepts one."""
-    task = metrics.AsrAccuracyEstimate()
-    words = timed(PRIMARY)
-    assert task.call(words, words, NOT_REQUESTED).inputs["spans"] == NOT_REQUESTED
-    with pytest.raises(ApiError) as refused:
-        task.call(words, NOT_REQUESTED, NOT_REQUESTED)  # type: ignore[arg-type]
-    assert (refused.value.envelope.code, refused.value.envelope.field) == ("wrong_input_type", "secondary")
-    given = inspect.signature(metrics.asr_accuracy_estimate).parameters
-    assert "Absent" in str(given["spans"].annotation) and "Absent" not in str(given["secondary"].annotation)
+@pytest.mark.parametrize("source", [None, "upstream"])
+def test_spans_that_were_not_requested_are_refused_when_asked_for(source: str | None) -> None:
+    """The `spans` a call for the whole recording gives are no spans to estimate over: a content fault says the fix."""
+    inputs = {
+        "primary": timed(PRIMARY),
+        "secondary": timed(SECONDARY),
+        "spans": NOT_REQUESTED.model_copy(update={"source": source}),
+    }
+    error = _run(inputs)["error"]
+    assert isinstance(error, ContentFault)
+    assert "give spans or use resolution=recording" in str(error)
 
 
 @pytest.mark.logic

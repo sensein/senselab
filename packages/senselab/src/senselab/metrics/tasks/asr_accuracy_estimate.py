@@ -6,6 +6,7 @@ from typing import Any
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import InputsAgree, backend, task
 from senselab_core.kernel.results import AccuracyEstimate, Intervals, Transcript
+from senselab_worker.faults import ContentFault
 
 from senselab.item_faults import NOT_REQUESTED
 from senselab.metrics.tasks import _worker, asr_accuracy
@@ -34,8 +35,9 @@ class AsrAccuracyEstimate:
     `recording`, one row over the primary's extent (an empty span on the clock `untimed` when it has none), and reads
     no `spans`: give an `Absent` of cause `not-requested`. `spans` fills `by_span`, a row for each of `spans`, such as
     speaker turns, in order and with its label, over the words whose midpoint the half-open span holds; both
-    transcripts then need word times. The other output is `Absent` (`not-requested`), and `Absent` spans leave `by_span`
-    that `Absent`. The words are not split by speaker, so for overlapping speech give one speaker's at a time.
+    transcripts then need word times. The other output is `Absent` (`not-requested`). Spans that are `Absent` leave
+    `by_span` that `Absent`, except `not-requested` ones, which are refused. The words are not split by speaker, so for
+    overlapping speech give one speaker's at a time.
 
     Each output holds the `measures` (the word counts; the primary scored against the secondary, `inter_system_wer`;
     the word edits over the longer count, `inter_system_disagreement`; the primary's word confidences), the `estimate`
@@ -74,8 +76,11 @@ def _work(inputs: Mapping[str, Any], params: AsrAccuracyParams) -> dict[str, Any
     if params.resolution == "recording":
         return outputs | {"recording": asr_accuracy.whole(primary, secondary, params)}
     spans = series.series_of(inputs["spans"])
-    found = spans if isinstance(spans, Absent) else asr_accuracy.by_span(primary, secondary, spans, params)
-    return outputs | {"by_span": found}
+    if not isinstance(spans, Absent):
+        return outputs | {"by_span": asr_accuracy.by_span(primary, secondary, spans, params)}
+    if spans.cause == NOT_REQUESTED["cause"]:
+        raise ContentFault("resolution=spans has no spans to estimate over: give spans or use resolution=recording")
+    return outputs | {"by_span": spans}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

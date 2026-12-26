@@ -94,6 +94,14 @@ Unported in Task 9b, at `36aa9615:src/senselab/utils/vllm_server.py`: `ensure_vl
 1.x importers left under `src/` and `scripts/` (`lock_subprocess_venvs.py`, `extend_*.py`) are 1.x and outside the
 2.x checks (D-6).
 
+## Moved in Phase 4
+
+| 1.x module (alpha commit) | Moved to | Task |
+|---|---|---|
+| `src/senselab/audio/tasks/speech_to_text_evaluation/accuracy_estimate.py`, `data/accuracy_calibration.yaml` (`156acfc2`) | rewritten, not ported: `packages/senselab/src/senselab/metrics/tasks/` (`asr_accuracy.py`, `asr_accuracy_estimate.py`, `_edits.py`) and `metrics/data/asr_accuracy.yaml`; task `metrics.asr_accuracy_estimate`, result `accuracy-estimate@1` | #799 |
+
+Unported from that package, at `156acfc2`: `utils.py` `calculate_wer`, `calculate_mer`, `calculate_wil`, `calculate_wip` and `calculate_cer` (C-39; `metrics.wer` has the word error rate only). `exclude_fillers=False` is a calibration with no `filler_words`, and `calibration_path` is the `calibration` param. 1.x estimates whatever recognisers wrote the transcripts; the task withholds the estimate unless they are the ones of the fit. The mark of `src/senselab/audio/tasks/` above does not move: only this module was reconciled.
+
 ## Open 1.x work (2026-11-28, at Phase 4 planning)
 
 `origin/alpha` is `c4bb902b`. Open PRs into `alpha` that touch an area Phase 4 ports, and how each is handled; the

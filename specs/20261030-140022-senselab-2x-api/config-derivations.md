@@ -790,7 +790,7 @@ The same windows and method without the confidence term, for a primary that has 
 
 ## packages/senselab/tests/metrics/asr_accuracy_test.py
 
-- **Golden cases** (`data/asr_accuracy_1x.json`): 12 pairs, 1.x's output on random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. A choice, not measured: enough to give both maps (every fourth pair has no confidences), spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
+- **Golden cases** (`data/asr_accuracy_1x.json`, written by `benchmarks/asr_accuracy_golden_1x.py` in a 1.x checkout at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; a rerun gives the same bytes): 12 pairs, 1.x's output on random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. The script's vocabulary, gaps, word lengths and shares of words dropped, replaced and scored are choices, not measured: enough to give both maps (every fourth pair has no confidences), spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
 - **`abs=1e-12`** on them: both sides do the same double-precision arithmetic on values of at most a few units or on exact counts, so the bound allows rounding only. It is not a measured tolerance.
 - **`max_size=80`** of the edit-distance property: past 64, so that the bit-parallel row is longer than one machine word.
 - **`extent_s` 1000**: longer than every synthetic transcript, so every word lies in the extent. `PRIMARY`, `SECONDARY` and the span bounds are invented, chosen so that the counts can be checked by hand.

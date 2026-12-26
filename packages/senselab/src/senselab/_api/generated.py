@@ -2702,7 +2702,7 @@ class signal:
 
         def call(
             self,
-            elements: object,
+            elements: object | Absent,
             windows: Intervals | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
@@ -2715,7 +2715,7 @@ class signal:
 
         def __call__(
             self,
-            elements: object,
+            elements: object | Absent,
             windows: Intervals | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
@@ -2741,7 +2741,7 @@ class signal:
 
     @staticmethod
     def merge_windows(
-        elements: object,
+        elements: object | Absent,
         windows: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,

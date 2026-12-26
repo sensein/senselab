@@ -101,11 +101,11 @@ def _member(value: Enum, imports: _Imports) -> str:
 
 def _port_annotation(spec: TaskSpec, port: str, imports: _Imports) -> str:
     kernel = kernel_types().get(spec.inputs[port])
+    absent = f" | {_named(Absent, imports)}" if spec.absent.get(port) == "accept" else ""
     if kernel is None:
-        return "object"
+        return f"object{absent}"
     imports.add("os", "PathLike")
-    absent = f"{_named(Absent, imports)} | " if spec.absent.get(port) == "accept" else ""
-    return f"{_named(kernel, imports)} | {absent}str | PathLike[str]"
+    return f"{_named(kernel, imports)}{absent} | str | PathLike[str]"
 
 
 def _signature(defs: str, head: list[str], keyword: list[str], returns: str, indent: str = "") -> list[str]:
