@@ -1591,3 +1591,95 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/audio/data/turn_taking.yaml
+
+Every value is inherited from 1.x (`turn_taking_projection`) and unfitted: none was chosen from labelled dialogue. The
+reasons below say what each value corresponds to; they are not evidence that it is the best one.
+
+### backchannel_max_s
+
+1.0 s, inherited and unfitted. Single backchannel tokens run about 0.2 to 0.7 s, so 1 s holds one or two of them.
+
+### projection_window_s
+
+0.5 s, inherited and unfitted. Five frames, inside the 0 to 0.6 s ahead that `p_now` covers.
+
+### pause_offset_s
+
+0.05 s, inherited and unfitted. Half a frame, to pass the tail of the last syllable.
+
+### pause_read_s
+
+0.2 s, inherited and unfitted. Two frames.
+
+### min_pause_s
+
+0.25 s, inherited and unfitted. `pause_offset_s` plus `pause_read_s`, so a pause holds its whole reading.
+
+### shift_threshold
+
+0.5, inherited and unfitted. The two speakers' shares of `p_now` sum to 1, so above 0.5 a speaker has the larger one.
+
+### opportunity_threshold
+
+0.5, inherited and unfitted. The midpoint of the sigmoid that gives `p_bc`; the model's calibration was not measured.
+
+### opportunity_separation_s
+
+1.0 s, inherited and unfitted. Longer than one backchannel token and shorter than a usual interpausal unit.
+
+### response_early_s
+
+0.5 s, inherited and unfitted. Allows a listener who anticipates the opportunity.
+
+### response_late_s
+
+1.0 s, inherited and unfitted. Allows a listener who reacts within a second.
+
+## packages/senselab/src/senselab/signal/data/mask.yaml
+
+### ramp_s
+
+0.05 s, inherited from 1.x and unfitted. 1.x's specification of a speaker mask: a ramp of half a projection frame, long
+enough that the edge of a span is not a click.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_maai_backend_test.py
+
+`SHARES_ATOL` 1e-3: MaAI divides each speaker's projected activity by their sum S plus 1e-5, so the two shares sum to 1
+less about 1e-5 / S. The shortfall was 1.6e-5 at most over 250 frames of noise on one CPU. 1e-3 admits an S down to
+0.01; it is a bound from that formula, not a fitted one. The real-weight test projects 250 frames (25 s) and the same
+audio cut to 210 (21 s): both pass the 20 s context, so the cut is compared where frames have left it, and exactly,
+because each frame is computed from the same past samples in the same order. Noise of amplitude 0.3 is inside full scale.
+`RATE`, `FRAME` and `FRAME_NS` restate the model's 16 kHz and 100 ms. Other counts are the smallest that show the rule.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_parity_test.py
+
+`DYADS` 2: two pairs of LibriSpeech test-clean speakers, the fewest that show the result is not one pair's; not a sample
+to estimate accuracy from. Frames are compared to the run config's `value` threshold, never restated. Masked channels are
+compared exactly, as both versions apply the same float32 mask. Event columns are compared within 1 ns of seconds, the
+2.x time grid. Each dyad must hold at least one shift, pause and backchannel, so that no table is compared empty. The
+comparison's own test uses a bound of 1e-3 and an error of 5e-3, which only need to lie on either side of each other.
+
+The dialogue (`benchmarks/turn_taking_golden_1x.py`): `GAPS_S` 0.6004, -0.3003 and 0.9007 give an overlap between two
+gaps longer than `min_pause_s`; the odd ten-thousandths keep a turn from ending on a frame, where the two versions'
+times round differently. `LISTENER_CUT_S` 0.5 is under `backchannel_max_s`, so the insertion is a backchannel.
+`LISTENER_AT_S` 1.5003 puts it inside the other speaker's turn, off the frame grid. All are constructed, none is fitted.
+
+## packages/senselab/tests/audio/tasks/turn_taking/turn_taking_events_test.py
+
+`STEP_S` 0.1 is the model's frame. Expected values follow by hand from the constructed tracks and times. The peak
+property runs at most 60 frames and separations of 1 to 8 frames: tracks several separations long, small enough to check
+against a direct search.
+
+## packages/senselab/tests/signal/mask_by_label_test.py
+
+`RATE` 1000 Hz makes a sample 1 ms, so spans read as sample indices; `RAMP_S` 0.01 is then `RAMP` 10 samples. `1e-6`
+is several float32 steps at 1, for a mask computed in float32 and compared with one in float64. The property uses 200
+samples, up to 8 spans and ramps up to 60 samples, so that spans overlap, touch both ends and share ramps.
+
+## packages/senselab/src/senselab/audio/tasks/turn_taking/forms.py
+
+The contract inputs. The projection gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, so
+events are found. `units` cuts the first turn 300 ms short, longer than `min_pause_s`, so there is a pause, and puts the
+other speaker's unit at 20 to 80 ms, inside that turn, so there is a backchannel. All are constructed, none is fitted.
