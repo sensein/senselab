@@ -193,8 +193,25 @@ OVERLISTED = json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1))
         json.dumps(_scene(tiles=[1, 2], n_tiles=1)),
         OVERLISTED[: OVERLISTED.rindex("camera_on") + 14],
         OVERLISTED.replace("}, {", ", {"),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="1")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=1.0)),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles=-1)),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="1"))[:-1],
     ],
-    ids=["only", "over-max-tiles", "bad-tile", "bad-layout", "unknown-key", "no-tiles", "cut-off", "broken"],
+    ids=[
+        "only",
+        "over-max-tiles",
+        "bad-tile",
+        "bad-layout",
+        "unknown-key",
+        "no-tiles",
+        "cut-off",
+        "broken",
+        "count-as-text",
+        "count-as-float",
+        "negative-count",
+        "broken-count-as-text",
+    ],
 )
 def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair(text: str) -> None:
     """Which of the two is right only the frame tells, so the text is not sent back, whatever else is wrong with it."""
@@ -209,9 +226,11 @@ def test_a_reply_that_lists_more_tiles_than_it_counts_is_absent_without_a_repair
     "text",
     [
         json.dumps(_scene(tiles=[_tile(lighting="bright")])),
+        json.dumps(_scene(n_tiles="1")),
+        json.dumps(_scene(tiles=[_tile()] * 3, n_tiles="three")),
         json.dumps(_scene(tiles=[_tile()], notes='he said "camera_on": "camera_on": twice'))[:-1],
     ],
-    ids=["bad-tile", "keys-in-the-remark"],
+    ids=["bad-tile", "count-as-text", "count-as-word", "keys-in-the-remark"],
 )
 def test_an_invalid_reply_with_as_many_tiles_as_it_counts_is_repaired(text: str) -> None:
     """The rule on tiles does not take replies whose text can be corrected."""
