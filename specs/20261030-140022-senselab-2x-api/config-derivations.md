@@ -1591,3 +1591,126 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/video/data/sample_frames.yaml
+
+The settings of `video.sample_frames` (#828). Every value is 1.x's, from `specs/20261017-104000-video-scene-description/design.md`
+("Sampling") at `156acfc2`; none is fitted.
+
+### interval_s
+
+60 s, 1.x's default. It sets how many frames the description pays for, not a property of the video. That design recommends a
+longer interval (180 to 240 s) for 27 h of interviews on one laptop.
+
+### scene_threshold
+
+0.3 is the value the feature was asked for. On 1.x's synthetic video with cuts, each cut scored above 0.8 and frames within a
+segment below 0.01. It has not been checked on recorded calls.
+
+### analysis_fps
+
+2 frames per second are compared, 1.x's value, so a cut is found within half a second.
+
+### min_scene_gap_s
+
+2 s, 1.x's value: a cross-fade gives one frame and not a burst.
+
+### comparison
+
+A 64x36 thumbnail and 16 bins per channel, 1.x's values. The distance is half the L1 distance of the two histograms, averaged
+over the channels. A change of layout (gallery to speaker view, a shared screen) moves most of the colour mass, which is what it
+measures.
+
+## packages/senselab/src/senselab/video/data/frame_metrics.yaml
+
+The settings of `video.frame_metrics` (#828). Every value is 1.x's `cv_metrics.yaml` at `156acfc2`, its first choice and not fitted
+(same design, "Cheap metrics" and "Camera-off area and letterbox bars").
+
+### long_side_px
+
+896, the size 1.x measured frames at, which was also the size it described them at. `laplacian_variance` and the block size
+depend on it.
+
+### near_black
+
+Blocks of 16 px with mean luma of at most 40 and standard deviation of at most 8. A camera-off tile of a call is a flat dark grey
+(RGB 26 to 36) with a name on it, so dark and flat together tell it from a dim room, which has texture.
+
+### bars
+
+The levels of `near_black`, applied to whole rows and columns. A bar is removed only as one of a centred pair whose lengths
+differ by at most 2 % of the axis, because the letterboxing of a call is symmetric; without that rule a camera-off tile at one
+edge was read as a bar. Bars over 75 % of an axis are kept, so a camera-off speaker view, dark everywhere but its name, is not
+read as bars. The pilot recording behind the rule had bars over 51 % of its height.
+
+### camera_off
+
+A tile is camera-off with at least 0.6 of its area near-black. 1.x's synthetic camera-off card had 0.96.
+
+## packages/senselab/src/senselab/video/data/describe_scene.yaml
+
+The settings of `video.describe_scene` (#828), from 1.x at `156acfc2` (same design, "Schema" and "Measurements").
+
+### long_side_px
+
+896, 1.x's default, not fitted. 1.x compared 896 and 672 px on five composed call frames twice each: all ten replies parsed at
+both sizes. Accuracy at the two sizes was not compared.
+
+### max_new_tokens
+
+1024. In 1.x, 512 cut off the reply to a 3x3 gallery at 896 px in both attempts, and the same frame's full reply took 554 tokens.
+
+### prompt
+
+1.x's describe and repair texts, word for word, as version 1 (`describe_scene_test.py` compares them with 1.x's output). The rule on
+camera-off tiles answers a 2x2 gallery in 1.x where the model had no valid lighting for the tile without a picture.
+`repair_max_chars` 4000 is 1.x's `max_chars`, not fitted.
+
+## packages/senselab/src/senselab/data/server_settings/describe_scene_vllm.yaml
+
+The engine of backend `vllm` of `video.describe_scene` (#828), the offline engine `video.localize_events` also runs.
+
+### settings
+
+- `max_model_len` 8192: the pinned processor makes 864 tokens of a 896x504 frame with the prompt, and the text alone is 414 (ORCD
+  job 34651303). With 1024 for the reply that is 1888. The rest is room for a repair request, which quotes up to 4000 characters of
+  a reply and of its error, and for a frame that is square.
+- `max_num_seqs` 1: the worker sends one item at a time.
+- `gpu_memory_utilization` 0.9: the value of `localize_events_vllm.yaml`. A 4B model needs less; the least it needs is not measured.
+- `kv_cache_dtype`, `generation_config`, `enable_prefix_caching` and `flashinfer_sampler`: as derived for `localize_events_vllm.yaml`.
+- `limit_mm_per_prompt` image 1, video 0, audio 0: one frame per request.
+- `mm_processor_cache_gb` 0: as derived for `localize_events_vllm.yaml`, so every frame is processed whole.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (#828)
+
+`invalid-reply`, of `content`: a pinned model, asked greedily and then asked once to correct itself, gave no reply that is valid for
+the item. Any task whose value is read out of a model's text may use it. It is `content` because the same model, item and params
+give the same answer, so the absence is reused and asking again would not help. It is not `too-long`, where the model refuses the
+request unread, nor a fault, where no answer came back. A value is never filled in from a part of an invalid reply.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (#828)
+
+`text@1` holds its content at `content`, so an empty text is an empty output, as an empty array is for the other types.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (#828)
+
+`Qwen/Qwen3-VL-4B-Instruct` at `ebb281ec`, the commit 1.x's transformers backend resolved. The model card at that commit states
+`apache-2.0`, the repository ships no licence file and is not gated (read 2026-12-26). It is the default of `video.describe_scene`
+and the only model its backends serve.
+
+## packages/senselab/src/senselab/signal/tasks/place.py (#828)
+
+Version 3 leaves `Absent` elements out. A frame with no valid description is `Absent`, so before this one such frame made the whole
+recording's joined result impossible. The elements that are present keep their own spans, so what is missing shows as a gap in
+time. With every element absent the result is the first absence, which carries a cause.
+
+## packages/senselab/src/senselab/signal/tasks/summarize.py (#828)
+
+Version 2 adds `min` and `max`, which 1.x's scene summary gave for the counts of tiles and of people. As values on the column's
+scale they read the floor in a level column with nothing measured, as `mean` and `median` do.
+
+## packages/senselab/src/senselab/multimodal/frames.py (#828)
+
+A clip's digest is over the frame's pixels in its own layout. PyAV converts only some layouts to an array, and a crop of any other
+failed with an unclassified fault: `bgr0` (ORCD job 34651303), and also 10-bit `yuv420p10le` and `yuv411p`. Such a frame is now read
+from its planes, without row padding. Layouts PyAV does convert are read as before, so existing roots keep their value.
