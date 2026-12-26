@@ -19,6 +19,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import lineage, portable, reads
 from senselab_core.runtime.execution.executor import EntryAddress, Producer, ResultRef
 from senselab_core.runtime.execution.lineage import READS_FORM
+from senselab_core.runtime.execution.nodes import port_input
 from senselab_core.runtime.execution.provenance_check import activity_key
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.planner import Plan, plan
@@ -259,10 +260,23 @@ def test_a_dropped_member_no_job_stored_has_a_cause_and_no_producer(tmp_path: Pa
 
 def test_a_list_that_was_one_absence_is_recorded_as_dropped_whole() -> None:
     """One `Absent` pydra read for a port's whole list is one dropped member with no position."""
-    entry, cause = EntryAddress(checksum="python-" + "1" * 64, fingerprint="2" * 64), "content:unfitted"
-    producer = Producer(entry=entry, outputs="output:" + "3" * 64, lineage="4" * 64, port="value")
-    held = [PydraAbsent(cause=cause, source="t[0].value")]
-    [found] = reads.dropped_members("items", [(WHOLE, cause)], held, {"t[0].value": producer})
+    source, given, cause = "t[0].value", reads.Given(), "content:unfitted"
+    entry = EntryAddress(checksum="python-" + "1" * 64, fingerprint="2" * 64)
+    given.absences[source] = Producer(entry=entry, outputs="output:" + "3" * 64, lineage="4" * 64, port="value")
+    field, whole = port_input("items"), PydraAbsent(cause=cause, source=source)
+    lazy = SimpleNamespace(_get_value=lambda **_: whole)
+    node = SimpleNamespace(
+        is_partial=False,
+        workflow=None,
+        graph=None,
+        node=SimpleNamespace(entries={}),
+        _lazy_reads=lambda _: [(field, lazy, 0)],
+    )
+    job: Any = SimpleNamespace(name="d", state_index=None, _accepted_absent=[(field, WHOLE, cause)])
+    frame = SimpleNamespace(graph=SimpleNamespace(node=lambda _: node))
+    graph: Any = SimpleNamespace(_frame_of=SimpleNamespace(get=lambda _: frame))
+    [found] = reads.dropped_reads(DROPPED, graph, job, given)
+    producer = given.absences[source]
     assert found == lineage.DroppedRead(
         port="items", position=None, cause_class="content", cause="unfitted", producer=producer
     )

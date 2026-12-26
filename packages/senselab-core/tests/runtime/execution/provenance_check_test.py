@@ -1,12 +1,13 @@
 """`check_provenance`: a run's committed keys each have an execution or a Reuse, and none has two executions."""
 
 import json
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from content_keys_fixture import run_dir
-from elements_fixture import DROPPED, KEPT, MAYBE, packaged_here
+from elements_fixture import DROPPED, JOIN, KEPT, MAYBE, TITLE, packaged_here
 from lineage_fixture import EQUAL, lineage_plan, run_plan
 from pool_stack_fixture import packaged, planned, registry, scoring
 from routes_fixture import edge, task
@@ -157,6 +158,34 @@ def test_a_stored_absence_no_activity_made_or_served_is_named(tmp_path: Path, re
     made.unlink()
     [problem] = check_provenance(found, committed=()).problems
     assert f"read entry {absent.key_digest}/" in problem
+
+
+def test_an_entry_an_activity_made_with_another_history_is_not_the_one_read(tmp_path: Path) -> None:
+    """A read names its entry's lineage: an activity of an equal entry made from other reads does not answer it."""
+    ends = [task("t", TITLE), task("u", TITLE), task("z", TITLE)]
+    given, last = edge("input.name", "t.title", "map"), edge("u.value", "z.title")
+    joined = [{**edge("t.value", "j.values", "collect"), "position": 0}, edge("j.value", "u.title")]
+    graphs = {
+        "through": ([*ends, task("j", JOIN)], [given, *joined, last]),
+        "direct": (ends, [given, edge("t.value", "u.title"), last]),
+    }
+    made: dict[str, Path] = {}
+    entries = set()
+    with packaged_here():
+        for name, (nodes, edges) in graphs.items():
+            placed = lineage_plan(nodes, edges, ["x"])
+            outcome, _ = run_plan(placed, tmp_path / name)
+            [ref] = outcome.results["u"]
+            entries.add((ref.key_digest, ref.entry.fingerprint))
+            found = run_dir(placed, tmp_path / name)
+            [made[name]] = [d for d in (found / PROV_DIR).iterdir() if ref.key_digest in _made(d)]
+    [(checksum, fingerprint)] = entries
+    kept = made["direct"].rename(tmp_path / "kept")
+    other = Path(shutil.copy(made["through"], made["direct"].parent))
+    named = f"read entry {checksum}/{fingerprint}, which has no execution and no Reuse of lineage "
+    assert sum(named in problem for problem in check_provenance(found, committed=()).problems) == 1
+    other.unlink()
+    kept.rename(made["direct"])
 
 
 def _made(document: Path) -> set[str]:
