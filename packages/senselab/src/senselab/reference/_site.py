@@ -14,9 +14,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.config import load_yaml
+from senselab_core.runtime.envs import lock_file_sha
 
 from senselab._api.information import EXAMPLE_DATASET
+from senselab._api.packaged import env_lock
 from senselab.reference._catalog import MODALITIES, catalogue
 from senselab.reference._render import table
 
@@ -85,8 +88,11 @@ def _title(markdown: str) -> str:
     return markdown.split("\n", 1)[0].removeprefix("# ").strip("` ")
 
 
-def _gb(size: int | None) -> str:
-    return "-" if size is None else f"{size / 1e9:.1f} GB"
+def _gb(size: int | None, devices: Sequence[str]) -> str:
+    """The declared GPU memory; for a CUDA backend that declares none, `not declared`."""
+    if size is None:
+        return "not declared" if "cuda" in devices else "-"
+    return f"{size / 1e9:.1f} GB"
 
 
 def _env(env: Mapping[str, Any]) -> str:
@@ -95,7 +101,7 @@ def _env(env: Mapping[str, Any]) -> str:
     ]
 
 
-def _licence(record: Mapping[str, Any] | None) -> tuple[str, str, str]:
+def _license(record: Mapping[str, Any] | None) -> tuple[str, str, str]:
     if record is None:
         return ("unrecorded", "unknown", "unknown")
     return (record["expression"], record["commercial_use"], record["copyleft"])
@@ -148,26 +154,38 @@ def _what_you_get(entry: Mapping[str, Any]) -> str:
 
 
 def _choosing(entry: Mapping[str, Any]) -> str:
-    """The backends with when to pick each, then the models with their licences and input limits."""
+    """The backends with when to pick each, then the models with their licenses and input limits."""
     backends = table(
-        ["Backend", "Pick it when", "Runs in", "Devices", "GPU memory", "Commercial use"],
+        [
+            "Backend",
+            "Pick it when",
+            "Runs in",
+            "Devices",
+            "GPU memory",
+            "Code: commercial use",
+            "Models: commercial use",
+        ],
         [
             (
-                f"`{b['name']}`",
+                f"`{b['name']}`" + ("" if b["stack"] == b["name"] else f" (stack `{b['stack']}`)"),
                 b["choose_when"],
                 _env(b["env"]),
                 ", ".join(b["devices"]),
-                _gb(b["device_memory_bytes"]),
-                _licence(b["license"])[1],
+                _gb(b["device_memory_bytes"], b["devices"]),
+                _license(b["license"])[1],
+                ", ".join(
+                    sorted({m["license"]["commercial_use"] for m in entry["models"] if b["name"] in m["backends"]})
+                )
+                or "-",
             )
             for b in entry["backends"]
         ],
     )
     models = table(
-        ["Model", "Backends", "Licence", "Commercial use", "Gated", "Longest input", "Default"],
+        ["Model", "Backends", "License", "Commercial use", "Gated", "Longest input", "Default"],
         [
             (
-                f"`{m['id']}`",
+                f"`{m['id']}@{m['revision']}`",
                 ", ".join(m["backends"]),
                 m["license"]["expression"],
                 m["license"]["commercial_use"],
@@ -178,21 +196,27 @@ def _choosing(entry: Mapping[str, Any]) -> str:
             for m in entry["models"]
         ],
     )
-    pick = "The execution profile picks the backend: by default the first listed that serves the model."
-    return f"{pick}\n\n{backends}\n\n" + (f"Models:\n\n{models}" if entry["models"] else "This task loads no model.")
+    pick = (
+        "The model picks the backend: pass `model=` with a model as the table below writes it. Among backends that "
+        "serve the model, the first listed runs, unless the execution profile's `stack_preferences` name another "
+        "([Concepts](../concepts.html#choosing-a-backend))."
+    )
+    if not entry["models"]:
+        return f"{backends}\n\nThis task loads no model."
+    return f"{pick}\n\n{backends}\n\nModels:\n\n{models}"
 
 
 def _api_details(entry: Mapping[str, Any]) -> str:
-    """The call, ports, params, constraints, backend licences and backend params."""
+    """The call, ports, params, constraints, backend licenses and backend params."""
     name = entry["name"]
     inputs = table(
         ["Port", "Type", "Given as"],
         [(f"`{p}`", f"`{v['type']}`", v["given_as"] or "") for p, v in entry["inputs"].items()],
     )
-    licences = table(
-        ["Backend", "Version", "Code licence", "Copyleft", "Supports"],
+    licenses = table(
+        ["Backend", "Version", "Code license", "Copyleft", "Supports"],
         [
-            (f"`{b['name']}`", b["version"], *_licence(b["license"])[::2], _supports(b["supports"]))
+            (f"`{b['name']}`", b["version"], *_license(b["license"])[::2], _supports(b["supports"]))
             for b in entry["backends"]
         ],
     )
@@ -206,12 +230,16 @@ def _api_details(entry: Mapping[str, Any]) -> str:
     sections = [
         entry["description"],
         f"`{entry['function']}(...)` runs the task once. `{entry['class']}(...)` configures it without running it: "
-        "call it, `.map` it over a dataset or add it to a `Pipeline`. The same call as JSON, for an agent or a "
-        f"script: `{json.dumps(entry['example']['call'])}`.",
+        "call it, `.map` it over a dataset or add it to a `Pipeline`."
+        + (
+            ""
+            if any(v["type"].startswith("list[") for v in entry["inputs"].values())
+            else f" The same call as JSON, for an agent or a script: `{json.dumps(entry['example']['call'])}`."
+        ),
         f"Inputs:\n\n{inputs}",
         f"Params. {entry['params_description']}\n\n{_param_rows(entry['params'])}",
         f"Constraints between inputs or params:\n\n{constraints}" if constraints else "",
-        f"Backends in detail:\n\n{licences}",
+        f"Backends in detail:\n\n{licenses}",
         backend_params,
         f"Machine-readable: [{name}.json]({name}.json) is the full JSON Schema; the [task catalogue](../tasks.json) "
         f"holds this page's entry. Version {entry['version']}.",
@@ -297,10 +325,10 @@ def check_records(root: Path) -> None:
             raise ValueError(f"{record.relative_to(root)} is committed for an example that does not run on a GPU")
 
 
-def example_slot(root: Path, question: str, commit: str) -> str:
+def example_slot(root: Path, question: str, tasks: Mapping[str, Mapping[str, Any]]) -> str:
     """Return the runnable example of `question`, `SOURCES/EXAMPLES/<question>.py`, with its recorded output.
 
-    Without an example file, a note that one is being prepared. `commit` is the commit this build is made from.
+    Without an example file, a note that one is being prepared. `tasks` are the catalogue entries by task name.
     """
     path = root / SOURCES / EXAMPLES / f"{question}.py"
     if not path.is_file():
@@ -310,7 +338,7 @@ def example_slot(root: Path, question: str, commit: str) -> str:
     return (
         f"Example (`{path.relative_to(root)}`), reading the public [{repo}](https://huggingface.co/datasets/{repo}) "
         f"dataset at a pinned commit:\n\n{_code(source)}\n\n"
-        + recorded_output(record_path(root, question, source), source, commit)
+        + recorded_output(record_path(root, question, source), source, tasks)
     )
 
 
@@ -342,13 +370,42 @@ def _call_text(call: Mapping[str, Any]) -> str:
     return f"{_text(call['task'])} v{_text(call['version'])} on {backend} ({_text(call['device'])}{model})"
 
 
-def recorded_output(path: Path, source: str, commit: str) -> str:
-    """Return the record at `path` of the example `source`, as this build made from `commit` may show it.
+def _outdated(call: Mapping[str, Any], tasks: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Return how the declarations `call` was recorded with differ from this build's."""
+    name = call["task"]
+    entry = tasks.get(name)
+    if entry is None:
+        return [f"recorded with {_text(name)}, which this build does not have"]
+    found = []
+    if call["version"] != entry["version"]:
+        found.append(
+            f"recorded with {_text(name)} v{_text(call['version'])}; this build has v{_text(entry['version'])}"
+        )
+    backend = next((b for b in REGISTRY.backends(name) if b.name == call["backend"]), None)
+    if backend is None:
+        return [*found, f"recorded with backend {_text(call['backend'])}, which this build does not have"]
+    used = f"backend {_text(backend.name)}"
+    if call["backend_version"] != backend.version:
+        found.append(
+            f"recorded with {used} v{_text(call['backend_version'])}; this build has v{_text(backend.version)}"
+        )
+    if call["env_lock"] != lock_file_sha(env_lock(backend)):
+        found.append(f"recorded with another {_text(backend.name)} environment lock")
+    default = entry["default_model"]
+    if not call["model_given"] and call["model"] != default:
+        found.append(f"recorded with model {_text(call['model'])}; this build's default is {_text(default)}")
+    return found
 
-    A record of another example source or dataset revision is stale and its output is not shown; one made at another
-    commit, or from a checkout with local modifications, says so. Otherwise the output, with what ran: the commit run
-    (a pull request's merge commit) and the one it was built from, the dataset revision and each call's task,
-    backend, device and model. Every field is a code span or a fenced block, so markdown renders it as text.
+
+def recorded_output(path: Path, source: str, tasks: Mapping[str, Mapping[str, Any]]) -> str:
+    """Return the record at `path` of the example `source`, as this build may show it.
+
+    A record of another example source or dataset revision is stale and its output is not shown. Otherwise the output,
+    with what ran: the commit run (a pull request's merge commit) and the one it was built from, the dataset revision
+    and each call's task, backend, device and model. A call whose task or backend version, env lock or default model
+    is not the one `tasks` (the catalogue entries by name) and this checkout declare says which, and so does a record
+    from a checkout with local modifications. Every field is a code span or a fenced block, so markdown renders it as
+    text.
     """
     if not path.is_file():
         return "_Its output has not been recorded in this build._"
@@ -365,9 +422,7 @@ def recorded_output(path: Path, source: str, commit: str) -> str:
         where = f"a run on {_text(run['platform']['system'])}"
     if run["returncode"] != 0:
         return f"_This example failed when last run ({where}, exit {_text(run['returncode'])})._"
-    notes = []
-    if run["source_commit"] != commit:
-        notes.append(f"recorded at another commit than this build ({_text(commit[:12])})")
+    notes = list(dict.fromkeys(note for c in run["calls"] for note in _outdated(c, tasks)))
     if run["dirty"]:
         notes.append("recorded from a checkout with local modifications")
     calls = "; ".join(_call_text(c) for c in run["calls"])
@@ -379,7 +434,7 @@ def recorded_output(path: Path, source: str, commit: str) -> str:
     )
 
 
-def questions_section(document: Mapping[str, Any], root: Path, commit: str) -> str:
+def questions_section(document: Mapping[str, Any], root: Path) -> str:
     """Return a section per question: what senselab gives, its tasks and pipelines, and its example."""
     tasks = {t["name"]: t for t in document["tasks"]}
     needs = {p["name"]: p["need"] for p in document["pipelines"]}
@@ -401,7 +456,7 @@ def questions_section(document: Mapping[str, Any], root: Path, commit: str) -> s
 
 {f"Also useful here: {also}." if also else ""}
 
-{example_slot(root, q["id"], commit)}"""
+{example_slot(root, q["id"], tasks)}"""
         )
     return "\n\n".join(sections)
 
@@ -436,7 +491,7 @@ def backends_by_device(entries: Sequence[Mapping[str, Any]]) -> str:
             f"`{b['name']}`",
             _env(b["env"]),
             ", ".join(b["devices"]),
-            _gb(b["device_memory_bytes"]),
+            _gb(b["device_memory_bytes"], b["devices"]),
         )
         for e in entries
         for b in e["backends"]
@@ -481,17 +536,26 @@ The graph it builds:
 
 
 def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
+    """Return the packaged pipeline run over a folder of files: nested in a pipeline that maps the recordings."""
     name = pipeline["name"]
     example = getattr(importlib.import_module(f"senselab.pipelines.{name}"), "EXAMPLE", None)
     imports = "" if example is None else "from senselab_core.runtime.layers import load_profile\n"
     config = "" if example is None else f'load_profile("run", "default", overrides={example!r})'
-    build = f"{name}.build({config})"
+    ((port, kind),) = pipeline["inputs"].items()
+    folder, suffix = ("videos", "mp4") if kind == "Video" else ("recordings", "wav")
+    outputs = ", ".join(f"{out}=found.out.{out}" for out in pipeline["outputs"])
     first = next(iter(pipeline["outputs"]))
     return (
+        "from pathlib import Path\n\n"
         f"import senselab as sl\n{imports}from senselab.pipelines import {name}\n\n"
-        f"pipeline = {build}\n"
-        'results = sl.run(pipeline, sl.Dataset.layout("path/to/recordings"))\n'
-        f'{first} = results.outputs("{first}")  # one value per recording, by record id\n'
+        f'batch = sl.Pipeline("{name}_over_files")\n'
+        f"found = batch.add({name}.build({config}), "
+        f'{port}=batch.map(batch.input("{port}", "list[{kind}]")))\n'
+        f"batch.output({outputs})\n"
+        f'files = sorted(Path("{folder}").glob("*.{suffix}"))\n'
+        f'dataset = sl.Dataset.from_records([{{"id": p.stem, "inputs": {{"{port}": str(p)}}}} for p in files])\n'
+        "results = sl.run(batch, dataset)\n"
+        f'{first} = results.outputs("{first}")  # by record id; a fault stands in for a record that failed\n'
     )
 
 
@@ -499,7 +563,8 @@ def from_1x(root: Path, entries: Sequence[Mapping[str, Any]]) -> str:
     """Return the 1.x-to-2.x mapping of `SOURCES/FROM_1X` as a table, a 2.x task linked to its page.
 
     Raises:
-        ValueError: a row has an unknown key or status, or names a 2.x task that is not declared.
+        ValueError: a row has an unknown key or status, names a 2.x task that is not declared, or names a declared one
+            in `in_2x`.
     """
     document = load_yaml(root / SOURCES / FROM_1X, "1.x mapping")
     declared = {e["name"] for e in entries}
@@ -508,6 +573,11 @@ def from_1x(root: Path, entries: Sequence[Mapping[str, Any]]) -> str:
     for row in document["rows"]:
         if set(row) - _FROM_1X_KEYS or row["status"] not in FROM_1X_STATUSES:
             raise ValueError(f"{FROM_1X} row {row} has a key outside {sorted(_FROM_1X_KEYS)} or an unknown status")
+        worded = sorted(
+            t for t in declared if re.search(rf"(?<![\w.]){re.escape(t)}(?![\w.]*\w)", row.get("in_2x", ""))
+        )
+        if worded:
+            raise ValueError(f"{FROM_1X} names declared 2.x tasks {worded} in `in_2x`; put them in `tasks`")
         unknown = [t for t in row["tasks"] if t not in declared]
         if unknown:
             raise ValueError(f"{FROM_1X} names undeclared 2.x tasks {unknown}")
@@ -520,10 +590,8 @@ def from_1x(root: Path, entries: Sequence[Mapping[str, Any]]) -> str:
     return summary + "\n\n" + "\n\n".join(sections)
 
 
-def pages(root: Path, document: Mapping[str, Any] | None = None, commit: str = "") -> list[Page]:
+def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
     """Return every page: the hand-written ones under `root / SOURCES`, includes expanded, then one per task.
-
-    `commit` is the commit the build is made from; a recorded example output from another commit says so.
 
     Raises:
         FileNotFoundError: a hand-written page is missing.
@@ -536,7 +604,7 @@ def pages(root: Path, document: Mapping[str, Any] | None = None, commit: str = "
     source = root / SOURCES
     includes: dict[str, Callable[[], str]] = {
         "quickstart": lambda: _code((source / "quickstart.py").read_text("utf-8")),
-        "questions": lambda: questions_section(found_document, root, commit),
+        "questions": lambda: questions_section(found_document, root),
         "tasks": lambda: tasks_index(entries),
         "backends": lambda: backends_by_device(entries),
         "pipelines": lambda: pipelines_section(found_document),
@@ -556,7 +624,7 @@ _MACHINE = (
     (
         "tasks.json",
         "every question, task and pipeline: what each output measures with its units, the backends with "
-        "licences and hardware, params with defaults, models and example calls",
+        "licenses and hardware, params with defaults, models and example calls",
     ),
     ("llms-full.txt", "every page below in one plain-text file"),
 )

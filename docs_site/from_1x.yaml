@@ -7,8 +7,8 @@ rows:
 - area: Speech to text
   1x: transcribe_audios (Hugging Face)
   tasks: [audio.speech_to_text]
-  status: same
-  note: Whisper large-v3 turbo through transformers.
+  status: partial
+  note: 1.x took any Hugging Face ASR model; the 2.x catalog has one, Whisper large-v3 turbo.
 - area: Speech to text
   1x: CrisperWhisper
   tasks: [audio.speech_to_text]
@@ -72,8 +72,8 @@ rows:
 - area: Speaker embeddings
   1x: extract_speaker_embeddings_from_audios
   tasks: [audio.embeddings]
-  status: same
-  note: ECAPA only.
+  status: partial
+  note: ECAPA only; 1.x took any SpeechBrain speaker encoder.
 - area: Speaker embeddings
   1x: per-window speaker embeddings
   tasks: [signal.windows, signal.crop, audio.embeddings]
@@ -204,8 +204,8 @@ rows:
 - area: Voice features
   1x: openSMILE
   tasks: [audio.voice_features]
-  status: same
-  note: The opensmile backend (eGeMAPS).
+  status: partial
+  note: The opensmile backend gives the eGeMAPS summary only; 1.x took `feature_set` and `feature_level`.
 - area: Voice features
   1x: torchaudio spectrogram, mel spectrogram, MFCC and filter banks
   tasks: []
@@ -277,7 +277,7 @@ rows:
   1x: centred_cosine_similarity
   tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
   status: partial
-  note: A HeAR helper in 1.x that returns an n-by-m matrix; 2.x centres embeddings and scores one pair.
+  note: A HeAR helper in 1.x that returns an n-by-m matrix; 2.x centers embeddings and scores one pair.
 - area: Health acoustics
   1x: HeAR embeddings and events
   tasks: []
@@ -345,7 +345,7 @@ rows:
   in_2x: signal.segment
   status: planned
 - area: Preprocessing
-  1x: loudness normalisation
+  1x: loudness normalization
   tasks: []
   in_2x: audio.normalize_loudness
   status: planned

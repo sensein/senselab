@@ -1,6 +1,6 @@
 """What each task and packaged pipeline tells you about a recording, declared beside the API and read by the docs.
 
-`QUESTIONS` are the questions the docs are organised by. `ABOUT` maps each declared task to its `About` and
+`QUESTIONS` are the questions the docs are organized by. `ABOUT` maps each declared task to its `About` and
 `PIPELINES` each packaged pipeline to its `PipelineAbout`. The docs site, `tasks.json` and `llms.txt` are generated
 from them; a contract test checks that they cover every declared task, output port and backend.
 """
@@ -57,7 +57,7 @@ QUESTIONS = (
         question="What is in the video, and when do events happen?",
         answer="A video embedding per clip, its soundtrack on the video's clock, sound events in that soundtrack, "
         "fixed windows and cuts on the video's timeline, still frames at scene cuts, a description of the visible "
-        "environment in a frame, and a standardised copy that every tool can seek in.",
+        "environment in a frame, and a standardized copy that every tool can seek in.",
     ),
     Question(
         id="private-information",
@@ -69,7 +69,7 @@ QUESTIONS = (
         id="preparing-recordings",
         question="How do I prepare, cut and combine recordings for analysis?",
         answer="Resampling, channel mixing, filtering, unit conversion, windows and cuts, putting results back on the "
-        "original timeline, summaries per label, clock synchronisation, gap filling and peak detection.",
+        "original timeline, summaries per label, clock synchronization, gap filling and peak detection.",
     ),
     Question(
         id="evaluating-models",
@@ -78,7 +78,7 @@ QUESTIONS = (
         "rate, span F1 and interval and event detection scores.",
     ),
 )
-"""The questions the docs are organised by, in reading order."""
+"""The questions the docs are organized by, in reading order."""
 
 ABOUT: dict[str, About] = {**audio.ABOUT, **signal.ABOUT, **conversation.ABOUT, **other.ABOUT}
 """Each declared task's `About`, by task name."""
@@ -105,7 +105,7 @@ SAMPLES: dict[str, dict[str, str]] = {
     "signal.envelope": {"series": _READ},
     "signal.windows": {"series": _READ},
     "signal.qc": {"series": "audio/read_speech_telephone.wav"},
-    "multimodal.demux": {"video": "video/wikitongues_simon_45s.mp4"},
+    "multimodal.demux": {"video": "video/events_synthetic.mkv"},
     "video.standardize": {"video": "video/big_buck_bunny_10s_no_audio.mp4"},
 }
 """Per task, the file of `EXAMPLE_DATASET` its example reads for an input port; other ports keep a placeholder."""

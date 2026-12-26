@@ -16,12 +16,14 @@ from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 from senselab._api.call import callable_names
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES
+from senselab._api.packaged import env_lock
 from senselab.metrics.tasks import _agreement
 from senselab.reference import _catalog, _site, _specs
 from senselab.video.tasks.frame_metrics import pyav as frame_metrics
 from senselab.video.tasks.sample_frames import pyav as sample_frames
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.call import input_binding, input_model
+from senselab_core.runtime.envs import lock_file_sha
 
 import senselab
 
@@ -93,8 +95,13 @@ def test_each_backend_states_its_licence_devices_and_env_and_each_model_its_lice
 
 @pytest.mark.contract
 def test_the_example_calls_the_generated_function_with_each_required_param() -> None:
-    """The example calls `sl.<function>` with every required param, valued by its schema example."""
+    """The generated example calls `sl.<function>` with every required param, valued by its schema example.
+
+    A task whose `About` gives its own example is planned by `site_snippets_test`.
+    """
     for spec in REGISTRY.tasks():
+        if ABOUT[spec.name].example:
+            continue
         entry = _entries()[spec.name]
         code = entry["example"]["python"]
         assert f"sl.{callable_names(spec)[1]}(" in code
@@ -198,7 +205,7 @@ def test_every_task_page_names_each_backend_with_its_commercial_use_and_the_defa
         page = _pages()[f"tasks/{name}.html"].markdown
         for backend in entry["backends"]:
             row = [line for line in page.splitlines() if line.startswith(f"| `{backend['name']}` ")][0]
-            assert row.endswith(f"| {(backend['license'] or {}).get('commercial_use', 'unknown')} |")
+            assert row.split(" | ")[-2] == (backend["license"] or {}).get("commercial_use", "unknown")
         assert entry["default_model"] is None or entry["default_model"].split("@")[0] in page
         assert f"({name}.json)" in page
 
@@ -364,6 +371,26 @@ def test_no_output_carries_an_example_value_until_one_is_recorded_from_a_run() -
             assert set(out) == {"type", "measures", "units", "resolution", "columns", "fields"}
 
 
+def _current_call(task: str, backend: str) -> dict[str, Any]:
+    """Return the record of a call of `task` on `backend` with its default model, as this build would make it."""
+    entry = _entries()[task]
+    (spec,) = [b for b in REGISTRY.backends(task) if b.name == backend]
+    return {
+        "task": task,
+        "version": entry["version"],
+        "backend": backend,
+        "backend_version": spec.version,
+        "device": "cpu",
+        "env_lock": lock_file_sha(env_lock(spec)),
+        "model": entry["default_model"],
+        "model_given": False,
+    }
+
+
+def _shown(path: Path, source: str = "src") -> str:
+    return _site.recorded_output(path, source, _entries())
+
+
 def _record(tmp_path: Path, source: str, **changes: Any) -> Path:  # noqa: ANN401 - record fields of any JSON type
     run: dict[str, Any] = {
         "returncode": 0,
@@ -374,16 +401,7 @@ def _record(tmp_path: Path, source: str, **changes: Any) -> Path:  # noqa: ANN40
         "dirty": False,
         "example_sha256": hashlib.sha256(source.encode()).hexdigest(),
         "dataset": {"repo": EXAMPLE_DATASET[0], "revision": EXAMPLE_DATASET[1]},
-        "calls": [
-            {
-                "task": "audio.diarize",
-                "version": "2",
-                "backend": "pyannote",
-                "backend_version": "1",
-                "device": "cpu",
-                "model": "m@" + "d" * 40,
-            }
-        ],
+        "calls": [_current_call("audio.diarize", "pyannote")],
         "platform": {"system": "Linux"},
         "ci_run": "https://example.org/run/1",
         **changes,
@@ -394,20 +412,40 @@ def _record(tmp_path: Path, source: str, **changes: Any) -> Path:  # noqa: ANN40
 
 
 @pytest.mark.logic
-def test_a_current_record_shows_its_output_with_what_ran(tmp_path: Path) -> None:
-    """A record of this example, dataset and commit shows its stdout, the merge and head commits, and each call."""
-    shown = _site.recorded_output(_record(tmp_path, "src"), "src", "a" * 40)
-    for part in (
-        "SPEAKER_00: 0.00-4.21 s",
-        "c" * 12,
-        "a" * 12,
-        "`audio.diarize` v`2`",
-        "`pyannote`",
-        "cpu",
-        "m@ddd",
-    ):
+def test_a_current_record_shows_its_output_with_what_ran_and_no_note(tmp_path: Path) -> None:
+    """A record of this example and dataset, made with the current declarations, shows its stdout and each call.
+
+    The commit it was made at does not matter.
+    """
+    shown = _shown(_record(tmp_path, "src"))
+    call = _current_call("audio.diarize", "pyannote")
+    for part in ("SPEAKER_00: 0.00-4.21 s", "c" * 12, "a" * 12, "`audio.diarize`", "`pyannote`", call["model"]):
         assert part in shown
-    assert "another commit" not in shown
+    assert "Note:" not in shown
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("key", "value", "said"),
+    [
+        ("version", "0", "`audio.diarize` v`0`; this build has v`"),
+        ("backend_version", "0", "backend `pyannote` v`0`; this build has v`"),
+        ("env_lock", "0" * 64, "another `pyannote` environment lock"),
+        ("model", "m@" + "d" * 40, "this build's default is `"),
+    ],
+)
+def test_a_record_made_with_other_declarations_says_which(tmp_path: Path, key: str, value: str, said: str) -> None:
+    """A call recorded with another task version, backend version, env lock or default model is noted as such."""
+    call = {**_current_call("audio.diarize", "pyannote"), key: value}
+    shown = _shown(_record(tmp_path, "src", calls=[call]))
+    assert "Note:" in shown and said in shown and "SPEAKER_00" in shown
+
+
+@pytest.mark.logic
+def test_a_model_the_example_names_is_not_compared_with_the_default(tmp_path: Path) -> None:
+    """A call given its model is current whatever the default is."""
+    call = {**_current_call("audio.diarize", "pyannote"), "model": "m@" + "d" * 40, "model_given": True}
+    assert "Note:" not in _shown(_record(tmp_path, "src", calls=[call]))
 
 
 @pytest.mark.logic
@@ -416,23 +454,22 @@ def test_a_current_record_shows_its_output_with_what_ran(tmp_path: Path) -> None
 )
 def test_a_record_of_another_example_or_dataset_revision_is_stale_and_hidden(tmp_path: Path, changes: Any) -> None:  # noqa: ANN401
     """A record of another example source or dataset revision than this build's is stale, its output hidden."""
-    shown = _site.recorded_output(_record(tmp_path, "src", **changes), "src", "a" * 40)
+    shown = _shown(_record(tmp_path, "src", **changes))
     assert "stale" in shown and "SPEAKER_00" not in shown
 
 
 @pytest.mark.logic
-def test_a_record_from_an_earlier_commit_or_a_modified_checkout_says_so(tmp_path: Path) -> None:
-    """A record made at another commit, or from a checkout with local changes, is never shown as current."""
-    assert "another commit" in _site.recorded_output(_record(tmp_path, "src"), "src", "f" * 40)
-    assert "local modifications" in _site.recorded_output(_record(tmp_path, "src", dirty=True), "src", "a" * 40)
+def test_a_record_from_a_modified_checkout_says_so(tmp_path: Path) -> None:
+    """A record made from a checkout with local changes is never shown as current."""
+    assert "local modifications" in _shown(_record(tmp_path, "src", dirty=True))
 
 
 @pytest.mark.logic
 def test_a_failed_or_missing_record_shows_no_output(tmp_path: Path) -> None:
     """A failed run shows that it failed and no output; a missing record says it is not recorded."""
-    failed = _site.recorded_output(_record(tmp_path, "src", returncode=1), "src", "a" * 40)
+    failed = _shown(_record(tmp_path, "src", returncode=1))
     assert "failed" in failed and "SPEAKER_00" not in failed
-    assert "not been recorded" in _site.recorded_output(tmp_path / "absent.json", "src", "a" * 40)
+    assert "not been recorded" in _shown(tmp_path / "absent.json")
 
 
 REQUIRE_RENDERER = "SENSELAB_REQUIRE_DOCS_RENDERER"
@@ -472,7 +509,7 @@ def test_markup_in_any_record_field_renders_inert_through_the_docs_renderer(tmp_
             }
         ],
     )
-    markdown = _site.recorded_output(path, "src", "f" * 40)
+    markdown = _shown(path)
     assert "don't" in markdown and "&#x27;" not in markdown and "&lt;" not in markdown
     rendered = str(pdoc_html.to_html(markdown))
     for live in ("<a ", "<img", "<em", "<script"):
@@ -488,14 +525,13 @@ def _example(root: Path, name: str, runs_on: str) -> str:
 
 
 @pytest.mark.logic
-@pytest.mark.logic
 def test_a_gpu_example_shows_its_committed_record_and_a_cpu_example_its_ci_record(tmp_path: Path) -> None:
     """A GPU example reads `RECORDS` (committed, from the cluster); a CPU example reads `OUTPUTS` (CI artifacts)."""
     for name, runs_on, folder in (("g", "gpu", _site.RECORDS), ("c", "cpu", _site.OUTPUTS)):
         source = _example(tmp_path, name, runs_on)
         (tmp_path / _site.SOURCES / folder).mkdir(parents=True, exist_ok=True)
         _record(tmp_path / _site.SOURCES / folder, source).rename(tmp_path / _site.SOURCES / folder / f"{name}.json")
-        assert "SPEAKER_00" in _site.example_slot(tmp_path, name, "a" * 40)
+        assert "SPEAKER_00" in _site.example_slot(tmp_path, name, _entries())
 
 
 @pytest.mark.logic
@@ -523,3 +559,89 @@ def test_an_unknown_include_is_refused_naming_the_known_ones() -> None:
     """A page naming an include the generator does not know fails the build with the known names."""
     with pytest.raises(KeyError, match="quickstart"):
         _site.expand("<!-- generated: nonsense -->", {"quickstart": lambda: ""})
+
+
+def _row(page: str, first_cell: str) -> list[str]:
+    """Return the cells of the table row of `page` that starts with `first_cell`."""
+    (line,) = [ln for ln in page.splitlines() if ln.startswith(f"| {first_cell}")][:1]
+    return [c.strip() for c in line.strip("|").split("|")]
+
+
+@pytest.mark.contract
+def test_each_backend_row_says_whether_its_code_and_its_models_allow_commercial_use() -> None:
+    """A backend's env license says nothing of its models, so the table carries both."""
+    for entry in _entries().values():
+        page = _site.task_page(entry)
+        assert "| Code: commercial use | Models: commercial use |" in page
+        for backend in entry["backends"]:
+            uses = {m["license"]["commercial_use"] for m in entry["models"] if backend["name"] in m["backends"]}
+            row = _row(page, f"`{backend['name']}`")
+            assert row[-1] == (", ".join(sorted(uses)) or "-"), (entry["name"], backend["name"])
+
+
+@pytest.mark.contract
+def test_each_model_is_listed_as_model_takes_it() -> None:
+    """The models table shows `id@commit`, the form `model=` needs."""
+    for entry in _entries().values():
+        page = _site.task_page(entry)
+        for model in entry["models"]:
+            assert f"| `{model['id']}@{model['revision']}` |" in page, entry["name"]
+
+
+@pytest.mark.contract
+def test_gpu_memory_a_cuda_backend_does_not_declare_is_said_to_be_undeclared() -> None:
+    """A backend that runs on CUDA with no declared memory reads `not declared`, a CPU backend `-`."""
+    for entry in _entries().values():
+        page = _site.task_page(entry)
+        for backend in entry["backends"]:
+            if backend["device_memory_bytes"] is None:
+                expected = "not declared" if "cuda" in backend["devices"] else "-"
+                assert _row(page, f"`{backend['name']}`")[4] == expected, (entry["name"], backend["name"])
+
+
+@pytest.mark.contract
+def test_no_two_embedding_tasks_give_the_same_description() -> None:
+    """Each task that returns an embedding says what its own vector is."""
+    tasks = ("audio.embeddings", "audio.speaker_enrollment", "audio.embedding_mean", "audio.embedding_centre")
+    said = [_site.gives(_entries()[t]) for t in tasks]
+    assert len(set(said)) == len(said), said
+
+
+@pytest.mark.logic
+def test_a_1x_counterpart_given_in_words_may_not_name_a_declared_task(tmp_path: Path) -> None:
+    """`in_2x` is for what has no page; a declared task belongs in `tasks`, so that it links."""
+    (tmp_path / _site.SOURCES).mkdir()
+    (tmp_path / _site.SOURCES / _site.FROM_1X).write_text(
+        "rows:\n- {1x: f, tasks: [], in_2x: audio.speech_to_text and more, status: planned}\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="audio.speech_to_text"):
+        _site.from_1x(tmp_path, [{"name": "audio.speech_to_text"}])
+
+
+def _figures(text: str, unit: str) -> list[int]:
+    return [int(n.replace(",", "")) for n in re.findall(rf"(?<![\w.])(\d[\d,]*) {unit}\b", text)]
+
+
+@pytest.mark.contract
+def test_each_figure_in_the_prose_that_copies_a_declaration_matches_it() -> None:
+    """Memory, input length, language count and default claims in `choose_when` and limits are the declared ones."""
+    for entry in _entries().values():
+        longest = {round(m["max_input_s"]) for m in entry["models"] if m["max_input_s"] is not None}
+        default = [m for m in entry["models"] if m["default"]]
+        for backend in entry["backends"]:
+            said = backend["choose_when"]
+            own = {
+                round(m["max_input_s"])
+                for m in entry["models"]
+                if backend["name"] in m["backends"] and m["max_input_s"] is not None
+            }
+            assert set(_figures(said, "s")) <= own, (entry["name"], backend["name"])
+            languages = len([v for v in backend["supports"].get("language", []) if v is not None])
+            assert set(_figures(said, "languages")) <= {languages}, (entry["name"], backend["name"])
+            if "the default" in said:
+                serving = default[0]["backends"] if default else [entry["backends"][0]["name"]]
+                assert backend["name"] in serving, (entry["name"], backend["name"])
+        limits = " ".join(entry["limits"])
+        memory = {round(b["device_memory_bytes"] / 1e9) for b in entry["backends"] if b["device_memory_bytes"]}
+        assert set(_figures(limits, "GB")) <= memory, entry["name"]
+        assert set(_figures(limits, "s")) <= longest, entry["name"]

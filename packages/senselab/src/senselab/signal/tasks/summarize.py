@@ -60,7 +60,7 @@ class SummarizeParams(TaskParams):
 class Summarize:
     """Statistics of each value column of intervals, over all rows or the rows of each label.
 
-    The result is one `Intervals` with a row per group, from the group's first start to its last end, labelled by the
+    The result is one `Intervals` with a row per group, from the group's first start to its last end, labeled by the
     group (0 with no key), and a value column `<column>.<stat>` for each column, then each statistic in the order given,
     in the column's unit and `1` for `count`. A missing reading (NaN) is left out of every statistic and of `count`,
     and so is a reading of a `dB` or `dBFS` column at `FLOOR_DBFS`, which has no power. A group with none measured

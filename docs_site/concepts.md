@@ -7,9 +7,9 @@ signatures.
 
 A **task** names what is computed, such as `audio.speech_to_text`: its typed inputs, its outputs and its params.
 A **backend** is a piece of code that computes it, such as `transformers` or `crisperwhisper`, and runs in an
-environment. A **model** is an entry in senselab's catalogue: a Hugging Face id, the commit its weights are loaded
-at, the backends that can load it and its licence. A task with a model has a default one; pass `model=` to choose
-another.
+environment. A **model** is an entry in senselab's catalog: a Hugging Face id, the commit its weights are loaded
+at, the backends that can load it and its license. Most tasks with a model name a default one and `model=` chooses
+another; `audio.align` has none, so name one.
 
 Each task is available three ways:
 
@@ -18,6 +18,21 @@ Each task is available three ways:
   dataset with `.map(dataset)` or added to a pipeline;
 - a JSON call, `{"task": "audio.speech_to_text", "inputs": {...}, "params": {...}}`, for agents and scripts.
   `sl.describe(task)` returns its full JSON Schema.
+
+## Choosing a backend
+
+The model picks the backend: `model=` takes an id and commit as a task page's model table writes them, and runs on a
+backend that serves it. Where several serve one model, the first listed runs, unless the execution profile's
+`stack_preferences` name another by its stack:
+
+```python
+import senselab as sl
+from senselab_core.runtime.profiles import ExecutionProfile
+
+execution = ExecutionProfile.load("laptop", {"stack_preferences": {"text.pii_spans": ["transformers"]}})
+with sl.use(execution=execution):
+    spans = sl.text.pii_spans("Call Jordan at 617-555-0142.").outputs["spans"]
+```
 
 ## Runs
 
@@ -69,28 +84,37 @@ again).
 By default a task given an `Absent` input gives `Absent` outputs without running. Some tasks declare another mode
 for a port: accept the `Absent` as a value, drop the absent elements of a list, or put a fill value in its place.
 
-## Licences
+## Licenses
 
-Every model and every backend environment carries a licence record: its SPDX expression, whether it allows
-commercial use, its copyleft strength and whether the model is gated. The task pages show these per backend and
-per model; `sl.models(task)` and `sl.describe(task)` return them.
+Every model and every backend environment carries a license record: its SPDX expression, whether it allows
+commercial use, its copyleft strength and whether the model is gated. A backend's code and its models have separate
+records, and the task pages show both; `sl.models(task)` and `sl.describe(task)` return them.
 
-Some are for non-commercial use only, such as the openSMILE backend of `audio.voice_features` and the MMS
-alignment model. A run's **licence policy** refuses licences you cannot accept, at plan time, before anything runs:
+Some are for non-commercial use only, such as the openSMILE backend of `audio.voice_features`, the CrisperWhisper
+model, the MMS alignment model and the Sortformer diarization model. A run's **license policy** refuses the licenses
+you name, at plan time, before anything runs:
 
 ```python
 import senselab as sl
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.licenses import LicensePolicy
 
-commercial = RunConfig(licenses=LicensePolicy(refuse=frozenset({"LicenseRef-audEERING-Research", "CC-BY-NC-4.0"})))
-plan = sl.plan(sl.audio.VoiceFeatures(), dataset, config=commercial)
+refused = frozenset({"LicenseRef-audEERING-Research", "CC-BY-NC-4.0"})
+config = RunConfig(licenses=LicensePolicy(refuse=refused))
+dataset = sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}])
+plan = sl.plan(sl.audio.VoiceFeatures(), dataset, config=config)
 ```
 
-With no policy, every licence is allowed and recorded with the run's provenance.
+It refuses those licenses and no others: this one lets CrisperWhisper's
+`LicenseRef-nyra-health-non-commercial-research` through. Read the license of each model and backend you use; a single
+setting that refuses every non-commercial one is not there yet
+([#758](https://github.com/sensein/senselab/issues/758)). With no policy, every license is allowed and recorded with
+the run's provenance.
 
 ## Datasets
 
-senselab reads data as you hold it. `sl.Dataset.layout(path)` reads a folder tree of recordings (BIDS-like names
-give each file its subject, session and task); `from_records`, `from_mapping`, `from_frame` and `from_hf` read
-records, a mapping, a pandas frame or Hugging Face rows. senselab knows nothing about any particular dataset.
+senselab reads data as you hold it. `from_records`, `from_mapping`, `from_frame` and `from_hf` read records, a
+mapping, a pandas frame or Hugging Face rows; a list of records over the files of a folder is the plain way in.
+`sl.Dataset.layout(Path(...))` reads a tree laid out like BIDS, where the folders and file names give each file its
+subject, session and task ([Quick start](quickstart.html#many-recordings)). senselab knows nothing about any
+particular dataset.

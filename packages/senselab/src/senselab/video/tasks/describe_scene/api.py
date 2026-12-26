@@ -97,10 +97,10 @@ class DescribeScene:
     described; every row is over that frame's span. `scene` has one row: `n_tiles` as the model counts them,
     `n_camera_on` and `n_people_visible` summed over the tiles it lists, then flags (1 or 0): `other_people_present` in
     any tile, `layout.<value>` and, in any tile, `distraction.<value>`. `tiles` has a row per participant tile,
-    labelled 0 for the largest and on in the model's order: `camera_on`, `n_people_visible`, `other_people_present`,
+    labeled 0 for the largest and on in the model's order: `camera_on`, `n_people_visible`, `other_people_present`,
     `setting.<value>`, `background_type.<value>`, `lighting.<value>`, `head_framing.<value>` and
     `distraction.<value>`. `notes` is the model's remark in one sentence. So the mean of a flag over frames
-    (`signal.summarize`) is the fraction of frames that show it. The values are the model's judgement and carry no
+    (`signal.summarize`) is the fraction of frames that show it. The values are the model's judgment and carry no
     confidence. A reply that is not valid is sent back once for correction, unless it was cut off at `max_new_tokens`
     or lists more tiles than it counts; a frame with no valid reply is `Absent` (`invalid-reply`) in every output,
     never filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`

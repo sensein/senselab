@@ -24,14 +24,14 @@ choose a backend; the programming details come last.
   them; renaming or moving a file does not change its identity.
 - **Missing values are explicit.** A measure that cannot be computed, for example pitch in a recording with no
   voice, is marked absent with its cause, not silently dropped or set to zero.
-- **Licences are visible.** Each page says which models and tools allow commercial use, and a run can refuse the
-  licences you cannot accept.
-- **Any dataset.** senselab reads a folder of recordings, a table or Hugging Face rows; nothing in it is tied to one
-  study.
+- **Licenses are visible.** Each page says which models and tools allow commercial use, and a run can refuse the
+  licenses you name.
+- **Any dataset.** senselab reads a list of files, a table, Hugging Face rows or a BIDS-like folder tree; nothing in
+  it is tied to one study.
 
 ## More
 
-- [Concepts](concepts.html): runs, caching, timelines, absent values and licences, in plain language.
+- [Concepts](concepts.html): runs, caching, timelines, absent values and licenses, in plain language.
 - [Pipelines](pipelines.html): ready-made workflows for common research needs.
 - [All tasks](tasks.html), by modality and by API name.
 - [Coming from senselab 1.x](from_1x.html): where each 1.x audio task is in 2.x.
@@ -41,5 +41,5 @@ choose a backend; the programming details come last.
 
 The same content is published for machines. [`llms.txt`](llms.txt) indexes the pages by question,
 [`llms-full.txt`](llms-full.txt) holds them all in one file, and [`tasks.json`](tasks.json) lists every question,
-task and pipeline with what each output measures, its units and time resolution, the backends with their licences
+task and pipeline with what each output measures, its units and time resolution, the backends with their licenses
 and hardware, and an example call. In Python, `sl.tasks()` and `sl.describe("<task>")` return the call schemas.

@@ -202,7 +202,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
             for m in d["models"]
         ],
         "default_model": d["default_model"],
-        "example": {"python": _example(spec, d), "call": d["call"]["example"]},
+        "example": {"python": about.example or _example(spec, d), "call": d["call"]["example"]},
         "page": f"tasks/{name}.html",
         "schema": f"tasks/{name}.json",
     }

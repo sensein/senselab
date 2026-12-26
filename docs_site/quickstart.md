@@ -22,13 +22,67 @@ turns = sl.audio.diarize("interview.wav", num_speakers=2).outputs["turns"]
 
 These two download their models on first use; `audio.diarize`'s default model is gated (see [Install](install.html)).
 
-To run a task over many recordings, configure it once and map it over a dataset:
+The models here take mono 16 kHz audio. Convert another recording first:
 
 ```python
-dataset = sl.Dataset.layout("path/to/recordings")
-results = sl.audio.SpeechToText(language="en").map(dataset)
-for record, output in results:
-    ...
+import senselab as sl
+
+mono = sl.signal.channels("interview_stereo.wav", op="mean").outputs["channels"]
+audio = sl.signal.resample(mono, target_rate=16000).outputs["series"]
+transcript = sl.audio.speech_to_text(audio, language="en").outputs["transcript"]
+```
+
+## Many recordings
+
+List the files of a folder as records, configure the task once and run it over them:
+
+```python
+from pathlib import Path
+
+import senselab as sl
+
+files = sorted(Path("recordings").glob("*.wav"))
+dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"audio": str(p)}} for p in files])
+results = sl.run(sl.audio.Diarize(), dataset)
+```
+
+A tree laid out like [BIDS](https://bids.neuroimaging.io), such as `study/sub-01/audio/sub-01_task-read_audio.wav`,
+needs no list: `sl.Dataset.layout(Path("study"))` reads it, with each file's subject and task. It reads only that
+shape (`sub-<label>/`, an optional `ses-<label>/`, a datatype folder, then `key-value_suffix.ext`), so a plain folder
+gives no records. The file's suffix (`_audio`, `_video`) names the input, and only `.wav` and `.flac` are read unless
+you pass `extensions=`, such as `extensions=(".mp4",)` for video.
+
+## Reading the results
+
+A run's outputs are keyed by record id and held as JSON, unlike a single call's, which are objects
+([#791](https://github.com/sensein/senselab/issues/791)); `from_wire_form` turns one back into an object. A record
+that failed has a fault in place of its output, and `results.failures` lists them:
+
+```python
+import csv
+from collections.abc import Mapping
+from pathlib import Path
+
+from senselab_core.kernel.wire import from_wire_form
+
+import senselab as sl
+
+files = sorted(Path("recordings").glob("*.wav"))
+dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"audio": str(p)}} for p in files])
+results = sl.run(sl.audio.Diarize(), dataset)
+
+with open("turns.csv", "w", newline="") as out:
+    rows = csv.writer(out)
+    rows.writerow(["recording", "start_s", "end_s", "speaker"])
+    for recording, output in results.outputs("turns").items():
+        if not isinstance(output, Mapping):  # a fault, listed in results.failures
+            continue
+        turns = from_wire_form(output)
+        for start, end, speaker in zip(turns.start_ns, turns.end_ns, turns.label, strict=True):
+            rows.writerow([recording, start / 1e9, end / 1e9, speaker])
+
+for record, fault in results.failures:
+    print(record.id, fault)
 ```
 
 Next: the [task list](tasks.html), or [Concepts](concepts.html) for what happens underneath.

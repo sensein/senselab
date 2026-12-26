@@ -104,14 +104,14 @@ class FrameMetricsParams(TaskParams):
 
 @task(name="video.frame_metrics", version="1", kind="transform", data_sources=(SETTINGS_SOURCE,))
 class FrameMetrics:
-    """Measure the light, sharpness, colour and dark area of frames of a video; no model.
+    """Measure the light, sharpness, color and dark area of frames of a video; no model.
 
-    `measures` has a row per frame taken, over the frame's own span, labelled by its position among them, with columns
+    `measures` has a row per frame taken, over the frame's own span, labeled by its position among them, with columns
     `brightness` and `contrast` (mean and standard deviation of luma, as a fraction of full scale),
     `laplacian_variance` (higher is sharper; comparable only at one frame size), `colourfulness` (Hasler and
     Suesstrunk, 0 for a grey frame), `near_black_fraction` (area in dark, flat blocks), `bar_fraction` (area in
     letterbox and pillarbox bars) and `near_black_fraction_inside_bars` (the dark, flat area of what the bars leave).
-    `tiles` has a row per frame and tile, labelled by the tile's position in the param `tiles`, with its
+    `tiles` has a row per frame and tile, labeled by the tile's position in the param `tiles`, with its
     `near_black_fraction` and `camera_off` (1 or 0); a tile smaller than a block has neither (NaN). With no tiles
     given it is `Absent` (`not-requested`).
     """

@@ -19,5 +19,6 @@ reference = hf_hub_download(
 )
 note = open(note_file, encoding="utf-8").read()
 spans = sl.text.pii_spans(note).outputs["spans"]
-print(spans)
+for label, start, end in zip(spans.label, spans.start, spans.end, strict=True):
+    print(f"{label:10} {note[start:end]}")
 print(open(reference, encoding="utf-8").read())  # the reference spans

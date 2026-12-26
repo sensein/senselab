@@ -32,7 +32,8 @@ class Output(_Record):
 class About(_Record):
     """What a task tells you: the `questions` it helps answer, its `outputs`, its research `use`, its `limits`.
 
-    `backends` says, per declared backend, when to pick it.
+    `backends` says, per declared backend, when to pick it. `example` is the task page's Python example where one call
+    of the function on a file cannot run; empty means the generated one.
     """
 
     questions: tuple[str, ...]
@@ -40,6 +41,7 @@ class About(_Record):
     use: str
     limits: tuple[str, ...]
     backends: dict[str, str]
+    example: str = ""
 
 
 class PipelineAbout(_Record):

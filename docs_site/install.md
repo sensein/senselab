@@ -29,7 +29,7 @@ Once the first 2.x pre-release is published, `pip install --pre "senselab[torch]
   must be on your `PATH`.
 - **The cache root.** Models, stored results and run state live under `~/.cache/senselab/hf`. Set
   `SENSELAB_CACHE` to an absolute path to put them elsewhere. A model is downloaded from the Hugging Face Hub the
-  first time it is used, at the commit the catalogue pins.
+  first time it is used, at the commit the catalog pins.
 - **Gated models.** Some models, such as pyannote's diarization and Brouhaha, are gated: accept their terms on the
   Hub, then set `HF_TOKEN` to a token of that account. The Gated column of each task's model table says which.
 
@@ -50,7 +50,7 @@ your own Python. GPU memory is listed where a backend declares it.
 
 <!-- generated: backends -->
 
-## Licences
+## Licenses
 
-Each backend environment and each model has a licence record; the task pages list them. Some are for
-non-commercial use only, for example openSMILE in `audio.voice_features`. See [Concepts](concepts.html#licences).
+Each backend environment and each model has a license record; the task pages list them. Some are for
+non-commercial use only, for example openSMILE in `audio.voice_features`. See [Concepts](concepts.html#licenses).

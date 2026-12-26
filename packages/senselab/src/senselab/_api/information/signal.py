@@ -1,4 +1,4 @@
-"""What the `signal.*` tasks give you: preparing, cutting, timing and summarising series of any modality."""
+"""What the `signal.*` tasks give you: preparing, cutting, timing and summarizing series of any modality."""
 
 from senselab._api.information.types import About, Output
 
@@ -15,6 +15,59 @@ def _series(measures: str) -> Output:
 def _spans(measures: str, units: str = f"{_NS}.") -> Output:
     return Output(measures=measures, units=units, resolution="Sample-exact edges.")
 
+
+_PEAKS = """import numpy
+from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.kernel.signals import ChannelInfo, RegularGroup
+from senselab_core.runtime.call import TaskCall
+
+import senselab as sl
+
+samples = numpy.zeros((1, 250 * 60), dtype=numpy.float32)  # your ECG in mV, one row per channel
+ecg = RegularGroup(channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),), sampling_rate=250.0, data=samples)
+# the prominence a peak must have, fitted on your data
+profile = DatasetProfile(name="study", fitted={"peaks": {"ecg_rpeak": {"prominence": 0.3}}})
+call = TaskCall(task="signal.detect_peaks", task_version="1", inputs={"series": ecg})
+results = sl.run(call, dataset_profile=profile)
+peaks = results.outputs("peaks")
+"""
+
+_SPANS = """import senselab as sl
+
+pipeline = sl.Pipeline("speech_from_two_sources")
+audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+turns = pipeline.add(sl.audio.Diarize(), audio=audio)
+windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=5.0), series=audio)
+union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
+pipeline.output(spans=union.out.spans)
+results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+"""
+
+_PLACE = """import senselab as sl
+
+pipeline = sl.Pipeline("transcribe_clips")
+audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+windows = pipeline.add(sl.signal.Windows(length_s=20.0), series=audio)
+clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+asr = pipeline.add(sl.audio.SpeechToText(), audio=pipeline.map(clips.out.clips))
+placed = pipeline.add(sl.signal.Place(), elements=pipeline.gather(asr.out.transcript), spans=clips.out.extents)
+pipeline.output(placed=placed.out.placed)
+results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+"""
+
+_MERGE = """import senselab as sl
+
+pipeline = sl.Pipeline("dropouts_over_clips")
+audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+windows = pipeline.add(sl.signal.Windows(length_s=60.0), series=audio)
+clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+checked = pipeline.add(sl.signal.Qc(), series=pipeline.map(clips.out.clips))
+merged = pipeline.add(  # a dropout cut by a clip boundary becomes one again
+    sl.signal.MergeWindows(gap_s=0.001), elements=pipeline.gather(checked.out.gaps), windows=clips.out.extents
+)
+pipeline.output(merged=merged.out.merged)
+results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+"""
 
 ABOUT: dict[str, About] = {
     "signal.resample": About(
@@ -86,6 +139,7 @@ ABOUT: dict[str, About] = {
         use="Combining event detections made clip by clip on a long recording into one list.",
         limits=("Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",),
         backends=_NO_MODEL,
+        example=_MERGE,
     ),
     "signal.place": About(
         questions=("preparing-recordings",),
@@ -96,7 +150,7 @@ ABOUT: dict[str, About] = {
                 resolution="The coarsest grid of the joined results.",
             ),
             "absent": Output(
-                measures="The spans whose clip gave no result, each labelled with why; empty when every clip did.",
+                measures="The spans whose clip gave no result, each labeled with why; empty when every clip did.",
                 units="`start_ns`/`end_ns`, integer nanoseconds on the original clock.",
                 resolution="The spans as given.",
             ),
@@ -108,6 +162,7 @@ ABOUT: dict[str, About] = {
             "was found.",
         ),
         backends=_NO_MODEL,
+        example=_PLACE,
     ),
     "signal.envelope": About(
         questions=("how-the-voice-sounds", "speech-rate-and-pauses"),
@@ -162,6 +217,7 @@ ABOUT: dict[str, About] = {
         use="Combining speaker turns into talk time, removing one speaker's turns, or merging short gaps.",
         limits=("All inputs must be on one clock.",),
         backends=_NO_MODEL,
+        example=_SPANS,
     ),
     "signal.qc": About(
         questions=("recording-quality",),
@@ -171,8 +227,10 @@ ABOUT: dict[str, About] = {
             "flatline": _spans("Runs of one repeated non-zero value."),
             "discontinuities": _spans("Sudden steps between two samples."),
             "measures": Output(
-                measures="Per window: SNR estimate, mains hum share, clipped share, out-of-range share.",
-                units="dB or fraction from 0 to 1, per column.",
+                measures="Per window, the measures named in `measures`: by default the shares of "
+                "samples out of range and "
+                "at the range limit; on request the signal-to-noise ratio, mains hum level and clipped share.",
+                units="dB or a fraction from 0 to 1, per column.",
                 resolution="One row per window.",
             ),
         },
@@ -184,7 +242,7 @@ ABOUT: dict[str, About] = {
         questions=("preparing-recordings", "events-in-video"),
         outputs={
             "changes": Output(
-                measures="Where a value column differs from the row before, labelled by the column, with the values "
+                measures="Where a value column differs from the row before, labeled by the column, with the values "
                 "`before` and `after`.",
                 units=f"{_NS}; `before` and `after` in the column's unit.",
                 resolution="From the start of the last row with the old value to the start of the first with the new "
@@ -267,8 +325,12 @@ ABOUT: dict[str, About] = {
             ),
         },
         use="Heart rate from ECG, step counts from accelerometry.",
-        limits=("Its prominence threshold is fitted per dataset and must be supplied.",),
+        limits=(
+            "Its prominence threshold is fitted per dataset: give it as `dataset.fitted.peaks.<profile>` in the "
+            "dataset profile, as the example does.",
+        ),
         backends=_NO_MODEL,
+        example=_PEAKS,
     ),
     "signal.mask_by_label": About(
         questions=("preparing-recordings",),

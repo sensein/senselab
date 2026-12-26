@@ -33,7 +33,7 @@ ABOUT: dict[str, About] = {
         outputs={
             "spans": Output(
                 measures="The stretches of a text that identify a person (names, places, dates, contact details, ID "
-                "numbers, organisations, rare conditions), each with its category and a score.",
+                "numbers, organizations, rare conditions), each with its category and a score.",
                 units="Character offsets into the text; categories such as PERSON or LOCATION.",
                 resolution="Character-exact.",
             )
@@ -54,7 +54,8 @@ ABOUT: dict[str, About] = {
         outputs={
             "labels": Output(
                 measures="The top labels of each window, from a classifier's scores.",
-                units="Labels with their scores from 0 to 1.",
+                units="Labels with the classifier's scores: shares or sigmoid scores from 0 to 1, or "
+                "unbounded logits where the classifier gives those.",
                 resolution="One row per kept label per window.",
             )
         },
@@ -69,7 +70,7 @@ ABOUT: dict[str, About] = {
             "A fraction; 0 is perfect, and it can exceed 1.",
         ),
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
-        limits=('The default normaliser is English; use `normalise="none"` for other languages.',),
+        limits=('The default normalizer is English; use `normalise="none"` for other languages.',),
         backends={"numpy-wer": _METRIC_ONLY},
     ),
     "metrics.asr_agreement": About(
@@ -78,14 +79,14 @@ ABOUT: dict[str, About] = {
             "recording": _agreed("over the whole recording", "One row per recording."),
             "by_span": _agreed("over the words of each span you give, such as a speaker turn", "One row per span."),
         },
-        use="Finding the recordings or turns where two recognisers disagree, to check by hand, without a reference "
+        use="Finding the recordings or turns where two recognizers disagree, to check by hand, without a reference "
         "transcript.",
         limits=(
             "Agreement is not accuracy: no column is an error rate of either transcript, and the predicted error rate "
             "(`estimate`) is always absent.",
             "Measuring by span needs word times in both transcripts, and words are not split by speaker.",
             "The default hesitation words and low-confidence threshold come from senselab 1.x and are not fitted or "
-            "checked on any 2.x recogniser.",
+            "checked on any 2.x recognizer.",
         ),
         backends={"numpy-asr-agreement": "The only backend: word edit distance, no model."},
     ),
@@ -96,7 +97,7 @@ ABOUT: dict[str, About] = {
             "reference's speech time.",
             "A fraction; 0 is perfect.",
         ),
-        use="Checking diarization on hand-labelled turns from your recordings.",
+        use="Checking diarization on hand-labeled turns from your recordings.",
         limits=("A forgiveness collar around boundaries changes the result; report the one used.",),
         backends={"numpy-der": _METRIC_ONLY},
     ),
@@ -168,7 +169,7 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Making videos from many phones and cameras readable the same way before analysis.",
-        limits=("Re-encoding loses some image quality; analyse the original when that matters.",),
+        limits=("Re-encoding loses some image quality; analyze the original when that matters.",),
         backends={
             "libx264": "Encodes on the CPU, the default.",
             "nvenc": "Encodes on an NVIDIA GPU, faster for many videos.",
@@ -190,7 +191,7 @@ ABOUT: dict[str, About] = {
                 resolution="As `segments`.",
             ),
         },
-        use="Annotating behaviour in video with a label set written for the study, as a first pass for review.",
+        use="Annotating behavior in video with a label set written for the study, as a first pass for review.",
         limits=(
             "The answers come from a language model: they are not validated measurements, and can miss or invent "
             "events; check them against human annotation before use.",
@@ -219,7 +220,7 @@ ABOUT: dict[str, About] = {
         limits=(
             "Scores the words only, not how they sound.",
             "The default model gives sentiment; for emotion, pick `j-hartmann/emotion-english-distilroberta-base`, "
-            "which states no licence.",
+            "which states no license.",
             "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
             'first alone with `long_text="truncate"`.',
             "A model whose labels do not exclude each other is refused.",
@@ -247,7 +248,7 @@ ABOUT: dict[str, About] = {
         outputs={
             "frames": Output(
                 measures="The still frames chosen: one at each scene cut and one per interval between them, with the "
-                "colour-histogram distance to the frame compared before it.",
+                "color-histogram distance to the frame compared before it.",
                 units=f"{_NS} on the video's clock; the distance from 0 to 1.",
                 resolution="Frame by frame: each row runs from its frame to the next.",
                 columns={"pyav": "senselab.video.tasks.sample_frames.pyav:COLUMNS"},
@@ -265,7 +266,7 @@ ABOUT: dict[str, About] = {
         questions=("recording-quality", "events-in-video"),
         outputs={
             "measures": Output(
-                measures="Light, contrast, sharpness, colour, dark area and letterbox or pillarbox bars of each frame.",
+                measures="Light, contrast, sharpness, color, dark area and letterbox or pillarbox bars of each frame.",
                 units=f"{_NS} on the video's clock; the columns are unitless.",
                 resolution="One row per frame taken: every frame, or at the `fps` given.",
                 columns={"pyav": f"{_FRAMES}:COLUMNS"},
@@ -368,11 +369,11 @@ PIPELINES: dict[str, PipelineAbout] = {
     "localize_events": PipelineAbout(
         questions=("events-in-video",),
         need="Find when the events of a label set written for the study happen across a whole video.",
-        steps="Standardises the video, takes its soundtrack, cuts the video into overlapping windows, asks the "
+        steps="Standardizes the video, takes its soundtrack, cuts the video into overlapping windows, asks the "
         "video-language model for the events in each window, and joins the answers on the video's timeline.",
         outputs={
             "segments": Output(
-                measures="When each labelled event occurs over the whole video.",
+                measures="When each labeled event occurs over the whole video.",
                 units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
                 resolution="As `video.localize_events`.",
             ),

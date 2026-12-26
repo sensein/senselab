@@ -2,7 +2,7 @@
 
 senselab 2.x is a new package: every task is declared with typed inputs and outputs, models are pinned to a
 commit, and results are cached by content. Not every 1.x audio capability exists in 2.x yet. The tables below
-list each one with its 2.x counterpart and a status: **same** (the same model and behaviour), **renamed or
+list each one with its 2.x counterpart and a status: **same** (the same model and behavior), **renamed or
 merged** (another name, or a combination of tasks), **partial** (some backends or options are missing),
 **planned** (no counterpart yet; work is scheduled), **not planned yet** and **dropped**. A 2.x name without a link,
 such as audio.separate, is a planned task that does not exist yet.

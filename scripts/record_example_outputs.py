@@ -152,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         target.parent.mkdir(parents=True, exist_ok=True)
         result = record(example, target.parent, args.timeout_s, args.stderr_lines)
-        target.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        target.write_text(json.dumps(result, indent=4) + "\n", encoding="utf-8")
         print(f"{example.stem}: exit {result['returncode']} in {result['seconds']} s, {len(result['calls'])} calls")
         if result["returncode"] != 0 or not result["calls"]:
             failed.append(example.stem)

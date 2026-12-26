@@ -12,6 +12,35 @@ _ONE_EMBEDDING = (
     "recordings filed under one participant come from one speaker."
 )
 
+
+def _vector(measures: str) -> Output:
+    return Output(measures=measures, units=_EMBEDDING.units, resolution=_EMBEDDING.resolution)
+
+
+_ENROLL = """import senselab as sl
+
+pipeline = sl.Pipeline("enroll")
+audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
+pooled = pipeline.add(sl.audio.SpeakerEnrollment(), embeddings=pipeline.gather(embedded.out.embedding))
+pipeline.output(embedding=pooled.out.embedding)
+paths = ["rec1.wav", "rec2.wav"]  # one speaker's recordings
+dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+results = sl.run(pipeline, dataset)
+"""
+
+_MEAN = """import senselab as sl
+
+pipeline = sl.Pipeline("pool")
+audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
+pooled = pipeline.add(sl.audio.EmbeddingMean(), embeddings=pipeline.gather(embedded.out.embedding))
+pipeline.output(mean=pooled.out.mean)
+paths = ["rec1.wav", "rec2.wav"]  # the recordings to pool
+dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+results = sl.run(pipeline, dataset)
+"""
+
 ABOUT: dict[str, About] = {
     "audio.speech_to_text": About(
         questions=("what-was-said", "speech-rate-and-pauses"),
@@ -28,6 +57,7 @@ ABOUT: dict[str, About] = {
         use="Transcripts feed language measures (word counts, vocabulary, content), word-level timing for speaking "
         "and pause measures, and the private-information pipeline.",
         limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Accuracy falls with noise, overlapping talkers, distant microphones and accents or ages unlike the "
             "model's training data; check a sample by hand before relying on it.",
             "Most models tidy speech: they drop fillers, repetitions and false starts. Use `crisperwhisper` when "
@@ -37,7 +67,8 @@ ABOUT: dict[str, About] = {
         ),
         backends={
             "transformers": "Whisper large-v3 turbo, the default: many languages, runs in your own Python.",
-            "crisperwhisper": "Verbatim transcription that keeps fillers (um, uh) and repetitions, with word times.",
+            "crisperwhisper": "Verbatim transcription that keeps fillers (um, uh) and repetitions, with word "
+            "times; its model is not for commercial use.",
             "qwen-asr": "Qwen3-ASR, multilingual, with word times from the Qwen3 aligner; also serves a child-speech "
             "fine-tune.",
             "canary-qwen": "NVIDIA Canary-Qwen 2.5B: English only, inputs up to 40 s, text without word times.",
@@ -55,21 +86,23 @@ ABOUT: dict[str, About] = {
         use="Word times precise enough for pause and speaking-rate measures, for cutting words out of a recording and "
         "for word-precise redaction.",
         limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "The transcript must match what was said; words that were not spoken are placed anyway.",
             "Each segment is placed within its own span, so a wrong segment span gives wrong word times.",
             "`pasketti-phonetic` returns the phones it hears, not the given text.",
         ),
         backends={
             "qwen-aligner": "Qwen3 forced aligner: many languages, segments up to 180 s.",
-            "mms": "MMS-1B-All with a per-language adapter: over 1,000 languages; not for commercial use.",
-            "pasketti-phonetic": "A child-speech phone recogniser: IPA phones and word boundaries of what was said.",
+            "mms": "MMS-1B-All with a per-language adapter: 28 languages, listed under Supports; its "
+            "model is not for commercial use.",
+            "pasketti-phonetic": "A child-speech phone recognizer: IPA phones and word boundaries of what was said.",
         },
     ),
     "audio.diarize": About(
         questions=("who-is-speaking-and-when",),
         outputs={
             "turns": Output(
-                measures="Who speaks when: one interval per speaker turn, labelled by an anonymous speaker label. "
+                measures="Who speaks when: one interval per speaker turn, labeled by an anonymous speaker label. "
                 "Labels are consistent within a recording, not across recordings.",
                 units="Turns as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording; labels "
                 "such as `SPEAKER_00`.",
@@ -79,9 +112,11 @@ ABOUT: dict[str, About] = {
         use="Separating interviewer from participant, measuring talk time and turn-taking, and finding recordings "
         "where an unexpected second voice is present.",
         limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Short turns, back-channels (mm-hm) and overlapping speech are often missed or merged.",
             "Similar voices can be merged into one speaker; one voice can be split in noisy or long recordings.",
             "Giving the number of speakers, when you know it, usually helps.",
+            'By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
         ),
         backends={
             "pyannote": "pyannote community-1, the default: any number of speakers; the model is gated on the Hub.",
@@ -102,6 +137,7 @@ ABOUT: dict[str, About] = {
         use="Speaker identity checks, clustering recordings by voice, and features for models of speech and voice. "
         + _ONE_EMBEDDING,
         limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "A vector describes the model's view of the recording, not a named acoustic property.",
             "Vectors from different models, or different layers, cannot be compared.",
             "Short recordings (under a few seconds) give unstable speaker vectors.",
@@ -131,6 +167,7 @@ ABOUT: dict[str, About] = {
         use="Finding music, laughter, crying or background events; screening recordings for non-speech content; "
         "categorical speech emotion scores as an exploratory measure.",
         limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Emotion models are trained on acted speech in a few categories; their scores are not validated as "
             "measures of a person's mood or of any clinical state.",
             "Scores are model outputs, not calibrated probabilities across models.",
@@ -144,7 +181,7 @@ ABOUT: dict[str, About] = {
     ),
     "audio.speaker_enrollment": About(
         questions=("who-is-speaking-and-when",),
-        outputs={"embedding": _EMBEDDING},
+        outputs={"embedding": _vector("One reference vector for a speaker, pooled from their recordings.")},
         use="Building one reference voice per participant from several recordings. " + _ONE_EMBEDDING,
         limits=(
             "Needs at least two recordings of the speaker.",
@@ -152,6 +189,7 @@ ABOUT: dict[str, About] = {
             "largest group.",
         ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
+        example=_ENROLL,
     ),
     "audio.speaker_similarity": About(
         questions=("who-is-speaking-and-when",),
@@ -169,17 +207,18 @@ ABOUT: dict[str, About] = {
     ),
     "audio.embedding_mean": About(
         questions=("who-is-speaking-and-when",),
-        outputs={"mean": _EMBEDDING},
-        use="The centre of a set of embeddings, for example of a whole cohort, to subtract with "
+        outputs={"mean": _vector("The mean of a set of embeddings.")},
+        use="The center of a set of embeddings, for example of a whole cohort, to subtract with "
         "`audio.embedding_centre`.",
         limits=("Needs at least two embeddings from one model.",),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
+        example=_MEAN,
     ),
     "audio.embedding_centre": About(
         questions=("who-is-speaking-and-when",),
-        outputs={"centred": _EMBEDDING},
+        outputs={"centred": _vector("The embedding with the center subtracted.")},
         use="Removing what all recordings share (microphone, room, model bias) before comparing voices.",
-        limits=("The centre must come from the same model as the embedding.",),
+        limits=("The center must come from the same model as the embedding.",),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),
     "audio.enhance": About(
@@ -193,6 +232,7 @@ ABOUT: dict[str, About] = {
         },
         use="Cleaner audio for listening and for some downstream models.",
         limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Enhancement changes the voice signal itself; do not measure voice quality (jitter, shimmer, HNR) on "
             "enhanced audio.",
             "It can remove quiet speech or a second talker along with the noise.",
@@ -211,6 +251,7 @@ ABOUT: dict[str, About] = {
         },
         use="Screening recordings for noise and reverberation before analysis, and recording quality as a covariate.",
         limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Estimates from a model trained on simulated rooms and noise, not measurements with a calibrated "
             "microphone.",
             "SNR and C50 are least reliable where no speech is present.",
@@ -232,8 +273,9 @@ ABOUT: dict[str, About] = {
                 },
             ),
             "tracks": Output(
-                measures="The same measures frame by frame: f0, its strength, HNR and formant frequencies and "
-                "bandwidths over time.",
+                measures="Frame by frame, only pitch (f0), its strength, HNR and formant frequencies "
+                "and bandwidths; the "
+                "other measures have no track.",
                 units="Per channel; the feature table below lists each.",
                 resolution="Each group on its own frames: `f0_hz` and `f0_strength` from the FCPE tracker on a fixed "
                 "10 ms step (`hop_length_s` does not change it); HNR and formants on Praat's frames, a 5 ms step "
@@ -247,7 +289,8 @@ ABOUT: dict[str, About] = {
             "Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough or "
             "breathy disordered voice, they are less reliable and should be read with the recording.",
             "Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.",
-            "`praat` takes mono 16 kHz audio; resample first.",
+            "`praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first with "
+            "`signal.channels` and `signal.resample`.",
         ),
         backends={
             "praat": "Praat through parselmouth, the default, with the pitch range found by the FCPE pitch tracker; "
@@ -264,7 +307,7 @@ ABOUT: dict[str, About] = {
                 resolution="Masks start and end at the word times of the transcript, widened by `pad_s`.",
             ),
             "masked": Output(
-                measures="Where the audio was masked, labelled by the category of what was removed.",
+                measures="Where the audio was masked, labeled by the category of what was removed.",
                 units="`start_ns`/`end_ns`, integer nanoseconds on the audio's clock.",
                 resolution="Sample-exact edges.",
             ),
@@ -293,7 +336,7 @@ ABOUT: dict[str, About] = {
         limits=(
             "The models were trained on English conversations; audio in another language is projected all the same, "
             "without a warning.",
-            "Needs two channels, one speaker on each.",
+            "Needs two channels at 16 kHz, one speaker on each; `signal.resample` changes the rate.",
             "The whole recording is read into memory, so memory grows with its length.",
             "For now no faster on a GPU than on 8 CPU cores ([#874](https://github.com/sensein/senselab/issues/874)).",
         ),
