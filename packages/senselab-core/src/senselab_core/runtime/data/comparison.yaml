@@ -104,6 +104,7 @@ types:
       data: {close: samples}
       '*': exact
   text@1:
+    holds: content
     fields:
       format: exact
       content: exact

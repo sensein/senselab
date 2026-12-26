@@ -16,6 +16,7 @@ content:
 - unreadable
 - too-short
 - too-long
+- invalid-reply
 # The run could not produce the value now: the absence is never served from the store.
 environment:
 - awaiting-review

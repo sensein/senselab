@@ -1,0 +1,173 @@
+"""`video.sample_frames` and its backend `pyav`: which frames are kept, against 1.x, and the stub worker."""
+
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from scene_fixture import images, recording
+from senselab.multimodal import frames
+from senselab.video.tasks.sample_frames import pyav as worker
+from senselab.video.tasks.sample_frames.api import SampleFramesParams
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+
+LOCK_RECORDS = packaged_lock_records("senselab")
+GOLDEN = json.loads((Path(__file__).parent / "data" / "scene_1x.json").read_text())
+NS = 1_000_000_000
+STEP = NS // AVI_FPS
+CASES: dict[str, dict[str, Any]] = {
+    "interval_only": {"interval_s": 8.0, "scene_threshold": None},
+    "cuts": {"interval_s": 10.0},
+    "first_three": {"interval_s": 10.0, "max_frames": 3},
+}
+"""The params of each sampling in the reference values."""
+
+
+class _Frame:
+    """A decoded frame whose reduction takes the nearest pixels."""
+
+    def __init__(self, pixels: numpy.ndarray) -> None:
+        self.pixels = pixels
+
+    def to_ndarray(self, format: str, width: int, height: int) -> numpy.ndarray:  # noqa: A002 - PyAV's keyword
+        assert (format, self.pixels.shape[:2]) == ("rgb24", (height, width))
+        return self.pixels
+
+
+def _params(**given: Any) -> dict[str, Any]:  # noqa: ANN401
+    return SampleFramesParams.model_validate(given).model_dump(mode="json")
+
+
+def _kept(decoded: list[tuple[int, numpy.ndarray]], **given: Any) -> list[tuple[int, str, float]]:  # noqa: ANN401
+    sampler = worker.Sampler.of(_params(**given))
+    for index, (t, pixels) in enumerate(decoded):
+        if not sampler.see(index, t, _Frame(pixels)):
+            break
+    return [(decoded[i][0], label, found) for i, label, found in sampler.kept]
+
+
+@pytest.mark.usecase
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_the_frames_kept_and_their_reasons_are_those_of_1x(name: str) -> None:
+    """Interval and scene-cut frames are 1.x's; its distance of 0 for a frame it did not compare is missing here."""
+    kept = _kept(recording(), **CASES[name])
+    old = GOLDEN["samples"][name]
+    assert [[t, label] for t, label, _ in kept] == [row[:2] for row in old]
+    for (t, _, found), (_, _, was) in zip(kept, old, strict=True):
+        if t == 0 or CASES[name].get("scene_threshold", 1) is None:
+            assert math.isnan(found) and was == 0.0
+        else:
+            assert found == pytest.approx(was, abs=1e-12)
+
+
+@pytest.mark.usecase
+def test_the_histogram_distance_is_that_of_1x() -> None:
+    """Two images of different sizes are as far apart as 1.x finds them."""
+    a, b = (worker.histograms(images()[name], 16) for name in ("noise", "small"))
+    assert worker.distance(a, b) == pytest.approx(GOLDEN["histogram_distance_noise_small"], abs=1e-12)
+
+
+@pytest.mark.logic
+def test_distance_is_zero_for_one_distribution_and_one_for_disjoint_ones() -> None:
+    """The distance runs from 0 to 1."""
+    dark, light = (worker.histograms(numpy.full((4, 4, 3), v, dtype=numpy.uint8), 16) for v in (0, 255))
+    assert worker.distance(dark, dark) == 0.0 and worker.distance(dark, light) == 1.0
+
+
+@pytest.mark.logic
+def test_an_instant_missed_by_a_gap_keeps_one_frame() -> None:
+    """After a gap that passes several instants, one frame is kept, and the next instant is after it."""
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+    times = [0.0, 0.5, 3.4, 3.6, 4.0]
+    kept = _kept([(round(t * NS), still) for t in times], interval_s=1.0)
+    assert [t / NS for t, _, _ in kept] == [0.0, 3.4, 4.0]
+
+
+@pytest.mark.logic
+def test_a_frame_rounded_down_to_just_before_an_instant_is_at_it() -> None:
+    """A frame 333 ns before 1 s, as container ticks round, is the frame of 1 s."""
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+    kept = _kept([(0, still), (NS - 333, still), (NS + STEP, still)], interval_s=1.0)
+    assert [t for t, _, _ in kept] == [0, NS - 333]
+
+
+def _sampled(count: int, **given: Any) -> Intervals:  # noqa: ANN401
+    video = synth_video(scratch_directory() / f"sample-{count}.avi", frames=count)
+    [result] = worker.handle(
+        worker.load({"stub": True, "device": "cpu"}),
+        [{"id": "a", "inputs": {"video": wire_form(video)}}],
+        _params(**given),
+    )
+    assert "outputs" in result, result.get("error")
+    found = from_wire_form(result["outputs"]["frames"])
+    assert isinstance(found, Intervals) and found.clock_id == video.anchor.clock_id
+    return found
+
+
+@pytest.mark.logic
+def test_each_row_spans_its_frame_alone() -> None:
+    """A row runs from the frame's time to the next frame's, the last frame's to the video's end."""
+    found = _sampled(26, interval_s=0.5, scene_threshold=None)
+    assert found.start_ns.tolist() == [0, 13 * STEP, 25 * STEP]
+    assert found.end_ns.tolist() == [STEP, 14 * STEP, 26 * STEP]
+    assert found.label.tolist() == ["interval"] * 3 and found.value_names == ("histogram_distance",)
+    assert found.values is not None and numpy.isnan(found.values).all()
+
+
+@pytest.mark.logic
+def test_decoding_stops_after_the_last_frame_wanted() -> None:
+    """With `max_frames` reached, the frame after it ends the pass, so the last row still ends at a frame."""
+    seen: list[int] = []
+
+    class Counting(frames.StubFrames):
+        def visit(self, video: Any, see: frames.See) -> frames.Timeline:  # noqa: ANN401
+            def counted(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
+                seen.append(index)
+                return see(index, t, frame)
+
+            return super().visit(video, counted)
+
+    video = synth_video(scratch_directory() / "sample-stop.avi", frames=30)
+    [result] = worker.handle(
+        Counting(), [{"id": "a", "inputs": {"video": wire_form(video)}}], _params(interval_s=0.2, max_frames=2)
+    )
+    assert result["outputs"]["frames"]["start_ns"].tolist() == [0, 5 * STEP] and seen == list(range(7))
+    assert result["outputs"]["frames"]["end_ns"].tolist() == [STEP, 6 * STEP]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"interval_s": 0},
+        {"analysis_fps": 0},
+        {"scene_threshold": 1.5},
+        {"comparison": {"size": [0, 1], "bins": 16}},
+        {"comparison": {"size": [4, 4], "bins": 10}},
+    ],
+)
+def test_params_that_name_no_sampling_are_refused(given: dict[str, Any]) -> None:
+    """A rate or interval of 0, a distance past 1, an empty size and uneven bins are refused."""
+    with pytest.raises(ValueError, match=next(iter(given))):
+        SampleFramesParams.model_validate(given)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
+        if name.startswith(("video.sample_frames::", "video.sample_frames/pyav::"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and backend satisfy the generated contract."""
+    case()

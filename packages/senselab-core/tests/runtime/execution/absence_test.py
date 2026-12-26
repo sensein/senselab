@@ -37,6 +37,7 @@ CONTENT = (
     "unreadable",
     "too-short",
     "too-long",
+    "invalid-reply",
 )
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]

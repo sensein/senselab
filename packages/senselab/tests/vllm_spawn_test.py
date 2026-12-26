@@ -4,7 +4,7 @@ import re
 from importlib import resources
 
 import pytest
-import senselab.video.tasks.localize_events.vllm_backend  # noqa: F401 - declares the backend
+import senselab.video.tasks.describe_scene.vllm_backend  # noqa: F401 - declare the backends
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.launch import launch, worker_variables
 
@@ -26,7 +26,7 @@ def test_every_worker_that_runs_vllm_in_process_launches_with_spawn() -> None:
         for b in REGISTRY.backends(t.name)
         if b.env.kind == "isolated" and _pins_vllm(b.env.name)
     ]
-    assert [f"{b.task}/{b.name}" for b in engines] == ["video.localize_events/vllm"]
+    assert [f"{b.task}/{b.name}" for b in engines] == ["video.localize_events/vllm", "video.describe_scene/vllm"]
     for found in engines:
         assert launch("/env/bin/python", worker_variables(found, {})).variables["VLLM_WORKER_MULTIPROC_METHOD"] == (
             "spawn"
