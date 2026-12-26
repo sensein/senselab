@@ -77,7 +77,7 @@ print(json.dumps([root for _, root in PyAvFrames().roots(video, spans)]))
 """
 
 
-def _env(python: Path, script: str, *given: object) -> str:
+def _env(python: str | Path, script: str, *given: object) -> str:
     args = [g if isinstance(g, str) else json.dumps(g) for g in given]
     done = subprocess.run(
         [str(python), "-I", "-c", script, *args], capture_output=True, text=True, check=False, timeout=1800
@@ -101,7 +101,8 @@ def _rows(result: dict[str, Any], start_ns: int = 0) -> list[list[int]]:
     assert "outputs" in result, result.get("error")
     found = from_wire_form(result["outputs"]["segments"])
     assert isinstance(found, Intervals) and found.time_step_ns == NS, found
-    return (numpy.stack([found.start_ns, found.end_ns], 1) + start_ns).tolist()
+    edges = zip(found.start_ns.tolist(), found.end_ns.tolist(), strict=True)
+    return [[a + start_ns, b + start_ns] for a, b in edges]
 
 
 def _halves(event: tuple[float, float]) -> list[tuple[float, float]]:
