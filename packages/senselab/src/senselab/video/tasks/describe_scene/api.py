@@ -108,6 +108,9 @@ class DescribeScene:
 
     Outputs of `transformers` on a GPU are not reproducible from run to run: the same frame may get another
     description.
+
+    A rotation that the file states, as many phone videos do, is not applied: turn such a
+    video upright first (`video.standardize`).
     """
 
     inputs = {"video": Video}

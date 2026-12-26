@@ -448,8 +448,12 @@ def register_ending_samples(register: Register) -> None:
     )
     register(
         Validation,
-        lambda: [Validation(backend="vllm", counts={"bad_label": 1, "clamped": 0}), Validation(backend="b", counts={})],
-        invalid_updates=[{"backend": ""}, {"counts": {"bad_label": -1}}],
+        lambda: [
+            Validation(backend="vllm", counts={"bad_label": 1, "clamped": 0}),
+            Validation(backend="b", counts={}),
+            Validation(backend="b", counts={"held": 2}, spans_ns={"held": [(0, 80)]}),
+        ],
+        invalid_updates=[{"backend": ""}, {"counts": {"bad_label": -1}}, {"spans_ns": {"held": [(5, 5)]}}],
     )
 
 

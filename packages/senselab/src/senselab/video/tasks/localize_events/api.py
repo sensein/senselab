@@ -128,7 +128,9 @@ class LocalizeEventsParams(TaskParams):
         default_factory=lambda: _defaults().min_window_s,
         gt=0,
         allow_inf_nan=False,
-        description="A window refused as too long is halved while each half is at least this long, in seconds.",
+        description="A window refused as too long is halved if it lasts at least twice this, in seconds. It is split "
+        "at a frame's instant, so a half may be up to half a period of `fps` shorter, and far shorter when the first "
+        "frame comes after the middle.",
     )
     max_new_tokens: int = Field(
         default_factory=lambda: _defaults().max_new_tokens,
@@ -177,15 +179,30 @@ class LocalizeEvents:
     The item is one clip (a `Video`, or a `Video` with a span) and its source recording's audio (`multimodal.demux` of
     the source), of which the clip's span is taken as `signal.crop` takes it; an `Absent` audio (a video without sound)
     sends the video alone. Audio is mono at the model's rate (`signal.channels`, `signal.resample`). Frames are taken
-    at `fps`, which must divide the frame rate. The reply is constrained to the labels and validated; `segments` are
-    the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the item's start, at a
-    time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A clip the model
-    refuses as too long is halved, down to `min_window_s`, and the halves' items are joined; one still refused is
-    `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
-    `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip
-    enters the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent
-    is the span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
+    at `fps` by their own times, its instants counted from the item's first frame. An instant no frame falls in, as in
+    a gap, is sent the frame on screen then, so frames and audio keep one clock; how many and where (`held_frames`),
+    and where a frame may be one too late by the rounding of its time (`late_frames`) or because the one before it
+    reads just too early (`passed_over`), is in the result's provenance. Nothing is sent for the time before the first
+    frame. The last frame stays on screen to a clip's end, and no instant at or after the end is sent; a whole video,
+    and a clip at a constant rate, ends with its last frame. The reply is constrained to the labels and validated;
+    `segments` are the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the
+    item's start, at a time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A
+    clip the model refuses as too long is halved at the instant nearest its middle, down to `min_window_s`, and the
+    halves' items are put together as they are, so an event across the split is one item in each; a clip still refused
+    is `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
+    `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip enters
+    the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent is the
+    span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
+
+    Limits of the default model, measured on made-up clips; a result does not show them, so check times that matter
+    against the video. Without sound, times are mostly right at 640x360, where a reply can still be made up, wrong from
+    960x544 up, and not measured in between. Reduce a larger video first (`video.standardize` with `resolution=640`).
+    In long windows, what is seen late is placed too early: by 1 to 3 s from 29 s on in windows of 58 s at 2 frames a
+    second. The packaged rate and windows (2 a second, 30 s) were not measured for this.
+
+    A rotation that the file states, as many phone videos do, is not applied: turn such a
+    video upright first (`video.standardize`).
     """
 
     inputs = {"video": Video, "audio": Audio}
