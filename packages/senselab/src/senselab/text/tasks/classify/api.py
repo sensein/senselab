@@ -1,0 +1,46 @@
+"""The task `text.classify`: the scores of a text over a model's labels."""
+
+from typing import Literal
+
+from pydantic import Field, model_validator
+from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.results import TextSpans
+from senselab_core.kernel.signals import Text
+
+
+class TextClassifyParams(TaskParams):
+    """Params of `text.classify`: what to do with a text longer than the model takes, and the overlap of its windows."""
+
+    long_text: Literal["window", "truncate"] = Field(
+        default="window",
+        description=(
+            "A text longer than the model takes is scored in windows that cover it (`window`), or on its first window "
+            "alone (`truncate`), when the span of `scores` ends before the text does."
+        ),
+        examples=["truncate"],
+    )
+    overlap_tokens: int = Field(
+        default=64,
+        ge=0,
+        description="Tokens each window shares with the one before it; under the tokens the model takes.",
+        examples=[128],
+    )
+
+    @model_validator(mode="after")
+    def _overlap_belongs_to_windows(self) -> "TextClassifyParams":
+        if self.long_text != "window" and self.overlap_tokens != type(self).model_fields["overlap_tokens"].default:
+            raise ValueError(f"overlap_tokens applies to long_text window, not {self.long_text}")
+        return self
+
+
+@task(name="text.classify", version="1", kind="transform")
+class TextClassify:
+    """Score a text against a model's labels (sentiment or emotion): a probability per label, summing to one.
+
+    `scores` is a row per label over the characters scored, in the model's label order: the mean over the windows,
+    weighted by their tokens. `windows` is a row per window and label. A blank text has no rows.
+    """
+
+    inputs = {"text": Text}
+    outputs = {"scores": TextSpans, "windows": TextSpans}
+    Params = TextClassifyParams
