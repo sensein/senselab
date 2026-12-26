@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import senselab._api.declarations  # noqa: F401 - declares the backends
 from senselab_core.kernel.declare import REGISTRY, Env
 from senselab_core.runtime.licenses import HOST_ENV, lock_records_from, packaged_lock_records
 

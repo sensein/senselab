@@ -227,6 +227,11 @@ bundled_libraries:
       expression: LGPL-2.1-or-later
       source: https://gcc.gnu.org/onlinedocs/libquadmath/
       verified: {date: '2026-12-13', how: manual}
+  scikit-learn:
+    gomp:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html; library file in the scikit-learn 1.10.0 manylinux_2_28_x86_64 wheel
+      verified: {date: '2026-12-26', how: manual}
   soundfile:
     sndfile:
       expression: LGPL-2.1-or-later
