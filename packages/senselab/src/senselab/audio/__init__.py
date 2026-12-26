@@ -25,6 +25,7 @@ __all__ = [
     "SpeakerSimilarity",
     "SpeechToText",
     "TurnTaking",
+    "TurnTakingEvents",
     "VoiceFeatures",
     "align",
     "backchannels",
@@ -41,6 +42,7 @@ __all__ = [
     "speaker_similarity",
     "speech_to_text",
     "turn_taking",
+    "turn_taking_events",
     "voice_features",
 ]
 
@@ -62,6 +64,7 @@ if TYPE_CHECKING:
     SpeakerSimilarity = _namespace.SpeakerSimilarity
     SpeechToText = _namespace.SpeechToText
     TurnTaking = _namespace.TurnTaking
+    TurnTakingEvents = _namespace.TurnTakingEvents
     VoiceFeatures = _namespace.VoiceFeatures
     align = _namespace.align
     backchannels = _namespace.backchannels
@@ -78,6 +81,7 @@ if TYPE_CHECKING:
     speaker_similarity = _namespace.speaker_similarity
     speech_to_text = _namespace.speech_to_text
     turn_taking = _namespace.turn_taking
+    turn_taking_events = _namespace.turn_taking_events
     voice_features = _namespace.voice_features
 
 

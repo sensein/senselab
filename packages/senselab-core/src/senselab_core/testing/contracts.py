@@ -347,9 +347,28 @@ def _projection(turns: Any) -> dict[str, Any]:  # noqa: ANN401
     )
 
 
+def _units(turns: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Return the wire form of three interpausal units of `turns` (`_intervals`): one short, in the other's turn.
+
+    The first speaker's ends 300 ms before the second's turn.
+    """
+    cut, ms = int(turns["end_ns"][0]), NS_PER_S // 1000
+    return wire_form(
+        Intervals(
+            start_ns=[0, 20 * ms, cut],
+            end_ns=[cut - 300 * ms, 80 * ms, NS_PER_S],
+            label=numpy.array(["spk0", "spk1", "spk1"]),
+            clock_id=turns["clock_id"],
+            time_step_ns=CONTRACT_STEP_NS,
+        )
+    )
+
+
 PORT_FORMS: Mapping[str, Callable[[Any], object]] = {
+    "audio.backchannels.ipus": _units,
     "audio.turn_taking.audio": _two_channels,
     "audio.turn_taking_events.frames": _projection,
+    "audio.turn_taking_events.ipus": _units,
 }
 """By `<task>.<port>`, what a port that takes only some values of its type makes of the type's contract value."""
 
