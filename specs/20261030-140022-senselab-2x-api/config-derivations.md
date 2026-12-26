@@ -1947,7 +1947,8 @@ one thread, as in 1.x. More threads in a pass did not help: 16.4 s with four aga
 On a laptop CPU, for 60 s of audio and all three passes, the frames being equal in every case: one process 17.5 s, two
 12.4 s, three 7.2 s. Three threads in one process took 10.0 s, held back by the interpreter lock. For 600 s with three
 processes, 0.4 s of 70.8 s lay outside the slowest pass, and each process did all its work on one thread, with torch's
-count at 1. These are design figures from a laptop in use; `benchmarks/turn_taking_speed.py` measures both versions on
+count at 1; on a Linux node too, one thread of each process used a full core and no other thread more than 1 % of one
+(job 34679340). The times are design figures from a laptop in use; `benchmarks/turn_taking_speed.py` measures both versions on
 one node.
 
 Memory for 600 s of audio on a Linux node (ORCD job 34677254): the peak resident sizes of the worker, its two helpers
@@ -1957,7 +1958,7 @@ the peaks need not fall together. With one CPU there are no helpers.
 On a GPU the passes run in turn in the worker's process, because the pool reads the device memory of that process alone:
 models in other processes would hold memory that it does not count. This costs time: for 600 s of audio on an H100 (ORCD
 job 34677259, three runs each) the median was 101.4 s, against 62.5 s for the three processes of 1.x. 8 CPU cores of
-another node took 97.2 s (job 34677254), so a CPU is the sensible device for now.
+another node took 97.2 s (job 34677254), so a CPU is the sensible device for now. #874 tracks it.
 
 The worker reads the whole recording, and each helper process receives a copy, so memory grows with the length of the
 recording. Only one length was measured, so the rate of growth is not known. Reading in bounded windows is #821.
