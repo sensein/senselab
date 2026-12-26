@@ -545,6 +545,30 @@ def test_batch_invariance_fails_a_port_absent_on_every_item_for_a_content_cause(
 
 
 @pytest.mark.contract
+def test_batch_invariance_fails_a_port_not_requested_on_only_some_items() -> None:
+    """A port `not-requested` on one item and empty on the others is not satisfied: all four count as empty."""
+    inner = _fake_worker(FakeFaults())
+
+    @contextlib.contextmanager
+    def start(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
+        with inner(task, backend) as worker:
+
+            def run(items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+                results = worker.run(items, params)
+                for item, result in zip(items, results, strict=True):
+                    other = _absent("not-requested") if item["id"] == "i0" else ""
+                    result["outputs"] = {**result["outputs"], "other": other}
+                return results  # type: ignore[no-any-return]
+
+            yield SimpleNamespace(run=run)
+
+    registry = _registry({"outputs": {"value": "sha256", "other": "sha256"}})
+    [(_, case)] = batch_invariance_cases(registry, sizes=(2, 4), start=start)
+    with pytest.raises(AssertionError, match="port 'other' is empty for 4 of 4 items"):
+        case()
+
+
+@pytest.mark.contract
 def test_batch_invariance_fails_an_item_that_fills_no_port() -> None:
     """Every port `not-requested` on an item leaves it filling none, and the case fails."""
     start = _fake_worker(FakeFaults(), {"outputs_json": json.dumps({"value": _absent("not-requested")})})
