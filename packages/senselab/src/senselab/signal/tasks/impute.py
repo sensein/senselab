@@ -51,6 +51,7 @@ class ImputeParams(TaskParams):
     kind="transform",
     like={"imputed": "series"},
     constraints=(InputsAgree(ports=("series", "gaps"), property="clock_id"),),
+    input_forms={"gaps": "senselab.signal.tasks.forms:short_gaps"},
 )
 class Impute:
     """A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.

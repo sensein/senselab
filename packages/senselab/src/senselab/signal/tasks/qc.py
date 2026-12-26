@@ -115,7 +115,13 @@ class QcParams(TaskParams):
         return self
 
 
-@task(name="signal.qc", version="1", kind="transform", data_sources=(_SETTINGS_FILE, "signal/data/units.yaml"))
+@task(
+    name="signal.qc",
+    version="1",
+    kind="transform",
+    data_sources=(_SETTINGS_FILE, "signal/data/units.yaml"),
+    input_forms={"series": "senselab.signal.tasks.forms:faulted"},
+)
 class Qc:
     """Where each channel of a regularly sampled series is broken, and per window how much it is, with no verdict.
 
