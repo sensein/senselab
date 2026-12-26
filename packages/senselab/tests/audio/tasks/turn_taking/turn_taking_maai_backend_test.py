@@ -303,7 +303,7 @@ def test_the_encoder_is_downloaded_by_the_hub_s_client_and_an_http_error_raises(
 
 
 def _staged(home: Path) -> dict[str, str]:
-    """Lay out a hub cache under `home` that holds every file at its pin, and return each file's path in it."""
+    """Lay out a hub cache under `home` that holds every checkpoint at its pin, and return each one's path."""
     backchannel = worker.BACKCHANNEL_MODEL
     pins = [(file, MODEL["id"], MODEL["identity"]) for file in worker.VAP_FILES.values()]
     paths = {}
@@ -312,41 +312,33 @@ def _staged(home: Path) -> dict[str, str]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(BODY)
         paths[file] = str(path)
-    kept = home / "senselab" / f"{SHA}.pt"
-    kept.parent.mkdir()
-    kept.write_bytes(BODY)
-    return {**paths, "encoder": str(kept)}
+    return paths
 
 
-ENCODER = {"url": "https://host/f.pt", "sha256": SHA}
 STAGING = """
 import json, sys
 from senselab.audio.tasks.turn_taking import maai
 assert "huggingface_hub" not in sys.modules
-maai.ENCODER = json.loads(sys.argv[2])
-projector = maai.Projector(json.loads(sys.argv[1]), "cpu")
-from huggingface_hub import constants
-print(json.dumps([projector._files, str(projector._encoder), constants.HF_HUB_OFFLINE]))
+maai.Projector(json.loads(sys.argv[1]), "cpu")
 """
 
 
 @pytest.mark.logic
-def test_every_file_is_staged_by_the_real_hub_in_a_fresh_process(tmp_path: Path) -> None:
-    """The worker is the first to import the hub; its files come from the hub's cache at their pins, offline."""
+@pytest.mark.parametrize("missing", [None, worker.BACKCHANNEL_FILE, *worker.VAP_FILES.values()])
+def test_staging_offline_with_the_real_hub_in_a_fresh_process_names_the_missing_file(
+    missing: str | None, tmp_path: Path
+) -> None:
+    """The worker is the first to import the hub. It reads each checkpoint at its pin, then the encoder, not staged."""
     paths = _staged(tmp_path)
-    encoder = paths.pop("encoder")
+    if missing is not None:
+        Path(paths[missing]).unlink()
     environment = {**os.environ, "HF_HOME": str(tmp_path), "HF_HUB_CACHE": str(tmp_path / "hub"), "HF_HUB_OFFLINE": "1"}
     done = subprocess.run(  # noqa: S603 - this interpreter and the text above
-        [sys.executable, "-c", STAGING, json.dumps(MODEL), json.dumps(ENCODER)],
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
+        [sys.executable, "-c", STAGING, json.dumps(MODEL)], env=environment, capture_output=True, text=True, check=False
     )
-    assert done.returncode == 0, done.stderr
-    files: dict[str, str] = {name: paths[file] for name, file in worker.VAP_FILES.items()}
-    files[worker.BACKCHANNEL_FILE] = paths[worker.BACKCHANNEL_FILE]
-    assert json.loads(done.stdout.splitlines()[-1]) == [files, encoder, True]
+    error = done.stderr.strip().splitlines()[-1]
+    encoder = f"FileNotFoundError: {worker.ENCODER['url']} is not staged"
+    assert error.startswith(encoder) if missing is None else "LocalEntryNotFoundError" in done.stderr, done.stderr
 
 
 @pytest.mark.logic
@@ -370,7 +362,11 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
     monkeypatch.setattr(constants, "HF_HOME", str(tmp_path))
     monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
     monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
-    monkeypatch.setattr(worker, "ENCODER", ENCODER)
+    encoder = tmp_path / "senselab" / f"{worker.ENCODER['sha256']}.pt"
+    encoder.parent.mkdir()
+    encoder.write_bytes(BODY)
+    digest = SimpleNamespace(hexdigest=lambda: worker.ENCODER["sha256"])
+    monkeypatch.setattr(hashlib, "file_digest", lambda file, name: digest)
     projector = worker.Projector(MODEL, "cpu")
     first = projector.build("vap", "multi-condition")
     assert projector.build("vap", "multi-condition") is first
@@ -380,7 +376,7 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
     assert [(k["mode"], k["local_model"]) for k in built] == want
     for kwargs in built:
         assert (kwargs["frame_rate"], kwargs["context_len_sec"], kwargs["device"]) == (10, 20, "cpu")
-        assert kwargs["cpc_model"] == paths["encoder"]
+        assert kwargs["cpc_model"] == str(encoder)
 
 
 @pytest.mark.contract
