@@ -15,7 +15,7 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 
 from senselab.item_faults import NOT_REQUESTED, per_item
-from senselab.multimodal.frames import PyAvFrames, StubFrames, load, rgb, stride_or_refuse
+from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate, load, rgb
 from senselab.video.tasks.rows import rows_wire
 
 __all__ = ["WORKER_MODULE", "handle", "load"]
@@ -135,17 +135,17 @@ def tile_measures(luma: numpy.ndarray, box: Box, params: Mapping[str, Any]) -> l
 
 @dataclass
 class Measurer:
-    """Measures every `stride`th frame shown to `see`: `frames` their indices, `rows` and `tiles` their values."""
+    """Measures the frames of `wanted` (None: all) shown to `see`: `frames` their indices, `rows` and `tiles` values."""
 
     params: Mapping[str, Any]
-    stride: int
+    wanted: frozenset[int] | None
     frames: list[int] = field(default_factory=list)
     rows: list[list[float]] = field(default_factory=list)
     tiles: list[list[float]] = field(default_factory=list)
 
     def see(self, index: int, t_ns: int, frame: Any) -> bool:  # noqa: ANN401, ARG002 - a frame reader's `See`
         """Measure the frame when it is one of the taken."""
-        if index % self.stride == 0:
+        if self.wanted is None or index in self.wanted:
             image = rgb(frame, self.params["long_side_px"])
             self.frames.append(index)
             self.rows.append(measures(image, self.params))
@@ -171,8 +171,8 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         fps = params["fps"]
-        stride = 1 if fps is None else stride_or_refuse(state.timeline(video), Fraction(fps))
-        found = Measurer(params, stride)
+        wanted = None if fps is None else frozenset(at_rate(state.timeline(video), Fraction(fps)).frames.tolist())
+        found = Measurer(params, wanted)
         line = state.visit(video, found.see)
         ends = numpy.append(line.times_ns[1:], line.end_ns)
         taken = numpy.array(found.frames, dtype=numpy.int64)

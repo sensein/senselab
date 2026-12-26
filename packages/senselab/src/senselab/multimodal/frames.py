@@ -1,4 +1,4 @@
-"""Video frames inside a worker: their times, the sampling rule, and the digest that names a clip of a video.
+"""Video frames inside a worker: their times, the choice at a rate, and the digest that names a clip of a video.
 
 A clip is a span of its source's first video stream: the frames at or after the span's start and before its end; its
 audio is the crop of its source's demuxed audio. Imports are stdlib, numpy and `senselab_worker`; `av` loads when a
@@ -7,10 +7,11 @@ container is first read. `StubFrames` reads the uncompressed AVI of
 """
 
 import itertools
+import math
 import struct
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from fractions import Fraction
-from typing import Any, BinaryIO, NamedTuple, TypeVar
+from typing import Any, BinaryIO, Final, NamedTuple, TypeVar
 
 import numpy
 from senselab_worker import container
@@ -21,13 +22,17 @@ from senselab_worker.hashing import DEFAULT_CHUNK_SIZE, chunk_digest, content_ro
 from senselab_worker.units import NS_PER_S
 
 __all__ = [
+    "EARLY_NS",
     "RATE_DENOMINATOR_MAX",
     "TIME_GRID_NS",
     "FrameDigest",
     "PyAvFrames",
     "Range",
+    "Regular",
     "StubFrames",
+    "Taken",
     "Timeline",
+    "at_rate",
     "check_init",
     "clip_timeline",
     "declared",
@@ -39,10 +44,7 @@ __all__ = [
     "rgb",
     "rgb_of",
     "native_rate",
-    "sample",
     "stored",
-    "stride",
-    "stride_or_refuse",
     "timeline_of",
 ]
 
@@ -148,27 +150,6 @@ def clip_timeline(
     return Timeline(times, max(step, 1), end, origin_ns, stream, raw, span, declared(rate))
 
 
-def sample(times_ns: Sequence[int] | numpy.ndarray, fps: float, end_ns: int | None = None) -> numpy.ndarray:
-    """Return the index of the frame each instant of a constant `fps` takes: the nearest earlier frame.
-
-    Instants run from the first frame's time, every `1/fps` s, while a whole period fits before `end_ns` (default: the
-    last frame's time plus the median step).
-
-    Raises:
-        ContentFault: if `fps` is not positive, or `end_ns` is not given for a lone frame.
-    """
-    if not fps > 0:
-        raise ContentFault(f"the frame rate must be positive, got {fps}")
-    times = numpy.asarray(times_ns, dtype=numpy.int64)
-    end = timeline_of(times, None).end_ns if end_ns is None else end_ns
-    rate = Fraction(fps)
-    first = int(times[0])
-    count = (Fraction(end - first) * rate / NS_PER_S).__floor__()
-    instants = numpy.array([first + round(Fraction(k * NS_PER_S) / rate) for k in range(count)], dtype=numpy.int64)
-    return numpy.maximum(numpy.searchsorted(times, instants, side="right") - 1, 0).astype(numpy.int64)
-
-
-DIVISORS = 6  # invariant: how many divisors of the native rate a refusal lists, as examples
 REPRODUCE_NS = 2 * TIME_GRID_NS  # invariant: a clip's times carry two roundings to the grid, of up to half a cell each
 
 
@@ -210,45 +191,73 @@ def native_rate(line: Timeline) -> Fraction | None:
     return standard[0] if len(standard) == 1 else None
 
 
-def stride(line: Timeline, fps: Fraction) -> int | None:
-    """Return the whole number `d` of frames between the instants of `fps`, or None when `fps` is no divisor.
+EARLY_NS: Final = 100_000  # invariant: derivation in config-derivations.md, under multimodal/frames.py (#841)
+"""How long before an instant a frame may come and still be its frame, in ns."""
 
-    `fps` divides the item's rate (`native_rate`) when `fps * d` is that rate for a whole `d`, exactly. None when the
-    rate cannot be recovered.
+
+class Regular:
+    """Chooses frames at a constant rate by their own times: the first at or after each instant `start + k / fps`.
+
+    A frame up to `EARLY_NS` before an instant is at it. A frame is chosen once: one that comes after several instants
+    is the frame of the last of them, and the others have none.
     """
-    rate = native_rate(line)
-    if rate is None:
-        return None
-    ratio = rate / fps
-    return int(ratio) if ratio.denominator == 1 else None
+
+    def __init__(self, fps: Fraction, start_ns: Fraction | int = 0) -> None:
+        """Choose at `fps`, instant 0 at `start_ns`.
+
+        Raises:
+            ContentFault: if `fps` is not positive.
+        """
+        if not fps > 0:
+            raise ContentFault(f"the frame rate must be positive, got {fps}")
+        self._per_ns = fps / NS_PER_S
+        self._start = start_ns - EARLY_NS
+        self._next = 0
+
+    def reached(self, t_ns: Fraction | int) -> int:
+        """Return the last instant at or before `t_ns`."""
+        return math.floor((t_ns - self._start) * self._per_ns)
+
+    def takes(self, t_ns: Fraction | int) -> int | None:
+        """Return the instant the frame at `t_ns` is chosen for, or None; frames come in time order."""
+        instant = self.reached(t_ns)
+        if instant < self._next:
+            return None
+        self._next = instant + 1
+        return instant
 
 
-def stride_or_refuse(line: Timeline, fps: Fraction) -> int:
-    """Return `stride(line, fps)`.
+class Taken(NamedTuple):
+    """The frames of a timeline chosen at a constant rate."""
+
+    frames: numpy.ndarray
+    """The index of each frame taken, ascending."""
+    instants: numpy.ndarray
+    """The instant of each, counted from the first frame: `k` is `k / fps` after it. A gap skips instants."""
+    whole: int
+    """How many periods of `1 / fps` fit between the first frame and the end."""
+
+
+def at_rate(line: Timeline, fps: Fraction) -> Taken:
+    """Return the frames `Regular` chooses from `line` at `fps`, instant 0 at its first frame.
+
+    Frames at a constant rate (`native_rate`) are at the exact times their rounded ones stand for, so a rate that
+    divides it takes every `d`th; other frames are at the times read from the container. A rate above the frames' own
+    takes every frame.
 
     Raises:
-        UnsupportedInput: when `fps` is no divisor of the item's frame rate, or the rate cannot be recovered.
+        ContentFault: if `fps` is not positive.
     """
-    found = stride(line, fps)
-    if found is None:
-        raise UnsupportedInput(refusal(line, fps))
-    return found
-
-
-def refusal(line: Timeline, fps: Fraction) -> str:
-    """Return the refusal of a sampling rate that is no divisor of the item's frame rate, naming the rates that are."""
-    rate = native_rate(line)
+    rate, (read, (_, stop)) = native_rate(line), line.on_source()
+    times: Iterable[Fraction | int]
     if rate is None:
-        measured = NS_PER_S / mean_step(line)
-        return (
-            f"{fps} fps cannot be taken: the item's frame rate is not a ratio its frame times tell, measured "
-            f"{measured:.5g} fps; give no fps, or resample the video to a constant rate first"
-        )
-    rates = ", ".join(str(rate / d) for d in range(1, DIVISORS + 1))
-    return (
-        f"{fps} fps is no exact divisor of the item's frame rate, {rate} fps; give the native rate or one that divides "
-        f"it exactly, as a fraction ({rates}, ...): a clip holds only its span's frames"
-    )
+        times, end = (read - read[0]).tolist(), Fraction(int(stop - read[0]))
+    else:
+        times, end = (i * NS_PER_S / rate for i in range(read.size)), read.size * NS_PER_S / rate
+    regular = Regular(fps)
+    found = [(index, instant) for index, t in enumerate(times) if (instant := regular.takes(t)) is not None]
+    taken = numpy.array(found, dtype=numpy.int64)
+    return Taken(taken[:, 0], taken[:, 1], regular.reached(end))
 
 
 class FrameDigest:

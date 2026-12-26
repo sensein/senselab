@@ -1386,9 +1386,7 @@ the coarser of this and the model's temporal grid.
 
 ### fps
 
-2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). An exact
-rate (Task 29f's rule), so it applies only where it divides the frame rate: 30 fps and its divisors' multiples take it,
-25 fps does not and a call gives `5/2`. 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
+2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
 temporal grid steps (temporal patch 2).
 
 ### min_window_s
@@ -1714,3 +1712,39 @@ scale they read the floor in a level column with nothing measured, as `mean` and
 A clip's digest is over the frame's pixels in its own layout. PyAV converts only some layouts to an array, and a crop of any other
 failed with an unclassified fault: `bgr0` (ORCD job 34651303), and also 10-bit `yuv420p10le` and `yuv411p`. Such a frame is now read
 from its planes, without row padding. Layouts PyAV does convert are read as before, so existing roots keep their value.
+
+## packages/senselab/src/senselab/multimodal/frames.py (#841)
+
+One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after
+each instant `k / fps` by the frame's own time, no frame twice.
+
+`EARLY_NS`: 0.1 ms, 1.x's tolerance. A frame's time is rounded to the container's tick and then to a nanosecond, so a frame that
+belongs to an instant can read before it: by up to 5.6 us at the 90 kHz of MPEG streams. 0.1 ms covers that many times over, and is
+a fortieth of the 4.2 ms between frames at 240 fps, so it takes no frame of the instant before. 1.x applied its tolerance once in
+seconds and once in steps, so a frame a little early could be followed by a second one for the same instant; here both are the same
+0.1 ms.
+
+Coarser ticks round by more: half of 1 ms in Matroska, half of 1/600 s (0.83 ms) in some MP4 files, and a clip's times are on the
+1 ms grid. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms, its instant, and reads 200 ms; by the time
+read, frame 7 would be taken. So where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time
+stands for. Confirmed means `native_rate` finds a rate: one ratio, the stream's stated one or a standard rate, puts every frame of the
+item within 2 ms (`REPRODUCE_NS`, two roundings to the 1 ms grid) of its place counted from the first frame, and without a stated
+rate only one standard rate does. One frame further off, or two rates the times cannot tell apart, and every frame is taken by the
+time read. A rate that divides a confirmed rate therefore takes every `d`th frame, as before #841.
+
+`video.localize_events` sent the same prompts, frames, rates and audio before and after for 165 items at five rates each: seven
+standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks, whole videos and clips, stated and unstated rates, some windows halved
+(`tests/video/localize_requests_fixture.py`, run at 290f6351b for the record). Its version is unchanged, as are those of `video.embeddings` and
+`video.frame_metrics`.
+
+## packages/senselab/src/senselab/video/tasks/localize_events/vllm.py (#841)
+
+An instant without a frame is sent the frame on screen then, a step of this task alone. The model reads the frames as evenly spaced at
+`fps` and interleaves the audio by time. With a gap left out, the frames after it would run ahead of the audio, and one mapping of the
+reply's times could not be right for an event seen and an event heard. `held_frames` counts these instants and its spans say where they
+are, so a mostly frozen recording can be told from a normal one.
+
+## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
+
+Version 2: a regular frame may come 0.1 ms before its instant, the shared chooser's tolerance, where version 1 allowed 1 us. A frame
+between the two is now kept; version 1 kept the next frame.

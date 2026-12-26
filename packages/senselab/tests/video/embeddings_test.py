@@ -1,6 +1,7 @@
 """`video.embeddings` and its backend `transformers`: the declaration, the stub worker, the catalogue and contracts."""
 
 import json
+import math
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -210,13 +211,11 @@ def test_the_one_frame_allowance_is_at_the_sampling_rate() -> None:
 
 
 @logic
-@pytest.mark.parametrize("count", [CLIP - 1, 2 * CLIP, 6 * CLIP])
-def test_a_rate_that_does_not_divide_the_source_rate_is_refused_whatever_the_length(count: int) -> None:
-    """Instants off the frames are `UnsupportedInput` naming the native rate and divisors, never `too-short`."""
-    [result] = _run([_item("a", _video("nd", count=count))], fps=7.5)
-    error = result["error"]
-    assert isinstance(error, UnsupportedInput)
-    assert "25 fps" in str(error) and "25/2" in str(error) and "25/3" in str(error)
+def test_a_rate_that_does_not_divide_the_source_rate_takes_the_first_frame_at_or_after_each_instant() -> None:
+    """7.5 fps of 25 is frames 0, 4, 7 and 10: at 0, 160, 280 and 400 ms for 0, 133, 267 and 400 ms."""
+    video = _video("nd", count=15)
+    [result] = _run([_item("a", video)], fps=7.5)
+    assert numpy.array_equal(_vector(result), _expected(_rgb(video)[[0, 4, 7, 10]]))
 
 
 @logic
@@ -238,14 +237,13 @@ def test_frames_per_clip_is_the_call_s_else_the_models() -> None:
 
 
 @logic
-def test_fps_takes_the_nearest_earlier_frame_of_each_instant() -> None:
-    """Resampled to `fps`, the clip's frames are those of the frame-sampling rule of `signal`, not every frame."""
-    video = _video("long", count=2 * CLIP)
-    line = frames.StubFrames().timeline(wire_form(video))
-    taken = frames.sample(line.times_ns, AVI_FPS / 2, line.end_ns)
-    assert taken[:CLIP].tolist() == [0, 2, 4, 6]
-    [result] = _run([_item("a", video)], fps=AVI_FPS / 2)
-    assert numpy.array_equal(_vector(result), _expected(_rgb(video)[taken[:CLIP]]))
+def test_an_uneven_clip_is_embedded_by_its_frames_times_and_one_with_too_few_is_absent() -> None:
+    """A clip's frames are those at its instants; a gap leaves instants without a frame, and no frame stands in."""
+    engine = _GridClips(Fraction(25), 0, 1)
+    engine.line = frames.timeline_of([t * 1_000_000 for t in (0, 40, 130, 220, 380, 430, 610, 800)], None)
+    assert "outputs" in _on_clip(engine, 5, 4) and engine.asked == [0, 3, 5, 6]
+    engine.line = frames.timeline_of([t * 1_000_000 for t in (0, 40, 130, 220, 640, 800)], None)
+    assert _on_clip(engine, 5, 4)["outputs"]["embedding"]["cause"] == "too-short"
 
 
 @logic
@@ -376,36 +374,31 @@ def test_a_clip_of_a_rounded_rate_is_embedded_at_its_own_rate(rate: Fraction, fi
     assert result["outputs"]["embedding"]["format"] == "embedding@1.0" and engine.asked == list(range(CLIP))
 
 
+def _at_or_after(rate: Fraction, fps: Fraction, count: int) -> list[int]:
+    """The first frame of `rate`, up to 0.1 ms early, for each of `count` instants of `fps`."""
+    return [math.ceil((k / fps - Fraction(1, 10_000)) * rate) if k else 0 for k in range(count)]
+
+
 @logic
 @pytest.mark.parametrize("per_clip", [4, 8, 16, 64])
-@pytest.mark.parametrize(("rate", "fps"), [(NTSC, 10.0), (NTSC, 15.0), (FILM, 8.0), (FILM, 12.0)])
-def test_a_rate_that_nearly_divides_a_fractional_rate_is_refused_at_every_clip_length(
-    rate: Fraction, fps: float, per_clip: int
+@pytest.mark.parametrize("declared", [True, False])
+@pytest.mark.parametrize(("rate", "fps"), [(NTSC, 10.0), (NTSC, 15.0), (NTSC, 9.99), (FILM, 8.0), (FILM, 12.0)])
+def test_a_rate_that_nearly_divides_a_fractional_rate_takes_the_frames_at_its_own_instants(
+    rate: Fraction, fps: float, per_clip: int, declared: bool
 ) -> None:
-    """10 fps on 30000/1001 is no divisor: with the rate declared it is refused whatever the clip length."""
-    engine = _GridClips(rate, 0, per_clip * 3 + 1)
-    error = _on_clip(engine, fps, per_clip)["error"]
-    assert isinstance(error, UnsupportedInput) and engine.asked == []
+    """10 fps on 30000/1001 is 10 fps, not 10000/1001, whether the stream states its rate or not."""
+    engine = _GridClips(rate, 0, math.ceil(per_clip * rate / Fraction(fps)), declared=declared)
+    assert "outputs" in _on_clip(engine, fps, per_clip)
+    assert engine.asked == _at_or_after(rate, Fraction(fps), per_clip)
 
 
 @logic
-@pytest.mark.parametrize("per_clip", [4, 8, 16, 64])
-@pytest.mark.parametrize(("fps", "frames_per_step"), [(10.0, 3), (30.0, 1), (15.0, 2)])
-def test_an_undeclared_rate_is_never_taken_on_a_tolerance(fps: float, frames_per_step: int, per_clip: int) -> None:
-    """10, 15 or 30 fps on undeclared 30000/1001 frame times is refused at every length, not taken a frame late."""
-    engine = _GridClips(NTSC, 0, per_clip * frames_per_step, declared=False)
-    error = _on_clip(engine, fps, per_clip)["error"]
-    assert isinstance(error, UnsupportedInput) and engine.asked == [] and "fps" in str(error)
-
-
-@logic
-def test_an_undeclared_rate_is_recovered_only_when_the_frame_times_tell_it_apart() -> None:
-    """Over 64 frames 30000/1001 and 30 fps are 6 ms apart, so 10000/1001 is taken; over 4 they are not, so refused."""
-    long = _GridClips(NTSC, 0, 64 * 3, declared=False)
-    assert "outputs" in _on_clip(long, "10000/1001", 64) and long.asked == [3 * k for k in range(64)]
-    short = _GridClips(NTSC, 0, 4 * 3, declared=False)
-    error = _on_clip(short, "10000/1001", 4)["error"]
-    assert isinstance(error, UnsupportedInput) and "measured" in str(error) and short.asked == []
+def test_an_undeclared_rate_takes_every_third_frame_at_its_exact_third() -> None:
+    """The frame times give 10000/1001 of 30000/1001 whether they are enough to tell the rate from 30 fps or not."""
+    for per_clip in (64, 4):
+        engine = _GridClips(NTSC, 0, per_clip * 3, declared=False)
+        assert "outputs" in _on_clip(engine, "10000/1001", per_clip), per_clip
+        assert engine.asked == [3 * k for k in range(per_clip)]
 
 
 @logic
@@ -418,18 +411,6 @@ def test_an_exact_third_of_ntsc_takes_the_frames_1x_takes_on_a_declared_stream(c
     assert (
         engine.asked == _one_x_indices(count, float(NTSC), 10000 / 1001)[:per_clip] == [3 * k for k in range(per_clip)]
     )
-
-
-@logic
-@pytest.mark.parametrize("count", [7, 37])
-@pytest.mark.parametrize("declared", [True, False])
-def test_a_decimal_that_is_not_the_exact_rate_is_refused_listing_the_exact_divisors(count: int, declared: bool) -> None:
-    """`9.99` is not `10000/1001`: it is refused, and the message lists the divisors as fractions to copy."""
-    engine = _GridClips(NTSC, 0, count, declared=declared)
-    error = _on_clip(engine, 9.99, count // 3)["error"]
-    assert isinstance(error, UnsupportedInput) and engine.asked == []
-    if declared:
-        assert "10000/1001" in str(error) and "30000/1001" in str(error)
 
 
 @logic

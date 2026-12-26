@@ -102,7 +102,8 @@ class SampleFramesParams(TaskParams):
 class SampleFrames:
     """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
-    Regular frames alone need no such choice: they are the first frames of `signal.windows` of the interval's length.
+    Regular instants count from the video's zero, or a clip's start, not from its first frame. Regular frames alone need
+    no such choice: they are the first frames of `signal.windows` of the interval's length.
 
     `frames` has a row per kept frame, from its time to the next frame's (so `signal.crop` cuts a clip of that frame
     alone), labelled `interval` or `scene_cut`; a cut that falls on a regular instant is `interval`. The column

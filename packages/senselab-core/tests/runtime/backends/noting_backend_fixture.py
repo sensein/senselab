@@ -20,7 +20,7 @@ def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -
         if value == "note":
             entry["notes"] = [unplaced(1, "noting", ContentFault("a segment holds 10 ms"))]
         elif value == "counted":
-            entry["notes"] = [validation("noting", {"bad_label": 2, "clamped": 0})]
+            entry["notes"] = [validation("noting", {"bad_label": 2, "clamped": 0}, {"held": [(0, 40), (80, 120)]})]
         elif value == "badnote":
             entry["notes"] = [{"segment": "one"}]
         elif value == "_notes":

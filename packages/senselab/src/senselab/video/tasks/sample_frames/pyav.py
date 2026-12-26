@@ -15,7 +15,7 @@ from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import per_item
-from senselab.multimodal.frames import PyAvFrames, StubFrames, load
+from senselab.multimodal.frames import PyAvFrames, Regular, StubFrames, load
 from senselab.signal.tasks.windowing import seconds_ns
 from senselab.video.tasks.rows import rows_wire
 
@@ -24,7 +24,7 @@ WORKER_MODULE = "senselab.video.tasks.sample_frames.pyav"
 INTERVAL = "interval"
 SCENE_CUT = "scene_cut"
 COLUMNS = (("histogram_distance", "1"),)
-ROUNDING_NS = 1000  # invariant: a frame this close before an instant is at it: container ticks round by less
+ROUNDING_NS = 1000  # invariant: a frame this close before it is due is compared: container ticks round by less
 LEVELS = 256  # invariant: the levels of an 8-bit channel
 L1_MAX = 2.0  # invariant: the largest L1 distance between two distributions
 
@@ -45,7 +45,7 @@ def distance(a: numpy.ndarray, b: numpy.ndarray) -> float:
 class Sampler:
     """Chooses frames in one pass: `see` takes each frame in order, `kept` holds `(index, label, distance)` of each."""
 
-    interval_ns: int
+    regular: Regular
     scene_threshold: float
     max_frames: int | None
     compare_ns: int
@@ -53,7 +53,6 @@ class Sampler:
     size: tuple[int, int]
     bins: int
     kept: list[tuple[int, str, float]] = field(default_factory=list)
-    _next_interval: int = 0
     _next_compare: int = 0
     _last_kept: int | None = None
     _previous: numpy.ndarray | None = None
@@ -62,7 +61,7 @@ class Sampler:
     def of(cls, params: Mapping[str, Any]) -> "Sampler":
         """Return the sampler the task's `params` describe."""
         return cls(
-            interval_ns=seconds_ns(params["interval_s"]),
+            regular=Regular(1 / Fraction(str(params["interval_s"]))),
             scene_threshold=params["scene_threshold"],
             max_frames=params["max_frames"],
             compare_ns=round(NS_PER_S / Fraction(params["analysis_fps"])),
@@ -76,8 +75,7 @@ class Sampler:
         if self.max_frames is not None and len(self.kept) == self.max_frames:
             return False
         found = self._distance(t_ns, frame)
-        if t_ns + ROUNDING_NS >= self._next_interval:
-            self._next_interval = ((t_ns + ROUNDING_NS) // self.interval_ns + 1) * self.interval_ns
+        if self.regular.takes(t_ns) is not None:
             self._keep(index, t_ns, INTERVAL, found)
         elif self._is_cut(t_ns, found):
             self._keep(index, t_ns, SCENE_CUT, found)

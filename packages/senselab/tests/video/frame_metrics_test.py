@@ -18,7 +18,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, AVI_HEIGHT, AVI_WIDTH, scratch_directory, synth_video
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 GOLDEN = json.loads((Path(__file__).parent / "data" / "scene_1x.json").read_text())
@@ -120,9 +120,30 @@ def test_tiles_have_a_row_per_frame_and_tile() -> None:
 
 
 @pytest.mark.logic
-def test_a_rate_that_does_not_divide_the_frame_rate_is_refused() -> None:
-    """`fps` follows `video.embeddings`' rule."""
-    assert isinstance(_run(12, fps="6")["error"], UnsupportedInput)
+def test_a_rate_that_does_not_divide_the_frame_rate_is_taken_by_the_frames_times() -> None:
+    """At 6 fps of 25 the first frame at or after each sixth of a second is measured, each once."""
+    found = from_wire_form(_run(12, fps="6")["outputs"]["measures"])
+    assert isinstance(found, Intervals) and found.start_ns.tolist() == [0, 5 * STEP, 9 * STEP]
+
+
+@pytest.mark.logic
+def test_an_uneven_video_is_measured_at_the_frames_own_times_and_a_gap_adds_no_row() -> None:
+    """Frames after a gap keep their times, and the instants in the gap give nothing."""
+    times = [t * 1_000_000 for t in (0, 40, 230, 500, 2070, 2110, 2300)]
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+
+    class Uneven(frames.StubFrames):
+        def timeline(self, video: Any) -> frames.Timeline:  # noqa: ANN401, ARG002
+            return frames.timeline_of(times, None)
+
+        def visit(self, video: Any, see: frames.See) -> frames.Timeline:  # noqa: ANN401
+            for index, t in enumerate(times):
+                see(index, t, frames._Rgb(still))  # noqa: SLF001 - the stub's decoded frame
+            return self.timeline(video)
+
+    video = {"anchor": {"clock_id": "v"}}
+    [result] = worker.handle(Uneven(), [{"id": "a", "inputs": {"video": video}}], _params(fps="5"))
+    assert result["outputs"]["measures"]["start_ns"].tolist() == [times[i] for i in (0, 2, 3, 4, 6)]
 
 
 @pytest.mark.logic

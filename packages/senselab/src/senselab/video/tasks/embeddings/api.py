@@ -36,9 +36,9 @@ class Embeddings:
     """Embed one clip of a video in the space of the model that produced it.
 
     The item is the clip: `frames_per_clip` frames, or one more, after resampling to `fps`; one vector. An item with
-    fewer is `Absent` (`too-short`); one with more is refused (`UnsupportedInput`). A longer video is windowed and
-    cropped first, one clip per item. A clip, a `Video` with a
-    span, is read from its span alone.
+    fewer, as a gap in its frame times leaves, is `Absent` (`too-short`); one with more is refused (`UnsupportedInput`).
+    A longer video is windowed and cropped first, one clip per item. A clip, a `Video` with a span, is read from its
+    span alone.
     """
 
     inputs = {"video": Video}

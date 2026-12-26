@@ -21,7 +21,7 @@ from senselab_worker.faults import UnsupportedInput
 
 from senselab.float32 import exact_float32
 from senselab.item_faults import init_model, per_item
-from senselab.multimodal.frames import PyAvFrames, StubFrames, stride_or_refuse
+from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate
 
 WORKER_MODULE = "senselab.video.tasks.embeddings.transformers"
 VJEPA2_VITL = "facebook/vjepa2-vitl-fpc64-256"
@@ -151,8 +151,10 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     def embed(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
-        step = 1 if fps is None else stride_or_refuse(line, fps)
-        taken = numpy.arange(line.times_ns.size // step) * step
+        taken = numpy.arange(line.times_ns.size)
+        if fps is not None:
+            chosen = at_rate(line, fps)
+            taken = chosen.frames[chosen.instants < chosen.whole]
         if taken.size < count:
             return {"embedding": TOO_SHORT}
         if taken.size > count + 1:

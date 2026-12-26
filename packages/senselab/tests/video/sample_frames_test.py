@@ -123,11 +123,20 @@ def test_an_instant_missed_by_a_gap_keeps_one_frame() -> None:
 
 
 @pytest.mark.logic
-def test_a_frame_rounded_down_to_just_before_an_instant_is_at_it() -> None:
-    """A frame 333 ns before 1 s, as container ticks round, is the frame of 1 s."""
+@pytest.mark.parametrize("early_ns", [333, 90_000])
+def test_a_frame_rounded_down_to_just_before_an_instant_is_at_it(early_ns: int) -> None:
+    """A frame up to 0.1 ms before 1 s, as container ticks round, is the frame of 1 s."""
     still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
-    kept = _kept([(0, still), (NS - 333, still), (NS + STEP, still)], interval_s=1.0)
-    assert [t for t, _, _ in kept] == [0, NS - 333]
+    kept = _kept([(0, still), (NS - early_ns, still), (NS + STEP, still)], interval_s=1.0)
+    assert [t for t, _, _ in kept] == [0, NS - early_ns]
+
+
+@pytest.mark.logic
+def test_regular_instants_count_from_the_videos_zero() -> None:
+    """A video whose first frame is late keeps that frame, then the first at or after each whole second."""
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+    kept = _kept([(round(t * NS), still) for t in (0.7, 0.9, 1.1, 1.8, 2.1)], interval_s=1.0)
+    assert [t / NS for t, _, _ in kept] == [0.7, 1.1, 2.1]
 
 
 def _sampled(count: int, **given: Any) -> Intervals:  # noqa: ANN401
