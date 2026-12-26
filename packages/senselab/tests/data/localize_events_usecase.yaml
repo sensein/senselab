@@ -1,8 +1,10 @@
-format: localize-events-usecase@1.1
+format: localize-events-usecase@1.0
 # The usecase run of `video.localize_events` on the synthetic clips: the tIoU at which a reference is matched, and each
 # condition's least matched count. Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this
 # file's path.
 
+# The GPU type the minimums were measured on, a word of the card's name; on any other the counts are not asserted.
+measured_on: H100
 # A reference is matched by a prediction overlapping it at this tIoU or more.
 tiou: 0.5
 # A reference point is matched by a predicted point at most this far from it, in seconds.

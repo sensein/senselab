@@ -27,6 +27,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import Events, Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime import video_io
+from senselab_core.runtime.hardware import GpuInfo, probe_hardware
 from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_worker.units import NS_PER_S
@@ -38,15 +39,23 @@ THRESHOLDS = Path(__file__).resolve().parents[1] / "data" / "localize_events_use
 """The tIoU a reference is matched at and each condition's least matched count; derivations in config-derivations.md."""
 
 
-def thresholds() -> tuple[float, float, set[str], dict[str, int]]:
-    """Return the tIoU, the point tolerance, the conditions with no minimum and each other's least matched count."""
+def thresholds() -> tuple[str, float, float, set[str], dict[str, int]]:
+    """Return the GPU type, tIoU, point tolerance, conditions with no minimum and other conditions' minimums."""
     raw = yaml.safe_load(THRESHOLDS.read_text("utf-8"))
-    assert raw.get("format") == "localize-events-usecase@1.1", raw.get("format")
+    assert raw.get("format") == "localize-events-usecase@1.0", raw.get("format")
     least = {str(k): int(v) for k, v in raw["min_matched"].items()}
-    return float(raw["tiou"]), float(raw["point_tolerance_s"]), {str(c) for c in raw["unguarded"]}, least
+    gpu, unguarded = str(raw["measured_on"]), {str(c) for c in raw["unguarded"]}
+    return gpu, float(raw["tiou"]), float(raw["point_tolerance_s"]), unguarded, least
 
 
-TIOU, POINT_TOLERANCE_S, UNGUARDED, MIN_MATCHED = thresholds()
+MEASURED_ON, TIOU, POINT_TOLERANCE_S, UNGUARDED, MIN_MATCHED = thresholds()
+
+
+def on_measured_gpu(cards: tuple[GpuInfo, ...], gpu: str) -> bool:
+    """Whether the first of `cards`, the one the run uses, is of GPU type `gpu`, a word of its name."""
+    return bool(cards) and gpu in cards[0].name.split()
+
+
 POINT_STEP_NS = NS_PER_S // 10
 """The time step of a reference point: the 0.1 s the prompt asks reply times in."""
 INSTRUCTION = "List every interval in which one of the labels below occurs."
@@ -129,6 +138,22 @@ def _matched(entry: dict[str, Any], asked: str, form: Mapping[str, Any], clock: 
     return int(tp), len(hypothesis.start_ns)
 
 
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("names", "measured"),
+    [
+        (["NVIDIA H100 80GB HBM3"], True),
+        (["NVIDIA H200"], False),
+        (["NVIDIA B200", "NVIDIA H100 PCIe"], False),
+        ([], False),
+    ],
+)
+def test_the_minimums_hold_only_on_the_gpu_type_they_were_measured_on(names: list[str], measured: bool) -> None:
+    """The first visible card must be of the GPU type the minimums name; any other card, or none, is not."""
+    cards = tuple(GpuInfo(name=n, memory_bytes=1, driver=None) for n in names)
+    assert on_measured_gpu(cards, MEASURED_ON) is measured
+
+
 @pytest.mark.usecase
 @pytest.mark.model
 def test_localize_events_pipeline_on_the_synthetic_clips(
@@ -164,5 +189,10 @@ def test_localize_events_pipeline_on_the_synthetic_clips(
     Path(out).write_text(json.dumps({"conditions": table}, indent=1, sort_keys=True))
     assert sum(r["clips"] for r in table.values()) == sum(len(CONDITIONS[m["kind"]]) for m in manifest)
     assert set(MIN_MATCHED) == set(table) - UNGUARDED, sorted(set(MIN_MATCHED) ^ (set(table) - UNGUARDED))
+    hardware = probe_hardware()
+    cards = hardware.visible if hardware.visible is not None else hardware.gpus
+    if not on_measured_gpu(cards, MEASURED_ON):
+        card = cards[0].name if cards else "no GPU"
+        pytest.skip(f"minimums measured on {MEASURED_ON}, this run is on {card}: counts written to {out}, not asserted")
     short = {c: (table[c]["matched"], least) for c, least in MIN_MATCHED.items() if table[c]["matched"] < least}
     assert not short, f"conditions below their least matched count (matched, least): {short}"

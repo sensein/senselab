@@ -20,6 +20,7 @@ import pytest
 import senselab_core.runtime.fake_backend  # noqa: F401  registers fake.echo and its backend
 from pydantic import BaseModel, ConfigDict
 from senselab_core.kernel import declare
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     REGISTRY,
     BackendParams,
@@ -34,7 +35,7 @@ from senselab_core.kernel.license import License, MissingLicense
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Events, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
-from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
@@ -500,11 +501,24 @@ def _emptied(start: Callable[[TaskSpec, BackendSpec], Any], empty: frozenset[str
 
 
 @pytest.mark.contract
-def test_batch_invariance_passes_an_item_empty_alone_and_in_its_batches() -> None:
-    """One item of ten empty alone and empty in every batch passes: the guard is per port, over the batch."""
+def test_batch_invariance_fails_one_empty_item_unless_the_backend_allows_it() -> None:
+    """By default every item fills every port; a backend declaring `empty_outputs_allowed=1` passes one empty item."""
     start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3"}))
-    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
-    case()
+    [(_, strict)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
+    with pytest.raises(AssertionError, match="port 'value' is empty for 1 of 10 items"):
+        strict()
+    [(_, tolerant)] = batch_invariance_cases(_registry({}, {"empty_outputs_allowed": 1}), sizes=(2, 10), start=start)
+    tolerant()
+
+
+@pytest.mark.contract
+def test_batch_invariance_fails_a_backend_answering_absent_for_every_item() -> None:
+    """An `Absent` on every item holds no content, so the case fails however its batches agree."""
+    gone = json.dumps({"value": wire_form(Absent(cause_class="content", cause="nothing"))})
+    absent = _fake_worker(FakeFaults(), {"outputs_json": gone})
+    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 4), start=absent)
+    with pytest.raises(AssertionError, match="empty"):
+        case()
 
 
 @pytest.mark.contract
@@ -523,10 +537,10 @@ def test_batch_invariance_fails_an_item_empty_only_in_a_batch() -> None:
 
 
 @pytest.mark.contract
-def test_batch_invariance_fails_a_port_empty_for_more_than_a_tenth_of_the_items() -> None:
-    """Two items of ten empty on a port leave 80% holding content, under the 90% the guard asks, and fail."""
+def test_batch_invariance_fails_more_empty_items_than_the_backend_allows() -> None:
+    """Two items of ten empty on a port fail a backend that allows one."""
     start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3", "i7"}))
-    [(_, case)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
+    [(_, case)] = batch_invariance_cases(_registry({}, {"empty_outputs_allowed": 1}), sizes=(2, 10), start=start)
     with pytest.raises(AssertionError, match="port 'value' is empty for 2 of 10 items"):
         case()
 

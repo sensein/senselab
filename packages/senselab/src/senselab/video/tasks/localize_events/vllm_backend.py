@@ -9,7 +9,7 @@ from senselab_core.kernel.declare import BackendParams, DeclaredParams, Env, bac
 from senselab_core.runtime.config import load_yaml
 
 from senselab.multimodal.backend import FRAMES, worker_sources
-from senselab.video.tasks.localize_events.vllm import MIN_FRAME_PX, QWEN3_OMNI, WORKER_MODULE
+from senselab.video.tasks.localize_events.vllm import EMPTY_OUTPUTS_ALLOWED, MIN_FRAME_PX, QWEN3_OMNI, WORKER_MODULE
 
 SETTINGS_FILE = "localize_events_vllm.yaml"
 SETTINGS_FORMAT = "server-settings@2.0"
@@ -70,6 +70,7 @@ class VllmParams(BackendParams):
     batch_invariant=True,
     reads_clips=True,
     min_frame_px=MIN_FRAME_PX,
+    empty_outputs_allowed=EMPTY_OUTPUTS_ALLOWED,
     launch_variables={"VLLM_WORKER_MULTIPROC_METHOD": "spawn"},
     worker=WORKER_MODULE,
     worker_sources=worker_sources(

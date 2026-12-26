@@ -33,6 +33,8 @@ WORKER_MODULE = "senselab.video.tasks.localize_events.vllm"
 QWEN3_OMNI = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
 MIN_FRAME_PX: Final = 56  # invariant: the side of the pinned processor's min_pixels (3136 = 56 * 56)
 """The smallest frame side the model reads as given; a smaller frame the processor would upsample."""
+EMPTY_OUTPUTS_ALLOWED: Final = 1  # invariant: derivation in config-derivations.md, under vllm_backend.py
+"""How many contract items the model may leave a port empty on in the batch-invariance case."""
 AUDIO_FILLED = "audio_filled_samples"
 """The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 AUDIO_ABSENT = "audio_absent"

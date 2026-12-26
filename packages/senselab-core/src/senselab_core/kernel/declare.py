@@ -513,7 +513,9 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum);
-    `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum); `reads_clips` whether
+    `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum);
+    `empty_outputs_allowed` how many of the batch-invariance case's items may leave an output port empty (every item
+    fills every port by default); `reads_clips` whether
     it reads a clip (a `Video` with a span) as its span, which the runtime refuses it otherwise. `input_types` names,
     by input port, the concrete kernel type it reads through a port the task declares as a protocol. `supports`
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
@@ -543,6 +545,7 @@ class BackendSpec(Frozen):
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
     min_frame_px: int | None = Field(default=None, gt=0)
+    empty_outputs_allowed: int = Field(default=0, ge=0)
     reads_clips: bool = False
     input_types: StrMap = FrozenMapping({})
     supports: Supports = FrozenMapping({})

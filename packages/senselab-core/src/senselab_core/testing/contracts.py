@@ -32,7 +32,6 @@ import unittest
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import fields, replace
-from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final, TypeVar
 
@@ -386,8 +385,6 @@ def contract_cases(
 Start = Callable[[TaskSpec, BackendSpec], AbstractContextManager[Any]]
 """Starts a worker of a backend for a task and stops it on exit: what `batch_invariance_cases` runs requests on."""
 
-MIN_FILLED: Final = Fraction(9, 10)  # invariant: derivation in config-derivations.md, under this file
-"""The least share of a batch-invariance case's items that must hold content on each output port, alone."""
 LENGTH_CYCLE: Final = 4  # invariant: item i's audio is (1 + i % 4) contract lengths, so every batch mixes lengths
 """How many audio lengths the items of a batch-invariance case cycle through."""
 
@@ -468,17 +465,16 @@ def _batch_items(
     ]
 
 
-def _check_filled(outputs: Sequence[Mapping[str, Any]]) -> None:
-    """Check that on every output port at least `MIN_FILLED` of the items' `outputs` hold content.
+def _check_filled(outputs: Sequence[Mapping[str, Any]], allowed: int) -> None:
+    """Check that on every output port at most `allowed` of the items' `outputs` are empty.
 
     Raises:
         AssertionError: naming the port and how many items left it empty.
     """
     for port in sorted({port for one in outputs for port in one}):
         empty = sum(1 for one in outputs if not holds_content(one.get(port)))
-        assert (len(outputs) - empty) >= MIN_FILLED * len(outputs), (
-            f"port {port!r} is empty for {empty} of {len(outputs)} items alone; at least {float(MIN_FILLED):.0%} must "
-            "hold content"
+        assert empty <= allowed, (
+            f"port {port!r} is empty for {empty} of {len(outputs)} items alone; the backend allows {allowed}"
         )
 
 
@@ -499,7 +495,7 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
         alone = [worker.run([item], params)[0] for item in items]
         for item, one in zip(items, alone, strict=True):
             assert "outputs" in one, f"item {item['id']} failed alone: {one.get('error')}"
-        _check_filled([one["outputs"] for one in alone])
+        _check_filled([one["outputs"] for one in alone], backend.empty_outputs_allowed)
         for size in sizes:
             batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
             for item, one, many in zip(items, alone, batched, strict=True):

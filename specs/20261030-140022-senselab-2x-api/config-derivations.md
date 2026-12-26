@@ -1547,6 +1547,12 @@ The accuracy the `localize_events` usecase asserts on the synthetic clips, again
 
 0.5, the tIoU at which #636's table counted a reference matched, so a count here reads like one there.
 
+### measured_on
+
+H100: every run the minimums come from ran on an H100 (ORCD jobs 34600596, 34603353, 34613030, 34617770). Greedy
+decoding repeated every count across those runs, but another GPU type's kernels may flip tokens on a few windows,
+which no run has measured; on another type the test writes the counts and skips the minimums.
+
 ### point_tolerance_s
 
 1 s: a predicted point within 1 s of a reference event's start matches it (`metrics.event_detection` at a 0.1 s step, 10 steps). The interval boundaries the model gives on these clips sit 0.3 to 1 s from the references (ORCD jobs 34512006 and 34513181), so a point closer than that is as good as the model places a boundary.
@@ -1570,13 +1576,12 @@ rule from their run (ORCD job 34613030, H100, at ff2c81ba): square 13, square + 
 (15 and 18 with the `points` paragraph before the rules, job 34607075). The interval conditions of both runs matched
 exactly as in the version 2 runs, the prompt of a call without point labels being unchanged.
 
-## packages/senselab-core/src/senselab_core/testing/contracts.py
+## packages/senselab/src/senselab/video/tasks/localize_events/vllm_backend.py
 
-### MIN_FILLED
+### empty_outputs_allowed
 
-9/10: the batch-invariance case passes only if, on every output port, at least 9 of 10 probe items hold content alone.
-The case proves that an item's output alone equals its output in a batch, for every item; the share keeps it from
-passing vacuously, on outputs that are all empty. Asking every item to fill every port asked more of a generative model
-than it gives: Qwen3-Omni (`video.localize_events/vllm`) filled both ports for 63 of the 64 contract clips, the 64th
-answering only the instant (ORCD jobs 34610828, 34611226, a different clip with each wording). One empty item in ten is
-tolerated; two (80%) fail, as would a backend that answers nothing.
+1: the batch-invariance case passes this backend with at most one contract item leaving a port empty alone, where every
+other backend must fill every port on every item. Every item must still give the same output alone as in a batch.
+Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
+same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
+34610828, 34611226). One is that count; a second empty item fails the case.
