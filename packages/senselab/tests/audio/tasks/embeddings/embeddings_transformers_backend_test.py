@@ -178,7 +178,9 @@ def test_the_model_and_its_extractor_load_at_the_commit_in_float32(monkeypatch: 
 
     monkeypatch.setattr(transformers.AutoModel, "from_pretrained", model_from)
     monkeypatch.setattr(transformers.AutoFeatureExtractor, "from_pretrained", extractor_from)
-    state = tf.load({"model": {"source": "hf", "id": "org/model", "identity": commit}, "device": "cpu"})
+    state = tf.load(
+        {"model": {"source": "hf", "id": "org/model", "identity": commit}, "device": "cpu", "dtype": "float32"}
+    )
     assert seen["model"] == ("org/model", {"revision": commit, "dtype": torch.float32})
     assert seen["extractor"] == ("org/model", {"revision": commit})
     assert state.space == f"org/model@{commit}"

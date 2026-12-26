@@ -1,4 +1,4 @@
-"""The declaration fields the `transformers` backends share: the host env, its devices and requirements."""
+"""The declaration fields the `transformers` backends share: the host env, its devices, precision and requirements."""
 
 from typing import Any
 
@@ -10,6 +10,7 @@ TRANSFORMERS_HOST: dict[str, Any] = {
     "stack": "transformers",
     "env": Env.host(),
     "devices": ("cuda", "cpu"),
+    "precision": {"cuda": "float32", "cpu": "float32"},
     "load_stub": {"stub": True, "device": "cpu"},
     "batch_invariant": True,
     "requirements": ("transformers>=5.8", "torch>=2.4", "numpy"),

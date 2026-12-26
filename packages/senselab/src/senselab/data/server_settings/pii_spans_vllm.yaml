@@ -13,6 +13,8 @@ settings:
   max_model_len: 8192
   # The requests the server runs at once.
   max_num_seqs: 8
+  # The dtype the quantized weights compute in, as the checkpoint's config.json gives it.
+  dtype: bfloat16
   # The KV cache's dtype; auto is the model's own.
   kv_cache_dtype: auto
   # Where generation defaults come from; vllm, so the repository's file does not override greedy sampling.

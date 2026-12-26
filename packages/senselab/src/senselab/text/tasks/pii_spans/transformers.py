@@ -7,29 +7,39 @@ Each item is generated alone. `torch` and `transformers` load when the model is 
 from collections.abc import Mapping
 from typing import Any
 
+from senselab_worker.precision import check_module
+
 from senselab.item_faults import init_model
 from senselab.text.tasks.pii_spans.engine import MAX_NEW_TOKENS, MODEL_ID, State, StubModel, handle
 
 __all__ = ["MODEL_ID", "WORKER_MODULE", "Generator", "handle", "load"]
 
 WORKER_MODULE = "senselab.text.tasks.pii_spans.transformers"
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class Generator:
     """A causal language model and its tokenizer, loaded from the pinned commit of the model."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
-        """Download the snapshot at the model's commit and load the tokenizer and weights from that local copy."""
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
+        """Download the snapshot at the model's commit and load the tokenizer and weights from that local copy.
+
+        `dtype` is what the quantized weights compute in.
+
+        Raises:
+            PrecisionMismatch: the model is not a quantized one that computes in `dtype`.
+        """
+        import torch  # noqa: PLC0415 - loads when the generator is built
         from huggingface_hub import snapshot_download  # noqa: PLC0415 - loads when the generator is built
         from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: PLC0415 - as above
 
         snapshot = snapshot_download(str(model["id"]), revision=str(model["identity"]))
         self.tokenizer: Any = AutoTokenizer.from_pretrained(snapshot)
         self.model: Any = AutoModelForCausalLM.from_pretrained(
-            snapshot, dtype="auto", device_map="auto" if device == "cuda" else device
+            snapshot, dtype=getattr(torch, dtype), device_map="auto" if device == "cuda" else device
         )
         self.model.train(False)
+        check_module(self.model, dtype, str(model["id"]), quantized=True)
 
     def generate(self, prompt: str) -> str:
         """Return the model's greedy answer to `prompt`, at most `MAX_NEW_TOKENS` tokens."""
@@ -46,7 +56,7 @@ class Generator:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -55,4 +65,4 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "transformers")
     if model is None:
         return State(StubModel())
-    return State(Generator(model, str(init.get("device", "cpu"))))
+    return State(Generator(model, str(init.get("device", "cpu")), str(init["dtype"])))

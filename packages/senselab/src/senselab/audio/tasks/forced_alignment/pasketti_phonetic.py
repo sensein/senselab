@@ -18,6 +18,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment import ctc
@@ -72,9 +73,9 @@ class StubModel:
 
 
 class Library:
-    """The pinned WavLM CTC model on one device in float32."""
+    """The pinned WavLM CTC model on one device and in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the model at its commit and load it from that local snapshot.
 
         Raises:
@@ -90,8 +91,8 @@ class Library:
             )
         )
         self.device = device
-        self.model = WavLMForCTC.from_pretrained(path, dtype=torch.float32).to(device).eval()  # type: ignore[arg-type]
-        check_float32(str(self.model.dtype))
+        self.model = WavLMForCTC.from_pretrained(path, dtype=getattr(torch, dtype)).to(device).eval()  # type: ignore[arg-type]
+        check_module(self.model, dtype, str(model["id"]))
         self.extractor = Wav2Vec2FeatureExtractor.from_pretrained(path)
         self.step_samples = step_samples(tuple(self.model.config.conv_stride))
         by_symbol = json.loads((path / "vocab.json").read_text("utf-8"))
@@ -108,22 +109,12 @@ class Library:
             return self.model(inputs["input_values"].to(self.device)).logits[0].float().cpu().numpy()  # type: ignore[no-any-return]
 
 
-def check_float32(dtype: str) -> None:
-    """Check `dtype`, as torch prints it, is float32.
-
-    Raises:
-        ValueError: it is another precision.
-    """
-    if dtype != f"torch.{DTYPE}":
-        raise ValueError(f"pasketti-phonetic runs in {DTYPE} only, the model loaded as {dtype}")
-
-
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
     Raises:
-        ValueError: on an unknown key, a model that is not a pinned hub commit, both `stub` and `model`, or a model
-            that does not load as float32.
+        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        PrecisionMismatch: the model is not in the declared dtype.
     """
     return loaded(init, "pasketti-phonetic", StubModel, Library)
 

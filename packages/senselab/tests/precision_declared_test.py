@@ -1,0 +1,80 @@
+"""Every backend that runs a model declares its precision, and its worker checks the model it built."""
+
+import ast
+import importlib.util
+from pathlib import Path
+
+import pytest
+from senselab_core.kernel.declare import BackendSpec
+from senselab_core.kernel.identity import ModelRef, ResolvedModel
+from senselab_core.runtime.call import packaged
+from senselab_core.runtime.catalogue import CatalogueEntry
+from senselab_core.runtime.precision import precision_of
+
+pytestmark = pytest.mark.contract
+
+CHECKS = {"check_module", "check_precision"}
+
+
+def _served() -> list[tuple[BackendSpec, CatalogueEntry]]:
+    """Return each backend with each catalogue model that names it for its task."""
+    found = packaged()
+    return [
+        (backend, entry)
+        for entry in found.catalogue.entries
+        for task in entry.tasks
+        for backend in found.registry.backends(task)
+        if backend.name in entry.backends
+    ]
+
+
+def _source(module: str) -> Path:
+    spec = importlib.util.find_spec(module)
+    assert spec is not None and spec.origin is not None
+    return Path(spec.origin)
+
+
+def _checks(tree: ast.AST) -> bool:
+    """Tell whether `tree` calls a precision check."""
+    return any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in CHECKS for n in ast.walk(tree))
+
+
+def test_each_backend_of_a_catalogue_model_records_a_precision() -> None:
+    """A call of a catalogue model has a precision on each device of each backend that serves it."""
+    served = _served()
+    assert served
+    for backend, entry in served:
+        model = ResolvedModel(ref=ModelRef.parse(f"{entry.id}@{entry.revision}"), identity=entry.revision)
+        for device in backend.devices:
+            found = precision_of(backend, model, device, packaged().catalogue)
+            assert found == (entry.precision.value if entry.precision else backend.precision[device])
+
+
+def test_only_a_backend_of_a_catalogue_model_declares_a_precision() -> None:
+    """A backend no catalogue model names runs none, and declares no precision."""
+    serving = {(backend.task, backend.name) for backend, _ in _served()}
+    registry = packaged().registry
+    declared = {(b.task, b.name) for t in registry.tasks() for b in registry.backends(t.name) if b.precision}
+    assert declared == serving
+
+
+def test_each_worker_with_a_model_checks_the_model_it_built_and_leaves_no_dtype_to_its_library() -> None:
+    """A worker calls the precision check, or a senselab module it imports does; no `dtype` of its is `auto`.
+
+    A server's dtype is an argument it attests.
+    """
+    for backend in {(b.task, b.name): b for b, _ in _served()}.values():
+        tree = ast.parse(_source(backend.worker).read_text("utf-8"))
+        autos = [
+            k
+            for k in ast.walk(tree)
+            if isinstance(k, ast.keyword) and "dtype" in (k.arg or "")
+            if isinstance(k.value, ast.Constant)
+        ]
+        assert not autos, f"{backend.worker} gives its library a fixed dtype"
+        if backend.server is not None:
+            assert backend.server.settings["dtype"] == backend.precision["cuda"]
+            continue
+        shared = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+        read = [_source(m).read_text("utf-8") for m in shared if m.startswith("senselab.")]
+        assert any(map(_checks, (tree, *map(ast.parse, read)))), f"{backend.worker} checks no precision"

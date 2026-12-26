@@ -299,7 +299,9 @@ def test_backend_decorator_declares_its_spec() -> None:
     """`@backend` registers the spec it builds and sets it on the class."""
     registry = Registry()
     registry.add_task(_task())
-    cls = _declare_backend(registry, models=["org/m"], tunables={"dtype": ["float16", "int8"]}, params=_Beam)
+    cls = _declare_backend(
+        registry, models=["org/m"], precision={"cpu": "float32"}, tunables={"dtype": ["float16", "int8"]}, params=_Beam
+    )
     assert registry.backends("t.measure") == [cls.spec]  # type: ignore[attr-defined]
     assert cls.spec.models == ("org/m",)  # type: ignore[attr-defined]
     assert dict(cls.spec.tunables) == {"dtype": ("float16", "int8")}  # type: ignore[attr-defined]

@@ -62,7 +62,7 @@ for index, frame in enumerate(opened.decode(opened.streams.video[0])):
         break
     if index >= first:
         frames.append(frame.to_ndarray(format="rgb24"))
-encoder = worker.Encoder.pinned({"id": name, "identity": revision}, device)
+encoder = worker.Encoder.pinned({"id": name, "identity": revision}, device, "float32")
 print(json.dumps(encoder.embed(numpy.stack(frames)).astype("float64").tolist()))
 """
 COUNTED = """

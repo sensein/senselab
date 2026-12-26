@@ -88,7 +88,7 @@ def test_session_hello_ready_response_stop(tmp_path: Path) -> None:
 
 @pytest.mark.logic
 def test_a_model_init_is_checked_then_loaded(tmp_path: Path) -> None:
-    """An init naming a model, device and dtype loads once per process, without the launcher's keys; a ref is fatal."""
+    """An init naming a model, device and dtype loads once per process, with each of them; a ref is fatal."""
     loads: list[dict[str, Any]] = []
 
     def load(init: dict[str, Any]) -> object:
@@ -98,12 +98,12 @@ def test_a_model_init_is_checked_then_loaded(tmp_path: Path) -> None:
     model = {"source": "hf", "id": "org/m", "identity": "a" * 40}
     through = checked_load(load, "pkg.backend")
     code, out = _session(
-        tmp_path, [_init(tmp_path, model=model, device="cpu", dtype="default"), _request("a")], load=through
+        tmp_path, [_init(tmp_path, model=model, device="cpu", dtype="float32"), _request("a")], load=through
     )
     assert code == 0 and _replies(out)[0]["outputs"]["state"] == "weights"
-    assert len(loads) == 1 and "dtype" not in loads[0] and loads[0]["model"] == model
-    _session(tmp_path, [_init(tmp_path, device="cpu", dtype="default")], load=through)
-    assert len(loads) == 2 and loads[1].keys() == {"array_dir", "device"}
+    assert len(loads) == 1 and loads[0]["dtype"] == "float32" and loads[0]["model"] == model
+    _session(tmp_path, [_init(tmp_path, device="cpu", dtype="float32")], load=through)
+    assert len(loads) == 2 and "model" not in loads[1]
     code, out = _session(
         tmp_path, [_init(tmp_path, model={**model, "identity": "main"}, device="cpu", dtype="x")], load=through
     )

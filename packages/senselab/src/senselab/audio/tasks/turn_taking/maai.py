@@ -23,6 +23,7 @@ from typing import Any, Final, Literal, NamedTuple, get_args
 import numpy
 from senselab_worker.fake import FakeFaults, injected
 from senselab_worker.faults import ContentFault, InfrastructureFault
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
@@ -59,7 +60,7 @@ VAP_MODE, BACKCHANNEL_MODE = "vap", "bc"
 """MaAI's names of the two models' modes."""
 PASSES = 1 + SPEAKERS
 """The passes over a recording: the projection, and the backchannels of each speaker."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 _UNUSED_IMPORTS = ("pyaudio", "pygame")
 """What `maai.input` imports for microphones and playback; the env leaves them out."""
 
@@ -148,24 +149,28 @@ class Pass(NamedTuple):
 class Models:
     """MaAI's models of staged files on one device, each built when first used."""
 
-    def __init__(self, files: Mapping[str, str], encoder: str, device: str) -> None:
+    def __init__(self, files: Mapping[str, str], encoder: str, device: str, dtype: str) -> None:
         """Hold the paths `staged` returned; build nothing."""
-        self._files, self._encoder, self._device = dict(files), encoder, device
+        self._files, self._encoder, self._device, self._dtype = dict(files), encoder, device, dtype
         self._built: dict[str, Any] = {}
 
     def unbuilt(self) -> "Models":
         """Return the same models with none built."""
-        return Models(self._files, self._encoder, self._device)
+        return Models(self._files, self._encoder, self._device, self._dtype)
 
     def build(self, mode: str, checkpoint: str) -> Any:  # noqa: ANN401 - a `maai.model.Maai`
-        """Return MaAI's `mode` model of the staged `checkpoint`, built on the first call."""
+        """Return MaAI's `mode` model of the staged `checkpoint`, built on the first call.
+
+        Raises:
+            PrecisionMismatch: the model is not in the declared dtype.
+        """
         if checkpoint not in self._built:
             for name in _UNUSED_IMPORTS:
                 sys.modules.setdefault(name, types.ModuleType(name))
             from maai.input import Base  # noqa: PLC0415 - loads when the model is built
             from maai.model import Maai  # noqa: PLC0415 - as above
 
-            self._built[checkpoint] = Maai(
+            built = Maai(
                 mode=mode,
                 lang="en",
                 audio_ch1=Base(),
@@ -176,6 +181,8 @@ class Models:
                 cpc_model=self._encoder,
                 local_model=self._files.get(checkpoint),
             )
+            check_module(built.vap, self._dtype, checkpoint)
+            self._built[checkpoint] = built
         return self._built[checkpoint]
 
     def run(self, given: Pass) -> numpy.ndarray:
@@ -376,7 +383,7 @@ def _at_once(device: str) -> int:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -386,7 +393,7 @@ def load(init: dict[str, Any]) -> State:
     if model is None:
         return State(StubModel())
     device = str(init.get("device", "cpu"))
-    projector = Projector(Models(*staged(model), device), _at_once(device))
+    projector = Projector(Models(*staged(model), device, str(init["dtype"])), _at_once(device))
     projector.warm()
     return State(projector)
 

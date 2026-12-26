@@ -36,15 +36,6 @@ Handle = Callable[[object, list[dict[str, Any]], dict[str, Any]], list[dict[str,
 EXIT_FATAL = 1
 
 
-HOST_KEYS = ("dtype",)
-"""Keys of `init` the host sends for the launcher alone; a backend's `load` never sees them."""
-
-
-def backend_init(init: dict[str, Any]) -> dict[str, Any]:
-    """Return `init` without the launcher's keys (`HOST_KEYS`), as a backend's `load` takes it."""
-    return {k: v for k, v in init.items() if k not in HOST_KEYS}
-
-
 def model_key(backend: str, init: dict[str, Any]) -> ModelKey | None:
     """Return the `ModelKey` `init` names for `backend`: its model's identity, device and dtype; None without.
 
@@ -64,7 +55,7 @@ def model_key(backend: str, init: dict[str, Any]) -> ModelKey | None:
 
 
 def checked_load(load: Load, backend: str) -> Load:
-    """Return `load` given `backend_init(init)`, once the model key `init` names (`model_key`) is checked.
+    """Return `load` given `init`, once the model key `init` names (`model_key`) is checked.
 
     An init naming no model loads directly. The returned load raises `ProtocolError` for a partial or malformed
     model, device or dtype, and `ValueError` when the model identity is not a commit or weights digest.
@@ -74,7 +65,7 @@ def checked_load(load: Load, backend: str) -> Load:
         key = model_key(backend, init)
         if key is not None:
             check_model_key(key)
-        return load(backend_init(init))
+        return load(init)
 
     return through
 

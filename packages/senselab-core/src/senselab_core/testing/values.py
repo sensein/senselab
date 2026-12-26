@@ -826,10 +826,11 @@ def _register_kernel_samples() -> None:
                 devices=("cuda",),
                 batch_invariant=True,
                 server=ServerConfig(settings={"max_num_seqs": 2}),
+                **{"precision": {"cuda": "bfloat16"}, "recorded_precision": True},
             ),
         ],
         invalid_updates=[
-            {"devices": ()},
+            *({"precision": {"cpu": "auto"}}, {"devices": ()}),
             {"server": {"settings": 1}},
             {"output_affecting": ("bogus",)},
             {"env": "host"},

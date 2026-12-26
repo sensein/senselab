@@ -14,6 +14,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment import ctc
@@ -93,9 +94,9 @@ class StubModel:
 
 
 class Library:
-    """MMS-1B-All from a pinned snapshot on one device in float32, with the adapter of one language loaded."""
+    """MMS-1B-All from a pinned snapshot on one device and in one dtype, with the adapter of one language loaded."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the base files at the model's commit and load the base model from that local snapshot."""
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
@@ -105,7 +106,8 @@ class Library:
         self.download = huggingface_hub.snapshot_download
         self.path = self.download(self.name, revision=self.commit, allow_patterns=list(ADAPTER_FILES))
         self.device = device
-        self.model = Wav2Vec2ForCTC.from_pretrained(self.path, dtype=torch.float32).to(device).eval()  # type: ignore[arg-type]
+        self.model = Wav2Vec2ForCTC.from_pretrained(self.path, dtype=getattr(torch, dtype)).to(device).eval()  # type: ignore[arg-type]
+        check_module(self.model, dtype, self.name)
         self.step_samples = math.prod(self.model.config.conv_stride)
         self.adapter: str | None = None
         self.vocabulary: dict[str, int] = {}

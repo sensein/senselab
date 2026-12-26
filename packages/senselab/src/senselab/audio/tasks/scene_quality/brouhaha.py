@@ -16,6 +16,7 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import FakeFaults, injected
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
@@ -33,7 +34,7 @@ RECEPTIVE_FIELD_SAMPLES = 991
 MIN_INPUT_NS = RECEPTIVE_FIELD_SAMPLES * SAMPLE_NS
 COLUMNS = ("vad", "snr", "c50")
 UNITS = ("1", "dB", "dB")
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class StubModel:
@@ -69,7 +70,7 @@ def whole_samples(seconds: float, what: str) -> int:
 class Detector:
     """Brouhaha at the pinned commit of its checkpoint, sliding its trained window over an audio, on one device."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the checkpoint at the commit `model["identity"]` and build the sliding inference on `device`.
 
         Raises:
@@ -83,6 +84,7 @@ class Detector:
 
         checkpoint = hf_hub_download(str(model["id"]), CHECKPOINT, revision=str(model["identity"]))
         network = Model.from_pretrained(checkpoint)
+        check_module(network, dtype, str(model["id"]))
         field = network.receptive_field
         self.step_samples = whole_samples(float(field.step), "frame step")
         if whole_samples(float(field.duration), "receptive field") != RECEPTIVE_FIELD_SAMPLES:
@@ -107,14 +109,14 @@ class State:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, "brouhaha")
-    return State(StubModel() if model is None else Detector(model, str(init.get("device", "cpu"))))
+    return State(StubModel() if model is None else Detector(model, str(init.get("device", "cpu")), str(init["dtype"])))
 
 
 def intervals(values: numpy.ndarray, step_samples: int, samples: int, clock_id: str) -> dict[str, Any]:

@@ -221,7 +221,7 @@ def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Wor
 
 MAX_NAMED = 5
 """The words a note of words left without a span names."""
-INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 """The keys of the `init` a worker of `audio.align` takes."""
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
 """An item and its injected faults to its mono samples and clock id, or a fault."""
@@ -252,11 +252,11 @@ def loaded(
     init: dict[str, Any],
     who: str,
     stub: Callable[[], Any],
-    build: Callable[[Mapping[str, Any], str], Any],
+    build: Callable[[Mapping[str, Any], str, str], Any],
 ) -> State:
-    """Return the worker `who`'s state from `init`: `stub()` under `"stub": True`, else `build(model, device)`.
+    """Return the worker `who`'s state from `init`: `stub()` under `"stub": True`, else `build(model, device, dtype)`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -265,7 +265,7 @@ def loaded(
     model = init_model(init, INIT_KEYS, who)
     if model is None:
         return State(stub())
-    return State(build(model, str(init.get("device", "cpu"))))
+    return State(build(model, str(init.get("device", "cpu")), str(init["dtype"])))
 
 
 def model_bytes(state: State) -> int:

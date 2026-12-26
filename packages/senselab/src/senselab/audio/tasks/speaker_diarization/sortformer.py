@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speaker_diarization.turns import Turns, frame_step_ns, intervals
@@ -31,7 +32,7 @@ MIN_MEL_FRAMES = 2
 """The fewest feature frames the model takes: its per-feature normaliser refuses one, which has no spread."""
 MIN_INPUT_NS = MIN_MEL_FRAMES * MEL_HOP_SAMPLES * NS_PER_S // EXPECTED_RATE
 """The shortest audio, in ns, with `MIN_MEL_FRAMES` feature frames: the model counts `samples // MEL_HOP_SAMPLES`."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 _HINTS = ("num_speakers", "min_speakers", "max_speakers")
 _STUB_SPEAKERS = 2
 
@@ -78,7 +79,7 @@ class StubModel:
 class Model:
     """Sortformer, restored from the `.nemo` file of the pinned commit of the model onto one device."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Fetch the file at the model's commit and restore it.
 
         Raises:
@@ -90,6 +91,7 @@ class Model:
 
         path = hf_hub_download(str(model["id"]), NEMO_FILE, revision=str(model["identity"]))
         loaded = SortformerEncLabelModel.restore_from(restore_path=path, map_location=torch.device(device)).eval()
+        check_module(loaded, dtype, str(model["id"]))
         step = model_step_ns(int(loaded._cfg.encoder.subsampling_factor), float(loaded._cfg.preprocessor.window_stride))  # noqa: SLF001
         if step != FRAME_STEP_NS:
             raise ValueError(f"the model's frame is {step} ns, not the declared {FRAME_STEP_NS} ns")
@@ -118,7 +120,7 @@ class State:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -127,7 +129,7 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "sortformer")
     if model is None:
         return State(StubModel())
-    return State(Model(model, str(init.get("device", "cpu"))))
+    return State(Model(model, str(init.get("device", "cpu")), str(init["dtype"])))
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

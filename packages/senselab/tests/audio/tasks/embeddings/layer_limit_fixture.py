@@ -37,7 +37,9 @@ def main(  # noqa: PLR0913 - the model and its revision, the device, the length,
     `limit` is `unlimited` to drop the worker's length limit, so that a ladder can be measured past it.
     """
     torch = importlib.import_module("torch")
-    state = tf.load({"model": {"source": "hf", "id": model, "identity": revision}, "device": device})
+    state = tf.load(
+        {"model": {"source": "hf", "id": model, "identity": revision}, "device": device, "dtype": "float32"}
+    )
     samples = (numpy.random.default_rng(0).standard_normal(round(float(seconds) * tf.EXPECTED_RATE)) * 0.1).astype(
         numpy.float32
     )

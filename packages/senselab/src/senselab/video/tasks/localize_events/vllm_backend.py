@@ -30,6 +30,7 @@ class VllmParams(EngineParams):
     env=Env.isolated("vllm-video"),
     models=(QWEN3_OMNI,),
     devices=("cuda",),
+    precision={"cuda": "bfloat16"},
     params=VllmParams,
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,

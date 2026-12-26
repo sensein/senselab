@@ -28,7 +28,7 @@ from senselab_core.kernel.signals import (
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io, video_io
-from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
+from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
 from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, FaultRecord, JobRef, Read
@@ -41,11 +41,11 @@ from senselab_core.runtime.execution.outputs import (
     read_port,
     value_clocks,
 )
-from senselab_core.runtime.execution.workers import PRECISION
 from senselab_core.runtime.hardware import host_token, numerics_class
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.network import network_variables
+from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
 
@@ -270,11 +270,15 @@ def job_context(  # noqa: PLR0913 - every input a context records
     `decoder` reads the job's file-backed inputs (`job_decoder`). The numerics are this host's for the placement's
     device; `declared` gives the device kind and precision alone, for a context built where the job is submitted
     rather than run.
+
+    Raises:
+        PrecisionUnknown: as `precision_of`.
     """
+    precision = precision_of(placement.backend, model, placement.device, packaged().catalogue)
     numerics = (
-        {"device_kind": placement.device.partition(":")[0], "precision": PRECISION}
+        {"device_kind": placement.device.partition(":")[0], "precision": precision}
         if declared
-        else numerics_class(host_hardware(profile.sizing.device_query_s), placement.device, PRECISION)
+        else numerics_class(host_hardware(profile.sizing.device_query_s), placement.device, precision)
     )
     return ExecutionContext(
         **env_fields(placement, env, expected, network_variables(profile.network)),

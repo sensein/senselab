@@ -39,7 +39,7 @@ def _median_seconds(forward: Callable[[], object], context: Callable[[], Abstrac
 @pytest.mark.parametrize("model", [tf.WAV2VEC2_MODEL, tf.WHISPER_MODEL])
 def test_the_cost_of_the_forward_without_tf32(model: str, layers: str) -> None:
     """Print the median time of one forward over 30 s with TF32 off (the worker's) and with the process's own flags."""
-    encoder = tf.Encoder.pinned({"id": model, "identity": CATALOGUE.entry(model).revision}, "cuda")
+    encoder = tf.Encoder.pinned({"id": model, "identity": CATALOGUE.entry(model).revision}, "cuda", "float32")
     samples = (numpy.random.default_rng(0).standard_normal(SECONDS * tf.EXPECTED_RATE) * 0.1).astype(numpy.float32)
     inputs = encoder.extractor(samples, sampling_rate=tf.EXPECTED_RATE, return_tensors="pt")
     features = inputs[encoder.extractor.model_input_names[0]].to("cuda")

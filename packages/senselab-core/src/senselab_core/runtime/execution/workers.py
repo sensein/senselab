@@ -8,7 +8,6 @@ from typing import Any, ClassVar, Protocol, TypeVar
 
 from senselab_worker.faults import FaultClass, at_load, classification
 from senselab_worker.model_key import ModelKey
-from senselab_worker.serve import backend_init
 
 from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.declare import BackendSpec
@@ -17,15 +16,13 @@ from senselab_core.runtime.call import packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.host_worker import HostWorker, Tally
 from senselab_core.runtime.locks import LeaseLost, LeaseTimeout
+from senselab_core.runtime.precision import NO_MODEL, dtype_of
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import (
     VllmServer,
     expected_attestation,
 )
 from senselab_core.runtime.worker_client import WorkerClient
-
-PRECISION = "default"
-"""The precision a job records: the backend's own; no backend declares another yet."""
 
 Worker = HostWorker | WorkerClient
 """A worker a job is sent to: in this process, or a worker process."""
@@ -124,12 +121,16 @@ def service_of(backend: BackendSpec, model: ResolvedModel | None) -> Attestation
     return expected_of(backend, packaged().env_lock(backend), model)
 
 
-def worker_init(device: str, model: ResolvedModel | None) -> dict[str, Any]:
-    """Return a worker's init: the device, the dtype (`PRECISION`) and, with a model, its source, id and identity."""
-    init: dict[str, Any] = {"device": device, "dtype": PRECISION}
-    if model is not None:
-        init["model"] = {"source": model.ref.source, "id": model.ref.id, "identity": model.identity}
-    return init
+def worker_init(backend: BackendSpec, model: ResolvedModel | None, device: str) -> dict[str, Any]:
+    """Return a worker's init: the device and, with a model, its source, id and identity and its dtype (`dtype_of`).
+
+    Raises:
+        PrecisionUnknown: as `dtype_of`.
+    """
+    if model is None:
+        return {"device": device}
+    named = {"source": model.ref.source, "id": model.ref.id, "identity": model.identity}
+    return {"device": device, "dtype": dtype_of(backend, device), "model": named}
 
 
 _SERVERS: dict[str, Tally] = {}
@@ -151,14 +152,14 @@ def server_worker(backend: BackendSpec, init: dict[str, Any], server: Server) ->
     instance = value_digest("server", {"url": server.url, "attestation": _attested(server)})
     with _SERVERS_LOCK:
         tally = _SERVERS.setdefault(instance, Tally())
-    return HostWorker(backend.worker, init={**backend_init(init), "server": server}, size_of=lambda _: 0, tally=tally)
+    return HostWorker(backend.worker, init={**init, "server": server}, size_of=lambda _: 0, tally=tally)
 
 
 def host_model_key(backend: BackendSpec, env: EnvHandle, model: ResolvedModel | None, device: str) -> ModelKey:
     """Return the key naming a host backend's state, as (backend code, identity, device, dtype).
 
     The backend code is `<name>:<worker module>@<version>`. The identity is the model's; without a model it is the
-    digest of the backend's task, name, version and env.
+    digest of the backend's task, name, version and env, and the dtype is `NO_MODEL`.
     """
     identity = (
         model.identity
@@ -167,7 +168,8 @@ def host_model_key(backend: BackendSpec, env: EnvHandle, model: ResolvedModel | 
             "backend", {"task": backend.task, "name": backend.name, "version": backend.version, "env": env.python}
         )
     )
-    return (f"{backend.name}:{backend.worker}@{backend.version}", identity, device, PRECISION)
+    dtype = NO_MODEL if model is None else dtype_of(backend, device)
+    return (f"{backend.name}:{backend.worker}@{backend.version}", identity, device, dtype)
 
 
 def loaded(start: Callable[[], Started]) -> Started:

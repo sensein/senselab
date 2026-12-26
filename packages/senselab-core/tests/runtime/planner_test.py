@@ -46,6 +46,7 @@ from senselab_core.runtime.planner import (
     plan,
     resolve,
 )
+from senselab_core.runtime.precision import PrecisionUnknown
 from senselab_core.runtime.profiles import ExecutionProfile, NoDevice
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 from senselab_core.testing.calibration_samples import UNIT, observation
@@ -110,6 +111,7 @@ def _backend(name: str, task: TaskSpec, devices: tuple[str, ...] = ("cpu",), env
         batch_invariant=True,
         worker=fake.WORKER_MODULE,
         load_stub={},
+        precision=dict.fromkeys(devices, "float32"),
     )
 
 
@@ -549,6 +551,17 @@ def test_gpu_only_node_without_gpu_class_fails_naming_node() -> None:
     placed = _plan(_call(GPU_ONLY), _records("x"), execution=CLUSTERS["cluster"]).placement.nodes[CALL_NODE]
     assert (placed.device, placed.resource_class, placed.partition) == ("cuda", "gpu:h100", "cluster-gpu")
     assert _plan(_call(GPU_ONLY), _records("x"), hardware=GPU).placement.nodes[CALL_NODE].resource_class == "gpu"
+
+
+@pytest.mark.logic
+def test_a_model_whose_precision_is_not_known_is_refused_at_plan_time_naming_the_node() -> None:
+    """A placed backend that would run a model in a precision it does not declare is refused before any run."""
+    registry = Registry()
+    registry.add_task(SCORE)
+    registry.add_backend(_backend("alpha", SCORE).model_copy(update={"precision": {}}))
+    _use(registry=registry)
+    with pytest.raises(PrecisionUnknown, match="node 'call'.*declares no precision"):
+        _plan(_call(), _records("x"))
 
 
 @pytest.mark.logic

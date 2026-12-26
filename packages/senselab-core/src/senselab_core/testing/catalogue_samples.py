@@ -2,7 +2,14 @@
 
 from collections.abc import Callable
 
-from senselab_core.runtime.catalogue import BatchEvidence, InputSource, InputTarget, MaxInput, ModelInput
+from senselab_core.runtime.catalogue import (
+    BatchEvidence,
+    ConfigSource,
+    InputTarget,
+    MaxInput,
+    ModelInput,
+    ModelPrecision,
+)
 
 Register = Callable[..., None]
 """`values.register_samples`."""
@@ -26,7 +33,7 @@ def batch_evidence(**changed: object) -> BatchEvidence:
 
 def input_target(value: int | float | tuple[int, int] | str, key: str = "k") -> InputTarget:
     """Return a target of `value` read from `key` of a processor config."""
-    return InputTarget(value=value, source=InputSource(file="preprocessor_config.json", key=key))
+    return InputTarget(value=value, source=ConfigSource(file="preprocessor_config.json", key=key))
 
 
 def register_catalogue_part_samples(register: Register) -> None:
@@ -42,12 +49,20 @@ def register_catalogue_part_samples(register: Register) -> None:
         invalid_updates=[{"sha": "main"}, {"job": ""}, {"verdict": "fail"}, {"env_lock": ""}],
     )
     register(
-        InputSource,
+        ConfigSource,
         lambda: [
-            InputSource(file="preprocessor_config.json", key="sampling_rate"),
-            InputSource(file="a.json", key="b"),
+            ConfigSource(file="preprocessor_config.json", key="sampling_rate"),
+            ConfigSource(file="a.json", key="b"),
         ],
         invalid_updates=[{"file": ""}, {"key": ""}],
+    )
+    register(
+        ModelPrecision,
+        lambda: [
+            ModelPrecision(value="w4a16", source=(ConfigSource(file="config.json", key="quantization_config"),)),
+            ModelPrecision(value="w8a8", source=(ConfigSource(file="config.json", key="dtype"),)),
+        ],
+        invalid_updates=[{"value": "auto"}, {"source": ()}],
     )
     register(
         InputTarget,

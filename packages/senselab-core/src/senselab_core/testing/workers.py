@@ -1,6 +1,7 @@
 """Backend workers on their catalogue models, started as the job engine starts them: in their env, or over a server."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from types import SimpleNamespace
 from typing import Any
 
 from senselab_worker.faults import FaultClass
@@ -9,7 +10,7 @@ from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import packaged
-from senselab_core.runtime.execution.workers import PRECISION, Server, expected_of, server_worker, start_vllm
+from senselab_core.runtime.execution.workers import Server, expected_of, server_worker, start_vllm, worker_init
 from senselab_core.runtime.hardware import probe_hardware, visible_gpus
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.licenses import license_record
@@ -76,22 +77,24 @@ class RealWorkers:
             raise ValueError(f"{task!r} has no backend {name!r}")
         backend = found[0]
         self.close()
-        init: dict[str, Any] = {"device": self.device, "dtype": PRECISION}
         if model_id is not None and model_id not in backend.models:
             raise ValueError(
                 f"backend {name!r} of {task!r} does not declare model {model_id!r}; it declares {backend.models}"
             )
         catalogue = packaged().catalogue
         entry = catalogue.entry(model_id) if model_id else catalogue.backend_entry(backend)
-        if entry is not None:
-            init["model"] = {"source": "hf", "id": entry.id, "identity": entry.revision}
-        env = packaged().open_env(backend, self.profile, self.device)
-        if backend.env.kind == "server":
-            if entry is None:
-                raise ValueError(f"backend {name!r} serves a model through a server, and none is catalogued for it")
-            model = ResolvedModel(
+        model = (
+            None
+            if entry is None
+            else ResolvedModel(
                 ref=ModelRef.parse(f"{entry.id}@{entry.revision}"), identity=entry.revision, license=entry.license
             )
+        )
+        init = worker_init(backend, model, self.device)
+        env = packaged().open_env(backend, self.profile, self.device)
+        if backend.env.kind == "server":
+            if model is None:
+                raise ValueError(f"backend {name!r} serves a model through a server, and none is catalogued for it")
             expected = expected_of(backend, env.lock, model)
             server = start_vllm(backend, env, model, self.profile)
             self.servers.append(server)
@@ -115,3 +118,8 @@ class RealWorkers:
         servers, self.servers = self.servers, []
         for server in servers:
             server.stop()
+
+
+def fake_parameters(dtype: str = "float32") -> Iterator[Any]:
+    """Return what a fake torch module answers for `parameters()`: one floating-point tensor of `dtype`."""
+    return iter([SimpleNamespace(dtype=f"torch.{dtype}", is_floating_point=lambda: True)])

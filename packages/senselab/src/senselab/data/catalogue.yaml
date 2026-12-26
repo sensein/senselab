@@ -1,4 +1,4 @@
-format: catalogue@2.2
+format: catalogue@2.3
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
 # the model is the default of.
@@ -226,6 +226,12 @@ entries:
   backends: [transformers, vllm]
   stacks: [transformers, vllm]
   default_for: [text.pii_spans]
+  # 4-bit weights in every config group; what is not quantized, and the activations, in the config's dtype, bfloat16.
+  precision:
+    value: w4a16
+    source:
+    - {file: config.json, key: quantization_config.config_groups}
+    - {file: config.json, key: dtype}
   license:
     expression: Apache-2.0
     source: google/gemma-4-31B-it-qat-w4a16-ct README.md at 52f3f65bc7a02d555763bc923bd1d9094898219d

@@ -13,7 +13,7 @@ from senselab.text.tasks.pii_spans.engine import MAX_NEW_TOKENS, State, StubMode
 __all__ = ["WORKER_MODULE", "ServerModel", "handle", "load"]
 
 WORKER_MODULE = "senselab.text.tasks.pii_spans.vllm"
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir", "server"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir", "server"})
 SAMPLING = {"temperature": 0, "max_tokens": MAX_NEW_TOKENS}
 
 

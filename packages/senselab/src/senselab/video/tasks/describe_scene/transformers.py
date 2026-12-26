@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy
+from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_model
 from senselab.multimodal.frames import PyAvFrames, StubFrames
@@ -17,23 +18,23 @@ from senselab.video.tasks.describe_scene.describe import Describer, Reply, StubD
 
 WORKER_MODULE = "senselab.video.tasks.describe_scene.transformers"
 BACKEND = "transformers"
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class Model:
-    """A transformers image-text model and its processor on one device: bfloat16 on cuda, float32 elsewhere."""
+    """A transformers image-text model and its processor on one device, in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
-        """Load hub model `model` (`id`, `identity` a 40-hex commit) on `device` in eval mode."""
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
+        """Load hub model `model` (`id`, `identity` a 40-hex commit) on `device` in `dtype`, in eval mode."""
         import torch  # noqa: PLC0415 - loads with the model
         from transformers import AutoModelForImageTextToText, AutoProcessor  # noqa: PLC0415 - as above
 
         name, commit = str(model["id"]), str(model["identity"])
         processors: Any = AutoProcessor  # untyped in some transformers releases
         self.processor = processors.from_pretrained(name, revision=commit)
-        dtype = torch.bfloat16 if device.startswith("cuda") else torch.float32
-        loaded: Any = AutoModelForImageTextToText.from_pretrained(name, revision=commit, dtype=dtype)
+        loaded: Any = AutoModelForImageTextToText.from_pretrained(name, revision=commit, dtype=getattr(torch, dtype))
         self.model = loaded.to(device).eval()
+        check_module(self.model, dtype, name)
         self.device = device
 
     def reply(self, prompt: str, image: numpy.ndarray | None, params: Mapping[str, Any]) -> Reply:
@@ -68,7 +69,7 @@ class State:
 
 
 def load(init: dict[str, Any]) -> State:
-    """Return the worker's state from `init`: `model` pinned by its commit and `device`, or `"stub": True`.
+    """Return the worker's state from `init`: `model` pinned by its commit, `device` and `dtype`, or `"stub": True`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
@@ -76,7 +77,7 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, BACKEND)
     if model is None:
         return State(StubDescriber(), StubFrames())
-    return State(Model(model, str(init.get("device", "cpu"))), PyAvFrames())
+    return State(Model(model, str(init.get("device", "cpu")), str(init["dtype"])), PyAvFrames())
 
 
 def state_bytes(state: State) -> int:

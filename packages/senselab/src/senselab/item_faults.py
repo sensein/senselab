@@ -92,8 +92,8 @@ def init_model(init: Mapping[str, Any], keys: Collection[str], who: str) -> Mapp
     `keys` are the init keys the backend `who` takes.
 
     Raises:
-        ValueError: on an unknown key, a model that is not a hub model pinned by its 40-hex commit, or both `stub`
-            and `model`.
+        ValueError: on an unknown key, a model that is not a hub model pinned by its 40-hex commit, one without the
+            `dtype` it is run in, or both `stub` and `model`.
     """
     unknown = sorted(init.keys() - set(keys))
     if unknown:
@@ -107,6 +107,8 @@ def init_model(init: Mapping[str, Any], keys: Collection[str], who: str) -> Mapp
         raise ValueError(f"{who} loads a hub model, got {model!r}")
     if not COMMIT_HEX.fullmatch(str(model.get("identity"))):
         raise ValueError(f"a model is loaded by its 40-hex commit, never a ref: {model.get('identity')!r}")
+    if not isinstance(init.get("dtype"), str):
+        raise ValueError(f"{who} runs a model in the dtype its backend declares, and init names none")
     return model
 
 

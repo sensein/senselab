@@ -12,6 +12,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.embeddings import memory
@@ -25,7 +26,7 @@ WHISPER_MODEL = "openai/whisper-large-v3"
 EXPECTED_RATE = 16_000
 
 
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 CONV_KERNELS = (10, 3, 3, 3, 3, 2, 2)
 CONV_STRIDES = (5, 2, 2, 2, 2, 2, 2)
 
@@ -86,14 +87,16 @@ class Encoder:
         self.device = device
 
     @classmethod
-    def pinned(cls, model: dict[str, Any], device: str) -> "Encoder":
-        """Return the encoder of the hub model `model` (`id`, `identity` a 40-hex commit) as float32 on `device`."""
+    def pinned(cls, model: dict[str, Any], device: str, dtype: str) -> "Encoder":
+        """Return the encoder of the hub model `model` (`id`, `identity` a 40-hex commit) in `dtype` on `device`."""
         import torch  # noqa: PLC0415 - loads when the encoder is built
         from transformers import AutoFeatureExtractor, AutoModel  # noqa: PLC0415 - as above
 
         name, commit = str(model["id"]), str(model["identity"])
+        loaded = AutoModel.from_pretrained(name, revision=commit, dtype=getattr(torch, dtype))
+        check_module(loaded, dtype, name)
         return cls(
-            AutoModel.from_pretrained(name, revision=commit, dtype=torch.float32),
+            loaded,
             AutoFeatureExtractor.from_pretrained(name, revision=commit),  # type: ignore[no-untyped-call]
             device,
             memory.memory_profile().costs.get(name, {}).get("cuda" if device.startswith("cuda") else "cpu"),
@@ -145,7 +148,7 @@ class Encoder:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True` for the stub model; it may hold `array_dir`.
 
     Raises:
@@ -154,7 +157,10 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "transformers")
     if model is None:
         return State(StubModel(), "stub:transformers")
-    return State(Encoder.pinned(dict(model), str(init.get("device", "cpu"))), f"{model['id']}@{model['identity']}")
+    return State(
+        Encoder.pinned(dict(model), str(init.get("device", "cpu")), str(init["dtype"])),
+        f"{model['id']}@{model['identity']}",
+    )
 
 
 def state_bytes(state: State) -> int:

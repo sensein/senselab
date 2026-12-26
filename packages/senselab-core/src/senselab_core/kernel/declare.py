@@ -525,6 +525,10 @@ def reserved_variable(name: str) -> bool:
     return name in RESERVED_VARIABLE_NAMES or name.startswith(RESERVED_VARIABLE_PREFIXES)
 
 
+FLOAT_DTYPES = frozenset({"float16", "bfloat16", "float32", "float64"})
+"""The dtypes a backend may run a model in, by torch's names."""
+
+
 class BackendSpec(Frozen):
     """A declared implementation of a task.
 
@@ -551,7 +555,10 @@ class BackendSpec(Frozen):
     packaged files its implementation reads (`DataPath`). `device_memory_bytes` is the device memory, in bytes, a GPU
     must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
     much. `launch_variables` are environment variables its worker's process is started with, over the profile's
-    (`launch.worker_variables`), and so enter the worker's launch digest.
+    (`launch.worker_variables`), and so enter the worker's launch digest. `precision` is the torch dtype it runs a
+    model in, by device kind, one for each of `devices` (empty for a backend without a model); its worker is given it
+    and passes it to its library. `recorded_precision` whether it runs quantized checkpoints, whose precision is what
+    the catalogue records of the model, `precision` being the dtype they compute in.
     """
 
     task: NonEmptyStr
@@ -581,6 +588,19 @@ class BackendSpec(Frozen):
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
     device_memory_bytes: int | None = Field(default=None, gt=0)
+    precision: StrMap = FrozenMapping({})
+    recorded_precision: bool = False
+
+    @model_validator(mode="after")
+    def _check_precision(self) -> "BackendSpec":
+        unknown = sorted(set(self.precision.values()) - FLOAT_DTYPES)
+        if unknown:
+            raise ValueError(f"precision names {unknown}, not dtypes of {sorted(FLOAT_DTYPES)}")
+        if self.precision and set(self.precision) != set(self.devices):
+            raise ValueError(f"precision covers {sorted(self.precision)}, not the devices {sorted(self.devices)}")
+        if not self.precision and (self.models or self.recorded_precision):
+            raise ValueError("a backend that declares `models` or `recorded_precision` declares its `precision`")
+        return self
 
     @field_validator("launch_variables")
     @classmethod

@@ -18,6 +18,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import UnsupportedInput
+from senselab_worker.precision import check_module
 
 from senselab.float32 import exact_float32
 from senselab.item_faults import init_model, per_item
@@ -35,7 +36,7 @@ TOO_SHORT: dict[str, Any] = {
     "source": None,
 }
 """The output of an item with fewer frames than a clip."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class StubModel:
@@ -71,15 +72,17 @@ class Encoder:
         )
 
     @classmethod
-    def pinned(cls, model: dict[str, Any], device: str) -> "Encoder":
-        """Return the encoder of the hub model `model` (`id`, `identity` a 40-hex commit) as float32 on `device`."""
+    def pinned(cls, model: dict[str, Any], device: str, dtype: str) -> "Encoder":
+        """Return the encoder of the hub model `model` (`id`, `identity` a 40-hex commit) in `dtype` on `device`."""
         import torch  # noqa: PLC0415 - loads when the encoder is built
         from transformers import AutoModel, AutoVideoProcessor  # noqa: PLC0415 - as above
 
         name, commit = str(model["id"]), str(model["identity"])
         processors: Any = AutoVideoProcessor  # untyped in some transformers releases
+        loaded = AutoModel.from_pretrained(name, revision=commit, dtype=getattr(torch, dtype))
+        check_module(loaded, dtype, name)
         return cls(
-            AutoModel.from_pretrained(name, revision=commit, dtype=torch.float32),
+            loaded,
             processors.from_pretrained(name, revision=commit),
             device,
         )
@@ -114,7 +117,7 @@ class State:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True` for the stub model and the stub frame reader; it may hold `array_dir`.
 
     Raises:
@@ -123,7 +126,7 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "transformers")
     if model is None:
         return State(StubModel(), StubFrames(), "stub:transformers")
-    encoder = Encoder.pinned(dict(model), str(init.get("device", "cpu")))
+    encoder = Encoder.pinned(dict(model), str(init.get("device", "cpu")), str(init["dtype"]))
     return State(encoder, PyAvFrames(), f"{model['id']}@{model['identity']}")
 
 

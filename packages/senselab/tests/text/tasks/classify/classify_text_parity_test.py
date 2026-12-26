@@ -41,7 +41,9 @@ def _device_params() -> list[str]:
 
 def _state(kind: str, device: str = "cpu") -> tf.State:
     entry = CATALOGUE.entry(MODELS[kind])
-    return tf.load({"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": device})
+    return tf.load(
+        {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": device, "dtype": "float32"}
+    )
 
 
 def _run(state: tf.State, texts: Sequence[str], params: Mapping[str, Any]) -> list[tuple[TextSpans, TextSpans]]:

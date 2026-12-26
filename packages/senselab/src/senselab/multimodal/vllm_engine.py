@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Generic, NamedTuple, TypeVar
 
 from senselab_worker.faults import InfrastructureFault
+from senselab_worker.precision import PrecisionMismatch, check_precision
 
 __all__ = [
     "LENGTH_REFUSALS",
@@ -64,8 +65,12 @@ class Generated(NamedTuple):
 class OfflineEngine:
     """vLLM's offline engine over a pinned hub model and its processor, one request at a time, greedy."""
 
-    def __init__(self, model: Mapping[str, Any], settings: Mapping[str, Any]) -> None:
-        """Start the engine of hub model `model` (`id`, `identity` a 40-hex commit) with the engine `settings`."""
+    def __init__(self, model: Mapping[str, Any], dtype: str, settings: Mapping[str, Any]) -> None:
+        """Start the engine of hub model `model` (`id`, `identity` a 40-hex commit) in `dtype` with the `settings`.
+
+        Raises:
+            PrecisionMismatch: the engine runs in another dtype, or the checkpoint is quantized.
+        """
         os.environ["VLLM_USE_FLASHINFER_SAMPLER"] = "1" if settings["flashinfer_sampler"] else "0"
         from transformers import AutoProcessor  # noqa: PLC0415 - loads with the engine
         from vllm import LLM  # noqa: PLC0415 - as above
@@ -74,7 +79,11 @@ class OfflineEngine:
         processors: Any = AutoProcessor  # untyped in some transformers releases
         self.processor = processors.from_pretrained(name, revision=commit)
         engine = {k: v for k, v in settings.items() if k != "flashinfer_sampler"}
-        self.llm = LLM(model=name, revision=commit, tokenizer_revision=commit, seed=0, **engine)
+        self.llm = LLM(model=name, revision=commit, tokenizer_revision=commit, seed=0, dtype=dtype, **engine)
+        built = self.llm.llm_engine.model_config
+        if built.quantization is not None:
+            raise PrecisionMismatch(f"{name} is quantized ({built.quantization}), against what its backend declares")
+        check_precision([built.dtype], dtype, name)
 
     def generate(
         self, request: Mapping[str, Any], schema: Mapping[str, Any], max_new_tokens: int, what: str
@@ -111,10 +120,12 @@ Made = TypeVar("Made")
 class EngineState(Generic[Made]):
     """The engine a worker holds: started once, at the first request, with that request's settings.
 
-    `model` is the pinned hub model, None for the stub. A subclass gives `stub_engine` and `real_engine`.
+    `model` is the pinned hub model and `dtype` what it runs in, None for the stub. A subclass
+    gives `stub_engine` and `real_engine`.
     """
 
     model: Mapping[str, Any] | None
+    dtype: str | None
     engine: Made | None = field(default=None, kw_only=True)
     settings: dict[str, Any] = field(default_factory=dict, kw_only=True)
 
@@ -122,8 +133,8 @@ class EngineState(Generic[Made]):
         """Return the fake stack's engine."""
         raise NotImplementedError
 
-    def real_engine(self, model: Mapping[str, Any], settings: Mapping[str, Any]) -> Made:
-        """Return the engine of `model`, started with `settings`."""
+    def real_engine(self, model: Mapping[str, Any], dtype: str, settings: Mapping[str, Any]) -> Made:
+        """Return the engine of `model`, started in `dtype` with `settings`."""
         raise NotImplementedError
 
     def started(self, settings: Mapping[str, Any]) -> Made:
@@ -132,16 +143,17 @@ class EngineState(Generic[Made]):
         Raises:
             ValueError: if `settings` differ from those it started with: a worker holds one engine.
             ValueError: if the engine refuses its settings (a request's fault, not the infrastructure's).
+            PrecisionMismatch: as `OfflineEngine`.
             EngineStartFailed: if the engine does not start for any other reason, naming the model and the error; the
                 host adds the worker's last output (its engine core's log among it).
         """
         if self.engine is None:
-            if self.model is None:
+            if self.model is None or self.dtype is None:
                 self.engine = self.stub_engine()
             else:
                 try:
-                    self.engine = self.real_engine(self.model, settings)
-                except ValueError:
+                    self.engine = self.real_engine(self.model, self.dtype, settings)
+                except (ValueError, PrecisionMismatch):
                     raise
                 except Exception as error:
                     raise EngineStartFailed(

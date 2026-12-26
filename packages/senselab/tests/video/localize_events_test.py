@@ -1,9 +1,11 @@
 """`video.localize_events` and its backend `vllm`: the reply's validation, the stub worker, keys and contracts."""
 
 import json
+import sys
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -36,6 +38,7 @@ from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, InfrastructureFault, UnsupportedInput
 from senselab_worker.files import clip_wire
+from senselab_worker.precision import PrecisionMismatch
 
 logic = pytest.mark.logic
 
@@ -533,10 +536,42 @@ def test_a_fault_of_one_item_leaves_the_others() -> None:
 def test_an_engine_that_does_not_start_is_an_infrastructure_fault(monkeypatch: pytest.MonkeyPatch) -> None:
     """An engine that fails to start (here: no model files offline) is a typed infrastructure fault naming the model."""
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
-    state = worker.State({"source": "hf", "id": "nobody/none", "identity": "0" * 40}, frames.StubFrames())
+    state = worker.State({"source": "hf", "id": "nobody/none", "identity": "0" * 40}, "bfloat16", frames.StubFrames())
     with pytest.raises(vllm_engine.EngineStartFailed, match="nobody/none") as raised:
         state.started(_params(fps="5")["backend_params"]["settings"])
     assert isinstance(raised.value, InfrastructureFault) and state.engine is None
+
+
+@logic
+@pytest.mark.parametrize(
+    ("dtype", "quantization", "refusal"),
+    [("bfloat16", None, None), ("float16", None, "runs in float16"), ("bfloat16", "awq", "is quantized")],
+)
+def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
+    dtype: str, quantization: str | None, refusal: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """VLLM is given the declared dtype, and an engine that settled on another, or on quantized weights, fails."""
+    given: dict[str, Any] = {}
+
+    def start(**kwargs: Any) -> SimpleNamespace:  # noqa: ANN401 - vLLM's signature
+        given.update(kwargs)
+        settled = SimpleNamespace(dtype=f"torch.{dtype}", quantization=quantization)
+        return SimpleNamespace(llm_engine=SimpleNamespace(model_config=settled))
+
+    vision = SimpleNamespace(vision_config=SimpleNamespace(temporal_patch_size=2))
+    loaded = SimpleNamespace(feature_extractor=SimpleNamespace(sampling_rate=16000), thinker_config=vision)
+    auto = SimpleNamespace(from_pretrained=lambda name, revision: loaded)  # noqa: ARG005
+    monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(AutoProcessor=auto, AutoConfig=auto))
+    monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(LLM=start))
+    monkeypatch.setenv("VLLM_USE_FLASHINFER_SAMPLER", "0")
+    state = worker.State({"source": "hf", "id": "org/m", "identity": "0" * 40}, "bfloat16", frames.StubFrames())
+    settings = _params(fps="5")["backend_params"]["settings"]
+    if refusal is None:
+        assert state.started(settings) is state.engine
+    else:
+        with pytest.raises(PrecisionMismatch, match=refusal):
+            state.started(settings)
+    assert given["dtype"] == "bfloat16"
 
 
 @logic

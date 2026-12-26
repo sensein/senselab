@@ -133,8 +133,9 @@ def served(fake_env: EnvHandle) -> Iterator[Registry]:
     registry = Registry()
     spec = REGISTRY.spec("text.pii_spans")
     registry.add_task(spec)
+    on_cpu = {"devices": ("cpu",), "precision": {"cpu": CONFIG.settings["dtype"]}}
     for backend in REGISTRY.backends("text.pii_spans"):
-        registry.add_backend(backend.model_copy(update={"devices": ("cpu",)}) if backend.name == "vllm" else backend)
+        registry.add_backend(backend.model_copy(update=on_cpu) if backend.name == "vllm" else backend)
     opened = [fake_env]
     previous = use_packaged(
         Packaged(
@@ -203,6 +204,9 @@ def test_call_serves_spans_through_the_server_and_records_its_attestation(
     assert [TEXT[a:b] for a, b in zip(spans.start, spans.end, strict=True)] == ["555-0100"]
     assert spans.label.tolist() == ["CONTACT"] and spans.score is not None and numpy.allclose(spans.score, [0.9])
     assert first.placement.backend.name == "vllm" and first.reused is None
+    assert first.context.numerics["precision"] == "w4a16"
+    [started] = (tmp_path / "fake").glob("*.json")
+    assert "--dtype=bfloat16" in json.loads(started.read_text())["argv"]
     with _server(fake_env, tmp_path) as server:
         assert server.attestation is not None
         assert first.context.driver == server.context_fields()["driver"]
@@ -252,16 +256,17 @@ def test_load_takes_a_pinned_model_with_a_server_or_the_stub() -> None:
     """A model without its running server, a ref, an unknown key and both stub and model are refused."""
     model = {"source": "hf", "id": engine.MODEL_ID, "identity": ENTRY.revision}
     for init in (
-        {"model": model},
-        {"model": {**model, "identity": "main"}, "server": object()},
+        {"model": model, "dtype": "bfloat16"},
+        {"model": model, "server": object()},
+        {"model": {**model, "identity": "main"}, "dtype": "bfloat16", "server": object()},
         {"stub": True, "bogus": 1},
-        {"stub": True, "model": model, "server": object()},
+        {"stub": True, "model": model, "dtype": "bfloat16", "server": object()},
         {},
     ):
         with pytest.raises(ValueError):
             worker.load(init)
     assert isinstance(worker.load({"stub": True}).model, engine.StubModel)
-    assert isinstance(worker.load({"model": model, "server": object()}).model, worker.ServerModel)
+    assert isinstance(worker.load({"model": model, "dtype": "bfloat16", "server": object()}).model, worker.ServerModel)
 
 
 @pytest.mark.contract

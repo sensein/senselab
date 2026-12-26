@@ -25,9 +25,10 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_core.testing.workers import RealWorkers, fake_parameters, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
+from senselab_worker.precision import PrecisionMismatch
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
@@ -184,13 +185,10 @@ def test_pasketti_phonetic_refuses_non_fp32(tmp_path: Path, monkeypatch: pytest.
             _run([fx.item("a", fx.tone())], backend_params={"dtype": dtype})
     assert PaskettiPhoneticParams().dtype == "float32"
     assert "outputs" in _run([fx.item("a", fx.tone())], backend_params={"dtype": "float32"})[0]
-    with pytest.raises(ValueError, match="float32 only"):
-        pp.check_float32("torch.float16")
-    pp.check_float32("torch.float32")
-    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch")
 
     class Half:
-        dtype = torch.float16
+        parameters = staticmethod(lambda: fake_parameters("float16"))
         config = types.SimpleNamespace(conv_stride=(5, 2, 2, 2, 2, 2, 2), vocab_size=2)
 
         @classmethod
@@ -211,8 +209,8 @@ def test_pasketti_phonetic_refuses_non_fp32(tmp_path: Path, monkeypatch: pytest.
     monkeypatch.setitem(
         sys.modules, "transformers", types.SimpleNamespace(WavLMForCTC=Half, Wav2Vec2FeatureExtractor=object)
     )
-    with pytest.raises(ValueError, match="float32 only"):
-        pp.load({"model": {"source": "hf", "id": pp.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    with pytest.raises(PrecisionMismatch, match="runs in float16, not the declared float32"):
+        pp.load({"model": {"source": "hf", "id": pp.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"})
 
 
 @pytest.mark.logic
@@ -220,12 +218,12 @@ def test_the_model_loads_in_float32_from_the_snapshot_of_its_commit_with_its_ste
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The library gets the local snapshot at the pinned commit in float32; step and symbols come from it."""
-    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch")
     (tmp_path / "vocab.json").write_text(json.dumps({"<blank>": 0, "|": 1, "ɛ": 2}))
     calls: list[Any] = []
 
     class Model:
-        dtype = torch.float32
+        parameters = staticmethod(fake_parameters)
         config = types.SimpleNamespace(conv_stride=(5, 2, 2, 2, 2, 2, 4), vocab_size=3)
 
         @classmethod
@@ -254,7 +252,9 @@ def test_the_model_loads_in_float32_from_the_snapshot_of_its_commit_with_its_ste
     monkeypatch.setitem(
         sys.modules, "transformers", types.SimpleNamespace(WavLMForCTC=Model, Wav2Vec2FeatureExtractor=Extractor)
     )
-    state = pp.load({"model": {"source": "hf", "id": pp.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = pp.load(
+        {"model": {"source": "hf", "id": pp.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     assert calls == [
         ("download", pp.MODEL_ID, COMMIT),
         ("model", str(tmp_path), "torch.float32"),

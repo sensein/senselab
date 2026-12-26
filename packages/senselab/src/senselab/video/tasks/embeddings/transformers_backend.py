@@ -16,6 +16,7 @@ _FLOAT32 = "senselab.float32"
     env=Env.isolated("video-transformers"),
     models=(VJEPA2_VITL, VJEPA2_VITG),
     devices=("cuda", "cpu"),
+    precision={"cuda": "float32", "cpu": "float32"},
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     reads_clips=True,
