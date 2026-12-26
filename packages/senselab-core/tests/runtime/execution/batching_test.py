@@ -11,9 +11,11 @@ import numpy
 import pytest
 import soundfile
 from pydantic import ValidationError
+from senselab_core.kernel.absent import UNFITTED
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
@@ -23,12 +25,15 @@ from senselab_core.runtime.execution.batching import (
     BucketGrid,
     job_length_ns,
     job_text_chars,
+    keyed_formation,
 )
 from senselab_core.runtime.execution.executor import JobRef
+from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.job import Job
+from senselab_core.runtime.execution.nodes import node_inputs
 from senselab_core.runtime.fake_backend import EchoParams
 from senselab_core.runtime.keys import MIXED, SINGLE, Call, Placement, call_identity_of, request_components
-from senselab_core.runtime.planner import plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import mit_lock_records
@@ -151,6 +156,61 @@ def test_plan_keys_a_bucketed_node_on_graph_inputs_only(tmp_path: Path) -> None:
         == nodes.plan_keys(same, refs)[("direct", (1,))]
         == keys[("direct", (0,))]
     )
+
+
+def _planned_jobs(task: TaskSpec, backend: str, rows: list[str]) -> tuple[Plan, list[Job], Placement]:
+    """Plan one node of `task` on `backend` over `rows` and form its jobs as the run does."""
+    port, kind = next(iter(task.inputs.items()))
+    graph = Graph(
+        inputs={port: f"list[{kind}]"},
+        nodes=(TaskNode(id="n", task=task.name, task_version="1"),),
+        edges=(Edge(source=f"input.{port}", target=f"n.{port}", kind="map"),),
+        outputs={"value": "n.value"},
+    )
+    records = [Record(id=f"r{i}", inputs={port: ValueInput(value=v)}) for i, v in enumerate(rows)]
+    profile = ExecutionProfile.load("laptop", {"stack_preferences": {task.name: [backend]}})
+    placed = plan(graph, RecordSet(records), config=RunConfig(), execution=profile)
+    bound = {bind_input(port, kind, v)[0]: bind_input(port, kind, v)[1] for v in rows}
+    jobs, placement = fragment_jobs(node_fragment(placed, "n"), placed, bound)
+    return placed, jobs, placement
+
+
+@pytest.mark.logic
+def test_a_text_call_to_a_bucketed_backend_is_single_in_plan_and_run() -> None:
+    """A call with no recording input is `single` in the plan's call identity and the run's key."""
+    placed, jobs, placement = _planned_jobs(TEXT_TASK, "text_bucketed", ["a", "bb"])
+    planned = node_inputs(placed, "n", IdentityPolicy(name="p")).call
+    for job in jobs:
+        picked, unrecorded = keyed_formation(job, placement.backend, GRID)
+        keyed = replace(placement, **request_components(placement.backend, picked))
+        assert (picked, unrecorded) == (SINGLE, None)
+        assert call_identity_of(job.call, keyed) == planned
+    assert planned.batch_formation == SINGLE
+
+
+@pytest.mark.logic
+def test_a_recording_call_to_a_bucketed_backend_keeps_its_buckets(tmp_path: Path) -> None:
+    """Each recording job is sent in its length's bucket and keyed under the grid's class the plan names."""
+    paths = []
+    for i, length in enumerate((SHORT, LONG)):
+        paths.append(str(tmp_path / f"r{i}.wav"))
+        soundfile.write(paths[-1], _audio(length, i).read()[0], RATE)
+    placed, jobs, placement = _planned_jobs(AUDIO_TASK, "bucketed", paths)
+    planned = node_inputs(placed, "n", IdentityPolicy(name="p")).call
+    picked = [keyed_formation(job, placement.backend, GRID)[0] for job in jobs]
+    assert picked == [GRID.formation(SHORT), GRID.formation(LONG)] and planned.batch_formation == GRID.unindexed
+    for job, formation in zip(jobs, picked, strict=True):
+        keyed = replace(placement, **request_components(placement.backend, formation))
+        assert call_identity_of(job.call, keyed) == planned
+
+
+@pytest.mark.logic
+def test_a_recording_job_whose_recording_is_absent_stays_in_its_calls_class() -> None:
+    """A recording call's job with no length is sent in the grid's first bucket, never `single`."""
+    [job] = _jobs([SHORT])
+    gone = replace(job, values={"audio": UNFITTED})
+    assert job_length_ns(gone) is None
+    assert keyed_formation(gone, BUCKETED, GRID) == (GRID.formation(0), None)
 
 
 @pytest.mark.logic

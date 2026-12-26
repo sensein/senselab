@@ -7,7 +7,7 @@ from typing import Any, TypedDict
 
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.dataset_profile import DatasetProfile, keyed_value
-from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity
+from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity, kernel_types
 from senselab_core.kernel.identity import (
     EXACT_SLICE,
     Attestation,
@@ -22,6 +22,7 @@ from senselab_core.kernel.media import Video
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import slice_identity
 from senselab_core.kernel.refused import Refused
+from senselab_core.kernel.signals import Recording
 from senselab_core.runtime.execution.executor import InputRef
 
 
@@ -176,37 +177,47 @@ def keys_bucket(backend: BackendSpec) -> bool:
     return not backend.batch_invariant and "batch_formation" in backend.output_affecting
 
 
-def fixed_formation(backend: BackendSpec) -> str | None:
-    """Return the formation of every request to `backend`: `mixed`, `single`, or None when each job's length picks."""
+def recording_type(declared: str) -> bool:
+    """Whether the port type `declared` is a `Recording` kernel type; a list or a protocol is not."""
+    found = kernel_types().get(declared)
+    return isinstance(found, type) and issubclass(found, Recording)
+
+
+def fixed_formation(backend: BackendSpec, task: TaskSpec) -> str | None:
+    """Return the formation of every request of `task` to `backend`: `mixed`, `single`, or None when a length picks.
+
+    A length picks only when `backend` keys a bucket and reads a recording: an input port of `task` whose type, or the
+    type `backend` reads it as (`input_types`), is a `recording_type`.
+    """
     if backend.batch_invariant:
         return MIXED
-    return None if keys_bucket(backend) else SINGLE
+    reads = (backend.input_types.get(port, declared) for port, declared in task.inputs.items())
+    return None if keys_bucket(backend) and any(recording_type(t) for t in reads) else SINGLE
 
 
-def request_size(backend: BackendSpec, batch_size: int) -> int:
-    """Return the most items per request to `backend` under a placement of `batch_size`: 1 for formation `single`.
+def request_size(backend: BackendSpec, task: TaskSpec, batch_size: int) -> int:
+    """Return the most items per request of `task` to `backend` under a placement of `batch_size`: 1 if `single`.
 
     Raises:
         ValueError: `batch_size` is below 1.
     """
     if batch_size < 1:
         raise ValueError(f"a request holds at least one item, got batch size {batch_size}")
-    return 1 if fixed_formation(backend) == SINGLE else batch_size
+    return 1 if fixed_formation(backend, task) == SINGLE else batch_size
 
 
-def request_components(backend: BackendSpec, formation: str | None = None) -> RequestComponents:
+def request_components(backend: BackendSpec, formation: str | None) -> RequestComponents:
     """Return the batch formation and chunk grid of a request to `backend` of a batch of `formation` (`form_batches`).
 
-    `formation` omitted is the backend's `fixed_formation`. The chunk grid is the backend's.
+    `formation` is None while each job's length picks it (`fixed_formation`). The chunk grid is the backend's.
 
     Raises:
         ValueError: `formation` is not one `backend` is sent in: `mixed` exactly when it is batch-invariant, a bucket
             only when it keys one.
     """
-    if formation is None:
-        formation = fixed_formation(backend)
-    elif backend.batch_invariant != (formation == MIXED) or (
-        formation.startswith(f"{BUCKET}:") and not keys_bucket(backend)
+    if formation is not None and (
+        backend.batch_invariant != (formation == MIXED)
+        or (formation.startswith(f"{BUCKET}:") and not keys_bucket(backend))
     ):
         raise ValueError(f"backend {backend.name!r} is not sent batches of formation {formation!r}")
     return {"batch_formation": formation, "chunk_grid": backend.chunk_grid}

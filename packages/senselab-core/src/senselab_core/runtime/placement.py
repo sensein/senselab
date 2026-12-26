@@ -20,7 +20,7 @@ from senselab_core.kernel.license import License, LicenseConflict, LicenseSet
 from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.hardware import HardwareInfo
-from senselab_core.runtime.keys import Placement, request_components
+from senselab_core.runtime.keys import Placement, fixed_formation, request_components
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, resolve_execution
 
@@ -103,7 +103,8 @@ def place_nodes(
             )
         _check_input_bounds(node, spec, _entry(catalogue, plan.models[node.id]))
         params = _params(node.node, placement.backend, registry)
-        placed[node.id] = replace(placement, backend_params=params, **request_components(placement.backend))
+        formation = fixed_formation(placement.backend, spec)
+        placed[node.id] = replace(placement, backend_params=params, **request_components(placement.backend, formation))
     return placed
 
 

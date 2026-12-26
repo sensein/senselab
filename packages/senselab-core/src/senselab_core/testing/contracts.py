@@ -593,7 +593,7 @@ def _backend_cases(
 
 
 def _output_affecting_produced(task: TaskSpec, backend: BackendSpec) -> None:
-    produced: dict[str, object] = dict(request_components(backend, fixed_formation(backend) or SINGLE))
+    produced: dict[str, object] = dict(request_components(backend, fixed_formation(backend, task) or SINGLE))
     missing = [c for c in backend.output_affecting if produced[c] is None]
     assert not missing, f"{backend.name!r} declares {missing} output-affecting, and no request produces a value for it"
     assert backend.batch_invariant or "batch_formation" in backend.output_affecting, (

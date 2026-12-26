@@ -231,8 +231,9 @@ def node_request_size(placed: Plan, node: str, placement: NodePlacement | None =
     """
     registry = packaged().registry
     record = placed.placement.nodes[node] if placement is None else placement
-    placed_on = placement_of_record(record, node_call(placed, node, registry).task, registry)
-    return request_size(placed_on.backend, placed_on.batch_size)
+    task = node_call(placed, node, registry).task
+    placed_on = placement_of_record(record, task, registry)
+    return request_size(placed_on.backend, task, placed_on.batch_size)
 
 
 def awaiting(placed: Plan) -> list[str]:

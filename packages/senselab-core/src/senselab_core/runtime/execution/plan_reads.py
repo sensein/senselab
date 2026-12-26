@@ -138,4 +138,4 @@ def node_edges(placed: Plan, node: str, estimate: Estimate) -> tuple[float, ...]
     registry = packaged().registry
     call = node_call(placed, node, registry)
     backend = placement_of_record(placed.placement.nodes[node], call.task, registry).backend
-    return bucket_edges(backend, estimate.unit_kind)
+    return bucket_edges(backend, call.task, estimate.unit_kind)
