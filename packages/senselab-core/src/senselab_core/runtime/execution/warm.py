@@ -544,6 +544,8 @@ def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
     return PoolSettings(
         lease=locks.settings(profile.lease, measured),
         poll_s=profile.pool.poll_s,
+        first_poll_s=profile.pool.first_poll_s,
+        poll_cost_factor=profile.pool.poll_cost_factor,
         idle_polls=profile.pool.idle_polls,
         call_timeout=profile.timeouts.request_s,
         target_wall_s=profile.sizing.target_wall_s,

@@ -1022,3 +1022,10 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   `providers.worker_group` therefore starts a `SerialGroup`, a `ProcessGroup` whose `stop` and `members` hold one
   lock: a second stop waits for the first and returns, as a stop of a stopped group does. It goes when pydra's stop is
   thread-safe. A provider close takes at most `stop + kill + join + 1 + settle` seconds (48 s at the defaults).
+
+## Amendment 2026-12-26: polls follow progress (#844)
+
+- pydra's coordinator and workers poll from `pool.first_poll_s` after progress, doubling up to `pool.poll_s`, and wait at
+  least `pool.poll_cost_factor` times their last listing. A call's outcome is reported within about the time the call
+  took. An idle worker still looks for work every `poll_s`, so the first call after a pause longer than that may wait up
+  to `poll_s` for its claim.
