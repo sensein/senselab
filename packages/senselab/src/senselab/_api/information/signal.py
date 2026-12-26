@@ -155,7 +155,7 @@ ABOUT: dict[str, About] = {
                 resolution="The spans as given.",
             ),
         },
-        use="Analysing pieces separately and reporting times in the whole recording.",
+        use="Analyzing pieces separately and reporting times in the whole recording.",
         limits=(
             "Takes the `extents` of `signal.crop`, in order.",
             "A clip without a result adds nothing to `placed`; read `absent` to tell it from a clip where nothing "

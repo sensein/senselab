@@ -51,7 +51,7 @@ environments.
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
   `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
   ported yet.
-- The docs site is organised by the questions a recording answers. Install notes, a quick start that CI runs
+- The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs
   (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
   question index, a page per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
   the declarations, the catalogue and `senselab._api.information` (what each output measures, its units and time

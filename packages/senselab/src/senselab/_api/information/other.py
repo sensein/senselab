@@ -154,7 +154,7 @@ ABOUT: dict[str, About] = {
                 resolution="Sample by sample, on the video's timeline: a time in the audio is that time in the video.",
             )
         },
-        use="Analysing the speech in video recordings with the audio tasks.",
+        use="Analyzing the speech in video recordings with the audio tasks.",
         limits=("A video with no audio stream gives an `Absent` audio, marked with its cause.",),
         backends={"pyav": "The only backend: PyAV, in its own environment."},
     ),
@@ -309,7 +309,7 @@ ABOUT: dict[str, About] = {
         },
         use="Coding the recording environment of many video calls, one chosen frame at a time.",
         limits=(
-            "The values are a language model's judgement and carry no confidence; check them against your own coding.",
+            "The values are a language model's judgment and carry no confidence; check them against your own coding.",
             "Only the first frame of the clip given is described.",
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
@@ -330,7 +330,7 @@ ABOUT: dict[str, About] = {
                 resolution="One vector per clip (64 frames for V-JEPA 2).",
             )
         },
-        use="Clustering, searching or classifying video clips, and features for models of behaviour.",
+        use="Clustering, searching or classifying video clips, and features for models of behavior.",
         limits=("Each clip must be the model's length; window and crop a longer video first.",),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
     ),

@@ -77,7 +77,7 @@ def test_each_entry_names_its_modality_and_the_callables_it_generates() -> None:
 
 @pytest.mark.contract
 def test_each_backend_states_its_licence_devices_and_env_and_each_model_its_licence() -> None:
-    """A backend's devices, env and licence flags and a model's licence come from the declarations and catalogue."""
+    """A backend's devices, env and license flags and a model's license come from the declarations and catalogue."""
     for spec in REGISTRY.tasks():
         entry = _entries()[spec.name]
         for declared, backend in zip(REGISTRY.backends(spec.name), entry["backends"], strict=True):
