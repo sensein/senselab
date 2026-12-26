@@ -192,10 +192,15 @@ def register_absent_read_samples(register: Register) -> None:
         ],
         invalid_updates=[{"cause_class": "other"}, {"cause": ""}, {"port_identity": _OUTPUT}, {"port_hasher": "h"}],
     )
+    dropped = DroppedRead(port="items", position=1, cause_class=_ABSENT.absent.cause_class, cause=_ABSENT.absent.cause)
     register(
         DroppedRead,
-        lambda: [DroppedRead(port="items", positions=(1,)), DroppedRead(port="items", positions=())],
-        invalid_updates=[{"port": ""}, {"positions": (-1,)}],
+        lambda: [
+            dropped,
+            dropped.model_copy(update={"producer": _PRODUCER}),
+            dropped.model_copy(update={"position": None, "unnamed": True}),
+        ],
+        invalid_updates=[{"port": ""}, {"position": -1}, {"cause_class": "other"}, {"cause": ""}],
     )
     register(
         AbsentRead,

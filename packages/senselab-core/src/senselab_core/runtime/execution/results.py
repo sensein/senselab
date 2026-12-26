@@ -488,10 +488,13 @@ def _tracer(placed: Plan, reader: JobReader, run: "Run") -> "Callable[[str, _Sco
 
     @functools.cache
     def opened() -> "RunLineage":
-        from senselab_core.runtime.execution.portable import reading_store  # noqa: PLC0415 - needs pydra
+        from senselab_core.runtime.execution.portable import (  # noqa: PLC0415 - needs pydra
+            StoredContexts,
+            reading_store,
+        )
         from senselab_core.runtime.execution.run_lineage import RunLineage  # noqa: PLC0415 - as above
 
-        return RunLineage(placed, reader, run.run_dir, reading_store(Path(run.store().path)))
+        return RunLineage(placed, reader, run.run_dir, StoredContexts(reading_store(Path(run.store().path))))
 
     def traced(name: str, scope: _Scope) -> "Lineage":
         event = reader.ended(name, scope)

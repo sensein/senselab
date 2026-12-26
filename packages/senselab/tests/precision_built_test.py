@@ -56,7 +56,7 @@ class _Libraries:
 
 @pytest.fixture
 def libraries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Libraries:
-    """Replace every library a worker here builds its model with."""
+    """Replace every library a worker here builds its model with; the snapshot is a converted Whisper."""
     pytest.importorskip("torch")
     made = _Libraries()
     tokenizer = SimpleNamespace(from_pretrained=str)
@@ -73,11 +73,13 @@ def libraries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Libraries:
             "Qwen3ForcedAligner": SimpleNamespace(from_pretrained=made.qwen),
         },
         "crisperwhisper": {"CrisperWhisperModel": made.crisper},
+        "crisperwhisper.converter": {"ensure_ct2_model": None},
     }
     for name, attributes in named.items():
         monkeypatch.setitem(sys.modules, name, SimpleNamespace(**attributes))
-    monkeypatch.setattr(crisperwhisper, "snapshot_time_step_ns", lambda _: 1)
-    monkeypatch.setattr(crisperwhisper, "_converted", lambda path, *_: path)
+    (tmp_path / "preprocessor_config.json").write_text('{"chunk_length": 30}')
+    (tmp_path / "config.json").write_text('{"max_source_positions": 1500}')
+    (tmp_path / "model.bin").touch()
     return made
 
 

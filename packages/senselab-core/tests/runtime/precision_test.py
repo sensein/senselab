@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.declare import BackendSpec, Env
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
-from senselab_core.runtime.call import packaged
+from senselab_core.runtime.call import packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.execution.workers import worker_init
 from senselab_core.runtime.precision import NO_MODEL, PrecisionUnknown, declared_precision, precision_of
@@ -109,11 +109,13 @@ def test_a_precision_is_a_catalogue_2_3_field_with_its_sources() -> None:
         _catalogue(fmt="catalogue@2.2")
 
 
-def test_a_worker_is_told_a_quantized_model_from_one_that_is_not(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_worker_is_told_a_quantized_model_from_one_that_is_not() -> None:
     """A worker's init names its declared precision, and the catalogue's with the model that has one."""
-    held = replace(packaged(), catalogue=_catalogue())
-    monkeypatch.setattr("senselab_core.runtime.execution.workers.packaged", lambda: held)
     backend = _backend(recorded_precision=True, precision={"cuda": "float32/tf32", "cpu": "float32"})
-    packed, plain = (worker_init(backend, _model(*m), "cuda:0") for m in (("packed", PACKED), ("plain", PLAIN)))
+    previous = use_packaged(replace(packaged(), catalogue=_catalogue()))
+    try:
+        packed, plain = (worker_init(backend, _model(*m), "cuda:0") for m in (("packed", PACKED), ("plain", PLAIN)))
+    finally:
+        use_packaged(previous)
     assert packed["dtype"] == plain["dtype"] == "float32/tf32"
     assert packed["model"]["precision"] == "w4a16" and "precision" not in plain["model"]

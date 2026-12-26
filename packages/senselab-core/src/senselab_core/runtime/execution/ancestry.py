@@ -1,6 +1,5 @@
 """The recorded lineage of a stored entry: `ancestry` walks it back to its sources, reading recorded contexts alone."""
 
-import json
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -8,7 +7,7 @@ from typing import Any, Literal, Protocol
 
 from senselab_core.kernel.absent import AbsentClass
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
-from senselab_core.runtime.execution.executor import EntryAddress, Producer
+from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.lineage import (
     READS_FORM,
     AbsentValueRead,
@@ -21,40 +20,21 @@ from senselab_core.runtime.execution.lineage import (
 from senselab_core.runtime.execution.portable import (
     CALL,
     JOB,
-    LINEAGE,
     READS,
-    read_context,
-    recorded_output,
+    DamagedEntry,
     recorded_sections,
+    records,
     stored_context,
 )
-from senselab_core.vendor.pydra.engine.portable.errors import CorruptEntry
-from senselab_core.vendor.pydra.engine.portable.layout import cdir_for
-from senselab_core.vendor.pydra.engine.portable.store import PortableStore
-from senselab_core.vendor.pydra.utils.storagedir import StorageDir
 
 SHOWN = 12
 """The characters of a digest a lineage prints."""
 
 
-@dataclass(frozen=True)
-class Stored:
-    """An entry as a reader names it: its address, and the output identity and lineage digest it must record."""
-
-    entry: EntryAddress
-    outputs: str
-    lineage: str
-
-    @classmethod
-    def of(cls, producer: Producer) -> "Stored":
-        """Return the entry `producer` is an output of."""
-        return cls(producer.entry, producer.outputs, producer.lineage)
-
-
 ReadContext = Callable[[Stored], Mapping[str, Any]]
 """Returns the recorded context of an entry.
 
-Raises `FileNotFoundError` when it does not exist, `CorruptEntry` when what is stored of it is damaged.
+Raises `FileNotFoundError` when it does not exist, `DamagedEntry` when what is stored of it is damaged.
 """
 
 
@@ -326,11 +306,11 @@ def _entry(read: ReadContext, named: Stored) -> tuple[EntryNode | UnrecordedNode
         context = read(named)
     except FileNotFoundError:
         return UnrecordedNode("not-in-store", named.entry), ()
-    except CorruptEntry:
+    except DamagedEntry:
         return UnrecordedNode("damaged", named.entry), ()
     section = recorded_sections(context)
     reads = READS_FORM.validate_python(section[READS])
-    if (recorded_output(context), section[LINEAGE]) != (named.outputs, named.lineage):
+    if not records(context, named.outputs, named.lineage):
         return UnrecordedNode("replaced", named.entry), ()
     if lineage_digest(named.entry, reads) != named.lineage:
         return UnrecordedNode("replaced", named.entry), ()
@@ -347,74 +327,3 @@ def _entry(read: ReadContext, named: Stored) -> tuple[EntryNode | UnrecordedNode
         ended=datetime.fromisoformat(job["ended"]),
     )
     return node, reads
-
-
-class StoredContexts:
-    """Reads the recorded context of an entry of `store`: one read opening `context.json` alone (a `ReadContext`).
-
-    An entry the store moved to its quarantine as damaged, in this read or an earlier one, raises `CorruptEntry`.
-    """
-
-    def __init__(self, store: PortableStore) -> None:
-        """Read from `store`; its quarantine is listed when an entry is first missed."""
-        self.store = store
-        self._aside: list[tuple[str, set[str]]] | None = None
-
-    def __call__(self, named: Stored) -> Mapping[str, Any]:
-        """Return the context of `named`.
-
-        Raises:
-            FileNotFoundError: it is not in the store. CorruptEntry: it is damaged. OSError, ValueError, LookupError:
-                it cannot be read.
-        """
-        try:
-            return read_context(self.store, named.entry)
-        except FileNotFoundError:
-            if self._damaged(named):
-                raise CorruptEntry(f"the entry {_address(named.entry)} was moved aside as damaged") from None
-            raise
-
-    def _damaged(self, named: Stored) -> bool:
-        """Whether a copy of `named` in the quarantine, known by what is left of it, fails a check of the store."""
-        with self.store._open() as root:
-            try:
-                quarantine = root.child(self.store.header.dirs["quarantine"])
-            except FileNotFoundError:
-                return False
-            with quarantine:
-                if self._aside is None:
-                    self._aside = [(e.name, _names(quarantine, e.name)) for e in quarantine.scandir() if e.is_dir()]
-                for name, names in self._aside:
-                    if names & {_address(named.entry), named.lineage}:
-                        with quarantine.child(name) as copy:
-                            try:
-                                entry = named.entry
-                                self.store.format.read(
-                                    copy, entry.checksum, entry.fingerprint, None, self.store.trust, root=root
-                                )
-                            except CorruptEntry:
-                                return True
-        return False
-
-
-def _address(entry: EntryAddress) -> str:
-    return f"{cdir_for(entry.checksum)}/{entry.fingerprint}"
-
-
-def _names(quarantine: StorageDir, name: str) -> set[str]:
-    """Return what the copy `name` in `quarantine` can be known by: its address, its lineage digest, both or neither."""
-    found: set[str] = set()
-    with quarantine.child(name) as copy:
-        for member in ("entry.json", "context.json"):
-            try:
-                with copy.open_read(member) as held:
-                    document = json.loads(held.read())
-                if member == "entry.json":
-                    found.add(
-                        _address(EntryAddress.model_validate({k: document[k] for k in EntryAddress.model_fields}))
-                    )
-                else:
-                    found.add(document["context"][JOB][LINEAGE])
-            except (OSError, ValueError, LookupError, TypeError):
-                continue
-    return found

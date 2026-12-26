@@ -16,19 +16,16 @@ from senselab_core.runtime.execution.ancestry import (
     AbsentNode,
     Followed,
     Lineage,
-    Stored,
-    StoredContexts,
     ancestry,
 )
 from senselab_core.runtime.execution.events import Event
-from senselab_core.runtime.execution.executor import EntryAddress
+from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM, InputRead, ReadRecord
-from senselab_core.runtime.execution.portable import LINEAGE_ATTRIBUTE
+from senselab_core.runtime.execution.portable import LINEAGE_ATTRIBUTE, StoredContexts
 from senselab_core.runtime.execution.records import ELEMENT_ATTRIBUTE
 from senselab_core.runtime.execution.results import JobReader
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import ProvStore
-from senselab_core.vendor.pydra.engine.portable.store import PortableStore
 
 Job = tuple[str, tuple[int, ...]]
 """A job of the run: its node's path and its element."""
@@ -57,12 +54,12 @@ class RunStep:
 class RunLineage:
     """The lineages of the outputs of the run in `run_dir`, of plan `placed`, whose jobs `jobs` holds."""
 
-    def __init__(self, placed: Plan, jobs: JobReader, run_dir: Path, store: PortableStore) -> None:
-        """Read the run's provenance when a lineage is first asked for, and entries from `store`."""
+    def __init__(self, placed: Plan, jobs: JobReader, run_dir: Path, contexts: StoredContexts) -> None:
+        """Read the run's provenance when a lineage is first asked for, and entries from `contexts`."""
         self.placed = placed
         self.jobs = jobs
         self.run_dir = run_dir
-        self.contexts = StoredContexts(store)
+        self.contexts = contexts
 
     @functools.cached_property
     def recorded(self) -> Mapping[Job, Recorded]:

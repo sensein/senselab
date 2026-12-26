@@ -6,6 +6,7 @@ import pwd
 import re
 import socket
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, Literal, TypeVar
 
 from pydantic import (
@@ -282,6 +283,20 @@ class Producer(Frozen):
     lineage: Hex64
     port: NonEmptyStr
     item: Annotated[int, Field(ge=0)] | None = None
+
+
+@dataclass(frozen=True)
+class Stored:
+    """An entry as a reader names it: its address, and the output identity and lineage digest it must record."""
+
+    entry: EntryAddress
+    outputs: str
+    lineage: str
+
+    @classmethod
+    def of(cls, producer: Producer) -> "Stored":
+        """Return the entry `producer` is an output of."""
+        return cls(producer.entry, producer.outputs, producer.lineage)
 
 
 class UpstreamRef(Frozen):

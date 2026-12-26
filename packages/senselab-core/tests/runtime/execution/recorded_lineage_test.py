@@ -16,10 +16,9 @@ from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution import lineage, portable, reads, runner
+from senselab_core.runtime.execution import lineage, portable, reads
 from senselab_core.runtime.execution.executor import EntryAddress, Producer, ResultRef
 from senselab_core.runtime.execution.lineage import READS_FORM
-from senselab_core.runtime.execution.nodes import port_input
 from senselab_core.runtime.execution.provenance_check import activity_key
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.planner import Plan, plan
@@ -258,30 +257,23 @@ def test_a_dropped_member_no_job_stored_has_a_cause_and_no_producer(tmp_path: Pa
     assert (read.position, read.cause, read.producer, read.unnamed) == (0, "unfitted", None, False)
 
 
-def test_a_list_that_was_one_absence_is_recorded_as_dropped_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_list_that_was_one_absence_is_recorded_as_dropped_whole() -> None:
     """One `Absent` pydra read for a port's whole list is one dropped member with no position."""
-    source, given = "t[0].value", reads.Given()
-    entry = EntryAddress(checksum="python-" + "1" * 64, fingerprint="2" * 64)
-    given.absences[source] = Producer(entry=entry, outputs="output:" + "3" * 64, lineage="4" * 64, port="value")
-    cause = "content:unfitted"
-    monkeypatch.setattr(reads, "_absents", lambda *_: iter([PydraAbsent(cause=cause, source=source)]))
-    job: Any = SimpleNamespace(_accepted_absent=[(port_input("items"), WHOLE, cause)])
-    unread: Any = None
-    [found] = reads.dropped_reads(DROPPED, unread, job, given)
-    producer = given.absences[source]
+    entry, cause = EntryAddress(checksum="python-" + "1" * 64, fingerprint="2" * 64), "content:unfitted"
+    producer = Producer(entry=entry, outputs="output:" + "3" * 64, lineage="4" * 64, port="value")
+    held = [PydraAbsent(cause=cause, source="t[0].value")]
+    [found] = reads.dropped_members("items", [(WHOLE, cause)], held, {"t[0].value": producer})
     assert found == lineage.DroppedRead(
         port="items", position=None, cause_class="content", cause="unfitted", producer=producer
     )
 
 
-def test_a_dropped_member_pydra_names_no_source_for_is_unnamed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """When what the list held cannot be paired with what was dropped, the member says its producer is not known."""
-    monkeypatch.setattr(reads, "_absents", lambda *_: iter(()))
-    nodes, edges = [task("t", MAYBE), task("d", DROPPED)], [edge("input.name", "t.maybe", "map")]
-    placed = lineage_plan(nodes, [*edges, edge("t.value", "d.items", "gather")], ["x", "content"])
-    outcome, store = run_plan(placed, tmp_path)
-    [read] = _dropped(store, outcome.results["d"][0])
-    assert (read.position, read.producer, read.unnamed) == (1, None, True)
+def test_a_dropped_member_that_cannot_be_paired_with_what_the_list_held_is_unnamed() -> None:
+    """When what the list held is not what was dropped, the member says its producer is not known."""
+    other = PydraAbsent(cause="content:unfitted", source="t[0].value")
+    for held in ([], [other], [other, other]):
+        [read] = reads.dropped_members("items", [(1, "content:no-speech")], held, {})
+        assert (read.position, read.cause, read.producer, read.unnamed) == (1, "no-speech", None, True)
 
 
 def test_an_execution_and_a_reuse_carry_their_jobs_reads_and_the_entrys_lineage(tmp_path: Path) -> None:
@@ -302,26 +294,44 @@ def test_an_execution_and_a_reuse_carry_their_jobs_reads_and_the_entrys_lineage(
     assert "senselab:storedRun" not in made[0].node()
 
 
-@pytest.mark.parametrize("changed", [False, True])
-def test_a_twin_is_served_only_the_entry_the_first_job_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: bool
+TWINS = (
+    ([task("u", TITLE)], [edge("input.name", "u.title", "map")], ["x", "x"]),
+    (
+        [task("s", SPLIT), task("h", HEAR), task("u", TITLE)],
+        [edge("input.name", "s.spans", "map"), edge("s.segments", "h.audio", "map"), edge("h.value", "u.title")],
+        ["a,a"],
+    ),
+)
+"""Graphs whose two `u` jobs have one key: they read one input, or two jobs' equal values."""
+
+
+@pytest.mark.parametrize(("nodes", "edges", "names"), TWINS, ids=["one-input", "two-producers"])
+def test_a_twin_is_served_the_entry_the_first_job_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nodes: list[Any], edges: list[Any], names: list[str]
 ) -> None:
-    """A second job of one key is served the first's entry; one of another lineage at that address is sent on."""
-    sent: list[Any] = []
+    """A second job of one key is served the first's entry without being sent, whichever job gave what it read."""
+    sent: list[str] = []
     submit = WarmPool.submit
 
     def counted(pool: Any, jobs: Any) -> Any:  # noqa: ANN401 - pydra's
-        sent.extend(jobs)
+        sent.extend(job.name for job in jobs)
         return submit(pool, jobs)
 
     monkeypatch.setattr(WarmPool, "submit", counted)
-    if changed:
-        monkeypatch.setattr(runner, "recorded_lineage", lambda _: "0" * 64)
-    placed = lineage_plan([task("t", TITLE)], [edge("input.name", "t.title", "map")], ["x", "x"])
-    outcome, _ = run_plan(placed, tmp_path)
-    first, second = outcome.results["t"]
+    outcome, _ = run_plan(lineage_plan(nodes, edges, names), tmp_path)
+    first, second = outcome.results["u"]
     assert first.key_digest == second.key_digest and second.entry == first.entry
-    assert len(sent) == 1 + changed
+    assert sent.count("u") == 1
+
+
+def test_a_context_is_of_an_entry_only_with_its_outputs_and_its_lineage(tmp_path: Path) -> None:
+    """An entry of equal outputs made from another history is not the one named."""
+    outcome, store = run_plan(lineage_plan([task("u", TITLE)], [edge("input.name", "u.title", "map")], ["x"]), tmp_path)
+    [ref] = outcome.results["u"]
+    context, other = portable.read_context(store, ref.entry), "0" * 64
+    assert portable.records(context, ref.output_identity, ref.lineage)
+    assert not portable.records(context, ref.output_identity, other)
+    assert not portable.records(context, f"output:{other}", ref.lineage)
 
 
 def test_what_a_job_reads_is_recorded_in_port_order() -> None:

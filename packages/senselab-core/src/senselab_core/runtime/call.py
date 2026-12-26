@@ -225,11 +225,13 @@ class Result:
         """
         from senselab_core.runtime.execution.ancestry import (  # noqa: PLC0415 - needs pydra
             GivenToCall,
-            Stored,
-            StoredContexts,
             ancestry,
         )
-        from senselab_core.runtime.execution.portable import reading_store  # noqa: PLC0415 - as above
+        from senselab_core.runtime.execution.executor import Stored  # noqa: PLC0415 - as above
+        from senselab_core.runtime.execution.portable import (  # noqa: PLC0415 - as above
+            StoredContexts,
+            reading_store,
+        )
 
         result = Stored(self.entry, self.output_identity, self.lineage_digest)
         given = GivenToCall(tuple(sorted(self.given.items())))

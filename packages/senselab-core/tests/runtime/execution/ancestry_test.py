@@ -21,13 +21,11 @@ from senselab_core.runtime.execution.ancestry import (
     EntryNode,
     Lineage,
     SourceNode,
-    Stored,
-    StoredContexts,
     UnrecordedNode,
     ancestry,
 )
 from senselab_core.runtime.execution.calls import call
-from senselab_core.runtime.execution.executor import EntryAddress, Producer, ResultRef
+from senselab_core.runtime.execution.executor import EntryAddress, Producer, ResultRef, Stored
 from senselab_core.runtime.execution.lineage import (
     READS_FORM,
     AbsentValueRead,
@@ -37,6 +35,7 @@ from senselab_core.runtime.execution.lineage import (
     ValueRead,
     lineage_digest,
 )
+from senselab_core.runtime.execution.portable import StoredContexts
 from senselab_core.runtime.execution.run import bind_sources, start
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.portable.layout import cdir_for

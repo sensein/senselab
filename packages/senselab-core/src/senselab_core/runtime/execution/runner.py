@@ -94,8 +94,7 @@ from senselab_core.runtime.execution.portable import (
     keyed_mismatch,
     read_context,
     record_reuse,
-    recorded_lineage,
-    recorded_output,
+    records,
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
@@ -826,7 +825,7 @@ class _Driver:
             context = read_context(self.session.store, first.entry)
         except (OSError, ValueError, LookupError):
             return None
-        if (recorded_output(context), recorded_lineage(context)) != (first.output_identity, first.lineage):
+        if not records(context, first.output_identity, first.lineage):
             return None
         self._served(job, carry, context)
         served = first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})

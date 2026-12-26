@@ -14,6 +14,7 @@ import soundfile
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Graph
+from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime.calibration import (
     Estimate,
     EstimateSource,
@@ -237,17 +238,18 @@ def test_explain_is_measured_when_the_store_has_the_unit(tmp_path: Path) -> None
 
 
 @pytest.mark.logic
-def test_a_unit_holds_the_precision_of_its_call_and_two_precisions_are_two_units(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Measures of one precision are not those of another: a unit's numerics name what `precision_of` gives the call."""
+def test_a_unit_holds_the_precision_of_its_call_and_two_precisions_are_two_units(tmp_path: Path) -> None:
+    """Measures of one precision are not those of another: a unit's numerics name the precision its model runs in."""
     profile = _profile(tmp_path)
     _seen(profile, SEEN)
     placed, _ = _plan(["x"], profile)
+    model = ResolvedModel(ref=ModelRef.parse(f"org/plain@{'a' * 40}"), identity="a" * 40)
+    call = replace(node_call(placed, "a", REGISTRY), model=model)
     units = []
-    for precision in ("float32", "w4a16"):
-        monkeypatch.setattr("senselab_core.runtime.units.precision_of", lambda *_, precision=precision: precision)
-        unit = _resolve(profile, placed)
+    for precision in ("float32", "bfloat16"):
+        backend = _backend(SCORE, precision={"cpu": precision})
+        placement = Placement(backend=backend, backend_params=backend.params.model_validate({}), device="cpu")
+        unit = UnitResolver(profile, hardware=HOST).unit(call, placement)
         assert isinstance(unit, MeasureUnit) and unit.env.numerics["precision"] == precision
         units.append(unit.digest())
     assert units[0] != units[1]
