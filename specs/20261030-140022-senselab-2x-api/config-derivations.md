@@ -416,6 +416,8 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
+`recognizer-agreement@1` is not listed, so every policy hashes it exact: it has no `close` field of its own, only values nested in it that do. The cost is a miss, never a wrong hit.
+
 A frame tolerance (`{close: frames, frames: n}` in comparison.yaml, or the run config's `thresholds.<type>.frames`)
 becomes a `FrameGrid` of `n` frames, resolved per value to the `Grid` of step `n * time_step_ns` and `relative` 0;
 `n = 0` keeps the times exact. A time is an integer, so it takes the integer
@@ -474,6 +476,8 @@ The step a backend writes is read from its model, never written as a literal:
   does: a stack is that many embeddings of one model, and its layer indices and `space` compare exact.
 
 No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
+
+`recognizer-agreement@1` compares only its format by a rule of its own; its measures compare as the `intervals@3` and its `estimate` as the `absent@1` they are.
 
 `accelerometry@1` compares its samples `exact`, not under the run config's `samples` threshold: that threshold is audio's, in full-scale units, and means a different physical tolerance in `g` and in `m/s^2` (see identity_policies.yaml, R-346).
 
@@ -738,6 +742,31 @@ The temporal IoU at which precision, recall and F1 count a detection as a match 
 
 How many frames of the reference's `time_step_ns` two events may be apart and still match when a call gives none: 1, the slack `runtime/data/comparison.yaml` grants a model's event times (`time_ns: {close: frames, frames: 1}`). 1.x's `event_prf` has no default (`tol_s` is required); a call states the tolerance it means.
 
+## packages/senselab/src/senselab/metrics/data/asr_agreement.yaml
+
+Both values are inherited from 1.x (`src/senselab/audio/tasks/speech_to_text_evaluation/data/accuracy_calibration.yaml` at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; derived in `specs/20261017-104000-asr-apple-silicon/design.md` section 5, commit `31b5e8f1a8c0bb83b457424961bc1324ecdd3a06`). **Neither is fitted, or checked, on a transcript of a 2.x backend.**
+
+The rest of that 1.x file, a linear map from these measures to an error rate, is not packaged. It was fitted on two recognisers as 1.x ran them, the task cannot read which call produced a transcript, and no 2.x backend is established to run as they did. `metrics.asr_agreement` therefore predicts no error rate. Restoring it needs #850 (a port that declares a read of its producing call's provenance), #849 (workers record their real precision) and #832 (the refit).
+
+The task holds both transcripts whole, so its memory grows about linearly with their words: 84 MB at the peak for 10,000 words in each, measured once on a loaded laptop, so an upper bound.
+
+### filler_words
+
+Hesitations, removed from both transcripts, since one recogniser writes them and another leaves them out inconsistently. The list is a choice of 1.x, not fitted.
+
+### low_confidence_threshold
+
+0.45: the highest confidence on a 0.05 grid below which the words of 1.x's CrisperWhisper 2.0 turbo were wrong at least half the time (51 % below 0.45, 47 % below 0.50), over 18,082 words of AMI meetings. It sets `low_confidence_fraction` only, and is unfitted for any other recogniser.
+
+## packages/senselab/tests/metrics/asr_agreement_test.py
+
+- **Golden cases** (`data/asr_agreement_1x.json`, written by `benchmarks/asr_agreement_golden_1x.py` in a 1.x checkout at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; a rerun gives the same bytes): 12 pairs, 1.x's measures of random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. The script's vocabulary, gaps, word lengths and shares of words dropped, replaced and scored are choices, not measured: enough to give primaries with and without confidences, spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
+- **`abs=1e-12`** on them: both sides do the same double-precision arithmetic on values of at most a few units or on exact counts, so the bound allows rounding only. It is not a measured tolerance.
+- **`max_size=80`** of the edit-distance property: past 64, so that the bit-parallel row is longer than one machine word.
+- **`extent_s` 1000**: longer than every synthetic transcript, so every word lies in the extent. `PRIMARY`, `SECONDARY` and the span bounds are invented, chosen so that the counts can be checked by hand.
+- **The property that no estimate is given** draws up to 6 words and 3 spans, inside the first 10 s: small choices, enough to give empty, unscored and overlapping cases.
+- **The pinned defaults** are 1.x's, restated so that an edit of the data file fails a test.
+
 ## benchmarks/exit/exit.yaml
 
 ### plan_profiles
@@ -818,7 +847,7 @@ Three synthetic sentences carrying a name, a phone number, an address and a card
 
 ### content
 
-The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). `no-video` (the file has no video stream), `no-frames` (its video stream decodes no frame) and `unreadable` (`ffprobe` cannot read the container), of `video.standardize`: the item cannot have the value, so the absence is a result and is reused. They are the 1.x error codes of those names; `empty-file`, `no-pts`, `encode-failed` and `timeout` are content faults, a failure of the call and not a property of the item, and `ffmpeg-missing` is the env's (an infrastructure fault). A new content cause is a new entry here, not a string a task invents.
+The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `no-verified-producer` (a prediction holds only for the models it was fitted on, and the task cannot read which call produced its input: the `estimate` of `metrics.asr_agreement`), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). `no-video` (the file has no video stream), `no-frames` (its video stream decodes no frame) and `unreadable` (`ffprobe` cannot read the container), of `video.standardize`: the item cannot have the value, so the absence is a result and is reused. They are the 1.x error codes of those names; `empty-file`, `no-pts`, `encode-failed` and `timeout` are content faults, a failure of the call and not a property of the item, and `ffmpeg-missing` is the env's (an infrastructure fault). A new content cause is a new entry here, not a string a task invents.
 
 ### environment
 
@@ -1685,6 +1714,8 @@ samples, up to 8 spans and ramps up to 60 samples, so that spans overlap, touch 
 
 ## packages/senselab/src/senselab/audio/tasks/turn_taking/forms.py
 
-The contract inputs. The projection gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, so
-events are found. `units` cuts the first turn 300 ms short, longer than `min_pause_s`, so there is a pause, and puts the
-other speaker's unit at 20 to 80 ms, inside that turn, so there is a backchannel. All are constructed, none is fitted.
+The contract inputs, on the harness's 1 s of two turns whose boundary lies anywhere from 0.1 to 0.9 s. The projection
+gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, so events are found. `units` starts a 300
+ms pause, longer than `min_pause_s`, a tenth of the span plus half the first turn in: from 0.15 to 0.55 s, so it always
+ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
+at its shortest, so there is a backchannel. All are constructed, none is fitted.

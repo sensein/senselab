@@ -39,6 +39,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.metrics.tasks.interval_detection",
     "senselab.metrics.tasks.event_detection",
     "senselab.metrics.tasks.resample_error",
+    "senselab.metrics.tasks.asr_agreement",
     "senselab.audio.tasks.speech_to_text.huggingface",
     "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
     "senselab.audio.tasks.speech_to_text.qwen_asr_backend",

@@ -22,6 +22,7 @@ from senselab_core.kernel.results import (
     Intervals,
     LayerEmbeddings,
     Metric,
+    RecognizerAgreement,
     TextSpans,
     Transcript,
     Trials,
@@ -37,6 +38,7 @@ def _tag(cls: type[Formatted]) -> str:
 _FORMATTED: tuple[type[Formatted], ...] = (
     Absent,
     TimeMap,
+    RecognizerAgreement,
     Annotation,
     Embedding,
     LayerEmbeddings,

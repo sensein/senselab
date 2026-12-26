@@ -38,11 +38,12 @@ def projection(turns: Intervals) -> Intervals:
 
 
 def units(turns: Intervals) -> Intervals:
-    """Return interpausal units of two `turns`: the first cut 300 ms short, 60 ms by the other inside it, the second."""
-    cut, end = int(turns.end_ns[0]), int(turns.end_ns[1])
+    """Return interpausal units of two `turns` with a 300 ms pause set by the first's end, and 60 ms by the other."""
+    end = int(turns.end_ns[1])
+    pause = end // 10 + int(turns.end_ns[0]) // 2
     return Intervals(
-        start_ns=numpy.array([0, 20 * MS, cut]),
-        end_ns=numpy.array([cut - 300 * MS, 80 * MS, end]),
+        start_ns=numpy.array([0, 20 * MS, pause + 300 * MS]),
+        end_ns=numpy.array([pause, 80 * MS, end]),
         label=turns.label[[0, 1, 1]],
         clock_id=turns.clock_id,
         time_step_ns=turns.time_step_ns,

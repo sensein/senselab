@@ -33,7 +33,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Events, TextSpans, Transcript
+from senselab_core.kernel.results import Events, Intervals, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, ChannelInfo, PlainText, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -781,20 +781,111 @@ def _two_named(audio: Audio) -> Audio:
     )
 
 
+def _as_text(audio: Audio) -> PlainText:
+    """Return a text in place of `audio`: a form of another type than its port's."""
+    return PlainText(content=f"{audio.frames} frames")
+
+
+_CALLS: list[int] = []
+
+
+def _drifting(audio: Audio) -> Audio:
+    """Return `audio` reversed on every other call: a form that is not deterministic."""
+    _CALLS.append(1)
+    return _two_named(audio) if len(_CALLS) % 2 else audio
+
+
+def _constant(audio: Audio) -> Audio:  # noqa: ARG001 - a form that ignores its input
+    """Return one fixed audio whatever the input: a form that makes every item the same."""
+    fixed = from_wire_form(contracts._audio("fixed", "pair"))  # noqa: SLF001
+    assert isinstance(fixed, Audio)
+    return fixed
+
+
+def _frames_100ms(intervals: Intervals) -> Intervals:
+    """Return `intervals` with its times floored to 100 ms frames and no values: the form of a framewise port."""
+    frame = 100_000_000
+    return intervals.model_copy(
+        update={
+            "start_ns": intervals.start_ns // frame * frame,
+            "end_ns": intervals.end_ns // frame * frame,
+            "values": None,
+            "value_names": (),
+            "value_units": (),
+        }
+    )
+
+
+def _formed_task(form: str, ports: dict[str, str] | None = None, port: str = "pair") -> TaskSpec:
+    inputs = ports or {"pair": "Audio", "whole": "Audio"}
+    fields = {"name": "t.formed", "inputs": inputs, "input_forms": {port: f"{__name__}:{form}"}}
+    return _registry(fields, {"task": "t.formed"}).tasks()[0]
+
+
+@pytest.mark.logic
+def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
+    """The audio of one recording with a video is as long as the video, and then in the form its port declares."""
+    spec = _formed_task("_two_named", {"video": "Video", "audio": "Audio"}, "audio")
+    for item in [*contract_items(spec), *contracts._batch_items(spec, 3, None)]:  # noqa: SLF001
+        audio = from_wire_form(item["inputs"]["audio"])
+        assert isinstance(audio, Audio) and [c.name for c in audio.channels] == ["left", "right"]
+        frames = contracts.video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("kind", ["intervals", "events"])
+def test_generated_times_survive_quantising_to_100_ms(kind: str) -> None:
+    """The time an item sets spans the range it is drawn from, so 100 ms frames keep most of 8 items apart."""
+    frames = set()
+    for n in range(8):
+        value = from_wire_form(getattr(contracts, f"_{kind}")(f"i{n}", "pair"))
+        if isinstance(value, Intervals):
+            frames.add(int(_frames_100ms(value).end_ns[0]))
+        else:
+            assert isinstance(value, Events)
+            frames.add(int(value.time_ns[0]) // 100_000_000)
+    assert len(frames) >= 4
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("ids", [["a", "b", "c"], [f"i{n}" for n in range(8)]])
+def test_a_form_that_quantises_time_to_100_ms_is_accepted(ids: list[str]) -> None:
+    """A form may merge some items, as 100 ms frames do; it is refused only when it leaves one value."""
+    spec = _formed_task("_frames_100ms", {"pair": "Intervals"})
+    assert [item["id"] for item in contract_items(spec, ids)] == ids
+
+
+@pytest.mark.logic
+def test_a_form_that_makes_distinct_items_equal_is_refused() -> None:
+    """A form that ignores its input would make a batch of copies, which proves no batch invariance: it is refused."""
+    spec = _formed_task("_constant")
+    with pytest.raises(contracts.InputFormError, match=r"t\.formed: .*_constant of port 'pair' .*apart"):
+        contract_items(spec)
+    with pytest.raises(contracts.InputFormError, match="apart"):
+        contracts._batch_items(spec, 4, None)  # noqa: SLF001
+
+
 @pytest.mark.logic
 def test_every_generated_item_holds_a_port_in_its_declared_form() -> None:
     """`input_forms` makes the port's value of the type's, at each length; a port that declares none is unchanged."""
-    ports = {"pair": "Audio", "whole": "Audio"}
-    fields = {"name": "t.formed", "inputs": ports, "input_forms": {"pair": f"{__name__}:_two_named"}}
-    spec = _registry(fields, {"task": "t.formed"}).tasks()[0]
+    spec = _formed_task("_two_named")
     speech = numpy.arange(1, 4_001, dtype=numpy.float32) / 4_000
     items = [*contract_items(spec), *contracts._batch_items(spec, 4, speech)]  # noqa: SLF001
     sent: list[dict[str, Any]] = [{p: from_wire_form(v) for p, v in i["inputs"].items()} for i in items]
     for values in sent:
-        assert [[c.name for c in values[p].channels] for p in ports] == [["left", "right"], ["ch0"]]
+        assert [[c.name for c in values[p].channels] for p in ("pair", "whole")] == [["left", "right"], ["ch0"]]
         assert values["pair"].frames == values["whole"].frames
     lengths = [values["pair"].frames for values in sent]
     assert lengths == [contracts.AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("form", "match"), [("_as_text", "PlainText, not Audio"), ("_drifting", "deterministic")])
+def test_a_form_of_another_type_or_not_deterministic_is_refused(form: str, match: str) -> None:
+    """A form whose value is not of its port's type, or differs between two calls on one input, is refused by name."""
+    with pytest.raises(contracts.InputFormError, match=rf"t\.formed: .*{form} of port 'pair' .*{match}"):
+        contract_items(_formed_task(form))
 
 
 @pytest.mark.logic
