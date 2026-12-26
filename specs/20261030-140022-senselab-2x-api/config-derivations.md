@@ -2137,7 +2137,9 @@ overrides `preprocessor_config.json`), so 640x360 becomes 640x352 and 1280x720 b
 
 vLLM refuses each whole because its encoder cache holds 25 088 tokens, the largest video it plans for: two steps of 12 544, the most tokens of one image
 (12 845 056 pixels). It does not refuse them for `max_model_len`: the prompt of a 1280x720 video with its sound is 30 792 tokens, measured with the processor
-(job 34683577), under 32 768. `localize_events_env_test.py` counts the tokens with the processor and takes the engine's limit from vLLM's own rule, on a CPU.
+(job 34683577), under 32 768. `localize_events_env_test.py` counts the tokens with the processor on a CPU node. The
+engine's limit is taken from vLLM's own rule on a GPU node, in the split test's file: importing `vllm.multimodal` imports TorchCodec's CUDA build, whose library
+`libnvrtc.so.13` is not found on a CPU node (job 34692550).
 
 The reply must equal the replies to the two halves given as clips, the second moved by the split: they are the same requests, as at 30 fps each instant of
 2 or 6 fps is a frame's time. A split elsewhere sends other frames and sound. An event counts as found when a reply in its own half has both edges within 1 s,

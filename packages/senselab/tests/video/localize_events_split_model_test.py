@@ -16,8 +16,9 @@ from typing import Any
 import localize_split_fixture as split
 import numpy
 import pytest
-from senselab._api.packaged import CATALOGUE  # noqa: F401 - fills the registry
+from senselab._api.packaged import CATALOGUE
 from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
+from senselab.video.tasks.localize_events.vllm import QWEN3_OMNI
 from senselab.video.tasks.localize_events.vllm_backend import VllmParams
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -80,6 +81,24 @@ print(json.dumps([root for _, root in PyAvFrames().roots(video, spans)]))
 """
 
 
+LARGEST_VIDEO = """
+import json
+import sys
+
+from vllm.config import ModelConfig
+from vllm.multimodal import MULTIMODAL_REGISTRY
+
+name, revision, length, limits = json.loads(sys.argv[1])
+config = ModelConfig(
+    model=name, revision=revision, tokenizer_revision=revision, max_model_len=length, limit_mm_per_prompt=limits
+)
+items = {kind: 1 for kind, limit in limits.items() if limit}
+info = MULTIMODAL_REGISTRY.get_processing_info(config)
+print(info.get_mm_max_tokens_per_item(seq_len=length, mm_counts=items)["video"])
+"""
+"""Prints the tokens of the largest video the engine makes room for, by the rule it sizes its encoder cache with."""
+
+
 def _env(python: str | Path, script: str, *given: object) -> str:
     args = [g if isinstance(g, str) else json.dumps(g) for g in given]
     done = subprocess.run(
@@ -133,6 +152,20 @@ def _videos(python: str | Path, where: Path, case: split.Case) -> dict[str, list
         halves = [{**clip_wire(whole, s, r, None), "stamp": whole["stamp"]} for s, r in zip(spans, roots, strict=True)]
         forms[name] = [whole, *halves]
     return forms
+
+
+@pytest.mark.timeout(1800)
+def test_a_whole_video_is_over_the_engines_own_limit_and_its_halves_are_not(real_worker: RealWorkers) -> None:
+    """The engine's encoder cache holds fewer video tokens than a whole video has, and as many as each half's."""
+    [backend] = REGISTRY.backends("video.localize_events")
+    python = packaged().open_env(backend, real_worker.profile, real_worker.device).python
+    settings, entry = VllmParams().settings, CATALOGUE.entry(QWEN3_OMNI)
+    limits = settings.limit_mm_per_prompt.model_dump(mode="json")
+    largest = int(_env(python, LARGEST_VIDEO, [entry.id, entry.revision, settings.max_model_len, limits]))
+    print("largest video:", largest, "tokens")
+    for case in (split.MIDDLE, split.LARGE):
+        whole, *halves = case.video_tokens
+        assert whole > largest >= max(halves), case.size
 
 
 @pytest.mark.timeout(3600)

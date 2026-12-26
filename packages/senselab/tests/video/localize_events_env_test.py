@@ -51,23 +51,6 @@ print(json.dumps({
 }))
 """
 
-LARGEST_VIDEO = """
-import json
-import sys
-
-from vllm.config import ModelConfig
-from vllm.multimodal import MULTIMODAL_REGISTRY
-
-name, revision, length, limits = json.loads(sys.argv[1])
-config = ModelConfig(
-    model=name, revision=revision, tokenizer_revision=revision, max_model_len=length, limit_mm_per_prompt=limits
-)
-items = {kind: 1 for kind, limit in limits.items() if limit}
-info = MULTIMODAL_REGISTRY.get_processing_info(config)
-print(info.get_mm_max_tokens_per_item(seq_len=length, mm_counts=items)["video"])
-"""
-"""Prints the tokens of the largest video the engine makes room for, by the rule it sizes its encoder cache with."""
-
 
 def _processed(  # noqa: PLR0913 - the worker, and the window
     real_worker: RealWorkers, frames: int, height: int, width: int, seconds: float, fps: str = "2"
@@ -101,28 +84,14 @@ def test_the_processor_takes_the_engine_request_of_one_window(real_worker: RealW
 
 @pytest.mark.timeout(1800)
 @pytest.mark.parametrize("case", [split.MIDDLE, split.LARGE], ids=["640x360", "1280x720"])
-def test_a_video_of_the_split_test_is_too_long_for_one_request_and_its_halves_are_not(
-    real_worker: RealWorkers, case: split.Case
-) -> None:
-    """The whole has more video tokens than the engine's encoder cache holds of one video; each half has fewer."""
-    settings = VllmParams().settings
-    limits = settings.limit_mm_per_prompt.model_dump(mode="json")
-    [backend] = REGISTRY.backends("video.localize_events")
-    env = packaged().open_env(backend, real_worker.profile, real_worker.device)
-    entry = CATALOGUE.entry(worker.QWEN3_OMNI)
-    given = json.dumps([entry.id, entry.revision, settings.max_model_len, limits])
-    done = subprocess.run(
-        [str(env.python), "-I", "-c", LARGEST_VIDEO, given], capture_output=True, text=True, check=False, timeout=1800
-    )
-    assert done.returncode == 0, done.stderr[-4000:]
-    largest = int(done.stdout.strip().splitlines()[-1])
+def test_the_processor_makes_the_split_tests_token_counts(real_worker: RealWorkers, case: split.Case) -> None:
+    """A whole video and its halves have the video tokens the case states; the prompt of a half fits the model."""
     width, height = case.size
     lengths = [case.end_s, case.cut_s, case.end_s - case.cut_s]
     whole, *halves = (
         _processed(real_worker, frames, height, width, float(length), case.fps)
         for frames, length in zip(case.sent, lengths, strict=True)
     )
-    assert whole["video_tokens"] > largest
-    for half in halves:
-        assert half["video_tokens"] <= largest
-        assert half["tokens"] + packaged_settings().max_new_tokens < settings.max_model_len
+    assert tuple(found["video_tokens"] for found in (whole, *halves)) == case.video_tokens
+    room = VllmParams().settings.max_model_len - packaged_settings().max_new_tokens
+    assert all(half["tokens"] < room for half in halves)

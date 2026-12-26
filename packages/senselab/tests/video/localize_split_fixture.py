@@ -26,6 +26,14 @@ class Case(NamedTuple):
     """The frames sent for a whole video and for its halves."""
     far_s: tuple[float, ...]
     """When the first video's events away from the cut start, two in each half; the `n`th's are `n / 2` s later."""
+    pair_tokens: int
+    """The video tokens the pinned processor makes of every two frames sent."""
+
+    @property
+    def video_tokens(self) -> tuple[int, int, int]:
+        """The video tokens of a whole video and of its halves; an odd last frame counts as two."""
+        whole, first, second = (-(-frames // 2) * self.pair_tokens for frames in self.sent)
+        return whole, first, second
 
     @property
     def end_s(self) -> Fraction:
@@ -40,5 +48,5 @@ class Case(NamedTuple):
         return {name: [(s, s + EVENT_S) for s in found] for name, found in starts.items()}
 
 
-MIDDLE = Case((640, 360), 1203, "6", Fraction(20), (241, 120, 121), (2.5, 10.0, 27.0, 34.5))
-LARGE = Case((1280, 720), 1239, "2", Fraction(41, 2), (83, 41, 42), (2.5, 10.0, 27.0, 34.5))
+MIDDLE = Case((640, 360), 1203, "6", Fraction(20), (241, 120, 121), (2.5, 10.0, 27.0, 34.5), 220)
+LARGE = Case((1280, 720), 1239, "2", Fraction(41, 2), (83, 41, 42), (2.5, 10.0, 27.0, 34.5), 720)
