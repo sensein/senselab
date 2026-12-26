@@ -1,0 +1,37 @@
+{
+  "question": "private-information",
+  "example": "docs_site/examples/private-information.py",
+  "example_sha256": "283c7ac9252fd5f7da5d74fbef5411f90f0a30f53a2a3804fe6ec63bba24157d",
+  "runs_on": "gpu",
+  "returncode": 0,
+  "stdout": "format='text-spans@1.0' text='content:77e8ddf2f004f6c8e0d0aa1acf6f26460f4f977adfdf14ab6240b79ae56281d9' length=409 start=array([ 13,  26,  46, 101, 125, 139, 176, 207, 236, 265]) end=array([ 24,  40,  56, 114, 137, 165, 202, 212, 247, 276]) label=array(['DATE_TIME', 'PERSON', 'DATE_TIME', 'PERSON', 'CONTACT', 'CONTACT',\n       'LOCATION', 'LOCATION', 'ID', 'PERSON'], dtype='<U9') score=array([1., 1., 1., 1., 1., 1., 1., 1., 1., 1.])\n{\n  \"entities\": [\n    {\n      \"label\": \"DATE\",\n      \"text\": \"14 May 2026\",\n      \"start\": 13,\n      \"end\": 24\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Jordan Ellison\",\n      \"start\": 26,\n      \"end\": 40\n    },\n    {\n      \"label\": \"DATE_OF_BIRTH\",\n      \"text\": \"03/04/1982\",\n      \"start\": 46,\n      \"end\": 56\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Casey Ellison\",\n      \"start\": 101,\n      \"end\": 114\n    },\n    {\n      \"label\": \"PHONE\",\n      \"text\": \"617-555-0142\",\n      \"start\": 125,\n      \"end\": 137\n    },\n    {\n      \"label\": \"EMAIL\",\n      \"text\": \"jordan.ellison@example.com\",\n      \"start\": 139,\n      \"end\": 165\n    },\n    {\n      \"label\": \"ADDRESS\",\n      \"text\": \"42 Maple Lane, Springfield, MA 01105\",\n      \"start\": 176,\n      \"end\": 212\n    },\n    {\n      \"label\": \"ID\",\n      \"text\": \"MRN-0048213\",\n      \"start\": 236,\n      \"end\": 247\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Priya Raman\",\n      \"start\": 265,\n      \"end\": 276\n    }\n  ]\n}\n\n",
+  "stderr_tail": "",
+  "calls": [
+    {
+      "task": "text.pii_spans",
+      "version": "1",
+      "backend": "vllm",
+      "backend_version": "1",
+      "device": "cuda",
+      "env_lock": "2964db41cc32f89a975630f6dc748583a6fc8677d41ab252281698cddab5df8a",
+      "model": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d",
+      "model_given": false,
+      "reused": null
+    }
+  ],
+  "started": "2026-12-26T16:19:53+00:00",
+  "seconds": 372.6,
+  "senselab_commit": "27fbce1cbe217fcc87cbf876931ae58a340f7edb",
+  "source_commit": "27fbce1cbe217fcc87cbf876931ae58a340f7edb",
+  "dirty": false,
+  "dataset": {
+    "repo": "sensein/senselab-examples",
+    "revision": "427e01a65937e8b0996a038afb9178a8ea3b8332"
+  },
+  "platform": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "python": "3.13.14"
+  },
+  "ci_run": null
+}

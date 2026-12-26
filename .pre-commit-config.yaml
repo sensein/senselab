@@ -110,7 +110,7 @@ repos:
   - id: trailing-whitespace
     exclude: ^specs/.*/raw/
   - id: pretty-format-json
-    exclude: ^specs/.*/raw/
+    exclude: ^(specs/.*/raw|docs_site/example_records)/
     args:
     - --autofix
     - --indent=4
