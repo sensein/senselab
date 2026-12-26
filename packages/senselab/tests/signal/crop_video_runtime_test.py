@@ -115,11 +115,12 @@ def test_a_clip_on_a_backend_that_does_not_read_clips_is_refused_before_any_work
 
 @pytest.mark.contract
 def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> None:
-    """The backends of `signal.windows`, `signal.crop` and `video.embeddings` read clips; others read whole files."""
+    """The backends of `signal.windows`, `signal.crop` and the video readers read clips; others read whole files."""
     import senselab.multimodal.tasks.demux.pyav_backend  # noqa: F401, PLC0415 - declares the backend
     import senselab.video.tasks.embeddings.transformers_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.localize_events.vllm_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.standardize.ffmpeg_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.tiles.opencv_backend  # noqa: F401, PLC0415 - as above
     from senselab_core.kernel.declare import REGISTRY  # noqa: PLC0415
 
     declared = {(b.task, b.name): b.reads_clips for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)}
@@ -128,6 +129,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
         ("signal.crop", "pyav"),
         ("video.embeddings", "transformers"),
         ("video.localize_events", "vllm"),
+        ("video.tiles", "opencv"),
     }
 
 

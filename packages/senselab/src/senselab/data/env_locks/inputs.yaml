@@ -114,3 +114,9 @@ envs:
     requirements:
     - vllm==0.32.0
     - av>=19.0.2,<20
+  opencv:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - av>=19.0.2,<20
+    - opencv-python-headless>=4.10,<5

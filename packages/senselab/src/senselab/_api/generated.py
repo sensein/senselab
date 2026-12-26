@@ -60,6 +60,8 @@ import senselab.video.tasks.embeddings.api
 import senselab.video.tasks.embeddings.transformers_backend
 import senselab.video.tasks.localize_events.api
 import senselab.video.tasks.localize_events.vllm_backend
+import senselab.video.tasks.tiles.api
+import senselab.video.tasks.tiles.opencv_backend
 import senselab.labels.tasks.membership
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
@@ -4198,6 +4200,80 @@ class video:
             backend_params=backend_params,
         )(video, audio)
 
+    class Tiles(ConfiguredTask):
+        """The configured, immutable task video.tiles v1 (transform): video -> tiles, layout."""
+
+        name = "video.tiles"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "video.Tiles":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def tiles(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.Tiles` on the inputs: exactly `video.Tiles(model, **params)(...)`."""
+        return _video_Tiles(
+            model,
+            backend_params=backend_params,
+        )(video)
+
 
 _audio_Align = audio.Align
 _audio_Classify = audio.Classify
@@ -4243,3 +4319,4 @@ _text_PiiSpans = text.PiiSpans
 _video_Embeddings = video.Embeddings
 _video_LocalizeEvents = video.LocalizeEvents
 _video_Standardize = video.Standardize
+_video_Tiles = video.Tiles

@@ -13,9 +13,11 @@ __all__ = [
     "Embeddings",
     "LocalizeEvents",
     "Standardize",
+    "Tiles",
     "embeddings",
     "localize_events",
     "standardize",
+    "tiles",
 ]
 
 if TYPE_CHECKING:
@@ -24,9 +26,11 @@ if TYPE_CHECKING:
     Embeddings = _namespace.Embeddings
     LocalizeEvents = _namespace.LocalizeEvents
     Standardize = _namespace.Standardize
+    Tiles = _namespace.Tiles
     embeddings = _namespace.embeddings
     localize_events = _namespace.localize_events
     standardize = _namespace.standardize
+    tiles = _namespace.tiles
 
 
 def __getattr__(name: str) -> Any:

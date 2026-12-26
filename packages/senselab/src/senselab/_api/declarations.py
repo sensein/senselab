@@ -65,6 +65,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.embeddings.transformers_backend",
     "senselab.video.tasks.localize_events.api",
     "senselab.video.tasks.localize_events.vllm_backend",
+    "senselab.video.tasks.tiles.api",
+    "senselab.video.tasks.tiles.opencv_backend",
     "senselab.labels.tasks.membership",
     "senselab.audio.tasks.speaker_enrollment.centroid",
     "senselab.audio.tasks.speaker_similarity.similarity",
