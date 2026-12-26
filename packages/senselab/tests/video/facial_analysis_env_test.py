@@ -41,10 +41,10 @@ TILES = ((4, 182), (644, 182))
 SIZE = (632, 356)
 """The drawn tiles: their left and top, and their width and height."""
 CLOSE = {
-    "cpu": {"deg": 5e-3, "cm": 5e-3, "1": 5e-4, "s": 1e-6},
-    "cuda": {"deg": 1e-2, "cm": 1e-2, "1": 1e-2, "s": 1e-6},
+    "geometry": {"deg": 3e-4, "cm": 0.0, "1": 5e-6, "s": 1e-9},
+    "affect": {"deg": 2e-5, "1": 0.0, "s": 1e-9},
 }
-"""How far from 1.x a measure may be, by the device it ran on and the unit of its column. Landmarks run on the CPU."""
+"""How far from 1.x, on the same device, a measure may be, by table and unit: 0, or the rounding of 1.x's float32."""
 NAMES_1X = {
     **{f"head_t{axis}": f"head_{axis}" for axis in "xyz"},
     "face_w": "face_width",
@@ -446,7 +446,7 @@ def test_the_measures_are_those_of_1x(
         "geometry": [_intervals(faces), _intervals(looks["outputs"]["gaze"])],
         "affect": [runs.rows("video.facial_affect", "affect")],
     }
-    apart, amiss = far_from_1x(found, golden["items"], {"geometry": CLOSE["cpu"], "affect": CLOSE[device]})
+    apart, amiss = far_from_1x(found, golden["items"], CLOSE)
     worst = sorted(apart.items(), key=lambda kv: -kv[1])
     record_property("largest_differences", str(worst))
     print(f"differences from 1.x on {device}, largest first: {worst}")

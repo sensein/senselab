@@ -2023,6 +2023,16 @@ this rate on one laptop. Here it is an upper bound, as for the landmarks.
 
 0.5, a 1.x prior with no reason given; it is also py-feat's default.
 
+### Jumps of single action units
+
+The model (`knn_k` 4) averages each action unit with the four whose features are most like its own. Where the fourth and the
+fifth are almost equally alike, a tiny change of the features takes the other one, and that unit jumps. On the
+photograph's call (90 faces of 20 units, 1800 choices) an H100 against a CPU, or against itself with deterministic settings
+and no TF32, moved the features by about 7e-4 and changed one or two choices: AU14 by 0.030 and AU28 by 0.018 in one
+clip's crops, AU14 by 0.033 in another's. The gaps between the fourth and the fifth were near 1e-5 or less. 1.x does the
+same. Were the other neighbour taken everywhere, the largest move would be 0.068 (AU05). The emotions, valence, arousal,
+gaze and head angles do not read the action units. Two runs of one env on one H100 were equal.
+
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
 
 - `opencv`: `opencv-python-headless` below 5, because OpenCV 5 moves the Haar cascades out of the main package; from 4.10,
@@ -2072,13 +2082,23 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 
 ### Bounds
 
-- `CLOSE`, an absolute difference by unit. On a cluster CPU (job 34667291) all 114 columns were compared. The largest
-  differences from 1.x were 2.1e-3 degrees (`gaze_yaw` of affect) and 2.2e-4 for a measure without unit (`AU25`); for
-  the landmarks and `video.gaze`, 9.5e-5 (`motion_energy`). The `cpu` bounds are about twice the largest, rounded up:
-  5e-3 degrees and 5e-4. The 5e-3 cm of the head position is chosen like the degrees; it was equal there. Times are
-  compared to 1e-6 s, for rounding in float64.
-- `CLOSE["cuda"]`, 1e-2 for each unit but the time, is a **placeholder**: no run on a GPU has been compared. It is for the
-  affect model alone, since the landmarks always run on the CPU.
+- `CLOSE`, an absolute difference from 1.x by table and unit, both sides on one device. The models are given the same bytes and
+  give the same values, so what the affect model gives without a unit, and the head position, must be equal (0). The rest is
+  the rounding of 1.x, which computes in float32 what 2.x computes in float64:
+  - Affect, 2e-5 degrees: 1.x turns radians to degrees in float32, whose step near 180 is 1.5e-5. Seen: 2.4e-6.
+  - Geometry without unit, 5e-6: the eye offset divides coordinates below 1, each rounded by at most 6e-8, by the width of
+    an eye, taken as at least 0.04 of the tile. Seen: 9.0e-7 (`eye_vertical`).
+  - Geometry, 3e-4 degrees: that times `eye_gain_deg`, 60, for `gaze_pitch`. Seen: 5.4e-5. With 1.x's own float32 formulas
+    applied to the faces 2.x found, the angles, eye offsets and mouth were equal to 1.x's.
+  - Times, 1e-9 s: 2.x keeps whole nanoseconds.
+
+  The values seen are from an M1 CPU, all columns, one env for both sides. On an H100 (job 34680862) crops, action units and
+  gaze were equal, and so were two runs of each side.
+- The first bounds were 5e-3 degrees and 5e-4 on a CPU, about twice the largest difference then seen, and they hid a fault: see
+  `FILL_STRIDE` under `tile_rows.py`. An H100 run showed it, because there two action units moved by 0.030 and 0.018. So a
+  bound here is a reason and not a multiple of what was seen.
+- No allowance is made for the jumps of single action units described under `facial_affect.yaml`: on one device both sides
+  make the same choice.
 - 0.9 of the frames that show a face give one, and one frame of delay when a camera goes off: chosen, not measured. The
   delay allows for a tracker that holds a face for a frame.
 - A tile found is at least 0.95 of the drawn side. The border inset takes 0.012 of the short side at each end, so about
@@ -2092,8 +2112,8 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 `FILL_STRIDE` 8: 1.x's. It fills a tile's name label with the mean of every eighth pixel each way, cut to a whole level. The
 mean of all pixels, which this module took at first, gives another level on some frames. On the photograph's call (90
 crops, CPU, 1.x and 2.x in one env) 362,880 of 34,473,600 crop bytes then differed from 1.x's, by one level; the model's
-features moved by up to 2.1e-4, AU25 by 2.0e-4 and the gaze by 0.0033 degrees. With the stride, crops and measures are
-equal.
+features moved by up to 2.1e-4, AU25 by 2.0e-4 and the gaze by 0.0033 degrees. On an H100 (job 34680862) it was 359,856
+bytes, and AU14 moved by 0.030 and AU28 by 0.018, each in one frame. With the stride, crops and measures are equal on both.
 
 ## packages/senselab/src/senselab/video/tile_frames.py
 

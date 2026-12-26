@@ -49,7 +49,7 @@ def test_the_tiles_of_a_synthetic_call_are_those_1x_finds(name: str) -> None:
     columns = list(opencv.TILE_COLUMNS)
     at = [columns.index(c) for c in ("x", "y", "width", "height", "label_height", "confidence")]
     ours = [[*(row[i] for i in at[:5]), tile.rule, row[at[5]]] for row, tile in zip(rows, tiles, strict=True)]
-    assert ours == [[*t[:6], pytest.approx(t[6])] for t in GOLDEN["tiles"][name]]
+    assert ours == [[*t[:6], t[6]] for t in GOLDEN["tiles"][name]]
 
 
 @logic
