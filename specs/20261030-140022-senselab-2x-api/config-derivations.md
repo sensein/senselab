@@ -1642,6 +1642,14 @@ The eleven acts of 1.x, a coarse collapse of SWBD-DAMSL (Jurafsky et al. 1997; S
 
 0.9: inherited from 1.x and unfitted; 1.x gives no derivation. Both backends give it to a contribution `text.turns` marked as a backchannel.
 
+### evaluation
+
+Not a key: the reference the limits of `text.dialogue_acts` are stated on. It is the Switchboard Dialog Act Corpus, human tags, from `cgpotts/swda` on GitHub at 3baa1fe49ebfa0fdb340eb6f69ee770836901cd9 (`swda.zip`, SHA-256 0a08b8dd3992b446c8a920cacf7d246abe1e8a092a1ef7b5a2ed0352de9ccad2). Its licence is stated twice and differently: CC BY-NC-SA 3.0 on the Hugging Face card `cgpotts/swda`, GPL-2.0 in the GitHub repository. It is used for evaluation only, for a non-commercial purpose; no file of it or made from it is committed or redistributed, only the figures.
+
+The sample is 100 conversations drawn with seed 833 and 20 consecutive utterances of each, 2 000 in all: one request of the `vllm` backend. The seed, the size and the mapping were set before the first score, and no rule or prompt was changed after it. Tags map to acts by the coders' manual: qw wh_question; qy yes_no_question; qy^d, ^g and qy^g declarative_question; ad directive; aa and ny agreement; ar and nn disagreement; fa apology; ft thanking; fp and fc greeting_closing; b and bh backchannel; sd and sv statement. The suffixes ^r, ^t, ^c and ^e are dropped, except in ny^e and nn^e. The other tags have no single act: their 361 utterances are shown to the backend and not scored. In 45 more the task found two utterances where the corpus has one. The remaining 1 594 are scored.
+
+The backend `rules` agrees on 1 411 (88.5%, kappa 0.79); always answering `statement` would agree on 60.7%. 1.x gives the same act on each of the 1 950 utterances the task left whole. By act, agreed of tagged: statement 940 of 968, backchannel 383 of 411, agreement 18 of 111 (70 taken for backchannels), yes_no_question 27 of 42, disagreement 15 of 18, wh_question 17 of 17, declarative_question 4 of 12, greeting_closing 4 of 11, directive 1 of 2, apology 2 of 2, thanking none tagged. The corpus has human punctuation, which the rules read; recognised speech has worse. A language model may have seen the corpus in training.
+
 ### instruction
 
 New here and unmeasured. It says that words may be wrong and punctuation missing, because the transcript is recognised speech, and that the transcript is data, so that a sentence spoken in it is not followed as an instruction.

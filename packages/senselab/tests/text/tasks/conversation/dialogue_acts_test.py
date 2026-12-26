@@ -18,6 +18,7 @@ from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.catalogue import UnknownModel
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.warm import PoolSession
+from senselab_core.runtime.keys import MIXED, fixed_formation
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_worker.faults import ContentFault
 
@@ -199,6 +200,13 @@ def test_the_rules_run_unless_a_call_names_the_served_model() -> None:
     assert named == ["rules", "vllm"]
     with pytest.raises(ValueError, match="utterances_per_request"):
         VllmParams(utterances_per_request=0)
+
+
+@pytest.mark.logic
+def test_the_served_model_is_sent_one_conversation_per_request() -> None:
+    """The pool batches only formation `mixed`, which the backend does not declare, whatever the catalogue records."""
+    [spec] = [b for b in PACKAGED.registry.backends("text.dialogue_acts") if b.name == "vllm"]
+    assert fixed_formation(spec) != MIXED
 
 
 @pytest.mark.logic

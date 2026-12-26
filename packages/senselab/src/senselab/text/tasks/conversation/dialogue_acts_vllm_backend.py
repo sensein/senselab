@@ -19,6 +19,6 @@ class VllmParams(BackendParams):
     )
 
 
-@served_backend("text.dialogue_acts", WORKER_MODULE, params=VllmParams, data_sources=SOURCES)
+@served_backend("text.dialogue_acts", WORKER_MODULE, params=VllmParams, data_sources=SOURCES, batch_invariant=False)
 class Vllm:
-    """The catalogue's language model labelling utterances in their context, with greedy decoding."""
+    """The catalogue's language model labelling utterances with greedy decoding, one conversation per request."""

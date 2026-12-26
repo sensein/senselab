@@ -66,6 +66,12 @@ class DialogueActs:
 
     The backend `rules` reads an English lexicon and punctuation; its confidence is the strength of the rule, not a
     probability. The backend `vllm` asks a language model, and runs when `model` names one.
+
+    Limits: on 1 594 human-tagged utterances of 100 telephone conversations (Switchboard Dialog Act Corpus), `rules`
+    gives the human's act to 88.5%, where always answering `statement` gives it to 60.7%. It finds 18 of 111
+    agreements, taking most for backchannels, and 4 of 12 declarative questions. Thanks, apologies and directives were
+    too few to judge. That corpus has human punctuation, which the rules read, so expect less on recognised speech.
+    The model of `vllm` may have seen the corpus in training, so its agreement there may be too high.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}

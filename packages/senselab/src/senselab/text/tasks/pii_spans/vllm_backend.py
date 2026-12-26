@@ -41,9 +41,17 @@ _CONFIG = server_config()
 
 
 def served_backend(
-    task: str, worker: str, *, params: type[BackendParams] = BackendParams, data_sources: tuple[str, ...] = ()
+    task: str,
+    worker: str,
+    *,
+    params: type[BackendParams] = BackendParams,
+    data_sources: tuple[str, ...] = (),
+    batch_invariant: bool = True,
 ) -> Callable[[type], type]:
-    """Return the decorator that declares backend `vllm` of `task`: the served model, asked by the module `worker`."""
+    """Return the decorator that declares backend `vllm` of `task`: the served model, asked by the module `worker`.
+
+    One that is not `batch_invariant` is never batched by the pool: it is sent one item per request.
+    """
     return backend(
         task=task,
         name="vllm",
@@ -57,7 +65,8 @@ def served_backend(
         load_stub={"stub": True, "device": "cpu"},
         server=_CONFIG,
         device_memory_bytes=_CONFIG.settings["device_memory_bytes"],
-        batch_invariant=True,
+        batch_invariant=batch_invariant,
+        output_affecting=() if batch_invariant else ("batch_formation",),
         data_sources=(f"data/server_settings/{SETTINGS_FILE}", *data_sources),
     )
 
