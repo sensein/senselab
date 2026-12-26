@@ -92,8 +92,8 @@ class TaskCall(BaseModel):
     Built from a mapping (`{task, inputs, params, model, backend_params}`, the one call shape), `params` is
     validated against the declared task's params, `model` is parsed from its reference string and an absent
     `task_version` is the declared one; tasks are looked up in the validation context's `registry`, else the
-    packaged one. `backend_params` maps a backend name to that backend's params, held as given; only the entry of the
-    backend a plan places is read, and validated against it (no entry is that backend's defaults).
+    packaged one. `backend_params` maps a backend name to that backend's params, held as given: only the values
+    that change. A plan validates every entry against its own backend and reads that of the backend it places.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
