@@ -1945,15 +1945,20 @@ speaker), and torch's own thread count bounds them, which is the process's CPUs 
 one thread, as in 1.x. More threads in a pass did not help: 16.4 s with four against 16.8 s with one, for 60 s of audio.
 
 On a laptop CPU, for 60 s of audio and all three passes, the frames being equal in every case: one process 17.5 s, two
-12.4 s, three 7.2 s. Three threads in one process took 10.0 s, held back by the interpreter lock. Each further process
-holds about 0.35 GB resident and the worker 0.4 to 0.5 GB, so three passes hold about 1.2 GB. These are design figures
-from a laptop in use; `benchmarks/turn_taking_speed.py` measures both versions on one node.
+12.4 s, three 7.2 s. Three threads in one process took 10.0 s, held back by the interpreter lock. For 600 s with three
+processes, 0.4 s of 70.8 s lay outside the slowest pass, and each process did all its work on one thread, with torch's
+count at 1. These are design figures from a laptop in use; `benchmarks/turn_taking_speed.py` measures both versions on
+one node.
+
+Memory for 600 s of audio on a Linux node (ORCD job 34677254): the peak resident sizes of the worker, its two helpers
+and multiprocessing's tracker sum to 1.9 GB. That is an upper bound: pages the processes share are counted in each, and
+the peaks need not fall together. With one CPU there are no helpers.
 
 On a GPU the passes run in turn in the worker's process, because the pool reads the device memory of that process alone:
 models in other processes would hold memory that it does not count.
 
 The worker reads the whole recording, and each helper process receives a copy, so memory grows with the length of the
-recording. The growth was not measured. Reading in bounded windows is #821.
+recording. Only one length was measured, so the rate of growth is not known. Reading in bounded windows is #821.
 
 ## benchmarks/turn_taking_speed.py
 
