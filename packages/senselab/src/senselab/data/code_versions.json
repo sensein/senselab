@@ -167,7 +167,7 @@
         "senselab.video.tasks.tiles.splits": "4a758d58f74a9e70a2d48964c1fc3238b03c7a5c2f8675de3494f9fd96bc9830",
         "senselab.video.tile_frames": "31308e4ee6ca333fb6076c6a0fbcfc00765794f0825f5b4aa1eb70721cbac25e",
         "senselab.video.tile_rows": "a0778e75fea405a77b78232422fe752be46ed1f9b7e018d02a4f6a11797d4be5",
-        "senselab/data/catalogue.yaml": "315073d9ec1228d90f49fd22d44d431b6f033ffb21fc6a14f7d6e3253f3db9c3",
+        "senselab/data/catalogue.yaml": "90104050c0a12b1f8bb5ebdd32532b6b2b7605fc002f13d62f705cbe2ae4e16f",
         "senselab/data/device_memory/pii_spans_transformers.yaml": "904eeeb4b115d740dcfd90bdd5e80bf80a472f8c2429792191b24913bc033c20",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
         "senselab/data/embedding_memory.yaml": "1eea75a96113ddb7cefd8ecdbbe37ec98d2fa6baeca9d690cab8140474d6b6bd",

@@ -347,7 +347,7 @@ entries:
   default_for: []
   license:
     expression: LicenseRef-py-feat-retinaface-notice
-    source: py-feat/retinaface_r34 LICENSE-NOTICE.md at 15191e03665fbf49e7610a1aee8d643f8a9119ca (README license mit, which the notice says does not establish every permission of the checkpoint; trained on WIDER FACE)
+    source: py-feat/retinaface_r34 LICENSE-NOTICE.md at 15191e03665fbf49e7610a1aee8d643f8a9119ca (README license mit, which the notice says does not establish every permission of the checkpoint; it was trained on WIDER FACE, whose terms the notice gives as CC BY-NC-ND)
     verified: {date: 2026-12-26, how: manual}
     gated: false
 batch_invariance:
