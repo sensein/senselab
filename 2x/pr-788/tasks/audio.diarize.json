@@ -1,0 +1,810 @@
+{
+  "task": "audio.diarize",
+  "version": "2",
+  "kind": "transform",
+  "call": {
+    "keys": {
+      "task": "the task name, 'audio.diarize'",
+      "task_version": "optional; the declared version, '2'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, per `backend_params`; only the chosen backend's entry is read (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "pyannote/speaker-diarization-community-1@3533c8cf8e369892e6b79ff1bf80f7b0286a54ee",
+        "nvidia/diar_sortformer_4spk-v1@2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996"
+      ],
+      "default": "pyannote/speaker-diarization-community-1@3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "pyannote",
+        "sortformer"
+      ],
+      "stacks": [
+        "nemo",
+        "pyannote"
+      ]
+    },
+    "example": {
+      "task": "audio.diarize",
+      "inputs": {
+        "audio": "<path>"
+      },
+      "params": {},
+      "model": "pyannote/speaker-diarization-community-1@3533c8cf8e369892e6b79ff1bf80f7b0286a54ee",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.diarize inputs",
+    "type": "object",
+    "properties": {
+      "audio": {
+        "title": "Audio",
+        "description": "a path to a local file, read when the call runs, or the Audio object",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Audio"
+          }
+        ]
+      }
+    },
+    "required": [
+      "audio"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Audio": {
+        "additionalProperties": false,
+        "description": "A recording of one regular group named `audio` whose channels are all of type `audio`, in one unit.\n\nHeld samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `\"content:\" +\nidentity_digest(\"audio@4\", {\"npy\": npy_digest(\"npy@1\", <the (channels, samples) data>),\n\"sampling_rate\": rate, \"channels\": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held\nwith its file's stamp) is `\"content:\" + identity_digest(\"audio-file@1\", {\"content\": <the root of the file's content\nidentity>, \"channels\": <each ChannelInfo's model_dump()>})`, so relabelled channels are another identity.",
+        "properties": {
+          "groups": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at one rate, held in `data` `(channels, samples)` or read from the sound file `source`.\n\nExactly one of `data` and `source` is given. A source group carries `source_stamp`, the stamp a\n`SourceReader` took of the file; validation reads no file. The stamp's layout and rate must match the\ndeclared channel count and rate. Samples are decoded only by `read` through a reader, which\nchecks the file still has the stamp, content included. A held group carries a file's stamp only as\n`decoded_from` builds it: with `decoded`, the `npy@1` digest of the samples the reader decoded, which\nthe held samples must still have; it is then identified as that file is.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "sampling_rate": {
+                      "exclusiveMinimum": 0,
+                      "title": "Sampling Rate",
+                      "type": "number"
+                    },
+                    "data": {
+                      "anyOf": [
+                        {
+                          "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                          "items": {
+                            "items": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "type": "array"
+                          },
+                          "type": "array",
+                          "x-senselab-ndim": 2
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Data"
+                    },
+                    "source": {
+                      "anyOf": [
+                        {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Source"
+                    },
+                    "source_stamp": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "description": "What a sound file was when a reader opened it: its `FileStamp`, the layout of its samples.\n\n`header` is `value_digest(\"soundfile.info\", {frames, channels, samplerate, format, subtype})`;\n`frames` and `sampling_rate` repeat header fields a group's layout is checked against; `channels` is the channel\nlayout the stamp was taken under, so a stamp of the same file under another layout is another stamp.",
+                          "properties": {
+                            "size": {
+                              "minimum": 0,
+                              "title": "Size",
+                              "type": "integer"
+                            },
+                            "header": {
+                              "minLength": 1,
+                              "title": "Header",
+                              "type": "string"
+                            },
+                            "chunk_size": {
+                              "minimum": 1,
+                              "title": "Chunk Size",
+                              "type": "integer"
+                            },
+                            "chunks": {
+                              "items": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "title": "Chunks",
+                              "type": "array"
+                            },
+                            "content": {
+                              "pattern": "^[0-9a-f]{64}$",
+                              "title": "Content",
+                              "type": "string"
+                            },
+                            "mtime_ns": {
+                              "title": "Mtime Ns",
+                              "type": "integer"
+                            },
+                            "inode": {
+                              "minimum": 0,
+                              "title": "Inode",
+                              "type": "integer"
+                            },
+                            "device": {
+                              "minimum": 0,
+                              "title": "Device",
+                              "type": "integer"
+                            },
+                            "frames": {
+                              "minimum": 0,
+                              "title": "Frames",
+                              "type": "integer"
+                            },
+                            "channels": {
+                              "items": {
+                                "additionalProperties": false,
+                                "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                                "properties": {
+                                  "name": {
+                                    "minLength": 1,
+                                    "title": "Name",
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "minLength": 1,
+                                    "title": "Type",
+                                    "type": "string"
+                                  },
+                                  "units": {
+                                    "minLength": 1,
+                                    "title": "Units",
+                                    "type": "string"
+                                  },
+                                  "placement": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Placement"
+                                  },
+                                  "reference": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ],
+                                    "default": null,
+                                    "title": "Reference"
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "type",
+                                  "units"
+                                ],
+                                "title": "ChannelInfo",
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "title": "Channels",
+                              "type": "array"
+                            },
+                            "sampling_rate": {
+                              "exclusiveMinimum": 0,
+                              "title": "Sampling Rate",
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "size",
+                            "header",
+                            "chunk_size",
+                            "chunks",
+                            "content",
+                            "mtime_ns",
+                            "inode",
+                            "device",
+                            "frames",
+                            "channels",
+                            "sampling_rate"
+                          ],
+                          "title": "SourceStamp",
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "decoded": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "title": "Decoded"
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "sampling_rate"
+                  ],
+                  "title": "RegularGroup",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Channels sampled together at the strictly increasing times `timestamps_ns`, one per `data` column.\n\nA NaN in `data` marks a sample missing from its channel at that time.",
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "description": "One channel: its name, signal type (`audio`, `ecg`, ...), units, and optional placement and reference.",
+                        "properties": {
+                          "name": {
+                            "minLength": 1,
+                            "title": "Name",
+                            "type": "string"
+                          },
+                          "type": {
+                            "minLength": 1,
+                            "title": "Type",
+                            "type": "string"
+                          },
+                          "units": {
+                            "minLength": 1,
+                            "title": "Units",
+                            "type": "string"
+                          },
+                          "placement": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Placement"
+                          },
+                          "reference": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null,
+                            "title": "Reference"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "type",
+                          "units"
+                        ],
+                        "title": "ChannelInfo",
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "title": "Channels",
+                      "type": "array"
+                    },
+                    "timestamps_ns": {
+                      "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+                      "items": {
+                        "type": "integer"
+                      },
+                      "title": "Timestamps Ns",
+                      "type": "array",
+                      "x-senselab-ndim": 1,
+                      "x-senselab-unit": "ns"
+                    },
+                    "data": {
+                      "description": "2-D array. Shape (channels, samples); a null marks a missing sample.",
+                      "items": {
+                        "items": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "type": "array"
+                      },
+                      "title": "Data",
+                      "type": "array",
+                      "x-senselab-ndim": 2
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "timestamps_ns",
+                    "data"
+                  ],
+                  "title": "IrregularGroup",
+                  "type": "object"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "minLength": 1
+            },
+            "title": "Groups",
+            "type": "object"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "anchor",
+          "identity"
+        ],
+        "title": "Audio",
+        "type": "object"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `audio.diarize`: the speaker count when known (`num_speakers`) or its bounds, each at least 1.",
+    "properties": {
+      "num_speakers": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Num Speakers"
+      },
+      "min_speakers": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Min Speakers"
+      },
+      "max_speakers": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Max Speakers"
+      }
+    },
+    "title": "DiarizeParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "pyannote": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Backend params of `pyannote`: `exclusive` returns the partition (one speaker per instant), else the overlap.",
+      "properties": {
+        "exclusive": {
+          "default": true,
+          "title": "Exclusive",
+          "type": "boolean"
+        }
+      },
+      "title": "PyannoteParams",
+      "type": "object"
+    },
+    "sortformer": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.diarize outputs",
+    "type": "object",
+    "properties": {
+      "turns": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "turns"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Start Ns",
+            "type": "array",
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "End Ns",
+            "type": "array",
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "title": "Label",
+            "type": "array",
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array",
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [
+    {
+      "kind": "params_ordered",
+      "low": "min_speakers",
+      "high": "max_speakers"
+    }
+  ],
+  "backends": [
+    {
+      "name": "pyannote",
+      "version": "3",
+      "stack": "pyannote",
+      "devices": [
+        "cuda",
+        "mps",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.diarize/pyannote: 95 packages",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "offers": null
+    },
+    {
+      "name": "sortformer",
+      "version": "1",
+      "stack": "nemo",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (BSD-2-Clause) AND (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (GPL-2.0-or-later OR LicenseRef-Artistic-1.0) AND (ISC) AND (LGPL-2.1-or-later) AND (LicenseRef-public-domain) AND (MIT) AND (MIT-0) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.diarize/sortformer: 166 packages",
+        "verified": {
+          "date": "2026-12-16",
+          "how": "manual"
+        }
+      },
+      "supports": {
+        "num_speakers": [
+          null
+        ],
+        "min_speakers": [
+          null
+        ],
+        "max_speakers": [
+          null
+        ]
+      },
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "audio.Diarize",
+    "function": "audio.diarize"
+  },
+  "stacks": [
+    "nemo",
+    "pyannote"
+  ],
+  "devices": [
+    "cpu",
+    "cuda",
+    "mps"
+  ],
+  "models": [
+    {
+      "id": "pyannote/speaker-diarization-community-1",
+      "revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee",
+      "tasks": [
+        "audio.diarize"
+      ],
+      "backends": [
+        "pyannote"
+      ],
+      "stacks": [
+        "pyannote"
+      ],
+      "license": {
+        "expression": "CC-BY-4.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": true,
+        "source": "pyannote/speaker-diarization-community-1 README.md at 3533c8cf8e369892e6b79ff1bf80f7b0286a54ee",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "hf-card"
+        }
+      }
+    },
+    {
+      "id": "nvidia/diar_sortformer_4spk-v1",
+      "revision": "2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996",
+      "tasks": [
+        "audio.diarize"
+      ],
+      "backends": [
+        "sortformer"
+      ],
+      "stacks": [
+        "nemo"
+      ],
+      "license": {
+        "expression": "CC-BY-NC-4.0",
+        "commercial_use": "no",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "nvidia/diar_sortformer_4spk-v1 README.md at 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996 (license cc-by-nc-4.0)",
+        "verified": {
+          "date": "2026-12-15",
+          "how": "hf-card"
+        }
+      }
+    }
+  ],
+  "default_model": "pyannote/speaker-diarization-community-1@3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
+}

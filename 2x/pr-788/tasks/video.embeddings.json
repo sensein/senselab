@@ -1,0 +1,454 @@
+{
+  "task": "video.embeddings",
+  "version": "1",
+  "kind": "transform",
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.embeddings'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, per `backend_params`; only the chosen backend's entry is read (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "facebook/vjepa2-vitl-fpc64-256@b3c1679b7c34d3255ef3547f27c7b226aefab26f",
+        "facebook/vjepa2-vitg-fpc64-256@875c192b7b704b87d1e1d99345769632dd5f739a"
+      ],
+      "default": "facebook/vjepa2-vitl-fpc64-256@b3c1679b7c34d3255ef3547f27c7b226aefab26f"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ]
+    },
+    "example": {
+      "task": "video.embeddings",
+      "inputs": {
+        "video": "<path>"
+      },
+      "params": {},
+      "model": "facebook/vjepa2-vitl-fpc64-256@b3c1679b7c34d3255ef3547f27c7b226aefab26f",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.embeddings inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "a path to a local file, read when the call runs, or the Video object",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@6`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `video.embeddings`: the clip's `fps` and `frames_per_clip`, each the model's or the video's if None.",
+    "properties": {
+      "fps": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "contract_probe": 5,
+        "default": null,
+        "description": "Resample to this exact rate, which must divide the video's frame rate: a ratio such as `10000/1001`, or an int or float that is exactly the rate (`5`, `12.5`); `9.99` is not `10000/1001`. It is kept as the reduced fraction. None: keep the frame rate.",
+        "examples": [
+          "10000/1001",
+          5
+        ],
+        "title": "Fps"
+      },
+      "frames_per_clip": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "contract_probe": 5,
+        "default": null,
+        "description": "Frames in the clip, after resampling; None: the model's own `frames_per_clip`.",
+        "examples": [
+          16
+        ],
+        "title": "Frames Per Clip"
+      },
+      "layers": {
+        "const": "output",
+        "default": "output",
+        "description": "The model's output layer.",
+        "title": "Layers",
+        "type": "string"
+      },
+      "pool": {
+        "const": "mean",
+        "default": "mean",
+        "description": "The mean of the output layer's tokens.",
+        "title": "Pool",
+        "type": "string"
+      }
+    },
+    "title": "EmbeddingsParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "transformers": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.embeddings outputs",
+    "type": "object",
+    "properties": {
+      "embedding": {
+        "title": "Embedding",
+        "$ref": "#/$defs/Embedding"
+      }
+    },
+    "required": [
+      "embedding"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Embedding": {
+        "additionalProperties": false,
+        "description": "A finite 1-D `vector` in `space`, the resolved identity of the model that produced it.",
+        "properties": {
+          "format": {
+            "default": "embedding@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "vector": {
+            "description": "1-D array. The embedding's finite components.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Vector",
+            "type": "array",
+            "x-senselab-ndim": 1
+          },
+          "space": {
+            "minLength": 1,
+            "title": "Space",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vector",
+          "space"
+        ],
+        "title": "Embedding",
+        "type": "object",
+        "x-senselab-format": "embedding@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "transformers",
+      "version": "1",
+      "stack": "transformers",
+      "devices": [
+        "cuda",
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (ISC) AND (LicenseRef-NVIDIA-Proprietary) AND (MIT) AND (MIT-CMU) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.embeddings/transformers: 64 packages",
+        "verified": {
+          "date": "2026-12-22",
+          "how": "manual"
+        }
+      },
+      "supports": {
+        "layers": [
+          "output"
+        ],
+        "pool": [
+          "mean"
+        ]
+      },
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.Embeddings",
+    "function": "video.embeddings"
+  },
+  "stacks": [
+    "transformers"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "facebook/vjepa2-vitl-fpc64-256",
+      "revision": "b3c1679b7c34d3255ef3547f27c7b226aefab26f",
+      "tasks": [
+        "video.embeddings"
+      ],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "MIT",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "facebook/vjepa2-vitl-fpc64-256 README.md at b3c1679b7c34d3255ef3547f27c7b226aefab26f (license mit)",
+        "verified": {
+          "date": "2026-12-22",
+          "how": "hf-card"
+        }
+      }
+    },
+    {
+      "id": "facebook/vjepa2-vitg-fpc64-256",
+      "revision": "875c192b7b704b87d1e1d99345769632dd5f739a",
+      "tasks": [
+        "video.embeddings"
+      ],
+      "backends": [
+        "transformers"
+      ],
+      "stacks": [
+        "transformers"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "facebook/vjepa2-vitg-fpc64-256 README.md at 875c192b7b704b87d1e1d99345769632dd5f739a (license apache-2.0)",
+        "verified": {
+          "date": "2026-12-22",
+          "how": "hf-card"
+        }
+      }
+    }
+  ],
+  "default_model": "facebook/vjepa2-vitl-fpc64-256@b3c1679b7c34d3255ef3547f27c7b226aefab26f"
+}

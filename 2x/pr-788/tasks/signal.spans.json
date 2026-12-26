@@ -1,0 +1,302 @@
+{
+  "task": "signal.spans",
+  "version": "2",
+  "kind": "transform",
+  "call": {
+    "keys": {
+      "task": "the task name, 'signal.spans'",
+      "task_version": "optional; the declared version, '2'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['op'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, per `backend_params`; only the chosen backend's entry is read (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "signal.spans",
+      "inputs": {
+        "spans": "<object>"
+      },
+      "params": {
+        "op": "union"
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "signal.spans inputs",
+    "type": "object",
+    "properties": {
+      "spans": {
+        "title": "list[Intervals]",
+        "description": "a JSON value"
+      }
+    },
+    "required": [
+      "spans"
+    ],
+    "additionalProperties": false
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `signal.spans`: the `op`, and for `merge_gaps` the `gap_s`, for `min_duration` the `duration_s`.",
+    "properties": {
+      "op": {
+        "contract_probe": "union",
+        "description": "`union`, `intersect` and `subtract` (the first input less the others) combine the inputs as sets; `merge_gaps` joins intervals apart by at most `gap_s`; `min_duration` keeps those lasting at least `duration_s`.",
+        "enum": [
+          "union",
+          "intersect",
+          "subtract",
+          "merge_gaps",
+          "min_duration"
+        ],
+        "examples": [
+          "union"
+        ],
+        "title": "Op",
+        "type": "string"
+      },
+      "gap_s": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The widest gap `merge_gaps` closes, in seconds; 0 joins intervals that touch or overlap.",
+        "examples": [
+          0.25
+        ],
+        "title": "Gap S"
+      },
+      "duration_s": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The shortest interval `min_duration` keeps, in seconds.",
+        "examples": [
+          0.15
+        ],
+        "title": "Duration S"
+      },
+      "label": {
+        "anyOf": [
+          {
+            "minLength": 1,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The label of every result row of `union`, `intersect`, `subtract` and `merge_gaps`; with none, the label of the first interval that contributed. `min_duration` keeps its rows' labels and refuses it.",
+        "examples": [
+          "voice"
+        ],
+        "title": "Label"
+      }
+    },
+    "required": [
+      "op"
+    ],
+    "title": "SpansParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "signal.spans outputs",
+    "type": "object",
+    "properties": {
+      "spans": {
+        "title": "Intervals",
+        "$ref": "#/$defs/Intervals"
+      }
+    },
+    "required": [
+      "spans"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Intervals": {
+        "additionalProperties": false,
+        "description": "Columnar labelled spans `[start_ns[i], end_ns[i])` on `clock_id`, at a resolution of `time_step_ns`.\n\n`time_step_ns` is the frame step of the model that produced the times, or the resolution a person wrote them at;\na time need not be a multiple of it. `values` are optional measurements of each span, one column per entry of\n`value_names`, in `value_units`; a NaN is a missing one.",
+        "properties": {
+          "format": {
+            "default": "intervals@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "start_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Start Ns",
+            "type": "array",
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "end_ns": {
+            "description": "1-D array in ns. int64 nanoseconds on the clock named by `clock_id`.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "End Ns",
+            "type": "array",
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "ns"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "title": "Label",
+            "type": "array",
+            "x-senselab-ndim": 1
+          },
+          "clock_id": {
+            "minLength": 1,
+            "title": "Clock Id",
+            "type": "string"
+          },
+          "time_step_ns": {
+            "ge": -9223372036854775808,
+            "gt": 0,
+            "le": 9223372036854775807,
+            "title": "Time Step Ns",
+            "type": "integer"
+          },
+          "value_names": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Names",
+            "type": "array"
+          },
+          "value_units": {
+            "default": [],
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Value Units",
+            "type": "array"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "description": "2-D array. One row per span, one column per value name; a NaN is a missing value.",
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array",
+                "x-senselab-ndim": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Values"
+          }
+        },
+        "required": [
+          "start_ns",
+          "end_ns",
+          "label",
+          "clock_id",
+          "time_step_ns"
+        ],
+        "title": "Intervals",
+        "type": "object",
+        "x-senselab-format": "intervals@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of signal.spans/numpy: 37 packages",
+        "verified": {
+          "date": "2026-12-24",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "signal.Spans",
+    "function": "signal.spans"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null
+}

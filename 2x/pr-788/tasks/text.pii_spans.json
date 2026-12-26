@@ -1,0 +1,425 @@
+{
+  "task": "text.pii_spans",
+  "version": "1",
+  "kind": "transform",
+  "call": {
+    "keys": {
+      "task": "the task name, 'text.pii_spans'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, per `backend_params`; only the chosen backend's entry is read (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [
+        "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d"
+      ],
+      "default": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d"
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "vllm",
+        "transformers"
+      ],
+      "stacks": [
+        "transformers",
+        "vllm"
+      ]
+    },
+    "example": {
+      "task": "text.pii_spans",
+      "inputs": {
+        "text": "<text>"
+      },
+      "params": {},
+      "model": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d",
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.pii_spans inputs",
+    "type": "object",
+    "properties": {
+      "text": {
+        "title": "Text",
+        "description": "the text itself as a string (not a path), or a PlainText",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "the text itself"
+          },
+          {
+            "$ref": "#/$defs/PlainText"
+          }
+        ]
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "PlainText": {
+        "additionalProperties": false,
+        "description": "Text held in canonical form (`canonical_text`), identified by its content.\n\n`identity` is `\"content:\" + value_digest(IDENTITY_TYPE, {\"content\": content})`, derived by validation:\nomitted, it is filled in; supplied, it must equal the derived one.",
+        "properties": {
+          "format": {
+            "default": "text@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "identity"
+        ],
+        "title": "PlainText",
+        "type": "object",
+        "x-senselab-format": "text@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+      "Category": {
+        "additionalProperties": false,
+        "description": "One category a span can carry, and what it covers.",
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "pattern": "^[A-Z][A-Z_]*$",
+            "title": "Name",
+            "type": "string"
+          },
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description"
+        ],
+        "title": "Category",
+        "type": "object"
+      },
+      "Family": {
+        "additionalProperties": false,
+        "description": "Guidance for the task families it names; a family matches a name it equals or starts with, then a hyphen.",
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Names",
+            "type": "array"
+          },
+          "guidance": {
+            "minLength": 1,
+            "title": "Guidance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "names",
+          "guidance"
+        ],
+        "title": "Family",
+        "type": "object"
+      },
+      "PiiProfile": {
+        "additionalProperties": false,
+        "description": "The slice: `instruction`, the `categories` a span may carry and the `families` with guidance.",
+        "properties": {
+          "instruction": {
+            "minLength": 1,
+            "title": "Instruction",
+            "type": "string"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/$defs/Category"
+            },
+            "minItems": 1,
+            "title": "Categories",
+            "type": "array"
+          },
+          "families": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/Family"
+            },
+            "title": "Families",
+            "type": "array"
+          }
+        },
+        "required": [
+          "instruction",
+          "categories"
+        ],
+        "title": "PiiProfile",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "Params of `text.pii_spans`: the `profile` slice the prompt is built from, the `family` selecting guidance.",
+    "properties": {
+      "profile": {
+        "$ref": "#/$defs/PiiProfile",
+        "description": "The slice the prompt is built from: an `instruction`, the `categories` a span may carry (each a `name` in capitals and a `description`) and optional `families` of guidance. Omitted, the packaged one.",
+        "examples": [
+          {
+            "categories": [
+              {
+                "description": "A person's name.",
+                "name": "PERSON"
+              },
+              {
+                "description": "An email address.",
+                "name": "EMAIL"
+              }
+            ],
+            "instruction": "Mark every span of personally identifying information in the text."
+          }
+        ]
+      },
+      "family": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "The task family selecting guidance from the profile.",
+        "title": "Family"
+      }
+    },
+    "title": "PiiSpansParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "vllm": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    },
+    "transformers": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "text.pii_spans outputs",
+    "type": "object",
+    "properties": {
+      "spans": {
+        "title": "TextSpans",
+        "$ref": "#/$defs/TextSpans"
+      }
+    },
+    "required": [
+      "spans"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "TextSpans": {
+        "additionalProperties": false,
+        "description": "Columnar labelled character spans `[start[i], end[i])` over the text whose content identity is `text`.\n\nOffsets count code points of the text's canonical content, of `length` code points, with\n`0 <= start <= end <= length`; `score` is an optional finite score per span.",
+        "properties": {
+          "format": {
+            "default": "text-spans@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "text": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Text",
+            "type": "string"
+          },
+          "length": {
+            "description": "Length of the text in code points.",
+            "minimum": 0,
+            "title": "Length",
+            "type": "integer"
+          },
+          "start": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Start",
+            "type": "array",
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "end": {
+            "description": "1-D array in characters. Code-point offsets into the canonical text.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "End",
+            "type": "array",
+            "x-senselab-ndim": 1,
+            "x-senselab-unit": "characters"
+          },
+          "label": {
+            "description": "1-D array. One label per row, all of one kind.",
+            "items": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "title": "Label",
+            "type": "array",
+            "x-senselab-ndim": 1
+          },
+          "score": {
+            "anyOf": [
+              {
+                "description": "1-D array. One finite score per span.",
+                "items": {
+                  "type": "number"
+                },
+                "type": "array",
+                "x-senselab-ndim": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Score"
+          }
+        },
+        "required": [
+          "text",
+          "length",
+          "start",
+          "end",
+          "label"
+        ],
+        "title": "TextSpans",
+        "type": "object",
+        "x-senselab-format": "text-spans@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "vllm",
+      "version": "1",
+      "stack": "vllm",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (Apache-2.0) AND (Apache-2.0 AND BSD-2-Clause) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 AND MIT) AND (Apache-2.0 OR BSD-2-Clause) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause) AND (BSD-2-Clause AND Apache-2.0 WITH LLVM-exception) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (BSD-3-Clause AND ISC) AND (CC0-1.0 OR Apache-2.0) AND (ISC) AND (LGPL-2.1-only) AND (LicenseRef-NVIDIA-Proprietary) AND (LicenseRef-NVIDIA-Software-License-Agreement) AND (LicenseRef-repoze-bsd-derived) AND (MIT) AND (MIT OR Apache-2.0) AND (MIT-0) AND (MIT-CMU) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0) AND (Unlicense)",
+        "commercial_use": "unknown",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_spans/vllm: 186 packages",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "offers": null
+    },
+    {
+      "name": "transformers",
+      "version": "1",
+      "stack": "transformers",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 AND CNRI-Python) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (ISC) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of text.pii_spans/transformers: 43 packages",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "text.PiiSpans",
+    "function": "text.pii_spans"
+  },
+  "stacks": [
+    "transformers",
+    "vllm"
+  ],
+  "devices": [
+    "cuda"
+  ],
+  "models": [
+    {
+      "id": "google/gemma-4-31B-it-qat-w4a16-ct",
+      "revision": "52f3f65bc7a02d555763bc923bd1d9094898219d",
+      "tasks": [
+        "text.pii_spans"
+      ],
+      "backends": [
+        "transformers",
+        "vllm"
+      ],
+      "stacks": [
+        "transformers",
+        "vllm"
+      ],
+      "license": {
+        "expression": "Apache-2.0",
+        "commercial_use": "yes",
+        "copyleft": "none",
+        "attribution": true,
+        "gated": false,
+        "source": "google/gemma-4-31B-it-qat-w4a16-ct README.md at 52f3f65bc7a02d555763bc923bd1d9094898219d",
+        "verified": {
+          "date": "2026-11-01",
+          "how": "hf-card"
+        }
+      }
+    }
+  ],
+  "default_model": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d"
+}

@@ -1,0 +1,1136 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="pdoc 16.0.0"/>
+    <title>senselab_core.kernel.media API documentation</title>
+            <link rel="icon" href="https://readthedocs.org/favicon.ico"/>
+
+    <style>/*! * Bootstrap Reboot v5.0.0 (https://getbootstrap.com/) * Copyright 2011-2021 The Bootstrap Authors * Copyright 2011-2021 Twitter, Inc. * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE) * Forked from Normalize.css, licensed MIT (https://github.com/necolas/normalize.css/blob/master/LICENSE.md) */*,::after,::before{box-sizing:border-box}@media (prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;background-color:#fff;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}hr{margin:1rem 0;color:inherit;background-color:currentColor;border:0;opacity:.25}hr:not([size]){height:1px}h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}h1{font-size:calc(1.375rem + 1.5vw)}@media (min-width:1200px){h1{font-size:2.5rem}}h2{font-size:calc(1.325rem + .9vw)}@media (min-width:1200px){h2{font-size:2rem}}h3{font-size:calc(1.3rem + .6vw)}@media (min-width:1200px){h3{font-size:1.75rem}}h4{font-size:calc(1.275rem + .3vw)}@media (min-width:1200px){h4{font-size:1.5rem}}h5{font-size:1.25rem}h6{font-size:1rem}p{margin-top:0;margin-bottom:1rem}abbr[data-bs-original-title],abbr[title]{-webkit-text-decoration:underline dotted;text-decoration:underline dotted;cursor:help;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}address{margin-bottom:1rem;font-style:normal;line-height:inherit}ol,ul{padding-left:2rem}dl,ol,ul{margin-top:0;margin-bottom:1rem}ol ol,ol ul,ul ol,ul ul{margin-bottom:0}dt{font-weight:700}dd{margin-bottom:.5rem;margin-left:0}blockquote{margin:0 0 1rem}b,strong{font-weight:bolder}small{font-size:.875em}mark{padding:.2em;background-color:#fcf8e3}sub,sup{position:relative;font-size:.75em;line-height:0;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}a{color:#0d6efd;text-decoration:underline}a:hover{color:#0a58ca}a:not([href]):not([class]),a:not([href]):not([class]):hover{color:inherit;text-decoration:none}code,kbd,pre,samp{font-family:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-size:1em;direction:ltr;unicode-bidi:bidi-override}pre{display:block;margin-top:0;margin-bottom:1rem;overflow:auto;font-size:.875em}pre code{font-size:inherit;color:inherit;word-break:normal}code{font-size:.875em;color:#d63384;word-wrap:break-word}a>code{color:inherit}kbd{padding:.2rem .4rem;font-size:.875em;color:#fff;background-color:#212529;border-radius:.2rem}kbd kbd{padding:0;font-size:1em;font-weight:700}figure{margin:0 0 1rem}img,svg{vertical-align:middle}table{caption-side:bottom;border-collapse:collapse}caption{padding-top:.5rem;padding-bottom:.5rem;color:#6c757d;text-align:left}th{text-align:inherit;text-align:-webkit-match-parent}tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}label{display:inline-block}button{border-radius:0}button:focus:not(:focus-visible){outline:0}button,input,optgroup,select,textarea{margin:0;font-family:inherit;font-size:inherit;line-height:inherit}button,select{text-transform:none}[role=button]{cursor:pointer}select{word-wrap:normal}select:disabled{opacity:1}[list]::-webkit-calendar-picker-indicator{display:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button}[type=button]:not(:disabled),[type=reset]:not(:disabled),[type=submit]:not(:disabled),button:not(:disabled){cursor:pointer}::-moz-focus-inner{padding:0;border-style:none}textarea{resize:vertical}fieldset{min-width:0;padding:0;margin:0;border:0}legend{float:left;width:100%;padding:0;margin-bottom:.5rem;font-size:calc(1.275rem + .3vw);line-height:inherit}@media (min-width:1200px){legend{font-size:1.5rem}}legend+*{clear:left}::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-fields-wrapper,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-text,::-webkit-datetime-edit-year-field{padding:0}::-webkit-inner-spin-button{height:auto}[type=search]{outline-offset:-2px;-webkit-appearance:textfield}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-color-swatch-wrapper{padding:0}::file-selector-button{font:inherit}::-webkit-file-upload-button{font:inherit;-webkit-appearance:button}output{display:inline-block}iframe{border:0}summary{display:list-item;cursor:pointer}progress{vertical-align:baseline}[hidden]{display:none!important}</style>
+    <style>/*! syntax-highlighting.css */@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');body{font-family:'Roboto', sans-serif;}pre{line-height:1.5;font-family:'Roboto', sans-serif;}span.linenos{color:inherit;background-color:transparent;padding-left:5px;padding-right:20px;}.pdoc-code .hll{background-color:#ffffcc;}.pdoc-code{background:#f5f5f5;font-family:'Roboto Mono', monospace;}.pdoc-code .c{color:#6a737d;font-style:italic;}.pdoc-code .err{border:1px solid #ff0000;}.pdoc-code .k{color:#d73a49;font-weight:bold;}.pdoc-code .o{color:#6a737d;}.pdoc-code .ch{color:#6a737d;font-style:italic;}.pdoc-code .cm{color:#6a737d;font-style:italic;}.pdoc-code .cp{color:#999988;}.pdoc-code .cpf{color:#6a737d;font-style:italic;}.pdoc-code .c1{color:#6a737d;font-style:italic;}.pdoc-code .cs{color:#6a737d;font-style:italic;}.pdoc-code .gd{color:#a00000;}.pdoc-code .ge{font-style:italic;}.pdoc-code .gr{color:#e40000;}.pdoc-code .gh{color:#005cc5;font-weight:bold;}.pdoc-code .gi{color:#22863a;}.pdoc-code .go{color:#6a737d;}.pdoc-code .gp{color:#005cc5;font-weight:bold;}.pdoc-code .gs{font-weight:bold;}.pdoc-code .gu{color:#005cc5;font-weight:bold;}.pdoc-code .gt{color:#d73a49;}.pdoc-code .kc{color:#d73a49;font-weight:bold;}.pdoc-code .kd{color:#d73a49;font-weight:bold;}.pdoc-code .kn{color:#d73a49;font-weight:bold;}.pdoc-code .kp{color:#d73a49;}.pdoc-code .kr{color:#d73a49;font-weight:bold;}.pdoc-code .kt{color:#b31d28;}.pdoc-code .m{color:#005cc5;}.pdoc-code .s{color:#032f62;}.pdoc-code .na{color:#6f42c1;}.pdoc-code .nb{color:#d73a49;}.pdoc-code .nc{color:#005cc5;font-weight:bold;}.pdoc-code .no{color:#d73a49;}.pdoc-code .nd{color:#6f42c1;}.pdoc-code .ni{color:#6a737d;font-weight:bold;}.pdoc-code .ne{color:#e36209;font-weight:bold;}.pdoc-code .nf{color:#005cc5;}.pdoc-code .nl{color:#6a737d;}.pdoc-code .nn{color:#005cc5;font-weight:bold;}.pdoc-code .nt{color:#22863a;font-weight:bold;}.pdoc-code .nv{color:#e36209;}.pdoc-code .ow{color:#d73a49;font-weight:bold;}.pdoc-code .w{color:#bbbbbb;}.pdoc-code .mb{color:#005cc5;}.pdoc-code .mf{color:#005cc5;}.pdoc-code .mh{color:#005cc5;}.pdoc-code .mi{color:#005cc5;}.pdoc-code .mo{color:#005cc5;}.pdoc-code .sa{color:#032f62;}.pdoc-code .sb{color:#032f62;}.pdoc-code .sc{color:#032f62;}.pdoc-code .dl{color:#032f62;}.pdoc-code .sd{color:#032f62;font-style:italic;}.pdoc-code .s2{color:#032f62;}.pdoc-code .se{color:#005cc5;font-weight:bold;}.pdoc-code .sh{color:#032f62;}.pdoc-code .si{color:#6a737d;font-weight:bold;}.pdoc-code .sx{color:#22863a;}.pdoc-code .sr{color:#6a737d;}.pdoc-code .s1{color:#032f62;}.pdoc-code .ss{color:#22863a;}.pdoc-code .bp{color:#d73a49;}.pdoc-code .fm{color:#005cc5;}.pdoc-code .vc{color:#e36209;}.pdoc-code .vg{color:#e36209;}.pdoc-code .vi{color:#e36209;}.pdoc-code .vm{color:#e36209;}.pdoc-code .il{color:#005cc5;}.tutorial-button{background-color:#3660a5;border:1px solid #3660a5;color:white;padding:5px 10px;text-align:center;text-decoration:none;display:inline-block;font-size:16px;margin:4px 2px;cursor:pointer;border-radius:12px;transition-duration:0.4s;}.tutorial-button:hover{background-color:white;color:black;border:1px solid #3660a5;}@media (prefers-color-scheme:dark){pre{line-height:1.5;font-family:'Roboto', sans-serif;}span.linenos{color:inherit;background-color:transparent;padding-left:5px;padding-right:20px;}.pdoc-code .hll{background-color:#49483e;}.pdoc-code{background:#272822;color:#f8f8f2;font-family:'Roboto Mono', monospace;}.pdoc-code .c{color:#75715e;}.pdoc-code .err{color:#960050;background-color:#1e0010;}.pdoc-code .esc{color:#f8f8f2;}.pdoc-code .g{color:#f8f8f2;}.pdoc-code .k{color:#66d9ef;}.pdoc-code .l{color:#ae81ff;}.pdoc-code .n{color:#f8f8f2;}.pdoc-code .o{color:#f92672;}.pdoc-code .x{color:#f8f8f2;}.pdoc-code .p{color:#f8f8f2;}.pdoc-code .ch{color:#75715e;}.pdoc-code .cm{color:#75715e;}.pdoc-code .cp{color:#75715e;}.pdoc-code .cpf{color:#75715e;}.pdoc-code .c1{color:#75715e;}.pdoc-code .cs{color:#75715e;}.pdoc-code .gd{color:#f92672;}.pdoc-code .ge{color:#f8f8f2;font-style:italic;}.pdoc-code .gr{color:#f8f8f2;}.pdoc-code .gh{color:#f8f8f2;}.pdoc-code .gi{color:#a6e22e;}.pdoc-code .go{color:#66d9ef;}.pdoc-code .gp{color:#f92672;font-weight:bold;}.pdoc-code .gs{color:#f8f8f2;font-weight:bold;}.pdoc-code .gu{color:#75715e;}.pdoc-code .gt{color:#f8f8f2;}.pdoc-code .kc{color:#66d9ef;}.pdoc-code .kd{color:#66d9ef;}.pdoc-code .kn{color:#f92672;}.pdoc-code .kp{color:#66d9ef;}.pdoc-code .kr{color:#66d9ef;}.pdoc-code .kt{color:#66d9ef;}.pdoc-code .ld{color:#e6db74;}.pdoc-code .m{color:#ae81ff;}.pdoc-code .s{color:#e6db74;}.pdoc-code .na{color:#a6e22e;}.pdoc-code .nb{color:#f8f8f2;}.pdoc-code .nc{color:#a6e22e;}.pdoc-code .no{color:#66d9ef;}.pdoc-code .nd{color:#a6e22e;}.pdoc-code .ni{color:#f8f8f2;}.pdoc-code .ne{color:#a6e22e;}.pdoc-code .nf{color:#a6e22e;}.pdoc-code .nl{color:#f8f8f2;}.pdoc-code .nn{color:#f8f8f2;}.pdoc-code .nx{color:#a6e22e;}.pdoc-code .py{color:#f8f8f2;}.pdoc-code .nt{color:#f92672;}.pdoc-code .nv{color:#f8f8f2;}.pdoc-code .ow{color:#f92672;}.pdoc-code .w{color:#f8f8f2;}.pdoc-code .mb{color:#ae81ff;}.pdoc-code .mf{color:#ae81ff;}.pdoc-code .mh{color:#ae81ff;}.pdoc-code .mi{color:#ae81ff;}.pdoc-code .mo{color:#ae81ff;}.pdoc-code .sa{color:#e6db74;}.pdoc-code .sb{color:#e6db74;}.pdoc-code .sc{color:#e6db74;}.pdoc-code .dl{color:#e6db74;}.pdoc-code .sd{color:#e6db74;font-style:italic;}.pdoc-code .s2{color:#e6db74;}.pdoc-code .se{color:#ae81ff;}.pdoc-code .sh{color:#e6db74;}.pdoc-code .si{color:#e6db74;}.pdoc-code .sx{color:#e6db74;}.pdoc-code .sr{color:#e6db74;}.pdoc-code .s1{color:#e6db74;}.pdoc-code .ss{color:#e6db74;}.pdoc-code .bp{color:#f8f8f2;}.pdoc-code .fm{color:#a6e22e;}.pdoc-code .vc{color:#f8f8f2;}.pdoc-code .vg{color:#f8f8f2;}.pdoc-code .vi{color:#f8f8f2;}.pdoc-code .vm{color:#f8f8f2;}}.pdoc-button.module-list-button{background-color:#0072b2;color:#ffffff !important;border:2px solid #0072b2;padding:10px 20px;font-size:16px;font-weight:500;text-align:center;cursor:pointer;transition:background-color 0.3s ease, border-color 0.3s ease;border-radius:20px; box-shadow:none; }.pdoc-button.module-list-button:hover{background-color:#005ea6;border-color:#005ea6;}</style>
+    <style>/*! theme.css */:root{--pdoc-background:#ffffff;}.pdoc{--text:#000000; --muted:#6d6d6d; --link:#0072b2; --link-hover:#004d80; --code:#f5f5f5; --active:#ffd700; --accent:#3989b529; --accent2:#b3b3b3; --nav-hover:rgba(245, 245, 245, 0.5); --name:#d55e00; --def:#009e73; --annotation:#cc79a7; }@media (prefers-color-scheme:dark){:root{--pdoc-background:#202020; }.pdoc{--text:#e0e0e0; --muted:#a0a0a0; --link:#56b4e9; --link-hover:#1f78b4; --code:#2a2a2a; --active:#ffd700; --accent:#3a3a3a; --accent2:#555555; --nav-hover:rgba(50, 50, 50, 0.5); --name:#e69f00; --def:#009e73; --annotation:#f0e442; }}.badge{display:inline-block;padding:0.1em 0.6em;border:1px solid var(--accent2);border-radius:0.8em;font-size:0.85em;background:var(--accent);}.badge-2x{border-color:var(--def);}.badge-1x{border-color:var(--name);}.badge-planned{border-style:dashed;}</style>
+    <style>/*! layout.css */html, body{width:100%;height:100%;}html, main{scroll-behavior:smooth;}body{background-color:var(--pdoc-background);}@media (max-width:769px){#navtoggle{cursor:pointer;position:absolute;width:50px;height:40px;top:1rem;right:1rem;border-color:var(--text);color:var(--text);display:flex;opacity:0.8;z-index:999;}#navtoggle:hover{opacity:1;}#togglestate + div{display:none;}#togglestate:checked + div{display:inherit;}main, header{padding:2rem 3vw;}header + main{margin-top:-3rem;}.git-button{display:none !important;}nav input[type="search"]{max-width:77%;}nav input[type="search"]:first-child{margin-top:-6px;}nav input[type="search"]:valid ~ *{display:none !important;}}@media (min-width:770px){:root{--sidebar-width:clamp(12.5rem, 28vw, 22rem);}nav{position:fixed;overflow:auto;height:100vh;width:var(--sidebar-width);}main, header{padding:3rem 2rem 3rem calc(var(--sidebar-width) + 3rem);width:calc(54rem + var(--sidebar-width));max-width:100%;}header + main{margin-top:-4rem;}#navtoggle{display:none;}}#togglestate{position:absolute;height:0;opacity:0;}nav.pdoc{--pad:clamp(0.5rem, 2vw, 1.75rem);--indent:1.5rem;background-color:var(--accent);border-right:1px solid var(--accent2);box-shadow:0 0 20px rgba(50, 50, 50, .2) inset;padding:0 0 0 var(--pad);overflow-wrap:anywhere;scrollbar-width:thin; scrollbar-color:var(--accent2) transparent; z-index:1}nav.pdoc::-webkit-scrollbar{width:.4rem; }nav.pdoc::-webkit-scrollbar-thumb{background-color:var(--accent2); }nav.pdoc > div{padding:var(--pad) 0;}nav.pdoc .module-list-button{display:inline-flex;align-items:center;color:var(--text);border-color:var(--muted);margin-bottom:1rem;}nav.pdoc .module-list-button:hover{border-color:var(--text);}nav.pdoc input[type=search]{display:block;outline-offset:0;width:calc(100% - var(--pad));}nav.pdoc .logo{max-width:calc(100% - var(--pad));max-height:35vh;display:block;margin:0 auto 1rem;transform:translate(calc(-.5 * var(--pad)), 0);}nav.pdoc ul{list-style:none;padding-left:0;}nav.pdoc > div > ul{margin-left:calc(0px - var(--pad));}nav.pdoc li a{padding:.2rem 0 .2rem calc(var(--pad) + var(--indent));}nav.pdoc > div > ul > li > a{padding-left:var(--pad);}nav.pdoc li{transition:all 100ms;}nav.pdoc li:hover{background-color:var(--nav-hover);}nav.pdoc a, nav.pdoc a:hover{color:var(--text);}nav.pdoc a{display:block;}nav.pdoc > h2:first-of-type{margin-top:1.5rem;}nav.pdoc .class:before{content:"class ";color:var(--muted);}nav.pdoc .function:after{content:"()";color:var(--muted);}nav.pdoc footer:before{content:"";display:block;width:calc(100% - var(--pad));border-top:solid var(--accent2) 1px;margin-top:1.5rem;padding-top:.5rem;}nav.pdoc footer{font-size:small;}</style>
+    <style>/*! content.css */.pdoc{color:var(--text);box-sizing:border-box;line-height:1.5;background:none;}.pdoc .pdoc-button{cursor:pointer;display:inline-block;border:solid black 1px;border-radius:2px;font-size:.75rem;padding:calc(0.5em - 1px) 1em;transition:100ms all;}.pdoc .alert{padding:1rem 1rem 1rem calc(1.5rem + 24px);border:1px solid transparent;border-radius:.25rem;background-repeat:no-repeat;background-position:.75rem center;margin-bottom:1rem;}.pdoc .alert > em{display:none;}.pdoc .alert > *:last-child{margin-bottom:0;}.pdoc .alert.note{color:#084298;background-color:#cfe2ff;border-color:#b6d4fe;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23084298%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2016A8%208%200%201%200%208%200a8%208%200%200%200%200%2016zm.93-9.412-1%204.705c-.07.34.029.533.304.533.194%200%20.487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703%200-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381%202.29-.287zM8%205.5a1%201%200%201%201%200-2%201%201%200%200%201%200%202z%22/%3E%3C/svg%3E");}.pdoc .alert.tip{color:#0a3622;background-color:#d1e7dd;border-color:#a3cfbb;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%230a3622%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%206a6%206%200%201%201%2010.174%204.31c-.203.196-.359.4-.453.619l-.762%201.769A.5.5%200%200%201%2010.5%2013a.5.5%200%200%201%200%201%20.5.5%200%200%201%200%201l-.224.447a1%201%200%200%201-.894.553H6.618a1%201%200%200%201-.894-.553L5.5%2015a.5.5%200%200%201%200-1%20.5.5%200%200%201%200-1%20.5.5%200%200%201-.46-.302l-.761-1.77a2%202%200%200%200-.453-.618A5.98%205.98%200%200%201%202%206m6-5a5%205%200%200%200-3.479%208.592c.263.254.514.564.676.941L5.83%2012h4.342l.632-1.467c.162-.377.413-.687.676-.941A5%205%200%200%200%208%201%22/%3E%3C/svg%3E");}.pdoc .alert.important{color:#055160;background-color:#cff4fc;border-color:#9eeaf9;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23055160%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%200a2%202%200%200%200-2%202v12a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2V2a2%202%200%200%200-2-2zm6%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.warning{color:#664d03;background-color:#fff3cd;border-color:#ffecb5;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23664d03%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8.982%201.566a1.13%201.13%200%200%200-1.96%200L.165%2013.233c-.457.778.091%201.767.98%201.767h13.713c.889%200%201.438-.99.98-1.767L8.982%201.566zM8%205c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%205.995A.905.905%200%200%201%208%205zm.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2z%22/%3E%3C/svg%3E");}.pdoc .alert.caution{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M11.46.146A.5.5%200%200%200%2011.107%200H4.893a.5.5%200%200%200-.353.146L.146%204.54A.5.5%200%200%200%200%204.893v6.214a.5.5%200%200%200%20.146.353l4.394%204.394a.5.5%200%200%200%20.353.146h6.214a.5.5%200%200%200%20.353-.146l4.394-4.394a.5.5%200%200%200%20.146-.353V4.893a.5.5%200%200%200-.146-.353zM8%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.danger{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M5.52.359A.5.5%200%200%201%206%200h4a.5.5%200%200%201%20.474.658L8.694%206H12.5a.5.5%200%200%201%20.395.807l-7%209a.5.5%200%200%201-.873-.454L6.823%209.5H3.5a.5.5%200%200%201-.48-.641l2.5-8.5z%22/%3E%3C/svg%3E");}.pdoc .visually-hidden{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0, 0, 0, 0) !important;white-space:nowrap !important;border:0 !important;}.pdoc h1, .pdoc h2, .pdoc h3{font-weight:300;margin:.3em 0;padding:.2em 0;}.pdoc > section:not(.module-info) h1{font-size:1.5rem;font-weight:500;}.pdoc > section:not(.module-info) h2{font-size:1.4rem;font-weight:500;}.pdoc > section:not(.module-info) h3{font-size:1.3rem;font-weight:500;}.pdoc > section:not(.module-info) h4{font-size:1.2rem;}.pdoc > section:not(.module-info) h5{font-size:1.1rem;}.pdoc a{text-decoration:none;color:var(--link);}.pdoc a:hover{color:var(--link-hover);}.pdoc blockquote{margin-left:2rem;}.pdoc pre{border-top:1px solid var(--accent2);border-bottom:1px solid var(--accent2);margin-top:0;margin-bottom:1em;padding:.5rem 0 .5rem .5rem;overflow-x:auto;background-color:var(--code);}.pdoc code{color:var(--text);padding:.2em .4em;margin:0;font-size:85%;background-color:var(--accent);border-radius:6px;}.pdoc a > code{color:inherit;}.pdoc pre > code{display:inline-block;font-size:inherit;background:none;border:none;padding:0;}.pdoc > section:not(.module-info){margin-bottom:1.5rem;}.pdoc .modulename{margin-top:0;font-weight:bold;}.pdoc .modulename a{color:var(--link);transition:100ms all;}.pdoc .git-button{float:right;border:solid var(--link) 1px;}.pdoc .git-button:hover{background-color:var(--link);color:var(--pdoc-background);}.view-source-toggle-state,.view-source-toggle-state ~ .pdoc-code{display:none;}.view-source-toggle-state:checked ~ .pdoc-code{display:block;}.view-source-button{display:inline-block;float:right;font-size:.75rem;line-height:1.5rem;color:var(--muted);padding:0 .4rem 0 1.3rem;cursor:pointer;text-indent:-2px;}.view-source-button > span{visibility:hidden;}.module-info .view-source-button{float:none;display:flex;justify-content:flex-end;margin:-1.2rem .4rem -.2rem 0;}.view-source-button::before{position:absolute;content:"View Source";display:list-item;list-style-type:disclosure-closed;}.view-source-toggle-state:checked ~ .attr .view-source-button::before,.view-source-toggle-state:checked ~ .view-source-button::before{list-style-type:disclosure-open;}.pdoc .docstring{margin-bottom:1.5rem;}.pdoc section:not(.module-info) .docstring{margin-left:clamp(0rem, 5vw - 2rem, 1rem);}.pdoc .docstring .pdoc-code{margin-left:1em;margin-right:1em;}.pdoc h1:target,.pdoc h2:target,.pdoc h3:target,.pdoc h4:target,.pdoc h5:target,.pdoc h6:target,.pdoc .pdoc-code > pre > span:target{background-color:var(--active);box-shadow:-1rem 0 0 0 var(--active);}.pdoc .pdoc-code > pre > span:target{display:block;}.pdoc div:target > .attr,.pdoc section:target > .attr,.pdoc dd:target > a{background-color:var(--active);}.pdoc *{scroll-margin:2rem;}.pdoc .pdoc-code .linenos{user-select:none;}.pdoc .attr:hover{filter:contrast(0.95);}.pdoc section, .pdoc .classattr{position:relative;}.pdoc .headerlink{--width:clamp(1rem, 3vw, 2rem);position:absolute;top:0;left:calc(0rem - var(--width));transition:all 100ms ease-in-out;opacity:0;}.pdoc .headerlink::before{content:"#";display:block;text-align:center;width:var(--width);height:2.3rem;line-height:2.3rem;font-size:1.5rem;}.pdoc .attr:hover ~ .headerlink,.pdoc *:target > .headerlink,.pdoc .headerlink:hover{opacity:1;}.pdoc .attr{display:block;margin:.5rem 0 .5rem;padding:.4rem .4rem .4rem 1rem;background-color:var(--accent);overflow-x:auto;}.pdoc .classattr{margin-left:2rem;}.pdoc .decorator-deprecated{color:#842029;}.pdoc .decorator-deprecated ~ span{filter:grayscale(1) opacity(0.8);}.pdoc .name{color:var(--name);font-weight:bold;}.pdoc .def{color:var(--def);font-weight:bold;}.pdoc .signature{background-color:transparent;}.pdoc .param, .pdoc .return-annotation{white-space:pre;}.pdoc .signature.multiline .param{display:block;}.pdoc .signature.condensed .param{display:inline-block;}.pdoc .annotation{color:var(--annotation);}.pdoc .view-value-toggle-state,.pdoc .view-value-toggle-state ~ .default_value{display:none;}.pdoc .view-value-toggle-state:checked ~ .default_value{display:inherit;}.pdoc .view-value-button{font-size:.5rem;vertical-align:middle;border-style:dashed;margin-top:-0.1rem;}.pdoc .view-value-button:hover{background:white;}.pdoc .view-value-button::before{content:"show";text-align:center;width:2.2em;display:inline-block;}.pdoc .view-value-toggle-state:checked ~ .view-value-button::before{content:"hide";}.pdoc .inherited{margin-left:2rem;}.pdoc .inherited dt{font-weight:700;}.pdoc .inherited dt, .pdoc .inherited dd{display:inline;margin-left:0;margin-bottom:.5rem;}.pdoc .inherited dd:not(:last-child):after{content:", ";}.pdoc .inherited .class:before{content:"class ";}.pdoc .inherited .function a:after{content:"()";}.pdoc .search-result .docstring{overflow:auto;max-height:25vh;}.pdoc .search-result.focused > .attr{background-color:var(--active);}.pdoc .attribution{margin-top:2rem;display:block;opacity:0.5;transition:all 200ms;filter:grayscale(100%);}.pdoc .attribution:hover{opacity:1;filter:grayscale(0%);}.pdoc .attribution img{margin-left:5px;height:27px;vertical-align:bottom;width:50px;transition:all 200ms;}.pdoc table{display:block;width:max-content;max-width:100%;overflow:auto;margin-bottom:1rem;}.pdoc table th{font-weight:600;}.pdoc table th, .pdoc table td{padding:6px 13px;border:1px solid var(--accent2);}</style>
+    <style>/*! custom.css */</style></head>
+<body>
+    <nav class="pdoc">
+        <label id="navtoggle" for="togglestate" class="pdoc-button"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke-linecap='round' stroke="currentColor" stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg></label>
+        <input id="togglestate" type="checkbox" aria-hidden="true" tabindex="-1">
+        <div>            <a class="pdoc-button module-list-button" href="../kernel.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-box-arrow-in-left" viewBox="0 0 16 16">
+  <path fill-rule="evenodd" d="M10 3.5a.5.5 0 0 0-.5-.5h-8a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 1 0v2A1.5 1.5 0 0 1 9.5 14h-8A1.5 1.5 0 0 1 0 12.5v-9A1.5 1.5 0 0 1 1.5 2h8A1.5 1.5 0 0 1 11 3.5v2a.5.5 0 0 1-1 0v-2z"/>
+  <path fill-rule="evenodd" d="M4.146 8.354a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H14.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3z"/>
+</svg>                &nbsp;senselab_core.kernel</a>
+
+
+            <input type="search" placeholder="Search..." role="searchbox" aria-label="search"
+                   pattern=".+" required>
+
+
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="class" href="#BlobStamp">BlobStamp</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#BlobStamp.size">size</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#BlobStamp.header">header</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#BlobStamp.chunk_size">chunk_size</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#BlobStamp.chunks">chunks</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#BlobStamp.content">content</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#ClipSpan">ClipSpan</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#ClipSpan.start_ns">start_ns</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ClipSpan.end_ns">end_ns</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#Video">Video</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#Video.IDENTITY_TYPE">IDENTITY_TYPE</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.time_axis">time_axis</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.identity_ignore">identity_ignore</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.format">format</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.source">source</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.stamp">stamp</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.identity">identity</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.anchor">anchor</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.span">span</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Video.frames_root">frames_root</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Video.identity_of">identity_of</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Video.from_stamp">from_stamp</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#VideoBlob">VideoBlob</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#VideoBlob.format">format</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VideoBlob.port_value">port_value</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VideoBlob.blob">blob</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VideoBlob.stamp">stamp</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VideoBlob.anchor">anchor</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VideoBlob.span">span</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VideoBlob.frames_root">frames_root</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#container_header">container_header</a>
+            </li>
+    </ul>
+
+
+
+        <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
+            built with <span class="visually-hidden">pdoc</span><img
+                alt="pdoc logo"
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20role%3D%22img%22%20aria-label%3D%22pdoc%20logo%22%20width%3D%22300%22%20height%3D%22160%22%20viewBox%3D%220%200%20150%2080%22%3E%3Ctitle%3Epdoc%3C/title%3E%3Cpath%20d%3D%22M132.316%2048.886c.276-4.679%202.342-6.698%204.409-7.982s4.27-1.165%206.751-1.055c1.586.07%203.044.156%204.222-.482%201.142-.619%202.026-1.932%202.162-3.739.268-3.576-1.929-5.368-5.006-5.551s-7.599.524-10.517%201.606c-4.455%201.652-8.588%206.606-9.552%208.992s-2.342%206.193-1.745%2010.873%202.664%209.221%205.878%2011.79%205.878%203.808%2010.103%204.312%203.444.229%206.062.229%205.006-2.202%204.914-4.909-2.296-5.001-4.501-4.863-3.077.505-5.281.229-7.715-2.064-7.899-9.451z%22%20fill%3D%22%23198754%22/%3E%3Ccircle%20cx%3D%22101.504%22%20cy%3D%2248.943%22%20r%3D%2214.208%22%20fill%3D%22none%22%20stroke%3D%22%23198754%22%20stroke-width%3D%229.354%22/%3E%3Cpath%20d%3D%22M87.81.002c-3.637.065-5.001.454-7.014%201.232s-3.443%201.363-6.3%204.282c-1.723%201.76-3.148%205.019-3.776%207.329-.413%201.521-.316%202.63-.316%202.63l-.195%2034.612c.065%205.774-6.755%208.305-9.612%208.37s-9.678-1.038-9.743-9.408%207.128-9.521%208.362-9.521c1.413-.13%202.526-.021%203.718-.016%202.071.009%204.157-.778%204.092-4.671s-4.157-4.736-4.157-4.736c-6.3-.843-11.43%202.206-11.43%202.206S40.917%2038.15%2041.372%2049.634%2051.568%2068.19%2061.311%2068.125s18.316-7.007%2018.445-17.193l.13-22.772c.046-2.291%202.683-3.644%204.476-4.203.745-.232%201.694-.274%201.694-.274l10.457-.13s4.871-.324%207.729-3.114%204.352-6.294%204.352-6.294.974-3.049.13-4.606-.195-1.233-2.792-3.309-8.573-4.477-8.573-4.477S91.447-.063%2087.81.002zM0%2047.169l.065%2028.417S0%2080.127%204.481%2079.997s5.072-3.866%205.049-4.152l-.113-28.482s1.624-7.656%209.937-7.721%2010.002%206.942%2010.002%208.499-.909%2010.51-9.093%2010.51c-.948%200-2.99-.567-4.145-.272-3.919%201-3.194%204.554-3.194%204.554s.065%205.061%207.404%204.996%2018.575-6.034%2018.575-19.074S26.953%2030.04%2019.549%2029.91%201.234%2035.296%200%2047.169z%22%20fill%3D%22%23198754%22/%3E%3Cg%20transform%3D%22matrix%28.325601%200%200%20.325256%20-10.32669%20-45.802786%29%22%3E%3Ccircle%20cx%3D%22297.554%22%20cy%3D%22172.286%22%20r%3D%2216.5%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%22297.709%22%20cy%3D%22172.642%22%20rx%3D%2211.071%22%20ry%3D%2210.871%22%20fill%3D%22%23105a48%22/%3E%3Ccircle%20cx%3D%22304.104%22%20cy%3D%22167.667%22%20r%3D%224.5%22%20fill%3D%22%23fff%22/%3E%3C/g%3E%3Cpath%20d%3D%22M94.661%2017.032l.893-1.476s.99.714%201.916.925%201.575.114%202.955.114l14.565-.162c1.283-.032%203.085-.762%203.02-3.293s-.373-3.503-.373-3.503l1.283-.487s.52.503.877%201.573.309%201.995.292%202.66-.227%201.541-.227%201.541%201.564-.308%202.359-1.038.823-.779%201.489-1.508.812-.86.812-.86.552-.13.877.26.341.957.065%201.46-1.672%202.206-3.247%203.066-2.76%201.427-3.929%201.768-3.848.73-7.063.714l-10.944-.114s-2.143-.081-3.02-.373-2.241-.973-2.598-1.265z%22%20fill%3D%22%23d36d49%22/%3E%3Cg%20fill%3D%22%23105a48%22%3E%3Cellipse%20cx%3D%2293.052%22%20cy%3D%2243.567%22%20rx%3D%22.869%22%20ry%3D%221.014%22%20transform%3D%22rotate%28341.022%29%22/%3E%3Cellipse%20cx%3D%22104.3%22%20cy%3D%22-16.184%22%20rx%3D%22.865%22%20ry%3D%221.009%22%20transform%3D%22rotate%2814.786%29%22/%3E%3C/g%3E%3C/svg%3E"/>
+        </a>
+</div>
+    </nav>
+    <main class="pdoc">
+            <section class="module-info">
+                    <h1 class="modulename">
+<a href="./../../senselab_core.html">senselab_core</a><wbr>.<a href="./../kernel.html">kernel</a><wbr>.media    </h1>
+
+                        <div class="docstring"><p>Video: a stamped container file. Its streams and frames are read by a task in its env, never by the kernel.</p>
+</div>
+
+                        <input id="mod-media-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+
+                        <label class="view-source-button" for="mod-media-view-source"><span>View Source</span></label>
+
+                        <div class="pdoc-code codehilite"><pre><span></span><span id="L-1"><a href="#L-1"><span class="linenos">  1</span></a><span class="sd">&quot;&quot;&quot;Video: a stamped container file. Its streams and frames are read by a task in its env, never by the kernel.&quot;&quot;&quot;</span>
+</span><span id="L-2"><a href="#L-2"><span class="linenos">  2</span></a>
+</span><span id="L-3"><a href="#L-3"><span class="linenos">  3</span></a><span class="kn">import</span><span class="w"> </span><span class="nn">posixpath</span>
+</span><span id="L-4"><a href="#L-4"><span class="linenos">  4</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
+</span><span id="L-5"><a href="#L-5"><span class="linenos">  5</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">ClassVar</span><span class="p">,</span> <span class="n">Self</span>
+</span><span id="L-6"><a href="#L-6"><span class="linenos">  6</span></a>
+</span><span id="L-7"><a href="#L-7"><span class="linenos">  7</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">ModelWrapValidatorHandler</span><span class="p">,</span> <span class="n">field_validator</span><span class="p">,</span> <span class="n">model_validator</span>
+</span><span id="L-8"><a href="#L-8"><span class="linenos">  8</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">senselab_worker.files</span><span class="w"> </span><span class="kn">import</span> <span class="n">container_header</span><span class="p">,</span> <span class="n">video_frames_identity</span><span class="p">,</span> <span class="n">video_identity</span>
+</span><span id="L-9"><a href="#L-9"><span class="linenos">  9</span></a>
+</span><span id="L-10"><a href="#L-10"><span class="linenos"> 10</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">senselab_core.kernel._base</span><span class="w"> </span><span class="kn">import</span> <span class="n">Frozen</span><span class="p">,</span> <span class="n">NonEmptyStr</span><span class="p">,</span> <span class="n">NonNegativeNs</span>
+</span><span id="L-11"><a href="#L-11"><span class="linenos"> 11</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">senselab_core.kernel.formats</span><span class="w"> </span><span class="kn">import</span> <span class="n">FormatTag</span><span class="p">,</span> <span class="n">Formatted</span>
+</span><span id="L-12"><a href="#L-12"><span class="linenos"> 12</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">senselab_core.kernel.identity</span><span class="w"> </span><span class="kn">import</span> <span class="n">ContentIdentity</span>
+</span><span id="L-13"><a href="#L-13"><span class="linenos"> 13</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">senselab_core.kernel.signals</span><span class="w"> </span><span class="kn">import</span> <span class="n">BlobStamp</span><span class="p">,</span> <span class="n">FileStamp</span><span class="p">,</span> <span class="n">Hex64</span><span class="p">,</span> <span class="n">SourcePath</span>
+</span><span id="L-14"><a href="#L-14"><span class="linenos"> 14</span></a><span class="kn">from</span><span class="w"> </span><span class="nn">senselab_core.kernel.time</span><span class="w"> </span><span class="kn">import</span> <span class="n">TimeAnchor</span>
+</span><span id="L-15"><a href="#L-15"><span class="linenos"> 15</span></a>
+</span><span id="L-16"><a href="#L-16"><span class="linenos"> 16</span></a><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;BlobStamp&quot;</span><span class="p">,</span> <span class="s2">&quot;ClipSpan&quot;</span><span class="p">,</span> <span class="s2">&quot;Video&quot;</span><span class="p">,</span> <span class="s2">&quot;VideoBlob&quot;</span><span class="p">,</span> <span class="s2">&quot;container_header&quot;</span><span class="p">]</span>
+</span><span id="L-17"><a href="#L-17"><span class="linenos"> 17</span></a>
+</span><span id="L-18"><a href="#L-18"><span class="linenos"> 18</span></a>
+</span><span id="L-19"><a href="#L-19"><span class="linenos"> 19</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ClipSpan</span><span class="p">(</span><span class="n">Frozen</span><span class="p">):</span>
+</span><span id="L-20"><a href="#L-20"><span class="linenos"> 20</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;The span of a clip: its source&#39;s frames at or after `start_ns` and before `end_ns`, on the source&#39;s clock.&quot;&quot;&quot;</span>
+</span><span id="L-21"><a href="#L-21"><span class="linenos"> 21</span></a>
+</span><span id="L-22"><a href="#L-22"><span class="linenos"> 22</span></a>    <span class="n">start_ns</span><span class="p">:</span> <span class="n">NonNegativeNs</span>
+</span><span id="L-23"><a href="#L-23"><span class="linenos"> 23</span></a>    <span class="n">end_ns</span><span class="p">:</span> <span class="n">NonNegativeNs</span>
+</span><span id="L-24"><a href="#L-24"><span class="linenos"> 24</span></a>
+</span><span id="L-25"><a href="#L-25"><span class="linenos"> 25</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+</span><span id="L-26"><a href="#L-26"><span class="linenos"> 26</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_not_empty</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="L-27"><a href="#L-27"><span class="linenos"> 27</span></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">end_ns</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">start_ns</span><span class="p">:</span>
+</span><span id="L-28"><a href="#L-28"><span class="linenos"> 28</span></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;a clip&#39;s span ends after it starts, got [</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">start_ns</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">end_ns</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span>
+</span><span id="L-29"><a href="#L-29"><span class="linenos"> 29</span></a>        <span class="k">return</span> <span class="bp">self</span>
+</span><span id="L-30"><a href="#L-30"><span class="linenos"> 30</span></a>
+</span><span id="L-31"><a href="#L-31"><span class="linenos"> 31</span></a>
+</span><span id="L-32"><a href="#L-32"><span class="linenos"> 32</span></a><span class="k">def</span><span class="w"> </span><span class="nf">_clip_fields</span><span class="p">(</span><span class="n">span</span><span class="p">:</span> <span class="n">ClipSpan</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">frames_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="L-33"><a href="#L-33"><span class="linenos"> 33</span></a>    <span class="k">if</span> <span class="p">(</span><span class="n">span</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span> <span class="o">!=</span> <span class="p">(</span><span class="n">frames_root</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">):</span>
+</span><span id="L-34"><a href="#L-34"><span class="linenos"> 34</span></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;a clip has both a span and a frames root, and a whole video neither&quot;</span><span class="p">)</span>
+</span><span id="L-35"><a href="#L-35"><span class="linenos"> 35</span></a>
+</span><span id="L-36"><a href="#L-36"><span class="linenos"> 36</span></a>
+</span><span id="L-37"><a href="#L-37"><span class="linenos"> 37</span></a><span class="k">class</span><span class="w"> </span><span class="nc">Video</span><span class="p">(</span><span class="n">Formatted</span><span class="p">):</span>
+</span><span id="L-38"><a href="#L-38"><span class="linenos"> 38</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.</span>
+</span><span id="L-39"><a href="#L-39"><span class="linenos"> 39</span></a>
+</span><span id="L-40"><a href="#L-40"><span class="linenos"> 40</span></a><span class="sd">    `identity` is `&quot;content:&quot; + identity_digest(&quot;video-file@1&quot;, {&quot;content&quot;: &lt;the root of the file&#39;s content</span>
+</span><span id="L-41"><a href="#L-41"><span class="linenos"> 41</span></a><span class="sd">    identity&gt;})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path</span>
+</span><span id="L-42"><a href="#L-42"><span class="linenos"> 42</span></a><span class="sd">    and the stamp&#39;s stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose</span>
+</span><span id="L-43"><a href="#L-43"><span class="linenos"> 43</span></a><span class="sd">    zero is the container&#39;s start, to absolute time. The host reads only the bytes; the streams are read by the task</span>
+</span><span id="L-44"><a href="#L-44"><span class="linenos"> 44</span></a><span class="sd">    that decodes the file.</span>
+</span><span id="L-45"><a href="#L-45"><span class="linenos"> 45</span></a>
+</span><span id="L-46"><a href="#L-46"><span class="linenos"> 46</span></a><span class="sd">    A clip is the file&#39;s `span` (`ClipSpan`) with `frames_root`, the content root of the span&#39;s video frames and its</span>
+</span><span id="L-47"><a href="#L-47"><span class="linenos"> 47</span></a><span class="sd">    length; it is identified by that root (`video-frames@6`), so equal frames from two files are one identity, and its</span>
+</span><span id="L-48"><a href="#L-48"><span class="linenos"> 48</span></a><span class="sd">    clock&#39;s zero is the span&#39;s start. A clip&#39;s audio is no part of it: it is the crop of its source&#39;s demuxed `Audio`.</span>
+</span><span id="L-49"><a href="#L-49"><span class="linenos"> 49</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="L-50"><a href="#L-50"><span class="linenos"> 50</span></a>
+</span><span id="L-51"><a href="#L-51"><span class="linenos"> 51</span></a>    <span class="n">IDENTITY_TYPE</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;video&quot;</span>
+</span><span id="L-52"><a href="#L-52"><span class="linenos"> 52</span></a>    <span class="n">time_axis</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;frames&quot;</span>
+</span><span id="L-53"><a href="#L-53"><span class="linenos"> 53</span></a>    <span class="n">identity_ignore</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;identity&quot;</span><span class="p">,</span> <span class="s2">&quot;anchor.*&quot;</span><span class="p">)</span>
+</span><span id="L-54"><a href="#L-54"><span class="linenos"> 54</span></a>
+</span><span id="L-55"><a href="#L-55"><span class="linenos"> 55</span></a>    <span class="nb">format</span><span class="p">:</span> <span class="n">FormatTag</span> <span class="o">=</span> <span class="s2">&quot;video@3.0&quot;</span>
+</span><span id="L-56"><a href="#L-56"><span class="linenos"> 56</span></a>    <span class="n">source</span><span class="p">:</span> <span class="n">SourcePath</span>
+</span><span id="L-57"><a href="#L-57"><span class="linenos"> 57</span></a>    <span class="n">stamp</span><span class="p">:</span> <span class="n">FileStamp</span>
+</span><span id="L-58"><a href="#L-58"><span class="linenos"> 58</span></a>    <span class="n">identity</span><span class="p">:</span> <span class="n">ContentIdentity</span>
+</span><span id="L-59"><a href="#L-59"><span class="linenos"> 59</span></a>    <span class="n">anchor</span><span class="p">:</span> <span class="n">TimeAnchor</span>
+</span><span id="L-60"><a href="#L-60"><span class="linenos"> 60</span></a>    <span class="n">span</span><span class="p">:</span> <span class="n">ClipSpan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-61"><a href="#L-61"><span class="linenos"> 61</span></a>    <span class="n">frames_root</span><span class="p">:</span> <span class="n">Hex64</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-62"><a href="#L-62"><span class="linenos"> 62</span></a>
+</span><span id="L-63"><a href="#L-63"><span class="linenos"> 63</span></a>    <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+</span><span id="L-64"><a href="#L-64"><span class="linenos"> 64</span></a>
+</span><span id="L-65"><a href="#L-65"><span class="linenos"> 65</span></a>        <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>  <span class="c1"># noqa: PLR0913 - keyword-only, one argument per field</span>
+</span><span id="L-66"><a href="#L-66"><span class="linenos"> 66</span></a>            <span class="bp">self</span><span class="p">,</span>
+</span><span id="L-67"><a href="#L-67"><span class="linenos"> 67</span></a>            <span class="o">*</span><span class="p">,</span>
+</span><span id="L-68"><a href="#L-68"><span class="linenos"> 68</span></a>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="L-69"><a href="#L-69"><span class="linenos"> 69</span></a>            <span class="n">stamp</span><span class="p">:</span> <span class="n">FileStamp</span><span class="p">,</span>
+</span><span id="L-70"><a href="#L-70"><span class="linenos"> 70</span></a>            <span class="n">anchor</span><span class="p">:</span> <span class="n">TimeAnchor</span><span class="p">,</span>
+</span><span id="L-71"><a href="#L-71"><span class="linenos"> 71</span></a>            <span class="n">identity</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-72"><a href="#L-72"><span class="linenos"> 72</span></a>            <span class="n">span</span><span class="p">:</span> <span class="n">ClipSpan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-73"><a href="#L-73"><span class="linenos"> 73</span></a>            <span class="n">frames_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="L-74"><a href="#L-74"><span class="linenos"> 74</span></a>        <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="L-75"><a href="#L-75"><span class="linenos"> 75</span></a><span class="w">            </span><span class="sd">&quot;&quot;&quot;Validate the fields, deriving `identity` or checking the one supplied.&quot;&quot;&quot;</span>
+</span><span id="L-76"><a href="#L-76"><span class="linenos"> 76</span></a>
+</span><span id="L-77"><a href="#L-77"><span class="linenos"> 77</span></a>    <span class="nd">@field_validator</span><span class="p">(</span><span class="s2">&quot;source&quot;</span><span class="p">)</span>
+</span><span id="L-78"><a href="#L-78"><span class="linenos"> 78</span></a>    <span class="nd">@classmethod</span>
+</span><span id="L-79"><a href="#L-79"><span class="linenos"> 79</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_absolute</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="L-80"><a href="#L-80"><span class="linenos"> 80</span></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">posixpath</span><span class="o">.</span><span class="n">isabs</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+</span><span id="L-81"><a href="#L-81"><span class="linenos"> 81</span></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="L-82"><a href="#L-82"><span class="linenos"> 82</span></a>                <span class="sa">f</span><span class="s2">&quot;a video&#39;s path is absolute, got </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">: a worker does not share the caller&#39;s directory&quot;</span>
+</span><span id="L-83"><a href="#L-83"><span class="linenos"> 83</span></a>            <span class="p">)</span>
+</span><span id="L-84"><a href="#L-84"><span class="linenos"> 84</span></a>        <span class="k">return</span> <span class="n">value</span>
+</span><span id="L-85"><a href="#L-85"><span class="linenos"> 85</span></a>
+</span><span id="L-86"><a href="#L-86"><span class="linenos"> 86</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;wrap&quot;</span><span class="p">)</span>
+</span><span id="L-87"><a href="#L-87"><span class="linenos"> 87</span></a>    <span class="nd">@classmethod</span>
+</span><span id="L-88"><a href="#L-88"><span class="linenos"> 88</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_derive_identity</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ModelWrapValidatorHandler</span><span class="p">[</span><span class="n">Self</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="L-89"><a href="#L-89"><span class="linenos"> 89</span></a>        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+</span><span id="L-90"><a href="#L-90"><span class="linenos"> 90</span></a>            <span class="n">stamp</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;stamp&quot;</span><span class="p">)</span>
+</span><span id="L-91"><a href="#L-91"><span class="linenos"> 91</span></a>            <span class="n">content</span> <span class="o">=</span> <span class="n">stamp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;content&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">stamp</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="k">else</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">stamp</span><span class="p">,</span> <span class="s2">&quot;content&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="L-92"><a href="#L-92"><span class="linenos"> 92</span></a>            <span class="k">if</span> <span class="n">content</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="L-93"><a href="#L-93"><span class="linenos"> 93</span></a>                <span class="n">derived</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">identity_of</span><span class="p">(</span><span class="n">content</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;frames_root&quot;</span><span class="p">))</span>
+</span><span id="L-94"><a href="#L-94"><span class="linenos"> 94</span></a>                <span class="n">supplied</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;identity&quot;</span><span class="p">)</span>
+</span><span id="L-95"><a href="#L-95"><span class="linenos"> 95</span></a>                <span class="k">if</span> <span class="n">supplied</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">supplied</span> <span class="o">!=</span> <span class="n">derived</span><span class="p">:</span>
+</span><span id="L-96"><a href="#L-96"><span class="linenos"> 96</span></a>                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;identity </span><span class="si">{</span><span class="n">supplied</span><span class="si">!r}</span><span class="s2"> is not the content identity </span><span class="si">{</span><span class="n">derived</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
+</span><span id="L-97"><a href="#L-97"><span class="linenos"> 97</span></a>                <span class="n">data</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">data</span><span class="p">,</span> <span class="s2">&quot;identity&quot;</span><span class="p">:</span> <span class="n">derived</span><span class="p">}</span>
+</span><span id="L-98"><a href="#L-98"><span class="linenos"> 98</span></a>        <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+</span><span id="L-99"><a href="#L-99"><span class="linenos"> 99</span></a>
+</span><span id="L-100"><a href="#L-100"><span class="linenos">100</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+</span><span id="L-101"><a href="#L-101"><span class="linenos">101</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_container_stamp</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="L-102"><a href="#L-102"><span class="linenos">102</span></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">stamp</span><span class="o">.</span><span class="n">header</span> <span class="o">!=</span> <span class="n">container_header</span><span class="p">():</span>
+</span><span id="L-103"><a href="#L-103"><span class="linenos">103</span></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;a video&#39;s stamp is of the container&#39;s bytes: its header is the container header&quot;</span><span class="p">)</span>
+</span><span id="L-104"><a href="#L-104"><span class="linenos">104</span></a>        <span class="n">_clip_fields</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">span</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">frames_root</span><span class="p">)</span>
+</span><span id="L-105"><a href="#L-105"><span class="linenos">105</span></a>        <span class="k">return</span> <span class="bp">self</span>
+</span><span id="L-106"><a href="#L-106"><span class="linenos">106</span></a>
+</span><span id="L-107"><a href="#L-107"><span class="linenos">107</span></a>    <span class="nd">@classmethod</span>
+</span><span id="L-108"><a href="#L-108"><span class="linenos">108</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">identity_of</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">content</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">frames_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="L-109"><a href="#L-109"><span class="linenos">109</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the identity of a video whose file&#39;s content identity root is `content`, or of a clip&#39;s frames.&quot;&quot;&quot;</span>
+</span><span id="L-110"><a href="#L-110"><span class="linenos">110</span></a>        <span class="k">return</span> <span class="n">video_identity</span><span class="p">(</span><span class="n">content</span><span class="p">)</span> <span class="k">if</span> <span class="n">frames_root</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">video_frames_identity</span><span class="p">(</span><span class="n">frames_root</span><span class="p">)</span>
+</span><span id="L-111"><a href="#L-111"><span class="linenos">111</span></a>
+</span><span id="L-112"><a href="#L-112"><span class="linenos">112</span></a>    <span class="nd">@classmethod</span>
+</span><span id="L-113"><a href="#L-113"><span class="linenos">113</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">from_stamp</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stamp</span><span class="p">:</span> <span class="n">FileStamp</span><span class="p">,</span> <span class="n">absolute_start_ns</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="L-114"><a href="#L-114"><span class="linenos">114</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the video of the file at `source`, its clock named by its identity.&quot;&quot;&quot;</span>
+</span><span id="L-115"><a href="#L-115"><span class="linenos">115</span></a>        <span class="n">identity</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">identity_of</span><span class="p">(</span><span class="n">stamp</span><span class="o">.</span><span class="n">content</span><span class="p">)</span>
+</span><span id="L-116"><a href="#L-116"><span class="linenos">116</span></a>        <span class="n">anchor</span> <span class="o">=</span> <span class="n">TimeAnchor</span><span class="p">(</span><span class="n">clock_id</span><span class="o">=</span><span class="n">identity</span><span class="p">,</span> <span class="n">absolute_start_ns</span><span class="o">=</span><span class="n">absolute_start_ns</span><span class="p">)</span>
+</span><span id="L-117"><a href="#L-117"><span class="linenos">117</span></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="n">source</span><span class="p">,</span> <span class="n">stamp</span><span class="o">=</span><span class="n">stamp</span><span class="p">,</span> <span class="n">anchor</span><span class="o">=</span><span class="n">anchor</span><span class="p">,</span> <span class="n">identity</span><span class="o">=</span><span class="n">identity</span><span class="p">)</span>
+</span><span id="L-118"><a href="#L-118"><span class="linenos">118</span></a>
+</span><span id="L-119"><a href="#L-119"><span class="linenos">119</span></a>
+</span><span id="L-120"><a href="#L-120"><span class="linenos">120</span></a><span class="k">class</span><span class="w"> </span><span class="nc">VideoBlob</span><span class="p">(</span><span class="n">Formatted</span><span class="p">):</span>
+</span><span id="L-121"><a href="#L-121"><span class="linenos">121</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;A video as a store entry holds it: the path of its file under the store&#39;s blobs, its stamp and its clock.</span>
+</span><span id="L-122"><a href="#L-122"><span class="linenos">122</span></a>
+</span><span id="L-123"><a href="#L-123"><span class="linenos">123</span></a><span class="sd">    It names no absolute path and no stat field, so an entry is the same wherever its store is. A clip of the blob</span>
+</span><span id="L-124"><a href="#L-124"><span class="linenos">124</span></a><span class="sd">    carries its `span` and `frames_root`.</span>
+</span><span id="L-125"><a href="#L-125"><span class="linenos">125</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="L-126"><a href="#L-126"><span class="linenos">126</span></a>
+</span><span id="L-127"><a href="#L-127"><span class="linenos">127</span></a>    <span class="nb">format</span><span class="p">:</span> <span class="n">FormatTag</span> <span class="o">=</span> <span class="s2">&quot;video-blob@3.0&quot;</span>
+</span><span id="L-128"><a href="#L-128"><span class="linenos">128</span></a>    <span class="n">port_value</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="L-129"><a href="#L-129"><span class="linenos">129</span></a>
+</span><span id="L-130"><a href="#L-130"><span class="linenos">130</span></a>    <span class="n">blob</span><span class="p">:</span> <span class="n">NonEmptyStr</span>
+</span><span id="L-131"><a href="#L-131"><span class="linenos">131</span></a>    <span class="n">stamp</span><span class="p">:</span> <span class="n">BlobStamp</span>
+</span><span id="L-132"><a href="#L-132"><span class="linenos">132</span></a>    <span class="n">anchor</span><span class="p">:</span> <span class="n">TimeAnchor</span>
+</span><span id="L-133"><a href="#L-133"><span class="linenos">133</span></a>    <span class="n">span</span><span class="p">:</span> <span class="n">ClipSpan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-134"><a href="#L-134"><span class="linenos">134</span></a>    <span class="n">frames_root</span><span class="p">:</span> <span class="n">Hex64</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="L-135"><a href="#L-135"><span class="linenos">135</span></a>
+</span><span id="L-136"><a href="#L-136"><span class="linenos">136</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+</span><span id="L-137"><a href="#L-137"><span class="linenos">137</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_clip</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="L-138"><a href="#L-138"><span class="linenos">138</span></a>        <span class="n">_clip_fields</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">span</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">frames_root</span><span class="p">)</span>
+</span><span id="L-139"><a href="#L-139"><span class="linenos">139</span></a>        <span class="k">return</span> <span class="bp">self</span>
+</span></pre></div>
+
+
+            </section>
+                <section id="BlobStamp">
+                            <input id="BlobStamp-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">BlobStamp</span><wbr>(<span class="base"><a href="_base.html#Frozen">senselab_core.kernel._base.Frozen</a></span>):
+
+                <label class="view-source-button" for="BlobStamp-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#BlobStamp"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="BlobStamp-93"><a href="#BlobStamp-93"><span class="linenos"> 93</span></a><span class="k">class</span><span class="w"> </span><span class="nc">BlobStamp</span><span class="p">(</span><span class="n">Frozen</span><span class="p">):</span>
+</span><span id="BlobStamp-94"><a href="#BlobStamp-94"><span class="linenos"> 94</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;The size, header and chunked content of a file, and none of the stat fields of the host it is on.</span>
+</span><span id="BlobStamp-95"><a href="#BlobStamp-95"><span class="linenos"> 95</span></a>
+</span><span id="BlobStamp-96"><a href="#BlobStamp-96"><span class="linenos"> 96</span></a><span class="sd">    `chunks` are the sha256 of each consecutive `chunk_size`-byte chunk of the file and `content` their root, as</span>
+</span><span id="BlobStamp-97"><a href="#BlobStamp-97"><span class="linenos"> 97</span></a><span class="sd">    `senselab_worker.hashing.content_identity` gives them; `content` is the identity root of a value read from that</span>
+</span><span id="BlobStamp-98"><a href="#BlobStamp-98"><span class="linenos"> 98</span></a><span class="sd">    file. A windowed read verifies only the chunks it touches.</span>
+</span><span id="BlobStamp-99"><a href="#BlobStamp-99"><span class="linenos"> 99</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="BlobStamp-100"><a href="#BlobStamp-100"><span class="linenos">100</span></a>
+</span><span id="BlobStamp-101"><a href="#BlobStamp-101"><span class="linenos">101</span></a>    <span class="n">size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</span><span id="BlobStamp-102"><a href="#BlobStamp-102"><span class="linenos">102</span></a>    <span class="n">header</span><span class="p">:</span> <span class="n">NonEmptyStr</span>
+</span><span id="BlobStamp-103"><a href="#BlobStamp-103"><span class="linenos">103</span></a>    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">Field</span><span class="p">(</span><span class="n">ge</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="BlobStamp-104"><a href="#BlobStamp-104"><span class="linenos">104</span></a>    <span class="n">chunks</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Hex64</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span>
+</span><span id="BlobStamp-105"><a href="#BlobStamp-105"><span class="linenos">105</span></a>    <span class="n">content</span><span class="p">:</span> <span class="n">Hex64</span>
+</span><span id="BlobStamp-106"><a href="#BlobStamp-106"><span class="linenos">106</span></a>
+</span><span id="BlobStamp-107"><a href="#BlobStamp-107"><span class="linenos">107</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+</span><span id="BlobStamp-108"><a href="#BlobStamp-108"><span class="linenos">108</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_one_digest_per_chunk</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="BlobStamp-109"><a href="#BlobStamp-109"><span class="linenos">109</span></a>        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chunks</span><span class="p">)</span> <span class="o">!=</span> <span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="bp">self</span><span class="o">.</span><span class="n">size</span> <span class="o">//</span> <span class="bp">self</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">):</span>
+</span><span id="BlobStamp-110"><a href="#BlobStamp-110"><span class="linenos">110</span></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chunks</span><span class="p">)</span><span class="si">}</span><span class="s2"> chunk digests for </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">size</span><span class="si">}</span><span class="s2"> bytes in </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">chunk_size</span><span class="si">}</span><span class="s2">-byte chunks&quot;</span><span class="p">)</span>
+</span><span id="BlobStamp-111"><a href="#BlobStamp-111"><span class="linenos">111</span></a>        <span class="k">return</span> <span class="bp">self</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>The size, header and chunked content of a file, and none of the stat fields of the host it is on.</p>
+
+<p><code><a href="#BlobStamp.chunks">chunks</a></code> are the sha256 of each consecutive <code><a href="#BlobStamp.chunk_size">chunk_size</a></code>-byte chunk of the file and <code><a href="#BlobStamp.content">content</a></code> their root, as
+<code><a href="../../senselab_worker/hashing.html#content_identity">senselab_worker.hashing.content_identity</a></code> gives them; <code><a href="#BlobStamp.content">content</a></code> is the identity root of a value read from that
+file. A windowed read verifies only the chunks it touches.</p>
+</div>
+
+
+                            <div id="BlobStamp.size" class="classattr">
+                                <div class="attr variable">
+            <span class="name">size</span><span class="annotation">: int</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BlobStamp.size"></a>
+    
+    
+
+                            </div>
+                            <div id="BlobStamp.header" class="classattr">
+                                <div class="attr variable">
+            <span class="name">header</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BlobStamp.header"></a>
+    
+    
+
+                            </div>
+                            <div id="BlobStamp.chunk_size" class="classattr">
+                                <div class="attr variable">
+            <span class="name">chunk_size</span><span class="annotation">: int</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BlobStamp.chunk_size"></a>
+    
+    
+
+                            </div>
+                            <div id="BlobStamp.chunks" class="classattr">
+                                <div class="attr variable">
+            <span class="name">chunks</span><span class="annotation">: tuple[typing.Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^[0-9a-f]{64}$&#39;, ascii_only=None)], ...]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BlobStamp.chunks"></a>
+    
+    
+
+                            </div>
+                            <div id="BlobStamp.content" class="classattr">
+                                <div class="attr variable">
+            <span class="name">content</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^[0-9a-f]{64}$&#39;, ascii_only=None)]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BlobStamp.content"></a>
+    
+    
+
+                            </div>
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="_base.html#Frozen">senselab_core.kernel._base.Frozen</a></dt>
+                                <dd id="BlobStamp.digest_excluded" class="variable"><a href="_base.html#Frozen.digest_excluded">digest_excluded</a></dd>
+                <dd id="BlobStamp.identity_ignore" class="variable"><a href="_base.html#Frozen.identity_ignore">identity_ignore</a></dd>
+                <dd id="BlobStamp.clock_fields" class="variable"><a href="_base.html#Frozen.clock_fields">clock_fields</a></dd>
+                <dd id="BlobStamp.read_under" class="function"><a href="_base.html#Frozen.read_under">read_under</a></dd>
+                <dd id="BlobStamp.canonical_digest" class="function"><a href="_base.html#Frozen.canonical_digest">canonical_digest</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
+                </section>
+                <section id="ClipSpan">
+                            <input id="ClipSpan-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">ClipSpan</span><wbr>(<span class="base"><a href="_base.html#Frozen">senselab_core.kernel._base.Frozen</a></span>):
+
+                <label class="view-source-button" for="ClipSpan-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#ClipSpan"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="ClipSpan-20"><a href="#ClipSpan-20"><span class="linenos">20</span></a><span class="k">class</span><span class="w"> </span><span class="nc">ClipSpan</span><span class="p">(</span><span class="n">Frozen</span><span class="p">):</span>
+</span><span id="ClipSpan-21"><a href="#ClipSpan-21"><span class="linenos">21</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;The span of a clip: its source&#39;s frames at or after `start_ns` and before `end_ns`, on the source&#39;s clock.&quot;&quot;&quot;</span>
+</span><span id="ClipSpan-22"><a href="#ClipSpan-22"><span class="linenos">22</span></a>
+</span><span id="ClipSpan-23"><a href="#ClipSpan-23"><span class="linenos">23</span></a>    <span class="n">start_ns</span><span class="p">:</span> <span class="n">NonNegativeNs</span>
+</span><span id="ClipSpan-24"><a href="#ClipSpan-24"><span class="linenos">24</span></a>    <span class="n">end_ns</span><span class="p">:</span> <span class="n">NonNegativeNs</span>
+</span><span id="ClipSpan-25"><a href="#ClipSpan-25"><span class="linenos">25</span></a>
+</span><span id="ClipSpan-26"><a href="#ClipSpan-26"><span class="linenos">26</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+</span><span id="ClipSpan-27"><a href="#ClipSpan-27"><span class="linenos">27</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_not_empty</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="ClipSpan-28"><a href="#ClipSpan-28"><span class="linenos">28</span></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">end_ns</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">start_ns</span><span class="p">:</span>
+</span><span id="ClipSpan-29"><a href="#ClipSpan-29"><span class="linenos">29</span></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;a clip&#39;s span ends after it starts, got [</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">start_ns</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">end_ns</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span>
+</span><span id="ClipSpan-30"><a href="#ClipSpan-30"><span class="linenos">30</span></a>        <span class="k">return</span> <span class="bp">self</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>The span of a clip: its source's frames at or after <code><a href="#ClipSpan.start_ns">start_ns</a></code> and before <code><a href="#ClipSpan.end_ns">end_ns</a></code>, on the source's clock.</p>
+</div>
+
+
+                            <div id="ClipSpan.start_ns" class="classattr">
+                                <div class="attr variable">
+            <span class="name">start_ns</span><span class="annotation">: Annotated[int, BeforeValidator(func=&lt;function _numpy_int_to_int at 0x7f5540503380&gt;, json_schema_input_type=PydanticUndefined), Strict(strict=True), FieldInfo(annotation=NoneType, required=True, metadata=[Ge(ge=-9223372036854775808), Le(le=9223372036854775807)]), FieldInfo(annotation=NoneType, required=True, metadata=[Ge(ge=0)])]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ClipSpan.start_ns"></a>
+    
+    
+
+                            </div>
+                            <div id="ClipSpan.end_ns" class="classattr">
+                                <div class="attr variable">
+            <span class="name">end_ns</span><span class="annotation">: Annotated[int, BeforeValidator(func=&lt;function _numpy_int_to_int at 0x7f5540503380&gt;, json_schema_input_type=PydanticUndefined), Strict(strict=True), FieldInfo(annotation=NoneType, required=True, metadata=[Ge(ge=-9223372036854775808), Le(le=9223372036854775807)]), FieldInfo(annotation=NoneType, required=True, metadata=[Ge(ge=0)])]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ClipSpan.end_ns"></a>
+    
+    
+
+                            </div>
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="_base.html#Frozen">senselab_core.kernel._base.Frozen</a></dt>
+                                <dd id="ClipSpan.digest_excluded" class="variable"><a href="_base.html#Frozen.digest_excluded">digest_excluded</a></dd>
+                <dd id="ClipSpan.identity_ignore" class="variable"><a href="_base.html#Frozen.identity_ignore">identity_ignore</a></dd>
+                <dd id="ClipSpan.clock_fields" class="variable"><a href="_base.html#Frozen.clock_fields">clock_fields</a></dd>
+                <dd id="ClipSpan.read_under" class="function"><a href="_base.html#Frozen.read_under">read_under</a></dd>
+                <dd id="ClipSpan.canonical_digest" class="function"><a href="_base.html#Frozen.canonical_digest">canonical_digest</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
+                </section>
+                <section id="Video">
+                            <input id="Video-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">Video</span><wbr>(<span class="base"><a href="formats.html#Formatted">senselab_core.kernel.formats.Formatted</a></span>):
+
+                <label class="view-source-button" for="Video-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#Video"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="Video-38"><a href="#Video-38"><span class="linenos"> 38</span></a><span class="k">class</span><span class="w"> </span><span class="nc">Video</span><span class="p">(</span><span class="n">Formatted</span><span class="p">):</span>
+</span><span id="Video-39"><a href="#Video-39"><span class="linenos"> 39</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.</span>
+</span><span id="Video-40"><a href="#Video-40"><span class="linenos"> 40</span></a>
+</span><span id="Video-41"><a href="#Video-41"><span class="linenos"> 41</span></a><span class="sd">    `identity` is `&quot;content:&quot; + identity_digest(&quot;video-file@1&quot;, {&quot;content&quot;: &lt;the root of the file&#39;s content</span>
+</span><span id="Video-42"><a href="#Video-42"><span class="linenos"> 42</span></a><span class="sd">    identity&gt;})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path</span>
+</span><span id="Video-43"><a href="#Video-43"><span class="linenos"> 43</span></a><span class="sd">    and the stamp&#39;s stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose</span>
+</span><span id="Video-44"><a href="#Video-44"><span class="linenos"> 44</span></a><span class="sd">    zero is the container&#39;s start, to absolute time. The host reads only the bytes; the streams are read by the task</span>
+</span><span id="Video-45"><a href="#Video-45"><span class="linenos"> 45</span></a><span class="sd">    that decodes the file.</span>
+</span><span id="Video-46"><a href="#Video-46"><span class="linenos"> 46</span></a>
+</span><span id="Video-47"><a href="#Video-47"><span class="linenos"> 47</span></a><span class="sd">    A clip is the file&#39;s `span` (`ClipSpan`) with `frames_root`, the content root of the span&#39;s video frames and its</span>
+</span><span id="Video-48"><a href="#Video-48"><span class="linenos"> 48</span></a><span class="sd">    length; it is identified by that root (`video-frames@6`), so equal frames from two files are one identity, and its</span>
+</span><span id="Video-49"><a href="#Video-49"><span class="linenos"> 49</span></a><span class="sd">    clock&#39;s zero is the span&#39;s start. A clip&#39;s audio is no part of it: it is the crop of its source&#39;s demuxed `Audio`.</span>
+</span><span id="Video-50"><a href="#Video-50"><span class="linenos"> 50</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="Video-51"><a href="#Video-51"><span class="linenos"> 51</span></a>
+</span><span id="Video-52"><a href="#Video-52"><span class="linenos"> 52</span></a>    <span class="n">IDENTITY_TYPE</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;video&quot;</span>
+</span><span id="Video-53"><a href="#Video-53"><span class="linenos"> 53</span></a>    <span class="n">time_axis</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">&quot;frames&quot;</span>
+</span><span id="Video-54"><a href="#Video-54"><span class="linenos"> 54</span></a>    <span class="n">identity_ignore</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;identity&quot;</span><span class="p">,</span> <span class="s2">&quot;anchor.*&quot;</span><span class="p">)</span>
+</span><span id="Video-55"><a href="#Video-55"><span class="linenos"> 55</span></a>
+</span><span id="Video-56"><a href="#Video-56"><span class="linenos"> 56</span></a>    <span class="nb">format</span><span class="p">:</span> <span class="n">FormatTag</span> <span class="o">=</span> <span class="s2">&quot;video@3.0&quot;</span>
+</span><span id="Video-57"><a href="#Video-57"><span class="linenos"> 57</span></a>    <span class="n">source</span><span class="p">:</span> <span class="n">SourcePath</span>
+</span><span id="Video-58"><a href="#Video-58"><span class="linenos"> 58</span></a>    <span class="n">stamp</span><span class="p">:</span> <span class="n">FileStamp</span>
+</span><span id="Video-59"><a href="#Video-59"><span class="linenos"> 59</span></a>    <span class="n">identity</span><span class="p">:</span> <span class="n">ContentIdentity</span>
+</span><span id="Video-60"><a href="#Video-60"><span class="linenos"> 60</span></a>    <span class="n">anchor</span><span class="p">:</span> <span class="n">TimeAnchor</span>
+</span><span id="Video-61"><a href="#Video-61"><span class="linenos"> 61</span></a>    <span class="n">span</span><span class="p">:</span> <span class="n">ClipSpan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="Video-62"><a href="#Video-62"><span class="linenos"> 62</span></a>    <span class="n">frames_root</span><span class="p">:</span> <span class="n">Hex64</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="Video-63"><a href="#Video-63"><span class="linenos"> 63</span></a>
+</span><span id="Video-64"><a href="#Video-64"><span class="linenos"> 64</span></a>    <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
+</span><span id="Video-65"><a href="#Video-65"><span class="linenos"> 65</span></a>
+</span><span id="Video-66"><a href="#Video-66"><span class="linenos"> 66</span></a>        <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>  <span class="c1"># noqa: PLR0913 - keyword-only, one argument per field</span>
+</span><span id="Video-67"><a href="#Video-67"><span class="linenos"> 67</span></a>            <span class="bp">self</span><span class="p">,</span>
+</span><span id="Video-68"><a href="#Video-68"><span class="linenos"> 68</span></a>            <span class="o">*</span><span class="p">,</span>
+</span><span id="Video-69"><a href="#Video-69"><span class="linenos"> 69</span></a>            <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+</span><span id="Video-70"><a href="#Video-70"><span class="linenos"> 70</span></a>            <span class="n">stamp</span><span class="p">:</span> <span class="n">FileStamp</span><span class="p">,</span>
+</span><span id="Video-71"><a href="#Video-71"><span class="linenos"> 71</span></a>            <span class="n">anchor</span><span class="p">:</span> <span class="n">TimeAnchor</span><span class="p">,</span>
+</span><span id="Video-72"><a href="#Video-72"><span class="linenos"> 72</span></a>            <span class="n">identity</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="Video-73"><a href="#Video-73"><span class="linenos"> 73</span></a>            <span class="n">span</span><span class="p">:</span> <span class="n">ClipSpan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="Video-74"><a href="#Video-74"><span class="linenos"> 74</span></a>            <span class="n">frames_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+</span><span id="Video-75"><a href="#Video-75"><span class="linenos"> 75</span></a>        <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="Video-76"><a href="#Video-76"><span class="linenos"> 76</span></a><span class="w">            </span><span class="sd">&quot;&quot;&quot;Validate the fields, deriving `identity` or checking the one supplied.&quot;&quot;&quot;</span>
+</span><span id="Video-77"><a href="#Video-77"><span class="linenos"> 77</span></a>
+</span><span id="Video-78"><a href="#Video-78"><span class="linenos"> 78</span></a>    <span class="nd">@field_validator</span><span class="p">(</span><span class="s2">&quot;source&quot;</span><span class="p">)</span>
+</span><span id="Video-79"><a href="#Video-79"><span class="linenos"> 79</span></a>    <span class="nd">@classmethod</span>
+</span><span id="Video-80"><a href="#Video-80"><span class="linenos"> 80</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_absolute</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="Video-81"><a href="#Video-81"><span class="linenos"> 81</span></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">posixpath</span><span class="o">.</span><span class="n">isabs</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+</span><span id="Video-82"><a href="#Video-82"><span class="linenos"> 82</span></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+</span><span id="Video-83"><a href="#Video-83"><span class="linenos"> 83</span></a>                <span class="sa">f</span><span class="s2">&quot;a video&#39;s path is absolute, got </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">: a worker does not share the caller&#39;s directory&quot;</span>
+</span><span id="Video-84"><a href="#Video-84"><span class="linenos"> 84</span></a>            <span class="p">)</span>
+</span><span id="Video-85"><a href="#Video-85"><span class="linenos"> 85</span></a>        <span class="k">return</span> <span class="n">value</span>
+</span><span id="Video-86"><a href="#Video-86"><span class="linenos"> 86</span></a>
+</span><span id="Video-87"><a href="#Video-87"><span class="linenos"> 87</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;wrap&quot;</span><span class="p">)</span>
+</span><span id="Video-88"><a href="#Video-88"><span class="linenos"> 88</span></a>    <span class="nd">@classmethod</span>
+</span><span id="Video-89"><a href="#Video-89"><span class="linenos"> 89</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_derive_identity</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">handler</span><span class="p">:</span> <span class="n">ModelWrapValidatorHandler</span><span class="p">[</span><span class="n">Self</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="Video-90"><a href="#Video-90"><span class="linenos"> 90</span></a>        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+</span><span id="Video-91"><a href="#Video-91"><span class="linenos"> 91</span></a>            <span class="n">stamp</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;stamp&quot;</span><span class="p">)</span>
+</span><span id="Video-92"><a href="#Video-92"><span class="linenos"> 92</span></a>            <span class="n">content</span> <span class="o">=</span> <span class="n">stamp</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;content&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">stamp</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">)</span> <span class="k">else</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">stamp</span><span class="p">,</span> <span class="s2">&quot;content&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+</span><span id="Video-93"><a href="#Video-93"><span class="linenos"> 93</span></a>            <span class="k">if</span> <span class="n">content</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="Video-94"><a href="#Video-94"><span class="linenos"> 94</span></a>                <span class="n">derived</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">identity_of</span><span class="p">(</span><span class="n">content</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;frames_root&quot;</span><span class="p">))</span>
+</span><span id="Video-95"><a href="#Video-95"><span class="linenos"> 95</span></a>                <span class="n">supplied</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;identity&quot;</span><span class="p">)</span>
+</span><span id="Video-96"><a href="#Video-96"><span class="linenos"> 96</span></a>                <span class="k">if</span> <span class="n">supplied</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">supplied</span> <span class="o">!=</span> <span class="n">derived</span><span class="p">:</span>
+</span><span id="Video-97"><a href="#Video-97"><span class="linenos"> 97</span></a>                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;identity </span><span class="si">{</span><span class="n">supplied</span><span class="si">!r}</span><span class="s2"> is not the content identity </span><span class="si">{</span><span class="n">derived</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
+</span><span id="Video-98"><a href="#Video-98"><span class="linenos"> 98</span></a>                <span class="n">data</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">data</span><span class="p">,</span> <span class="s2">&quot;identity&quot;</span><span class="p">:</span> <span class="n">derived</span><span class="p">}</span>
+</span><span id="Video-99"><a href="#Video-99"><span class="linenos"> 99</span></a>        <span class="k">return</span> <span class="n">handler</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>
+</span><span id="Video-100"><a href="#Video-100"><span class="linenos">100</span></a>
+</span><span id="Video-101"><a href="#Video-101"><span class="linenos">101</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+</span><span id="Video-102"><a href="#Video-102"><span class="linenos">102</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_container_stamp</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="Video-103"><a href="#Video-103"><span class="linenos">103</span></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">stamp</span><span class="o">.</span><span class="n">header</span> <span class="o">!=</span> <span class="n">container_header</span><span class="p">():</span>
+</span><span id="Video-104"><a href="#Video-104"><span class="linenos">104</span></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;a video&#39;s stamp is of the container&#39;s bytes: its header is the container header&quot;</span><span class="p">)</span>
+</span><span id="Video-105"><a href="#Video-105"><span class="linenos">105</span></a>        <span class="n">_clip_fields</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">span</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">frames_root</span><span class="p">)</span>
+</span><span id="Video-106"><a href="#Video-106"><span class="linenos">106</span></a>        <span class="k">return</span> <span class="bp">self</span>
+</span><span id="Video-107"><a href="#Video-107"><span class="linenos">107</span></a>
+</span><span id="Video-108"><a href="#Video-108"><span class="linenos">108</span></a>    <span class="nd">@classmethod</span>
+</span><span id="Video-109"><a href="#Video-109"><span class="linenos">109</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">identity_of</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">content</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">frames_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="Video-110"><a href="#Video-110"><span class="linenos">110</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the identity of a video whose file&#39;s content identity root is `content`, or of a clip&#39;s frames.&quot;&quot;&quot;</span>
+</span><span id="Video-111"><a href="#Video-111"><span class="linenos">111</span></a>        <span class="k">return</span> <span class="n">video_identity</span><span class="p">(</span><span class="n">content</span><span class="p">)</span> <span class="k">if</span> <span class="n">frames_root</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">video_frames_identity</span><span class="p">(</span><span class="n">frames_root</span><span class="p">)</span>
+</span><span id="Video-112"><a href="#Video-112"><span class="linenos">112</span></a>
+</span><span id="Video-113"><a href="#Video-113"><span class="linenos">113</span></a>    <span class="nd">@classmethod</span>
+</span><span id="Video-114"><a href="#Video-114"><span class="linenos">114</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">from_stamp</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stamp</span><span class="p">:</span> <span class="n">FileStamp</span><span class="p">,</span> <span class="n">absolute_start_ns</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="Video-115"><a href="#Video-115"><span class="linenos">115</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the video of the file at `source`, its clock named by its identity.&quot;&quot;&quot;</span>
+</span><span id="Video-116"><a href="#Video-116"><span class="linenos">116</span></a>        <span class="n">identity</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">identity_of</span><span class="p">(</span><span class="n">stamp</span><span class="o">.</span><span class="n">content</span><span class="p">)</span>
+</span><span id="Video-117"><a href="#Video-117"><span class="linenos">117</span></a>        <span class="n">anchor</span> <span class="o">=</span> <span class="n">TimeAnchor</span><span class="p">(</span><span class="n">clock_id</span><span class="o">=</span><span class="n">identity</span><span class="p">,</span> <span class="n">absolute_start_ns</span><span class="o">=</span><span class="n">absolute_start_ns</span><span class="p">)</span>
+</span><span id="Video-118"><a href="#Video-118"><span class="linenos">118</span></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="n">source</span><span class="p">,</span> <span class="n">stamp</span><span class="o">=</span><span class="n">stamp</span><span class="p">,</span> <span class="n">anchor</span><span class="o">=</span><span class="n">anchor</span><span class="p">,</span> <span class="n">identity</span><span class="o">=</span><span class="n">identity</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.</p>
+
+<p><code><a href="#Video.identity">identity</a></code> is <code>"content:" + identity_digest("video-file@1", {"content": &lt;the root of the file's content
+identity&gt;})</code>, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path
+and the stamp's stat fields are not in it, so one file at two paths is one identity. <code><a href="#Video.anchor">anchor</a></code> ties the clock, whose
+zero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task
+that decodes the file.</p>
+
+<p>A clip is the file's <code><a href="#Video.span">span</a></code> (<code><a href="#ClipSpan">ClipSpan</a></code>) with <code><a href="#Video.frames_root">frames_root</a></code>, the content root of the span's video frames and its
+length; it is identified by that root (<code>video-frames@6</code>), so equal frames from two files are one identity, and its
+clock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed <code>Audio</code>.</p>
+</div>
+
+
+                            <div id="Video.IDENTITY_TYPE" class="classattr">
+                                <div class="attr variable">
+            <span class="name">IDENTITY_TYPE</span><span class="annotation">: ClassVar[str]</span>        =
+<span class="default_value">&#39;video&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.IDENTITY_TYPE"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.time_axis" class="classattr">
+                                <div class="attr variable">
+            <span class="name">time_axis</span><span class="annotation">: ClassVar[str]</span>        =
+<span class="default_value">&#39;frames&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.time_axis"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.identity_ignore" class="classattr">
+                                <div class="attr variable">
+            <span class="name">identity_ignore</span><span class="annotation">: ClassVar[tuple[str, ...]]</span>        =
+<span class="default_value">(&#39;identity&#39;, &#39;anchor.*&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.identity_ignore"></a>
+    
+            <div class="docstring"><p>Field patterns left out of the content identity under every identity policy: what a value is not made of.</p>
+</div>
+
+
+                            </div>
+                            <div id="Video.format" class="classattr">
+                                <div class="attr variable">
+            <span class="name">format</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^[a-z0-9_.-]+@\\d+\\.\\d+$&#39;, ascii_only=None)]</span>        =
+<span class="default_value">&#39;video@3.0&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.format"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.source" class="classattr">
+                                <div class="attr variable">
+            <span class="name">source</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None), BeforeValidator(func=&lt;function &lt;lambda&gt; at 0x7f55405cd3a0&gt;, json_schema_input_type=PydanticUndefined)]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.source"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.stamp" class="classattr">
+                                <div class="attr variable">
+            <span class="name">stamp</span><span class="annotation">: <a href="signals.html#FileStamp">senselab_core.kernel.signals.FileStamp</a></span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.stamp"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.identity" class="classattr">
+                                <div class="attr variable">
+            <span class="name">identity</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^content:[0-9a-f]{64}$&#39;, ascii_only=None)]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.identity"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.anchor" class="classattr">
+                                <div class="attr variable">
+            <span class="name">anchor</span><span class="annotation">: <a href="time.html#TimeAnchor">senselab_core.kernel.time.TimeAnchor</a></span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.anchor"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.span" class="classattr">
+                                <div class="attr variable">
+            <span class="name">span</span><span class="annotation">: <a href="#ClipSpan">ClipSpan</a> | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.span"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.frames_root" class="classattr">
+                                <div class="attr variable">
+            <span class="name">frames_root</span><span class="annotation">: Optional[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^[0-9a-f]{64}$&#39;, ascii_only=None)]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Video.frames_root"></a>
+    
+    
+
+                            </div>
+                            <div id="Video.identity_of" class="classattr">
+                                        <input id="Video.identity_of-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">identity_of</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span>, </span><span class="param"><span class="n">content</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">frames_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+                <label class="view-source-button" for="Video.identity_of-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#Video.identity_of"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="Video.identity_of-108"><a href="#Video.identity_of-108"><span class="linenos">108</span></a>    <span class="nd">@classmethod</span>
+</span><span id="Video.identity_of-109"><a href="#Video.identity_of-109"><span class="linenos">109</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">identity_of</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">content</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">frames_root</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="Video.identity_of-110"><a href="#Video.identity_of-110"><span class="linenos">110</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the identity of a video whose file&#39;s content identity root is `content`, or of a clip&#39;s frames.&quot;&quot;&quot;</span>
+</span><span id="Video.identity_of-111"><a href="#Video.identity_of-111"><span class="linenos">111</span></a>        <span class="k">return</span> <span class="n">video_identity</span><span class="p">(</span><span class="n">content</span><span class="p">)</span> <span class="k">if</span> <span class="n">frames_root</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">video_frames_identity</span><span class="p">(</span><span class="n">frames_root</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Return the identity of a video whose file's content identity root is <code>content</code>, or of a clip's frames.</p>
+</div>
+
+
+                            </div>
+                            <div id="Video.from_stamp" class="classattr">
+                                        <input id="Video.from_stamp-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_stamp</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">stamp</span><span class="p">:</span> <span class="n"><a href="signals.html#FileStamp">senselab_core.kernel.signals.FileStamp</a></span>,</span><span class="param">	<span class="n">absolute_start_ns</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Self</span>:</span></span>
+
+                <label class="view-source-button" for="Video.from_stamp-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#Video.from_stamp"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="Video.from_stamp-113"><a href="#Video.from_stamp-113"><span class="linenos">113</span></a>    <span class="nd">@classmethod</span>
+</span><span id="Video.from_stamp-114"><a href="#Video.from_stamp-114"><span class="linenos">114</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">from_stamp</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">stamp</span><span class="p">:</span> <span class="n">FileStamp</span><span class="p">,</span> <span class="n">absolute_start_ns</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="Video.from_stamp-115"><a href="#Video.from_stamp-115"><span class="linenos">115</span></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Return the video of the file at `source`, its clock named by its identity.&quot;&quot;&quot;</span>
+</span><span id="Video.from_stamp-116"><a href="#Video.from_stamp-116"><span class="linenos">116</span></a>        <span class="n">identity</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">identity_of</span><span class="p">(</span><span class="n">stamp</span><span class="o">.</span><span class="n">content</span><span class="p">)</span>
+</span><span id="Video.from_stamp-117"><a href="#Video.from_stamp-117"><span class="linenos">117</span></a>        <span class="n">anchor</span> <span class="o">=</span> <span class="n">TimeAnchor</span><span class="p">(</span><span class="n">clock_id</span><span class="o">=</span><span class="n">identity</span><span class="p">,</span> <span class="n">absolute_start_ns</span><span class="o">=</span><span class="n">absolute_start_ns</span><span class="p">)</span>
+</span><span id="Video.from_stamp-118"><a href="#Video.from_stamp-118"><span class="linenos">118</span></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">source</span><span class="o">=</span><span class="n">source</span><span class="p">,</span> <span class="n">stamp</span><span class="o">=</span><span class="n">stamp</span><span class="p">,</span> <span class="n">anchor</span><span class="o">=</span><span class="n">anchor</span><span class="p">,</span> <span class="n">identity</span><span class="o">=</span><span class="n">identity</span><span class="p">)</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Return the video of the file at <code><a href="#Video.source">source</a></code>, its clock named by its identity.</p>
+</div>
+
+
+                            </div>
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="formats.html#Formatted">senselab_core.kernel.formats.Formatted</a></dt>
+                                <dd id="Video.port_value" class="variable"><a href="formats.html#Formatted.port_value">port_value</a></dd>
+                <dd id="Video.retired" class="variable"><a href="formats.html#Formatted.retired">retired</a></dd>
+
+            </div>
+            <div><dt><a href="_base.html#Frozen">senselab_core.kernel._base.Frozen</a></dt>
+                                <dd id="Video.digest_excluded" class="variable"><a href="_base.html#Frozen.digest_excluded">digest_excluded</a></dd>
+                <dd id="Video.clock_fields" class="variable"><a href="_base.html#Frozen.clock_fields">clock_fields</a></dd>
+                <dd id="Video.read_under" class="function"><a href="_base.html#Frozen.read_under">read_under</a></dd>
+                <dd id="Video.canonical_digest" class="function"><a href="_base.html#Frozen.canonical_digest">canonical_digest</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
+                </section>
+                <section id="VideoBlob">
+                            <input id="VideoBlob-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">VideoBlob</span><wbr>(<span class="base"><a href="formats.html#Formatted">senselab_core.kernel.formats.Formatted</a></span>):
+
+                <label class="view-source-button" for="VideoBlob-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#VideoBlob"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="VideoBlob-121"><a href="#VideoBlob-121"><span class="linenos">121</span></a><span class="k">class</span><span class="w"> </span><span class="nc">VideoBlob</span><span class="p">(</span><span class="n">Formatted</span><span class="p">):</span>
+</span><span id="VideoBlob-122"><a href="#VideoBlob-122"><span class="linenos">122</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;A video as a store entry holds it: the path of its file under the store&#39;s blobs, its stamp and its clock.</span>
+</span><span id="VideoBlob-123"><a href="#VideoBlob-123"><span class="linenos">123</span></a>
+</span><span id="VideoBlob-124"><a href="#VideoBlob-124"><span class="linenos">124</span></a><span class="sd">    It names no absolute path and no stat field, so an entry is the same wherever its store is. A clip of the blob</span>
+</span><span id="VideoBlob-125"><a href="#VideoBlob-125"><span class="linenos">125</span></a><span class="sd">    carries its `span` and `frames_root`.</span>
+</span><span id="VideoBlob-126"><a href="#VideoBlob-126"><span class="linenos">126</span></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="VideoBlob-127"><a href="#VideoBlob-127"><span class="linenos">127</span></a>
+</span><span id="VideoBlob-128"><a href="#VideoBlob-128"><span class="linenos">128</span></a>    <span class="nb">format</span><span class="p">:</span> <span class="n">FormatTag</span> <span class="o">=</span> <span class="s2">&quot;video-blob@3.0&quot;</span>
+</span><span id="VideoBlob-129"><a href="#VideoBlob-129"><span class="linenos">129</span></a>    <span class="n">port_value</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
+</span><span id="VideoBlob-130"><a href="#VideoBlob-130"><span class="linenos">130</span></a>
+</span><span id="VideoBlob-131"><a href="#VideoBlob-131"><span class="linenos">131</span></a>    <span class="n">blob</span><span class="p">:</span> <span class="n">NonEmptyStr</span>
+</span><span id="VideoBlob-132"><a href="#VideoBlob-132"><span class="linenos">132</span></a>    <span class="n">stamp</span><span class="p">:</span> <span class="n">BlobStamp</span>
+</span><span id="VideoBlob-133"><a href="#VideoBlob-133"><span class="linenos">133</span></a>    <span class="n">anchor</span><span class="p">:</span> <span class="n">TimeAnchor</span>
+</span><span id="VideoBlob-134"><a href="#VideoBlob-134"><span class="linenos">134</span></a>    <span class="n">span</span><span class="p">:</span> <span class="n">ClipSpan</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="VideoBlob-135"><a href="#VideoBlob-135"><span class="linenos">135</span></a>    <span class="n">frames_root</span><span class="p">:</span> <span class="n">Hex64</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+</span><span id="VideoBlob-136"><a href="#VideoBlob-136"><span class="linenos">136</span></a>
+</span><span id="VideoBlob-137"><a href="#VideoBlob-137"><span class="linenos">137</span></a>    <span class="nd">@model_validator</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="s2">&quot;after&quot;</span><span class="p">)</span>
+</span><span id="VideoBlob-138"><a href="#VideoBlob-138"><span class="linenos">138</span></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_clip</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+</span><span id="VideoBlob-139"><a href="#VideoBlob-139"><span class="linenos">139</span></a>        <span class="n">_clip_fields</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">span</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">frames_root</span><span class="p">)</span>
+</span><span id="VideoBlob-140"><a href="#VideoBlob-140"><span class="linenos">140</span></a>        <span class="k">return</span> <span class="bp">self</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>A video as a store entry holds it: the path of its file under the store's blobs, its stamp and its clock.</p>
+
+<p>It names no absolute path and no stat field, so an entry is the same wherever its store is. A clip of the blob
+carries its <code><a href="#VideoBlob.span">span</a></code> and <code><a href="#VideoBlob.frames_root">frames_root</a></code>.</p>
+</div>
+
+
+                            <div id="VideoBlob.format" class="classattr">
+                                <div class="attr variable">
+            <span class="name">format</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^[a-z0-9_.-]+@\\d+\\.\\d+$&#39;, ascii_only=None)]</span>        =
+<span class="default_value">&#39;video-blob@3.0&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VideoBlob.format"></a>
+    
+    
+
+                            </div>
+                            <div id="VideoBlob.port_value" class="classattr">
+                                <div class="attr variable">
+            <span class="name">port_value</span><span class="annotation">: ClassVar[bool]</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VideoBlob.port_value"></a>
+    
+            <div class="docstring"><p>Whether a task port may name this type; a document that never flows on a port, such as a graph, sets False.</p>
+</div>
+
+
+                            </div>
+                            <div id="VideoBlob.blob" class="classattr">
+                                <div class="attr variable">
+            <span class="name">blob</span><span class="annotation">: Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=1, max_length=None, pattern=None, ascii_only=None)]</span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VideoBlob.blob"></a>
+    
+    
+
+                            </div>
+                            <div id="VideoBlob.stamp" class="classattr">
+                                <div class="attr variable">
+            <span class="name">stamp</span><span class="annotation">: <a href="#BlobStamp">BlobStamp</a></span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VideoBlob.stamp"></a>
+    
+    
+
+                            </div>
+                            <div id="VideoBlob.anchor" class="classattr">
+                                <div class="attr variable">
+            <span class="name">anchor</span><span class="annotation">: <a href="time.html#TimeAnchor">senselab_core.kernel.time.TimeAnchor</a></span>        =
+<span class="default_value">PydanticUndefined</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VideoBlob.anchor"></a>
+    
+    
+
+                            </div>
+                            <div id="VideoBlob.span" class="classattr">
+                                <div class="attr variable">
+            <span class="name">span</span><span class="annotation">: <a href="#ClipSpan">ClipSpan</a> | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VideoBlob.span"></a>
+    
+    
+
+                            </div>
+                            <div id="VideoBlob.frames_root" class="classattr">
+                                <div class="attr variable">
+            <span class="name">frames_root</span><span class="annotation">: Optional[Annotated[str, StringConstraints(strip_whitespace=None, to_upper=None, to_lower=None, strict=None, min_length=None, max_length=None, pattern=&#39;^[0-9a-f]{64}$&#39;, ascii_only=None)]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VideoBlob.frames_root"></a>
+    
+    
+
+                            </div>
+                            <div class="inherited">
+                                <h5>Inherited Members</h5>
+                                <dl>
+                                    <div><dt><a href="formats.html#Formatted">senselab_core.kernel.formats.Formatted</a></dt>
+                                <dd id="VideoBlob.retired" class="variable"><a href="formats.html#Formatted.retired">retired</a></dd>
+
+            </div>
+            <div><dt><a href="_base.html#Frozen">senselab_core.kernel._base.Frozen</a></dt>
+                                <dd id="VideoBlob.digest_excluded" class="variable"><a href="_base.html#Frozen.digest_excluded">digest_excluded</a></dd>
+                <dd id="VideoBlob.identity_ignore" class="variable"><a href="_base.html#Frozen.identity_ignore">identity_ignore</a></dd>
+                <dd id="VideoBlob.clock_fields" class="variable"><a href="_base.html#Frozen.clock_fields">clock_fields</a></dd>
+                <dd id="VideoBlob.read_under" class="function"><a href="_base.html#Frozen.read_under">read_under</a></dd>
+                <dd id="VideoBlob.canonical_digest" class="function"><a href="_base.html#Frozen.canonical_digest">canonical_digest</a></dd>
+
+            </div>
+                                </dl>
+                            </div>
+                </section>
+                <section id="container_header">
+                            <input id="container_header-view-source" class="view-source-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+<div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">container_header</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+                <label class="view-source-button" for="container_header-view-source"><span>View Source</span></label>
+
+    </div>
+    <a class="headerlink" href="#container_header"></a>
+            <div class="pdoc-code codehilite"><pre><span></span><span id="container_header-45"><a href="#container_header-45"><span class="linenos">45</span></a><span class="k">def</span><span class="w"> </span><span class="nf">container_header</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+</span><span id="container_header-46"><a href="#container_header-46"><span class="linenos">46</span></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Return the `header` of a container stamp: a stamp of a container&#39;s bytes describes no stream.&quot;&quot;&quot;</span>
+</span><span id="container_header-47"><a href="#container_header-47"><span class="linenos">47</span></a>    <span class="k">return</span> <span class="n">identity_digest</span><span class="p">(</span><span class="n">CONTAINER_TAG</span><span class="p">,</span> <span class="p">{})</span>
+</span></pre></div>
+
+
+            <div class="docstring"><p>Return the <code>header</code> of a container stamp: a stamp of a container's bytes describes no stream.</p>
+</div>
+
+
+                </section>
+    </main>
+<script>
+    function escapeHTML(html) {
+        return document.createElement('div').appendChild(document.createTextNode(html)).parentNode.innerHTML;
+    }
+
+    const originalContent = document.querySelector("main.pdoc");
+    let currentContent = originalContent;
+
+    function setContent(innerHTML) {
+        let elem;
+        if (innerHTML) {
+            elem = document.createElement("main");
+            elem.classList.add("pdoc");
+            elem.innerHTML = innerHTML;
+        } else {
+            elem = originalContent;
+        }
+        if (currentContent !== elem) {
+            currentContent.replaceWith(elem);
+            currentContent = elem;
+        }
+    }
+
+    function getSearchTerm() {
+        return (new URL(window.location)).searchParams.get("search");
+    }
+
+    const searchBox = document.querySelector(".pdoc input[type=search]");
+    searchBox.addEventListener("input", function () {
+        let url = new URL(window.location);
+        if (searchBox.value.trim()) {
+            url.hash = "";
+            url.searchParams.set("search", searchBox.value);
+        } else {
+            url.searchParams.delete("search");
+        }
+        history.replaceState("", "", url.toString());
+        onInput();
+    });
+    window.addEventListener("popstate", onInput);
+
+
+    let search, searchErr;
+
+    async function initialize() {
+        try {
+            search = await new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.type = "text/javascript";
+                script.async = true;
+                script.onload = () => resolve(window.pdocSearch);
+                script.onerror = (e) => reject(e);
+                script.src = "../../search.js";
+                document.getElementsByTagName("head")[0].appendChild(script);
+            });
+        } catch (e) {
+            console.error("Cannot fetch pdoc search index");
+            searchErr = "Cannot fetch search index.";
+        }
+        onInput();
+
+        document.querySelector("nav.pdoc").addEventListener("click", e => {
+            if (e.target.hash) {
+                searchBox.value = "";
+                searchBox.dispatchEvent(new Event("input"));
+            }
+        });
+    }
+
+    function onInput() {
+        setContent((() => {
+            const term = getSearchTerm();
+            if (!term) {
+                return null
+            }
+            if (searchErr) {
+                return `<h3>Error: ${searchErr}</h3>`
+            }
+            if (!search) {
+                return "<h3>Searching...</h3>"
+            }
+
+            window.scrollTo({top: 0, left: 0, behavior: 'auto'});
+
+            const results = search(term);
+
+            let html;
+            if (results.length === 0) {
+                html = `No search results for '${escapeHTML(term)}'.`
+            } else {
+                html = `<h4>${results.length} search result${results.length > 1 ? "s" : ""} for '${escapeHTML(term)}'.</h4>`;
+            }
+            for (let result of results.slice(0, 10)) {
+                let doc = result.doc;
+                let url = `../../${doc.modulename.replaceAll(".", "/")}.html`;
+                if (doc.qualname) {
+                    url += `#${doc.qualname}`;
+                }
+
+                let heading;
+                switch (result.doc.kind) {
+                    case "function":
+                        if (doc.fullname.endsWith(".__init__")) {
+                            heading = `<span class="name">${doc.fullname.replace(/\.__init__$/, "")}</span>${doc.signature}`;
+                        } else {
+                            heading = `<span class="def">${doc.funcdef}</span> <span class="name">${doc.fullname}</span>${doc.signature}`;
+                        }
+                        break;
+                    case "class":
+                        heading = `<span class="def">class</span> <span class="name">${doc.fullname}</span>`;
+                        if (doc.bases)
+                            heading += `<wbr>(<span class="base">${doc.bases}</span>)`;
+                        heading += `:`;
+                        break;
+                    case "variable":
+                        heading = `<span class="name">${doc.fullname}</span>`;
+                        if (doc.annotation)
+                            heading += `<span class="annotation">${doc.annotation}</span>`;
+                        if (doc.default_value)
+                            heading += `<span class="default_value"> = ${doc.default_value}</span>`;
+                        break;
+                    default:
+                        heading = `<span class="name">${doc.fullname}</span>`;
+                        break;
+                }
+                html += `
+                        <section class="search-result">
+                        <a href="${url}" class="attr ${doc.kind}">${heading}</a>
+                        <div class="docstring">${doc.doc}</div>
+                        </section>
+                    `;
+
+            }
+            return html;
+        })());
+    }
+
+    if (getSearchTerm()) {
+        initialize();
+        searchBox.value = getSearchTerm();
+        onInput();
+    } else {
+        searchBox.addEventListener("focus", initialize, {once: true});
+    }
+
+    searchBox.addEventListener("keydown", e => {
+        if (["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
+            let focused = currentContent.querySelector(".search-result.focused");
+            if (!focused) {
+                currentContent.querySelector(".search-result").classList.add("focused");
+            } else if (
+                e.key === "ArrowDown"
+                && focused.nextElementSibling
+                && focused.nextElementSibling.classList.contains("search-result")
+            ) {
+                focused.classList.remove("focused");
+                focused.nextElementSibling.classList.add("focused");
+                focused.nextElementSibling.scrollIntoView({
+                    behavior: "smooth",
+                    block: "nearest",
+                    inline: "nearest"
+                });
+            } else if (
+                e.key === "ArrowUp"
+                && focused.previousElementSibling
+                && focused.previousElementSibling.classList.contains("search-result")
+            ) {
+                focused.classList.remove("focused");
+                focused.previousElementSibling.classList.add("focused");
+                focused.previousElementSibling.scrollIntoView({
+                    behavior: "smooth",
+                    block: "nearest",
+                    inline: "nearest"
+                });
+            } else if (
+                e.key === "Enter"
+            ) {
+                focused.querySelector("a").click();
+            }
+        }
+    });
+</script></body>
+</html>

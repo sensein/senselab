@@ -1,0 +1,137 @@
+# senselab
+
+> senselab extracts information from recordings of people: who spoke and when, what they said, how their voice sounds, how their speech is produced, how good the recording is, and what in it could identify them. You run a measure on one recording or a whole study's worth, and senselab records exactly which model and settings produced every number.
+
+## Tasks by the question they answer
+
+### Who is speaking, and when?
+
+Speaker turns with start and end times, voice embeddings that tell speakers apart, and scores for comparing a voice with a person's enrolled voice.
+
+- [audio.diarize](https://sensein.group/senselab/2x/pr-788/tasks/audio.diarize.md): Who speaks when: one interval per speaker turn, labelled by an anonymous speaker label. Labels are consistent within a recording, not across recordings. Units: turns: Turns as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording; labels such as `SPEAKER_00`.
+- [audio.embeddings](https://sensein.group/senselab/2x/pr-788/tasks/audio.embeddings.md): A vector that places the recording in the model's space: recordings that sound alike are close. Units: embedding: None; compare vectors by cosine similarity, never by their raw values.; layer_embeddings: None.
+- [audio.speaker_enrollment](https://sensein.group/senselab/2x/pr-788/tasks/audio.speaker_enrollment.md): A vector that places the recording in the model's space: recordings that sound alike are close. Units: embedding: None; compare vectors by cosine similarity, never by their raw values.
+- [audio.speaker_similarity](https://sensein.group/senselab/2x/pr-788/tasks/audio.speaker_similarity.md): How alike two voice embeddings are. Units: similarity: Cosine similarity, from -1 to 1; higher is more alike.
+- [audio.embedding_mean](https://sensein.group/senselab/2x/pr-788/tasks/audio.embedding_mean.md): A vector that places the recording in the model's space: recordings that sound alike are close. Units: mean: None; compare vectors by cosine similarity, never by their raw values.
+- [audio.embedding_centre](https://sensein.group/senselab/2x/pr-788/tasks/audio.embedding_centre.md): A vector that places the recording in the model's space: recordings that sound alike are close. Units: centred: None; compare vectors by cosine similarity, never by their raw values.
+- [signal.spans](https://sensein.group/senselab/2x/pr-788/tasks/signal.spans.md): Intervals combined (union, intersection, subtraction), gaps merged or short ones dropped. Units: spans: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [metrics.der](https://sensein.group/senselab/2x/pr-788/tasks/metrics.der.md): Diarization error rate: missed speech, false alarm and speaker confusion over the reference's speech time. Units: metric: A fraction; 0 is perfect.
+- [metrics.eer](https://sensein.group/senselab/2x/pr-788/tasks/metrics.eer.md): Equal error rate of same-speaker and different-speaker trials scored by cosine. Units: metric: A fraction; 0 is perfect.
+
+### What was said, and when?
+
+A transcript divided into segments and words, each with its start and end time, and the word error rate against a reference transcript.
+
+- [audio.speech_to_text](https://sensein.group/senselab/2x/pr-788/tasks/audio.speech_to_text.md): What was said: the text, divided into segments and, by default, words, each with its start and end time. Some backends add a per-word confidence. Units: transcript: Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the start of the recording.
+- [audio.align](https://sensein.group/senselab/2x/pr-788/tasks/audio.align.md): The same words, each placed where it is spoken in the audio. Units: transcript: Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds on the audio's clock.
+- [metrics.wer](https://sensein.group/senselab/2x/pr-788/tasks/metrics.wer.md): Word error rate: substituted, deleted and inserted words over the reference's words. Units: metric: A fraction; 0 is perfect, and it can exceed 1.
+
+### How does the voice sound: pitch, loudness, voice quality, breathiness?
+
+Fundamental frequency (pitch), intensity and loudness, jitter and shimmer, harmonics-to-noise ratio, formants, spectral slope and tilt, and openSMILE's eGeMAPS set, over the whole recording or frame by frame.
+
+- [audio.embeddings](https://sensein.group/senselab/2x/pr-788/tasks/audio.embeddings.md): A vector that places the recording in the model's space: recordings that sound alike are close. Units: embedding: None; compare vectors by cosine similarity, never by their raw values.; layer_embeddings: None.
+- [signal.envelope](https://sensein.group/senselab/2x/pr-788/tasks/signal.envelope.md): How loud the signal is over time (Hilbert or RMS envelope), optionally in dB relative to full scale. Units: envelope: The series' own units, as the input.
+- [signal.spectrum](https://sensein.group/senselab/2x/pr-788/tasks/signal.spectrum.md): Spectral measures per window: band power, roll-off, dominant frequency, spectral entropy. Units: measures: dB, Hz or unitless, per column.
+- [signal.summarize](https://sensein.group/senselab/2x/pr-788/tasks/signal.summarize.md): Statistics (mean, median, standard deviation, count, ...) of each measure, over all rows or per label, such as per speaker. Units: summary: The measure's own unit; counts are unitless.
+- [audio.voice_features](https://sensein.group/senselab/2x/pr-788/tasks/audio.voice_features.md): Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, harmonics-to-noise ratio, formants, spectral shape; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced segment rates and lengths. Units: features: Per column; the feature table below lists each.; tracks: Per channel; the feature table below lists each.
+
+### How is the speech produced: rate, pauses, articulation?
+
+The timing of every word and of the gaps between them, the spans where sound is present, voiced and unvoiced segment rates and lengths (eGeMAPS) and formant frequencies. Speaking rate and pause lengths are computed from these; a speech-rate measure in `audio.voice_features` is planned ([#751](https://github.com/sensein/senselab/issues/751)).
+
+- [audio.speech_to_text](https://sensein.group/senselab/2x/pr-788/tasks/audio.speech_to_text.md): What was said: the text, divided into segments and, by default, words, each with its start and end time. Some backends add a per-word confidence. Units: transcript: Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the start of the recording.
+- [audio.align](https://sensein.group/senselab/2x/pr-788/tasks/audio.align.md): The same words, each placed where it is spoken in the audio. Units: transcript: Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds on the audio's clock.
+- [signal.envelope](https://sensein.group/senselab/2x/pr-788/tasks/signal.envelope.md): How loud the signal is over time (Hilbert or RMS envelope), optionally in dB relative to full scale. Units: envelope: The series' own units, as the input.
+- [signal.activity](https://sensein.group/senselab/2x/pr-788/tasks/signal.activity.md): Where a level track (such as an envelope in dB) is above a threshold, with hysteresis, and its peak in each span. Units: spans: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [audio.voice_features](https://sensein.group/senselab/2x/pr-788/tasks/audio.voice_features.md): Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, harmonics-to-noise ratio, formants, spectral shape; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced segment rates and lengths. Units: features: Per column; the feature table below lists each.; tracks: Per channel; the feature table below lists each.
+
+### How good is the recording?
+
+Signal-to-noise ratio, room clarity (C50) and speech presence frame by frame, clipping, dropouts, flat stretches and mains hum, the sound events present, and a noise-suppressed copy of the speech.
+
+- [audio.classify](https://sensein.group/senselab/2x/pr-788/tasks/audio.classify.md): A score per label of the model, window by window: sound events for AudioSet models, emotion categories for the emotion model. With the default `transformers` activation (softmax) the scores of a window are shares that sum to 1 across labels, so a small score can still rank high; `function_to_apply` selects `sigmoid` (each label from 0 to 1 on its own) or `none` (raw logits). Units: scores: Softmax shares or sigmoid scores from 0 to 1, or unbounded logits under `none`; one column per label. Windows are `start_ns`/`end_ns`, integer nanoseconds.
+- [labels.membership](https://sensein.group/senselab/2x/pr-788/tasks/labels.membership.md): The top labels of each window, from a classifier's scores. Units: labels: Labels with their scores from 0 to 1.
+- [audio.enhance](https://sensein.group/senselab/2x/pr-788/tasks/audio.enhance.md): The recording with background noise suppressed. Units: enhanced: Audio samples, at the input's sampling rate.
+- [audio.scene_quality](https://sensein.group/senselab/2x/pr-788/tasks/audio.scene_quality.md): Frame by frame: the probability that speech is present, the signal-to-noise ratio and the room's clarity (C50, how much reverberation blurs speech). Units: frames: `vad` from 0 to 1; `snr` and `c50` in dB.
+- [signal.spectrum](https://sensein.group/senselab/2x/pr-788/tasks/signal.spectrum.md): Spectral measures per window: band power, roll-off, dominant frequency, spectral entropy. Units: measures: dB, Hz or unitless, per column.
+- [signal.activity](https://sensein.group/senselab/2x/pr-788/tasks/signal.activity.md): Where a level track (such as an envelope in dB) is above a threshold, with hysteresis, and its peak in each span. Units: spans: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [signal.qc](https://sensein.group/senselab/2x/pr-788/tasks/signal.qc.md): Runs where the signal is held at its extreme (clipping). Units: clipping: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.; gaps: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.; flatline: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.; discontinuities: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.; measures: dB or fraction from 0 to 1, per column.
+
+### What emotion or affect is expressed?
+
+Scores for categorical emotion labels from a speech emotion model, window by window, and the top labels per window. Voice measures such as pitch and loudness variability are under the voice question.
+
+- [audio.classify](https://sensein.group/senselab/2x/pr-788/tasks/audio.classify.md): A score per label of the model, window by window: sound events for AudioSet models, emotion categories for the emotion model. With the default `transformers` activation (softmax) the scores of a window are shares that sum to 1 across labels, so a small score can still rank high; `function_to_apply` selects `sigmoid` (each label from 0 to 1 on its own) or `none` (raw logits). Units: scores: Softmax shares or sigmoid scores from 0 to 1, or unbounded logits under `none`; one column per label. Windows are `start_ns`/`end_ns`, integer nanoseconds.
+- [labels.membership](https://sensein.group/senselab/2x/pr-788/tasks/labels.membership.md): The top labels of each window, from a classifier's scores. Units: labels: Labels with their scores from 0 to 1.
+
+### What is in the video, and when do events happen?
+
+A video embedding per clip, its soundtrack on the video's clock, sound events in that soundtrack, fixed windows and cuts on the video's timeline, and a standardised copy that every tool can seek in.
+
+- [audio.classify](https://sensein.group/senselab/2x/pr-788/tasks/audio.classify.md): A score per label of the model, window by window: sound events for AudioSet models, emotion categories for the emotion model. With the default `transformers` activation (softmax) the scores of a window are shares that sum to 1 across labels, so a small score can still rank high; `function_to_apply` selects `sigmoid` (each label from 0 to 1 on its own) or `none` (raw logits). Units: scores: Softmax shares or sigmoid scores from 0 to 1, or unbounded logits under `none`; one column per label. Windows are `start_ns`/`end_ns`, integer nanoseconds.
+- [signal.crop](https://sensein.group/senselab/2x/pr-788/tasks/signal.crop.md): One piece of the recording or video per interval, each on its own timeline from zero. Units: clips: As the input.; extents: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [signal.merge_windows](https://sensein.group/senselab/2x/pr-788/tasks/signal.merge_windows.md): Intervals or events found in overlapping windows, joined into one result on the whole recording's timeline. Spans of one label that overlap or lie at most `gap_s` apart are chained into one; a chain of events is one event at its first time; a chain shorter than `min_duration_s` is dropped. Units: merged: `Intervals` with `start_ns`/`end_ns`, or `Events` with `time_ns` when the elements are events; integer nanoseconds on the windows' clock.
+- [signal.windows](https://sensein.group/senselab/2x/pr-788/tasks/signal.windows.md): Fixed-length windows across a recording or video. Units: windows: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [signal.synchronize](https://sensein.group/senselab/2x/pr-788/tasks/signal.synchronize.md): The offset and drift between two recordings of the same event, with its uncertainty. Units: timemap: `offset_ns` and `uncertainty_ns` in integer nanoseconds; `drift_ppm` in parts per million.
+- [metrics.event_detection](https://sensein.group/senselab/2x/pr-788/tasks/metrics.event_detection.md): Detection of point events against reference events within a time tolerance. Units: metric: A fraction (precision, recall or F1).
+- [multimodal.demux](https://sensein.group/senselab/2x/pr-788/tasks/multimodal.demux.md): The soundtrack of a video. Units: audio: Audio samples at the stream's own rate and channels.
+- [video.standardize](https://sensein.group/senselab/2x/pr-788/tasks/video.standardize.md): A copy of the video in one standard format (H.264 and AAC in MP4) that every tool can seek in, with its original timing. Units: video: A video file.
+- [video.embeddings](https://sensein.group/senselab/2x/pr-788/tasks/video.embeddings.md): A vector that places one video clip in the model's space: clips with similar content and motion are close. Units: embedding: None; compare vectors by cosine similarity.
+- [video.localize_events](https://sensein.group/senselab/2x/pr-788/tasks/video.localize_events.md): When each event of a label set you give occurs in a clip, as a video-language model answers from its frames and sound: one interval per event. Units: segments: `start_ns`/`end_ns`, integer nanoseconds from the clip's start; your labels.; points: `time_ns`, integer nanoseconds from the clip's start; your labels.
+
+### What private information is present, and how is it removed?
+
+The spans of a transcript that identify a person, by category, and a copy of the audio with those words silenced or bleeped, with the masked intervals.
+
+- [text.pii_spans](https://sensein.group/senselab/2x/pr-788/tasks/text.pii_spans.md): The stretches of a text that identify a person (names, places, dates, contact details, ID numbers, organisations, rare conditions), each with its category and a score. Units: spans: Character offsets into the text; categories such as PERSON or LOCATION.
+- [metrics.span_f1](https://sensein.group/senselab/2x/pr-788/tasks/metrics.span_f1.md): Exact-match F1 of found text spans against reference spans. Units: metric: A fraction; 1 is perfect.
+- [audio.redact](https://sensein.group/senselab/2x/pr-788/tasks/audio.redact.md): The recording with the identifying words silenced or replaced by a tone. Units: audio: Audio samples, at the input's sampling rate.; masked: `start_ns`/`end_ns`, integer nanoseconds on the audio's clock.
+
+### How do I prepare, cut and combine recordings for analysis?
+
+Resampling, channel mixing, filtering, unit conversion, windows and cuts, putting results back on the original timeline, summaries per label, clock synchronisation, gap filling and peak detection.
+
+- [signal.resample](https://sensein.group/senselab/2x/pr-788/tasks/signal.resample.md): The series at a new sampling rate. Units: series: The series' own units, as the input.
+- [signal.channels](https://sensein.group/senselab/2x/pr-788/tasks/signal.channels.md): One channel mixed from several (mean or vector magnitude), or re-referenced channels. Units: channels: The series' own units, as the input.
+- [signal.filter](https://sensein.group/senselab/2x/pr-788/tasks/signal.filter.md): The series filtered (low-pass, high-pass, band-pass, notch or detrend) without shifting it in time. Units: filtered: The series' own units, as the input.
+- [signal.rescale](https://sensein.group/senselab/2x/pr-788/tasks/signal.rescale.md): The series converted to other units of the same kind. Units: rescaled: The series' own units, as the input.
+- [signal.crop](https://sensein.group/senselab/2x/pr-788/tasks/signal.crop.md): One piece of the recording or video per interval, each on its own timeline from zero. Units: clips: As the input.; extents: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [signal.place](https://sensein.group/senselab/2x/pr-788/tasks/signal.place.md): Results computed on clips, joined back on the original recording's timeline. Units: placed: `start_ns`/`end_ns`, integer nanoseconds on the original clock.
+- [signal.merge_windows](https://sensein.group/senselab/2x/pr-788/tasks/signal.merge_windows.md): Intervals or events found in overlapping windows, joined into one result on the whole recording's timeline. Spans of one label that overlap or lie at most `gap_s` apart are chained into one; a chain of events is one event at its first time; a chain shorter than `min_duration_s` is dropped. Units: merged: `Intervals` with `start_ns`/`end_ns`, or `Events` with `time_ns` when the elements are events; integer nanoseconds on the windows' clock.
+- [signal.windows](https://sensein.group/senselab/2x/pr-788/tasks/signal.windows.md): Fixed-length windows across a recording or video. Units: windows: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [signal.spans](https://sensein.group/senselab/2x/pr-788/tasks/signal.spans.md): Intervals combined (union, intersection, subtraction), gaps merged or short ones dropped. Units: spans: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [signal.summarize](https://sensein.group/senselab/2x/pr-788/tasks/signal.summarize.md): Statistics (mean, median, standard deviation, count, ...) of each measure, over all rows or per label, such as per speaker. Units: summary: The measure's own unit; counts are unitless.
+- [signal.synchronize](https://sensein.group/senselab/2x/pr-788/tasks/signal.synchronize.md): The offset and drift between two recordings of the same event, with its uncertainty. Units: timemap: `offset_ns` and `uncertainty_ns` in integer nanoseconds; `drift_ppm` in parts per million.
+- [signal.impute](https://sensein.group/senselab/2x/pr-788/tasks/signal.impute.md): The series with short gaps filled. Units: imputed: The series' own units, as the input.; filled: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.
+- [signal.regularize](https://sensein.group/senselab/2x/pr-788/tasks/signal.regularize.md): An irregularly timed recording interpolated onto a regular grid. Units: regular: The series' own units, as the input.; gaps: `start_ns`/`end_ns`, integer nanoseconds on the input's clock.; timemap: `offset_ns` and `uncertainty_ns` in integer nanoseconds; `drift_ppm` in parts per million.
+- [signal.detect_peaks](https://sensein.group/senselab/2x/pr-788/tasks/signal.detect_peaks.md): The peaks of a signal, such as heartbeats in ECG or steps in accelerometry. Units: peaks: The series' units.; prominences: The series' units.
+
+### How well does a model do on my data?
+
+Standard error measures against a reference: word error rate, diarization error rate, equal error rate, span F1 and interval and event detection scores.
+
+- [metrics.wer](https://sensein.group/senselab/2x/pr-788/tasks/metrics.wer.md): Word error rate: substituted, deleted and inserted words over the reference's words. Units: metric: A fraction; 0 is perfect, and it can exceed 1.
+- [metrics.der](https://sensein.group/senselab/2x/pr-788/tasks/metrics.der.md): Diarization error rate: missed speech, false alarm and speaker confusion over the reference's speech time. Units: metric: A fraction; 0 is perfect.
+- [metrics.eer](https://sensein.group/senselab/2x/pr-788/tasks/metrics.eer.md): Equal error rate of same-speaker and different-speaker trials scored by cosine. Units: metric: A fraction; 0 is perfect.
+- [metrics.span_f1](https://sensein.group/senselab/2x/pr-788/tasks/metrics.span_f1.md): Exact-match F1 of found text spans against reference spans. Units: metric: A fraction; 1 is perfect.
+- [metrics.interval_detection](https://sensein.group/senselab/2x/pr-788/tasks/metrics.interval_detection.md): Detection of intervals against reference intervals by temporal overlap. Units: metric: A fraction (precision, recall, F1 or average precision).
+- [metrics.event_detection](https://sensein.group/senselab/2x/pr-788/tasks/metrics.event_detection.md): Detection of point events against reference events within a time tolerance. Units: metric: A fraction (precision, recall or F1).
+- [metrics.resample_error](https://sensein.group/senselab/2x/pr-788/tasks/metrics.resample_error.md): Relative RMS error of a resampled series against its reference. Units: metric: A fraction.
+
+## Docs
+
+- [senselab](https://sensein.group/senselab/2x/pr-788/index.md): senselab extracts information from recordings of people: who spoke and when, what they said, how their voice sounds, how their speech is produced, how good the recording is, and what in it could identify them. You run a measure on one recording or a whole study's worth, and senselab records exactly which model and settings produced every number.
+- [Install](https://sensein.group/senselab/2x/pr-788/install.md): senselab 2.x runs on Python 3.11 to 3.15. It has no release on PyPI yet, so install it from the `2.x` branch.
+- [Quick start](https://sensein.group/senselab/2x/pr-788/quickstart.md): This script writes a one-second tone, resamples it from 16 kHz to 8 kHz with one call, then runs the same task over a one-record dataset. It needs no model download and no GPU. CI runs this exact file on every pull request.
+- [Concepts](https://sensein.group/senselab/2x/pr-788/concepts.md): The ideas behind every senselab call, in plain language. The [API reference](api/senselab.html) has the exact signatures.
+- [Pipelines](https://sensein.group/senselab/2x/pr-788/pipelines.md): A pipeline is a ready-made workflow for a research need: it chains tasks so that the output of one step is the input of the next, and runs over every recording in a dataset. Each step is cached on its own, so changing a late step never reruns the early ones.
+- [All tasks](https://sensein.group/senselab/2x/pr-788/tasks.md): Every task senselab declares, by modality and by API name. To start from what you want to know instead, use the [questions on the home page](index.html#what-do-you-want-to-know-about-a-recording). The same list for machines is [`tasks.json`](tasks.json).
+- [Coming from senselab 1.x](https://sensein.group/senselab/2x/pr-788/from_1x.md): senselab 2.x is a new package: every task is declared with typed inputs and outputs, models are pinned to a commit, and results are cached by content. Not every 1.x audio capability exists in 2.x yet. The tables below list each one with its 2.x counterpart and a status: **same** (the same model and behaviour), **renamed or merged** (another name, or a combination of tasks), **partial** (some backends or options are missing), **planned** (no counterpart yet; work is scheduled), **not planned yet** and **dropped**. A 2.x name without a link, such as audio.separate, is a planned task that does not exist yet.
+
+## Machine-readable and reference
+
+- [tasks.json](https://sensein.group/senselab/2x/pr-788/tasks.json): every question, task and pipeline: what each output measures with its units, the backends with licences and hardware, params with defaults, models and example calls
+- [llms-full.txt](https://sensein.group/senselab/2x/pr-788/llms-full.txt): every page below in one plain-text file
+- [api/senselab.html](https://sensein.group/senselab/2x/pr-788/api/senselab.html): API reference: the public `senselab` package
+- [dev/index.html](https://sensein.group/senselab/2x/pr-788/dev/index.html): Developer reference: `senselab_core`, `senselab_worker` and their internals

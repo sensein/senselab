@@ -1,0 +1,1045 @@
+{
+  "task": "video.standardize",
+  "version": "2",
+  "kind": "transform",
+  "call": {
+    "keys": {
+      "task": "the task name, 'video.standardize'",
+      "task_version": "optional; the declared version, '2'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; ['profile'] must be given, any other param takes its default",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, per `backend_params`; only the chosen backend's entry is read (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "libx264",
+        "nvenc"
+      ],
+      "stacks": [
+        "ffmpeg"
+      ]
+    },
+    "example": {
+      "task": "video.standardize",
+      "inputs": {
+        "video": "<path>"
+      },
+      "params": {
+        "profile": "archival"
+      },
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.standardize inputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "description": "a path to a local file, read when the call runs, or the Video object",
+        "anyOf": [
+          {
+            "type": "string",
+            "description": "path to a local file"
+          },
+          {
+            "$ref": "#/$defs/Video"
+          }
+        ]
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@6`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Params of `video.standardize`: the `profile` and the targets; a target left `None` keeps the source's.",
+    "properties": {
+      "profile": {
+        "contract_probe": "transient",
+        "description": "`archival`: the dataset-wide standard (x264 `slow`); `transient`: on-the-fly preparation.",
+        "enum": [
+          "archival",
+          "transient"
+        ],
+        "examples": [
+          "archival"
+        ],
+        "title": "Profile",
+        "type": "string"
+      },
+      "resolution": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "An int: the longest side at most that many pixels, never upscaled; `(width, height)`: per mode.",
+        "examples": [
+          448,
+          [
+            640,
+            360
+          ]
+        ],
+        "title": "Resolution"
+      },
+      "resolution_mode": {
+        "default": "fit",
+        "description": "How a `(width, height)` target is reached: `fit`, `pad` with black, `crop` or `stretch`.",
+        "enum": [
+          "fit",
+          "pad",
+          "crop",
+          "stretch"
+        ],
+        "title": "Resolution Mode",
+        "type": "string"
+      },
+      "resolution_multiple": {
+        "anyOf": [
+          {
+            "minimum": 2,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Every side is floored to a multiple of this; None: 2, which yuv420p needs.",
+        "examples": [
+          28
+        ],
+        "title": "Resolution Multiple"
+      },
+      "fps": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Resample to this constant rate, each output tick taking the nearest source frame; None: keep.",
+        "examples": [
+          4.0
+        ],
+        "title": "Fps"
+      },
+      "audio_rate": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Resample the audio to this rate, in Hz.",
+        "title": "Audio Rate"
+      },
+      "audio_channels": {
+        "anyOf": [
+          {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Remix the audio to this many channels.",
+        "title": "Audio Channels"
+      }
+    },
+    "required": [
+      "profile"
+    ],
+    "title": "StandardizeParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "libx264": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "AudioRates": {
+          "additionalProperties": false,
+          "description": "AAC bitrates in kbit/s: `stereo_kbps` up to two channels, `kbps_per_channel` for each channel above that.",
+          "properties": {
+            "stereo_kbps": {
+              "minimum": 1,
+              "title": "Stereo Kbps",
+              "type": "integer"
+            },
+            "kbps_per_channel": {
+              "minimum": 1,
+              "title": "Kbps Per Channel",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "stereo_kbps",
+            "kbps_per_channel"
+          ],
+          "title": "AudioRates",
+          "type": "object"
+        },
+        "Check": {
+          "additionalProperties": false,
+          "description": "The post-encode check's tolerances.\n\nTimestamps within `pts_tolerance_ms`; audio duration within `audio_tolerance_s`; a resampled count within\n`resampled_count_tolerance` frames; frame spacings differ by more than `vfr_relative_gap` of the median and\n`vfr_min_gap_s` for a variable frame rate.",
+          "properties": {
+            "pts_tolerance_ms": {
+              "exclusiveMinimum": 0,
+              "title": "Pts Tolerance Ms",
+              "type": "number"
+            },
+            "audio_tolerance_s": {
+              "exclusiveMinimum": 0,
+              "title": "Audio Tolerance S",
+              "type": "number"
+            },
+            "resampled_count_tolerance": {
+              "minimum": 0,
+              "title": "Resampled Count Tolerance",
+              "type": "integer"
+            },
+            "vfr_relative_gap": {
+              "exclusiveMinimum": 0,
+              "title": "Vfr Relative Gap",
+              "type": "number"
+            },
+            "vfr_min_gap_s": {
+              "exclusiveMinimum": 0,
+              "title": "Vfr Min Gap S",
+              "type": "number"
+            }
+          },
+          "required": [
+            "pts_tolerance_ms",
+            "audio_tolerance_s",
+            "resampled_count_tolerance",
+            "vfr_relative_gap",
+            "vfr_min_gap_s"
+          ],
+          "title": "Check",
+          "type": "object"
+        },
+        "Geometry": {
+          "additionalProperties": false,
+          "description": "`min_multiple`: the multiple every output side is floored to when the call names none; yuv420p needs 2.",
+          "properties": {
+            "min_multiple": {
+              "minimum": 2,
+              "title": "Min Multiple",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "min_multiple"
+          ],
+          "title": "Geometry",
+          "type": "object"
+        },
+        "Gop": {
+          "additionalProperties": false,
+          "description": "The keyframe interval: `round(fps)` frames at most `max_keyint`, `unknown_rate_keyint` for an unknown rate.",
+          "properties": {
+            "max_keyint": {
+              "minimum": 1,
+              "title": "Max Keyint",
+              "type": "integer"
+            },
+            "unknown_rate_keyint": {
+              "minimum": 1,
+              "title": "Unknown Rate Keyint",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "max_keyint",
+            "unknown_rate_keyint"
+          ],
+          "title": "Gop",
+          "type": "object"
+        },
+        "Profile": {
+          "additionalProperties": false,
+          "description": "One profile: the x264 `preset`, the CRF both x264 and NVENC `-cq` take, and the NVENC preset when it has one.",
+          "properties": {
+            "preset": {
+              "minLength": 1,
+              "title": "Preset",
+              "type": "string"
+            },
+            "crf": {
+              "maximum": 51,
+              "minimum": 0,
+              "title": "Crf",
+              "type": "integer"
+            },
+            "nvenc_preset": {
+              "anyOf": [
+                {
+                  "pattern": "^p[1-7]$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Nvenc Preset"
+            }
+          },
+          "required": [
+            "preset",
+            "crf"
+          ],
+          "title": "Profile",
+          "type": "object"
+        },
+        "StandardizeSettings": {
+          "additionalProperties": false,
+          "description": "What shapes the output beside the call's params; `threads` is the x264 thread count that fixes its bytes.",
+          "properties": {
+            "profiles": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Profile"
+              },
+              "title": "Profiles",
+              "type": "object"
+            },
+            "gop": {
+              "$ref": "#/$defs/Gop"
+            },
+            "audio": {
+              "$ref": "#/$defs/AudioRates"
+            },
+            "threads": {
+              "minimum": 1,
+              "title": "Threads",
+              "type": "integer"
+            },
+            "geometry": {
+              "$ref": "#/$defs/Geometry"
+            },
+            "check": {
+              "$ref": "#/$defs/Check"
+            },
+            "timeouts": {
+              "$ref": "#/$defs/Timeouts"
+            }
+          },
+          "required": [
+            "profiles",
+            "gop",
+            "audio",
+            "threads",
+            "geometry",
+            "check",
+            "timeouts"
+          ],
+          "title": "StandardizeSettings",
+          "type": "object"
+        },
+        "Timeouts": {
+          "additionalProperties": false,
+          "description": "Seconds an `ffmpeg` encode (`encode_s`) and an `ffprobe` read (`probe_s`) may take.",
+          "properties": {
+            "encode_s": {
+              "exclusiveMinimum": 0,
+              "title": "Encode S",
+              "type": "number"
+            },
+            "probe_s": {
+              "exclusiveMinimum": 0,
+              "title": "Probe S",
+              "type": "number"
+            }
+          },
+          "required": [
+            "encode_s",
+            "probe_s"
+          ],
+          "title": "Timeouts",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `libx264` and `nvenc`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/StandardizeSettings"
+        }
+      },
+      "title": "FfmpegParams",
+      "type": "object"
+    },
+    "nvenc": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$defs": {
+        "AudioRates": {
+          "additionalProperties": false,
+          "description": "AAC bitrates in kbit/s: `stereo_kbps` up to two channels, `kbps_per_channel` for each channel above that.",
+          "properties": {
+            "stereo_kbps": {
+              "minimum": 1,
+              "title": "Stereo Kbps",
+              "type": "integer"
+            },
+            "kbps_per_channel": {
+              "minimum": 1,
+              "title": "Kbps Per Channel",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "stereo_kbps",
+            "kbps_per_channel"
+          ],
+          "title": "AudioRates",
+          "type": "object"
+        },
+        "Check": {
+          "additionalProperties": false,
+          "description": "The post-encode check's tolerances.\n\nTimestamps within `pts_tolerance_ms`; audio duration within `audio_tolerance_s`; a resampled count within\n`resampled_count_tolerance` frames; frame spacings differ by more than `vfr_relative_gap` of the median and\n`vfr_min_gap_s` for a variable frame rate.",
+          "properties": {
+            "pts_tolerance_ms": {
+              "exclusiveMinimum": 0,
+              "title": "Pts Tolerance Ms",
+              "type": "number"
+            },
+            "audio_tolerance_s": {
+              "exclusiveMinimum": 0,
+              "title": "Audio Tolerance S",
+              "type": "number"
+            },
+            "resampled_count_tolerance": {
+              "minimum": 0,
+              "title": "Resampled Count Tolerance",
+              "type": "integer"
+            },
+            "vfr_relative_gap": {
+              "exclusiveMinimum": 0,
+              "title": "Vfr Relative Gap",
+              "type": "number"
+            },
+            "vfr_min_gap_s": {
+              "exclusiveMinimum": 0,
+              "title": "Vfr Min Gap S",
+              "type": "number"
+            }
+          },
+          "required": [
+            "pts_tolerance_ms",
+            "audio_tolerance_s",
+            "resampled_count_tolerance",
+            "vfr_relative_gap",
+            "vfr_min_gap_s"
+          ],
+          "title": "Check",
+          "type": "object"
+        },
+        "Geometry": {
+          "additionalProperties": false,
+          "description": "`min_multiple`: the multiple every output side is floored to when the call names none; yuv420p needs 2.",
+          "properties": {
+            "min_multiple": {
+              "minimum": 2,
+              "title": "Min Multiple",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "min_multiple"
+          ],
+          "title": "Geometry",
+          "type": "object"
+        },
+        "Gop": {
+          "additionalProperties": false,
+          "description": "The keyframe interval: `round(fps)` frames at most `max_keyint`, `unknown_rate_keyint` for an unknown rate.",
+          "properties": {
+            "max_keyint": {
+              "minimum": 1,
+              "title": "Max Keyint",
+              "type": "integer"
+            },
+            "unknown_rate_keyint": {
+              "minimum": 1,
+              "title": "Unknown Rate Keyint",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "max_keyint",
+            "unknown_rate_keyint"
+          ],
+          "title": "Gop",
+          "type": "object"
+        },
+        "Profile": {
+          "additionalProperties": false,
+          "description": "One profile: the x264 `preset`, the CRF both x264 and NVENC `-cq` take, and the NVENC preset when it has one.",
+          "properties": {
+            "preset": {
+              "minLength": 1,
+              "title": "Preset",
+              "type": "string"
+            },
+            "crf": {
+              "maximum": 51,
+              "minimum": 0,
+              "title": "Crf",
+              "type": "integer"
+            },
+            "nvenc_preset": {
+              "anyOf": [
+                {
+                  "pattern": "^p[1-7]$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Nvenc Preset"
+            }
+          },
+          "required": [
+            "preset",
+            "crf"
+          ],
+          "title": "Profile",
+          "type": "object"
+        },
+        "StandardizeSettings": {
+          "additionalProperties": false,
+          "description": "What shapes the output beside the call's params; `threads` is the x264 thread count that fixes its bytes.",
+          "properties": {
+            "profiles": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Profile"
+              },
+              "title": "Profiles",
+              "type": "object"
+            },
+            "gop": {
+              "$ref": "#/$defs/Gop"
+            },
+            "audio": {
+              "$ref": "#/$defs/AudioRates"
+            },
+            "threads": {
+              "minimum": 1,
+              "title": "Threads",
+              "type": "integer"
+            },
+            "geometry": {
+              "$ref": "#/$defs/Geometry"
+            },
+            "check": {
+              "$ref": "#/$defs/Check"
+            },
+            "timeouts": {
+              "$ref": "#/$defs/Timeouts"
+            }
+          },
+          "required": [
+            "profiles",
+            "gop",
+            "audio",
+            "threads",
+            "geometry",
+            "check",
+            "timeouts"
+          ],
+          "title": "StandardizeSettings",
+          "type": "object"
+        },
+        "Timeouts": {
+          "additionalProperties": false,
+          "description": "Seconds an `ffmpeg` encode (`encode_s`) and an `ffprobe` read (`probe_s`) may take.",
+          "properties": {
+            "encode_s": {
+              "exclusiveMinimum": 0,
+              "title": "Encode S",
+              "type": "number"
+            },
+            "probe_s": {
+              "exclusiveMinimum": 0,
+              "title": "Probe S",
+              "type": "number"
+            }
+          },
+          "required": [
+            "encode_s",
+            "probe_s"
+          ],
+          "title": "Timeouts",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Backend params of `libx264` and `nvenc`: `settings`, the packaged ones unless given.",
+      "properties": {
+        "settings": {
+          "$ref": "#/$defs/StandardizeSettings"
+        }
+      },
+      "title": "FfmpegParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "video.standardize outputs",
+    "type": "object",
+    "properties": {
+      "video": {
+        "title": "Video",
+        "$ref": "#/$defs/Video"
+      }
+    },
+    "required": [
+      "video"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Video": {
+        "additionalProperties": false,
+        "description": "A container file read lazily: its absolute path, the stamp of its bytes and the clock of its streams.\n\n`identity` is `\"content:\" + identity_digest(\"video-file@1\", {\"content\": <the root of the file's content\nidentity>})`, derived by validation: omitted, it is filled in; supplied, it must equal the derived one. The path\nand the stamp's stat fields are not in it, so one file at two paths is one identity. `anchor` ties the clock, whose\nzero is the container's start, to absolute time. The host reads only the bytes; the streams are read by the task\nthat decodes the file.\n\nA clip is the file's `span` (`ClipSpan`) with `frames_root`, the content root of the span's video frames and its\nlength; it is identified by that root (`video-frames@6`), so equal frames from two files are one identity, and its\nclock's zero is the span's start. A clip's audio is no part of it: it is the crop of its source's demuxed `Audio`.",
+        "properties": {
+          "format": {
+            "default": "video@3.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "source": {
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "stamp": {
+            "additionalProperties": false,
+            "description": "What a file was when a reader opened it: a `BlobStamp` and its stat fields.\n\nStamps are taken and checked by `senselab_core.runtime.stamping` and `senselab_core.runtime.video_io`.",
+            "properties": {
+              "size": {
+                "minimum": 0,
+                "title": "Size",
+                "type": "integer"
+              },
+              "header": {
+                "minLength": 1,
+                "title": "Header",
+                "type": "string"
+              },
+              "chunk_size": {
+                "minimum": 1,
+                "title": "Chunk Size",
+                "type": "integer"
+              },
+              "chunks": {
+                "items": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "title": "Chunks",
+                "type": "array"
+              },
+              "content": {
+                "pattern": "^[0-9a-f]{64}$",
+                "title": "Content",
+                "type": "string"
+              },
+              "mtime_ns": {
+                "title": "Mtime Ns",
+                "type": "integer"
+              },
+              "inode": {
+                "minimum": 0,
+                "title": "Inode",
+                "type": "integer"
+              },
+              "device": {
+                "minimum": 0,
+                "title": "Device",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "size",
+              "header",
+              "chunk_size",
+              "chunks",
+              "content",
+              "mtime_ns",
+              "inode",
+              "device"
+            ],
+            "title": "FileStamp",
+            "type": "object"
+          },
+          "identity": {
+            "pattern": "^content:[0-9a-f]{64}$",
+            "title": "Identity",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": false,
+            "description": "Ties `clock_id` to absolute time: its zero is `absolute_start_ns` since the Unix epoch, if known.",
+            "properties": {
+              "clock_id": {
+                "minLength": 1,
+                "title": "Clock Id",
+                "type": "string"
+              },
+              "absolute_start_ns": {
+                "anyOf": [
+                  {
+                    "ge": -9223372036854775808,
+                    "le": 9223372036854775807,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Absolute Start Ns"
+              }
+            },
+            "required": [
+              "clock_id",
+              "absolute_start_ns"
+            ],
+            "title": "TimeAnchor",
+            "type": "object"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "description": "The span of a clip: its source's frames at or after `start_ns` and before `end_ns`, on the source's clock.",
+                "properties": {
+                  "start_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "Start Ns",
+                    "type": "integer"
+                  },
+                  "end_ns": {
+                    "ge": 0,
+                    "le": 9223372036854775807,
+                    "title": "End Ns",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "start_ns",
+                  "end_ns"
+                ],
+                "title": "ClipSpan",
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "frames_root": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Frames Root"
+          }
+        },
+        "required": [
+          "source",
+          "stamp",
+          "identity",
+          "anchor"
+        ],
+        "title": "Video",
+        "type": "object",
+        "x-senselab-format": "video@3.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "libx264",
+      "version": "3",
+      "stack": "ffmpeg",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (AFL-2.1 OR GPL-2.0-or-later) AND (Apache-2.0) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (GPL-2.0-only OR FTL) AND (GPL-2.0-or-later) AND (GPL-2.0-or-later OR LGPL-3.0-or-later) AND (GPL-3.0-only) AND (GPL-3.0-only WITH GCC-exception-3.1) AND (HPND) AND (IJG AND BSD-3-Clause AND Zlib) AND (ISC) AND (LGPL-2.0-only) AND (LGPL-2.0-or-later) AND (LGPL-2.1-only) AND (LGPL-2.1-only OR MPL-1.1) AND (LGPL-2.1-or-later) AND (LicenseRef-Public-Domain) AND (LicenseRef-libglvnd) AND (MIT) AND (MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC) AND (OFL-1.1) AND (Python-2.0) AND (TCL) AND (Ubuntu-font-1.0) AND (X11 AND BSD-3-Clause) AND (Zlib) AND (blessing) AND (bzip2-1.0.6) AND (zlib-acknowledgement)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.standardize/libx264: 157 packages",
+        "verified": {
+          "date": "2026-12-20",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "offers": null
+    },
+    {
+      "name": "nvenc",
+      "version": "3",
+      "stack": "ffmpeg",
+      "devices": [
+        "cuda"
+      ],
+      "license": {
+        "expression": "(0BSD) AND (AFL-2.1 OR GPL-2.0-or-later) AND (Apache-2.0) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 WITH LLVM-exception) AND (BSD-2-Clause) AND (BSD-3-Clause) AND (GPL-2.0-only OR FTL) AND (GPL-2.0-or-later) AND (GPL-2.0-or-later OR LGPL-3.0-or-later) AND (GPL-3.0-only) AND (GPL-3.0-only WITH GCC-exception-3.1) AND (HPND) AND (IJG AND BSD-3-Clause AND Zlib) AND (ISC) AND (LGPL-2.0-only) AND (LGPL-2.0-or-later) AND (LGPL-2.1-only) AND (LGPL-2.1-only OR MPL-1.1) AND (LGPL-2.1-or-later) AND (LicenseRef-Public-Domain) AND (LicenseRef-libglvnd) AND (MIT) AND (MIT AND MIT-open-group AND HPND AND HPND-sell-variant AND ISC) AND (OFL-1.1) AND (Python-2.0) AND (TCL) AND (Ubuntu-font-1.0) AND (X11 AND BSD-3-Clause) AND (Zlib) AND (blessing) AND (bzip2-1.0.6) AND (zlib-acknowledgement)",
+        "commercial_use": "yes",
+        "copyleft": "strong",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of video.standardize/nvenc: 157 packages",
+        "verified": {
+          "date": "2026-12-20",
+          "how": "manual"
+        }
+      },
+      "supports": {
+        "profile": [
+          "transient"
+        ]
+      },
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "video.Standardize",
+    "function": "video.standardize"
+  },
+  "stacks": [
+    "ffmpeg"
+  ],
+  "devices": [
+    "cpu",
+    "cuda"
+  ],
+  "models": [],
+  "default_model": null
+}

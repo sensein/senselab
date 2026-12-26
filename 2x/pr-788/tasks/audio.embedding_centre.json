@@ -1,0 +1,200 @@
+{
+  "task": "audio.embedding_centre",
+  "version": "1",
+  "kind": "transform",
+  "call": {
+    "keys": {
+      "task": "the task name, 'audio.embedding_centre'",
+      "task_version": "optional; the declared version, '1'",
+      "inputs": "one value per input port, as each port's description says",
+      "params": "the `params` schema; every param has a default, so `params` may be omitted or {}",
+      "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes `default_model`",
+      "backend_params": "optional; backend name to that backend's params, per `backend_params`; only the chosen backend's entry is read (none: its defaults); default {}"
+    },
+    "model": {
+      "allowed": [],
+      "default": null
+    },
+    "backend": {
+      "named_by": "no call key: the first backend serving the model, in the execution profile's stack preference for the task, else in declaration order (any backend serves a model outside the catalogue); the device is the profile's first that the host has and the backend declares",
+      "allowed": [
+        "numpy"
+      ],
+      "stacks": [
+        "dsp"
+      ]
+    },
+    "example": {
+      "task": "audio.embedding_centre",
+      "inputs": {
+        "embedding": "<object>",
+        "centre": "<object>"
+      },
+      "params": {},
+      "model": null,
+      "backend_params": {}
+    }
+  },
+  "inputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.embedding_centre inputs",
+    "type": "object",
+    "properties": {
+      "embedding": {
+        "title": "Embedding",
+        "description": "the Embedding object as its format schema gives it; a string is not read as a path",
+        "$ref": "#/$defs/Embedding"
+      },
+      "centre": {
+        "title": "Embedding",
+        "description": "the Embedding object as its format schema gives it; a string is not read as a path",
+        "$ref": "#/$defs/Embedding"
+      }
+    },
+    "required": [
+      "centre",
+      "embedding"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Embedding": {
+        "additionalProperties": false,
+        "description": "A finite 1-D `vector` in `space`, the resolved identity of the model that produced it.",
+        "properties": {
+          "format": {
+            "default": "embedding@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "vector": {
+            "description": "1-D array. The embedding's finite components.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Vector",
+            "type": "array",
+            "x-senselab-ndim": 1
+          },
+          "space": {
+            "minLength": 1,
+            "title": "Space",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vector",
+          "space"
+        ],
+        "title": "Embedding",
+        "type": "object",
+        "x-senselab-format": "embedding@1.0"
+      }
+    }
+  },
+  "params": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "description": "Base for a task's params.",
+    "properties": {},
+    "title": "TaskParams",
+    "type": "object"
+  },
+  "backend_params": {
+    "numpy": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "description": "Base for a backend's params, validated against the chosen backend only.",
+      "properties": {},
+      "title": "BackendParams",
+      "type": "object"
+    }
+  },
+  "outputs": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "audio.embedding_centre outputs",
+    "type": "object",
+    "properties": {
+      "centred": {
+        "title": "Embedding",
+        "$ref": "#/$defs/Embedding"
+      }
+    },
+    "required": [
+      "centred"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Embedding": {
+        "additionalProperties": false,
+        "description": "A finite 1-D `vector` in `space`, the resolved identity of the model that produced it.",
+        "properties": {
+          "format": {
+            "default": "embedding@1.0",
+            "pattern": "^[a-z0-9_.-]+@\\d+\\.\\d+$",
+            "title": "Format",
+            "type": "string"
+          },
+          "vector": {
+            "description": "1-D array. The embedding's finite components.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Vector",
+            "type": "array",
+            "x-senselab-ndim": 1
+          },
+          "space": {
+            "minLength": 1,
+            "title": "Space",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vector",
+          "space"
+        ],
+        "title": "Embedding",
+        "type": "object",
+        "x-senselab-format": "embedding@1.0"
+      }
+    }
+  },
+  "constraints": [],
+  "backends": [
+    {
+      "name": "numpy",
+      "version": "1",
+      "stack": "dsp",
+      "devices": [
+        "cpu"
+      ],
+      "license": {
+        "expression": "(Apache-2.0) AND (Apache-2.0 OR BSD-2-Clause) AND (BSD-3-Clause) AND (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0) AND (MIT) AND (MPL-2.0) AND (MPL-2.0 AND MIT) AND (PSF-2.0)",
+        "commercial_use": "yes",
+        "copyleft": "weak",
+        "attribution": true,
+        "gated": false,
+        "source": "env lock of audio.embedding_centre/numpy: 37 packages",
+        "verified": {
+          "date": "2026-12-24",
+          "how": "manual"
+        }
+      },
+      "supports": {},
+      "offers": null
+    }
+  ],
+  "callable": {
+    "class": "audio.EmbeddingCentre",
+    "function": "audio.embedding_centre"
+  },
+  "stacks": [
+    "dsp"
+  ],
+  "devices": [
+    "cpu"
+  ],
+  "models": [],
+  "default_model": null
+}
