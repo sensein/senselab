@@ -304,29 +304,35 @@ def test_a_description_without_a_remark_has_absent_notes(given: dict[str, Any]) 
     assert isinstance(from_wire_form(result["outputs"]["scene"]), Intervals)
 
 
+class _Counted(frames.StubFrames):
+    """The stub reader, recording what is read of a file: each is a decode of its own."""
+
+    def __init__(self) -> None:
+        self.reads: list[str] = []
+
+    def __getattribute__(self, name: str) -> Any:  # noqa: ANN401 - any attribute
+        if name in {"timeline", "pixels", "visit", "roots"}:
+            self.reads.append(name)
+        return super().__getattribute__(name)
+
+
 @logic
 @pytest.mark.parametrize("clip", [False, True])
-def test_the_frame_is_read_in_one_pass(monkeypatch: pytest.MonkeyPatch, clip: bool) -> None:
-    """The file is opened once, for a video and for a clip whose root is checked."""
+def test_the_frame_is_read_in_one_pass(clip: bool) -> None:
+    """The item is decoded once, for a video and for a clip whose root is checked."""
     video = wire_form(_video())
     if clip:
         [(_, root)] = frames.StubFrames().roots(video, [(STEP, 3 * STEP)])
         bound = from_wire_form(clip_wire(video, (STEP, 3 * STEP), str(root), None))
         assert isinstance(bound, Video)
         video = wire_form(bound.model_copy(update={"stamp": video_io.stamp(bound.source)}))
-    opened: list[int] = []
-    through = getattr(frames, "through_checked")
-
-    def counted(value: Any, read: Any) -> Any:  # noqa: ANN401 - as `through_checked`
-        opened.append(1)
-        return through(value, read)
-
-    monkeypatch.setattr(frames, "through_checked", counted)
-    item = {"id": "a", "inputs": {"video": video}}
-    [result] = describe.describe_items("test", _Canned(GOOD), frames.StubFrames(), [item], _params())
+    reader = _Counted()
+    [result] = describe.describe_items(
+        "test", _Canned(GOOD), reader, [{"id": "a", "inputs": {"video": video}}], _params()
+    )
     scene = from_wire_form(result["outputs"]["scene"])
     assert isinstance(scene, Intervals) and (scene.start_ns.tolist(), scene.end_ns.tolist()) == ([0], [STEP])
-    assert opened == [1]
+    assert reader.reads == ["visit"]
 
 
 @logic

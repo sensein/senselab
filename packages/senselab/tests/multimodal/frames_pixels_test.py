@@ -124,7 +124,9 @@ def test_the_pixels_are_reduced_to_the_long_side_and_never_enlarged() -> None:
     assert numpy.array_equal(frames.StubFrames().pixels(video, numpy.array([4]), 32), _rgb(video)[[4]])
 
 
-def _visited(video: dict[str, Any], stop: int | None = None) -> tuple[list[tuple[int, int]], numpy.ndarray, Any]:
+def _visited(
+    video: dict[str, Any], stop: int | None = None, reader: frames.StubFrames | None = None
+) -> tuple[list[tuple[int, int]], numpy.ndarray, Any]:
     """Return the `(index, time)` of the frames `visit` shows, their RGB, and its timeline; stop after index `stop`."""
     seen: list[tuple[int, int]] = []
     shown: list[numpy.ndarray] = []
@@ -134,7 +136,7 @@ def _visited(video: dict[str, Any], stop: int | None = None) -> tuple[list[tuple
         shown.append(frames.rgb(frame))
         return index != stop
 
-    line = frames.StubFrames().visit(video, see)
+    line = (reader or frames.StubFrames()).visit(video, see)
     return seen, numpy.stack(shown), line
 
 
@@ -222,18 +224,16 @@ def test_a_frame_without_planes_is_a_content_fault_naming_its_layout() -> None:
         frames.stored(_stored([], 0, [], name="vaapi"))
 
 
-@pytest.fixture
-def digests(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """The time of each frame the reader digests, in order: how often a clip's span is decoded for its root."""
-    seen: list[int] = []
-    add = frames.FrameDigest.frame
+class _Counted(frames.StubFrames):
+    """The stub reader, recording the time of each frame it reads to digest."""
 
-    def counted(self: Any, layout: str, size: tuple[int, int], t_ns: int, pixels: numpy.ndarray) -> None:  # noqa: ANN401
-        seen.append(t_ns)
-        add(self, layout, size, t_ns, pixels)
+    def __init__(self) -> None:
+        self.digested: list[int] = []
 
-    monkeypatch.setattr(frames.FrameDigest, "frame", counted)
-    return seen
+    def frames(self, data: bytes, start_ns: int, end_ns: int) -> Iterator[frames.Frame]:
+        for frame in super().frames(data, start_ns, end_ns):
+            self.digested.append(frame[0])
+            yield frame
 
 
 def _clip(video: dict[str, Any], span: tuple[int, int]) -> dict[str, Any]:
@@ -243,28 +243,28 @@ def _clip(video: dict[str, Any], span: tuple[int, int]) -> dict[str, Any]:
     return wire_form(bound.model_copy(update={"stamp": video_io.stamp(bound.source)}))
 
 
-def test_a_visit_of_a_clip_checks_its_root_in_the_same_pass(digests: list[int]) -> None:
+def test_a_visit_of_a_clip_checks_its_root_in_the_same_pass() -> None:
     """Every frame of the span is digested once, also when the visit ends early, and a false root is refused."""
     clip = _clip(_video(), (3 * STEP, 9 * STEP))
-    digests.clear()
-    seen, _, line = _visited(clip, stop=1)
-    assert [i for i, _ in seen] == [0, 1] and digests == [i * STEP for i in range(3, 9)]
+    reader = _Counted()
+    seen, _, line = _visited(clip, stop=1, reader=reader)
+    assert [i for i, _ in seen] == [0, 1] and reader.digested == [i * STEP for i in range(3, 9)]
     assert line.times_ns.tolist() == [i * STEP for i in range(6)] and line.end_ns == 6 * STEP
     with pytest.raises(ContentFault, match="not the frames root"):
         _visited({**clip, "frames_root": "ab" * 32}, stop=1)
 
 
-def test_a_visit_after_the_timeline_does_not_check_the_root_again(digests: list[int]) -> None:
+def test_a_visit_after_the_timeline_does_not_check_the_root_again() -> None:
     """Given the timeline `timeline` read, a visit digests nothing and shows the same frames and times."""
     clip = _clip(_video(), (3 * STEP, 9 * STEP))
     alone = _visited(clip)
     line = frames.StubFrames().timeline(clip)
-    digests.clear()
+    reader = _Counted()
     shown: list[tuple[int, int]] = []
 
     def see(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001
         shown.append((index, t))
         return True
 
-    assert frames.StubFrames().visit(clip, see, line) is line
-    assert shown == alone[0] and digests == []
+    assert reader.visit(clip, see, line) is line
+    assert shown == alone[0] and reader.digested == []
