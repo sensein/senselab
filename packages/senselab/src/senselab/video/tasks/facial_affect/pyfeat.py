@@ -15,9 +15,11 @@ from senselab_worker.fake import injected
 
 from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
+from senselab.video.faces import LARGEST, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
 WORKER_MODULE = "senselab.video.tasks.facial_affect.pyfeat"
+BACKEND = "pyfeat"
 MODEL_ID = "py-feat/face_multitask_v2"
 MODEL_FILE = "face_multitask_v28.safetensors"
 DETECTOR = {"id": "py-feat/retinaface_r34", "identity": "15191e03665fbf49e7610a1aee8d643f8a9119ca"}
@@ -38,7 +40,9 @@ _ANGLES = {
 DETECTED = ("FaceScore", *_BOX, *_ANGLES, *EMOTIONS, "valence", "arousal", *ACTION_UNITS)
 """The columns read from py-feat's table of faces: the box in pixels, the angles in radians."""
 COLUMNS = {
-    **dict.fromkeys(("face_present", "n_faces", "face_score", "face_x", "face_y", "face_width", "face_height"), "1"),
+    **dict.fromkeys(
+        ("face_present", "n_faces", "face", "face_score", "face_x", "face_y", "face_width", "face_height"), "1"
+    ),
     **dict.fromkeys(_ANGLES.values(), "deg"),
     **dict.fromkeys((*(e.lower() for e in EMOTIONS), "valence", "arousal", *ACTION_UNITS), "1"),
 }
@@ -66,27 +70,27 @@ def padded(crops: Sequence[numpy.ndarray]) -> numpy.ndarray:
     return out
 
 
-def row_of(found: numpy.ndarray, shape: tuple[int, ...]) -> list[float]:
-    """Return the row of `COLUMNS` of a crop of `shape` (height, width) in which `found` are the faces.
+def rows_of(found: numpy.ndarray, shape: tuple[int, ...], face: str) -> list[list[float]]:
+    """Return the rows of `COLUMNS` of a crop of `shape` (height, width) in which `found` are the faces.
 
-    `found` has a row of `DETECTED` per face, one of no box when there is none. The face of the largest box is
-    measured.
+    `found` has a row of `DETECTED` per face, one of no box when there is none. `face` is `LARGEST` or `ALL`, by the
+    area of the box; with no face the one row has no measures.
     """
     box = [DETECTED.index(n) for n in _BOX]
     faces = found[numpy.isfinite(found[:, box]).all(axis=1)]
     if not len(faces):
-        return [0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)
-    face = faces[numpy.argmax(faces[:, box[2]] * faces[:, box[3]])].astype(numpy.float64)
-    face[box] /= [shape[1], shape[0]] * 2
+        return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)]
+    taken = faces[by_size(faces[:, box[2]] * faces[:, box[3]], face)].astype(numpy.float64)
+    taken[:, box] /= [shape[1], shape[0]] * 2
     angles = [DETECTED.index(n) for n in _ANGLES]
-    face[angles] = numpy.degrees(face[angles])
-    return [1.0, float(len(faces)), *face.tolist()]
+    taken[:, angles] = numpy.degrees(taken[:, angles])
+    return [[1.0, float(len(faces)), float(rank), *row] for rank, row in enumerate(taken.tolist())]
 
 
 class StubModel:
     """The fake stack's model: one face made from the digest of the crop, none in a black one."""
 
-    def detect(self, crops: list[numpy.ndarray], threshold: float) -> list[numpy.ndarray]:  # noqa: ARG002
+    def detect(self, crops: list[numpy.ndarray], settings: Mapping[str, Any]) -> list[numpy.ndarray]:  # noqa: ARG002
         """Return the faces of each crop."""
         return [self._face(crop) if crop.any() else numpy.empty((0, len(DETECTED))) for crop in crops]
 
@@ -107,7 +111,7 @@ class Detector:
         """
         import huggingface_hub  # noqa: PLC0415 - loads with the model
         import torch  # noqa: I001, PLC0415 - its OpenMP runtime loads before the one feat's xgboost brings
-        from feat.detector_v2 import Detectorv2  # noqa: PLC0415 - as above
+        from feat import detector_v2  # noqa: PLC0415 - as above
         from feat.face_detectors.Retinaface.Retinaface_test import Retinaface  # noqa: PLC0415 - as above
         from feat.multitask.inference import _DLIB68_IDX, CHIP_SIZE, MultitaskModel  # noqa: PLC0415 - as above
         from safetensors.torch import load_file  # noqa: PLC0415 - as above
@@ -116,7 +120,8 @@ class Detector:
         weights = fetch(model["id"], MODEL_FILE, revision=model["identity"])
         faces = fetch(DETECTOR["id"], DETECTOR_FILE, revision=DETECTOR["identity"])
         self._torch, on = torch, torch.device(device)
-        built = Detectorv2.__new__(Detectorv2)
+        self._library = detector_v2
+        built = detector_v2.Detectorv2.__new__(detector_v2.Detectorv2)
         torch.nn.Module.__init__(built)
         built.device, built.face_size = on, CHIP_SIZE
         built.face_detector = Retinaface(device=on, pretrained="pinned")
@@ -129,9 +134,12 @@ class Detector:
         check_names(built.multitask.emotion_names, built.multitask.au_names)
         self._detector = built
 
-    def detect(self, crops: list[numpy.ndarray], threshold: float) -> list[numpy.ndarray]:
-        """Return the faces of each crop scored at least `threshold`, as rows of `DETECTED`."""
-        torch = self._torch
+    def detect(self, crops: list[numpy.ndarray], settings: Mapping[str, Any]) -> list[numpy.ndarray]:
+        """Return the faces of each crop that `settings` let through, as rows of `DETECTED`."""
+        torch, threshold = self._torch, settings["face_detection_threshold"]
+        finder = self._detector.face_detector
+        finder.detection_threshold, finder.nms_threshold = threshold, settings["face_overlap"]
+        self._library.EXPAND_BBOX = settings["face_margin"]  # the library takes its margin from here at each call
         batch = torch.from_numpy(padded(crops)).permute(0, 3, 1, 2).contiguous()
         none = torch.zeros(len(crops))
         placed = {
@@ -168,8 +176,8 @@ def load(init: dict[str, Any]) -> State:
 class _Batches:
     """The rows of one item's crops, detected `batch_size` at a time."""
 
-    def __init__(self, model: Any, settings: Mapping[str, Any]) -> None:  # noqa: ANN401 - as `State.model`
-        self._model, self._settings = model, settings
+    def __init__(self, model: Any, settings: Mapping[str, Any], face: str) -> None:  # noqa: ANN401 - as `State.model`
+        self._model, self._settings, self._face = model, settings, face
         self._held: list[numpy.ndarray] = []
         self.rows = Rows()
 
@@ -182,22 +190,33 @@ class _Batches:
     def flush(self) -> None:
         """Detect the crops held, if any."""
         if self._held:
-            found = self._model.detect(self._held, self._settings["face_detection_threshold"])
+            found = self._model.detect(self._held, self._settings)
             for faces, crop in zip(found, self._held, strict=True):
-                self.rows.add(row_of(faces, crop.shape))
+                self.rows.add(*rows_of(faces, crop.shape, self._face))
             self._held = []
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"affect": <intervals@3.0 wire form>}}` per item, or its typed fault."""
+    """Return one `{"outputs": {"affect": <intervals@3.0 wire form>}}` per item, or its typed fault.
+
+    With `params["face"]` the task's default, `LARGEST`, an item with several faces in a tile has the note `several`.
+    """
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
-        batches = _Batches(state.model, settings)
+        batches = _Batches(state.model, settings, params["face"])
         found = each(state.frames, video, item["inputs"]["tiles"], sampling, batches.visit)
         batches.flush()
         return {"affect": found.wire(COLUMNS, batches.rows, video["anchor"]["clock_id"])}
 
-    return per_item(items, injected(params), measure)
+    results = per_item(items, injected(params), measure)
+    for result in results:
+        if (
+            params["face"] == LARGEST
+            and "outputs" in result
+            and (note := several(BACKEND, result["outputs"]["affect"]))
+        ):
+            result["notes"] = note
+    return results

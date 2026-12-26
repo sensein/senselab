@@ -22,6 +22,8 @@ READS = ("head_pitch", "head_yaw", "eye_horizontal", "eye_vertical")
 """The columns of `faces` the gaze is made from."""
 READ_UNITS = ("deg", "deg", "1", "1")
 """The unit of each of `READS`."""
+KEPT = ("n_faces", "face", "face_x", "face_y", "face_width", "face_height")
+"""The columns of `faces` that say which face a row is, kept in the gaze when they are there."""
 _SETTINGS_FILE = "video/data/gaze.yaml"
 _SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "gaze.yaml")
 
@@ -49,6 +51,18 @@ class GazeParams(TaskParams):
         description="The width in degrees of the score `toward_camera`; None: the packaged value.",
         examples=[10.0],
     )
+    target_pitch_deg: float | None = Field(
+        default=None,
+        allow_inf_nan=False,
+        description="The `gaze_pitch` of a look at the camera, in degrees up; None: the packaged value.",
+        examples=[10.0],
+    )
+    target_yaw_deg: float | None = Field(
+        default=None,
+        allow_inf_nan=False,
+        description="The `gaze_yaw` of a look at the camera, in degrees to the person's right; None: the packaged one.",
+        examples=[-5.0],
+    )
 
 
 @task(
@@ -61,10 +75,18 @@ class GazeParams(TaskParams):
 class Gaze:
     """Estimate where each face looks, from head pose and iris offset, and score how near that is to the camera.
 
-    `faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up) and `gaze_yaw`
-    (to the person's right) in degrees, and `toward_camera`, `exp(-(pitch^2 + yaw^2) / (2 sigma_deg^2))`: 1 when the
-    gaze is at the camera. A row with no face has no gaze (NaN). The estimate is not calibrated to the person or the
-    camera: with a camera above the screen, looking at the screen reads as looking slightly down.
+    The estimate is not calibrated, to a person or a camera, and none of its constants is fitted or from a paper.
+    `eye_gain_deg` 60 is 1.x's reasoning that the iris moves a quarter of an eye width over 15 degrees, for which it
+    gives no source. `eye_vertical_neutral` -0.10 is what a level gaze showed in one video. 1.x gives no reason for
+    `sigma_deg` 10. So read `toward_camera` as a ranking within one recording, and set the constants when a known gaze
+    was recorded.
+
+    `faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up) and `gaze_yaw` (to
+    the person's right) in degrees, and `toward_camera`, `exp(-d^2 / (2 sigma_deg^2))` for a gaze `d` degrees from
+    `target_pitch_deg` and `target_yaw_deg`: 1 at the target, which is 0, 0 unless given. With a camera above the
+    screen, looking at the screen reads as looking down, and a target of that angle scores looks at the screen. A row
+    with no face has no gaze (NaN). `n_faces`, `face` and the face's box are kept from `faces`, when it has them, to
+    tell rows of one tile apart.
     """
 
     inputs = {"faces": Intervals}
@@ -95,22 +117,24 @@ def gaze_of(faces: Intervals, params: GazeParams) -> Intervals:
     missing = [n for n in READS if n not in faces.value_names]
     if missing or faces.values is None:
         raise ContentFault(f"the faces have no column {missing}; they come from video.face_landmarks")
-    gain, neutral, sigma = (
+    gain, neutral, sigma, up, right = (
         _SETTINGS[name] if getattr(params, name) is None else getattr(params, name)
-        for name in ("eye_gain_deg", "eye_vertical_neutral", "sigma_deg")
+        for name in ("eye_gain_deg", "eye_vertical_neutral", "sigma_deg", "target_pitch_deg", "target_yaw_deg")
     )
     head_pitch, head_yaw, across, down = (faces.values[:, faces.value_names.index(n)] for n in READS)
     pitch = head_pitch - gain * (down - neutral)
     yaw = head_yaw - gain * across
+    toward = numpy.exp(-((pitch - up) ** 2 + (yaw - right) ** 2) / (2 * sigma**2))
+    kept = [faces.value_names.index(n) for n in KEPT if n in faces.value_names]
     return Intervals(
         start_ns=faces.start_ns,
         end_ns=faces.end_ns,
         label=faces.label,
         clock_id=faces.clock_id,
         time_step_ns=faces.time_step_ns,
-        value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
-        value_units=("deg", "deg", "1"),
-        values=numpy.stack([pitch, yaw, numpy.exp(-(pitch**2 + yaw**2) / (2 * sigma**2))], axis=1),
+        value_names=("gaze_pitch", "gaze_yaw", "toward_camera", *(faces.value_names[i] for i in kept)),
+        value_units=("deg", "deg", "1", *(faces.value_units[i] for i in kept)),
+        values=numpy.column_stack([pitch, yaw, toward, faces.values[:, kept]]),
     )
 
 

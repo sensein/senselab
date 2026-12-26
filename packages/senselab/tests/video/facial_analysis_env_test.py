@@ -2,6 +2,7 @@
 
 The call is two tiles on a dark canvas: a photograph of a person's head, moving slowly, and its mirror image; for the
 last third the second tile is plain gray, a camera turned off. Each task runs on it once: the tests share what it gave.
+Another video shows that head twice in one tile, at two sizes.
 """
 
 import json
@@ -63,6 +64,43 @@ NAMES_1X = {
 """1.x's names of the columns that differ by more than `bs_` before or `_deg` after."""
 ONLY_1X = {"geometry": set[str](), "affect": {"gaze_angle"}}
 """The columns of 1.x's tables that 2.x has none for: the angle of the gaze is that of its pitch and yaw."""
+ONLY_2X = {"face"}
+"""The columns 1.x has none for."""
+PAIR = (640, 360, {"left": 170, "right": 110})
+"""The frame's width and height, and the height in pixels of the face in each half."""
+PAIR_FRAMES, ALONE = 15, 5
+"""The frames of that video; the first have the right face alone, and the last as many the left one."""
+MAKE_PAIR = """
+import sys
+
+import av
+import numpy
+
+photo, path, width, height, left, right, frames, alone = sys.argv[1], sys.argv[2], *map(int, sys.argv[3:9])
+frame = next(av.open(photo).decode(video=0))
+shown = {}
+for size in (left, right):
+    scale = size / 66
+    pixels = frame.to_ndarray(format="rgb24", width=round(frame.width * scale), height=round(frame.height * scale))
+    top, side = round(27 * scale), round(123 * scale)
+    shown[size] = pixels[top : top + round(118 * scale), side : side + round(117 * scale)]
+out = av.open(path, "w")
+stream = out.add_stream("mpeg4", rate=10)
+context = stream.codec_context
+context.width, context.height, context.pix_fmt, context.bit_rate = width, height, "yuv420p", 8_000_000
+for i in range(frames):
+    canvas = numpy.full((height, width, 3), 90, numpy.uint8)
+    for size, x, on in ((left, 4, i >= alone), (right, width // 2 + 4, i < frames - alone)):
+        head = shown[size][:height, : width // 2 - 16]
+        if on:
+            canvas[height - head.shape[0] :, x + i % 8 : x + i % 8 + head.shape[1]] = head
+    for packet in stream.encode(av.VideoFrame.from_ndarray(canvas, format="rgb24")):
+        out.mux(packet)
+for packet in stream.encode():
+    out.mux(packet)
+out.close()
+"""
+"""Encodes one tile with two heads of the photograph, whose face is about 66 pixels high."""
 MAKE = f"""
 import sys
 
@@ -299,16 +337,22 @@ def _given_to(real_worker: RealWorkers, task: str, inputs: dict[str, Any], fps: 
     entry = packaged().catalogue.backend_entry(backend)
     assert entry is not None
     init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": real_worker.device}
-    params = {"fps": fps, "backend_params": backend.params().model_dump(mode="json")}
+    params = {**_params(task), "fps": fps, "backend_params": backend.params().model_dump(mode="json")}
     given = directory / "given.pickle"
     given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": inputs}, params)))
     return given
 
 
+def _params(task: str) -> dict[str, Any]:
+    """The task's params at their defaults."""
+    held: dict[str, Any] = REGISTRY.spec(task).params().model_dump(mode="json")
+    return held
+
+
 def _outputs(real_worker: RealWorkers, task: str, inputs: dict[str, Any], **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     """The wire outputs of the item `inputs` and of its twin in the same request."""
     [backend] = REGISTRY.backends(task)
-    given = {**params, "backend_params": backend.params().model_dump(mode="json")}
+    given = {**_params(task), **params, "backend_params": backend.params().model_dump(mode="json")}
     results = real_worker(task, backend.name).run([{"id": i, "inputs": inputs} for i in ("a", "b")], given)
     assert all("outputs" in r for r in results), [r.get("error") for r in results]
     return [r["outputs"] for r in results]
@@ -410,7 +454,7 @@ def far_from_1x(
     """The largest difference of each column from 1.x's, and what is amiss: a column only one has, or one too far.
 
     `found` are the tables of 2.x whose columns are together those of one of 1.x's, `items` the tiles of the golden,
-    `bounds` how far a column may be, by table and unit.
+    `bounds` how far a column may be, by table and unit. The landmarks' `n_faces` is compared up to 1, all 1.x counts.
     """
     width = packaged_settings().tile_width
     scale = min(1.0, width / max(item["box"][2] for item in items))
@@ -422,8 +466,10 @@ def far_from_1x(
         for tile, item in zip(("T0", "T1"), items, strict=True):
             ours = {n: v for m in measured for n, v in m[tile].items()}
             ours["time_s"] = tables[0].start_ns[tables[0].label == tile] / 1e9
+            if table == "geometry":
+                ours["n_faces"] = numpy.minimum(ours["n_faces"], 1)
             theirs = _from_1x(item[table], table, (round(item["box"][2] * scale), round(item["box"][3] * scale)))
-            amiss += [f"{table}.{n}: not in both" for n in set(ours) ^ (set(theirs) - ONLY_1X[table])]
+            amiss += [f"{table}.{n}: not in both" for n in (set(ours) - ONLY_2X) ^ (set(theirs) - ONLY_1X[table])]
             for name in ours.keys() & theirs.keys():
                 key, a, b = f"{table}.{name}", ours[name], theirs[name]
                 if a.shape != b.shape or not numpy.array_equal(numpy.isnan(a), numpy.isnan(b)):
@@ -490,6 +536,74 @@ def test_the_face_of_each_tile_is_measured(task: str, port: str, runs: Runs) -> 
         shown = face["face_present"] == 1
         assert numpy.allclose(numpy.asarray(emotions)[shown], 1.0, atol=1e-3)
         assert numpy.abs(face["valence"][shown]).max() <= 1 and numpy.abs(face["arousal"][shown]).max() <= 1
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_of_two_faces_in_a_tile_the_one_asked_for_is_measured(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """Both tasks count two, take the same face with `largest` and a row for each with `all`; the default is noted."""
+    path = tmp_path / "pair.mp4"
+    width, height, sizes = PAIR
+    _in_env(
+        _python(real_worker, "video.tiles"), MAKE_PAIR, PHOTO, path, width, height, *sizes.values(), PAIR_FRAMES, ALONE
+    )
+    video = wire_form(video_io.open_video(path))
+    span = [(0, PAIR_FRAMES * NS_PER_S // FPS)]
+    tile = rows_wire(["T0"], span, dict.fromkeys(BOX, "px"), [[0, 0, width, height]], video["anchor"]["clock_id"], 1)
+    both = slice(ALONE, PAIR_FRAMES - ALONE)
+    middles = {}
+    for task, port, default in (
+        ("video.face_landmarks", "faces", "tracked"),
+        ("video.facial_affect", "affect", "largest"),
+    ):
+        [backend] = REGISTRY.backends(task)
+        for face in dict.fromkeys((default, "largest", "all")):
+            given = {**_params(task), "fps": str(FPS), "face": face}
+            given["backend_params"] = backend.params().model_dump(mode="json")
+            item = {"id": "a", "inputs": {"video": video, "tiles": tile}}
+            [result] = real_worker(task, backend.name).run([item], given)
+            assert "outputs" in result, result
+            found = _intervals(result["outputs"][port])
+            assert found.values is not None
+            columns = {n: found.values[:, k] for k, n in enumerate(found.value_names)}
+            middle = columns["face_x"] + columns["face_width"] / 2
+            frame = found.start_ns * FPS // NS_PER_S
+            print(task, face, "middles", middle.round(2).tolist(), "counts", columns["n_faces"].tolist())
+            counts = [int(columns["n_faces"][frame == i][0]) for i in range(PAIR_FRAMES)]
+            assert counts == [1] * ALONE + [2] * (PAIR_FRAMES - 2 * ALONE) + [1] * ALONE
+            noted = [{"backend": backend.name, "counts": {"frames_with_several_faces": PAIR_FRAMES - 2 * ALONE}}]
+            assert result.get("notes", []) == (noted if face == default else [])
+            if face == "all":
+                for i in range(PAIR_FRAMES)[both]:
+                    assert columns["face"][frame == i].tolist() == [0, 1]
+                    assert middle[frame == i][0] < 0.5 < middle[frame == i][1]
+            elif face == "largest":
+                middles[task] = middle
+                assert (middle[both] < 0.5).all() and not columns["face"].any()
+    landmarks, affect = middles.values()
+    assert numpy.array_equal(landmarks < 0.5, affect < 0.5)
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_the_face_detectors_settings_act(runs: Runs) -> None:
+    """The margin widens the crop in proportion; boxes that may overlap are more, and with a lower bar more still."""
+    [backend] = REGISTRY.backends("video.facial_affect")
+    given = {**_params("video.facial_affect"), "fps": "1"}
+
+    def found(**settings: float) -> dict[str, numpy.ndarray]:
+        changed = {"settings": packaged_settings().model_dump(mode="json") | settings}
+        item = {"id": "a", "inputs": runs.inputs}
+        [result] = runs.real_worker("video.facial_affect", backend.name).run(
+            [item], {**given, "backend_params": changed}
+        )
+        assert "outputs" in result, result
+        return _by_tile(_intervals(result["outputs"]["affect"]))["T0"]
+
+    usual, wide = found(), found(face_margin=1.5 * packaged_settings().face_margin)
+    assert wide["face_width"] == pytest.approx(1.5 * usual["face_width"], rel=1e-3)
+    apart, lower = found(face_overlap=1.0), found(face_overlap=1.0, face_detection_threshold=0.1)
+    assert (usual["n_faces"] < apart["n_faces"]).all() and (apart["n_faces"] < lower["n_faces"]).all()
 
 
 @pytest.mark.env

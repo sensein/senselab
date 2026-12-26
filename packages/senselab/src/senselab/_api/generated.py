@@ -5010,6 +5010,7 @@ class video:
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
+            face: Literal["tracked", "largest", "all"] = "tracked",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -5017,6 +5018,7 @@ class video:
                 model,
                 {
                     "fps": fps,
+                    "face": face,
                 },
                 backend_params,
             )
@@ -5025,11 +5027,13 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
+            face: Literal["tracked", "largest", "all"] = UNSET,
         ) -> "video.FaceLandmarks":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
+                    "face": face,
                 },
             )
 
@@ -5079,12 +5083,14 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
+        face: Literal["tracked", "largest", "all"] = "tracked",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FaceLandmarks` on the inputs: exactly `video.FaceLandmarks(model, **params)(...)`."""
         return _video_FaceLandmarks(
             model,
             fps=fps,
+            face=face,
             backend_params=backend_params,
         )(video, tiles)
 
@@ -5100,6 +5106,8 @@ class video:
             eye_gain_deg: float | None = None,
             eye_vertical_neutral: float | None = None,
             sigma_deg: float | None = None,
+            target_pitch_deg: float | None = None,
+            target_yaw_deg: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -5109,6 +5117,8 @@ class video:
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
                     "sigma_deg": sigma_deg,
+                    "target_pitch_deg": target_pitch_deg,
+                    "target_yaw_deg": target_yaw_deg,
                 },
                 backend_params,
             )
@@ -5119,6 +5129,8 @@ class video:
             eye_gain_deg: float | None = UNSET,
             eye_vertical_neutral: float | None = UNSET,
             sigma_deg: float | None = UNSET,
+            target_pitch_deg: float | None = UNSET,
+            target_yaw_deg: float | None = UNSET,
         ) -> "video.Gaze":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -5126,6 +5138,8 @@ class video:
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
                     "sigma_deg": sigma_deg,
+                    "target_pitch_deg": target_pitch_deg,
+                    "target_yaw_deg": target_yaw_deg,
                 },
             )
 
@@ -5172,6 +5186,8 @@ class video:
         eye_gain_deg: float | None = None,
         eye_vertical_neutral: float | None = None,
         sigma_deg: float | None = None,
+        target_pitch_deg: float | None = None,
+        target_yaw_deg: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.Gaze` on the inputs: exactly `video.Gaze(model, **params)(...)`."""
@@ -5180,6 +5196,8 @@ class video:
             eye_gain_deg=eye_gain_deg,
             eye_vertical_neutral=eye_vertical_neutral,
             sigma_deg=sigma_deg,
+            target_pitch_deg=target_pitch_deg,
+            target_yaw_deg=target_yaw_deg,
             backend_params=backend_params,
         )(faces)
 
@@ -5193,6 +5211,7 @@ class video:
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
+            face: Literal["largest", "all"] = "largest",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -5200,6 +5219,7 @@ class video:
                 model,
                 {
                     "fps": fps,
+                    "face": face,
                 },
                 backend_params,
             )
@@ -5208,11 +5228,13 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
+            face: Literal["largest", "all"] = UNSET,
         ) -> "video.FacialAffect":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
+                    "face": face,
                 },
             )
 
@@ -5262,12 +5284,14 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
+        face: Literal["largest", "all"] = "largest",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`."""
         return _video_FacialAffect(
             model,
             fps=fps,
+            face=face,
             backend_params=backend_params,
         )(video, tiles)
 

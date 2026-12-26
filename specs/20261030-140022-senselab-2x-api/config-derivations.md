@@ -1971,7 +1971,25 @@ which places a 4 Hz movement just above the limit of 3.75 Hz.
 
 ### num_faces
 
-1, a 1.x prior: a tile shows one participant.
+2: for `largest` and `all`, a parent and a child in one tile. `tracked` always looks for one face, as 1.x does. More is not
+better: with 3 slots for two faces the second was missed in 4 of 12 frames, with 2 in none (0.10.33, one photograph drawn
+twice in a tile).
+
+With one face looked for, the model smooths its values over time; with more, they are those of a new model at each frame
+(within 4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees and one blendshape by 0.39,
+so `tracked` is the default and equals 1.x.
+
+`n_faces` comes from the face detector inside the pinned model file, run on its own at `min_face_detection_confidence`: with
+one face looked for, the landmarker itself never reports a second. It took 1.9 ms a frame beside 7.8 for the landmarks (M1). A
+photograph at five places in a tile, by the width of the face:
+
+| Tile | Found and measured at every place | At some | At none |
+| --- | --- | --- | --- |
+| 640 x 360 | 62 px (9.8 %) | 53 to 60 px | 49 px (7.7 %) |
+| 480 x 640 | 62 px (9.7 %) | 49 to 60 px | 43 px (6.7 %) |
+| 320 x 180 | 37 px (11.5 %) | 28 to 31 px | 25 px (7.7 %) |
+
+Between the two a face was sometimes counted and not measured. A plain tile and one of noise count none.
 
 ### min_face_detection_confidence
 
@@ -1991,7 +2009,7 @@ Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a
 
 ### eye_gain_deg
 
-60: the iris centre moves about 0.25 of an eye width over about 15 degrees.
+60: 1.x's reasoning that the iris center moves about 0.25 of an eye width over about 15 degrees. 1.x names no source for it.
 
 ### eye_vertical_neutral
 
@@ -2001,6 +2019,14 @@ the corners. The value is the near end of that range.
 ### sigma_deg
 
 10, a 1.x prior with no reason given.
+
+### target_pitch_deg
+
+0: 1.x's score is highest for a gaze straight at the camera, and has no such parameter.
+
+### target_yaw_deg
+
+0, as `target_pitch_deg`.
 
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 
@@ -2021,7 +2047,18 @@ this rate on one laptop. Here it is an upper bound, as for the landmarks.
 
 ### face_detection_threshold
 
-0.5, a 1.x prior with no reason given; it is also py-feat's default.
+0.5, a 1.x prior with no reason given; it is also py-feat's default. py-feat applies its own threshold of 0.5 first, so in 1.x a
+lower value changes nothing; here both are set. At 0.5 a photograph at five places in a 480 x 270 tile was found at every
+place with a face 17 pixels wide (3.5 %) and at none with 13 (2.8 %).
+
+### face_overlap
+
+0.4, py-feat's own default, which 1.x runs with. Two faces that overlap more are taken for one.
+
+### face_margin
+
+1.2, py-feat's constant, which 1.x runs with: the model was trained on crops with this margin, so another one is off its
+training. It is set in the library's module at each call, because the library has no parameter for it.
 
 ### Jumps of single action units
 
@@ -2099,6 +2136,11 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
   bound here is a reason and not a multiple of what was seen.
 - No allowance is made for the jumps of single action units described under `facial_affect.yaml`: on one device both sides
   make the same choice.
+- `n_faces` of the landmarks is the one stated difference from 1.x under the defaults, which counts at most the one face it
+  follows. It is compared up to 1.
+- `PAIR`: two heads in a 640 x 360 tile with faces about 170 and 110 pixels high, both above the smallest the landmark model
+  finds. The smaller is alone for 5 frames, then both, then the larger alone: a tracker that starts on the smaller shows.
+  The overlap 1.0 and the bar 0.1 in the test of the settings are chosen to give many boxes.
 - 0.9 of the frames that show a face give one, and one frame of delay when a camera goes off: chosen, not measured. The
   delay allows for a tracker that holds a face for a frame.
 - A tile found is at least 0.95 of the drawn side. The border inset takes 0.012 of the short side at each end, so about

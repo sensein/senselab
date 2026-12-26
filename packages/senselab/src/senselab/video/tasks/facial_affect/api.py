@@ -4,7 +4,7 @@ from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
-from senselab.video.params import TileParams
+from senselab.video.params import AffectParams
 
 
 @task(
@@ -14,18 +14,29 @@ from senselab.video.params import TileParams
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
 )
 class FacialAffect:
-    """Score the expression of the largest face in each tile of a video: emotions, valence, arousal, action units.
+    """Score the expression of a face in each tile of a video: emotions, valence, arousal, action units.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
     without a box being the whole frame. `affect` has a row per tile and analysed frame, labelled by the tile, from
     the frame's time to the next one's. A tile with no face found is a row with `face_present` 0 and its measures
     missing (NaN); a frame that was not analysed has no row.
 
-    The columns are `face_present`, `n_faces`, `face_score` (the detector's, 0 to 1), the box of the square crop the
-    face was read from as shares of the tile's sides, `head_pitch` (up), `head_yaw` (to the person's right),
-    `head_roll` (to their right), `gaze_pitch` and `gaze_yaw` in degrees, the probabilities of seven emotions, which
-    sum to 1, `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score
-    what a face shows, as raters labelled other faces; they do not measure what a person feels.
+    `face` says which face is measured: the largest in each frame, or each (`all`), when rows of a tile overlap in time.
+    With two people in a tile the largest can be another person from one frame to the next. `video.face_landmarks`
+    follows a face by default, which need not be the largest, so the two tasks may measure different people in the same
+    frame. Whenever a result under the default has frames with more than one face, its record says in how many
+    (`frames_with_several_faces`, under `senselab:validation`). With `largest` in both tasks they take the same face of
+    a tile when both find it.
+
+    The columns are `face_present`, `n_faces`, `face` (the rank of the measured one by the size of its box in that
+    frame, 0 the largest; a rank is not a person), `face_score` (the detector's, 0 to 1), the box of the square crop the
+    face was read from as shares of the tile's sides, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll`
+    (to their right), `gaze_pitch` and `gaze_yaw` in degrees, the probabilities of seven emotions, which sum to 1,
+    `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score what a face
+    shows, as raters labelled other faces; they do not measure what a person feels.
+
+    Limit: a small face is missed. One photograph, at five places in a tile of 480 pixels, was always found when the
+    face was 17 pixels wide (3.5 % of the tile's width), and never at 13. The landmarks need a face three times as wide.
 
     Limit: on another device, or with other numeric settings, the same video can give an action unit a value a few
     hundredths away in rare frames. On one test video such a jump would be at most about 0.07. 1.x does the same.
@@ -45,4 +56,4 @@ class FacialAffect:
 
     inputs = {"video": Video, "tiles": Intervals}
     outputs = {"affect": Intervals}
-    Params = TileParams
+    Params = AffectParams

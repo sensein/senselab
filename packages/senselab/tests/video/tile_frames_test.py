@@ -143,3 +143,14 @@ def test_a_row_is_held_as_its_numbers_alone() -> None:
         tracemalloc.stop()
     assert held < 1.2 * values.nbytes, f"{held} bytes hold {values.nbytes} bytes of values"
     assert numpy.array_equal(rows.values().reshape(values.shape), values)
+
+
+def test_a_sample_may_give_several_rows() -> None:
+    """Each row of a sample has the sample's tile and time, and the rows keep the order they were added in."""
+    _, found = _read(_tiles(("T0", (0, 3 * STEP), (0, 0, 8, 8))), str(AVI_FPS))
+    rows = tile_frames.Rows()
+    for sample in ([[1.0]], [[2.0], [3.0]], [[4.0]]):
+        rows.add(*sample)
+    wire = found.wire({"v": "1"}, rows, "c")
+    assert (numpy.asarray(wire["start_ns"]) // STEP).tolist() == [0, 1, 1, 2]
+    assert wire["label"].tolist() == ["T0"] * 4 and wire["values"].ravel().tolist() == [1, 2, 3, 4]

@@ -4,7 +4,7 @@ from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
-from senselab.video.params import TileParams
+from senselab.video.params import LandmarksParams
 
 
 @task(
@@ -18,14 +18,29 @@ class FaceLandmarks:
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
     without a box being the whole frame. `faces` has a row per tile and analysed frame, labelled by the tile, from the
-    frame's time to the next one's. A tile with no face found is a row with `face_present` 0 and its measures missing
+    frame's time to the next one's. A tile with no face measured is a row with `face_present` 0 and its measures missing
     (NaN); a frame that was not analysed has no row.
 
-    The columns are `face_present`, `n_faces`, `motion_energy` (the tile's mean change in brightness since its frame
+    `face` says which face is measured. By default it is the one the model follows (`tracked`), smoothed over time: it
+    stays on the face it found first while that one is seen, even beside a larger one, and then takes another without a
+    sign but its box. So with a parent and a child in one tile it may measure either, and `video.facial_affect`, whose
+    default is the largest face, may measure the other in the same frame. Whenever a result under the default has frames
+    with more than one face, its record says in how many (`frames_with_several_faces`, under `senselab:validation`).
+    With `largest` in both tasks they take the same face of a tile when both find it: this model misses small faces that
+    the other finds, as said below, and looks for at most `num_faces` (2).
+
+    The columns are `face_present`; `n_faces`, the faces found in the tile whether measured or not, so that a row with
+    `face_present` 0 can have some; `face`, the rank of the measured one by the size of its box in that frame, 0 the
+    largest, missing with `tracked`; `motion_energy` (the tile's mean change in brightness since its frame
     before, 0 to 1), the head's `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right)
     in degrees and position `head_x`, `head_y`, `head_z` in cm, the face's box as shares of the tile's sides, the iris
     offset in eye widths (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over
-    width), and the model's 52 blendshapes, 0 to 1, by their own names.
+    width), and the model's 52 blendshapes, 0 to 1, by their own names. The rank is not a person: two people
+    who change size change rank. With `all`, rows of a tile overlap in time, one for each face measured.
+
+    Limit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign. One
+    photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's
+    longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.
 
     Limit: `mediapipe` has no build for Linux on ARM (aarch64) or for Macs with an Intel processor. A plan for such a
     host is accepted all the same. It fails when the env is built or its worker starts, before any video is read.
@@ -38,4 +53,4 @@ class FaceLandmarks:
 
     inputs = {"video": Video, "tiles": Intervals}
     outputs = {"faces": Intervals}
-    Params = TileParams
+    Params = LandmarksParams

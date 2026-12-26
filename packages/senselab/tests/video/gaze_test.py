@@ -26,7 +26,7 @@ def _faces(rows: list[tuple[float, float, float, float]], names: tuple[str, ...]
         clock_id="c",
         time_step_ns=100,
         value_names=names,
-        value_units=("deg", "deg", "1", "1")[: len(names)],
+        value_units=("deg", "deg", *("1",) * len(names))[: len(names)],
         values=numpy.array(rows, dtype=float).reshape(len(rows), -1),
     )
 
@@ -64,6 +64,25 @@ def test_the_params_replace_the_packaged_gain_and_neutral() -> None:
     """Pitch falls as the iris goes down, by the gain, from the neutral height given."""
     looks = _looks([(0.0, 0.0, 0.1, 0.1)], eye_gain_deg=30.0, eye_vertical_neutral=0.0)
     assert looks[0, :2] == pytest.approx([-3.0, -3.0])
+
+
+@logic
+def test_the_score_is_highest_at_the_target() -> None:
+    """A gaze 10 degrees down and 5 to the right scores 1 for a target there; the angles do not change."""
+    row = [(-10.0, 5.0, 0.0, LEVEL)]
+    assert _looks(row, target_pitch_deg=-10.0, target_yaw_deg=5.0)[0] == pytest.approx([-10, 5, 1])
+    assert _looks(row)[0, 2] == pytest.approx(numpy.exp(-0.625))
+
+
+@logic
+def test_which_face_and_where_it_is_are_kept() -> None:
+    """The count, the rank and the box of the faces are in the gaze, so that its rows can be told apart."""
+    names = (*gaze.READS, "n_faces", "face", "face_x", "face_y", "face_width", "face_height", "jawOpen")
+    row = (1.0, 2.0, 0.0, LEVEL, 2.0, 1.0, 0.1, 0.2, 0.3, 0.4, 0.9)
+    out = from_wire_form(_run(_faces([row], names))["outputs"]["gaze"])  # type: ignore[list-item]
+    assert isinstance(out, Intervals) and out.values is not None
+    assert out.value_names == ("gaze_pitch", "gaze_yaw", "toward_camera", *names[4:10])
+    assert out.values[0, 3:].tolist() == [2.0, 1.0, 0.1, 0.2, 0.3, 0.4]
 
 
 @logic

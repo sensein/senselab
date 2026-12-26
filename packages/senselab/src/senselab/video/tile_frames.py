@@ -39,19 +39,26 @@ class Sampling(NamedTuple):
 
 
 class Rows:
-    """The rows measured so far, one per sample in time order, eight bytes a value."""
+    """The rows measured so far, one or more per sample in time order, eight bytes a value."""
 
     def __init__(self) -> None:
         """Hold no row."""
         self._held = array("d")
+        self._per_sample = array("q")
 
-    def add(self, row: Iterable[float]) -> None:
-        """Add one row."""
-        self._held.extend(row)
+    def add(self, *rows: Iterable[float]) -> None:
+        """Add the rows of one sample."""
+        for row in rows:
+            self._held.extend(row)
+        self._per_sample.append(len(rows))
 
     def values(self) -> numpy.ndarray:
         """Return every value in the order added, in the memory it is held in; no row can be added while it is."""
         return numpy.frombuffer(self._held, dtype=numpy.float64)
+
+    def per_sample(self) -> numpy.ndarray:
+        """Return how many rows each sample gave."""
+        return numpy.frombuffer(self._per_sample, dtype=numpy.int64)
 
 
 class Analysed:
@@ -73,8 +80,10 @@ class Analysed:
         return numpy.frombuffer(self._spans, dtype=numpy.int64).reshape(-1, 2)
 
     def wire(self, columns: Mapping[str, str], rows: Rows, clock_id: str) -> dict[str, Any]:
-        """Return the `intervals@3.0` wire form of `rows`, one per sample, labelled by its tile."""
-        return rows_wire(self.tiles, self.spans(), columns, rows.values(), clock_id, self.step_ns)
+        """Return the `intervals@3.0` wire form of `rows`, with the tile and the span of its sample."""
+        given = rows.per_sample()
+        labels, spans = numpy.repeat(self.tiles, given).tolist(), numpy.repeat(self.spans(), given, axis=0)
+        return rows_wire(labels, spans, columns, rows.values(), clock_id, self.step_ns)
 
 
 def taken_every(line: Timeline, sampling: Sampling) -> int:

@@ -30,6 +30,8 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 SETTINGS = packaged_settings().model_dump(mode="json")
 STEP = 1_000_000_000 // AVI_FPS
 NAMES = list(worker.COLUMNS)
+NOTE = {"backend": "mediapipe", "counts": {"frames_with_several_faces": 1}}
+PARAMS = {"fps": str(AVI_FPS), "face": "tracked", "backend_params": {"settings": SETTINGS}}
 
 
 def _rotation(axis: int, degrees: float) -> numpy.ndarray:
@@ -80,26 +82,34 @@ class _Tracker:
 
     made: list["_Tracker"] = []
 
-    def __init__(self, faces: list[int]) -> None:
-        self.faces, self.closed = list(faces), False
+    def __init__(self, faces: list[int], counted: list[int]) -> None:
+        self.faces, self.counted, self.closed = list(faces), list(counted), False
         self.times: list[int] = []
         _Tracker.made.append(self)
 
     def detect(self, pixels: numpy.ndarray, time_ms: int) -> list[worker.Face]:
         self.times.append(time_ms)
         scores = dict.fromkeys(worker.BLENDSHAPES, 0.25)
-        return [worker.Face(_points(), _rotation(1, 5.0), scores)] * self.faces.pop(0)
+        sizes = [0.5 + 0.5 * i for i in range(self.faces.pop(0))]
+        return [worker.Face(_points() * size, _rotation(1, 5.0), scores) for size in sizes]
+
+    def count(self, pixels: numpy.ndarray) -> int:
+        return self.counted.pop(0)
 
     def close(self) -> None:
         self.closed = True
 
 
 class _Model:
-    def __init__(self, faces: list[int]) -> None:
-        self.faces = faces
+    """Trackers of a script: the faces measured in each frame, and the ones counted, as many unless given."""
 
-    def tracker(self, settings: Any) -> _Tracker:  # noqa: ANN401, ARG002
-        return _Tracker(self.faces)
+    def __init__(self, faces: list[int], counted: list[int] | None = None) -> None:
+        self.faces, self.counted = faces, faces if counted is None else counted
+        self.most: list[int] = []
+
+    def tracker(self, settings: Any) -> _Tracker:  # noqa: ANN401
+        self.most.append(settings["num_faces"])
+        return _Tracker(self.faces, self.counted)
 
 
 def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]], frames: int = 4) -> dict[str, Any]:
@@ -113,7 +123,7 @@ def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]
 
 def _run(items: list[dict[str, Any]], model: Any = None, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     state = worker.load({"stub": True, "device": "cpu"}) if model is None else worker.State(model, StubFrames())
-    return worker.handle(state, items, {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS}, **more})
+    return worker.handle(state, items, {**PARAMS, **more})
 
 
 def _faces(result: dict[str, Any]) -> Intervals:
@@ -135,10 +145,41 @@ def test_a_frame_with_no_face_is_a_row_and_a_frame_not_analysed_is_none() -> Non
     assert (out.start_ns // STEP).tolist() == [0, 1, 2] and out.label.tolist() == ["T0"] * 3
     assert _column(out, "face_present") == [1, 0, 1] and _column(out, "n_faces") == [1, 0, 2]
     assert out.values is not None
+    assert numpy.isnan(_column(out, "face")).all()
     measures = out.values[:, NAMES.index("motion_energy") + 1 :]
     assert numpy.isnan(measures[1]).all() and numpy.isfinite(measures[[0, 2]]).all()
     motion = _column(out, "motion_energy")
     assert numpy.isnan(motion[0]) and 0 < motion[1] <= 1
+
+
+@logic
+def test_a_face_counted_but_not_measured_shows_in_its_row() -> None:
+    """The count is the detector's, and never below the faces measured; a face with no measures is not present."""
+    item = _item("a", [("T0", (0, 4 * STEP), (0, 0, 16, 16))])
+    out = _faces(_run([item], _Model([1, 0, 1, 0], [2, 1, 0, 0]))[0])
+    assert _column(out, "n_faces") == [2, 1, 1, 0] and _column(out, "face_present") == [1, 0, 1, 0]
+    assert numpy.isnan(_column(out, "head_yaw")).tolist() == [False, True, False, True]
+
+
+@logic
+def test_the_face_measured_is_the_one_asked_for() -> None:
+    """`tracked` looks for one face and takes the first; `largest` and `all` look for the set number, by size."""
+    item = _item("a", [("T0", (0, 2 * STEP), (0, 0, 16, 16))])
+    found = {}
+    for face, most in (("tracked", 1), ("largest", SETTINGS["num_faces"]), ("all", SETTINGS["num_faces"])):
+        model = _Model([2, 1])
+        [result] = _run([item], model, face=face)
+        out = found[face] = _faces(result)
+        assert model.most == [most] and _column(out, "n_faces")[0] == 2
+        assert result.get("notes", []) == ([NOTE] if face == "tracked" else [])
+    widths = {face: [round(w, 3) for w in _column(out, "face_width")] for face, out in found.items()}
+    one, two = (float(numpy.ptp(_points()[:, 0])) * s for s in (0.5, 1.0))
+    assert widths["tracked"] == pytest.approx([one, one], abs=1e-3)
+    assert widths["largest"] == pytest.approx([two, one], abs=1e-3)
+    assert widths["all"] == pytest.approx([two, one, one], abs=1e-3)
+    assert _column(found["largest"], "face") == [0, 0] and _column(found["all"], "face") == [0, 1, 0]
+    motion = _column(found["all"], "motion_energy")
+    assert numpy.isnan(motion[:2]).all() and motion[2] == _column(found["largest"], "motion_energy")[1]
 
 
 @logic
@@ -152,7 +193,7 @@ def test_motion_is_read_at_the_same_width_whatever_the_tile() -> None:
 def test_a_face_box_is_in_shares_of_its_tile() -> None:
     """The box bounds the mesh, as fractions of the tile's sides."""
     out = _faces(_run([_item("a", [("T0", (0, STEP), (0, 0, 16, 16))])], _Model([1]))[0])
-    points = _points()
+    points = _points() * 0.5
     low, high = points[:, :2].min(axis=0), points[:, :2].max(axis=0)
     assert [_column(out, n)[0] for n in ("face_x", "face_y", "face_width", "face_height")] == pytest.approx(
         [*low, *(high - low)]
@@ -183,7 +224,7 @@ def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
     [result] = _run([_item("a", [])], None, **{FAULT_KEY: {"fail_items": ["a"]}})
     assert isinstance(result["error"], ContentFault)
     with pytest.raises(ValueError, match="blendshapes"):
-        worker.values_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 0.0)
+        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, "tracked")
 
 
 @logic

@@ -5,8 +5,9 @@ max_fps: 8.0
 tile_width: 640
 # Width in pixels each tile is then thinned to, about, for its motion.
 motion_width: 160
-# Faces looked for in a tile, and the model's own thresholds.
-num_faces: 1
+# The most faces measured in a tile when `face` is `largest` or `all`; `tracked` always follows one.
+num_faces: 2
+# The model's own thresholds.
 min_face_detection_confidence: 0.5
 min_face_presence_confidence: 0.5
 min_tracking_confidence: 0.5

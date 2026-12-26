@@ -40,8 +40,9 @@ def _table(*faces: list[float]) -> numpy.ndarray:
 @logic
 def test_the_largest_face_is_kept_in_degrees_and_shares_of_the_tile() -> None:
     """Of two faces the larger box is measured; its angles are degrees and its box is over the crop's sides."""
-    row = dict(zip(NAMES, worker.row_of(_table(_face(2, 2, 0.1), _face(8, 4, 0.5)), (8, 16)), strict=True))
-    assert (row["face_present"], row["n_faces"], row["face_score"]) == (1, 2, 0.9)
+    [values] = worker.rows_of(_table(_face(2, 2, 0.1), _face(8, 4, 0.5)), (8, 16), "largest")
+    row = dict(zip(NAMES, values, strict=True))
+    assert (row["face_present"], row["n_faces"], row["face"], row["face_score"]) == (1, 2, 0, 0.9)
     assert [row[n] for n in ("face_x", "face_y", "face_width", "face_height")] == [0.25, 0.25, 0.5, 0.5]
     for name in ("head_pitch", "head_yaw", "head_roll", "gaze_pitch", "gaze_yaw"):
         assert row[name] == pytest.approx(numpy.degrees(0.5)) and worker.COLUMNS[name] == "deg"
@@ -53,8 +54,17 @@ def test_no_face_is_a_row_of_missing_measures() -> None:
     """The counts are 0, and every measure is missing; the detector's placeholder for no face is no face."""
     placeholder = _table([numpy.nan] * len(worker.DETECTED))
     for found in (_table(), placeholder):
-        row = worker.row_of(found, (8, 16))
-        assert row[:2] == [0, 0] and numpy.isnan(row[2:]).all() and len(row) == len(NAMES)
+        for face in ("largest", "all"):
+            [row] = worker.rows_of(found, (8, 16), face)
+            assert row[:2] == [0, 0] and numpy.isnan(row[2:]).all() and len(row) == len(NAMES)
+
+
+@logic
+def test_every_face_is_a_row_ranked_by_size() -> None:
+    """With `all`, three faces are three rows from the largest box down; of two as large, the first found is first."""
+    faces = _table(_face(2, 2, 0.1), _face(8, 4, 0.5), _face(4, 1, 0.3))
+    rows = [dict(zip(NAMES, r, strict=True)) for r in worker.rows_of(faces, (8, 16), "all")]
+    assert [(r["face"], r["n_faces"], r["AU12"]) for r in rows] == [(0, 3, 0.5), (1, 3, 0.1), (2, 3, 0.3)]
 
 
 @logic
@@ -66,19 +76,23 @@ def test_crops_of_different_sizes_are_padded_below_and_to_the_right() -> None:
 
 
 class _Model:
-    """A detector that finds a face in the crops not listed as empty, and records the batches it is given."""
+    """A detector that finds a face in the crops not listed as empty, two in `pairs`, and records its batches."""
 
-    def __init__(self, empty: Sequence[int] = ()) -> None:
-        self.empty, self.batches = set(empty), []
+    def __init__(self, empty: Sequence[int] = (), pairs: Sequence[int] = ()) -> None:
+        self.empty, self.pairs, self.batches = set(empty), set(pairs), []
         self.seen = 0
 
     batches: list[int]
 
-    def detect(self, crops: list[numpy.ndarray], threshold: float) -> list[numpy.ndarray]:
-        assert threshold == SETTINGS["face_detection_threshold"]
+    def detect(self, crops: list[numpy.ndarray], settings: Any) -> list[numpy.ndarray]:  # noqa: ANN401
+        assert settings["face_detection_threshold"] == SETTINGS["face_detection_threshold"]
         self.batches.append(len(crops))
         first, self.seen = self.seen, self.seen + len(crops)
-        return [_table() if first + i in self.empty else _table(_face(4, 4)) for i in range(len(crops))]
+        two = (_face(2, 2), _face(4, 4))
+        return [
+            _table() if i in self.empty else _table(*(two if i in self.pairs else two[1:]))
+            for i in range(first, self.seen)
+        ]
 
 
 def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]], frames: int = 6) -> dict[str, Any]:
@@ -92,7 +106,7 @@ def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]
 
 def _run(items: list[dict[str, Any]], model: Any = None, batch: int = 16, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     state = worker.load({"stub": True, "device": "cpu"}) if model is None else worker.State(model, StubFrames())
-    params = {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS | {"batch_size": batch}}}
+    params = {"fps": str(AVI_FPS), "face": "largest", "backend_params": {"settings": SETTINGS | {"batch_size": batch}}}
     return worker.handle(state, items, params | more)
 
 
@@ -114,6 +128,21 @@ def test_batches_run_across_frames_and_tiles_and_rows_keep_their_order() -> None
         (t, i) for i in range(3) for t in ("T0", "T1")
     ]
     assert out.values[:, 0].tolist() == [1, 1, 1, 0, 1, 1]
+
+
+@logic
+def test_frames_with_several_faces_are_noted_under_the_default() -> None:
+    """Two tiles with two faces in one frame are one frame; `all` gives a row per face and no note."""
+    item = _item("a", [(t, (0, 3 * STEP), (0, 0, 8, 16)) for t in ("T0", "T1")])
+    [result] = _run([item], _Model(pairs=[2, 3, 4]))
+    assert result["notes"] == [{"backend": "pyfeat", "counts": {"frames_with_several_faces": 2}}]
+    assert _affect(result).label.size == 6 and "notes" not in _run([item], _Model())[0]
+    [every] = _run([item], _Model(pairs=[2, 3, 4]), batch=4, face="all")
+    out = _affect(every)
+    assert "notes" not in every and out.values is not None
+    assert out.label.tolist() == ["T0", "T1", "T0", "T0", "T1", "T1", "T0", "T0", "T1"]
+    assert (out.start_ns // STEP).tolist() == [0, 0, 1, 1, 1, 1, 2, 2, 2]
+    assert out.values[:, NAMES.index("face")].tolist() == [0, 0, 0, 1, 0, 1, 0, 1, 0]
 
 
 @logic

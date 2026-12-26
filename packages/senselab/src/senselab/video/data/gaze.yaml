@@ -5,3 +5,6 @@ eye_gain_deg: 60.0
 eye_vertical_neutral: -0.10
 # Degrees off the camera at which `toward_camera` has fallen to exp(-1/2).
 sigma_deg: 10.0
+# Where the camera is, in degrees up and to the person's right of a level gaze.
+target_pitch_deg: 0.0
+target_yaw_deg: 0.0
