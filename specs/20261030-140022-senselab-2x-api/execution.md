@@ -467,11 +467,12 @@ are recorded here (R-200).
   unless the policy allows unlicensed hits; a reuse so allowed records `senselab:unlicensedReuse`, on every hit path
   including the lost race.
 - **The key is the request sent (R-187, P3-51, I-3).** A key holds the batch formation of the batch a job is sent
-  in (`request_components(backend, formation)`) and the backend's chunk grid. `form_batches` groups one node's jobs:
+  in (`request_components(backend, task, formation)`) and the backend's chunk grid. `form_batches` groups one node's jobs:
   a batch-invariant backend takes any jobs up to the batch size as `mixed`, which is placement only; a backend that
   declares `batch_formation` output-affecting is batched per length bucket of `batching@1.0`, keyed
-  `bucket:<grid id>:<index>`; any other backend, or a job with no recording input, is sent alone as `single`. The
-  formation comes from the job's own inputs, so a key never depends on batch-mates (Task 18).
+  `bucket:<grid id>:<index>`; any other call is sent alone as `single`. Whether a call is bucketed follows ADR-004's
+  2026-12-26 rule (a bucket-keying backend and a port read as a Recording type); a bucketed job's bucket comes from its
+  own length, so a key never depends on batch-mates (Task 18).
 - **File-backed inputs are checked at run (R-121, executor part).** A file-backed input is checked against its stamp
   (`audio_io.check`) before its job is keyed; a rewritten or vanished file fails that job with `StaleSource`, a typed
   content fault (charged, never re-placed, since re-placing cannot make the file match), and nothing is sent or
@@ -592,9 +593,7 @@ are recorded here (R-200).
   job's result as its item's outcome is read, items read in one poll in job order (across polls and retries, in the
   order they land; the runner settles by element), and every fault effect (content charge, resource move, broken env)
   is applied per item and per job as before, with the key computed under the item's own placement. An item ends only
-  between jobs. When the node's request size (`node_request_size`) is at most the quantum, items end on request
-  boundaries (`quantum - quantum % request` jobs); a larger request, which only a batch-invariant backend can have, is
-  cut at the quantum, so the item size caps that backend's effective batch. A backend that is not batch-invariant is
+  between jobs. A backend that is not batch-invariant is
   sent one job per request, so no item holds part of one. `scale` did need a change: it divided the queue's depth in
   items by `quantum_items`, so 20 items wanted 2 workers. It now divides `Queue.work()`, the jobs of the unresolved
   items, summed from `segments/<seq>/jobs-<n>-<count>` marks the put that took each slot writes beside it (first
