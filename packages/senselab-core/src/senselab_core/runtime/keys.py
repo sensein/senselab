@@ -5,8 +5,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
-from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.content import content_identity, input_identity
+from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.dataset_profile import DatasetProfile, keyed_value
 from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity, kernel_types
 from senselab_core.kernel.identity import (
@@ -18,16 +17,13 @@ from senselab_core.kernel.identity import (
     InputIdentity,
     ProfileSliceIdentity,
     ResolvedModel,
-    is_gather,
 )
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import slice_identity
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.signals import Recording
-from senselab_core.runtime.execution.absence import to_pydra
 from senselab_core.runtime.execution.executor import InputRef
-from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 
 
 @dataclass(frozen=True)
@@ -301,22 +297,6 @@ def environment_input(policy: IdentityPolicy, placement: Placement, env_lock: st
     It is an input exactly when `policy`'s environment mode for the placement's backend is `keyed`.
     """
     return EnvLock(digest=env_lock) if policy.environment_mode(placement.backend.name) == "keyed" else None
-
-
-def graph_input_key(
-    manifest_identity: InputIdentity, value: object, policy: IdentityPolicy
-) -> InputRef | list[InputRef | PydraAbsent]:
-    """Return `graph_input_identity` of a graph input, or a list of them for a list bound as a `gather:`.
-
-    A list has one reference per member, an `Absent` member pydra's own, as a gather of upstream results has.
-
-    Raises:
-        ValueError: as `content_identity`.
-    """
-    if not is_gather(manifest_identity):
-        return graph_input_identity(manifest_identity, value, policy)
-    assert isinstance(value, list)
-    return [to_pydra(v) if isinstance(v, Absent) else graph_input_identity(input_identity(v), v, policy) for v in value]
 
 
 def graph_input_identity(manifest_identity: InputIdentity, value: object, policy: IdentityPolicy) -> InputRef:

@@ -24,7 +24,8 @@ from typing import Annotated, Any
 
 import attrs
 
-from senselab_core.kernel.absent import AbsentMode
+from senselab_core.kernel.absent import Absent, AbsentMode
+from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import BackendSpec, TaskSpec, list_item
 from senselab_core.kernel.graph import INPUT, order, split
 from senselab_core.kernel.identity import (
@@ -64,7 +65,7 @@ from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import (
     call_identity_of,
     environment_input,
-    graph_input_key,
+    graph_input_identity,
     request_components,
 )
 from senselab_core.runtime.planner import Plan
@@ -388,13 +389,29 @@ InputRefs = Mapping[InputIdentity, InputRef | list[InputRef | PydraAbsent]]
 (`input_refs`)."""
 
 
+def _input_key(
+    manifest_identity: InputIdentity, value: object, policy: IdentityPolicy
+) -> InputRef | list[InputRef | PydraAbsent]:
+    """Return `graph_input_identity` of a graph input, or a list of them for a list bound as a `gather:`.
+
+    A list has one reference per member, an `Absent` member pydra's own, as a gather of upstream results has.
+
+    Raises:
+        ValueError: as `content_identity`.
+    """
+    if not is_gather(manifest_identity):
+        return graph_input_identity(manifest_identity, value, policy)
+    assert isinstance(value, list)
+    return [to_pydra(v) if isinstance(v, Absent) else graph_input_identity(input_identity(v), v, policy) for v in value]
+
+
 def input_refs(placed: Plan, values: Mapping[InputIdentity, object]) -> InputRefs:
     """Return the reference of every graph input of `placed`, its value in `values`, under the plan's identity policy.
 
-    Each is `keys.graph_input_key` of the input's manifest identity and value.
+    Each is `_input_key` of the input's manifest identity and value.
 
     Raises:
-        ValueError: `values` holds no value of an input of the manifest; as `graph_input_key`.
+        ValueError: `values` holds no value of an input of the manifest; as `keys.graph_input_identity`.
         AbsentNotAccepted: a list given for an input holds an `Absent` that a port it feeds does not accept.
     """
     policy = plan_config(placed).identity_policy
@@ -407,7 +424,7 @@ def input_refs(placed: Plan, values: Mapping[InputIdentity, object]) -> InputRef
         for identity in {row.inputs[split(edge.source)[1]] for row in placed.manifest.rows}:
             if is_gather(identity):
                 check_accepted(tasks[node], port, values[identity])
-    return {identity: graph_input_key(identity, values[identity], policy) for identity in sorted(held)}
+    return {identity: _input_key(identity, values[identity], policy) for identity in sorted(held)}
 
 
 def fragment_tasks(fragment: PlanFragment, placed: Plan, policy: IdentityPolicy, refs: InputRefs) -> list[Any]:
