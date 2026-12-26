@@ -216,7 +216,7 @@ def test_a_worker_with_a_model_needs_its_server() -> None:
 @pytest.mark.network
 @pytest.mark.vllm_server(starts=1)
 def test_the_served_model_labels_a_conversation_longer_than_a_request(
-    tmp_path: Path, site_profile: Callable[..., ExecutionProfile]
+    tmp_path: Path, site_profile: Callable[..., ExecutionProfile], record_property: Callable[[str, object], None]
 ) -> None:
     """On the site profile's card the pinned model labels every utterance, the plain cases as anyone would."""
     [entry] = [e for e in CATALOGUE.entries if "text.dialogue_acts" in e.tasks]
@@ -240,4 +240,6 @@ def test_the_served_model_labels_a_conversation_longer_than_a_request(
     acts = result.outputs["acts"]
     assert isinstance(acts, Intervals) and result.placement.backend.name == "vllm"
     wrong = [(text, str(act)) for (text, allowed), act in zip(talk * 4, acts.label, strict=True) if act not in allowed]
+    record_property("wrong_acts", json.dumps(wrong))
+    print(f"{len(wrong)} of {len(lines)} acts wrong: {wrong}")
     assert len(acts.label) == len(lines) and len(wrong) <= len(lines) // 4, wrong
