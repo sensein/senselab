@@ -48,8 +48,16 @@ SIZE = (632, 356)
 """The drawn tiles: their left and top, and their width and height."""
 MEMORY_FILE = "SENSELAB_FACIAL_AFFECT_MEMORY"
 """The environment variable naming the file the affect worker's memory is written to; unset, that test is skipped."""
-MEMORY_MINUTES = (3, 15, 30, 60)
-"""The lengths it is measured at."""
+WHOLE, UPRIGHT = (0, 0, 1280, 720), (0, 0, 720, 1280)
+"""The box of a whole frame of the call, and of an upright video."""
+MEMORY_RUNS: tuple[tuple[str, int, tuple[tuple[int, ...], ...], dict[str, int]], ...] = (
+    *((f"{m} minutes", m, tuple((*corner, *SIZE) for corner in TILES), {}) for m in (3, 15, 30, 60)),
+    ("upright", 3, (UPRIGHT,), {}),
+    ("upright, 64 in a batch", 3, (UPRIGHT,), {"batch_size": 64}),
+    ("whole frame, 1280 wide", 3, (WHOLE,), {"tile_width": 1280}),
+    ("two sizes", 3, ((*TILES[0], *SIZE), (*TILES[1], 500, 356)), {}),
+)
+"""What the memory is measured on: a name, the minutes, the boxes, and the settings that are not the packaged ones."""
 MEMORY_EVERY = 10
 """How many batches apart the figures within a run are."""
 CLOSE = {
@@ -130,6 +138,27 @@ for packet in stream.encode():
 out.close()
 """
 """Encodes the call from the photograph; the second camera is on for as many frames as the last argument says."""
+MAKE_UPRIGHT = f"""
+import sys
+
+import av
+
+photo = next(av.open(sys.argv[1]).decode(video=0))
+large = photo.reformat(width=photo.width * 6, height=photo.height * 6, format="rgb24", interpolation="BICUBIC")
+large = large.to_ndarray(format="rgb24")
+out = av.open(sys.argv[2], "w")
+stream = out.add_stream("mpeg4", rate={FPS})
+context = stream.codec_context
+context.width, context.height, context.pix_fmt, context.bit_rate = 720, 1280, "yuv420p", 8_000_000
+for i in range({FRAMES}):
+    shown = large[i : i + 1280, 730 : 730 + 720].copy()
+    for packet in stream.encode(av.VideoFrame.from_ndarray(shown, format="rgb24")):
+        out.mux(packet)
+for packet in stream.encode():
+    out.mux(packet)
+out.close()
+"""
+"""Encodes the head of the photograph as an upright phone video."""
 LOOP = """
 import sys
 
@@ -334,13 +363,21 @@ def _given(runs: "Runs", task: str, directory: Path) -> Path:
     return _given_to(runs.real_worker, task, runs.inputs, "1", directory)
 
 
-def _given_to(real_worker: RealWorkers, task: str, inputs: dict[str, Any], fps: str | None, directory: Path) -> Path:
-    """A file of what the worker of `task` gets: its init, an item of `inputs`, and params of `fps`."""
+def _given_to(  # noqa: PLR0913 - the parts of what a worker gets
+    real_worker: RealWorkers,
+    task: str,
+    inputs: dict[str, Any],
+    fps: str | None,
+    directory: Path,
+    settings: dict[str, int] | None = None,
+) -> Path:
+    """A file of what the worker of `task` gets: its init, an item of `inputs`, and params of `fps` and `settings`."""
     [backend] = REGISTRY.backends(task)
     entry = packaged().catalogue.backend_entry(backend)
     assert entry is not None
     init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": real_worker.device}
-    params = {**_params(task), "fps": fps, "backend_params": backend.params().model_dump(mode="json")}
+    held = backend.params().model_dump(mode="json")
+    params = {**_params(task), "fps": fps, "backend_params": {"settings": held["settings"] | (settings or {})}}
     given = directory / "given.pickle"
     given.write_bytes(pickle.dumps((init, {"id": "a", "inputs": inputs}, params)))
     return given
@@ -364,7 +401,7 @@ def _outputs(real_worker: RealWorkers, task: str, inputs: dict[str, Any], **para
 class Runs:
     """The call and what each task gives on it, each made at its first use and kept in `held`."""
 
-    def __init__(self, real_worker: RealWorkers, held: dict[str, Any], directory: Path) -> None:
+    def __init__(self, real_worker: RealWorkers, held: dict[Any, Any], directory: Path) -> None:
         """Run on `real_worker`, and write the call in `directory`."""
         self.real_worker, self._held, self._directory = real_worker, held, directory
 
@@ -377,15 +414,15 @@ class Runs:
             self._held["call"] = wire_form(video_io.open_video(path))
         return path
 
-    def outputs(self, task: str) -> list[dict[str, Any]]:
-        """The wire outputs of `task` on the call and on its twin, at the call's own rate."""
-        if task not in self._held:
+    def outputs(self, task: str, fps: int = FPS) -> list[dict[str, Any]]:
+        """The wire outputs of `task` on the call and on its twin, at the call's own rate unless given."""
+        if (task, fps) not in self._held:
             if task == "video.tiles":
                 found = _outputs(self.real_worker, task, {"video": self.video})
             else:
-                found = _outputs(self.real_worker, task, self.inputs, fps=str(FPS))
-            self._held[task] = found
-        kept: list[dict[str, Any]] = self._held[task]
+                found = _outputs(self.real_worker, task, self.inputs, fps=str(fps))
+            self._held[task, fps] = found
+        kept: list[dict[str, Any]] = self._held[task, fps]
         return kept
 
     @property
@@ -406,13 +443,13 @@ class Runs:
 
 
 @pytest.fixture(scope="module")
-def held() -> dict[str, Any]:
+def held() -> dict[Any, Any]:
     """What the tests of this module share."""
     return {}
 
 
 @pytest.fixture
-def runs(real_worker: RealWorkers, held: dict[str, Any], tmp_path_factory: pytest.TempPathFactory) -> Runs:
+def runs(real_worker: RealWorkers, held: dict[Any, Any], tmp_path_factory: pytest.TempPathFactory) -> Runs:
     """The tasks' runs on the call; a task that ran for an earlier test is not run again."""
     if "directory" not in held:
         held["directory"] = tmp_path_factory.mktemp("facial")
@@ -631,26 +668,30 @@ def test_the_affect_worker_does_not_import_the_gpl_package(runs: Runs, tmp_path:
 @pytest.mark.env
 @pytest.mark.model
 @pytest.mark.skipif(MEMORY_FILE not in os.environ, reason=f"{MEMORY_FILE} names no file for the figures")
-def test_the_memory_of_affect_is_written_for_calls_of_growing_length(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """One process per length, on the same frames over and over, two faces in each; the figures have no bound here."""
+def test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes(
+    real_worker: RealWorkers, tmp_path: Path
+) -> None:
+    """One process per run, on the same frames over and over, a face in each box; the figures have no bound here."""
     encoder, python = _python(real_worker, "video.tiles"), _python(real_worker, "video.facial_affect")
-    short, tiles = tmp_path / "short.mp4", dict.fromkeys(BOX, "px")
-    _in_env(encoder, MAKE, PHOTO, short, FRAMES)
-    boxes = [[*corner, *SIZE] for corner in TILES]
+    call, upright = tmp_path / "call.mp4", tmp_path / "upright.mp4"
+    _in_env(encoder, MAKE, PHOTO, call, FRAMES)
+    _in_env(encoder, MAKE_UPRIGHT, PHOTO, upright)
     written = []
-    for minutes in MEMORY_MINUTES:
+    for name, minutes, boxes, settings in MEMORY_RUNS:
         frames = minutes * 60 * FPS
-        path = tmp_path / f"{minutes}.mp4"
-        _in_env(encoder, LOOP, short, path, frames // FRAMES)
+        path = tmp_path / "long.mp4"
+        _in_env(encoder, LOOP, upright if boxes == (UPRIGHT,) else call, path, frames // FRAMES)
         video = wire_form(video_io.open_video(path))
-        whole = [(0, frames * NS_PER_S // FPS)] * len(TILES)
-        rows = rows_wire(["T0", "T1"], whole, tiles, boxes, video["anchor"]["clock_id"], 1)
-        given = _given_to(real_worker, "video.facial_affect", {"video": video, "tiles": rows}, None, tmp_path)
+        labels, whole = [f"T{i}" for i in range(len(boxes))], [(0, frames * NS_PER_S // FPS)] * len(boxes)
+        rows = rows_wire(labels, whole, dict.fromkeys(BOX, "px"), boxes, video["anchor"]["clock_id"], 1)
+        inputs = {"video": video, "tiles": rows}
+        given = _given_to(real_worker, "video.facial_affect", inputs, None, tmp_path, settings)
         found = json.loads(_in_env(python, MEMORY, given, MEMORY_EVERY, timeout=7200).splitlines()[-1])
         rate = packaged_settings().max_fps
-        assert found["rows"] == found["crops"] == 2 * minutes * 60 * rate and found["faces"] >= 0.9 * found["rows"]
+        assert found["rows"] == found["crops"] == len(boxes) * minutes * 60 * rate
+        assert found["faces"] >= 0.9 * found["rows"], name
         read = {"minutes": minutes, "file_bytes": path.stat().st_size, "video_frames": frames, "analysed_per_s": rate}
-        written.append({"device": real_worker.device, **read, **found})
+        written.append({"run": name, "device": real_worker.device, **read, **found})
         Path(os.environ[MEMORY_FILE]).write_text(json.dumps(written, indent=1))
         print({k: v for k, v in written[-1].items() if k != "during"})
 
@@ -676,25 +717,26 @@ def test_the_landmark_worker_opens_no_connection(hold_s: str, ends: str, runs: R
 
 @pytest.mark.usecase
 @pytest.mark.model
+@pytest.mark.parametrize("rates", [(FPS, FPS), (8, 2)], ids=["every-frame", "1x-rates"])
 def test_the_measures_are_those_of_1x(
-    runs: Runs, tmp_path: Path, record_property: Callable[[str, object], None]
+    rates: tuple[int, int], runs: Runs, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
-    """At the call's own rate, so both read every frame: each column of 1.x but `ONLY_1X` is there, within `CLOSE`."""
+    """At the call's own rate, and at 1.x's of 8 and 2 a second: each column but `ONLY_1X` is there, within `CLOSE`."""
     python = reference_python(VARIABLE, MARK_1X, ONE_X_MODULE)
     out = tmp_path / "reference.json"
     device = "cuda" if runs.real_worker.device == "cuda" else "cpu"
-    golden = run_golden(python, GENERATOR, runs.call, len(TILES), out, str(float(FPS)), device)
+    golden = run_golden(python, GENERATOR, runs.call, len(TILES), out, *(str(float(r)) for r in rates), device)
     tiles = runs.rows("video.tiles", "tiles")
     assert tiles.values is not None
     assert tiles.values[:, :8].tolist() == [t["box"] + t["label"][0] for t in golden["items"]]
-    faces = runs.outputs("video.face_landmarks")[0]["faces"]
+    faces = runs.outputs("video.face_landmarks", rates[0])[0]["faces"]
     [looks] = gaze.handle(None, [{"id": "a", "inputs": {"faces": faces}}], {})
     found = {
         "geometry": [_intervals(faces), _intervals(looks["outputs"]["gaze"])],
-        "affect": [runs.rows("video.facial_affect", "affect")],
+        "affect": [_intervals(runs.outputs("video.facial_affect", rates[1])[0]["affect"])],
     }
     apart, amiss = far_from_1x(found, golden["items"], CLOSE)
     worst = sorted(apart.items(), key=lambda kv: -kv[1])
     record_property("largest_differences", str(worst))
-    print(f"differences from 1.x on {device}, largest first: {worst}")
+    print(f"differences from 1.x on {device} at {rates} a second, largest first: {worst}")
     assert not amiss, amiss

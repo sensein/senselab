@@ -124,10 +124,10 @@ uv run --no-sync pytest "${TESTS[@]}" -m "$MARKS" -p no:cacheprovider -q -rfEsxP
   --timeout=1800 --basetemp="$WORK/pytest-facial-analysis" -o log_cli=true --log-cli-level=WARNING \
   --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 STATUS=${PIPESTATUS[0]}
-# The affect worker's memory on 3 to 60 minutes of video, two faces in each frame, whether or not a test above failed.
+# The affect worker's memory on 3 to 60 minutes of video, on upright and larger frames and tiles of two sizes, whether or not a test above failed.
 if [ "$TIER" = gpu ]; then
   SENSELAB_FACIAL_AFFECT_MEMORY="$OUT/affect-memory.json" uv run --no-sync pytest \
-    "$VIDEO/facial_analysis_env_test.py::test_the_memory_of_affect_is_written_for_calls_of_growing_length" -m "$MARKS" \
+    "$VIDEO/facial_analysis_env_test.py::test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes" -m "$MARKS" \
     -p no:cacheprovider -q -rfEsxP --timeout=7200 --basetemp="$WORK/pytest-affect-memory" \
     -o log_cli=true --log-cli-level=WARNING --junitxml="$OUT/junit-memory.xml" 2>&1 | tee "$OUT/pytest-memory.log"
   MEMORY_STATUS=${PIPESTATUS[0]}
