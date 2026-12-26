@@ -429,9 +429,18 @@ are recorded here (R-200).
   broadcast into a pipeline as kernel values is bound member by member, and its reference is the list of the members'
   references. That is the reference a pipeline's `gather` or `collect` gives the port, so a call and a pipeline on the
   same members are one key (#936). Two lists keep another key: one broadcast as JSON into a pipeline, which was keyed
-  as one JSON value before and still is, and the list output of one node wired whole, which is keyed as that output. A list that
-  holds an `Absent` beside values is never served from the store, given or gathered: pydra has no content digest for its
-  `Absent`, so it hashes the references as objects. A digest for it would change the key of every accepted `Absent`.
+  as one JSON value before and still is, and the list output of one node wired whole, which is keyed as that output.
+- **An accepted `Absent` is keyed by its class and cause.** `hashing.py` registers a content digest for pydra's
+  `Absent`. Without one, pydra hashed a list holding it as Python objects, and the hash changed between two readings of
+  one job: the job was refused at random and never reused (#958). The source is provenance and is not keyed
+  (`Absent.digest_excluded`), so an `Absent` given to a call is bound without it. The key of a task that accepts one
+  `Absent` changed with this.
+- **What is not what a port takes is refused before a job runs.** Binding checks the type and `refuse_absent` the
+  `Absent`s, for a call, each record and each broadcast input, and the message names the task, record and input. An
+  `Absent` in a record is refused, not propagated: a worker given a value of another type failed as if the host were
+  at fault, and the pool then held its queue.
+- **Values in records.** A path or a JSON value is read again from the run directory. A kernel value is not written
+  there, so such a run is not resumed by another process; its `wire_form` with the arrays as lists is JSON and is.
 - **One worker per model.** A worker process loads one model; host backends share one `ModelCache` per budget, so two
   tasks on one model and one backend code share the weights. A host cache key names its backend code,
   `<name>:<worker module>@<version>`, so backends of different code never share a loaded state, and its identity is

@@ -43,13 +43,13 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import MissingProfileSlice
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, license_record
+from senselab_core.runtime.manifests import RecordBinding
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import BackendParamsMismatch
 from senselab_core.runtime.planner import (
     CALL_NODE,
     InvalidGraph,
     NotRunYet,
-    RecordBinding,
     check_runnable,
     plan,
     resolve,

@@ -8,7 +8,15 @@ identity of every input a graph binds; `InputManifest.digest` identifies it and 
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Annotated, Any, ClassVar, Literal, Protocol
 
-from pydantic import AfterValidator, JsonValue, PlainSerializer, PlainValidator, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BeforeValidator,
+    JsonValue,
+    PlainSerializer,
+    PlainValidator,
+    StringConstraints,
+    model_validator,
+)
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr
@@ -54,10 +62,16 @@ KernelValue = Annotated[Any, PlainValidator(_kernel_value), PlainSerializer(wire
 """A kernel value held as it is, given as itself or as its wire form."""
 
 
+def _listed(value: object) -> object:
+    if not isinstance(value, list | tuple):
+        raise ValueError(f"a {type(value).__name__} is not a list")  # noqa: TRY004 - pydantic reads ValueError
+    return value
+
+
 class HeldInput(Frozen):
     """An input held in memory: a kernel value, or a list of them for a port that takes a list."""
 
-    value: KernelValue | tuple[KernelValue, ...]
+    value: KernelValue | Annotated[tuple[KernelValue, ...], BeforeValidator(_listed)]
 
 
 InputRef = FileInput | ValueInput | HeldInput

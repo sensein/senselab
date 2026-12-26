@@ -313,8 +313,9 @@ def test_a_row_holds_kernel_values_and_lists_of_them() -> None:
     assert held["listed"] == held["wired"] == HeldInput(value=(one, two))
     [row] = from_records([{"id": "one", "inputs": {"e": one}}]).records()
     assert row.inputs["e"] == held["one"]
-    for cell in ([one, 3], {1, 2}):
-        with pytest.raises(UnsupportedCell, match="row 'r' column 'e'"):
+    unordered = ({one, two}, (v for v in (one, two)), numpy.array([one, two], object))
+    for cell in ([one, 3], [[one], [two]], {"a": one}.values(), *unordered):
+        with pytest.raises(UnsupportedCell, match="row 'r' column 'e' holds a .*, not a path"):
             from_mapping({"r": {"e": cell}})
 
 

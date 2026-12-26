@@ -3,7 +3,7 @@
 from typing import Any
 
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged
+from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged, refuse_absent
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
@@ -51,15 +51,15 @@ def call(
         InconsistentInputs: inputs the task declares agree in clock are on different clocks.
         UnlistedSource, NoBackend, NoDevice, BackendParamsMismatch, UnsupportedParams, LicenseRefused,
             LicenseConflict, MissingProfileSlice, ModelResolutionError: as `plan`.
-        AbsentNotAccepted: a list input holds an `Absent` and its port does not accept one.
-        ValueError: the call names another task version or other inputs than the task's, or gives a list input no list,
-            an empty one or a member of another type (`NotAList`).
+        ValueError: the call names another task version or other inputs than the task's, or gives an input that is
+            not what its port takes (`InputMismatch`).
         CallFailed: the backend failed the item, or a hold or cancellation kept it from running.
     """
     spec = _checked(task)
     with naming(f"task {spec.name!r}"):
         bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
-    values = {port: value for port, (_, value) in bound.items()}
+        values = {port: value for port, (_, value) in bound.items()}
+        refuse_absent(values, spec.accepting)
     spec.check_inputs(values)
     job_clocks(spec, {p: InputClocks.of_port(v) for p, v in values.items()})
     bound_call = TaskCall(

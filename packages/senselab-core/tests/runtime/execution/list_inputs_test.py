@@ -8,7 +8,7 @@ from typing import Any, cast
 import numpy
 import pytest
 import soundfile
-from elements_fixture import FLAGS, JOIN, TITLE, packaged_here
+from elements_fixture import FLAGS, HEAR, JOIN, KEPT, MAYBE, NESTED, TITLE, packaged_here
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
@@ -16,9 +16,8 @@ from senselab_core.kernel.identity import gather_identity
 from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import DECODER, open_audio
-from senselab_core.runtime.call import NotAList, TaskCall, bind_input, bind_shared, packaged
-from senselab_core.runtime.datasets import from_mapping
-from senselab_core.runtime.execution.absence import AbsentNotAccepted
+from senselab_core.runtime.call import InputMismatch, TaskCall, bind_input, bind_shared, packaged
+from senselab_core.runtime.datasets import from_mapping, sourced_manifest
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.job import Job, held_decoder, stale, used
 from senselab_core.runtime.execution.outputs import held_form, held_value
@@ -127,13 +126,53 @@ def test_a_plan_binds_its_broadcast_and_mapped_lists_again() -> None:
 @pytest.mark.logic
 @pytest.mark.parametrize(
     ("given", "said"),
-    [([], "an empty list"), (_embeddings(1)[0], "one Embedding"), ("a.wav", "one str"), ([1], "int at position 0")],
-    ids=["empty", "one", "path", "type"],
+    [
+        ([], "an empty list"),
+        (_embeddings(1)[0], "one Embedding"),
+        ("a.wav", "one str"),
+        ({1, 2}, "one set"),
+        ([_embeddings(2), _embeddings(1)], "a list at position 0, and takes one level of list"),
+    ],
+    ids=["empty", "one", "path", "set", "nested"],
 )
 def test_a_list_input_takes_a_list_of_its_type(given: object, said: str) -> None:
     """Anything but a list of at least one member of the type names the input, what it takes and what it got."""
-    with pytest.raises(NotAList, match=f"input 'members' takes a list of Embedding, got {said}; give a list"):
+    with pytest.raises(InputMismatch, match=f"input 'members' takes a list of Embedding, got {said}; give a list"):
         bind_input("members", "list[Embedding]", given)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (1, "takes a value of type Embedding, got int"),
+        ("a.wav", "is a Embedding, which is not read from a path; pass the value"),
+        ({"vector": [1.0]}, "is not a wire form of type Embedding: space: Field required"),
+    ],
+    ids=["type", "path", "malformed"],
+)
+def test_a_value_that_is_not_what_its_port_takes_is_named_by_record_and_port(given: object, said: str) -> None:
+    """A record's one value, or a list's member at its position, is refused by record, port and what the port takes."""
+    good = _embeddings(1)
+    for port, kind, first, value, named in (
+        ("e", "Embedding", good[0], given, "e"),
+        ("es", "list[Embedding]", good, [given], "es[0]"),
+    ):
+        with pytest.raises(InputMismatch) as refused:
+            sourced_manifest(from_mapping({"p01": {port: first}, "p02": {port: value}}), {port: kind})
+        assert str(refused.value) == f"record 'p02': input {named!r} {said}"
+
+
+@pytest.mark.logic
+def test_a_list_of_lists_is_bound_list_by_list() -> None:
+    """Each inner list is a member of its own: how values are divided among lists is part of the identity."""
+    a, b, c = "abc"
+    kind = "list[list[json]]"
+    assert bind_input("lists", kind, [[a, b], [c]])[1] == [[a, b], [c]]
+    divided = [[[a, b], [c]], [[a], [b, c]], [[a, b, c]]]
+    assert len({bind_input("lists", kind, lists)[0] for lists in divided}) == len(divided)
+    with pytest.raises(ValueError, match="'lists' is a list\\[list\\[json\\]\\]; a call or .map gives one level"):
+        call(TaskCall.model_validate({"task": NESTED.name, "inputs": {"lists": [[a, b], [c]]}}), profile=POOL_PROFILE)
 
 
 @pytest.mark.logic
@@ -155,8 +194,51 @@ def test_an_absent_member_is_accepted_or_refused_as_the_port_says(tmp_path: Path
     with served(tmp_path / "pool") as (session, _):
         flags = TaskCall.model_validate({"task": FLAGS.name, "inputs": {"flags": [True, absent]}})
         assert call(flags, profile=POOL_PROFILE, session=session).outputs == {"value": "True+absent:no-speech"}
-        with pytest.raises(AbsentNotAccepted, match=f"{JOIN.name} input 'values' holds Absent"):
+        said = (
+            "'values' got an absent value at position 1 \\(content: no-speech\\), which it does not take; leave it out"
+        )
+        with pytest.raises(InputMismatch, match=f"task '{JOIN.name}': input {said}"):
             call(_join(["a", absent]), profile=POOL_PROFILE, session=session)
+        graph = one_node_graph(_join([]), packaged().registry, every_port=True)
+        rows = from_mapping({"p01": {"values": ["a"]}, "p02": {"values": ["a", wire_form(absent)]}})
+        with pytest.raises(InputMismatch, match=f"record 'p02': input {said}"):
+            plan(graph, rows, execution=POOL_PROFILE)
+    kept = TaskCall.model_validate({"task": KEPT.name, "inputs": {"kept": 0}})
+    plan(
+        one_node_graph(kept.model_copy(update={"inputs": {}}), packaged().registry, every_port=True),
+        from_mapping({"p01": {"kept": absent}}),
+        execution=POOL_PROFILE,
+    )
+    heard = TaskCall.model_validate({"task": HEAR.name, "inputs": {"audio": 0}})
+    with pytest.raises(InputMismatch, match="record 'p01': input 'audio' got an absent value .*; leave its record out"):
+        plan(
+            one_node_graph(heard.model_copy(update={"inputs": {}}), packaged().registry, every_port=True),
+            from_mapping({"p01": {"audio": absent}}),
+            execution=POOL_PROFILE,
+        )
+
+
+@pytest.mark.contract
+def test_an_accepted_absent_value_is_keyed_as_the_one_a_pipeline_gives(tmp_path: Path) -> None:
+    """An `Absent` given directly, whatever its source, has the key of one an upstream node gave."""
+    graph = Graph(
+        inputs={"maybe": "list[json]"},
+        nodes=(TaskNode(id="m", task=MAYBE.name, task_version="1"), TaskNode(id="k", task=KEPT.name, task_version="1")),
+        edges=(
+            Edge(source="input.maybe", target="m.maybe", kind="map"),
+            Edge(source="m.value", target="k.kept"),
+        ),
+        outputs={"value": "k.value"},
+    )
+    with served(tmp_path / "pool") as (session, _):
+        run = start(plan(graph, from_mapping({"r": {"maybe": "content"}}), execution=POOL_PROFILE), session)
+        run.wait()
+        [key] = {e.key for e in run.events() if e.node == "k" and e.kind == "finished"}
+        for source in (None, "m(0)"):
+            absent = Absent(cause_class="content", cause="no-speech", source=source)
+            kept = TaskCall.model_validate({"task": KEPT.name, "inputs": {"kept": absent}})
+            found = call(kept, profile=POOL_PROFILE, session=session)
+            assert found.checksum == key and found.reused is not None
 
 
 @pytest.mark.logic

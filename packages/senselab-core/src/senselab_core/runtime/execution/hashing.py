@@ -2,8 +2,9 @@
 
 A value read by content (`InputRef`, `PortRef`, `ElementRef`, a kernel value) digests as `content_digest`: an exact
 value by its identity alone, a quantised one with its hasher; a clip through a span-keyed port (`TaskSpec.span_keyed`)
-by its identity at its span (`placed_identity`). `CallIdentity`, `GraphScope`, `EnvLock` and the
-worker's `WorkerSpec` digest by their own tags. Every one is registered unversioned (`versioned=False`).
+by its identity at its span (`placed_identity`); an accepted `Absent` by its class and cause. `CallIdentity`,
+`GraphScope`, `EnvLock` and the worker's `WorkerSpec` digest by their own tags. Every one is registered unversioned
+(`versioned=False`).
 """
 
 import functools
@@ -14,7 +15,9 @@ from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.content import input_identity, placed_identity
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import CALL_TAG, EXACT_SLICE, CallIdentity, EnvLock, content_digest
+from senselab_core.runtime.execution.absence import from_pydra
 from senselab_core.runtime.execution.executor import ElementRef, GraphScope, InputRef, PortRef, WorkerSpec
+from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.utils.digest import register_digest
 
 SCOPE_TAG = "senselab_scope@1"
@@ -41,6 +44,7 @@ def register_identity_digests() -> None:
         ElementRef: lambda r: content_digest(
             _keyed(r.element_identity, r.element_span_ns, r.span_keyed), r.element_hasher
         ),
+        PydraAbsent: lambda a: _kernel(from_pydra(PydraAbsent(a.cause))),
         CallIdentity: lambda c: f"{CALL_TAG}:{c.digest()}",
         EnvLock: EnvLock.tagged,
         GraphScope: lambda s: f"{SCOPE_TAG}:{identity_digest(SCOPE_TAG, s.model_dump(mode='json'))}",

@@ -25,7 +25,6 @@ from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime.call import Result, TaskCall
-from senselab_core.runtime.execution.absence import AbsentNotAccepted
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch
@@ -118,7 +117,6 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
         "license_refused",
         "the run config's license policy refuses this backend's licenses; change the policy or choose another backend",
     ),
-    (AbsentNotAccepted, "invalid_call", "leave the absent results out of the list"),
     (ValueError, "invalid_call", "see the message for the value to correct"),
 )
 """Each error `calls.call` documents, with its envelope code and fix; the first row an instance matches wins."""
@@ -317,7 +315,7 @@ class ConfiguredTask:
             )
         types = kernel_types()
         for port, value in inputs.items():
-            accepted = isinstance(value, Absent) and spec.absent.get(port) == "accept"
+            accepted = isinstance(value, Absent) and port in spec.accepting
             if not accepted and not _is_data(value, types.get(spec.inputs[port])):
                 raise ApiError(
                     "wrong_input_type",

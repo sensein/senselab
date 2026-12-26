@@ -440,6 +440,11 @@ class TaskSpec(Frozen):
             )
         return value
 
+    @property
+    def accepting(self) -> frozenset[str]:
+        """The input ports that take an `Absent` as their value."""
+        return frozenset(port for port, mode in self.absent.items() if mode == "accept")
+
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":
         for port, mode in self.absent.items():

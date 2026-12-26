@@ -39,7 +39,7 @@ from senselab_core.kernel.identity import (
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import lock_file_sha
-from senselab_core.runtime.execution.absence import check_accepted, to_pydra
+from senselab_core.runtime.execution.absence import to_pydra
 from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.execution.executor import (
     Carried,
@@ -412,18 +412,11 @@ def input_refs(placed: Plan, values: Mapping[InputIdentity, object]) -> InputRef
 
     Raises:
         ValueError: `values` holds no value of an input of the manifest; as `keys.graph_input_identity`.
-        AbsentNotAccepted: a list given for an input holds an `Absent` that a port it feeds does not accept.
     """
     policy = plan_config(placed).identity_policy
     held = {identity for row in placed.manifest.rows for identity in row.inputs.values()}
     if missing := sorted(held - set(values)):
         raise ValueError(f"graph inputs {missing} have no value; bind them (`run.bind_sources`) before keying them")
-    tasks = {n.id: packaged().registry.spec(n.task) for n in placed.graph.nodes}
-    for edge in (e for e in placed.graph.edges if split(e.source)[0] == INPUT):
-        node, port = split(edge.target)
-        for identity in {row.inputs[split(edge.source)[1]] for row in placed.manifest.rows}:
-            if is_gather(identity):
-                check_accepted(tasks[node], port, values[identity])
     return {identity: _input_key(identity, values[identity], policy) for identity in sorted(held)}
 
 
