@@ -33,7 +33,13 @@ class OverlapsParams(TaskParams):
     )
 
 
-@task(name="labels.overlaps", version="1", kind="transform", data_sources=(SETTINGS_FILE,))
+@task(
+    name="labels.overlaps",
+    version="1",
+    kind="transform",
+    data_sources=(SETTINGS_FILE,),
+    input_forms={"spans": "senselab.labels.tasks.forms:overlapping"},
+)
 class Overlaps:
     """Find and classify the overlaps between spans of different speakers, such as inter-pausal units.
 

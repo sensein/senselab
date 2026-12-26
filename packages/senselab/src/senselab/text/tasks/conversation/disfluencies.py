@@ -63,6 +63,7 @@ class DisfluenciesParams(LexiconParams):
     kind="transform",
     constraints=(InputsAgree(ports=("transcript", "speakers"), property="clock_id"),),
     data_sources=DATA_SOURCES,
+    input_forms={"transcript": "senselab.text.tasks.conversation.forms:hesitant"},
 )
 class Disfluencies:
     """Find the disfluencies in what each speaker said, over the times of their words.
