@@ -407,11 +407,6 @@ bundled_libraries:
       expression: LicenseRef-NVIDIA-Proprietary
       source: nvidia_nccl_cu13 2.28.9 wheel METADATA License-Expression
       verified: {date: '2026-12-26', how: manual}
-  scikit-learn:
-    gomp:
-      expression: GPL-3.0-or-later WITH GCC-exception-3.1
-      source: scikit-learn 1.10.0 wheel licenses/COPYING (GCC runtime library)
-      verified: {date: '2026-12-26', how: manual}
   xgboost:
     xgboost:
       expression: Apache-2.0

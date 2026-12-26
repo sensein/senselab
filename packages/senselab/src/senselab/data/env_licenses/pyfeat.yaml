@@ -730,7 +730,7 @@ envs:
       version: 1.10.0
     scikit-learn bundles gomp:
       expression: GPL-3.0-or-later WITH GCC-exception-3.1
-      source: scikit-learn 1.10.0 wheel licenses/COPYING (GCC runtime library)
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html; library file in the scikit-learn 1.10.0 manylinux_2_28_x86_64 wheel
       verified:
         date: '2026-12-26'
         how: manual
