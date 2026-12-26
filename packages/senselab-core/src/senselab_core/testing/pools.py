@@ -204,15 +204,14 @@ def served(  # noqa: PLR0913 - the root, profile, workers and store, then keywor
         profile, session_root(tmp_path), root, substrate=ExternalSubstrate(), here=here, run_root=run_root
     )
     pool = Served(session, hardware, memory)
-    for _ in range(workers):
-        pool.serve()
-    try:
+    with contextlib.ExitStack() as closing:  # last in, first out; each runs whatever another raises
+        closing.callback(resident.close_process_set)
+        closing.callback(pool.close)
+        closing.callback(session.close)
+        closing.callback(pool.stop_watching)
+        for _ in range(workers):
+            pool.serve()
         yield session, pool
-    finally:
-        pool.stop_watching()
-        session.close()
-        pool.close()
-        resident.close_process_set()
 
 
 def probe_size(per_unit_s: Mapping[int, Sequence[float]], bound: int, samples: int, gain: float) -> int:

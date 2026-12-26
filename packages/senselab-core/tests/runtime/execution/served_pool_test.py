@@ -3,12 +3,15 @@
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.runtime.execution.run import start
 from senselab_core.testing import pools
 from senselab_core.testing.pools import NEVER_IDLE, POOL_PROFILE, served
+from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
+from senselab_core.vendor.pydra.workers.pool.worker import Worker
 
 pytestmark = pytest.mark.contract
 
@@ -54,6 +57,36 @@ def test_closing_the_helper_stops_its_workers_without_waiting_for_them_to_idle_o
         assert left == []
     finally:  # a worker close left running would never idle out: stop it, so the failure does not hang the session
         for worker in pool.workers:
+            worker.stop.set()
+
+
+@pytest.mark.parametrize("fails", ["close", "start"])
+def test_a_failure_in_the_helper_leaves_no_worker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: str) -> None:
+    """A pool whose close raises, and a second worker that cannot be made, still leave no worker thread running."""
+    made: list[Worker] = []
+    make, close = Worker.__init__, WarmPool.close
+
+    def second_fails(self: Worker, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - the worker's own
+        if made:
+            raise OSError("the storage is gone")
+        make(self, *args, **kwargs)
+        made.append(self)
+
+    def close_fails(self: WarmPool, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401 - the pool's own
+        close(self, *args, **kwargs)
+        raise OSError("the storage is gone")
+
+    before = set(threading.enumerate())
+    monkeypatch.setattr(Worker, "__init__", second_fails)
+    if fails == "close":
+        monkeypatch.setattr(WarmPool, "close", close_fails)
+    opened = served(tmp_path / "pool", workers=1 if fails == "close" else 2, store=tmp_path / "store")
+    try:
+        with pytest.raises(OSError, match="storage is gone"), opened:
+            pass
+        assert [t.name for t in threading.enumerate() if t not in before and t.name.startswith("pool-worker")] == []
+    finally:  # a worker left running would hang the session
+        for worker in made:
             worker.stop.set()
 
 
