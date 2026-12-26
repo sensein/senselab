@@ -677,7 +677,7 @@ for the reason given. A single-member task is ported by its owner as its own tas
 | `clone_voices` | `audio/tasks/voice_cloning/api.py:13` | M | the only voice conversion task (Phase 5) |
 | `dynamic_range_normalize` | `audio/tasks/envelope/api.py:215` | M | a gain transform, not an envelope (Phase 5) |
 | `pad_audios`, `concatenate_audios` | `audio/tasks/preprocessing/preprocessing.py:286, 406` | M | distinct series operations (Phase 5) |
-| `estimate_transcript_accuracy` | `audio/tasks/speech_to_text_evaluation/accuracy_estimate.py:206` | M | reference-free accuracy estimate, not an error rate against a reference (Phase 5) |
+| `estimate_transcript_accuracy` | `audio/tasks/speech_to_text_evaluation/accuracy_estimate.py:206` | M | the measures of agreement between two recognisers, without a reference: `metrics.asr_agreement` (Phase 4, #799, PR 822); the predicted error rate is withheld until #850, #849 and #832; no group, so no member |
 | `compare_alignments` | `audio/tasks/forced_alignment/evaluation.py:6` | M | a tolerance check between alignments: test tooling |
 | `quality_control/checks.py` (39 checks) | `audio/tasks/quality_control/checks.py` | M | thresholds over C-4 measures: verdicts, which `signal.qc` does not emit (decision layer) |
 | `level_probe` (except `top_k_labels`) | `audio/tasks/classification/level_probe.py:94, 125, 142, 172, 264` | M | an amplitude-invariance probe of a classifier: benchmark tooling |
