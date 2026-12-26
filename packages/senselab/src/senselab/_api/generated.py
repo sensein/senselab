@@ -51,6 +51,8 @@ import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.turn_taking.dyad
+import senselab.audio.tasks.turn_taking.backchannels
 import senselab.multimodal.tasks.demux.declaration
 import senselab.multimodal.tasks.demux.pyav_backend
 import senselab.video.tasks.standardize.api
@@ -1231,6 +1233,188 @@ class audio:
             bleep_hz=bleep_hz,
             backend_params=backend_params,
         )(audio, spans, transcript)
+
+    class SeparateDyad(ConfiguredTask):
+        """The configured, immutable task audio.separate_dyad v1 (transform): audio, turns -> audio."""
+
+        name = "audio.separate_dyad"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            speakers: tuple[str, ...] | None = None,
+            ramp_s: float = 0.05,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "speakers": speakers,
+                    "ramp_s": ramp_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            speakers: tuple[str, ...] | None = UNSET,
+            ramp_s: float = UNSET,
+        ) -> "audio.SeparateDyad":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "speakers": speakers,
+                    "ramp_s": ramp_s,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "turns": turns,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "turns": turns,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def separate_dyad(
+        audio: Audio | str | PathLike[str],
+        turns: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        speakers: tuple[str, ...] | None = None,
+        ramp_s: float = 0.05,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.SeparateDyad` on the inputs: exactly `audio.SeparateDyad(model, **params)(...)`."""
+        return _audio_SeparateDyad(
+            model,
+            speakers=speakers,
+            ramp_s=ramp_s,
+            backend_params=backend_params,
+        )(audio, turns)
+
+    class Backchannels(ConfiguredTask):
+        """The configured, immutable task audio.backchannels v1 (transform): ipus, turns -> backchannels."""
+
+        name = "audio.backchannels"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            max_s: float = 1.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "max_s": max_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            max_s: float = UNSET,
+        ) -> "audio.Backchannels":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "max_s": max_s,
+                },
+            )
+
+        def call(
+            self,
+            ipus: Intervals | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "ipus": ipus,
+                    "turns": turns,
+                },
+            )
+
+        def __call__(
+            self,
+            ipus: Intervals | str | PathLike[str],
+            turns: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "ipus": ipus,
+                    "turns": turns,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def backchannels(
+        ipus: Intervals | str | PathLike[str],
+        turns: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        max_s: float = 1.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.Backchannels` on the inputs: exactly `audio.Backchannels(model, **params)(...)`."""
+        return _audio_Backchannels(
+            model,
+            max_s=max_s,
+            backend_params=backend_params,
+        )(ipus, turns)
 
 
 class labels:
@@ -3960,6 +4144,7 @@ class video:
 
 
 _audio_Align = audio.Align
+_audio_Backchannels = audio.Backchannels
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
 _audio_EmbeddingCentre = audio.EmbeddingCentre
@@ -3968,6 +4153,7 @@ _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
+_audio_SeparateDyad = audio.SeparateDyad
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText

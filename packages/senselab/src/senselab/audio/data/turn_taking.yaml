@@ -1,0 +1,24 @@
+# The defaults of `audio.separate_dyad`, `audio.backchannels` and `audio.turn_taking_events`.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Raised-cosine ramp outside each turn of a speaker's mask, in seconds.
+mask_ramp_s: 0.05
+# Longest interpausal unit inside the other speaker's turn taken as a backchannel, in seconds.
+backchannel_max_s: 1.0
+# Window before a speaker change over which the next speaker's projection is averaged, in seconds.
+projection_window_s: 0.5
+# How long into a pause its reading starts, in seconds.
+pause_offset_s: 0.05
+# How long a pause is read, in seconds.
+pause_read_s: 0.2
+# Shortest mutual silence that is a pause, in seconds.
+min_pause_s: 0.25
+# `p_now` above which a speaker is projected to hold the floor.
+shift_threshold: 0.5
+# `p_bc` above which a local maximum is a backchannel opportunity.
+opportunity_threshold: 0.5
+# Least time between two opportunities of one listener, in seconds.
+opportunity_separation_s: 1.0
+# How far before an opportunity a backchannel that answers it may start, in seconds.
+response_early_s: 0.5
+# How far after an opportunity a backchannel that answers it may start, in seconds.
+response_late_s: 1.0
