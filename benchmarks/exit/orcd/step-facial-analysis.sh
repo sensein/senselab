@@ -56,12 +56,15 @@ set +e
 # build beside a torch from the index of the host's CUDA, becomes the build of that torch. Its torchcodec, linked with CUDA
 # 13, becomes the CPU build (neither version decodes with it). Its mediapipe 1.1.1, which sends usage figures to Google,
 # becomes the release 2.x runs on. What the affect worker imports is then loaded, and run on the device of the tier.
+# On the GPU tier the wrapper names the torch index: 1.x looks for "CUDA Version:" in nvidia-smi's output, newer drivers
+# print "CUDA UMD Version:", and 1.x then installs the CPU build.
 PYTHON_1X="$WORK/checkout-1x/.venv/bin/python"
 export VIDEO_FACIAL_1X_PYTHON="$WORK/python-1x"
 cat > "$VIDEO_FACIAL_1X_PYTHON" <<WRAPPER
 #!/bin/bash
 export SSL_CERT_FILE="$("$PYTHON_1X" -c 'import certifi; print(certifi.where())')"
 export SENSELAB_VENV_CACHE="$WORK/venvs-1x"
+$( [ "$TIER" = gpu ] && echo "export SENSELAB_TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128" )
 exec "$PYTHON_1X" "\$@"
 WRAPPER
 chmod +x "$VIDEO_FACIAL_1X_PYTHON"

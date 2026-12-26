@@ -1819,12 +1819,11 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 
 ### Bounds
 
-- `CLOSE`, an absolute difference by unit. On a cluster CPU (job 34665908) the largest differences from 1.x were 2.1e-3
-  degrees (`gaze_yaw` of affect) and 2.2e-4 for a measure without unit (`AU25`). The `cpu` bounds are twice these, rounded
-  up: 5e-3 degrees and 5e-4. That run did not compare the face box, presence and score of affect, the head position, the
-  size of the landmarks' face box, the times or `video.gaze`. On an M1 CPU, all 114 columns were compared in 1.x's envs,
-  with `mediapipe` 0.10.33, and differed by at most 4.2e-5 (`gaze_pitch`), so the same bounds are used for them. The 5e-3 cm of the
-  head position is chosen like the degrees; it was equal there. Times are compared to 1e-6 s, for rounding in float64.
+- `CLOSE`, an absolute difference by unit. On a cluster CPU (job 34667291) all 114 columns were compared. The largest
+  differences from 1.x were 2.1e-3 degrees (`gaze_yaw` of affect) and 2.2e-4 for a measure without unit (`AU25`); for
+  the landmarks and `video.gaze`, 9.5e-5 (`motion_energy`). The `cpu` bounds are about twice the largest, rounded up:
+  5e-3 degrees and 5e-4. The 5e-3 cm of the head position is chosen like the degrees; it was equal there. Times are
+  compared to 1e-6 s, for rounding in float64.
 - `CLOSE["cuda"]`, 1e-2 for each unit but the time, is a **placeholder**: no run on a GPU has been compared. It is for the
   affect model alone, since the landmarks always run on the CPU.
 - 0.9 of the frames that show a face give one, and one frame of delay when a camera goes off: chosen, not measured. The
@@ -1857,9 +1856,12 @@ does not decode with it either. 1.x's installer takes `torch` 2.11.0 from the in
 0.26.0 from PyPI, which is the `cu130` build: on a CPU node `import feat` failed with "operator torchvision::nms does
 not exist". The step replaces it with the same version built for the installed `torch`, whose local version names the
 index (`cpu`, `cu126`, `cu128` and `cu130` all hold both). Before the tests it imports what 1.x's affect worker imports
-and runs one `nms` on the tier's device, and ends with exit 3 if that fails. 1.x's `mediapipe-face` env gets `mediapipe`
-0.10.33 in place of 1.1.1, so that the run reports nothing to Google; the landmarks are the same (see `mediapipe` under
-the env inputs above). `HF_HUB_DISABLE_TELEMETRY` stops the Hub client's reports on its transfers.
+and runs one `nms` on the tier's device, and ends with exit 3 if that fails. On the GPU tier the step gives 1.x
+`SENSELAB_TORCH_INDEX_URL` for `cu128`, the index 1.x's lock was made with: 1.x reads "CUDA Version:" from `nvidia-smi`,
+driver 620.70.10 prints "CUDA UMD Version: 13.5", and 1.x then installed the CPU build (job 34667292). 1.x's
+`mediapipe-face` env gets `mediapipe` 0.10.33 in place of 1.1.1, so that the run reports nothing to Google; the
+landmarks are the same (see `mediapipe` under the env inputs above). `HF_HUB_DISABLE_TELEMETRY` stops the Hub client's
+reports on its transfers.
 
 3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
 as a **placeholder**: the CPU run fits them, and the GPU run has not been made.
