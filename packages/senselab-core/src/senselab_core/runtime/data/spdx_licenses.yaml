@@ -100,14 +100,6 @@ groups:
   attribution: true
   ids: [LicenseRef-bigcode-openrail-m]
 - derivation: >-
-    The CPC audio encoder checkpoint of Libri-light, served as a bare file: the repositories that publish its link
-    license their code under MIT and state no license for the weights, so commercial use is unknown. The source is to
-    be credited.
-  commercial_use: unknown
-  copyleft: none
-  attribution: true
-  ids: [LicenseRef-librilight-cpc-unstated]
-- derivation: >-
     Vendor end-user agreements (NVIDIA CUDA runtime libraries and the CUTLASS DSL): proprietary text whose
     redistribution and commercial-use terms are not derivable from an identifier, so commercial use is unknown.
     No copyleft; the agreement is to be kept with any redistribution.
@@ -115,3 +107,10 @@ groups:
   copyleft: none
   attribution: true
   ids: [LicenseRef-NVIDIA-Proprietary, LicenseRef-NVIDIA-Software-License-Agreement]
+- derivation: >-
+    A published work whose card and repository state no license. It grants no terms to read, so commercial use is
+    unknown and no copyleft condition is stated; its author is to be credited.
+  commercial_use: unknown
+  copyleft: none
+  attribution: true
+  ids: [LicenseRef-none-stated]

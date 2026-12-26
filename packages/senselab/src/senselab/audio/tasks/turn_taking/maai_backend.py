@@ -35,7 +35,12 @@ class TurnTakingParams(TaskParams):
     )
 
 
-@task(name="audio.turn_taking", version="1", kind="transform")
+@task(
+    name="audio.turn_taking",
+    version="1",
+    kind="transform",
+    input_forms={"audio": "senselab.audio.tasks.turn_taking.forms:two_speakers"},
+)
 class TurnTaking:
     """Project who holds the floor next from two speakers' audio, one speaker per channel, named by its channel.
 

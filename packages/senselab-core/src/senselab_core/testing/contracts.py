@@ -55,7 +55,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, TranscriptNode, Trials
-from senselab_core.kernel.signals import Audio, ChannelInfo, IrregularGroup, PlainText, Recording, RegularGroup
+from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.blobs import video_ports
@@ -332,66 +332,12 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
 """Per input port type, the wire value `content_fault_isolated` sends for an item id and port."""
 
 
-def _two_channels(audio: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return the wire form of mono `audio` as two channels, `spk0` its samples and `spk1` those in reverse."""
-    samples = audio["groups"]["audio"]["data"][0]
-    channels = tuple(ChannelInfo(name=n, type="audio", units="FS") for n in ("spk0", "spk1"))
-    group = RegularGroup(channels=channels, sampling_rate=float(AUDIO_RATE), data=numpy.stack([samples, samples[::-1]]))
-    identity = Audio.identity_of({"audio": group})
-    anchor = TimeAnchor(clock_id=identity, absolute_start_ns=None)
-    return wire_form(Audio(groups={"audio": group}, anchor=anchor, identity=identity))
-
-
-def _projection(turns: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return the wire form of ten 100 ms frames that project the speakers of `turns` (`_intervals`) in their turns."""
-    step = NS_PER_S // 10  # invariant: ten frames over the contract turns' second
-    ends = numpy.arange(1, 11, dtype=numpy.int64) * step
-    first = numpy.where(ends <= turns["end_ns"][0], 0.9, 0.1)
-    measures = ("p_now", "p_future", "vad", "p_bc")
-    return wire_form(
-        Intervals(
-            start_ns=ends - step,
-            end_ns=ends,
-            label=numpy.arange(ends.size),
-            clock_id=turns["clock_id"],
-            time_step_ns=step,
-            value_names=tuple(f"{m}.{s}" for m in measures for s in ("spk0", "spk1")),
-            value_units=("1",) * (2 * len(measures)),
-            values=numpy.tile(numpy.column_stack([first, 1.0 - first]), len(measures)),
-        )
-    )
-
-
-def _units(turns: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return the wire form of three interpausal units of `turns` (`_intervals`): one short, in the other's turn.
-
-    The first speaker's ends 300 ms before the second's turn.
-    """
-    cut, ms = int(turns["end_ns"][0]), NS_PER_S // 1000
-    return wire_form(
-        Intervals(
-            start_ns=[0, 20 * ms, cut],
-            end_ns=[cut - 300 * ms, 80 * ms, NS_PER_S],
-            label=numpy.array(["spk0", "spk1", "spk1"]),
-            clock_id=turns["clock_id"],
-            time_step_ns=CONTRACT_STEP_NS,
-        )
-    )
-
-
-PORT_FORMS: Mapping[str, Callable[[Any], object]] = {
-    "audio.backchannels.ipus": _units,
-    "audio.turn_taking.audio": _two_channels,
-    "audio.turn_taking_events.frames": _projection,
-    "audio.turn_taking_events.ipus": _units,
-}
-"""By `<task>.<port>`, what a port that takes only some values of its type makes of the type's contract value."""
-
-
-def _formed(task: TaskSpec, port: str, value: object) -> object:
-    """Return the contract `value` of `port` in the form `task` takes there (`PORT_FORMS`)."""
-    form = PORT_FORMS.get(f"{task.name}.{port}")
-    return value if form is None else form(value)
+def _formed(task: TaskSpec, port: str, value: Any) -> object:  # noqa: ANN401 - a wire form or a list of them
+    """Return the contract wire `value` of `port` in the form `task` declares for it (`TaskSpec.input_forms`)."""
+    if port not in task.input_forms:
+        return value
+    module, _, function = task.input_forms[port].partition(":")
+    return wire_form(getattr(importlib.import_module(module), function)(from_wire_form(value)))
 
 
 SERIES_TYPES = ("RegularSeries", "Sequenced")

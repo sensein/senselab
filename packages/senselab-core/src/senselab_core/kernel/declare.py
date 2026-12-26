@@ -241,6 +241,8 @@ class TaskSpec(Frozen):
     for a value the slice lacks and `ValueError` for one it should not have. `bounded_by_input` names the params that
     are durations in seconds the model's `max_input` bounds, which a plan refuses above it. `span_keyed` names the
     `Video` input ports whose clip enters the key by its span on its source's clock as well as by its frames.
+    `input_forms` maps an input port that takes only some values of its type, such as audio of two channels, to the
+    `module:function` that makes one of any value of the type: `function(value) -> value`, on kernel values.
     """
 
     name: NonEmptyStr
@@ -257,6 +259,15 @@ class TaskSpec(Frozen):
     slice_checks: StrMap = FrozenMapping({})
     bounded_by_input: tuple[NonEmptyStr, ...] = ()
     span_keyed: tuple[NonEmptyStr, ...] = ()
+    input_forms: StrMap = FrozenMapping({})
+
+    @model_validator(mode="after")
+    def _input_forms_map_inputs_to_functions(self) -> "TaskSpec":
+        for port, form in self.input_forms.items():
+            module, _, function = form.partition(":")
+            if port not in self.inputs or not module or not function:
+                raise ValueError(f"{self.name}: input_forms maps {port!r} to {form!r}, not an input to module:function")
+        return self
 
     @model_validator(mode="after")
     def _span_keyed_names_video_inputs(self) -> "TaskSpec":
@@ -864,6 +875,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     slice_checks: Mapping[str, str] = FrozenMapping({}),
     bounded_by_input: tuple[str, ...] = (),
     span_keyed: tuple[str, ...] = (),
+    input_forms: Mapping[str, str] = FrozenMapping({}),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -873,7 +885,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`);
     `data_sources` the packaged files it reads (`TaskSpec.data_sources`); `slice_checks` the plan-time checks of its
     slices (`TaskSpec.slice_checks`); `bounded_by_input` the params bounded by the model's input (`TaskSpec`);
-    `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`).
+    `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`); `input_forms` what makes a value a
+    port takes of any value of its type (`TaskSpec.input_forms`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -900,6 +913,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             slice_checks=slice_checks,
             bounded_by_input=bounded_by_input,
             span_keyed=span_keyed,
+            input_forms=input_forms,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

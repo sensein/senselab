@@ -35,6 +35,7 @@ class BackchannelsParams(TaskParams):
     kind="transform",
     constraints=(InputsAgree(ports=("ipus", "turns"), property="clock_id"),),
     data_sources=(SETTINGS_FILE,),
+    input_forms={"ipus": "senselab.audio.tasks.turn_taking.forms:units"},
 )
 class Backchannels:
     """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker, ordered by start.

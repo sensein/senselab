@@ -20,7 +20,6 @@ __all__ = [
     "Enhance",
     "Redact",
     "SceneQuality",
-    "SeparateDyad",
     "SpeakerEnrollment",
     "SpeakerSimilarity",
     "SpeechToText",
@@ -37,7 +36,6 @@ __all__ = [
     "enhance",
     "redact",
     "scene_quality",
-    "separate_dyad",
     "speaker_enrollment",
     "speaker_similarity",
     "speech_to_text",
@@ -59,7 +57,6 @@ if TYPE_CHECKING:
     Enhance = _namespace.Enhance
     Redact = _namespace.Redact
     SceneQuality = _namespace.SceneQuality
-    SeparateDyad = _namespace.SeparateDyad
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerSimilarity = _namespace.SpeakerSimilarity
     SpeechToText = _namespace.SpeechToText
@@ -76,7 +73,6 @@ if TYPE_CHECKING:
     enhance = _namespace.enhance
     redact = _namespace.redact
     scene_quality = _namespace.scene_quality
-    separate_dyad = _namespace.separate_dyad
     speaker_enrollment = _namespace.speaker_enrollment
     speaker_similarity = _namespace.speaker_similarity
     speech_to_text = _namespace.speech_to_text

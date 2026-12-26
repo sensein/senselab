@@ -149,7 +149,7 @@ entries:
   stacks: [maai]
   default_for: [audio.turn_taking]
   license:
-    expression: MIT AND LicenseRef-librilight-cpc-unstated
+    expression: MIT AND LicenseRef-none-stated
     source: maai-kyoto/vap_en_kyoto README.md at 8450d1d8bba95f1e240a82667b29cbc105b4ef78 (license mit), and the Libri-light CPC encoder it runs on, whose weights state none
     verified: {date: 2026-12-26, how: manual}
     gated: false
@@ -160,7 +160,7 @@ entries:
   stacks: [maai]
   default_for: []
   license:
-    expression: MIT AND LicenseRef-librilight-cpc-unstated
+    expression: MIT AND LicenseRef-none-stated
     source: maai-kyoto/vap_bc_en README.md at 3ff203ce14de279045eb1b145a1dd24caa8f1c9d (license mit), and the Libri-light CPC encoder it runs on, whose weights state none
     verified: {date: 2026-12-26, how: manual}
     gated: false

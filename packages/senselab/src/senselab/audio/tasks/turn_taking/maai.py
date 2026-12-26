@@ -225,7 +225,7 @@ def _dyad(item: dict[str, Any], faults: FakeFaults) -> tuple[numpy.ndarray, tupl
     if len(names) != SPEAKERS:
         raise ContentFault(
             f"maai takes one speaker per channel, two in all, got {len(names)} channels; "
-            "audio.separate_dyad makes them of a mix"
+            "signal.mask_by_label makes them of a mix and its turns"
         )
     if rate != EXPECTED_RATE:
         raise ContentFault(f"maai takes {EXPECTED_RATE} Hz audio, got {rate} Hz; resample it first")

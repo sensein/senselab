@@ -8,6 +8,7 @@ Regenerate with `uv run python scripts/generate_task_api.py`.
 import senselab._api.declarations
 import senselab.signal.tasks.resample
 import senselab.signal.tasks.channels
+import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
@@ -52,7 +53,6 @@ import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.redact.mask
-import senselab.audio.tasks.turn_taking.dyad
 import senselab.audio.tasks.turn_taking.backchannels
 import senselab.audio.tasks.turn_taking.maai_backend
 import senselab.audio.tasks.turn_taking.events
@@ -1239,100 +1239,6 @@ class audio:
             bleep_hz=bleep_hz,
             backend_params=backend_params,
         )(audio, spans, transcript)
-
-    class SeparateDyad(ConfiguredTask):
-        """The configured, immutable task audio.separate_dyad v1 (transform): audio, turns -> audio."""
-
-        name = "audio.separate_dyad"
-
-        def __init__(
-            self,
-            model: ModelRef | str | None = None,
-            *,
-            speakers: tuple[str, ...] | None = None,
-            ramp_s: float = 0.05,
-            backend_params: Mapping[str, Any] | None = None,
-        ) -> None:
-            """Configure the task; params are validated now."""
-            super().__init__(
-                model,
-                {
-                    "speakers": speakers,
-                    "ramp_s": ramp_s,
-                },
-                backend_params,
-            )
-
-        def with_params(
-            self,
-            *,
-            speakers: tuple[str, ...] | None = UNSET,
-            ramp_s: float = UNSET,
-        ) -> "audio.SeparateDyad":
-            """Return a new task with these params changed; this one is unchanged."""
-            return self._replace(
-                {
-                    "speakers": speakers,
-                    "ramp_s": ramp_s,
-                },
-            )
-
-        def call(
-            self,
-            audio: Audio | str | PathLike[str],
-            turns: Intervals | str | PathLike[str],
-        ) -> TaskCall:
-            """Return the validated call of this task on the inputs."""
-            return self._call(
-                {
-                    "audio": audio,
-                    "turns": turns,
-                },
-            )
-
-        def __call__(
-            self,
-            audio: Audio | str | PathLike[str],
-            turns: Intervals | str | PathLike[str],
-        ) -> Result:
-            """Run this task on the inputs on a warm pool and return its one result."""
-            return self._run(
-                {
-                    "audio": audio,
-                    "turns": turns,
-                },
-            )
-
-        def map(
-            self,
-            dataset: Dataset,
-            *,
-            bind: Mapping[str, str] | None = None,
-        ) -> ResultSet:
-            """Run this task on every record of the dataset and return its `ResultSet`.
-
-            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
-            """
-            return self._map(dataset, bind)
-
-    @staticmethod
-    def separate_dyad(
-        audio: Audio | str | PathLike[str],
-        turns: Intervals | str | PathLike[str],
-        *,
-        model: ModelRef | str | None = None,
-        speakers: tuple[str, ...] | None = None,
-        ramp_s: float = 0.05,
-        backend_params: Mapping[str, Any] | None = None,
-    ) -> Result:
-        """Run `audio.SeparateDyad` on the inputs: exactly `audio.SeparateDyad(model, **params)(...)`."""
-        return _audio_SeparateDyad(
-            model,
-            speakers=speakers,
-            ramp_s=ramp_s,
-            backend_params=backend_params,
-        )(audio, turns)
 
     class Backchannels(ConfiguredTask):
         """The configured, immutable task audio.backchannels v1 (transform): ipus, turns -> backchannels."""
@@ -2618,6 +2524,106 @@ class signal:
             channels=channels,
             backend_params=backend_params,
         )(series)
+
+    class MaskByLabel(ConfiguredTask):
+        """The configured, immutable task signal.mask_by_label v1 (transform): series, spans -> masked."""
+
+        name = "signal.mask_by_label"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            labels: tuple[str, ...] | None = None,
+            top_k: int | None = None,
+            ramp_s: float = 0.05,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "labels": labels,
+                    "top_k": top_k,
+                    "ramp_s": ramp_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            labels: tuple[str, ...] | None = UNSET,
+            top_k: int | None = UNSET,
+            ramp_s: float = UNSET,
+        ) -> "signal.MaskByLabel":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "labels": labels,
+                    "top_k": top_k,
+                    "ramp_s": ramp_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def mask_by_label(
+        series: RegularSeries | str | PathLike[str],
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        labels: tuple[str, ...] | None = None,
+        top_k: int | None = None,
+        ramp_s: float = 0.05,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.MaskByLabel` on the inputs: exactly `signal.MaskByLabel(model, **params)(...)`."""
+        return _signal_MaskByLabel(
+            model,
+            labels=labels,
+            top_k=top_k,
+            ramp_s=ramp_s,
+            backend_params=backend_params,
+        )(series, spans)
 
     class Filter(ConfiguredTask):
         """The configured, immutable task signal.filter v1 (transform): series -> filtered."""
@@ -4624,7 +4630,6 @@ _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
-_audio_SeparateDyad = audio.SeparateDyad
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
@@ -4647,6 +4652,7 @@ _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_Impute = signal.Impute
+_signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc

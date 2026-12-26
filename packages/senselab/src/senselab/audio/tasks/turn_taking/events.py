@@ -75,6 +75,10 @@ class TurnTakingEventsParams(TaskParams):
     kind="transform",
     constraints=tuple(InputsAgree(ports=(_PORTS[0], port), property="clock_id") for port in _PORTS[1:]),
     data_sources=(SETTINGS_FILE,),
+    input_forms={
+        "frames": "senselab.audio.tasks.turn_taking.forms:projection",
+        "ipus": "senselab.audio.tasks.turn_taking.forms:units",
+    },
 )
 class TurnTakingEvents:
     """Read the frames of `audio.turn_taking` where a dyad's turns, interpausal units and backchannels say to.

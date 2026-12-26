@@ -1,7 +1,5 @@
-# The defaults of `audio.separate_dyad`, `audio.backchannels` and `audio.turn_taking_events`.
+# The defaults of `audio.backchannels` and `audio.turn_taking_events`.
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
-# Raised-cosine ramp outside each turn of a speaker's mask, in seconds.
-mask_ramp_s: 0.05
 # Longest interpausal unit inside the other speaker's turn taken as a backchannel, in seconds.
 backchannel_max_s: 1.0
 # Window before a speaker change over which the next speaker's projection is averaged, in seconds.

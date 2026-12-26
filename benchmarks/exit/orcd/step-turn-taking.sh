@@ -1,5 +1,5 @@
 #!/bin/bash
-# Step turn-taking (issue 797): `audio.separate_dyad`, `audio.backchannels`, `audio.turn_taking` (backend `maai`) and
+# Step turn-taking (issue 797): `signal.mask_by_label`, `audio.backchannels`, `audio.turn_taking` (backend `maai`) and
 # `audio.turn_taking_events`. TIER=cpu, on a CPU node: their logic, contract, env, limits and usecase tests; the maai env
 # is built from its lock on first use, and the usecase test compares two dyads made of LibriSpeech test-clean speakers
 # with a live 1.x run. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the orcd-remote allocation guard, run first): the
@@ -28,7 +28,7 @@ source "$SCRIPTS_DIR/lib.sh"
 REF_1X_SHA="${REF_1X_SHA:-156acfc2a3befcca4d38fb44d240e61bd89c0ca5}"
 [[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
 TIER="${TIER:?TIER is cpu or gpu}"
-TESTS=(packages/senselab/tests/audio/tasks/turn_taking)
+TESTS=(packages/senselab/tests/audio/tasks/turn_taking packages/senselab/tests/signal/mask_by_label_test.py)
 MARKS="logic or contract or env or limits or usecase"
 case "$TIER" in
   cpu) orcd_setup turn-taking-cpu "" local ;;

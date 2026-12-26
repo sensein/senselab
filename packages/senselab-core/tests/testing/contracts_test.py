@@ -33,8 +33,9 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Events, Intervals, TextSpans, Transcript
-from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
+from senselab_core.kernel.results import Events, TextSpans, Transcript
+from senselab_core.kernel.signals import Audio, ChannelInfo, PlainText, RegularGroup
+from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
@@ -769,25 +770,31 @@ def test_contract_items_of_one_recording_share_its_clock_and_the_text_of_its_spa
         assert all(w.span is not None and w.span.end_ns > w.span.start_ns for w in words)
 
 
+def _two_named(audio: Audio) -> Audio:
+    """Return mono `audio` as two channels named `left` and `right`: the form of a port in these tests."""
+    samples = numpy.concatenate([audio.read(), audio.read()[:, ::-1]])
+    channels = tuple(ChannelInfo(name=n, type="audio", units="FS") for n in ("left", "right"))
+    group = RegularGroup(channels=channels, sampling_rate=audio.sampling_rate, data=samples)
+    identity = Audio.identity_of({"audio": group})
+    return Audio(
+        groups={"audio": group}, anchor=TimeAnchor(clock_id=identity, absolute_start_ns=None), identity=identity
+    )
+
+
 @pytest.mark.logic
-def test_a_port_that_takes_two_speakers_or_a_projection_is_sent_one_in_every_generated_item() -> None:
-    """`PORT_FORMS` shapes a task's port: two named channels at any length, and frames that follow the item's turns."""
-    dyad = _registry(
-        {"name": "audio.turn_taking", "inputs": {"audio": "Audio"}}, {"task": "audio.turn_taking"}
-    ).tasks()[0]
+def test_every_generated_item_holds_a_port_in_its_declared_form() -> None:
+    """`input_forms` makes the port's value of the type's, at each length; a port that declares none is unchanged."""
+    ports = {"pair": "Audio", "whole": "Audio"}
+    fields = {"name": "t.formed", "inputs": ports, "input_forms": {"pair": f"{__name__}:_two_named"}}
+    spec = _registry(fields, {"task": "t.formed"}).tasks()[0]
     speech = numpy.arange(1, 4_001, dtype=numpy.float32) / 4_000
-    items = [*contract_items(dyad), *contracts._batch_items(dyad, 4, speech)]  # noqa: SLF001
-    audios = [from_wire_form(i["inputs"]["audio"]) for i in items]
-    assert all(isinstance(a, Audio) and [c.name for c in a.channels] == ["spk0", "spk1"] for a in audios)
-    assert [a.frames for a in audios] == [contracts.AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]  # type: ignore[attr-defined]
-    assert len({a.identity for a in audios}) == len(audios)  # type: ignore[attr-defined]
-    ports = {"frames": "Intervals", "turns": "Intervals"}
-    name = "audio.turn_taking_events"
-    events = _registry({"name": name, "inputs": ports}, {"task": name})
-    [item] = contract_items(events.tasks()[0], ["a"])
-    frames, turns = (from_wire_form(item["inputs"][p]) for p in ("frames", "turns"))
-    assert isinstance(frames, Intervals) and isinstance(turns, Intervals)
-    assert frames.value_names[:2] == ("p_now.spk0", "p_now.spk1") and frames.clock_id == turns.clock_id
+    items = [*contract_items(spec), *contracts._batch_items(spec, 4, speech)]  # noqa: SLF001
+    sent: list[dict[str, Any]] = [{p: from_wire_form(v) for p, v in i["inputs"].items()} for i in items]
+    for values in sent:
+        assert [[c.name for c in values[p].channels] for p in ports] == [["left", "right"], ["ch0"]]
+        assert values["pair"].frames == values["whole"].frames
+    lengths = [values["pair"].frames for values in sent]
+    assert lengths == [contracts.AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]
 
 
 @pytest.mark.logic
@@ -797,7 +804,7 @@ def test_a_backend_minimum_frame_size_sets_the_side_of_the_generated_batch_video
     from senselab_core.kernel.wire import from_wire_form  # noqa: PLC0415
 
     class Spec:
-        name, inputs = "video.x", {"video": "Video"}
+        name, inputs, input_forms = "video.x", {"video": "Video"}, {}  # type: ignore[var-annotated]
 
     [item] = contracts._batch_items(Spec(), 1, None, 18)  # type: ignore[arg-type]  # noqa: SLF001
     video = from_wire_form(item["inputs"]["video"])

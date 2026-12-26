@@ -6,7 +6,7 @@ Usage, in the environment of a synced 1.x checkout of alpha `156acfc2a3befcca4d3
 
 Each of the `COUNT` dyads takes two utterances of each of two speakers of the LibriSpeech tarball `ARCHIVE` (16 kHz
 mono) in turns, `GAPS_S` apart, and a cut of the second speaker's speech inside the first's last turn. The record holds
-the mix and `separate_dyad`'s channels as the hex of little-endian float64, the turns and units, the frames of
+the mix and 1.x `separate_dyad`'s channels as the hex of little-endian float64, the turns and units, the frames of
 `project_voice_activity` on the CPU, and the events of `summarize_projection`.
 """
 

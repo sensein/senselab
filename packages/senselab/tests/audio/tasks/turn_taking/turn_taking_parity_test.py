@@ -9,8 +9,8 @@ from typing import Any
 import numpy
 import pytest
 import turn_taking_fixture as fx
-from senselab.audio.tasks.turn_taking import backchannels, dyad, events
-from senselab.signal.tasks import series
+from senselab.audio.tasks.turn_taking import backchannels, events
+from senselab.signal.tasks import mask_by_label, series
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -92,7 +92,7 @@ def test_a_dyad_reads_as_1x_reads_it(tmp_path: Path, real_worker: RealWorkers, r
     for item in golden["items"]:
         mix = Audio.from_array(_floats(item["samples"]).astype(numpy.float32)[None, :], golden["rate"])
         turns, ipus = (fx.intervals(*item[k], clock=mix.anchor.clock_id) for k in ("turns", "ipus"))
-        channels = fx.run(dyad, {"audio": mix, "turns": turns}, {})["audio"]
+        channels = fx.run(mask_by_label, {"series": mix, "spans": turns}, {})["masked"]
         assert [c.name for c in channels.channels] == item["speakers"]
         want = numpy.stack([_floats(c) for c in item["channels"]])
         assert numpy.array_equal(series.samples_of(channels), want.astype(numpy.float32)), item["id"]
