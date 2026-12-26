@@ -2427,6 +2427,12 @@ file, 168 MB more than at 3 minutes. The rows add 5 MB. Without the file and the
 15, 30 and 60 minutes than at 3: it does not grow, and its cause was not traced. So nothing accumulates but the rows.
 The reader holds three chunks at most, 201 MB, so a longer file should add little; none was measured.
 
+On an M1 CPU (peak of the main memory, in MB) tiles of one size took 1919 for 3 minutes, and tiles of two sizes 2909 for 3 minutes
+and 2504 for 6. In the 6 minutes the peak was reached within the first 171 tiles of 1440 and never again, and the memory in use
+ended at 1218, as with one size (1214). So the extra does not grow with time. The model alone, on 8 rounds of batches of 16, peaked
+at 1917 with one size, 2016 with two and 2292 with three, by the second round: it is working memory for each size, and how much is
+in use at once varies between runs.
+
 ## packages/senselab/src/senselab/data/device_memory/facial_affect_pyfeat.yaml
 
 ### device_memory_bytes
