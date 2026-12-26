@@ -43,7 +43,11 @@ environments.
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
   audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrolment vector (run over a
   participant key), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
-  `audio.embedding_centre` centre them; all run on the host and rerun no model. Pipelines are not ported yet.
+  `audio.embedding_centre` centre them; all run on the host and rerun no model. `text.turns` divides a transcript of timed words into the turns,
+  inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
+  model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
+  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
+  ported yet.
 - The docs site is organised by the questions a recording answers. Install notes, a quick start that CI runs
   (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
   question index, a page per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
