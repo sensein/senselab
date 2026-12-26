@@ -9,6 +9,7 @@ import numpy
 import pytest
 from scene_fixture import images, recording
 from senselab.multimodal import frames
+from senselab.signal.tasks import windowing
 from senselab.video.tasks.sample_frames import pyav as worker
 from senselab.video.tasks.sample_frames.api import SampleFramesParams
 from senselab_core.kernel.declare import REGISTRY
@@ -23,7 +24,6 @@ GOLDEN = json.loads((Path(__file__).parent / "data" / "scene_1x.json").read_text
 NS = 1_000_000_000
 STEP = NS // AVI_FPS
 CASES: dict[str, dict[str, Any]] = {
-    "interval_only": {"interval_s": 8.0, "scene_threshold": None},
     "cuts": {"interval_s": 10.0},
     "first_three": {"interval_s": 10.0, "max_frames": 3},
 }
@@ -61,10 +61,42 @@ def test_the_frames_kept_and_their_reasons_are_those_of_1x(name: str) -> None:
     old = GOLDEN["samples"][name]
     assert [[t, label] for t, label, _ in kept] == [row[:2] for row in old]
     for (t, _, found), (_, _, was) in zip(kept, old, strict=True):
-        if t == 0 or CASES[name].get("scene_threshold", 1) is None:
+        if t == 0:
             assert math.isnan(found) and was == 0.0
         else:
             assert found == pytest.approx(was, abs=1e-12)
+
+
+def _window_frames(times: list[int], end_ns: int, length_ns: int) -> list[int]:
+    """The first frame's time of each window of `signal.windows` that holds one, tiling, its edges on frames."""
+    line = numpy.array(times, dtype=numpy.int64)
+    edges = [windowing.snap_to_frames(e, line, end_ns) for e in windowing.plan(end_ns, length_ns, None, "drop", 0)]
+    return [start for start, end in zip(*edges, strict=True) if end > start]
+
+
+@pytest.mark.usecase
+def test_regular_frames_alone_are_those_of_windows() -> None:
+    """1.x's sampling without scene cuts is the first frame of each window of the interval's length."""
+    old = [t for t, _, _ in GOLDEN["samples"]["interval_only"]]
+    times = [t for t, _ in recording()]
+    assert _window_frames(times, times[-1] + times[1], 8 * NS) == old
+
+
+UNEVEN = {
+    "uneven": [0, 20, 120, 153, 353, 990, 1003, 1036, 1236, 2129, 2162, 3061, 3500],
+    "gap": [0, 500, 1000, 1500, 4400, 4900, 5400],
+    "slow": list(range(0, 7600, 400)),
+}
+"""Frame times in ms."""
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("name", sorted(UNEVEN))
+def test_the_regular_frames_of_an_uneven_video_are_those_of_windows(name: str) -> None:
+    """With uneven times, a gap over whole windows or a short tail, each window that holds a frame gives its first."""
+    still, times = numpy.zeros((36, 64, 3), dtype=numpy.uint8), [t * 1_000_000 for t in UNEVEN[name]]
+    kept = [t for t, _, _ in _kept([(t, still) for t in times], interval_s=1.0)]
+    assert kept == _window_frames(times, times[-1] + 1_000_000, NS)
 
 
 @pytest.mark.usecase
@@ -114,11 +146,11 @@ def _sampled(count: int, **given: Any) -> Intervals:  # noqa: ANN401
 @pytest.mark.logic
 def test_each_row_spans_its_frame_alone() -> None:
     """A row runs from the frame's time to the next frame's, the last frame's to the video's end."""
-    found = _sampled(26, interval_s=0.5, scene_threshold=None)
+    found = _sampled(26, interval_s=0.5, scene_threshold=1.0)
     assert found.start_ns.tolist() == [0, 13 * STEP, 25 * STEP]
     assert found.end_ns.tolist() == [STEP, 14 * STEP, 26 * STEP]
     assert found.label.tolist() == ["interval"] * 3 and found.value_names == ("histogram_distance",)
-    assert found.values is not None and numpy.isnan(found.values).all()
+    assert found.values is not None and numpy.isnan(found.values[0]).all()
 
 
 @pytest.mark.logic
@@ -149,12 +181,13 @@ def test_decoding_stops_after_the_last_frame_wanted() -> None:
         {"interval_s": 0},
         {"analysis_fps": 0},
         {"scene_threshold": 1.5},
+        {"scene_threshold": None},
         {"comparison": {"size": [0, 1], "bins": 16}},
         {"comparison": {"size": [4, 4], "bins": 10}},
     ],
 )
 def test_params_that_name_no_sampling_are_refused(given: dict[str, Any]) -> None:
-    """A rate or interval of 0, a distance past 1, an empty size and uneven bins are refused."""
+    """A rate or interval of 0, a distance past 1 or none, an empty size and uneven bins are refused."""
     with pytest.raises(ValueError, match=next(iter(given))):
         SampleFramesParams.model_validate(given)
 

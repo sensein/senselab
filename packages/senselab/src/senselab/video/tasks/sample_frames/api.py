@@ -69,13 +69,13 @@ class SampleFramesParams(TaskParams):
         examples=[60.0],
         json_schema_extra={"contract_probe": 0.4},
     )
-    scene_threshold: float | None = Field(
+    scene_threshold: float = Field(
         default_factory=lambda: packaged_settings().scene_threshold,
         ge=0,
         le=1,
         description="Also keep a frame whose histogram distance to the frame compared before it is above this, from 0 "
-        "(one colour distribution) to 1 (disjoint); None keeps the regular frames only and compares nothing.",
-        examples=[0.3, None],
+        "(one colour distribution) to 1 (disjoint).",
+        examples=[0.3],
     )
     max_frames: int | None = Field(
         default=None, ge=1, description="Stop after this many frames, from the start; None keeps all.", examples=[100]
@@ -100,7 +100,9 @@ class SampleFramesParams(TaskParams):
 
 @task(name="video.sample_frames", version="1", kind="transform", data_sources=(SETTINGS_SOURCE,))
 class SampleFrames:
-    """Choose still frames of a video: one per interval, and one at each scene cut.
+    """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
+
+    Regular frames alone need no such choice: they are the first frames of `signal.windows` of the interval's length.
 
     `frames` has a row per kept frame, from its time to the next frame's (so `signal.crop` cuts a clip of that frame
     alone), labelled `interval` or `scene_cut`; a cut that falls on a regular instant is `interval`. The column

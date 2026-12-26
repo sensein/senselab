@@ -46,7 +46,7 @@ class Sampler:
     """Chooses frames in one pass: `see` takes each frame in order, `kept` holds `(index, label, distance)` of each."""
 
     interval_ns: int
-    scene_threshold: float | None
+    scene_threshold: float
     max_frames: int | None
     compare_ns: int
     gap_ns: int
@@ -89,11 +89,11 @@ class Sampler:
 
     def _is_cut(self, t_ns: int, found: float) -> bool:
         far_enough = self._last_kept is None or t_ns - self._last_kept >= self.gap_ns
-        return self.scene_threshold is not None and found > self.scene_threshold and far_enough
+        return found > self.scene_threshold and far_enough
 
     def _distance(self, t_ns: int, frame: Any) -> float:  # noqa: ANN401 - a decoded frame
         """Return the distance to the frame compared before, NaN when the frame is not compared."""
-        if self.scene_threshold is None or t_ns + ROUNDING_NS < self._next_compare:
+        if t_ns + ROUNDING_NS < self._next_compare:
             return float("nan")
         self._next_compare = t_ns + self.compare_ns
         width, height = self.size

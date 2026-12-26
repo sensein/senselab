@@ -24,7 +24,7 @@ class ChangesParams(TaskParams):
         default=None,
         min_length=1,
         description="The value columns compared, each once; None: every column.",
-        examples=[["n_tiles"]],
+        examples=[["state"]],
     )
 
     @field_validator("columns")
