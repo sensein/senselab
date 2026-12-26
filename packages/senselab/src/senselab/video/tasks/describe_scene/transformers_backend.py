@@ -22,8 +22,9 @@ class TransformersParams(BackendParams):
     deterministic: bool = Field(
         default=True,
         description="On cuda, use only operations that give the same reply to the same frame in every run, on one kind "
-        "of GPU with the locked env. It costs memory, about 20 GB in all against 10 at `long_side_px` 1920, and once "
-        "warm about 1.7 times the time. Set it to false for a smaller card; replies may then differ from run to run. "
+        "of GPU with the locked env. It costs memory, about 20 GB in all against 10 for a 16:9 frame at `long_side_px` "
+        "1920 and about twice that for a square one (an estimate), and once warm about 1.7 times the time. Set it to "
+        "false for a smaller card; replies may then differ from run to run. "
         "On cpu and mps it changes nothing.",
         examples=[False],
     )

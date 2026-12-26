@@ -72,6 +72,20 @@ def test_an_operation_without_a_deterministic_version_names_the_param_to_change(
 
 
 @pytest.mark.logic
+def test_a_matrix_product_without_the_launch_variable_is_named_in_short(torch: _Torch) -> None:
+    """The error names the product and the variable, and does not repeat PyTorch's text."""
+    said = "Deterministic behavior was enabled with either `torch.use_deterministic_algorithms(True)` or "
+    said += "`at::Context::setDeterministicAlgorithms(true)`, but this operation is not deterministic because it uses "
+    said += "CuBLAS and you have CUDA >= 10.2. To enable deterministic behavior in this case, you must set"
+    with (
+        pytest.raises(RuntimeError, match="device: a CuBLAS matrix product without CUBLAS_WORKSPACE_CONFIG") as raised,
+        deterministic(_model(), "cuda", on=True),
+    ):
+        raise RuntimeError(said)
+    assert "Deterministic behavior" not in str(raised.value) and not torch.on
+
+
+@pytest.mark.logic
 def test_another_error_passes_as_it_is(torch: _Torch) -> None:
     """A lack of memory is not taken for an operation, and the setting is undone."""
     with pytest.raises(RuntimeError, match="^out of memory$"), deterministic(_model(), "cuda", on=True):

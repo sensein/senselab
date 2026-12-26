@@ -1610,7 +1610,7 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 - 0.7 GB for what the driver and CUDA hold on the card outside PyTorch. This is an allowance: the job did not record it.
 
 It does not cover a repair of an invalid reply near the token limit, which by computation needs 3 GB in the text model beside the weights. A larger
-`long_side_px` needs more, about 20 GB at 1920, and placement does not check for it (#792). The figure is used only to place on a cuda card:
+`long_side_px` needs more, about 20 GB at 1920 for a 16:9 frame and by the same line about 44 GB for a square one, and placement does not check for it (#792). The figure is used only to place on a cuda card:
 a cpu or mps class is not held to it. Where the profile also has a cpu class, a card that is too small is passed over and the task runs on the CPU without a warning (#872), as on
 a host with no card; it is refused only where no other class takes it.
 

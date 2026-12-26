@@ -66,7 +66,9 @@ class DescribeSceneParams(TaskParams):
         multiple_of=2,
         description="The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is. "
         "The GPU memory `transformers` needs beside the weights grows with its fourth power: about 20 GB in all at "
-        "1920, or 10 with its backend param `deterministic` false. Placement checks a card for the default only.",
+        "1920 for a 16:9 frame, or 10 with its backend param `deterministic` false; a square frame needs about twice "
+        "that (an estimate). Placement checks a card for the default size only, so a card can pass and still run out "
+        "of memory with a larger frame.",
         examples=[896],
     )
     max_new_tokens: int = Field(

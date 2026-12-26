@@ -142,7 +142,7 @@ def test_transformers_gives_one_reply_to_one_frame_alone_and_in_a_batch(real_wor
             if _asked(worker, [item])[item["id"]] != first[item["id"]]:
                 changed.append((turn, "after a request in the other mode", item["id"]))
     print(_host_and(first))
-    assert not changed and set(first.values()) != {"absent"}
+    assert not changed and "absent" not in first.values()
 
 
 @pytest.mark.gpu

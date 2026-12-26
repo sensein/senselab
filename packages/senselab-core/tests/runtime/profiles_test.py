@@ -271,9 +271,9 @@ def test_visible_devices_that_name_no_card_leave_no_card_and_placement_says_why_
 def test_a_gpu_type_is_tested_on_the_card_the_worker_runs_on_not_on_any_card_of_the_host() -> None:
     """A class for `H100` does not run on a host whose first visible card is an `L40S`, though another is an H100."""
     h100 = ResourceClass(device="cuda", gpu_type="H100", max_workers=1)
-    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)))
-    assert _has(h100, _cards(("H100", 80), ("L40S", 48)))
-    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards())
+    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)), None)
+    assert _has(h100, _cards(("H100", 80), ("L40S", 48)), None)
+    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards(), None)
 
 
 @pytest.mark.logic
@@ -304,11 +304,14 @@ def test_a_profile_with_cpu_and_gpu_classes_gives_each_backend_the_class_of_its_
     gpu_backend, cpu_backend = _backend("g", "one", devices=("cuda",)), _backend("c", "two", devices=("cpu",))
     for devices in (["cuda", "cpu"], ["cuda"], ["cpu", "cuda"]):
         profile = ExecutionProfile.load(CLUSTER, {"devices": devices})
-        assert resource_class(gpu_backend, profile, None)[0].startswith("gpu")  # type: ignore[index]
-        assert resource_class(cpu_backend, profile, None)[0].startswith("cpu")  # type: ignore[index]
+        assert resource_class(gpu_backend, profile, None, need_bytes=None)[0].startswith("gpu")  # type: ignore[index]
+        assert resource_class(cpu_backend, profile, None, need_bytes=None)[0].startswith("cpu")  # type: ignore[index]
     full = _profile(devices=["cuda"])
     no_cpu_class = {n: c for n, c in full.resource_classes.items() if c.device != "cpu"}
-    assert resource_class(cpu_backend, full.model_copy(update={"resource_classes": no_cpu_class}), None) is None
+    assert (
+        resource_class(cpu_backend, full.model_copy(update={"resource_classes": no_cpu_class}), None, need_bytes=None)
+        is None
+    )
 
 
 @pytest.mark.logic

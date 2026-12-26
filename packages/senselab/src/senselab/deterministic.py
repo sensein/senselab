@@ -35,6 +35,8 @@ def deterministic(model: Any, device: str, on: bool) -> Iterator[None]:  # noqa:
         if "use_deterministic_algorithms" not in str(error):
             raise
         operation = str(error).partition(" does not have")[0]
+        if "CuBLAS" in operation:
+            operation = f"a CuBLAS matrix product without {', '.join(LAUNCH_VARIABLES)}"
         raise RuntimeError(
             f"no deterministic version on this device: {operation}. The backend param `deterministic: false` allows "
             "it; the same input may then get another reply in another run"

@@ -426,7 +426,7 @@ def _cards(hardware: HardwareInfo) -> tuple[GpuInfo, ...]:
     return hardware.gpus if hardware.visible is None else hardware.visible
 
 
-def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None = None) -> bool:
+def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None) -> bool:
     if resource.device == "cpu":
         return True
     if resource.device == "mps":
@@ -441,14 +441,14 @@ def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None
 
 
 def resource_class(
-    backend: BackendSpec, profile: ExecutionProfile, hardware: HardwareInfo | None, *, need_bytes: int | None = None
+    backend: BackendSpec, profile: ExecutionProfile, hardware: HardwareInfo | None, *, need_bytes: int | None
 ) -> tuple[str, ResourceClass] | None:
     """Return the first resource class of `profile` that runs `backend`, by name, or None.
 
     Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes
     in profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
     host has that device and the first card `CUDA_VISIBLE_DEVICES` leaves visible, the one the worker runs on, is of
-    that GPU type and, with `need_bytes` given, has that much memory.
+    that GPU type and has at least `need_bytes` of memory; None for a need that is not known.
     With `hardware` None the class is not judged against this host, as when a scheduler places the worker. A server
     backend takes a service class (`svc:<id>`) that runs it before any other class, so its consumers share one
     registered server; no other backend is placed on a service class.
@@ -521,7 +521,11 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     params = backend.params() if params_of is None else params_of(backend)
     need = params.needed_device_memory(backend.device_memory_bytes)
     chosen = resource_class(backend, profile, hardware, need_bytes=need)
-    if chosen is None and hardware is not None and resource_class(backend, profile, hardware) is not None:
+    if (
+        chosen is None
+        and hardware is not None
+        and resource_class(backend, profile, hardware, need_bytes=None) is not None
+    ):
         seen = _cards(hardware)
         first = seen[0].memory_bytes if seen else 0
         raise DeviceTooSmall(
