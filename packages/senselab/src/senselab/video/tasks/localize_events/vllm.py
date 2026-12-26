@@ -44,6 +44,9 @@ say which."""
 LATE_FRAMES = "late_frames"
 """The count of the instants whose frame may be one too late, by the rounding of the frame times (`Taken.late`); the
 note's spans of this name run from each instant to its frame."""
+PASSED_OVER = "passed_over"
+"""The count of the instants that a frame reads just too early for, so that the next one is sent (`Taken.passed_over`);
+the note's spans of this name run from each instant to its frame."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
@@ -198,10 +201,10 @@ class Shown(NamedTuple):
     times_ns: numpy.ndarray
     """The time of each: the frame's own, or the instant's for a repeated one, in ns from the item's start."""
     counts: dict[str, int]
-    """How many are repeated (`HELD_FRAMES`) and how many may be a frame late (`LATE_FRAMES`)."""
+    """How many are repeated (`HELD_FRAMES`), may be a frame late (`LATE_FRAMES`) or had a frame `PASSED_OVER`."""
     spans_ns: dict[str, list[tuple[int, int]]]
-    """Where: consecutive repeated ones from the first instant to the next that has a frame; each late one from its
-    instant to its frame."""
+    """Where: consecutive repeated ones from the first instant to the next that has a frame; each of the
+    others from its instant to its frame."""
 
 
 def fill(line: Timeline, fps: Fraction) -> Shown:
@@ -224,14 +227,15 @@ def fill(line: Timeline, fps: Fraction) -> Shown:
     held[taken.instants] = False
     edges = numpy.flatnonzero(numpy.diff(held, prepend=False, append=False)).reshape(-1, 2)
     spans = [(int(line.times_ns[0] + after[a]), int(line.times_ns[0] + after[b])) for a, b in edges]
-    late = [
-        (int(line.times_ns[0] + after[k]), int(line.times_ns[0] + source[frames[k]] - source[0])) for k in taken.late
-    ]
+    late, passed_over = (
+        [(int(line.times_ns[0] + after[k]), int(line.times_ns[0] + source[frames[k]] - source[0])) for k in instants]
+        for instants in (taken.late, taken.passed_over)
+    )
     return Shown(
         numpy.maximum.accumulate(frames),
         times[:-1],
-        {HELD_FRAMES: int(held.sum()), LATE_FRAMES: len(late)},
-        {HELD_FRAMES: spans, LATE_FRAMES: late},
+        {HELD_FRAMES: int(held.sum()), LATE_FRAMES: len(late), PASSED_OVER: len(passed_over)},
+        {HELD_FRAMES: spans, LATE_FRAMES: late, PASSED_OVER: passed_over},
     )
 
 

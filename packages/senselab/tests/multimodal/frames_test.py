@@ -159,11 +159,24 @@ def test_half_a_second_of_an_avi_with_a_dropped_frame_is_the_frame_after_it() ->
     assert [ticks[i] for i in frames.at_rate(line, Fraction(2)).frames] == [0, 13, 25, 38]
 
 
+@pytest.mark.parametrize(
+    ("early_us", "taken", "passed_over"),
+    [(100, [0, 1, 2], []), (103, [0, 1, 3], [2]), (200, [0, 1, 3], [2]), (201, [0, 1, 3], [])],
+)
+def test_a_frame_up_to_twice_the_least_tolerance_early_is_named_as_passed_over(
+    early_us: int, taken: list[int], passed_over: list[int]
+) -> None:
+    """Where the tolerance is not half a tick no rounding explains the frame, so its instant is not `late`."""
+    line = frames.timeline_of([0, 500 * MS, 1000 * MS - early_us * 1000, 1070 * MS], None)
+    found = frames.at_rate(line, Fraction(2))
+    assert (found.frames.tolist(), found.passed_over.tolist(), found.late.tolist()) == (taken, passed_over, [])
+
+
 def test_an_instant_whose_frame_may_be_one_too_late_is_named() -> None:
     """On 1 ms ticks a frame that reads 0.6 ms before its instant is passed over, and the instant is named."""
     line = frames.timeline_of([t * MS for t in (0, 100, 200, 301, 402)], None, tick_ns=MS)
     taken = frames.at_rate(line, Fraction(5000, 1003))
-    assert taken.frames.tolist() == [0, 3, 4] and taken.late.tolist() == [1]
+    assert taken.frames.tolist() == [0, 3, 4] and taken.late.tolist() == [1] and taken.passed_over.size == 0
 
 
 @pytest.mark.parametrize("tick", [None, Fraction(1, 1000)], ids=["exact", "ms"])
@@ -171,7 +184,7 @@ def test_a_confirmed_rate_passes_over_one_frame_in_1001_and_names_no_instant_lat
     """30000/1001 of a 30 fps video: each frame is at its exact time, so no rounding makes one late."""
     taken = frames.at_rate(_line(Fraction(30), 3000, tick), Fraction(30000, 1001))
     assert sorted(set(range(3000)) - set(taken.frames.tolist())) == [4, 1005, 2006]
-    assert taken.instants.tolist() == list(range(2997)) and taken.late.size == 0
+    assert taken.instants.tolist() == list(range(2997)) and taken.late.size == taken.passed_over.size == 0
 
 
 def test_an_unconfirmed_rate_passes_frames_over_in_clusters_and_names_the_late_instants() -> None:

@@ -47,7 +47,14 @@ STEP = NS // AVI_FPS
 RATE = worker.STUB_AUDIO_RATE
 LABELS = {"square": "a red square is on screen", "tone": "a beep is heard"}
 WINDOW_NS = 10 * NS
-COUNTS = (*reply.COUNT_KEYS, worker.AUDIO_FILLED, worker.AUDIO_ABSENT, worker.HELD_FRAMES, worker.LATE_FRAMES)
+COUNTS = (
+    *reply.COUNT_KEYS,
+    worker.AUDIO_FILLED,
+    worker.AUDIO_ABSENT,
+    worker.HELD_FRAMES,
+    worker.LATE_FRAMES,
+    worker.PASSED_OVER,
+)
 
 
 def _video(count: int, name: str = "a") -> Video:
@@ -457,6 +464,18 @@ def test_an_instant_whose_frame_may_be_one_too_late_is_recorded() -> None:
     [note] = result["notes"]
     assert note["counts"][worker.LATE_FRAMES] == 1 and note["counts"][worker.HELD_FRAMES] == 0
     assert note["spans_ns"] == {worker.LATE_FRAMES: [[200_600_000, 301 * MS]]}
+
+
+@logic
+def test_a_frame_that_reads_just_beyond_the_tolerance_is_recorded_as_passed_over() -> None:
+    """On 90 kHz ticks the frame of 1 s reads 0.103 ms early: the next one is sent, and the note says where."""
+    tick = Fraction(NS, 90_000)
+    times = [round(t * tick) for t in (0, 45_000, 60_000, 90_000 - Fraction(37, 4), 93_600, 135_000)]
+    [window], result = _sent(frames.timeline_of(times, None, tick_ns=tick), "2")
+    [note] = result["notes"]
+    assert window.frames.tolist()[:4] == [0, 1, 4, 5]
+    assert (note["counts"][worker.PASSED_OVER], note["counts"][worker.LATE_FRAMES]) == (1, 0)
+    assert note["spans_ns"][worker.PASSED_OVER] == [[NS, 1040 * MS]]
 
 
 @logic

@@ -1860,8 +1860,9 @@ No format rounds down a time it stores. Three errors are not rounding, and the t
 An instant is counted from the first
 frame, whose time is rounded too, so two errors can add up to a whole tick. An instant whose frame before reads within twice the
 tolerance of it, but not within the tolerance, may therefore have a frame one too late; `Taken.late` names it and
-`video.localize_events` records it (`late_frames`). Only a tolerance of half a tick comes from rounding, so exact times, and those of a
-confirmed constant rate, name none.
+`video.localize_events` records it (`late_frames`). Only a tolerance of half a tick comes from rounding. Where the tolerance
+is 0.1 ms, a frame that reads 0.1 to 0.2 ms early, such as the 0.103 ms of MPEG-PS above, is passed over for the next one, and `Taken.passed_over`
+names the instant (`passed_over` in the record). A confirmed constant rate names neither.
 
 A confirmed constant rate needs no tolerance for rounding. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms,
 its instant, and reads 200 ms. Where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time

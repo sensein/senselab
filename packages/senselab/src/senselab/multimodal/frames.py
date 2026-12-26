@@ -68,7 +68,7 @@ Frame = tuple[int, str, tuple[int, int], numpy.ndarray]
 """A decoded frame: its time in ns on the container's clock, pixel layout, (width, height) and pixels."""
 
 
-EARLY_NS: Final = 100_000  # invariant: derivation in config-derivations.md, under multimodal/frames.py (#841)
+EARLY_NS: Final = 100_000  # invariant: derivation in config-derivations.md, under multimodal/frames.py
 """The least time, in ns, by which a frame may read before an instant and still be its frame."""
 
 
@@ -276,9 +276,11 @@ class Taken(NamedTuple):
     whole: int
     """How many periods of `1 / fps` fit between the first frame and the end."""
     late: numpy.ndarray
-    """The instants whose frame may be one too late by the rounding of the times: the frame before reads before the
-    instant by more than the tolerance and by no more than twice it, which two rounded times can differ by. None where
-    the tolerance is `EARLY_NS`, not half a tick."""
+    """The instants whose frame may be one too late by the rounding of the times: the frame before it reads before the
+    instant by more than the tolerance and at most twice it. Empty unless the tolerance is half a tick."""
+    passed_over: numpy.ndarray
+    """The same where the tolerance is `EARLY_NS`, so the rounding does not explain it. Both are empty for frames at a
+    constant rate."""
 
 
 def at_rate(line: Timeline, fps: Fraction) -> Taken:
@@ -300,13 +302,20 @@ def at_rate(line: Timeline, fps: Fraction) -> Taken:
         early = Fraction(EARLY_NS)
     regular = Regular(fps)
     found = [(index, instant) for index, t in enumerate(times) if (instant := regular.takes(t, early)) is not None]
-    late = [
+    near = [
         k
-        for i, k in (found if early > EARLY_NS else ())
+        for i, k in (found if rate is None else ())
         if i and times[i] >= (at := k * NS_PER_S / fps) + 1 and at - times[i - 1] <= 2 * early
     ]
+    late, passed_over = (near, []) if early > EARLY_NS else ([], near)
     taken = numpy.array(found, dtype=numpy.int64)
-    return Taken(taken[:, 0], taken[:, 1], regular.reached(end, early), numpy.array(late, dtype=numpy.int64))
+    return Taken(
+        taken[:, 0],
+        taken[:, 1],
+        regular.reached(end, early),
+        numpy.array(late, dtype=numpy.int64),
+        numpy.array(passed_over, dtype=numpy.int64),
+    )
 
 
 class FrameDigest:

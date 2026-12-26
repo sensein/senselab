@@ -179,7 +179,8 @@ class LocalizeEvents:
     sends the video alone. Audio is mono at the model's rate (`signal.channels`, `signal.resample`). Frames are taken at
     `fps` by their own times, its instants counted from the item's first frame. An instant no frame falls in, as in a
     gap, is sent the frame on screen then, so frames and audio keep one clock; how many and where (`held_frames`), and
-    where a frame may be one too late by the rounding of its time (`late_frames`), is in the result's provenance.
+    where a frame may be one too late by the rounding of its time (`late_frames`) or because the one before it reads
+    just too early (`passed_over`), is in the result's provenance.
     Nothing is sent for the time before the first frame. The last frame stays on screen to a clip's end; a whole video,
     and a clip at a constant rate, ends with its last frame. The reply is constrained to the labels and validated;
     `segments` are the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the
