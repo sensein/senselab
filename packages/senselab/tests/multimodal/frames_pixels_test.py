@@ -382,9 +382,8 @@ def test_a_rotation_that_changes_is_refused(
 
 
 def _open(monkeypatch: pytest.MonkeyPatch, stated: dict[int, tuple[int, int, int, int]]) -> frames.PyAvFrames:
-    """The PyAV reader, over a file that is `_Opened(stated)`."""
+    """The PyAV reader, whose PyAV opens any file as `_Opened(stated)`."""
     fake_av.install(monkeypatch, _Opened(stated))
-    monkeypatch.setattr(frames, "through_checked", lambda _, read: read(BytesIO()))
     return frames.PyAvFrames()
 
 
@@ -395,13 +394,13 @@ def test_the_size_of_a_video_is_that_of_its_upright_frames(
     monkeypatch: pytest.MonkeyPatch, matrix: tuple[int, int, int, int], size: tuple[int, int]
 ) -> None:
     """A quarter turn swaps the stored width and height."""
-    assert _open(monkeypatch, {0: matrix}).size({}) == size
+    assert _open(monkeypatch, {0: matrix}).size(_video()) == size
 
 
 def test_the_size_of_a_video_no_quarter_turn_makes_upright_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     """There is no upright frame to give the size of."""
     with pytest.raises(UnsupportedInput, match="display matrix"):
-        _open(monkeypatch, {0: (-1, 0, 0, 1)}).size({})
+        _open(monkeypatch, {0: (-1, 0, 0, 1)}).size(_video())
 
 
 def test_frames_sought_past_the_one_that_states_the_rotation_are_turned(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -413,10 +412,10 @@ def test_frames_sought_past_the_one_that_states_the_rotation_are_turned(monkeypa
         seen.append((index, frame.width, frame.height))
         return True
 
-    _open(monkeypatch, {0: LEFT}).visit_at({}, see, line, numpy.array([0, 5, 9]))
+    _open(monkeypatch, {0: LEFT}).visit_at(_video(), see, line, numpy.array([0, 5, 9]))
     assert seen == [(0, 2, 3), (5, 2, 3), (9, 2, 3)]
     with pytest.raises(UnsupportedInput, match="rotation changes"):
-        _open(monkeypatch, {0: LEFT, 4: RIGHT}).visit_at({}, see, line, numpy.array([5]))
+        _open(monkeypatch, {0: LEFT, 4: RIGHT}).visit_at(_video(), see, line, numpy.array([5]))
 
 
 def test_a_rotation_is_part_of_a_clips_root(monkeypatch: pytest.MonkeyPatch) -> None:
