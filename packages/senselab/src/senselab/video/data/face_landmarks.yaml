@@ -1,6 +1,6 @@
 format: face-landmarks-settings@1.0
-# Frames analysed per second when the call names no rate.
-fps: 8.0
+# The most frames analysed per second when the call names no rate: the fastest rate up to it that divides the video's.
+max_fps: 8.0
 # Width in pixels the widest tile is scaled down to for the model.
 tile_width: 640
 # Width in pixels each tile is then thinned to, about, for its motion.

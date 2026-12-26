@@ -4288,7 +4288,7 @@ class video:
             self,
             model: ModelRef | str | None = None,
             *,
-            fps: float | None = None,
+            fps: int | float | str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -4303,7 +4303,7 @@ class video:
         def with_params(
             self,
             *,
-            fps: float | None = UNSET,
+            fps: int | float | str | None = UNSET,
         ) -> "video.FaceLandmarks":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -4357,7 +4357,7 @@ class video:
         tiles: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        fps: float | None = None,
+        fps: int | float | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FaceLandmarks` on the inputs: exactly `video.FaceLandmarks(model, **params)(...)`."""
@@ -4471,7 +4471,7 @@ class video:
             self,
             model: ModelRef | str | None = None,
             *,
-            fps: float | None = None,
+            fps: int | float | str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -4486,7 +4486,7 @@ class video:
         def with_params(
             self,
             *,
-            fps: float | None = UNSET,
+            fps: int | float | str | None = UNSET,
         ) -> "video.FacialAffect":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -4540,7 +4540,7 @@ class video:
         tiles: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        fps: float | None = None,
+        fps: int | float | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`."""

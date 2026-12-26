@@ -1,6 +1,6 @@
 format: facial-affect-settings@1.0
-# Frames analysed per second when the call names no rate.
-fps: 2.0
+# The most frames analysed per second when the call names no rate: the fastest rate up to it that divides the video's.
+max_fps: 2.0
 # Width in pixels the widest tile is scaled down to.
 tile_width: 480
 # Tiles in one forward pass; an item's tiles alone are batched together.

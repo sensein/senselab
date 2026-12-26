@@ -92,7 +92,7 @@ def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]
 
 def _run(items: list[dict[str, Any]], model: Any = None, batch: int = 16, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     state = worker.load({"stub": True, "device": "cpu"}) if model is None else worker.State(model, StubFrames())
-    params = {"fps": AVI_FPS, "backend_params": {"settings": SETTINGS | {"batch_size": batch}}}
+    params = {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS | {"batch_size": batch}}}
     return worker.handle(state, items, params | more)
 
 
@@ -130,11 +130,11 @@ def test_items_are_never_batched_together_and_an_injected_fault_is_its_items_alo
 
 @logic
 def test_no_tile_and_no_rate() -> None:
-    """An empty `tiles` runs no model and has every column; `fps` None is the packaged rate, 2 frames of a second."""
+    """An empty `tiles` runs no model and has every column; with no rate it is at most 2 of 25 a second, every 13th."""
     model = _Model()
     assert _affect(_run([_item("a", [])], model)[0]).label.size == 0 and model.batches == []
     item = _item("b", [("T0", (0, 25 * STEP), (0, 0, 16, 16))], frames=25)
-    assert _affect(_run([item], fps=None)[0]).label.size == SETTINGS["fps"] == 2
+    assert _affect(_run([item], fps=None)[0]).label.size == SETTINGS["max_fps"] == 2
 
 
 @logic

@@ -14,9 +14,9 @@ SETTINGS_SOURCE = "video/data/face_landmarks.yaml"
 
 
 class LandmarksSettings(DeclaredParams):
-    """What shapes the measures: `fps`, the tile widths and the Face Landmarker's options."""
+    """What shapes the measures: `max_fps`, the tile widths and the Face Landmarker's options."""
 
-    fps: float = Field(gt=0)
+    max_fps: float = Field(gt=0)
     tile_width: int = Field(ge=2)
     motion_width: int = Field(ge=1)
     num_faces: int = Field(ge=1)

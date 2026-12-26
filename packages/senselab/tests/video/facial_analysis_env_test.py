@@ -133,7 +133,7 @@ def test_the_face_of_each_tile_is_measured(
 ) -> None:
     """Faces, their absence and the turn of the head are as drawn; one item and its twin in a batch are equal."""
     _, inputs = _tiles(real_worker, call)
-    measured = _by_tile(_run(real_worker, task, name, inputs, fps=float(FPS))[port])
+    measured = _by_tile(_run(real_worker, task, name, inputs, fps=str(FPS))[port])
     _check_faces(measured)
     if port == "affect":
         face = measured["T0"]
@@ -160,7 +160,7 @@ def test_the_measures_are_those_of_1x(
         ("video.face_landmarks", "mediapipe", "faces", "geometry"),
         ("video.facial_affect", "pyfeat", "affect", "affect"),
     ):
-        measured = _by_tile(_run(real_worker, task, name, inputs, fps=float(FPS))[port])
+        measured = _by_tile(_run(real_worker, task, name, inputs, fps=str(FPS))[port])
         for ours, theirs in zip(measured.values(), golden["items"], strict=True):
             columns = theirs[table]
             named = {n: next((c for c in (n, f"{n}_deg", f"bs_{n}") if c in columns), None) for n in ours}

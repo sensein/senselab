@@ -264,7 +264,7 @@ class _Tracks:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"faces": <intervals@3.0 wire form>}}` per item, or its typed fault."""
     settings = params["backend_params"]["settings"]
-    sampling = Sampling(params["fps"] or settings["fps"], settings["tile_width"])
+    sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]

@@ -17,7 +17,7 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 logic = pytest.mark.logic
 TASK = "video.face_landmarks"
@@ -108,7 +108,7 @@ def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]
 
 def _run(items: list[dict[str, Any]], model: Any = None, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     state = worker.load({"stub": True, "device": "cpu"}) if model is None else worker.State(model, StubFrames())
-    return worker.handle(state, items, {"fps": AVI_FPS, "backend_params": {"settings": SETTINGS}, **more})
+    return worker.handle(state, items, {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS}, **more})
 
 
 def _faces(result: dict[str, Any]) -> Intervals:
@@ -189,10 +189,11 @@ def test_no_tile_gives_no_row() -> None:
 
 
 @logic
-def test_no_rate_is_the_settings_rate() -> None:
-    """`fps` None reads the packaged rate: 8 frames of a second."""
+def test_with_no_rate_the_settings_cap_it_and_a_rate_that_does_not_divide_is_refused() -> None:
+    """At most 8 of 25 frames per second is every fourth, 7 of a second; 8 itself divides no 25 and is refused."""
     item = _item("a", [("T0", (0, 25 * STEP), (0, 0, 16, 16))], frames=25)
-    assert _faces(_run([item], fps=None)[0]).label.size == SETTINGS["fps"] == 8
+    assert _faces(_run([item], fps=None)[0]).label.size == 7 and SETTINGS["max_fps"] == 8
+    assert isinstance(_run([item], fps="8")[0]["error"], UnsupportedInput)
 
 
 @logic

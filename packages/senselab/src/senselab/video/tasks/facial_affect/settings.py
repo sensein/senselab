@@ -14,9 +14,9 @@ SETTINGS_SOURCE = "video/data/facial_affect.yaml"
 
 
 class AffectSettings(DeclaredParams):
-    """What shapes the measures: `fps`, `tile_width`, `batch_size` and `face_detection_threshold`."""
+    """What shapes the measures: `max_fps`, `tile_width`, `batch_size` and `face_detection_threshold`."""
 
-    fps: float = Field(gt=0)
+    max_fps: float = Field(gt=0)
     tile_width: int = Field(ge=2)
     batch_size: int = Field(ge=1)
     face_detection_threshold: float = Field(ge=0, le=1)
