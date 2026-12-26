@@ -133,6 +133,27 @@ stream += jcs_dumps({"end_ns": grid(end) - zero, "frames": stop - first})
 chunks = [chunk_digest(stream[i : i + DEFAULT_CHUNK_SIZE]) for i in range(0, len(stream), DEFAULT_CHUNK_SIZE)]
 print(content_root(DEFAULT_CHUNK_SIZE, chunks))
 """
+MAKE_LAYOUT = """
+import sys
+from fractions import Fraction
+
+import av
+import numpy
+
+path, layout = sys.argv[1:3]
+out = av.open(path, "w")
+stream = out.add_stream("ffv1", rate=25)
+stream.width, stream.height, stream.pix_fmt = 66, 48, layout
+for i in range(6):
+    ramp = numpy.arange(48 * 66 * 3).reshape(48, 66, 3) // 40 + 5 * i
+    frame = av.VideoFrame.from_ndarray(ramp.astype(numpy.uint8), format="rgb24")
+    frame.pts, frame.time_base = i, Fraction(1, 25)
+    for packet in stream.encode(frame):
+        out.mux(packet)
+for packet in stream.encode():
+    out.mux(packet)
+out.close()
+"""
 AUDIO_CASES = [("mp4", "libx264", "aac"), ("webm", "libvpx", "libopus"), ("mkv", "libx264", "pcm_s16le")]
 """Container, video codec and audio codec of each file the crop of a video's audio is checked on."""
 MAKE_AUDIO = """
@@ -508,6 +529,20 @@ def test_a_frame_of_any_size_and_layout_is_cut(real_worker: RealWorkers, tmp_pat
     _, mkv = _clips(_python(real_worker), tmp_path / "src", frames=6, size=(63, 47), pix_fmt="yuv444p")
     result = _crop(real_worker, mkv, _spans(mkv, (0, 3)))
     assert "outputs" in result, result.get("error")
+
+
+@pytest.mark.parametrize("layout", ["bgr0", "yuv420p10le", "yuv411p"])
+def test_a_layout_pyav_has_no_array_for_is_cut(real_worker: RealWorkers, tmp_path: Path, layout: str) -> None:
+    """RGB with an unused byte, 10-bit and 4:1:1 video are cut; a clip's root is that of its own frames."""
+    path = tmp_path / f"{layout}.mkv"
+    _in_env(_python(real_worker), MAKE_LAYOUT, str(path), layout)
+    video = video_io.open_video(path)
+    result = _crop(real_worker, video, _spans(video, (0, 3), (3, 6)))
+    assert "outputs" in result, result.get("error")
+    clips = result["outputs"]["clips"]
+    again = _crop(real_worker, video, _spans(video, (0, 3), (3, 6)))["outputs"]["clips"]
+    roots = [clip["frames_root"] for clip in clips]
+    assert len(set(roots)) == 2 and roots == [clip["frames_root"] for clip in again]
 
 
 @pytest.mark.parametrize("task", ["signal.crop", "signal.windows"])

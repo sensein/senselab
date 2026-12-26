@@ -40,6 +40,7 @@ __all__ = [
     "rgb_of",
     "native_rate",
     "sample",
+    "stored",
     "stride",
     "stride_or_refuse",
     "timeline_of",
@@ -49,6 +50,7 @@ NOT_ASCENDING = "the video's frames are not in time order, so their positions ar
 INT64 = "<q"
 """The struct format of a frame's time in the digested stream."""
 TIME_GRID_NS = 1_000_000  # invariant: the grid of `video-frames@6`, a millisecond
+BYTE_BITS = 8  # invariant: the bits of a byte
 EARLIEST_TICKS = -(1 << 62)  # invariant: a timestamp before any container's first packet, within int64
 
 Read = TypeVar("Read")
@@ -329,6 +331,28 @@ def reduced(width: int, height: int, long_side: int) -> tuple[int, int]:
     longest = max(width, height)
     even = [max(2, round(side * long_side / longest / 2) * 2) for side in (width, height)]
     return even[0], even[1]
+
+
+def stored(frame: Any) -> numpy.ndarray:  # noqa: ANN401 - a decoded frame
+    """Return the pixels of a decoded `frame` in its own layout: PyAV's array, or the planes' bytes where it has none.
+
+    The planes come in order, each row without the padding after its last pixel.
+    """
+    try:
+        return numpy.asarray(frame.to_ndarray())
+    except ValueError:  # PyAV converts some layouts only; reading the planes raises on a frame that holds none
+        return numpy.concatenate([_plane(frame, i) for i in range(len(frame.planes))])
+
+
+def _plane(frame: Any, index: int) -> numpy.ndarray:  # noqa: ANN401 - a decoded frame
+    """Return the bytes of plane `index` of `frame` without its rows' padding."""
+    plane, layout = frame.planes[index], frame.format
+    if len(frame.planes) == 1:
+        row = -(-plane.width * layout.padded_bits_per_pixel // BYTE_BITS)
+    else:
+        row = plane.width * sum(-(-c.bits // BYTE_BITS) for c in layout.components if c.plane == index)
+    rows = numpy.frombuffer(plane, numpy.uint8, plane.line_size * plane.height).reshape(plane.height, plane.line_size)
+    return rows[:, :row].reshape(-1)
 
 
 def rgb(frame: Any, long_side: int | None = None) -> numpy.ndarray:  # noqa: ANN401 - a decoded frame
@@ -697,7 +721,7 @@ def _spans_of(
                 if t >= hi:
                     return
                 if t >= lo:
-                    yield t, frame.format.name, (frame.width, frame.height), frame.to_ndarray()
+                    yield t, frame.format.name, (frame.width, frame.height), stored(frame)
 
         return digested(spans, frames()), found, origin
 

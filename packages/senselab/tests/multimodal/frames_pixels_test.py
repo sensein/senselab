@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -161,3 +162,47 @@ def test_a_visit_of_a_clip_shows_its_span_on_its_own_clock() -> None:
     seen, shown, line = _visited(wire_form(bound.model_copy(update={"stamp": video_io.stamp(bound.source)})))
     assert seen == [(i, i * STEP) for i in range(6)] and numpy.array_equal(shown, _rgb(video)[3:9])
     assert line.end_ns == 6 * STEP
+
+
+class _Plane(bytearray):
+    """A plane of `height` rows of `line_size` bytes, `width` pixels in each."""
+
+    def __init__(self, data: bytes, width: int, height: int, line_size: int) -> None:
+        super().__init__(data)
+        self.width, self.height, self.line_size = width, height, line_size
+
+
+def _unconverted(planes: list[_Plane], bits: int, components: list[tuple[int, int]]) -> SimpleNamespace:
+    """A frame of a layout PyAV has no array for; `components` are `(plane, bits)`."""
+
+    def to_ndarray() -> numpy.ndarray:
+        raise ValueError("Conversion to numpy array with format `x` is not yet supported")
+
+    layout = SimpleNamespace(
+        padded_bits_per_pixel=bits, components=[SimpleNamespace(plane=p, bits=b) for p, b in components]
+    )
+    return SimpleNamespace(planes=planes, format=layout, to_ndarray=to_ndarray)
+
+
+def test_a_layout_without_an_array_is_read_from_its_planes_without_the_padding() -> None:
+    """A packed layout, a 10-bit planar one and an interleaved chroma plane keep every pixel byte and no padding."""
+    packed = _Plane(bytes(range(20)), width=2, height=2, line_size=10)
+    components = [(0, 8), (0, 8), (0, 8)]
+    assert frames.stored(_unconverted([packed], 32, components)).tolist() == [*range(8), *range(10, 18)]
+    luma, chroma = _Plane(bytes(range(12)), 2, 2, 6), _Plane(bytes(range(100, 106)), 1, 1, 6)
+    planar = _unconverted([luma, chroma, chroma], 24, [(0, 10), (1, 10), (2, 10)])
+    assert frames.stored(planar).tolist() == [0, 1, 2, 3, 6, 7, 8, 9, 100, 101, 100, 101]
+    interleaved = _unconverted([luma, chroma], 24, [(0, 10), (1, 10), (1, 10)])
+    assert frames.stored(interleaved).tolist() == [0, 1, 2, 3, 6, 7, 8, 9, 100, 101, 102, 103]
+
+
+def test_a_layout_with_an_array_is_read_as_that_array() -> None:
+    """The bytes digested for a layout PyAV converts are its array's, so a clip's root keeps its value."""
+    pixels = numpy.arange(12, dtype=numpy.uint8).reshape(2, 2, 3)
+    assert frames.stored(SimpleNamespace(to_ndarray=lambda: pixels)) is pixels
+
+
+def test_a_frame_with_neither_an_array_nor_planes_raises() -> None:
+    """A frame whose pixels cannot be read is a fault, never an empty one."""
+    with pytest.raises(ValueError, match="at least one array"):
+        frames.stored(_unconverted([], 0, []))
