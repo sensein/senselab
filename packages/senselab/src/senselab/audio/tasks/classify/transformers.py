@@ -20,8 +20,9 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab._api.declarations import ClassifyParams
-from senselab.audio.tasks.classify.common import check_names, scores_wire
+from senselab.audio.tasks.classify.common import scores_wire
 from senselab.audio.tasks.item_audio import mono_item_samples
+from senselab.label_names import check_names
 from senselab.signal.tasks import series
 from senselab.signal.tasks.windows import WindowsParams, windows_of
 from senselab.transformers_classifier import (

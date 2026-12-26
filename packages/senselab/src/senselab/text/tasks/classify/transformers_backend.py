@@ -2,8 +2,8 @@
 
 from senselab_core.kernel.declare import backend
 
-from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
 from senselab.text.tasks.classify.transformers import EMOTION_MODEL, SENTIMENT_MODEL, WORKER_MODULE
+from senselab.transformers_host import TRANSFORMERS_HOST
 
 
 @backend(

@@ -9,7 +9,7 @@ from senselab.audio.tasks.embeddings.transformers import (
     WHISPER_MODEL,
     WORKER_MODULE,
 )
-from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
+from senselab.transformers_host import TRANSFORMERS_HOST
 
 
 @backend(

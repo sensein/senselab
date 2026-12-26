@@ -17,8 +17,8 @@ from senselab_core.kernel.signals import Text
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import injected, without_fault
 
-from senselab.audio.tasks.classify.common import check_names
 from senselab.item_faults import per_item
+from senselab.label_names import check_names
 from senselab.signal.tasks import series
 from senselab.text.tasks.classify.api import TextClassifyParams
 from senselab.transformers_classifier import State, apply_function, check_head, load_classifier, parameter_bytes

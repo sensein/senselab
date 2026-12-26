@@ -3,7 +3,7 @@
 from senselab_core.kernel.declare import backend
 
 from senselab.audio.tasks.forced_alignment.mms import LANGUAGES, MODEL_ID, WORKER_MODULE
-from senselab.audio.tasks.transformers_host import TRANSFORMERS_HOST
+from senselab.transformers_host import TRANSFORMERS_HOST
 
 
 @backend(

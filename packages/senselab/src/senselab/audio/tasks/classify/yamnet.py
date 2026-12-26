@@ -20,8 +20,9 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
-from senselab.audio.tasks.classify.common import check_names, scores_wire
+from senselab.audio.tasks.classify.common import scores_wire
 from senselab.item_faults import init_model, mono_samples
+from senselab.label_names import check_names
 
 WORKER_MODULE = "senselab.audio.tasks.classify.yamnet"
 MODEL_ID = "jh4574/yamnet"
