@@ -308,7 +308,8 @@ class TextSpans(Formatted):
     """Columnar labelled character spans `[start[i], end[i])` over the text whose content identity is `text`.
 
     Offsets count code points of the text's canonical content, of `length` code points, with
-    `0 <= start <= end <= length`; `score` is an optional finite score per span.
+    `0 <= start <= end <= length`; `score` is an optional finite score per span. No spans is a valid answer: none
+    was found, or the text had nothing to read.
     """
 
     format: FormatTag = "text-spans@1.0"
