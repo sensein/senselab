@@ -690,7 +690,7 @@ def test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes(
         rate = packaged_settings().max_fps
         assert found["rows"] == found["crops"] == len(boxes) * minutes * 60 * rate
         assert found["faces"] >= 0.9 * found["rows"], name
-        read = {"minutes": minutes, "file_bytes": path.stat().st_size, "video_frames": frames, "analysed_per_s": rate}
+        read = {"minutes": minutes, "file_bytes": path.stat().st_size, "video_frames": frames, "analyzed_per_s": rate}
         written.append({"run": name, "device": real_worker.device, **read, **found})
         Path(os.environ[MEMORY_FILE]).write_text(json.dumps(written, indent=1))
         print({k: v for k, v in written[-1].items() if k != "during"})

@@ -184,6 +184,7 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
         *_dict_arg(ports, "            "),
         "        )",
         "",
+        *([f'    @with_example("{spec.name}")'] if exemplified else []),
         *_signature("def __call__", ["self", *data], [], "Result", "    "),
         '        """Run this task on the inputs on a warm pool and return its one result."""',
         "        return self._run(",

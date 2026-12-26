@@ -65,11 +65,11 @@ class Rows:
         return numpy.frombuffer(self._per_sample, dtype=numpy.int64)
 
 
-class Analysed:
-    """What was read: the tile and the time span of each sample in time order, and the step between analysed frames."""
+class Analyzed:
+    """What was read: the tile and the time span of each sample in time order, and the step between analyzed frames."""
 
     def __init__(self, step_ns: int) -> None:
-        """Hold no sample; `step_ns` is the time between analysed frames."""
+        """Hold no sample; `step_ns` is the time between analyzed frames."""
         self.step_ns = step_ns
         self.tiles: list[Any] = []
         self._spans = array("q")
@@ -96,7 +96,7 @@ def each(
     tiles: Mapping[str, Any],
     sampling: Sampling,
     visit: Callable[[Sample, numpy.ndarray], None],
-) -> Analysed:
+) -> Analyzed:
     """Give `visit` the RGB crop of each tile on screen in each frame of `video` taken at the rate, in time order.
 
     The frames taken are those of `at_rate`. A row starts at its frame and lasts until the next frame taken, within its
@@ -113,7 +113,7 @@ def each(
     indices = at_rate(line, fps).frames
     times, step_ns = line.times_ns[indices], max(round(NS_PER_S / fps), line.step_ns)
     ends = numpy.append(times[1:], min(times[-1] + step_ns, line.end_ns))
-    found = Analysed(step_ns)
+    found = Analyzed(step_ns)
     shown: dict[int, list[Placement]] = {}
     seen_last: dict[tuple[Any, Box | None], int] = {}
     for place in rows:

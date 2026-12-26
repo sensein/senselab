@@ -1,4 +1,4 @@
-"""Worker of backend `mediapipe` of `video.face_landmarks`: an `intervals@3.0` row per tile and analysed frame.
+"""Worker of backend `mediapipe` of `video.face_landmarks`: an `intervals@3.0` row per tile and analyzed frame.
 
 Each tile is tracked by a landmarker of its own, one for each box it takes, made at the first frame it is seen there and
 closed after the last, so an item's result does not depend on the ones before it. `load` takes the pinned model in
@@ -34,7 +34,7 @@ DETECTOR_FILE = "face_detector.tflite"
 """The face detector inside `MODEL_FILE`, which the landmarker looks for faces with."""
 MESH = 478  # invariant: the points of the face mesh, iris included
 EYES = ((468, 33, 133), (473, 362, 263))
-"""The iris centre and the corners at the image's left and right of each eye, as points of the mesh."""
+"""The iris center and the corners at the image's left and right of each eye, as points of the mesh."""
 MOUTH = (13, 14, 78, 308)
 """The inner lips' top, bottom and the corners at the image's left and right, as points of the mesh."""
 BLENDSHAPES = (

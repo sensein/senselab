@@ -1,4 +1,4 @@
-"""`video.tile_frames`: which frames of a video are analysed for each tile, and the row each one gives."""
+"""`video.tile_frames`: which frames of a video are analyzed for each tile, and the row each one gives."""
 
 import tracemalloc
 from typing import Any
@@ -47,7 +47,7 @@ def test_each_tile_is_read_at_the_rate_during_its_rows_alone() -> None:
     assert found.step_ns == 2 * STEP
 
 
-def test_a_row_lasts_until_the_next_analysed_frame_or_its_tile_ends() -> None:
+def test_a_row_lasts_until_the_next_analyzed_frame_or_its_tile_ends() -> None:
     """Rows of one tile do not overlap, and none outlasts the tile or the video."""
     _, found = _read(_tiles(("T0", (0, 5 * STEP), (0, 0, 8, 8))), "25/2")
     assert (found.spans() // STEP).tolist() == [[0, 2], [2, 4], [4, 5]]
@@ -107,7 +107,7 @@ def test_uneven_frame_times_are_sampled_by_the_frames_own_times(fps: str | None)
     assert (found.spans() // ms).tolist() == [[0, 110], [110, 230], [230, 700], [700, 810], [810, 1000], [1000, 1050]]
 
 
-def test_a_video_shorter_than_a_period_is_analysed_at_its_first_frame() -> None:
+def test_a_video_shorter_than_a_period_is_analyzed_at_its_first_frame() -> None:
     """Three frames at one frame per second still give the first."""
     _, found = _read(_tiles(("T0", (0, 3 * STEP), (0, 0, 8, 8))), "1", frames=3)
     assert found.spans().tolist() == [[0, 3 * STEP]]

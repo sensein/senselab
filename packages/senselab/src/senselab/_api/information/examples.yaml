@@ -125,17 +125,21 @@ video.gaze: |
 
   import senselab as sl
 
-  # `faces` is the output of `sl.video.face_landmarks` for one person's camera.
+  # `faces` is the output of `sl.video.face_landmarks`. T0 is the tile of one person's camera.
   gaze = sl.video.gaze(faces).outputs["gaze"]
+  mine = gaze.label == "T0"
 
-  # The person is known to look at the camera for the first 10 seconds. Their median angles are the target.
-  known = gaze.start_ns < 10 * 1_000_000_000
-  pitch, yaw = (
-      float(numpy.nanmedian(gaze.values[known, gaze.value_names.index(name)])) for name in ("gaze_pitch", "gaze_yaw")
-  )
+  # A stretch in which this person is known to look at the camera: here the first 10 seconds.
+  stretch = mine & (gaze.start_ns < 10 * 1_000_000_000)
+  looks = gaze.values[stretch, :2]  # gaze_pitch, gaze_yaw
+  looks = looks[~numpy.isnan(looks).any(axis=1)]
+  if len(looks) < 40:  # 5 seconds at 8 frames a second
+      raise ValueError(f"a face was measured in only {len(looks)} frames of the stretch: choose another stretch")
+  pitch, yaw = numpy.median(looks, axis=0)
 
-  # Now a look at the camera from the same place scores near 1. A person who moves needs new values.
-  gaze = sl.video.gaze(faces, target_pitch_deg=pitch, target_yaw_deg=yaw).outputs["gaze"]
+  # Looks at the camera from the same place now score near 1. A person who moves needs a new stretch.
+  gaze = sl.video.gaze(faces, target_pitch_deg=float(pitch), target_yaw_deg=float(yaw)).outputs["gaze"]
+  toward_camera = gaze.values[mine, gaze.value_names.index("toward_camera")]
 video.facial_affect: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video

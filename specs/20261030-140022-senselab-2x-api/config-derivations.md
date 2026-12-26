@@ -2073,7 +2073,7 @@ one row from a name to a name.
 
 ## packages/senselab/src/senselab/video/data/tiles.yaml
 
-None of these values is fitted to labelled calls. "1.x prior" is a value 1.x's `data/defaults.yaml` or its spec gave with
+None of these values is fitted to labeled calls. "1.x prior" is a value 1.x's `data/defaults.yaml` or its spec gave with
 a reason, which is repeated here; "1.x literal" is a number 1.x had in code with no derivation. Both are inherited and
 unfitted. The two measurements quoted were made in 1.x, on synthetic clips.
 
@@ -2119,6 +2119,10 @@ tiles are what tell that view from the gallery.
 
 0.1, a 1.x literal.
 
+The confidence of a tile, and whether a frame shows the reference arrangement, are read against the tile as the layout step
+found it, before this step changes its size. 1.x reads them against the size after it, so a tile grown by up to a tenth both
+ways, an overlap of about 0.83 and less than `match_iou`, has confidence 0 there though every frame shows it.
+
 ### label_width_fraction
 
 0.30, a 1.x prior: a name label was about 0.21 of a 960 x 540 tile's width, and the rest is margin.
@@ -2143,7 +2147,7 @@ tiles are what tell that view from the gallery.
   on block edges was accepted.
 - `seam_percentile` 99, `seam_lags` 1 and 3, `seam_band_inset` 0.05: 1.x literals.
 - `face_width` 960, `face_min_fraction` 0.5 and `face_max_straddle` 0.2: 1.x priors with no reason given.
-- `face_scale_step` 1.1 and `face_neighbours` 5: 1.x literals.
+- `face_scale_step` 1.1 and `face_neighbors` 5: 1.x literals.
 - `face_gap_widths` 1.0: 1.x prior; groups of faces are apart by more than one median face.
 - `face_cell_aspects` 1.25 to 2.0: 1.x prior; 4:3 less 6 % to 16:9 and 12 %. It admits the 1.63 cells of one observed call
   and refuses to part two people who share one 16:9 camera, whose halves would be 0.89.
@@ -2212,7 +2216,8 @@ Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a
 
 -0.056 eye widths. 1.x's -0.10 is the near end of -0.10 to -0.17, where a level gaze sat in its development clip, the iris
 center being above the line of the corners. But 1.x divided a share of the tile's height by a share of its width, so its
-number held for that clip's tiles alone. Those are 952 x 536 pixels in 1.x's notes, and -0.10 x 536 / 952 = -0.056 in
+number held for that clip's tiles alone. Their size is not recorded, so 952 x 536 is assumed: 1.x's notes give it for the
+benchmark recording, not for this clip. Any 16:9 tile gives the same number, -0.10 x 536 / 952 = -0.056 in
 pixels both ways (-0.17 is -0.096). So the value is converted from 1.x's, not measured: the clip was not available to
 measure it again. Check: one photograph, its head level (within 3
 degrees), had -0.051 in a tile of 640 x 360 and -0.053 in one of 360 x 640; 1.x's formula gives -0.090 and -0.030.
@@ -2313,7 +2318,7 @@ fifth are almost equally alike, a tiny change of the features takes the other on
 photograph's call (90 faces of 20 units, 1800 choices) an H100 against a CPU, or against itself with deterministic settings
 and no TF32, moved the features by about 7e-4 and changed one or two choices: AU14 by 0.030 and AU28 by 0.018 in one
 clip's crops, AU14 by 0.033 in another's. The gaps between the fourth and the fifth were near 1e-5 or less. 1.x does the
-same. Were the other neighbour taken everywhere, the largest move would be 0.068 (AU05). The emotions, valence, arousal,
+same. Were the other neighbor taken everywhere, the largest move would be 0.068 (AU05). The emotions, valence, arousal,
 gaze and head angles do not read the action units. Two runs of one env on one H100 were equal.
 
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
@@ -2364,7 +2369,7 @@ as scaling the upright one does. An ordinary phone video has both, shared chroma
 A tracker is held open for 40 s and the process stays 5 s after it closes. MediaPipe 1.1.1 sends when it closes, and its
 captured report had entries near 30 s and 40 s. The kernel kills the process at the first IPv4 or IPv6 socket any of its
 code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. Sockets that were open
-before the filter are not covered. A second run opens one from C code towards 192.0.2.1, an address reserved for
+before the filter are not covered. A second run opens one from C code toward 192.0.2.1, an address reserved for
 documentation, and must be killed: that shows the filter catches one.
 
 ### The call
@@ -2415,7 +2420,7 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 chunks do, differs from growth by row. Each length runs in a process of its own, because a peak never falls. The packets of
 one 4.5 s call are repeated, so the content is the same at each length; both cameras stay on, as rows and crops need faces.
 The video has 10 frames a second and affect reads its packaged 2, so an hour of the call is 7200 frames and 14400 tiles, each with a
-face. Rows grow with the frames analysed and the tiles, and the reader's chunks with the size of the file, so both are
+face. Rows grow with the frames analyzed and the tiles, and the reader's chunks with the size of the file, so both are
 written down. The other four run for 3 minutes, as length did not change the GPU's figure: an upright phone video of 720 x
 1280 as one whole frame, which `tile_width` makes 480 x 854, 3.2 times the pixels of a tile of the call; the same with
 `batch_size` 64, which `batch_pixels` still holds to 5 tiles in a pass; a whole frame at `tile_width` 1280, where a pass is
@@ -2465,7 +2470,7 @@ bytes, and AU14 moved by 0.030 and AU28 by 0.018, each in one frame. With the st
 
 ## packages/senselab/src/senselab/video/tile_frames.py
 
-Peak memory of the landmark worker on a call of two tiles analysed at 10 frames a second, on an M1 with the network denied
+Peak memory of the landmark worker on a call of two tiles analyzed at 10 frames a second, on an M1 with the network denied
 (macOS physical footprint; two runs of each at 3 and 15 min, one at an hour):
 
 | Length (file) | Rows as lists of floats | Rows in one `array` |
@@ -2493,7 +2498,7 @@ pytest's default tolerance. `SETTINGS` and `PAIR` are inputs.
 
 ## packages/senselab/tests/video (tile_rows, tile_frames, face_landmarks, gaze and facial_affect tests)
 
-Their numbers are inputs, or values computed by hand from them: a 20 degree rotation, an iris a fifth of an eye off centre,
+Their numbers are inputs, or values computed by hand from them: a 20 degree rotation, an iris a fifth of an eye off center,
 faces of a set size, frames of the 25 fps synthetic video. The tolerances 1e-6 degrees and 1e-9 are for rounding in float64.
 A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames give 7; at most 2 is every 13th, so 2.
 1.2 times the size of the values is the room a growing `array` may take: CPython adds a sixteenth when it grows, and the rest is

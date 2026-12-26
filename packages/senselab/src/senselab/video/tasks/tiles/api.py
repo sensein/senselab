@@ -9,7 +9,7 @@ from senselab_core.kernel.results import Intervals
 class Tiles:
     """Find the fixed participant tiles of a video call recorded in gallery view, and when the layout differs.
 
-    `tiles` has one row per tile, labelled `T0`, `T1` and so on in reading order, over the whole video. Its columns are
+    `tiles` has one row per tile, labeled `T0`, `T1` and so on in reading order, over the whole video. Its columns are
     the tile's box in the video's pixels, inside its border (`x`, `y`, `width`, `height`), the box of the name label
     within the tile (`label_x`, `label_y`, `label_width`, `label_height`), a `confidence`, and which rule found the
     tile, one of them 1: `gutter` (dark lines or an image seam), `aspect_split` (faces in every cell of an equal grid),

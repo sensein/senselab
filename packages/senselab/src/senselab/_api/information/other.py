@@ -41,7 +41,7 @@ _TWO_PEOPLE = (
     "With two people in a tile, `video.face_landmarks` follows one face by default and `video.facial_affect` takes the "
     "largest, so they can measure different people in the same frame. A result's record counts the frames with more "
     "than one face (`frames_with_several_faces`); do not join the two by tile and time alone there, unless both took "
-    '`face="largest"`.'
+    '`face="largest"` and one face is clearly larger: each has the boxes of its own model.'
 )
 _CAMERAS = (
     "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes "
@@ -400,7 +400,7 @@ ABOUT: dict[str, About] = {
                 measures="Head pose and position, iris offset, mouth opening, movement and 52 expression scores of "
                 "the face in each tile, with the number of faces the model could find (`n_faces`).",
                 units=f"{_NS} on the video's clock; degrees, cm, and shares or scores without a unit.",
-                resolution="One row per tile and analysed frame: 8 frames a second unless you set `fps`, or every "
+                resolution="One row per tile and analyzed frame: 8 frames a second unless you set `fps`, or every "
                 "frame of a slower video.",
                 columns={"mediapipe": "senselab.video.tasks.face_landmarks.mediapipe:COLUMNS"},
             )
@@ -440,8 +440,8 @@ ABOUT: dict[str, About] = {
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
             "tile only.",
             _CAMERAS,
-            "The target applies to every row: for a call, run the task once per person's camera, on that tile's rows. "
-            "It runs no model.",
+            "The target applies to every row: for a call, run the task once per person's camera, and keep the rows of "
+            "that tile, as in the example. It runs no model.",
             "Do not compare people in different places by `toward_camera`: it depends on where the person sits. "
             "To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles over a stretch "
             "in which the person is known to look at the camera, as in the example. The angles do not change, and a "
@@ -460,7 +460,7 @@ ABOUT: dict[str, About] = {
                 "face in each tile, or of every face, with the number of faces found (`n_faces`).",
                 units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
                 "action units from 0 to 1, degrees.",
-                resolution="One row per tile and analysed frame: 2 frames a second unless you set `fps`, or every "
+                resolution="One row per tile and analyzed frame: 2 frames a second unless you set `fps`, or every "
                 "frame of a slower video.",
                 columns={"pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS"},
             )

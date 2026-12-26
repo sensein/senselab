@@ -78,7 +78,7 @@ class SplitSettings(DeclaredParams):
         gt=1,
         description="The step between the face sizes the detector looks for.",
     )
-    face_neighbours: int = Field(
+    face_neighbors: int = Field(
         ge=0,
         description="How many overlapping finds the detector needs for a face.",
     )

@@ -91,7 +91,7 @@ def test_two_places_of_one_tile_at_one_time_are_refused() -> None:
 
 
 def test_a_crop_is_a_copy_at_the_scale_with_the_label_blanked() -> None:
-    """The label takes the tile's mean colour and the frame is untouched."""
+    """The label takes the tile's mean color and the frame is untouched."""
     frame = numpy.zeros((50, 100, 3), dtype=numpy.uint8)
     frame[5:30, 10:60] = 100
     frame[25:30, 10:25] = 255
@@ -102,7 +102,7 @@ def test_a_crop_is_a_copy_at_the_scale_with_the_label_blanked() -> None:
     assert tile_rows.crop(frame, place._replace(box=None, label=None), 0.5).shape == frame.shape
 
 
-def test_the_label_takes_the_colour_1x_gives_it() -> None:
+def test_the_label_takes_the_color_1x_gives_it() -> None:
     """The mean of every eighth pixel of every eighth row, cut to a whole level: not the mean of all pixels."""
     frame = numpy.zeros((32, 32, 3), numpy.uint8)
     frame[::8, ::8] = 90

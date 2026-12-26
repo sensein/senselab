@@ -74,7 +74,7 @@ class HaarFaces:
                 region = numpy.ascontiguousarray(frame[y : y + h, x : x + w])
                 small = region if scale == 1 else cv2.resize(region, size, interpolation=cv2.INTER_AREA)
                 boxes = self._cascade.detectMultiScale(
-                    small, scaleFactor=settings["face_scale_step"], minNeighbors=settings["face_neighbours"]
+                    small, scaleFactor=settings["face_scale_step"], minNeighbors=settings["face_neighbors"]
                 )
                 found.append(
                     [(x + int(a / scale), y + int(b / scale), int(c / scale), int(d / scale)) for a, b, c, d in boxes]
@@ -143,7 +143,8 @@ def tiles_of(
         [t._replace(rect=rescaled(t.rect, large, size)) for t in split(detailed, inner, settings, faces_in)]
         for inner in (rescaled(p, size, large) for p in parents)
     ]
-    seen = [_with_children([rescaled(r, small, size) for r in rects], parents, children, match) for rects in found]
+    before = [rescaled(r, small, size) for r in coarse]
+    seen = [_with_children([rescaled(r, small, size) for r in rects], before, children, match) for rects in found]
     tiles = {t.rect: t for held in children for t in held}
     return [_scored(tiles[r], seen, match) for r in reading_order(list(tiles))], seen
 
@@ -159,10 +160,10 @@ def _scored(tile: Tile, seen: Sequence[Sequence[Rect]], match: float) -> Tile:
 def _with_children(
     rects: Sequence[Rect], parents: Sequence[Rect], children: Sequence[Sequence[Tile]], match: float
 ) -> list[Rect]:
-    """Return `rects` with each that is a split parent replaced by its tiles, in reading order."""
+    """Return `rects` with each that is one of `parents` replaced by its tiles, in reading order."""
     out: list[Rect] = []
     for rect in rects:
-        of = (c for p, c in zip(parents, children, strict=True) if len(c) > 1 and iou(rect, p) >= match)
+        of = (c for p, c in zip(parents, children, strict=True) if iou(rect, p) >= match)
         held = next(of, None)
         out += [rect] if held is None else [t.rect for t in held]
     return reading_order(out)

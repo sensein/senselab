@@ -1,4 +1,4 @@
-"""`video.face_landmarks` and its backend `mediapipe`: the measures of a face, and a row per tile and analysed frame."""
+"""`video.face_landmarks` and its backend `mediapipe`: the measures of a face, and a row per tile and analyzed frame."""
 
 import importlib.metadata
 from collections.abc import Sequence
@@ -45,7 +45,7 @@ def _rotation(axis: int, degrees: float) -> numpy.ndarray:
 
 
 def _points(iris: tuple[float, float] = (0.0, 0.0), gap: float = 0.0) -> numpy.ndarray:
-    """A mesh whose eyes are 0.1 wide with the iris `iris` eye widths off centre, and a mouth 0.2 wide open `gap`."""
+    """A mesh whose eyes are 0.1 wide with the iris `iris` eye widths off center, and a mouth 0.2 wide open `gap`."""
     points = numpy.full((478, 3), 0.5)
     for eye, x in ((worker.EYES[0], 0.3), (worker.EYES[1], 0.6)):
         points[eye[1]], points[eye[2]] = (x, 0.4, 0), (x + 0.1, 0.4, 0)
@@ -153,7 +153,7 @@ def _column(out: Intervals, name: str) -> list[float]:
 
 
 @logic
-def test_a_frame_with_no_face_is_a_row_and_a_frame_not_analysed_is_none() -> None:
+def test_a_frame_with_no_face_is_a_row_and_a_frame_not_analyzed_is_none() -> None:
     """A row with `face_present` 0 has its counts and motion, every measure missing; an unread frame has no row."""
     out = _faces(_run([_item("a", [("T0", (0, 3 * STEP), (0, 0, 16, 16))])], _Model([1, 0, 2]))[0])
     assert (out.start_ns // STEP).tolist() == [0, 1, 2] and out.label.tolist() == ["T0"] * 3
@@ -288,7 +288,7 @@ def test_two_frames_within_a_millisecond_have_two_times() -> None:
 
 @logic
 def test_a_failed_item_closes_its_trackers_and_faults_alone() -> None:
-    """A tracker that runs out of script faults its item; the next item is analysed."""
+    """A tracker that runs out of script faults its item; the next item is analyzed."""
     _Tracker.made.clear()
     tile = [("T0", (0, 2 * STEP), (0, 0, 16, 16))]
     results = _run([_item("a", tile), _item("b", [("T0", (0, STEP), (0, 0, 16, 16))])], _Model([1]))
@@ -297,7 +297,7 @@ def test_a_failed_item_closes_its_trackers_and_faults_alone() -> None:
 
 @logic
 def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
-    """The stub honours an injected failure; a model with other blendshapes than the columns is refused."""
+    """The stub honors an injected failure; a model with other blendshapes than the columns is refused."""
     [result] = _run([_item("a", [])], None, **{FAULT_KEY: {"fail_items": ["a"]}})
     assert isinstance(result["error"], ContentFault)
     with pytest.raises(ValueError, match="blendshapes"):

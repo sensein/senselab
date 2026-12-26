@@ -68,8 +68,8 @@ def _grids(rect: Rect, settings: Settings) -> list[tuple[int, int]]:
 
 def _z(values: numpy.ndarray) -> numpy.ndarray:
     """Return `values` in robust standard units about their median."""
-    centre = numpy.median(values)
-    return numpy.asarray((values - centre) / (MAD_TO_SIGMA * numpy.median(numpy.abs(values - centre)) + FLAT))
+    center = numpy.median(values)
+    return numpy.asarray((values - center) / (MAD_TO_SIGMA * numpy.median(numpy.abs(values - center)) + FLAT))
 
 
 def seam_scores(region: numpy.ndarray, lags: Sequence[int]) -> numpy.ndarray:
@@ -181,8 +181,8 @@ def _seam_cells(frames: Frames, rect: Rect, grid: tuple[int, int], settings: Set
     return [Tile((a, c, b - a, d - c), "gutter", confidence) for c, d in down[0] for a, b in across[0]]
 
 
-def _centres(faces: Faces, rect: Rect) -> numpy.ndarray:
-    """Return a row `(centre x, centre y, half width, half height, frame)` per face whose centre is in `rect`."""
+def _centers(faces: Faces, rect: Rect) -> numpy.ndarray:
+    """Return a row `(center x, center y, half width, half height, frame)` per face whose center is in `rect`."""
     x, y, w, h = rect
     rows = [(fx + fw / 2, fy + fh / 2, fw / 2, fh / 2, i) for i, f in enumerate(faces) for fx, fy, fw, fh in f]
     found = numpy.asarray(rows, dtype=numpy.float64).reshape(-1, 5)
@@ -190,17 +190,17 @@ def _centres(faces: Faces, rect: Rect) -> numpy.ndarray:
     return found[inside]
 
 
-def _crossing(centres: numpy.ndarray, halves: numpy.ndarray, lines: Sequence[float]) -> numpy.ndarray:
-    """Return whether each face, `halves` either side of its centre, has one of `lines` through it."""
+def _crossing(centers: numpy.ndarray, halves: numpy.ndarray, lines: Sequence[float]) -> numpy.ndarray:
+    """Return whether each face, `halves` either side of its center, has one of `lines` through it."""
     at = numpy.asarray(lines, dtype=numpy.float64)[None, :]
-    return numpy.asarray((numpy.abs(centres[:, None] - at) < halves[:, None]).any(axis=1))
+    return numpy.asarray((numpy.abs(centers[:, None] - at) < halves[:, None]).any(axis=1))
 
 
 def _face_cells(faces: Faces, rect: Rect, grid: tuple[int, int], settings: Settings) -> list[Tile] | None:
     """Return the equal cells of `grid` when each holds a face in enough frames and few faces cross a line, or None."""
     x, y, w, h = rect
     columns, rows = grid
-    found = _centres(faces, rect)
+    found = _centers(faces, rect)
     if not found.size:
         return None
     xs = [x + round(i * w / columns) for i in range(columns + 1)]
@@ -221,10 +221,10 @@ def _face_cells(faces: Faces, rect: Rect, grid: tuple[int, int], settings: Setti
 
 def _face_groups(frames: Frames, faces: Faces, rect: Rect, settings: Settings) -> list[Tile] | None:
     """Return `rect` cut between groups of faces that stay apart from left to right, else from top to bottom."""
-    if cells := _face_columns(frames, _centres(faces, rect), rect, settings, turned=False):
+    if cells := _face_columns(frames, _centers(faces, rect), rect, settings, turned=False):
         return cells
     turned, across = _turned(frames, rect)
-    found = _centres(faces, rect)[:, [1, 0, 3, 2, 4]]
+    found = _centers(faces, rect)[:, [1, 0, 3, 2, 4]]
     return _face_columns(turned, found, across, settings, turned=True)
 
 
@@ -233,18 +233,18 @@ def _face_columns(
 ) -> list[Tile] | None:
     """Return `rect` cut into columns between the groups of the faces `found`, or None.
 
-    Faces part where consecutive centres are further apart than the set number of face widths; a group counts when it
+    Faces part where consecutive centers are further apart than the set number of face widths; a group counts when it
     has a face in enough frames. The cut is at a seam in the gap when there is one, else midway between the groups'
-    median centres.
+    median centers.
     """
     rules = settings["split"]
     if not found.size:
         return None
     x, y, w, h = rect
     found = found[numpy.argsort(found[:, 0], kind="stable")]
-    centres, halves = found[:, 0], found[:, 2]
+    centers, halves = found[:, 0], found[:, 2]
     widest = rules["face_gap_widths"] * 2 * float(numpy.median(halves))
-    groups = numpy.split(found, numpy.flatnonzero(numpy.diff(centres) > widest) + 1)
+    groups = numpy.split(found, numpy.flatnonzero(numpy.diff(centers) > widest) + 1)
     support = [numpy.unique(g[:, 4]).size / len(frames) for g in groups]
     kept = [(g, s) for g, s in zip(groups, support, strict=True) if s >= rules["face_min_fraction"]]
     if len(kept) <= 1:
@@ -253,7 +253,7 @@ def _face_columns(
     spans = _spans(x, w, cuts)
     low, high = rules["face_cell_aspects"]
     shapes = [(h, b - a) if turned else (b - a, h) for a, b in spans]
-    straddle = float(_crossing(centres, halves, [(a + b) / 2 for a, b in cuts]).mean())
+    straddle = float(_crossing(centers, halves, [(a + b) / 2 for a, b in cuts]).mean())
     if straddle > rules["face_max_straddle"] or not all(low <= cw / max(ch, 1) <= high for cw, ch in shapes):
         return None
     confidence = min(s for _, s in kept) * (1 - straddle)

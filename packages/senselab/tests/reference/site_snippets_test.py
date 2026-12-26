@@ -134,20 +134,19 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
     return ResultSet([*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)])
 
 
-SAMPLE_COLUMNS = {("video.gaze", "gaze"): ("gaze_pitch", "gaze_yaw", "toward_camera")}
-"""The value columns a sample output carries, for an output whose example reads them by name."""
-
-
-def _with_columns(sample: Intervals, names: tuple[str, ...]) -> Intervals:
-    """Return `sample` with its one value column under each of `names`."""
-    assert sample.values is not None
-    fields = {name: getattr(sample, name) for name in type(sample).model_fields}
-    fields |= {
-        "value_names": names,
-        "value_units": ("1",) * len(names),
-        "values": numpy.repeat(sample.values, len(names), axis=1),
-    }
-    return Intervals(**fields)
+SAMPLES = {
+    ("video.gaze", "gaze"): Intervals(
+        start_ns=numpy.arange(80, dtype=numpy.int64) * 125_000_000,
+        end_ns=numpy.arange(1, 81, dtype=numpy.int64) * 125_000_000,
+        label=numpy.array(["T0"] * 80),
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
+        value_units=("deg", "deg", "1"),
+        values=numpy.zeros((80, 3)),
+    )
+}
+"""The sample output of a task whose example reads rows and columns that a contract value does not have."""
 
 
 class _Called:
@@ -176,9 +175,7 @@ class _Called:
             wire = WIRE_INPUTS[kind]("a", port)
             if clock is not None and isinstance(wire, dict) and "anchor" not in wire:
                 wire = _on_clock(wire, clock)
-            value = _value(wire)
-            names = SAMPLE_COLUMNS.get((task, port))
-            self.outputs[port] = value if names is None else _with_columns(value, names)
+            self.outputs[port] = SAMPLES.get((task, port)) or _value(wire)
 
     def __getattr__(self, name: str) -> "_Result":
         return _Result()

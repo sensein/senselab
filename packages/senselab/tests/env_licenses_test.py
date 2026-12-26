@@ -92,6 +92,7 @@ REFUSED = {("vllm-video", "torch")}
 """The records that the policy of their env does not allow yet."""
 
 
+# Reads the `*.txt` locks only: the conda env `ffmpeg` (`*.pixi.lock`) has no entry in the policy and is left out.
 @pytest.mark.contract
 @pytest.mark.parametrize("env", sorted(p.stem for p in LOCKS.glob("*.txt")))
 def test_the_policy_allows_each_record_of_an_env_and_says_the_same(env: str) -> None:

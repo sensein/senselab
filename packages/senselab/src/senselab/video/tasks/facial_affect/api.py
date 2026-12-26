@@ -17,9 +17,9 @@ class FacialAffect:
     """Score the expression of a face in each tile of a video: emotions, valence, arousal, action units.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
-    without a box being the whole frame. `affect` has a row per tile and analysed frame, labelled by the tile, from the
+    without a box being the whole frame. `affect` has a row per tile and analyzed frame, labeled by the tile, from the
     frame's time to the next one's. A tile with no face found is a row with `face_present` 0 and its measures missing
-    (NaN); a frame that was not analysed has no row. The frames looked at are the first at or after each instant of the
+    (NaN); a frame that was not analyzed has no row. The frames looked at are the first at or after each instant of the
     rate `fps`, 2 frames a second when none is given, or every frame of a slower video.
 
     `face` says which face is measured: the largest in each frame, or each (`all`), when rows of a tile overlap in time.
@@ -28,14 +28,16 @@ class FacialAffect:
     frame. Whenever a result under the default has frames with more than one face in a tile, its record says in how many
     (`frames_with_several_faces`, under `senselab:validation`), also when `largest` was asked for. In those frames the
     expression here and the head pose there can be of two people, so do not join the two results by tile and time alone,
-    unless both took the `largest`. With `largest` in both tasks they take the same face of a tile when both find it.
+    unless both took the `largest`. With `largest` in both tasks they take the same face of a tile when both find it and
+    one is clearly larger. Each task has the boxes of its own model, so of two nearly equal faces they can take
+    different ones.
 
     The columns are `face_present`, `n_faces`, `face` (the rank of the measured one by the longer side of its box in
     pixels, 0 the largest; a rank is not a person), `face_score` (the detector's, 0 to 1), the box of the square crop
     the face was read from as shares of the tile's sides, `head_pitch` (up), `head_yaw` (to the person's right),
     `head_roll` (to their right), `gaze_pitch` (up) and `gaze_yaw` (to the person's right) in degrees, the probabilities
     of seven emotions, which sum to 1, `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS
-    number, 0 to 1. They score what a face shows, as raters labelled other faces; they do not measure what a person
+    number, 0 to 1. They score what a face shows, as raters labeled other faces; they do not measure what a person
     feels.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
@@ -76,9 +78,10 @@ class FacialAffect:
 
     Limit: memory grows slowly with the size of the video's file, and hardly with its length. The worker took 2.4 GB of
     main memory for two tiles of 3 minutes on a computer with an H100 and 2.6 GB for an hour, nearly all of it the
-    models; up to 0.2 GB is the file being read. The GPU held 1.8 GB at both, and one with less is not used. It follows
-    the pixels of a pass, at most `batch_pixels`, whatever the shape of the tiles: raise that setting and it takes more.
-    On a CPU alone, 3 minutes took 1.7 GB; an hour was not measured there.
+    models; up to 0.2 GB is the file being read. The GPU held 1.8 GB at both, and one with less is not used. A pass
+    holds at most `batch_pixels` pixels: raise that setting and it takes more. On a CPU alone, 3 minutes took 1.7 GB; an
+    hour was not measured there. With tiles of two sizes more main memory is in use: on a Mac 2.9 GB for 3 minutes,
+    where one size took 1.9.
     """
 
     inputs = {"video": Video, "tiles": Intervals}

@@ -100,7 +100,7 @@ def _rect(sides: Sequence[float] | numpy.ndarray) -> Rect:
 
 
 def refined(frames: Sequence[numpy.ndarray], coarse: Sequence[Rect], settings: Settings) -> list[Rect]:
-    """Return `coarse` with extents read on the per-pixel maximum of `frames`, all of that layout, and equalised.
+    """Return `coarse` with extents read on the per-pixel maximum of `frames`, all of that layout, and equalized.
 
     A tile whose own content is dark at an edge in one frame is lit there in another, so only canvas stays dark.
     """

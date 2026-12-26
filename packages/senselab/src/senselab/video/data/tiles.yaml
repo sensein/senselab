@@ -28,7 +28,7 @@ split:
   seam_band_inset: 0.05
   face_width: 960
   face_scale_step: 1.1
-  face_neighbours: 5
+  face_neighbors: 5
   face_min_fraction: 0.5
   face_max_straddle: 0.2
   face_gap_widths: 1.0

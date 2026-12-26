@@ -637,6 +637,7 @@ class audio:
                 },
             )
 
+        @with_example("audio.speaker_enrollment")
         def __call__(
             self,
             embeddings: object,
@@ -797,6 +798,7 @@ class audio:
                 },
             )
 
+        @with_example("audio.embedding_mean")
         def __call__(
             self,
             embeddings: object,
@@ -3336,6 +3338,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.place")
         def __call__(
             self,
             elements: object | Absent,
@@ -3427,6 +3430,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.merge_windows")
         def __call__(
             self,
             elements: object | Absent,
@@ -3955,6 +3959,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.spans")
         def __call__(
             self,
             spans: object,
@@ -4613,6 +4618,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.detect_peaks")
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
@@ -6159,6 +6165,7 @@ class video:
                 },
             )
 
+        @with_example("video.face_landmarks")
         def __call__(
             self,
             video: Video | str | PathLike[str],
@@ -6264,6 +6271,7 @@ class video:
                 },
             )
 
+        @with_example("video.gaze")
         def __call__(
             self,
             faces: Intervals | str | PathLike[str],
@@ -6362,6 +6370,7 @@ class video:
                 },
             )
 
+        @with_example("video.facial_affect")
         def __call__(
             self,
             video: Video | str | PathLike[str],

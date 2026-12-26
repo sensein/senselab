@@ -77,14 +77,8 @@ def test_the_score_is_highest_at_the_target() -> None:
     assert _looks(row)[0, 2] == pytest.approx(numpy.exp(-0.625))
 
 
-@logic
-def test_the_example_scores_known_looks_from_one_place_near_1(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The packaged example takes its target from the first 10 seconds; the rows after it do not move the target."""
-    rows = [(-8.0 + d, -17.0 - d, 0.02, LEVEL) for d in (-1.0, 0.0, 1.0)]
-    seconds = numpy.array([0, 5, 9, 10, 20], dtype=numpy.int64) * 1_000_000_000
-    faces = _faces([*rows, rows[1], (0.0, 25.0, 0.0, LEVEL)]).model_copy(
-        update={"start_ns": seconds, "end_ns": seconds + 100}
-    )
+def _example(faces: Intervals, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Run the packaged example on `faces` and return its names."""
 
     def call(faces: Intervals, **params: Any) -> SimpleNamespace:  # noqa: ANN401
         return SimpleNamespace(outputs={"gaze": gaze.gaze_of(faces, gaze.GazeParams(**params))})
@@ -92,8 +86,39 @@ def test_the_example_scores_known_looks_from_one_place_near_1(monkeypatch: pytes
     monkeypatch.setitem(sys.modules, "senselab", SimpleNamespace(video=SimpleNamespace(gaze=call)))
     names: dict[str, Any] = {"faces": faces}
     exec(ABOUT["video.gaze"].example, names)  # noqa: S102 - the package's own example
-    assert _looks(rows)[1, 2] < 0.2
-    assert names["gaze"].values[:, 2] == pytest.approx([0.99, 1, 0.99, 1, 0], abs=0.01)
+    return names
+
+
+def _call_of_two(measured: int) -> Intervals:
+    """12 seconds of two tiles at 8 frames a second: T0 looks at the camera from the side, and away after 10 seconds.
+
+    T0 has a face in the first `measured` frames of the 80 of the stretch, and in all after it.
+    """
+    look, away = (-8.0, -17.0, 0.02, LEVEL), (0.0, 25.0, 0.0, LEVEL)
+    none = (numpy.nan,) * 4
+    person = [(look if i < measured else none) if i < 80 else away for i in range(96)]
+    rows = [row for mine in person for row in (mine, (5.0, 40.0, 0.0, LEVEL))]
+    starts = numpy.repeat(numpy.arange(96, dtype=numpy.int64) * 125_000_000, 2)
+    return _faces(rows).model_copy(
+        update={"start_ns": starts, "end_ns": starts + 125_000_000, "label": numpy.array(["T0", "T1"] * 96)}
+    )
+
+
+@logic
+def test_the_example_scores_known_looks_from_one_place_near_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The target is that of the one tile in the stretch: neither the other tile nor the rows after it move it."""
+    faces = _call_of_two(80)
+    toward = _example(faces, monkeypatch)["toward_camera"]
+    assert toward == pytest.approx([1] * 80 + [0] * 16, abs=0.01)
+    assert _looks([(-8.0, -17.0, 0.02, LEVEL)])[0, 2] < 0.2
+
+
+@logic
+@pytest.mark.parametrize("measured", [0, 1, 39])
+def test_the_example_refuses_a_stretch_with_too_few_faces(measured: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No face, one blink or under 5 seconds of faces is no target."""
+    with pytest.raises(ValueError, match=f"in only {measured} frames of the stretch: choose another"):
+        _example(_call_of_two(measured), monkeypatch)
 
 
 @logic

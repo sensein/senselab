@@ -16,7 +16,7 @@ TILE_ROWS = ("senselab.video.tile_rows", "senselab.video.tasks.rows", "senselab.
 BOX = ("x", "y", "width", "height")
 LABEL_BOX = ("label_x", "label_y", "label_width", "label_height")
 FILL_STRIDE = 8
-"""The step, in pixels each way, of the pixels whose mean colour a blanked label takes."""
+"""The step, in pixels each way, of the pixels whose mean color a blanked label takes."""
 Box = tuple[int, int, int, int]
 """A rectangle `(x, y, width, height)` in pixels."""
 

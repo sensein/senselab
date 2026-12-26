@@ -73,8 +73,8 @@ def test_a_strip_narrower_than_the_smallest_tile_is_none() -> None:
 
 
 @logic
-def test_a_tile_within_the_tolerance_of_the_largest_is_grown_about_its_centre() -> None:
-    """A letterboxed tile takes its neighbour's size; one much smaller, a thumbnail, keeps its own."""
+def test_a_tile_within_the_tolerance_of_the_largest_is_grown_about_its_center() -> None:
+    """A letterboxed tile takes its neighbor's size; one much smaller, a thumbnail, keeps its own."""
     assert gutters.equalized([(2, 90, 316, 178), (322, 98, 316, 162)], (640, 360), 0.1)[1] == (322, 90, 316, 178)
     assert gutters.equalized([(2, 90, 316, 178), (322, 98, 100, 60)], (640, 360), 0.1)[1] == (322, 98, 100, 60)
 
@@ -83,14 +83,18 @@ NARROWER: dict[str, list[Rect]] = {
     "right": [(0, 182, 636, 356), (680, 182, 600, 356)],
     "left": [(0, 182, 600, 356), (644, 182, 636, 356)],
     "lower": [(300, 0, 636, 356), (300, 390, 636, 330)],
+    "all sides": [(0, 182, 636, 356), (680, 197, 580, 326)],
 }
-"""Lit areas of calls of 1280 x 720 in which one tile has a dark strip on the side of the other."""
+"""Lit areas of calls of 1280 x 720 in which one tile is darker at a side, or at all of them, than the other."""
 
 
 @logic
 @pytest.mark.parametrize("name", sorted(NARROWER))
-def test_a_tile_grown_to_its_neighbour_stays_in_the_frame(name: str) -> None:
-    """A tile whose content is dark at one side has its neighbour's size again, and no part of it past an edge."""
+def test_a_tile_grown_to_its_neighbor_stays_in_the_frame(name: str) -> None:
+    """A tile whose content is dark at one side has its neighbor's size again, and no part of it past an edge.
+
+    Every frame shows it, so its confidence is 1 and every arrangement is the reference.
+    """
     lit = NARROWER[name]
     images = []
     for seed in range(gallery.FRAMES):
@@ -100,7 +104,9 @@ def test_a_tile_grown_to_its_neighbour_stays_in_the_frame(name: str) -> None:
             image[y : y + h, x : x + w] = numpy.clip(noise.normal(130, 30, (h, w)), 0, 255)
         images.append(image)
     small = [i.reshape(360, 2, 640, 2).mean(axis=(1, 3)).astype(numpy.uint8) for i in images]
-    tiles, _ = opencv.tiles_of(small, images, (1280, 720), SETTINGS, opencv.no_faces)
+    tiles, seen = opencv.tiles_of(small, images, (1280, 720), SETTINGS, opencv.no_faces)
+    assert [t.confidence for t in tiles] == [1, 1]
+    assert all(gutters.kind_of(rects, [t.rect for t in tiles], SETTINGS["match_iou"]) == "reference" for rects in seen)
     size = tuple(max(r[side] for r in lit) for side in (2, 3))
     assert [t.rect[2:] for t in tiles] == [size, size]
     for tile, (x, y, w, h) in zip(tiles, lit, strict=True):

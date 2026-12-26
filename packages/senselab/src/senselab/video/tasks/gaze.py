@@ -54,15 +54,17 @@ class GazeParams(TaskParams):
     target_pitch_deg: float | None = Field(
         default=None,
         allow_inf_nan=False,
-        description="The `gaze_pitch` of a look at the camera, in degrees up, such as its median over a stretch of "
-        "known looks at the camera from the same place; None: the packaged value.",
+        description="The `gaze_pitch` of a look at the camera, in degrees up; None: the packaged value. "
+        "It depends on where the person sits: take the median over a stretch of known looks at the camera from that "
+        "place, and again when the person moves.",
         examples=[10.0],
     )
     target_yaw_deg: float | None = Field(
         default=None,
         allow_inf_nan=False,
-        description="The `gaze_yaw` of a look at the camera, in degrees to the person's right, such as its median over "
-        "a stretch of known looks at the camera from the same place; None: the packaged value.",
+        description="The `gaze_yaw` of a look at the camera, in degrees to the person's right; None: the "
+        "packaged value. It depends on where the person sits: take the median over a stretch of known looks at the "
+        "camera from that place, and again when the person moves.",
         examples=[-5.0],
     )
 
@@ -79,14 +81,14 @@ class Gaze:
 
     The estimate is not calibrated, to a person or a camera, and none of its constants is fitted or from a paper.
     `eye_gain_deg` 60 is 1.x's reasoning that the iris moves a quarter of an eye width over 15 degrees, for which it
-    gives no source. `eye_vertical_neutral` -0.056 is what a level gaze showed in one video. 1.x gives no reason for
-    `sigma_deg` 10. So read `toward_camera` as a ranking within one tile, and set the constants when a known gaze was
-    recorded.
+    gives no source. `eye_vertical_neutral` -0.056 is converted from 1.x's -0.10, which its author read off one video;
+    it was not measured again. 1.x gives no reason for `sigma_deg` 10. So read `toward_camera` as a ranking within one
+    tile, and set the constants when a known gaze was recorded.
 
     Each tile is one camera's picture, and each person looks at a screen of their own: do not compare the angles or the
     score between tiles, and do not conclude that two people look at each other. The constants and the target apply to
-    every row, so for a call run this task once per person's camera, on that tile's rows; it runs no model. The tiles
-    share the recording's clock, but each picture came with a delay of its own, which is not known.
+    every row, so for a call run this task once per person's camera, and keep the rows of that tile; it runs no model.
+    The tiles share the recording's clock, but each picture came with a delay of its own, which is not known.
 
     Limit: `toward_camera` depends on where the person sits. The head's angles hold about half of the direction from the
     camera to the face, so someone 20 degrees off the middle of the picture who looks at the camera scores about 0.6 at

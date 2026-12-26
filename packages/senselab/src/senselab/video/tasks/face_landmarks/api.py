@@ -17,9 +17,9 @@ class FaceLandmarks:
     """Measure the face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
-    without a box being the whole frame. `faces` has a row per tile and analysed frame, labelled by the tile, from the
+    without a box being the whole frame. `faces` has a row per tile and analyzed frame, labeled by the tile, from the
     frame's time to the next one's. A tile with no face measured is a row with `face_present` 0 and its measures missing
-    (NaN); a frame that was not analysed has no row. The frames looked at are the first at or after each instant of the
+    (NaN); a frame that was not analyzed has no row. The frames looked at are the first at or after each instant of the
     rate `fps`, 8 frames a second when none is given, or every frame of a slower video.
 
     `face` says which face is measured. By default it is the one the model follows (`tracked`), smoothed over time: it
@@ -30,7 +30,9 @@ class FaceLandmarks:
     `senselab:validation`). In those frames the head pose here and the expression there can be of two people, so do not
     join the two results by tile and time alone. A result without that count can still have two people in view: a face
     the model could not find is not counted. With `largest` in both tasks they take the same face of a tile when both
-    find it: this model misses small faces that the other finds, as said below, and looks for at most `num_faces` (2).
+    find it and one is clearly larger. Each task has the boxes of its own model, so of two nearly equal faces they can
+    take different ones. And this model misses small faces that the other finds, as said below, and looks for at most
+    `num_faces` (2).
 
     The columns are `face_present`; `n_faces`, the number of faces the model could find in the tile, measured or not, so
     that 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `face`, the rank of

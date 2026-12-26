@@ -1,4 +1,4 @@
-"""Worker of backend `pyfeat` of `video.facial_affect`: an `intervals@3.0` row per tile and analysed frame.
+"""Worker of backend `pyfeat` of `video.facial_affect`: an `intervals@3.0` row per tile and analyzed frame.
 
 `load` takes the pinned multitask model in `init["model"]`, or `"stub": True` for the stub model and frame reader, and
 builds it at once beside the pinned face detector `DETECTOR`; `handle` takes the settings in
