@@ -795,10 +795,38 @@ def _drifting(audio: Audio) -> Audio:
     return _two_named(audio) if len(_CALLS) % 2 else audio
 
 
-def _formed_task(form: str) -> TaskSpec:
-    ports = {"pair": "Audio", "whole": "Audio"}
-    fields = {"name": "t.formed", "inputs": ports, "input_forms": {"pair": f"{__name__}:{form}"}}
+def _constant(audio: Audio) -> Audio:  # noqa: ARG001 - a form that ignores its input
+    """Return one fixed audio whatever the input: a form that makes every item the same."""
+    fixed = from_wire_form(contracts._audio("fixed", "pair"))  # noqa: SLF001
+    assert isinstance(fixed, Audio)
+    return fixed
+
+
+def _formed_task(form: str, ports: dict[str, str] | None = None, port: str = "pair") -> TaskSpec:
+    inputs = ports or {"pair": "Audio", "whole": "Audio"}
+    fields = {"name": "t.formed", "inputs": inputs, "input_forms": {port: f"{__name__}:{form}"}}
     return _registry(fields, {"task": "t.formed"}).tasks()[0]
+
+
+@pytest.mark.logic
+def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
+    """The audio of one recording with a video is as long as the video, and then in the form its port declares."""
+    spec = _formed_task("_two_named", {"video": "Video", "audio": "Audio"}, "audio")
+    for item in [*contract_items(spec), *contracts._batch_items(spec, 3, None)]:  # noqa: SLF001
+        audio = from_wire_form(item["inputs"]["audio"])
+        assert isinstance(audio, Audio) and [c.name for c in audio.channels] == ["left", "right"]
+        frames = contracts.video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+
+
+@pytest.mark.logic
+def test_a_form_that_makes_distinct_items_equal_is_refused() -> None:
+    """A form that ignores its input would make a batch of copies, which proves no batch invariance: it is refused."""
+    spec = _formed_task("_constant")
+    with pytest.raises(contracts.InputFormError, match=r"t\.formed: .*_constant of port 'pair' .*apart"):
+        contract_items(spec)
+    with pytest.raises(contracts.InputFormError, match="apart"):
+        contracts._batch_items(spec, 4, None)  # noqa: SLF001
 
 
 @pytest.mark.logic

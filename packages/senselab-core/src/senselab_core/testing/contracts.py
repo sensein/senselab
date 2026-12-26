@@ -504,19 +504,11 @@ def _batch_items(
             return contract_video(f"i{i}", port, _digits(f"i{i}", port), -(-min_frame_px // VIDEO_ALIGN) * VIDEO_ALIGN)
         return WIRE_INPUTS[kind](f"i{i}", port)
 
-    return [
-        {
-            "id": f"i{i}",
-            "inputs": _on_one_clock(
-                _recording_audio(
-                    {port: _formed(task, port, kind, value(i, port, kind)) for port, kind in types.items()},
-                    types,
-                    f"i{i}",
-                )
-            ),
-        }
+    generated = {
+        f"i{i}": _recording_audio({port: value(i, port, kind) for port, kind in types.items()}, types, f"i{i}")
         for i in range(count)
-    ]
+    }
+    return _formed_items(task, types, generated)
 
 
 def _not_requested(value: object) -> bool:
@@ -884,18 +876,38 @@ def contract_items(
 
     A port is of the type `backend` reads it as (`BackendSpec.inputs_for`). An item with one anchored recording has
     every other input on the recording's clock, as inputs of one recording are; an audio beside a video lasts as long
-    as the video (`_recording_audio`).
+    as the video (`_recording_audio`). Each input is then in the form its port declares (`TaskSpec.input_forms`).
     """
     types = task.inputs if backend is None else backend.inputs_for(task)
     missing = sorted(set(types.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
-    items = []
-    for i in ids:
-        inputs = _recording_audio(
-            {port: _formed(task, port, t, WIRE_INPUTS[t](i, port)) for port, t in types.items()}, types, i
-        )
-        items.append({"id": i, "inputs": _on_one_clock(inputs)})
-    return items
+    generated = [_recording_audio({port: WIRE_INPUTS[t](i, port) for port, t in types.items()}, types, i) for i in ids]
+    return _formed_items(task, types, dict(zip(ids, generated, strict=True)))
+
+
+def _formed_items(
+    task: TaskSpec, types: Mapping[str, str], generated: Mapping[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return an item per id of `generated` with each input in its declared form, on one clock (`_on_one_clock`).
+
+    Raises:
+        InputFormError: as `_formed`, or a form makes two items whose generated values differ equal.
+    """
+    formed = {i: {p: _formed(task, p, types[p], v) for p, v in inputs.items()} for i, inputs in generated.items()}
+    for port in sorted(task.input_forms.keys() & types.keys()):
+        before = {_fingerprint(inputs[port]) for inputs in generated.values()}
+        after = {_fingerprint(inputs[port]) for inputs in formed.values()}
+        if len(after) < len(before):
+            raise InputFormError(
+                f"{task.name}: input form {task.input_forms[port]} of port {port!r} made {len(before)} distinct "
+                f"inputs {len(after)} values; a form keeps items apart"
+            )
+    return [{"id": i, "inputs": _on_one_clock(inputs)} for i, inputs in formed.items()]
+
+
+def _fingerprint(value: object) -> str:
+    """Return a string equal for two wire values exactly when they compare equal (`_comparable`)."""
+    return json.dumps(_comparable(value), sort_keys=True, default=repr)
 
 
 def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
