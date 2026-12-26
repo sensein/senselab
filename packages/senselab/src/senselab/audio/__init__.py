@@ -11,6 +11,7 @@ from senselab._api.namespaces import generated_attribute
 
 __all__ = [
     "Align",
+    "Backchannels",
     "Classify",
     "Diarize",
     "EmbeddingCentre",
@@ -22,8 +23,11 @@ __all__ = [
     "SpeakerEnrollment",
     "SpeakerSimilarity",
     "SpeechToText",
+    "TurnTaking",
+    "TurnTakingEvents",
     "VoiceFeatures",
     "align",
+    "backchannels",
     "classify",
     "diarize",
     "embedding_centre",
@@ -35,6 +39,8 @@ __all__ = [
     "speaker_enrollment",
     "speaker_similarity",
     "speech_to_text",
+    "turn_taking",
+    "turn_taking_events",
     "voice_features",
 ]
 
@@ -42,6 +48,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import audio as _namespace
 
     Align = _namespace.Align
+    Backchannels = _namespace.Backchannels
     Classify = _namespace.Classify
     Diarize = _namespace.Diarize
     EmbeddingCentre = _namespace.EmbeddingCentre
@@ -53,8 +60,11 @@ if TYPE_CHECKING:
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerSimilarity = _namespace.SpeakerSimilarity
     SpeechToText = _namespace.SpeechToText
+    TurnTaking = _namespace.TurnTaking
+    TurnTakingEvents = _namespace.TurnTakingEvents
     VoiceFeatures = _namespace.VoiceFeatures
     align = _namespace.align
+    backchannels = _namespace.backchannels
     classify = _namespace.classify
     diarize = _namespace.diarize
     embedding_centre = _namespace.embedding_centre
@@ -66,6 +76,8 @@ if TYPE_CHECKING:
     speaker_enrollment = _namespace.speaker_enrollment
     speaker_similarity = _namespace.speaker_similarity
     speech_to_text = _namespace.speech_to_text
+    turn_taking = _namespace.turn_taking
+    turn_taking_events = _namespace.turn_taking_events
     voice_features = _namespace.voice_features
 
 
