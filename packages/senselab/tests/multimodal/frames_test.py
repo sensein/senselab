@@ -103,8 +103,10 @@ def test_an_exact_third_of_ntsc_is_every_third_frame_only_where_the_times_confir
 
 @pytest.mark.parametrize("asked", [Fraction(30), Fraction(30000, 1001)], ids=str)
 @pytest.mark.parametrize("rate", [Fraction(30), Fraction(30000, 1001)], ids=str)
-def test_a_short_video_on_millisecond_ticks_that_states_no_rate_loses_no_frame(rate: Fraction, asked: Fraction) -> None:
-    """Over 10 frames 1 ms ticks cannot tell 30 fps from 30000/1001, and no frame is lost silently.
+def test_a_short_video_on_millisecond_ticks_with_no_stated_rate_keeps_its_frames(
+    rate: Fraction, asked: Fraction
+) -> None:
+    """Over 10 frames 1 ms ticks cannot tell 30 fps from 30000/1001, and either rate takes them all but one.
 
     30000/1001 is the slower rate, so of true 30 fps frames it passes one over, and instant 7 has none.
     """
@@ -162,6 +164,24 @@ def test_an_instant_whose_frame_may_be_one_too_late_is_named() -> None:
     line = frames.timeline_of([t * MS for t in (0, 100, 200, 301, 402)], None, tick_ns=MS)
     taken = frames.at_rate(line, Fraction(5000, 1003))
     assert taken.frames.tolist() == [0, 3, 4] and taken.late.tolist() == [1]
+
+
+@pytest.mark.parametrize("tick", [None, Fraction(1, 1000)], ids=["exact", "ms"])
+def test_a_confirmed_rate_passes_over_one_frame_in_1001_and_names_no_instant_late(tick: Fraction | None) -> None:
+    """30000/1001 of a 30 fps video: each frame is at its exact time, so no rounding makes one late."""
+    taken = frames.at_rate(_line(Fraction(30), 3000, tick), Fraction(30000, 1001))
+    assert sorted(set(range(3000)) - set(taken.frames.tolist())) == [4, 1005, 2006]
+    assert taken.instants.tolist() == list(range(2997)) and taken.late.size == 0
+
+
+def test_an_unconfirmed_rate_passes_frames_over_in_clusters_and_names_the_late_instants() -> None:
+    """The same on 1 ms ticks with one frame moved 5 ms: rounding decides each frame while the rates drift apart."""
+    times = _line(Fraction(30), 3000, TICKS["ms"]).times_ns.copy()
+    times[1500] += 5 * MS
+    taken = frames.at_rate(frames.timeline_of(times, None, tick_ns=MS), Fraction(30000, 1001))
+    passed = sorted(set(range(3000)) - set(taken.frames.tolist()))
+    assert len(passed) == 22 and passed[:8] == [7, 10, 13, 16, 18, 21, 24, 1009]
+    assert taken.late.size == 30 and taken.late.tolist()[:4] == [18, 21, 24, 26]
 
 
 def test_a_rate_above_the_frame_rate_takes_every_frame_once() -> None:

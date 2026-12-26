@@ -276,8 +276,9 @@ class Taken(NamedTuple):
     whole: int
     """How many periods of `1 / fps` fit between the first frame and the end."""
     late: numpy.ndarray
-    """The instants whose frame may be one too late: the frame before reads before the instant by more than the
-    tolerance and by no more than twice it, which two rounded times can differ by."""
+    """The instants whose frame may be one too late by the rounding of the times: the frame before reads before the
+    instant by more than the tolerance and by no more than twice it, which two rounded times can differ by. None where
+    the tolerance is `EARLY_NS`, not half a tick."""
 
 
 def at_rate(line: Timeline, fps: Fraction) -> Taken:
@@ -299,7 +300,11 @@ def at_rate(line: Timeline, fps: Fraction) -> Taken:
         early = Fraction(EARLY_NS)
     regular = Regular(fps)
     found = [(index, instant) for index, t in enumerate(times) if (instant := regular.takes(t, early)) is not None]
-    late = [k for i, k in found if i and times[i] >= (at := k * NS_PER_S / fps) + 1 and at - times[i - 1] <= 2 * early]
+    late = [
+        k
+        for i, k in (found if early > EARLY_NS else ())
+        if i and times[i] >= (at := k * NS_PER_S / fps) + 1 and at - times[i - 1] <= 2 * early
+    ]
     taken = numpy.array(found, dtype=numpy.int64)
     return Taken(taken[:, 0], taken[:, 1], regular.reached(end, early), numpy.array(late, dtype=numpy.int64))
 

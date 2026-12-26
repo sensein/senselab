@@ -73,7 +73,7 @@
         "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
         "senselab.metrics.tasks.wer": "297c184a4310c88ff614983c025ac8eb19d4bcb192673c9bfaf934e448516350",
         "senselab.multimodal.backend": "c4dcfa844c783012c3aca3b1c52aaaea3637098d4112aa02792dbf1a4f382ddf",
-        "senselab.multimodal.frames": "2b080938d5a889628ee6020b0e9e7b728afc2a3e4af17e721055a58b924a2d06",
+        "senselab.multimodal.frames": "40130b90660ebdb4fded39b0764550d61712ce9502b23215ea4122c3f4b06460",
         "senselab.multimodal.tasks.demux.declaration": "340235a6f0e16074ed5bd4430bdcbd7c939b9a9134687a1878cae0d3fd558554",
         "senselab.multimodal.tasks.demux.pyav": "524a664514dd6cf4ef5143d19cb1250667ad362cec01bac81f613a8d6b1485eb",
         "senselab.multimodal.tasks.demux.pyav_backend": "6b8ca13d0828a4c7e556be2faa33883b5fb8d019ffd21a16ef30aa865e4580b3",

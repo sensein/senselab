@@ -1726,8 +1726,10 @@ fraction of a frame, such as 1/50 s at 25 fps. Half the 40 ms tick of a 25 fps A
 The tick and the stated rate alone cannot tell the two apart: 1 ms divides the 40 ms of 25 fps, and an uneven video on 1 ms ticks can
 state 25 fps. The times can. They count as exact when every frame is a whole number of stated frame periods after the first (`on_period`,
 to the ns times are kept in); one frame off its period shows that the tick rounds. A task that reads a video in one pass
-(`video.sample_frames`) counts them exact until the first such frame. A stream whose stated period is itself one tick although its frames
-are not that regular (a 60000/1001 GIF states 100 fps on 10 ms ticks) reads as exact.
+(`video.sample_frames`) counts them exact until the first such frame.
+
+Known limit: a 60000/1001 GIF states 100 fps on 10 ms ticks. Its stated period is itself one tick, so its times read as exact although they
+are rounded, and it gets 0.1 ms.
 
 `EARLY_NS`, the 0.1 ms, is 1.x's tolerance, and covers the 90 kHz ticks of MPEG streams (error 5.6 us). It is a fortieth of the
 4.2 ms between frames at 240 fps, so it takes no frame of the instant before. 1.x applied it once in seconds and once in steps, so a
@@ -1742,16 +1744,26 @@ by ffmpeg alone; Ogg not tried, for want of an encoder):
 | GIF | 10 ms | -0.50, +0.50 |
 | MP4, MOV, 3GP, NUT | 0.016 to 0.08 ms, a whole fraction of a frame | 0, 0 |
 | MPEG-TS | 1/90000 s | -0.25, +0.50 |
-| MPEG-PS, ffmpeg | 1/90000 s | -2 (0.02 ms), +0.50; some frames of 60000/1001 one frame late |
-| MPEG-PS, PyAV | 1/90000 s | -9.25 (0.103 ms), +0.50; some frames one frame late |
-| AVI by ffmpeg, MXF | one frame | 0, 0 |
-| AVI, PyAV | one frame | -2, +1 whole frames |
+| MPEG-PS by ffmpeg | 1/90000 s | -2 (0.02 ms), +0.50 |
+| MPEG-PS by PyAV | 1/90000 s | -9.25 (0.103 ms), +0.50 |
+| AVI without B-frames, MXF | one frame | 0, 0 |
 
-Every 1 ms and 10 ms tick rounds to the nearest; none truncates. The whole-frame errors of the MPEG-PS and AVI files are not rounding, and
-MPEG-PS is the one container whose small errors pass half a tick; the largest, 0.103 ms, is just over the 0.1 ms. An instant is counted from the first
+No format rounds down a time it stores. Three errors are not rounding, and the tolerance is deliberately not widened for them:
+
+- **MPEG-PS, up to 0.103 ms early.** The format stores a time per packet, not per frame: 15 for the 191 frames of the 24000/1001 file by
+  PyAV. The stored ones are within half a tick. FFmpeg's demuxer fills in the others by steps of a whole number of ticks, 3753 for 3753.75,
+  and falls behind until the next stored one. Files with few frames to a packet stay within 0.02 ms.
+- **MPEG-PS, some frames one whole frame late** in four of the ten files. In the three examined, 3 to 14 frames in a row are late: one stored
+  time in the file is that of the next frame, and the demuxer counts on from it: a defect of the writer, FFmpeg's muxer, which PyAV also uses.
+- **H.264 AVI with B-frames, up to three frames off** (written by ffmpeg or PyAV alike). AVI stores no presentation times, so the
+  demuxer gives the decoding order. This is how such files behave, not a writer's defect. Their times do not ascend, and the
+  frame reader refuses that (`NOT_ASCENDING`).
+
+An instant is counted from the first
 frame, whose time is rounded too, so two errors can add up to a whole tick. An instant whose frame before reads within twice the
 tolerance of it, but not within the tolerance, may therefore have a frame one too late; `Taken.late` names it and
-`video.localize_events` records it (`late_frames`).
+`video.localize_events` records it (`late_frames`). Only a tolerance of half a tick comes from rounding, so exact times, and those of a
+confirmed constant rate, name none.
 
 A confirmed constant rate needs no tolerance for rounding. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms,
 its instant, and reads 200 ms. Where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time
@@ -1759,6 +1771,18 @@ stands for. Confirmed means `native_rate` finds a rate: one ratio, the stream's 
 item within 2 ms (`REPRODUCE_NS`, two roundings to the 1 ms grid) of its place counted from the first frame, and without a stated
 rate only one standard rate does. One frame further off, or two rates the times cannot tell apart, and every frame is taken by the
 time read. A rate that divides a confirmed rate therefore takes every `d`th frame, as before #841.
+
+A rate just under the frames' own must leave some out. 30000/1001 of a 30 fps video on 1 ms ticks:
+
+| Video | Frames left out | Instants without a frame |
+| --- | --- | --- |
+| 30000 frames, rate confirmed | 30, one in 1001 (4, 1005, 2006, ...) | 0 |
+| 30000 frames, one moved 5 ms, so not confirmed | 220, about 7 in 1000, in clusters (7, 10, 13, 16, 18, 21, 24, 1009, ...) | 190 |
+| 10 frames, no stated rate, so not confirmed | 1 (7) | 1 |
+| 40 frames, no stated rate, so not confirmed | 7 (7, 10, 13, 16, 18, 21, 24) | 6 |
+
+The clusters are where the two rates have drifted apart by about half a tick, so that rounding puts one frame before its instant and the
+next after. With no stated rate, 60 frames are enough to confirm 30 fps.
 
 `video.localize_events` sent the same prompts, frames, rates and audio before and after for 165 items at five rates each: seven
 standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks, whole videos and clips, stated and unstated rates, some windows halved
