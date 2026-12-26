@@ -120,3 +120,10 @@ envs:
     requirements:
     - av>=19.0.2,<20
     - opencv-python-headless>=4.10,<5
+  mediapipe-face:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - av>=19.0.2,<20
+    - mediapipe==1.1.1
+    - huggingface-hub>=1.0

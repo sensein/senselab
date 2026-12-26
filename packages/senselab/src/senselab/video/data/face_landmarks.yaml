@@ -1,0 +1,12 @@
+format: face-landmarks-settings@1.0
+# Frames analysed per second when the call names no rate.
+fps: 8.0
+# Width in pixels the widest tile is scaled down to for the model.
+tile_width: 640
+# Width in pixels each tile is then thinned to, about, for its motion.
+motion_width: 160
+# Faces looked for in a tile, and the model's own thresholds.
+num_faces: 1
+min_face_detection_confidence: 0.5
+min_face_presence_confidence: 0.5
+min_tracking_confidence: 0.5

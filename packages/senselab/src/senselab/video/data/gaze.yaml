@@ -1,0 +1,7 @@
+format: gaze-settings@1.0
+# Degrees of eye rotation per eye width the iris is off the middle of the eye.
+eye_gain_deg: 60.0
+# The iris height of a level gaze, in eye widths below the line of the eye's corners.
+eye_vertical_neutral: -0.10
+# Degrees off the camera at which `toward_camera` has fallen to exp(-1/2).
+sigma_deg: 10.0

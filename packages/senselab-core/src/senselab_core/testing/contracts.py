@@ -331,6 +331,28 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
 }
 """Per input port type, the wire value `content_fault_isolated` sends for an item id and port."""
 
+
+def _posed(turns: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Return the wire form of `turns` (`_intervals`) with the pose and eye columns of a face in each."""
+    names = ("head_pitch", "head_yaw", "eye_horizontal", "eye_vertical")
+    return {
+        **turns,
+        "value_names": names,
+        "value_units": ("deg", "deg", "1", "1"),
+        "values": numpy.repeat(turns["values"], len(names), axis=1) / 10,
+    }
+
+
+PORT_FORMS: Mapping[str, Callable[[Any], object]] = {"video.gaze.faces": _posed}
+"""By `<task>.<port>`, what a port that takes only some values of its type makes of the type's contract value."""
+
+
+def _formed(task: TaskSpec, port: str, value: object) -> object:
+    """Return the contract `value` of `port` in the form `task` takes there (`PORT_FORMS`)."""
+    form = PORT_FORMS.get(f"{task.name}.{port}")
+    return value if form is None else form(value)
+
+
 SERIES_TYPES = ("RegularSeries", "Sequenced")
 """The port types a series of samples may be wired into: the audio and accelerometry cases of `_like_keeps_class`."""
 
@@ -465,7 +487,7 @@ def _batch_items(
         {
             "id": f"i{i}",
             "inputs": _on_one_clock(
-                _recording_audio({port: value(i, port, kind) for port, kind in types.items()}, types, f"i{i}")
+                _recording_audio({p: _formed(task, p, value(i, p, kind)) for p, kind in types.items()}, types, f"i{i}")
             ),
         }
         for i in range(count)
@@ -848,7 +870,8 @@ def contract_items(
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
     items = []
     for i in ids:
-        inputs = _recording_audio({port: WIRE_INPUTS[t](i, port) for port, t in types.items()}, types, i)
+        formed = {port: _formed(task, port, WIRE_INPUTS[t](i, port)) for port, t in types.items()}
+        inputs = _recording_audio(formed, types, i)
         items.append({"id": i, "inputs": _on_one_clock(inputs)})
     return items
 

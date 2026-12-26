@@ -18,6 +18,7 @@ CLASSIFY_MODELS = ("MIT/ast-finetuned-audioset-10-10-0.4593", "superb/wav2vec2-b
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-256")
 LOCALIZE_MODEL = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+FACE_MODEL = "litert-community/MediaPipe-FaceLandmarker"
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
@@ -43,7 +44,7 @@ def test_packaged_catalogue_loads() -> None:
         + PHASE_4_MODELS
         + VIDEO_MODELS
         + CLASSIFY_MODELS
-        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL)
+        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, FACE_MODEL)
         + NEMO_MODELS
         + (NEMO_TOKENIZER,)
         + QWEN_MODELS
@@ -87,6 +88,7 @@ def test_packaged_catalogue_loads() -> None:
         "facebook",
         "google",
         "jh4574",
+        "litert-community",
         "nvidia",
         "nyralabs",
         "openai",
