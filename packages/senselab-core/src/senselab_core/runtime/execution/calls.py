@@ -1,5 +1,6 @@
 """One task call, run as a one-node plan on a warm pool: `call`."""
 
+import functools
 from typing import Any
 
 from senselab_core.kernel.declare import TaskSpec
@@ -54,6 +55,8 @@ def call(
         ValueError: the call names another task version or other inputs than the task's.
         CallFailed: the backend failed the item, or a hold or cancellation kept it from running.
     """
+    from senselab_core.runtime.execution.ancestry import Stored, ancestry  # noqa: PLC0415 - needs pydra
+
     spec = _checked(task)
     bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
     values = {port: value for port, (_, value) in bound.items()}
@@ -86,5 +89,7 @@ def call(
     if found is None:
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
     [event] = [e for e in run.events() if e.entry == entry and e.kind in ("finished", "cache_hit")][-1:]
-    outputs = served(spec, found[0], event.port_frames, event.element_frames)
-    return Result(outputs, identity, entry.checksum, entry, found[1], placement, run.reused(entry.checksum))
+    outputs = served(spec, found.outputs, event.port_frames, event.element_frames)
+    reused = run.reused(entry.checksum)
+    walk = functools.partial(ancestry, run.store(), Stored(entry, identity, found.lineage))
+    return Result(outputs, identity, entry.checksum, entry, found.context, placement, reused, walk)

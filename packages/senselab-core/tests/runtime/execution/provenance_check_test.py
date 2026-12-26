@@ -5,8 +5,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from content_keys_fixture import run_dir
+from elements_fixture import packaged_here
+from lineage_fixture import EQUAL, lineage_plan, run_plan
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.cli import main as cli_main
+from senselab_core.kernel import prov
 from senselab_core.runtime.execution.provenance_check import ProvenanceIncomplete, check_provenance, committed_keys
 from senselab_core.runtime.execution.run import Run, start
 from senselab_core.runtime.provenance import PROV_DIR
@@ -113,3 +117,28 @@ def test_status_check_provenance_exits_zero_for_a_complete_run_and_one_otherwise
     assert cli_main(["status", str(run.run_dir), "--check-provenance"]) == 1
     out = capsys.readouterr().out
     assert "INCOMPLETE" in out and "has no execution and no Reuse" in out
+
+
+def test_a_read_entry_no_activity_made_or_served_is_named(tmp_path: Path) -> None:
+    """Each entry in `senselab:reads` is one an execution made or a Reuse served in the run; another is a problem."""
+    with packaged_here():
+        placed = lineage_plan(*EQUAL, ["x"])
+        for name in ("first", "again"):
+            outcome, _ = run_plan(placed, tmp_path / name, tmp_path / "store")
+            found = run_dir(placed, tmp_path / name)
+            assert check_provenance(found).complete
+            [title] = outcome.results["t"]
+            [made] = [d for d in (found / PROV_DIR).iterdir() if title.key_digest in _made(d)]
+            made.unlink()
+            problems = check_provenance(found, committed=()).problems
+            readers = [outcome.results[n][0].key_digest[:12] for n in "jb"]
+            address = f"{title.key_digest}/{title.entry.fingerprint}"
+            assert sorted(problems) == sorted(
+                f"key {k} read entry {address}, which has no execution and no Reuse" for k in readers
+            )
+
+
+def _made(document: Path) -> set[str]:
+    """Return the checksum of each activity of `document`."""
+    nodes = json.loads(document.read_text())["@graph"]
+    return {str(prov.literal_value(n["senselab:checksum"])) for n in nodes if "senselab:checksum" in n}

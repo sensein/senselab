@@ -62,6 +62,8 @@ ReadRecord = Annotated[InputRead | ValueRead | AbsentValueRead | DroppedRead, Fi
 """One value a job read, or the members a port dropped."""
 READS_FORM: TypeAdapter[tuple[ReadRecord, ...]] = TypeAdapter(tuple[ReadRecord, ...])
 """The `reads` of an entry's recorded context."""
+READS_ATTRIBUTE = "senselab:reads"
+"""The attribute of every execution and reuse listing what its job read."""
 
 
 def read_records(job: Job, dropped: Mapping[str, tuple[int, ...]]) -> tuple[ReadRecord, ...]:

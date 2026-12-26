@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from os import PathLike
 from pathlib import Path
-from typing import Annotated, Any, Literal, get_type_hints
+from typing import TYPE_CHECKING, Annotated, Any, Literal, get_type_hints
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, PlainSerializer, ValidationInfo, model_validator
 
@@ -58,6 +58,9 @@ from senselab_core.runtime.licenses import LicensePolicy, LockRecords, backend_l
 from senselab_core.runtime.models import resolve
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
+
+if TYPE_CHECKING:
+    from senselab_core.runtime.execution.ancestry import Lineage
 
 ITEM_ID = "call"
 
@@ -194,7 +197,7 @@ class RunConfig:
 class Result:
     """One call's result: its outputs and their identity, its job's checksum and entry, its context and placement.
 
-    `reused` is the policy that admitted a stored result, or None when the call executed.
+    `reused` is the policy that admitted a stored result, or None when the call executed. `walk` reads its lineage.
     """
 
     outputs: dict[str, object]
@@ -204,6 +207,18 @@ class Result:
     context: ExecutionContext
     placement: Placement
     reused: ReusePolicy | None
+    walk: "Callable[[], Lineage]" = field(repr=False, compare=False)
+
+    def lineage(self) -> "Lineage":
+        """Return what made the result, back to its sources: each entry's call, context, times and run.
+
+        It is read from the recorded contexts of the store that holds the result, with no output opened. An entry
+        served from an earlier run is shown as that run made it.
+
+        Raises:
+            OSError, ValueError, LookupError: an entry exists and its context cannot be read.
+        """
+        return self.walk()
 
 
 EnvOpener = Callable[[BackendSpec, ExecutionProfile, str], EnvHandle]

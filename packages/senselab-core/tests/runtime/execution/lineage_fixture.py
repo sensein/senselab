@@ -1,0 +1,53 @@
+"""Plans of the element tasks over the records' names, and `EQUAL`, whose two producers give equal bytes."""
+
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from content_keys_fixture import ran
+from elements_fixture import BOTH, JOIN, TITLE
+from routes_fixture import edge, task
+from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.kernel.graph import Graph
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.datasets import RecordSet
+from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.planner import Plan, plan
+from senselab_core.testing.pools import POOL_PROFILE
+
+EQUAL = (
+    [task("t", TITLE), task("j", JOIN), task("b", BOTH)],
+    [
+        edge("input.name", "t.title", "map"),
+        {**edge("t.value", "j.values", "collect"), "position": 0},
+        edge("t.value", "b.left"),
+        edge("j.value", "b.right"),
+    ],
+)
+"""`t` titles a record, `j` joins that one title, so `t` and `j` give equal bytes, and `b` reads both."""
+
+
+def lineage_plan(
+    nodes: Sequence[dict[str, Any]],
+    edges: Sequence[dict[str, Any]],
+    names: Sequence[str],
+    profile: DatasetProfile | None = None,
+) -> Plan:
+    """Return `nodes` and `edges` planned over one record per name, read as `input.name`."""
+    document = {"inputs": {"name": "list[json]"}, "nodes": list(nodes), "edges": list(edges)}
+    records = [Record(id=f"r{i}", inputs={"name": ValueInput(value=n)}) for i, n in enumerate(names)]
+    return plan(
+        Graph.model_validate(document),
+        RecordSet(records),
+        config=RunConfig(),
+        dataset_profile=profile,
+        execution=POOL_PROFILE,
+    )
+
+
+def run_plan(placed: Plan, root: Path, results: Path | None = None) -> tuple[Any, Any]:
+    """Run `placed` on a pool served here, its results in the store at `results`; return its outcome and store."""
+    outcome, store, _ = ran(placed, bind_sources(placed), root, results)
+    assert outcome.done
+    return outcome, store

@@ -1,12 +1,13 @@
 """What an entry and an activity record of what a job read: `reads`, and the `lineage` digest over the whole chain."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from content_keys_fixture import ran, run_dir
-from elements_fixture import BOTH, DROPPED, HEAR, JOIN, KEPT, MAYBE, SPLIT, THRESHOLDED, TITLE, packaged_here
+from content_keys_fixture import run_dir
+from elements_fixture import DROPPED, HEAR, JOIN, KEPT, MAYBE, SPLIT, THRESHOLDED, TITLE, packaged_here
+from lineage_fixture import EQUAL, lineage_plan, run_plan
 from routes_fixture import ONE_CASE, edge, route_plan, routed, task
 from senselab_core.kernel import prov
 from senselab_core.kernel.dataset import Record, ValueInput
@@ -19,7 +20,6 @@ from senselab_core.runtime.execution.executor import EntryAddress, Producer, Res
 from senselab_core.runtime.execution.lineage import READS_FORM
 from senselab_core.runtime.execution.provenance_check import activity_key
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE
@@ -33,41 +33,6 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     with packaged_here():
         yield
-
-
-def _plan(
-    nodes: Sequence[dict[str, Any]],
-    edges: Sequence[dict[str, Any]],
-    names: Sequence[str],
-    profile: DatasetProfile | None = None,
-) -> Plan:
-    document = {"inputs": {"name": "list[json]"}, "nodes": list(nodes), "edges": list(edges)}
-    records = [Record(id=f"r{i}", inputs={"name": ValueInput(value=n)}) for i, n in enumerate(names)]
-    return plan(
-        Graph.model_validate(document),
-        RecordSet(records),
-        config=RunConfig(),
-        dataset_profile=profile,
-        execution=POOL_PROFILE,
-    )
-
-
-EQUAL = (
-    [task("t", TITLE), task("j", JOIN), task("b", BOTH)],
-    [
-        edge("input.name", "t.title", "map"),
-        {**edge("t.value", "j.values", "collect"), "position": 0},
-        edge("t.value", "b.left"),
-        edge("j.value", "b.right"),
-    ],
-)
-"""`t` titles a record, `j` joins that one title, so `t` and `j` give equal bytes, and `b` reads both."""
-
-
-def _run(placed: Plan, root: Path, results: Path | None = None) -> tuple[Any, Any]:
-    outcome, store, _ = ran(placed, bind_sources(placed), root, results)
-    assert outcome.done
-    return outcome, store
 
 
 def _section(store: Any, ref: ResultRef) -> Mapping[str, Any]:  # noqa: ANN401 - a PortableStore
@@ -93,7 +58,8 @@ def _value(activity: prov.Record, attribute: str) -> Any:  # noqa: ANN401 - a JS
 
 def test_two_entries_of_equal_bytes_are_each_recorded_by_their_own_address(tmp_path: Path) -> None:
     """A job reading equal bytes from two producers names each one's entry, by input port, and its lineage."""
-    outcome, store = _run(_plan(*EQUAL, ["x"]), tmp_path)
+    placed = lineage_plan(*EQUAL, ["x"])
+    outcome, store = run_plan(placed, tmp_path)
     [title], [joined], [both] = (outcome.results[n] for n in "tjb")
     left, right = _reads(store, both)
     assert isinstance(left, lineage.ValueRead) and isinstance(right, lineage.ValueRead)
@@ -106,8 +72,8 @@ def test_two_entries_of_equal_bytes_are_each_recorded_by_their_own_address(tmp_p
 
 def test_the_lineage_digest_is_over_the_entrys_address_and_its_reads(tmp_path: Path) -> None:
     """Every entry's `lineage` digests its own address and reads; a graph input is read by its bound identity."""
-    placed = _plan(*EQUAL, ["x"])
-    outcome, store = _run(placed, tmp_path)
+    placed = lineage_plan(*EQUAL, ["x"])
+    outcome, store = run_plan(placed, tmp_path)
     for [ref] in outcome.results.values():
         assert ref.lineage == _section(store, ref)[portable.LINEAGE]
         assert ref.lineage == lineage.lineage_digest(ref.entry, _reads(store, ref))
@@ -139,7 +105,8 @@ def test_a_gather_and_an_element_name_position_and_item(tmp_path: Path) -> None:
         edge("s.segments", "h.audio", "map"),
         edge("h.value", "j.values", "gather"),
     ]
-    outcome, store = _run(_plan(nodes, edges, ["b,c"]), tmp_path)
+    placed = lineage_plan(nodes, edges, ["b,c"])
+    outcome, store = run_plan(placed, tmp_path)
     [split], heard, [joined] = (outcome.results[n] for n in "shj")
     for index, ref in enumerate(heard):
         [read] = _reads(store, ref)
@@ -180,7 +147,8 @@ ACCEPTED = {
 def test_an_accepted_absent_names_the_entry_that_stored_it(tmp_path: Path, shape: str) -> None:
     """An accepted `Absent` a job stored is recorded with that entry, also through a pipeline or a propagating job."""
     nodes, edges, reader = ACCEPTED[shape]
-    outcome, store = _run(_plan(nodes, [edge("input.name", "t.maybe", "map"), *edges], ["content"]), tmp_path)
+    placed = lineage_plan(nodes, [edge("input.name", "t.maybe", "map"), *edges], ["content"])
+    outcome, store = run_plan(placed, tmp_path)
     [given], [ref] = outcome.results["t"], outcome.results[reader]
     [read] = _reads(store, ref)
     assert isinstance(read, lineage.AbsentValueRead) and not read.unnamed
@@ -207,7 +175,7 @@ def test_an_accepted_absent_through_a_route_names_the_entry_that_stored_it(tmp_p
         )
     ]
     placed = plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
-    outcome, store = _run(placed, tmp_path)
+    outcome, store = run_plan(placed, tmp_path)
     [ref] = outcome.results["k"]
     [read] = _reads(store, ref)
     [given] = next(r for n, r in outcome.results.items() if n.endswith("/a"))
@@ -217,12 +185,12 @@ def test_an_accepted_absent_through_a_route_names_the_entry_that_stored_it(tmp_p
 
 def test_an_absent_no_job_stored_names_no_entry(tmp_path: Path) -> None:
     """A not-routed `Absent` and one of a node absent at plan time are recorded with their cause and no producer."""
-    outcome, store = _run(route_plan(ONE_CASE, [("no", "no")]), tmp_path / "route")
+    outcome, store = run_plan(route_plan(ONE_CASE, [("no", "no")]), tmp_path / "route")
     [routed_read] = _reads(store, outcome.results["q"][0])
     nodes, edges = [task("t", THRESHOLDED), task("k", KEPT)], [edge("input.name", "t.level", "map")]
     unfitted = DatasetProfile(name="unfitted", fitted={"threshold": None})
-    placed = _plan(nodes, [*edges, edge("t.value", "k.kept")], ["x"], unfitted)
-    outcome, store = _run(placed, tmp_path / "plan")
+    placed = lineage_plan(nodes, [*edges, edge("t.value", "k.kept")], ["x"], unfitted)
+    outcome, store = run_plan(placed, tmp_path / "plan")
     [plan_read] = _reads(store, outcome.results["k"][0])
     for read, cause in ((routed_read, "not-routed"), (plan_read, "unfitted")):
         assert isinstance(read, lineage.AbsentValueRead)
@@ -232,7 +200,8 @@ def test_an_absent_no_job_stored_names_no_entry(tmp_path: Path) -> None:
 def test_a_dropping_port_records_the_positions_dropped(tmp_path: Path) -> None:
     """A port that drops absent members records their positions in the list as it was gathered."""
     nodes, edges = [task("t", MAYBE), task("d", DROPPED)], [edge("input.name", "t.maybe", "map")]
-    outcome, store = _run(_plan(nodes, [*edges, edge("t.value", "d.items", "gather")], ["x", "content", "z"]), tmp_path)
+    placed = lineage_plan(nodes, [*edges, edge("t.value", "d.items", "gather")], ["x", "content", "z"])
+    outcome, store = run_plan(placed, tmp_path)
     [ref] = outcome.results["d"]
     first, last, dropped = _reads(store, ref)
     given = {r.job.element: r.entry for r in outcome.results["t"]}
@@ -243,11 +212,11 @@ def test_a_dropping_port_records_the_positions_dropped(tmp_path: Path) -> None:
 
 def test_an_execution_and_a_reuse_carry_their_jobs_reads_and_the_entrys_lineage(tmp_path: Path) -> None:
     """Both activities carry `senselab:reads` and `senselab:lineage`; a reuse names the run that made the entry."""
-    placed, results = _plan(*EQUAL, ["x"]), tmp_path / "store"
-    first, store = _run(placed, tmp_path / "first", results)
+    placed, results = lineage_plan(*EQUAL, ["x"]), tmp_path / "store"
+    first, store = run_plan(placed, tmp_path / "first", results)
     nodes, edges = EQUAL
-    longer = _plan([*nodes, task("z", TITLE)], [*edges, edge("b.value", "z.title")], ["x"])
-    _run(longer, tmp_path / "again", results)
+    longer = lineage_plan([*nodes, task("z", TITLE)], [*edges, edge("b.value", "z.title")], ["x"])
+    run_plan(longer, tmp_path / "again", results)
     [both] = first.results["b"]
     made = [a for a in _activities(placed, tmp_path / "first") if activity_key(a) == both.key_digest]
     served = [a for a in _activities(longer, tmp_path / "again") if activity_key(a) == both.key_digest]

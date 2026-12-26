@@ -53,7 +53,14 @@ from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef
 from senselab_core.runtime.execution.job import Job, job_context
-from senselab_core.runtime.execution.lineage import READS_FORM, ReadRecord, lineage_digest, read_records, used
+from senselab_core.runtime.execution.lineage import (
+    READS_ATTRIBUTE,
+    READS_FORM,
+    ReadRecord,
+    lineage_digest,
+    read_records,
+    used,
+)
 from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
 from senselab_core.runtime.execution.nodes import PORT, port_references
 from senselab_core.runtime.execution.outputs import PORTS
@@ -129,8 +136,6 @@ ELEMENT_CLOCKS = "element_clocks"
 """The key of `JOB`'s section holding the clocks each item of each list port carries (`ResultRef.element_clocks`)."""
 READS = "reads"
 """The key of `JOB`'s section listing what the job read (`lineage.READS_FORM`)."""
-READS_ATTRIBUTE = "senselab:reads"
-"""The attribute of every execution and reuse listing what its job read."""
 LINEAGE = "lineage"
 """The key of `JOB`'s section holding the entry's lineage digest (`lineage.lineage_digest`)."""
 LINEAGE_ATTRIBUTE = "senselab:lineage"
@@ -947,10 +952,16 @@ def read_context(store: PortableStore, entry: EntryAddress) -> dict[str, Any]:
     return dict(store.read(entry_ref(store, entry), None, outputs=()).context)
 
 
-def read_entry(
-    store: PortableStore, entry: EntryAddress, identity: str
-) -> tuple[dict[str, object], ExecutionContext] | None:
-    """Return the stored outputs and context of `entry` in the store's own root, or None.
+class HeldEntry(typing.NamedTuple):
+    """An entry read whole: its outputs by port, its context and its lineage digest."""
+
+    outputs: dict[str, object]
+    context: ExecutionContext
+    lineage: str
+
+
+def read_entry(store: PortableStore, entry: EntryAddress, identity: str) -> HeldEntry | None:
+    """Return `entry` as the store's own root holds it, or None.
 
     None when the entry is not there, cannot be read, or records another output identity than `identity`.
     """
@@ -964,7 +975,7 @@ def read_entry(
         return None
     if recorded_output(found.context) != identity:
         return None
-    return held, stored_context(found.context)
+    return HeldEntry(held, stored_context(found.context), recorded_sections(found.context)[LINEAGE])
 
 
 def held_outputs(result: "Result") -> dict[str, object]:
@@ -981,4 +992,4 @@ def port_outputs(outputs: Mapping[str, object]) -> dict[str, object]:
 def read_outputs(store: PortableStore, entry: EntryAddress, identity: str) -> dict[str, object] | None:
     """Return the stored outputs of `entry` when it records output identity `identity`, or None (`read_entry`)."""
     found = read_entry(store, entry, identity)
-    return None if found is None else found[0]
+    return None if found is None else found.outputs

@@ -1,21 +1,26 @@
 """The provenance completeness check of a run: `check_provenance`, `committed_keys`, `activity_key`, `ProvenanceReport`.
 
-ADR-010 states two rules, and the function checks exactly them. Every committed item has at least one execution or
+The function checks three rules of ADR-010. Every committed item has at least one execution or
 one `senselab:Reuse`. A writer records at most one `senselab:Reuse` per item per attempt: a writer's document holds no
-more Reuse of one key at one graph node than the run has jobs with that key and node. Several executions of one key
+more Reuse of one key at one graph node than the run has jobs with that key and node. Every entry an activity read is
+one an execution of the run made or a Reuse of it served. Several executions of one key
 are allowed (one per execution context, and one per job of equal inputs), so they never fail it. `check_provenance`
 reads the run directory alone, so a test, `senselab status --check-provenance` and a cluster driver call the one
 function.
 """
 
 import json
+import typing
 from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from senselab_core.kernel import prov as kprov
+from senselab_core.kernel.identity import ExecutionContext
 from senselab_core.runtime.execution.events import RESULTS, read_events
+from senselab_core.runtime.execution.executor import EntryAddress
+from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM, AbsentValueRead, ValueRead
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE
 from senselab_core.runtime.provenance import PROV_DIR, ProvStore
 
@@ -80,13 +85,28 @@ def activity_key(record: kprov.Record) -> str:
     return str(kprov.literal_value(record.node()[CHECKSUM_ATTRIBUTE]))
 
 
+def _entry(record: kprov.Record) -> EntryAddress:
+    """Return the entry the execution `record` made, or the Reuse `record` served."""
+    name = "senselab:storedContext" if "senselab:Reuse" in record.types() else "senselab:context"
+    form = typing.cast(dict[str, object], kprov.literal_value(record.node()[name]))
+    context = ExecutionContext.model_validate({k: v for k, v in form.items() if k != "format"})
+    return EntryAddress(checksum=activity_key(record), fingerprint=context.fingerprint())
+
+
+def _read(record: kprov.Record) -> list[EntryAddress]:
+    """Return the entry of each value the activity `record` read that a job stored."""
+    reads = READS_FORM.validate_python(kprov.literal_value(record.node()[READS_ATTRIBUTE]))
+    return [r.producer.entry for r in reads if isinstance(r, ValueRead | AbsentValueRead) and r.producer is not None]
+
+
 def check_provenance(
     run_dir: Path, *, committed: Collection[str] | None = None, reuses: int | None = None
 ) -> ProvenanceReport:
-    """Compare what `run_dir` committed with the activities in its `prov/`, by the two rules of ADR-010.
+    """Compare what `run_dir` committed with the activities in its `prov/`, by the three rules of ADR-010.
 
     Every committed key must have an execution or a Reuse, and no writer's document may hold more Reuse of one key at
-    one graph node than the run has jobs with that key and node. With `reuses`, the run's `senselab:Reuse` activities
+    one graph node than the run has jobs with that key and node. Every entry an activity read must be one an execution
+    made or a Reuse served. With `reuses`, the run's `senselab:Reuse` activities
     must number `reuses`, the Reuse its resumes counted. Executions are never counted against a key; a
     `senselab:LoopEnd` is neither.
 
@@ -105,6 +125,13 @@ def check_provenance(
     problems += [
         f"key {k[:12]} has no execution and no Reuse"
         for k in sorted(wanted - {activity_key(a) for a in executions} - served)
+    ]
+    held = {_entry(a) for a in (*executions, *reused)}
+    problems += [
+        f"key {activity_key(a)[:12]} read entry {e.checksum}/{e.fingerprint}, which has no execution and no Reuse"
+        for a in (*executions, *reused)
+        for e in _read(a)
+        if e not in held
     ]
     jobs = _jobs_per_item(run_dir)
     for name, data in documents.items():
