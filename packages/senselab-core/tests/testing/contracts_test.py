@@ -481,8 +481,13 @@ def test_batch_invariance_requires_outputs_that_hold_something() -> None:
         case()
 
 
-def _emptied(start: Callable[[TaskSpec, BackendSpec], Any], empty: frozenset[str]) -> Callable[..., Any]:
-    """Return `start` whose worker answers each item in `empty` with an empty `value`, alone and in any batch."""
+def _emptied(
+    start: Callable[[TaskSpec, BackendSpec], Any], empty: frozenset[str], beside: dict[str, Any] | None = None
+) -> Callable[..., Any]:
+    """Return `start` whose worker answers each item in `empty` with an empty `value`, alone and in any batch.
+
+    `beside` adds output ports with the same value on every item.
+    """
 
     @contextlib.contextmanager
     def emptied(task: TaskSpec, backend: BackendSpec) -> Iterator[Any]:
@@ -491,6 +496,7 @@ def _emptied(start: Callable[[TaskSpec, BackendSpec], Any], empty: frozenset[str
             def run(items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
                 results = worker.run(items, params)
                 for item, result in zip(items, results, strict=True):
+                    result["outputs"] = {**result["outputs"], **(beside or {})}
                     if item["id"] in empty:
                         result["outputs"] = {**result["outputs"], "value": ""}
                 return results  # type: ignore[no-any-return]
@@ -503,11 +509,12 @@ def _emptied(start: Callable[[TaskSpec, BackendSpec], Any], empty: frozenset[str
 @pytest.mark.contract
 def test_batch_invariance_fails_one_empty_item_unless_the_backend_allows_it() -> None:
     """By default every item fills every port; a backend declaring `empty_outputs_allowed=1` passes one empty item."""
-    start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3"}))
-    [(_, strict)] = batch_invariance_cases(_registry({}), sizes=(2, 10), start=start)
+    start = _emptied(_fake_worker(FakeFaults()), frozenset({"i3"}), {"other": "held"})
+    two = {"outputs": {"value": "sha256", "other": "sha256"}}
+    [(_, strict)] = batch_invariance_cases(_registry(two), sizes=(2, 10), start=start)
     with pytest.raises(AssertionError, match="port 'value' is empty for 1 of 10 items"):
         strict()
-    [(_, tolerant)] = batch_invariance_cases(_registry({}, {"empty_outputs_allowed": 1}), sizes=(2, 10), start=start)
+    [(_, tolerant)] = batch_invariance_cases(_registry(two, {"empty_outputs_allowed": 1}), sizes=(2, 10), start=start)
     tolerant()
 
 

@@ -485,8 +485,6 @@ def _check_filled(outputs: Sequence[Mapping[str, Any]], allowed: int) -> None:
     Raises:
         AssertionError: naming the item that fills no port, or the port and how many items left it empty.
     """
-    for i, one in enumerate(outputs):
-        assert any(holds_content(value) for value in one.values()), f"item i{i} fills no output port alone"
     for port in sorted({port for one in outputs for port in one}):
         if all(_not_requested(one.get(port)) for one in outputs):
             continue
@@ -494,6 +492,8 @@ def _check_filled(outputs: Sequence[Mapping[str, Any]], allowed: int) -> None:
         assert empty <= allowed, (
             f"port {port!r} is empty for {empty} of {len(outputs)} items alone; the backend allows {allowed}"
         )
+    for i, one in enumerate(outputs):
+        assert any(holds_content(value) for value in one.values()), f"item i{i} fills no output port alone"
 
 
 def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's settings
