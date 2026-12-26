@@ -834,15 +834,18 @@ def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("ids", [["a", "b", "c"], [f"i{n}" for n in range(8)]])
-def test_generated_split_points_survive_quantising_time_to_100_ms(ids: list[str]) -> None:
-    """The generated boundary spans the 200 ms it is drawn from, so 100 ms frames still tell items apart."""
-    cuts = set()
-    for item in ids:
-        generated = from_wire_form(contracts._intervals(item, "pair"))  # noqa: SLF001
-        assert isinstance(generated, Intervals)
-        cuts.add(int(_frames_100ms(generated).end_ns[0]))
-    assert len(cuts) >= 2
+@pytest.mark.parametrize("kind", ["intervals", "events"])
+def test_generated_times_survive_quantising_to_100_ms(kind: str) -> None:
+    """The time an item sets spans the range it is drawn from, so 100 ms frames keep most of 8 items apart."""
+    frames = set()
+    for n in range(8):
+        value = from_wire_form(getattr(contracts, f"_{kind}")(f"i{n}", "pair"))
+        if isinstance(value, Intervals):
+            frames.add(int(_frames_100ms(value).end_ns[0]))
+        else:
+            assert isinstance(value, Events)
+            frames.add(int(value.time_ns[0]) // 100_000_000)
+    assert len(frames) >= 4
 
 
 @pytest.mark.logic
