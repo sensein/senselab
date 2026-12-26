@@ -1307,12 +1307,22 @@ AVI 49 of 1908; MKV 120 of 3028, all with intra refresh or two frames at one tim
 
 - **Before the start, not at it.** Two frames may share a time, and the second may be the keyframe. The cost is one more group of frames for a clip that starts at a keyframe.
 - **From a keyframe on.** A decoder may also give frames that lack those they are built from. In H.264 without keyframes after the first (intra refresh) this means a read from the start.
-- **`GUESSED_TIMES`: MPEG-PS.** The format states a time per packet, not per frame, and the demuxer counts the others. After a seek, 4 of 60 landings gave a keyframe the time of a frame 3 later, with nothing to show it.
-  So these files are read from their start for every clip. MPEG-TS allows the same, but no file at hand has it: PyAV's muxer states a time for every frame.
+- **From the start where the file does not state each frame's time.** MPEG-PS and MPEG-TS state a time per packet, and a packet may hold several frames; the demuxer counts the times it does not find. After a seek it can count
+  from another place: 4 of 60 landings in an `.mpg` file gave a keyframe the time of a frame 3 later, with nothing to show it. The demuxer gives such a frame's packet no position, so the reader reads the packets from the
+  landing to the clip's end, without decoding them, and goes to the start if one has none. PyAV's muxer states every time in a `.ts`; the files for this were made by storing MPEG-1 and MPEG-2 streams in packets of 8,000 to 60,000
+  bytes. Of 6333 clips of 57 such files, 155 passed `signal.crop`'s check with a wrong picture before this rule and 925 were refused; after it, all 6333 are right.
 - **Times that do not ascend.** A clip is a run of frames, so a read that meets a time before the last one is refused (H.264 AVI with B-frames, in #828's list). A frame of the span that is stored after one past its end is not
   met; `signal.crop` finds that by comparing with the timeline. `signal.windows` needs the times alone and still takes such a file.
 
-No version rises. `signal.crop` compares a clip's times with the video's timeline, so before this it refused each of the wrong clips and stored none: in the same files it gave no clip with a wrong root.
+**Version 4 of `signal.crop`/`pyav`.** In an intact file whose frames each have a stated time, every clip given before has the same root. Two kinds of file differ. A `.ts` with times for some frames gave clips with wrong pictures.
+In a damaged file (H.264, open groups, 40 bytes overwritten), 9 of 93 clips have another root, because decoding starts one group earlier and the decoder hides the damage differently; the reader would refuse a clip stored before.
+
+**A clip of a damaged file** holds what the decoder made of the damage, which depends on where decoding began. In such files 13 of 93 clips differ from a read of the whole file, before and after this change, and nothing marks them; a clip
+can also be refused when it is read again, as its frames then have another root. FFmpeg's mark on a frame it knows to be corrupt was set in one of two such files, so it does not decide this.
+
+**Cost.** A clip decodes the group it lies in and the one before. Read from the start for every clip: `.mpg`, and a `.ts` that does not state each time (14,777 frames for a clip at 590 s of a 10-minute file, 277 at 10 s), so many clips of a
+long file cost the square of its length. H.264 without later keyframes costs up to twice the file (32,809 frames at 590 s), as the ways back decode it once more. A step back that finds nothing is doubled, and does not go straight to the
+start: near the end of an ordinary `.ts` several steps find nothing before one lands, and a read of the whole file would cost more.
 
 ## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
 
