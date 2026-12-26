@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 import numpy
 from senselab_worker.faults import UnsupportedInput
 
-from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, stride_or_refuse
+from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, no_rate, stride_or_refuse
 from senselab.video.tile_rows import TILE_ROWS, Placement, crop, placements, rows_wire, widest
 
 TILE_FRAMES = ("senselab.video.tile_frames", "senselab.multimodal.frames", *TILE_ROWS)
@@ -60,7 +60,7 @@ def taken_every(line: Timeline, sampling: Sampling) -> int:
         return stride_or_refuse(line, Fraction(sampling.fps))
     rate = native_rate(line)
     if rate is None:
-        raise UnsupportedInput("the video's frame times tell no frame rate; resample it to a constant rate first")
+        raise UnsupportedInput(no_rate(line))
     return max(1, math.ceil(rate / Fraction(str(sampling.max_fps))))
 
 

@@ -38,6 +38,7 @@ __all__ = [
     "require_video",
     "rgb_of",
     "native_rate",
+    "no_rate",
     "sample",
     "stride",
     "stride_or_refuse",
@@ -228,15 +229,19 @@ def stride_or_refuse(line: Timeline, fps: Fraction) -> int:
     return found
 
 
+def no_rate(line: Timeline) -> str:
+    """Return why the item has no recoverable frame rate, the mean rate measured, and what to run first."""
+    measured = NS_PER_S / mean_step(line)
+    even = reproduces(line.times_ns, Fraction(measured))
+    why = "the video's frame times fit no single standard frame rate" if even else "the video has uneven frame times"
+    return f"{why}, measured {measured:.5g} fps; run `video.standardize(fps=...)` first"
+
+
 def refusal(line: Timeline, fps: Fraction) -> str:
     """Return the refusal of a sampling rate that is no divisor of the item's frame rate, naming the rates that are."""
     rate = native_rate(line)
     if rate is None:
-        measured = NS_PER_S / mean_step(line)
-        return (
-            f"{fps} fps cannot be taken: the item's frame rate is not a ratio its frame times tell, measured "
-            f"{measured:.5g} fps; give no fps, or resample the video to a constant rate first"
-        )
+        return f"{fps} fps cannot be taken: {no_rate(line)}"
     rates = ", ".join(str(rate / d) for d in range(1, DIVISORS + 1))
     return (
         f"{fps} fps is no exact divisor of the item's frame rate, {rate} fps; give the native rate or one that divides "

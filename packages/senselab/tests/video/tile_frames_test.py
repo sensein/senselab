@@ -84,7 +84,9 @@ def test_a_video_whose_times_tell_no_rate_is_refused_with_and_without_one() -> N
 
     tiles = _tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8)))
     for fps in ("5", None):
-        with pytest.raises(UnsupportedInput, match="constant rate"):
+        with pytest.raises(
+            UnsupportedInput, match=r"uneven frame times, measured .* fps.*video\.standardize\(fps=\.\.\.\)"
+        ):
             tile_frames.each(Uneven(), _video(), tiles, tile_frames.Sampling(fps, 8.0, 640), lambda *_: None)
 
 
