@@ -6,6 +6,7 @@ import numpy
 import pytest
 from pydantic import ValidationError
 from senselab_core.kernel._base import digest_of
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import (
     Annotation,
     Embedding,
@@ -13,13 +14,14 @@ from senselab_core.kernel.results import (
     Intervals,
     LayerEmbeddings,
     Metric,
+    RecognizerAgreement,
     TextSpans,
     Transcript,
     TranscriptNode,
     Trials,
 )
 from senselab_core.kernel.signals import PlainText, Text
-from senselab_core.kernel.time import Span
+from senselab_core.kernel.time import Span, clocks_in
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 
@@ -415,6 +417,54 @@ def test_layer_embeddings_hold_content_in_their_states() -> None:
     wire = wire_form(_layers())
     assert holds_content({"l": wire})
     assert not holds_content({"l": {**wire, "states": []}})
+
+
+def _agreement(**changes: object) -> RecognizerAgreement:
+    """One value measured over two spans, with why no error rate is predicted."""
+    measures = Intervals(
+        start_ns=numpy.array([0, 10]),
+        end_ns=numpy.array([10, 30]),
+        label=numpy.array(["a", "b"]),
+        clock_id="c",
+        time_step_ns=10,
+        value_names=("disagreement",),
+        value_units=("ratio",),
+        values=numpy.array([[0.25], [numpy.nan]]),
+    )
+    fields = {"measures": measures, "estimate": Absent(cause_class="content", cause="no-verified-producer")}
+    return RecognizerAgreement.model_validate(fields | changes)
+
+
+@pytest.mark.logic
+def test_a_recognizer_agreement_round_trips() -> None:
+    """The measures and the reason are one value on the wire, on the spans' clock, and hold content."""
+    held = _agreement()
+    wire = wire_form(held)
+    assert wire["format"] == "recognizer-agreement@1.0"
+    assert cast(RecognizerAgreement, from_wire_form(wire)) == held
+    assert holds_content({"e": wire}) and clocks_in(held) == {"c"}
+
+
+@pytest.mark.logic
+def test_a_recognizer_agreement_holds_no_predicted_error_rate() -> None:
+    """Intervals, a number or nothing in place of the reason are refused."""
+    for estimate in (_agreement().measures, 0.3, None):
+        with pytest.raises(ValidationError):
+            _agreement(estimate=estimate)
+
+
+@pytest.mark.logic
+def test_recognizer_agreements_compare_by_their_parts() -> None:
+    """The measures and the reason are both compared."""
+    thresholds = RunConfigFile.load().thresholds
+
+    def agree(other: RecognizerAgreement) -> bool:
+        return compare({"recording": wire_form(_agreement())}, {"recording": wire_form(other)}, thresholds).agree
+
+    measures = _agreement().measures
+    assert agree(_agreement())
+    assert not agree(_agreement(estimate=Absent(cause_class="content", cause="unfitted")))
+    assert not agree(_agreement(measures=measures.model_copy(update={"values": numpy.array([[0.5], [numpy.nan]])})))
 
 
 @pytest.mark.logic

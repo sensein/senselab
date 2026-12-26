@@ -416,6 +416,8 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
+`recognizer-agreement@1` is not listed, so every policy hashes it exact: it has no `close` field of its own, only values nested in it that do. The cost is a miss, never a wrong hit.
+
 A frame tolerance (`{close: frames, frames: n}` in comparison.yaml, or the run config's `thresholds.<type>.frames`)
 becomes a `FrameGrid` of `n` frames, resolved per value to the `Grid` of step `n * time_step_ns` and `relative` 0;
 `n = 0` keeps the times exact. A time is an integer, so it takes the integer
@@ -474,6 +476,8 @@ The step a backend writes is read from its model, never written as a literal:
   does: a stack is that many embeddings of one model, and its layer indices and `space` compare exact.
 
 No VAD, forced-alignment or event backend is shipped in 2.x yet; one that is states its model's step the same way.
+
+`recognizer-agreement@1` compares only its format by a rule of its own; its measures compare as the `intervals@3` and its `estimate` as the `absent@1` they are.
 
 `accelerometry@1` compares its samples `exact`, not under the run config's `samples` threshold: that threshold is audio's, in full-scale units, and means a different physical tolerance in `g` and in `m/s^2` (see identity_policies.yaml, R-346).
 
@@ -738,6 +742,31 @@ The temporal IoU at which precision, recall and F1 count a detection as a match 
 
 How many frames of the reference's `time_step_ns` two events may be apart and still match when a call gives none: 1, the slack `runtime/data/comparison.yaml` grants a model's event times (`time_ns: {close: frames, frames: 1}`). 1.x's `event_prf` has no default (`tol_s` is required); a call states the tolerance it means.
 
+## packages/senselab/src/senselab/metrics/data/asr_agreement.yaml
+
+Both values are inherited from 1.x (`src/senselab/audio/tasks/speech_to_text_evaluation/data/accuracy_calibration.yaml` at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; derived in `specs/20261017-104000-asr-apple-silicon/design.md` section 5, commit `31b5e8f1a8c0bb83b457424961bc1324ecdd3a06`). **Neither is fitted, or checked, on a transcript of a 2.x backend.**
+
+The rest of that 1.x file, a linear map from these measures to an error rate, is not packaged. It was fitted on two recognisers as 1.x ran them, the task cannot read which call produced a transcript, and no 2.x backend is established to run as they did. `metrics.asr_agreement` therefore predicts no error rate. Restoring it needs #850 (a port that declares a read of its producing call's provenance), #849 (workers record their real precision) and #832 (the refit).
+
+The task holds both transcripts whole, so its memory grows about linearly with their words: 84 MB at the peak for 10,000 words in each, measured once on a loaded laptop, so an upper bound.
+
+### filler_words
+
+Hesitations, removed from both transcripts, since one recogniser writes them and another leaves them out inconsistently. The list is a choice of 1.x, not fitted.
+
+### low_confidence_threshold
+
+0.45: the highest confidence on a 0.05 grid below which the words of 1.x's CrisperWhisper 2.0 turbo were wrong at least half the time (51 % below 0.45, 47 % below 0.50), over 18,082 words of AMI meetings. It sets `low_confidence_fraction` only, and is unfitted for any other recogniser.
+
+## packages/senselab/tests/metrics/asr_agreement_test.py
+
+- **Golden cases** (`data/asr_agreement_1x.json`, written by `benchmarks/asr_agreement_golden_1x.py` in a 1.x checkout at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; a rerun gives the same bytes): 12 pairs, 1.x's measures of random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. The script's vocabulary, gaps, word lengths and shares of words dropped, replaced and scored are choices, not measured: enough to give primaries with and without confidences, spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
+- **`abs=1e-12`** on them: both sides do the same double-precision arithmetic on values of at most a few units or on exact counts, so the bound allows rounding only. It is not a measured tolerance.
+- **`max_size=80`** of the edit-distance property: past 64, so that the bit-parallel row is longer than one machine word.
+- **`extent_s` 1000**: longer than every synthetic transcript, so every word lies in the extent. `PRIMARY`, `SECONDARY` and the span bounds are invented, chosen so that the counts can be checked by hand.
+- **The property that no estimate is given** draws up to 6 words and 3 spans, inside the first 10 s: small choices, enough to give empty, unscored and overlapping cases.
+- **The pinned defaults** are 1.x's, restated so that an edit of the data file fails a test.
+
 ## benchmarks/exit/exit.yaml
 
 ### plan_profiles
@@ -818,7 +847,7 @@ Three synthetic sentences carrying a name, a phone number, an address and a card
 
 ### content
 
-The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). `no-video` (the file has no video stream), `no-frames` (its video stream decodes no frame) and `unreadable` (`ffprobe` cannot read the container), of `video.standardize`: the item cannot have the value, so the absence is a result and is reused. They are the 1.x error codes of those names; `empty-file`, `no-pts`, `encode-failed` and `timeout` are content faults, a failure of the call and not a property of the item, and `ffmpeg-missing` is the env's (an infrastructure fault). A new content cause is a new entry here, not a string a task invents.
+The causes under which an item cannot have the value, so the absence is itself a result and is reused: `unfitted` (a threshold or profile the dataset has not fitted), `no-verified-producer` (a prediction holds only for the models it was fitted on, and the task cannot read which call produced its input: the `estimate` of `metrics.asr_agreement`), `not-routed` (a gate switched the element off; pydra's own cause for it), `no-speech` (the recording holds nothing the task measures), `out-of-protocol` (the record is outside the task protocol) and `not-measured` (the task has no method for this type of input, so the result is not an empty one: an empty set of clips reads as none found, which `signal.qc` must not say of an accelerometer). `no-video` (the file has no video stream), `no-frames` (its video stream decodes no frame) and `unreadable` (`ffprobe` cannot read the container), of `video.standardize`: the item cannot have the value, so the absence is a result and is reused. They are the 1.x error codes of those names; `empty-file`, `no-pts`, `encode-failed` and `timeout` are content faults, a failure of the call and not a property of the item, and `ffmpeg-missing` is the env's (an infrastructure fault). A new content cause is a new entry here, not a string a task invents.
 
 ### environment
 
@@ -1591,3 +1620,256 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/text/tasks/classify/api.py
+
+### long_text
+
+`window`; 1.x defaulted to `truncate`. Every character is scored unless the caller asks otherwise. A text within the
+model's limit is one window and scores the same under both. `scores` is the mean of the windows' probabilities weighted
+by their tokens, special tokens included, as in 1.x, so a token two windows share counts twice. 2.x scores the canonical
+form of the text (`PlainText`) where 1.x scored the string as given; they differ only for a string that is not canonical.
+
+### overlap_tokens
+
+64 (`OVERLAP_TOKENS`), the default of 1.x's `window_stride`, which stated no reason for it. It is not fitted. It gives a
+sentence cut by a window's end up to 64 tokens of context in the next window, at a cost of 64 / 510 = 13% more tokens
+read on a long text, and it changes nothing for a text within the limit. No labelled long texts were at hand to fit it on,
+and keeping it keeps parity with 1.x; a change needs a comparison on such texts. Under `truncate` it is None: a value
+given there is refused, and the resolved params stay valid when a worker reads them again.
+
+## packages/senselab/src/senselab/text/data/classify.yaml
+
+### windows_per_pass
+
+32 windows of one text in a forward pass, 1.x's default `batch_size`. It bounds a pass at 32 x 512 = 16 384 tokens however
+long the text is. It shapes speed and memory, not scores: short windows are padded on the right and masked, and one pass
+against one window per pass differed by under 1e-6 on both models on CPU (11 windows of a LibriSpeech transcript), where
+the run config's `probability` threshold is 0.01. A text of 36 windows, so one full pass, peaked at 1 054 MB of GPU memory
+for the sentiment model and 884 MB for the emotion model on an H100 (ORCD job 34656397), against 501 and 331 MB for a text
+of one 20-token window. Other values were not timed, so 32 is not fitted to a device.
+
+Windows of different texts never share a pass, so that a text's scores do not depend on what it is batched with; 1.x
+packed them. A single text costs what it did in 1.x, and many texts cost more. Warm ms per text, sentiment model, median
+of 5 calls (job 34656397, one H100, Xeon Platinum 8462Y+ with 8 threads; all texts of a row are of one length):
+
+| | 1 text, 1.x | 1 text, 2.x | 100 texts, 1.x | 100 texts, 2.x | slower at 100 |
+|---|---|---|---|---|---|
+| H100, 20 tokens | 6.8 | 5.4 | 0.33 | 5.2 | 15.5x |
+| H100, 512 tokens | 9.5 | 8.8 | 2.98 | 8.3 | 2.8x |
+| H100, 5000 tokens | 43 | 45 | 32 | 44 | 1.4x |
+| CPU, 20 tokens | 31 | 31 | 8.0 | 30 | 3.8x |
+| CPU, 512 tokens | 222 | 237 | 197 | 207 | 1.05x |
+
+The emotion model is 17x, 3.3x and 1.5x slower on the H100 at 100 texts. Peak GPU memory at 100 texts of 512 tokens is
+519 MB against 1 088 MB in 1.x. Packing windows of different texts is #863.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (text.classify)
+
+### entries
+
+The two models 1.x's `analyze_sentiment` and `classify_text_emotions` load by default, each pinned by the commit whose card
+was read on 2026-12-26. `cardiffnlp/twitter-roberta-base-sentiment-latest` at `3216a57f` is CC-BY-4.0 on its card and is the
+task's default. `j-hartmann/emotion-english-distilroberta-base` at `0e1cd914` states no license in its card's metadata or
+text or in its files, and a request for one on the hub (discussion 10, opened 2023) has no answer from its author; the
+record is `LicenseRef-none-stated`, commercial use unknown. Neither is gated. Neither has a `max_input`, which counts
+audio samples: a text model's limit is read from its position table, 514 positions less the 2 up to the padding index,
+512 tokens for both, 510 of them text.
+
+## packages/senselab/tests/text/tasks/classify/classify_text_parity_test.py
+
+`CHAPTERS` 3 LibriSpeech test-clean chapters, each read as its first utterance and as its whole transcript, so each model
+is compared on six texts under both `long_text` rules. One chapter exceeds 512 tokens, which the test asserts, so the
+windows, their mean and the cut are compared, not only single windows. More chapters repeat the same two cases.
+
+## packages/senselab/src/senselab/video/data/sample_frames.yaml
+
+The settings of `video.sample_frames` (#828). Every value is 1.x's, from `specs/20261017-104000-video-scene-description/design.md`
+("Sampling") at `156acfc2`; none is fitted.
+
+### interval_s
+
+60 s, 1.x's default. It sets how many frames the description pays for, not a property of the video. That design recommends a
+longer interval (180 to 240 s) for 27 h of interviews on one laptop.
+
+### scene_threshold
+
+0.3 is the value the feature was asked for. On 1.x's synthetic video with cuts, each cut scored above 0.8 and frames within a
+segment below 0.01. It has not been checked on recorded calls.
+
+### analysis_fps
+
+2 frames per second are compared, 1.x's value, so a cut is found within half a second.
+
+### min_scene_gap_s
+
+2 s, 1.x's value: a cross-fade gives one frame and not a burst.
+
+### comparison
+
+A 64x36 thumbnail and 16 bins per channel, 1.x's values. The distance is half the L1 distance of the two histograms, averaged
+over the channels. A change of layout (gallery to speaker view, a shared screen) moves most of the colour mass, which is what it
+measures.
+
+## packages/senselab/src/senselab/video/data/frame_metrics.yaml
+
+The settings of `video.frame_metrics` (#828). Every value is 1.x's `cv_metrics.yaml` at `156acfc2`, its first choice and not fitted
+(same design, "Cheap metrics" and "Camera-off area and letterbox bars").
+
+### long_side_px
+
+896, the size 1.x measured frames at, which was also the size it described them at. `laplacian_variance` and the block size
+depend on it.
+
+### near_black
+
+Blocks of 16 px with mean luma of at most 40 and standard deviation of at most 8. A camera-off tile of a call is a flat dark grey
+(RGB 26 to 36) with a name on it, so dark and flat together tell it from a dim room, which has texture.
+
+### bars
+
+The levels of `near_black`, applied to whole rows and columns. A bar is removed only as one of a centred pair whose lengths
+differ by at most 2 % of the axis, because the letterboxing of a call is symmetric; without that rule a camera-off tile at one
+edge was read as a bar. Bars over 75 % of an axis are kept, so a camera-off speaker view, dark everywhere but its name, is not
+read as bars. The pilot recording behind the rule had bars over 51 % of its height.
+
+### camera_off
+
+A tile is camera-off with at least 0.6 of its area near-black. 1.x's synthetic camera-off card had 0.96.
+
+## packages/senselab/src/senselab/video/data/describe_scene.yaml
+
+The settings of `video.describe_scene` (#828), from 1.x at `156acfc2` (same design, "Schema" and "Measurements").
+
+### long_side_px
+
+896, 1.x's default, not fitted. 1.x compared 896 and 672 px on five composed call frames twice each: all ten replies parsed at
+both sizes. Accuracy at the two sizes was not compared.
+
+### max_new_tokens
+
+3072, for a reply at the two limits below. With the model's own tokenizer, 25 tiles with every distraction named and a space after
+each separator are 2198 tokens (1267 without spaces and with `none`), and the remark is at most one token per character for the
+scripts tried (Latin, accented, Japanese, emoji): 2698 together. The rest is room for line breaks, which the grammar allows and the prompt asks not to
+make. 1.x had 1024: its full reply to a 3x3 gallery took 554, and 512 cut it off.
+
+A reply that ends at the limit is `Absent` (`invalid-reply`), even if its text parses, and is never sent back: the correction sees no
+frame, so it would invent what was cut. 1.x sent it back. `vllm` reports it as the finish reason `length`. `transformers` reports
+none, so a reply is cut off there when it has as many tokens as the limit and the last is not one of the model's end tokens. The
+result's provenance counts it (`cut_off`).
+
+### max_tiles
+
+25, one page of a gallery view of 5x5; not fitted. Without a limit nothing in the schema ends the list, so a constrained model that
+repeats a tile runs into the token limit. A longer list is refused on both backends. A recording of larger pages needs this and the
+token limit raised together.
+
+The limit alone would make a runaway list a valid reply of 25 tiles. So a reply that lists more tiles than its own `n_tiles` is
+refused, and not sent back for correction, as only the frame could tell which is right: a correction could return one tile and pass
+as valid. That holds whatever else is wrong with the reply, and for one that is no JSON, whose tiles are counted by their keys. In
+the 209 valid replies of ORCD job 34653771 the two were equal, and every runaway list was longer than its count.
+
+### max_notes_chars
+
+500, about four times the length of the one short sentence the prompt asks for (a sentence of 123 characters is 24 tokens); not
+fitted. It bounds the text for the same reason.
+
+### prompt
+
+1.x's describe and repair texts, word for word, as version 1 (`describe_scene_test.py` compares them with 1.x's output). The rule on
+camera-off tiles answers a 2x2 gallery in 1.x where the model had no valid lighting for the tile without a picture.
+`repair_max_chars` is 8192, where 1.x had 4000: the longest reply within the limits above is 8065 characters, and a repair of a
+text cut at 4000 loses the tiles after it.
+
+## packages/senselab/src/senselab/data/server_settings/describe_scene_vllm.yaml
+
+The engine of backend `vllm` of `video.describe_scene` (#828), the offline engine `video.localize_events` also runs.
+
+### settings
+
+- `max_model_len` 8192: the pinned processor makes 864 tokens of a 896x504 frame with the prompt, and the text alone is 414 (ORCD
+  job 34651303). A square frame has 784 image tokens, so 1198 with the text, and 3072 for the reply make 4270. A repair is 278
+  tokens of prompt, a reply of up to 2698, its error and 3072 for the new reply: 6048 and the error.
+- `max_num_seqs` 1: the worker sends one item at a time.
+- `gpu_memory_utilization` 0.9: the value of `localize_events_vllm.yaml`. A 4B model needs less; the least it needs is not measured.
+- `kv_cache_dtype`, `generation_config`, `enable_prefix_caching` and `flashinfer_sampler`: as derived for `localize_events_vllm.yaml`.
+- `limit_mm_per_prompt` image 1, video 0, audio 0: one frame per request.
+- `mm_processor_cache_gb` 0: as derived for `localize_events_vllm.yaml`, so every frame is processed whole.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (#828)
+
+`invalid-reply`, of `content`: a pinned model, asked greedily and then asked once to correct itself, gave no reply that is valid for
+the item. Any task whose value is read out of a model's text may use it. It is `content` because the item was read and answered:
+the first answer is kept and reused, as a valid one is. That is a rule of reuse, not a claim that the model would answer the same
+again: a greedy reply can differ between runs. It is not `too-long`, where the model refuses the
+request unread, nor a fault, where no answer came back. A value is never filled in from a part of an invalid reply.
+
+`not-stated`, of `content`: the model's valid reply leaves out the field that this output holds. The reply's other outputs keep
+their values. It is not an empty text, which would read as a remark that was made.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (#828)
+
+`text@1` holds its content at `content`, so an empty text is an empty output, as an empty array is for the other types. The rule is
+the core's, so it also applies to every other task with a text output, such as `text.pii_spans`.
+
+## packages/senselab/src/senselab/video/tasks/describe_scene/ (#828)
+
+**Order of a tile's keys.** The schema holds them in the prompt's order. In ORCD job 34653771 (one H100, 64 synthetic frames of 16x16 px, of
+which 58 are distinct) the schema asked for `head_framing` before `other_people_present` and `distractions`, and the prompt showed it
+last. Of the 64 first replies of `vllm` 32 were invalid, and so were their repairs. Each counted 1 tile, listed 13 or 14 and ran into the
+1024 tokens; one of them asked with 4096 tokens listed 52. The other replies ended within 273 tokens. Three of these frames failed as well with the
+arrays bounded at 25 tiles, and with no free whitespace, and were valid without the schema, in the prompt's order. `transformers`, which has no schema, gave 64 valid
+first replies of 64. The likely cause is that the model takes a tile to end after `head_framing`.
+With the prompt's order, in job 34666118 on the same frames, 0 of the 64 first replies were invalid and none was cut off; the longest
+had 249 tokens. Asked without the schema, the model gave the same description for all 64.
+
+**Batches.** Both backends declare `batch_invariant=False`, with the formation of a batch in the key, though each item is sent to the model
+alone. In that job 17 of the 64 first replies of `transformers` differed when the same items were sent in batches of 2. For those
+compared in detail, the frame, the tokens, the pixel values and the first logits were equal, and the replies part at a token whose two best
+scores differ by at most 0.25. Clearing the position offsets the model keeps (`rope_deltas`) changed nothing. With PyTorch's
+deterministic algorithms 2 of 8 items still differed. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
+0 of 16 differed, and 0 of 64 in job 34666118. That is one model on frames of 16x16 px, so it is not declared invariant on it.
+
+**Repeats.** `transformers` is not reproducible between runs on a GPU. Job 34666118 asked 16 of these frames, chosen to include known
+near ties, 4 times each, each alone: 3 times in one process and once in another. As shipped, 10 of 16 gave more than one reply. In 6
+only the remark differed; in 4 so did a value of the scene or its tiles, for one even `layout` and `n_tiles`. The share for ordinary frames is
+not measured, and `vllm` was not asked the same way. With PyTorch's deterministic algorithms and either eager or math attention 0 of 16 differed, at a median of 2.99 and 4.09 s
+an item against 1.96 s; that setting is #861.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (#828)
+
+`Qwen/Qwen3-VL-4B-Instruct` at `ebb281ec`, the commit 1.x's transformers backend resolved. The model card at that commit states
+`apache-2.0`, the repository ships no licence file and is not gated (read 2026-12-26). It is the default of `video.describe_scene`
+and the only model its backends serve.
+
+## packages/senselab/src/senselab/signal/tasks/place.py (#828)
+
+Version 3 leaves `Absent` elements out. A frame with no valid description is `Absent`, so before this one such frame made the whole
+recording's joined result impossible. The joined rows alone do not show what is missing: an absent clipping and a measured one that
+found none both add no row. The second output, `absent`, holds the spans of the absent elements, each labelled with its cause. With
+every element absent the joined result is the first absence, and `absent` holds every span.
+
+## packages/senselab/src/senselab/signal/tasks/summarize.py (#828)
+
+Version 2 adds `min` and `max`, which 1.x's scene summary gave for the counts of tiles and of people. As values on the column's
+scale they read the floor in a level column with nothing measured, as `mean` and `median` do.
+
+## packages/senselab/src/senselab/multimodal/frames.py (#828)
+
+A clip's digest is over the frame's pixels in its own layout. They are read from the frame's planes, without row padding, for
+every layout. PyAV's array was read before. In the locked PyAV 19.1 it raises `ValueError` for some layouts (`bgr0`, `yuv411p`) and
+`AssertionError` for others at an odd width or height (`yuv420p`, `yuv420p10le`, `yuyv422`), and for `pal8` it is a pair of the
+indices and the palette. So no exception tells the layouts apart, and the palette is added to the planes of a layout that has one.
+
+For the layouts PyAV has an array for, the planes give the same bytes at even sizes, so existing roots keep their value. The
+exceptions, over every software layout: planar RGB (`gbrp` and its kin, another plane order), 16-bit 4:4:4 and big-endian layouts, and
+`yuv422p10le`, whose array repeats part of the chroma. `signal.crop`'s `pyav` backend is version 2 for them.
+
+`visit` checks a clip's root in the decode that shows its frames, so a task over a clip reads it once.
+
+## packages/senselab/src/senselab/signal/tasks/changes.py (#828)
+
+Two differences from 1.x's `change_points`. A row whose value is missing is passed over: a change between the values on its two
+sides is reported from the last row before it to the first after it, where 1.x compared neighbours only and reported nothing. And a
+change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
+one row from a name to a name.

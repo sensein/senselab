@@ -10,11 +10,10 @@ from senselab_core.kernel.declare import DeclaredParams, TaskParams, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Events, Intervals
 from senselab_core.kernel.signals import Audio
-from senselab_core.runtime.config import load_yaml
 
+from senselab.video.tasks.packaged import video_settings
 from senselab.video.tasks.rate import DESCRIPTION, ExactRate
 
-SETTINGS_FORMAT = "localize-events-settings@1.0"
 SETTINGS_SOURCE = "video/data/localize_events.yaml"
 """The packaged settings' path under `senselab`, as a declaration's `data_sources` names it."""
 
@@ -62,12 +61,9 @@ def packaged_settings() -> LocalizeSettings:
     Raises:
         ValueError: if the file is not a `localize-events-settings@1.0` document of this shape.
     """
-    raw = load_yaml(
-        resources.files("senselab").joinpath("video", "data", "localize_events.yaml"), "localize_events settings"
+    return video_settings(
+        resources.files("senselab").joinpath(SETTINGS_SOURCE), "localize-events-settings@1.0", LocalizeSettings
     )
-    if raw.get("format") != SETTINGS_FORMAT:
-        raise ValueError(f"localize_events.yaml is not {SETTINGS_FORMAT}: {raw.get('format')!r}")
-    return LocalizeSettings.model_validate({k: v for k, v in raw.items() if k != "format"})
 
 
 class Label(DeclaredParams):

@@ -17,11 +17,11 @@ from senselab_core.runtime.calibration import (
 )
 from senselab_core.runtime.call import EnvUnreadable, host_hardware, packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.batching import BucketGrid
+from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.execution.job import Job, env_fields, job_decoder
 from senselab_core.runtime.execution.workers import PRECISION, service_of
 from senselab_core.runtime.hardware import HardwareInfo, numerics_class
-from senselab_core.runtime.keys import Call, Placement, call_identity_of, fixed_formation, request_components
+from senselab_core.runtime.keys import Call, Placement, call_identity_of, request_components
 from senselab_core.runtime.launch import launch
 from senselab_core.runtime.measures import MeasureRoots, MeasureSource, MeasureUnit, env_entry
 from senselab_core.runtime.network import network_variables
@@ -143,9 +143,10 @@ class UnitResolver:
     ) -> MeasureUnit | Unresolved:
         """Return the unit of `call` run as `placement`, whose file-backed inputs are read by `decoder` (None: none).
 
-        A bucketed backend's formation is the grid's, whichever bucket a job falls in. `hardware` is the class a
-        worker's hello reported, and `env` its `env_entry` for the backend: they replace this host's class and the env
-        record, which then need not be in the index or built. A server's driver is completed from its attestation.
+        The formation is the call's class (`formation_class_of`), whichever bucket a job falls in. `hardware` is the
+        class a worker's hello reported, and `env` its `env_entry` for the backend: they replace this host's class and
+        the env record, which then need not be in the index or built. A server's driver is completed from its
+        attestation.
         """
         backend = placement.backend
         handle: EnvHandle | Unresolved | None = None
@@ -161,8 +162,8 @@ class UnitResolver:
             expected = service_of(backend, call.model)
         except (LookupError, ValueError) as err:
             return Unresolved(f"the attestation of backend {backend.name!r}'s server is unreadable: {err}")
-        formation = fixed_formation(backend) or BucketGrid.load_default().unindexed
-        keyed = replace(placement, **request_components(backend, formation))
+        formation = formation_class_of(backend, call.task)
+        keyed = replace(placement, **request_components(backend, call.task, formation))
         if env is not None:
             driver = (
                 dict(env["driver"]) if expected is None else {**env["driver"], "engine": ENGINE, **expected.driver()}

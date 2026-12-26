@@ -53,7 +53,7 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.hardware import HardwareInfo, probe_hardware, with_visible
 from senselab_core.runtime.identity_policies import config_policy
-from senselab_core.runtime.keys import Placement, request_components
+from senselab_core.runtime.keys import Placement, fixed_formation, request_components
 from senselab_core.runtime.licenses import LicensePolicy, LockRecords, backend_license
 from senselab_core.runtime.models import resolve
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
@@ -389,7 +389,7 @@ def placement_of(task: str, model: ModelRef | None, execution: ExecutionProfile)
         packaged().registry,
         packaged().catalogue,
     )
-    return replace(placement, **request_components(placement.backend))
+    return replace(placement, **request_components(placement.backend, spec, fixed_formation(placement.backend, spec)))
 
 
 def _resolve_model(

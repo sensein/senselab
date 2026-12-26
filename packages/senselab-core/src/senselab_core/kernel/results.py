@@ -1,4 +1,4 @@
-"""Result types: annotations, embeddings, intervals, events, transcripts, text spans, trials and metrics."""
+"""Result types: annotations, embeddings, intervals, agreement, events, transcripts, text spans, trials and metrics."""
 
 from collections.abc import Iterator
 from typing import Annotated, ClassVar, Protocol, runtime_checkable
@@ -19,6 +19,7 @@ from senselab_core.kernel._base import (
     as_numeric_array,
     require_finite,
 )
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.identity import TextIdentity
 from senselab_core.kernel.signals import PlainText, Text
@@ -187,6 +188,18 @@ class Intervals(Formatted):
         return self
 
 
+class RecognizerAgreement(Formatted):
+    """How far two recognisers' transcripts of one recording agree, over each of some spans.
+
+    `measures` are what was measured, a row per span. `estimate` says why no error rate is predicted from them.
+    """
+
+    format: FormatTag = "recognizer-agreement@1.0"
+
+    measures: Intervals
+    estimate: Absent
+
+
 class Events(Formatted):
     """Columnar labelled instants `time_ns[i]` on `clock_id`, at a resolution of `time_step_ns`, with optional `value`.
 
@@ -308,7 +321,8 @@ class TextSpans(Formatted):
     """Columnar labelled character spans `[start[i], end[i])` over the text whose content identity is `text`.
 
     Offsets count code points of the text's canonical content, of `length` code points, with
-    `0 <= start <= end <= length`; `score` is an optional finite score per span.
+    `0 <= start <= end <= length`; `score` is an optional finite score per span. No spans is a valid answer: none
+    was found, or the text had nothing to read.
     """
 
     format: FormatTag = "text-spans@1.0"

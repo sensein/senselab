@@ -63,7 +63,7 @@ from senselab_core.runtime.execution_settings import (
     Trust,
     resolve_root,
 )
-from senselab_core.runtime.keys import Placement
+from senselab_core.runtime.keys import Placement, formation_class
 from senselab_core.runtime.storage import (
     Staging,
     StorageDir,
@@ -199,7 +199,7 @@ class MeasureUnit(Frozen):
             params=key.params,
             backend_params=key.backend_params,
             profile_slices=key.profile_slices,
-            formation=placement.batch_formation,
+            formation=formation_class(placement.batch_formation),
             chunk_grid=placement.chunk_grid,
             model=key.model,
             env=MeasureEnv.from_fields(env_fields),

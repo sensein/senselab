@@ -1,0 +1,171 @@
+{
+    "mark": "156acfc2a3befcca4d38fb44d240e61bd89c0ca5",
+    "source": "src/senselab/video/tasks/scene_description",
+    "source_sha256": {
+        "sampling.py": "1aa7e737d7c2f6ad2985e7bbf3cbc2ec4005413c9b6475e51cd174022796e7f6",
+        "cv_metrics.py": "a36ecbb4f0e9fd232390ac6fb1e58de09692bb501b952425487367b88ec92faf",
+        "schema.py": "cfd92909c3e97279d4152cecdaafefb43179d7f1258eca1934aebaf7eaad4122",
+        "aggregation.py": "0a14ad88d3444bc9fc550b7449833555cd9afbc9da3d1dfbb02beeabe92e2a66",
+        "data/cv_metrics.yaml": "d363414259648d960e4baa98a777076ab109fd2ff60ef9d8c7d6348fffba1ed5"
+    },
+    "input": "tests/video/scene_fixture.py: images, TILES, recording; faces not detected; sampling fed the recording's decoded frames",
+    "metrics": {
+        "noise": {
+            "brightness": 0.5017644166946411,
+            "contrast": 0.19231681525707245,
+            "blur": 48084.6971332762,
+            "colourfulness": 139.31069523852292,
+            "near_black_fraction": 0.0,
+            "bar_fraction": 0.0,
+            "camera_off_fraction": 0.0,
+            "tiles_camera_off": []
+        },
+        "grey": {
+            "brightness": 0.501960813999176,
+            "contrast": 0.0,
+            "blur": 0.0,
+            "colourfulness": 0.0,
+            "near_black_fraction": 0.0,
+            "bar_fraction": 0.0,
+            "camera_off_fraction": 0.0,
+            "tiles_camera_off": []
+        },
+        "small": {
+            "brightness": 0.07693339884281158,
+            "contrast": 0.030707497149705887,
+            "blur": 1234.61394375,
+            "colourfulness": 21.964169727090745,
+            "near_black_fraction": 0.0,
+            "bar_fraction": 0.0,
+            "camera_off_fraction": 0.0,
+            "tiles_camera_off": []
+        },
+        "pair": {
+            "brightness": 0.26560163497924805,
+            "contrast": 0.28652605414390564,
+            "blur": 9779.677480195234,
+            "colourfulness": 60.21187616334862,
+            "near_black_fraction": 0.4375,
+            "bar_fraction": 0.5141666666666667,
+            "camera_off_fraction": 0.0,
+            "tiles_camera_off": [],
+            "tiles": [
+                false,
+                false
+            ]
+        },
+        "dark": {
+            "brightness": 0.16282598674297333,
+            "contrast": 0.2338704913854599,
+            "blur": 4885.3930169753085,
+            "colourfulness": 42.668031898452305,
+            "near_black_fraction": 0.65,
+            "bar_fraction": 0.5111111111111111,
+            "camera_off_fraction": 0.475,
+            "tiles_camera_off": [],
+            "tiles": [
+                false,
+                true
+            ]
+        },
+        "pillar": {
+            "brightness": 0.41006824374198914,
+            "contrast": 0.25883951783180237,
+            "blur": 14591.981304972027,
+            "colourfulness": 74.78289353254964,
+            "near_black_fraction": 0.2,
+            "bar_fraction": 0.25,
+            "camera_off_fraction": 0.0,
+            "tiles_camera_off": []
+        }
+    },
+    "samples": {
+        "interval_only": [
+            [
+                0,
+                "interval",
+                0.0
+            ],
+            [
+                8000000000,
+                "interval",
+                0.0
+            ],
+            [
+                16000000000,
+                "interval",
+                0.0
+            ],
+            [
+                24000000000,
+                "interval",
+                0.0
+            ]
+        ],
+        "cuts": [
+            [
+                0,
+                "interval",
+                0.0
+            ],
+            [
+                7000000000,
+                "scene_cut",
+                1.0
+            ],
+            [
+                10000000000,
+                "interval",
+                0.010271990740740746
+            ],
+            [
+                15500000000,
+                "scene_cut",
+                1.0
+            ],
+            [
+                20000000000,
+                "interval",
+                1.0
+            ]
+        ],
+        "first_three": [
+            [
+                0,
+                "interval",
+                0.0
+            ],
+            [
+                7000000000,
+                "scene_cut",
+                1.0
+            ],
+            [
+                10000000000,
+                "interval",
+                0.010271990740740746
+            ]
+        ]
+    },
+    "histogram_distance_noise_small": 0.8136393229166666,
+    "sizes": {
+        "1920x1080": [
+            896,
+            504
+        ],
+        "1080x1920": [
+            504,
+            896
+        ],
+        "640x480": [
+            640,
+            480
+        ],
+        "1000x3": [
+            896,
+            2
+        ]
+    },
+    "describe_prompt": "This image is one frame of a recorded video call or video interview. Describe the visible environment of each participant tile.\nReturn STRICT JSON only, on a single line without indentation (no markdown, no code fences, no commentary), matching exactly this schema:\n{\n  \"layout\": \"gallery\" | \"speaker_view\" | \"screen_share\" | \"single\" | \"other\",\n  \"n_tiles\": <integer, number of participant video tiles; 1 if a single view>,\n  \"tiles\": [\n    {\n      \"camera_on\": <true | false>,\n      \"n_people_visible\": <integer>,\n      \"setting\": \"home\" | \"office\" | \"clinic\" | \"vehicle\" | \"outdoors\" | \"classroom\" | \"other\" | \"unknown\",\n      \"background_type\": \"real\" | \"virtual\" | \"blurred\" | \"unknown\",\n      \"lighting\": \"good\" | \"dim\" | \"backlit\" | \"uneven\" | \"unknown\",\n      \"other_people_present\": <true | false>,\n      \"distractions\": [zero or more of \"pets\", \"children\", \"tv_screen\", \"phone_use\", \"eating\",\n                       \"moving_background\", \"noise_source_visible\"; or [\"none\"]],\n      \"head_framing\": \"centered\" | \"partial\" | \"off_frame\"\n    }\n  ],\n  \"notes\": \"<one short sentence>\"\n}\nRules: list one entry in \"tiles\" per participant tile, the largest tile first; a frame showing one person or one camera view is layout \"single\" with one tile. A tile showing only a name, initials or an avatar has camera_on false, n_people_visible 0, setting, background_type and lighting \"unknown\", and head_framing \"off_frame\". \"other_people_present\" means someone besides the tile's main participant is visible, so it is true whenever n_people_visible is greater than 1. Use only the listed values.",
+    "repair_prompt": "The text below was supposed to be JSON matching this schema:\n{\n  \"layout\": \"gallery\" | \"speaker_view\" | \"screen_share\" | \"single\" | \"other\",\n  \"n_tiles\": <integer, number of participant video tiles; 1 if a single view>,\n  \"tiles\": [\n    {\n      \"camera_on\": <true | false>,\n      \"n_people_visible\": <integer>,\n      \"setting\": \"home\" | \"office\" | \"clinic\" | \"vehicle\" | \"outdoors\" | \"classroom\" | \"other\" | \"unknown\",\n      \"background_type\": \"real\" | \"virtual\" | \"blurred\" | \"unknown\",\n      \"lighting\": \"good\" | \"dim\" | \"backlit\" | \"uneven\" | \"unknown\",\n      \"other_people_present\": <true | false>,\n      \"distractions\": [zero or more of \"pets\", \"children\", \"tv_screen\", \"phone_use\", \"eating\",\n                       \"moving_background\", \"noise_source_visible\"; or [\"none\"]],\n      \"head_framing\": \"centered\" | \"partial\" | \"off_frame\"\n    }\n  ],\n  \"notes\": \"<one short sentence>\"\n}\nIt failed validation with this error:\nnot JSON\nText:\n{broken\nReturn only the corrected JSON object, no markdown and no commentary."
+}

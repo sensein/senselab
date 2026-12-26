@@ -315,7 +315,7 @@ def batched(loader: Loader, backend_params: BaseModel) -> bool:
     the backend params (`Catalogue.batch_evidence`).
     """
     backend, found = loader.backend, packaged()
-    return fixed_formation(backend) == MIXED and found.catalogue.batch_evidence(
+    return fixed_formation(backend, found.registry.spec(backend.task)) == MIXED and found.catalogue.batch_evidence(
         backend_label(found.registry, backend),
         backend.version,
         None if loader.model is None else loader.model.identity,

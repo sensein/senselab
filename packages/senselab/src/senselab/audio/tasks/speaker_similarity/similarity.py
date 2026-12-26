@@ -16,12 +16,11 @@ from senselab_worker.faults import ContentFault
 from senselab.audio.tasks.embedding_checks import one_space
 from senselab.signal.tasks import series
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
+from senselab.untimed import UNTIMED
 
 WORKER_MODULE = "senselab.audio.tasks.speaker_similarity.similarity"
 PRODUCER = "audio.speaker_similarity"
 MEASURE = "cosine"
-UNTIMED = "untimed"
-"""The clock of the result's span, empty at 0: a similarity of two embeddings is about no time."""
 
 
 @series.host_backend("audio.speaker_similarity", WORKER_MODULE, requirements=("numpy",), data_sources=(SLICE_SOURCE,))

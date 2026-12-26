@@ -97,6 +97,15 @@ def _backend(**overrides: object) -> BackendSpec:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("forms", [{"other": "m:f"}, {"audio": "m.f"}, {"audio": ":f"}, {"audio": "m:"}])
+def test_input_forms_map_an_input_port_to_a_function(forms: dict[str, str]) -> None:
+    """A form is a `module:function` of a declared input port; another port or spelling is refused."""
+    assert dict(_task(input_forms={"audio": "m.n:f"}).input_forms) == {"audio": "m.n:f"}
+    with pytest.raises(ValidationError, match="input_forms"):
+        _task(input_forms=forms)
+
+
+@pytest.mark.logic
 def test_tasks_of_one_signature_are_admitted() -> None:
     """Tasks of one kind and ports are distinct while their names differ: what a task does is not its signature."""
     registry = Registry()

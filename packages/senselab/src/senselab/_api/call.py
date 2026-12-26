@@ -6,6 +6,7 @@ from typing import Any, ClassVar, NoReturn, Self
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import (
     REGISTRY,
@@ -314,7 +315,8 @@ class ConfiguredTask:
             )
         types = kernel_types()
         for port, value in inputs.items():
-            if not _is_data(value, types.get(spec.inputs[port])):
+            accepted = isinstance(value, Absent) and spec.absent.get(port) == "accept"
+            if not accepted and not _is_data(value, types.get(spec.inputs[port])):
                 raise ApiError(
                     "wrong_input_type",
                     f"input {port!r} of {spec.name!r} is a {spec.inputs[port]}, got {type(value).__name__}",

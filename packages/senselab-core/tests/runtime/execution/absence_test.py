@@ -26,6 +26,7 @@ from senselab_worker.faults import ContentFault
 HERE = cast(ExecutionContext, samples_of(ExecutionContext)[0])
 CONTENT = (
     "unfitted",
+    "no-verified-producer",
     "not-routed",
     "no-speech",
     "out-of-protocol",
@@ -37,6 +38,8 @@ CONTENT = (
     "unreadable",
     "too-short",
     "too-long",
+    "invalid-reply",
+    "not-stated",
 )
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]

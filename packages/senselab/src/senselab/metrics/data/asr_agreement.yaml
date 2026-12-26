@@ -1,0 +1,5 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Normalised words removed from both transcripts before they are compared.
+filler_words: [uh, um, uhm, umm, er, erm, ah, eh, ehm, hm, hmm, mm, mhm]
+# Confidence below which a primary word counts as low.
+low_confidence_threshold: 0.45

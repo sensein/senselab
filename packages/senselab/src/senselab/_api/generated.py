@@ -22,6 +22,7 @@ import senselab.signal.tasks.activity
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
+import senselab.signal.tasks.changes
 import senselab.signal.tasks.synchronize
 import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
@@ -33,6 +34,7 @@ import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.resample_error
+import senselab.metrics.tasks.asr_agreement
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speech_to_text.qwen_asr_backend
@@ -60,6 +62,13 @@ import senselab.video.tasks.embeddings.api
 import senselab.video.tasks.embeddings.transformers_backend
 import senselab.video.tasks.localize_events.api
 import senselab.video.tasks.localize_events.vllm_backend
+import senselab.video.tasks.sample_frames.api
+import senselab.video.tasks.sample_frames.pyav_backend
+import senselab.video.tasks.frame_metrics.api
+import senselab.video.tasks.frame_metrics.pyav_backend
+import senselab.video.tasks.describe_scene.api
+import senselab.video.tasks.describe_scene.transformers_backend
+import senselab.video.tasks.describe_scene.vllm_backend
 import senselab.labels.tasks.membership
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
@@ -67,6 +76,9 @@ import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
 import senselab.text.tasks.pii_spans.transformers_backend
+import senselab.text.tasks.classify.api
+import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.valence
 
 from collections.abc import Mapping
 from os import PathLike
@@ -75,7 +87,11 @@ from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.pii_spans.profile import PiiProfile
+from senselab.video.tasks.describe_scene.api import ScenePrompt
+from senselab.video.tasks.frame_metrics.api import Bars, CameraOff, NearBlack
 from senselab.video.tasks.localize_events.api import Label, PromptTemplate
+from senselab.video.tasks.sample_frames.api import Comparison
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
@@ -1941,6 +1957,111 @@ class metrics:
             backend_params=backend_params,
         )(reference, hypothesis)
 
+    class AsrAgreement(ConfiguredTask):
+        """The configured, immutable task metrics.asr_agreement v1 (transform): primary, secondary, spans -> recording, by_span."""
+
+        name = "metrics.asr_agreement"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            resolution: Literal["recording", "spans"] = "recording",
+            filler_words: tuple[str, ...] = UNSET,
+            low_confidence_threshold: float = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "resolution": resolution,
+                    "filler_words": filler_words,
+                    "low_confidence_threshold": low_confidence_threshold,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            resolution: Literal["recording", "spans"] = UNSET,
+            filler_words: tuple[str, ...] = UNSET,
+            low_confidence_threshold: float = UNSET,
+        ) -> "metrics.AsrAgreement":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "resolution": resolution,
+                    "filler_words": filler_words,
+                    "low_confidence_threshold": low_confidence_threshold,
+                },
+            )
+
+        def call(
+            self,
+            primary: Transcript | str | PathLike[str],
+            secondary: Transcript | str | PathLike[str],
+            spans: Intervals | Absent | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "primary": primary,
+                    "secondary": secondary,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            primary: Transcript | str | PathLike[str],
+            secondary: Transcript | str | PathLike[str],
+            spans: Intervals | Absent | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "primary": primary,
+                    "secondary": secondary,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def asr_agreement(
+        primary: Transcript | str | PathLike[str],
+        secondary: Transcript | str | PathLike[str],
+        spans: Intervals | Absent | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        resolution: Literal["recording", "spans"] = "recording",
+        filler_words: tuple[str, ...] = UNSET,
+        low_confidence_threshold: float = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `metrics.AsrAgreement` on the inputs: exactly `metrics.AsrAgreement(model, **params)(...)`."""
+        return _metrics_AsrAgreement(
+            model,
+            resolution=resolution,
+            filler_words=filler_words,
+            low_confidence_threshold=low_confidence_threshold,
+            backend_params=backend_params,
+        )(primary, secondary, spans)
+
 
 class multimodal:
     """The `multimodal.*` tasks."""
@@ -2471,7 +2592,7 @@ class signal:
         )(series, spans)
 
     class Place(ConfiguredTask):
-        """The configured, immutable task signal.place v2 (transform): elements, spans -> placed."""
+        """The configured, immutable task signal.place v3 (transform): elements, spans -> placed, absent."""
 
         name = "signal.place"
 
@@ -2498,7 +2619,7 @@ class signal:
 
         def call(
             self,
-            elements: object,
+            elements: object | Absent,
             spans: Intervals | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
@@ -2511,7 +2632,7 @@ class signal:
 
         def __call__(
             self,
-            elements: object,
+            elements: object | Absent,
             spans: Intervals | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
@@ -2537,7 +2658,7 @@ class signal:
 
     @staticmethod
     def place(
-        elements: object,
+        elements: object | Absent,
         spans: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
@@ -2588,7 +2709,7 @@ class signal:
 
         def call(
             self,
-            elements: object,
+            elements: object | Absent,
             windows: Intervals | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
@@ -2601,7 +2722,7 @@ class signal:
 
         def __call__(
             self,
-            elements: object,
+            elements: object | Absent,
             windows: Intervals | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
@@ -2627,7 +2748,7 @@ class signal:
 
     @staticmethod
     def merge_windows(
-        elements: object,
+        elements: object | Absent,
         windows: Intervals | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
@@ -3285,7 +3406,7 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v1 (transform): measures -> summary."""
+        """The configured, immutable task signal.summarize v2 (transform): measures -> summary."""
 
         name = "signal.summarize"
 
@@ -3370,6 +3491,89 @@ class signal:
             model,
             stats=stats,
             over=over,
+            backend_params=backend_params,
+        )(measures)
+
+    class Changes(ConfiguredTask):
+        """The configured, immutable task signal.changes v1 (transform): measures -> changes."""
+
+        name = "signal.changes"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            columns: tuple[str, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "columns": columns,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            columns: tuple[str, ...] | None = UNSET,
+        ) -> "signal.Changes":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "columns": columns,
+                },
+            )
+
+        def call(
+            self,
+            measures: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "measures": measures,
+                },
+            )
+
+        def __call__(
+            self,
+            measures: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "measures": measures,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def changes(
+        measures: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        columns: tuple[str, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.Changes` on the inputs: exactly `signal.Changes(model, **params)(...)`."""
+        return _signal_Changes(
+            model,
+            columns=columns,
             backend_params=backend_params,
         )(measures)
 
@@ -3832,6 +4036,184 @@ class text:
             backend_params=backend_params,
         )(text)
 
+    class Classify(ConfiguredTask):
+        """The configured, immutable task text.classify v1 (transform): text -> scores, windows."""
+
+        name = "text.classify"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            long_text: Literal["window", "truncate"] = "window",
+            overlap_tokens: int | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            long_text: Literal["window", "truncate"] = UNSET,
+            overlap_tokens: int | None = UNSET,
+        ) -> "text.Classify":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                },
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def classify(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        long_text: Literal["window", "truncate"] = "window",
+        overlap_tokens: int | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.Classify` on the inputs: exactly `text.Classify(model, **params)(...)`."""
+        return _text_Classify(
+            model,
+            long_text=long_text,
+            overlap_tokens=overlap_tokens,
+            backend_params=backend_params,
+        )(text)
+
+    class Valence(ConfiguredTask):
+        """The configured, immutable task text.valence v1 (transform): scores -> valence."""
+
+        name = "text.valence"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            positive: str = "positive",
+            negative: str = "negative",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "positive": positive,
+                    "negative": negative,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            positive: str = UNSET,
+            negative: str = UNSET,
+        ) -> "text.Valence":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "positive": positive,
+                    "negative": negative,
+                },
+            )
+
+        def call(
+            self,
+            scores: TextSpans | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "scores": scores,
+                },
+            )
+
+        def __call__(
+            self,
+            scores: TextSpans | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "scores": scores,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def valence(
+        scores: TextSpans | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        positive: str = "positive",
+        negative: str = "negative",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `text.Valence` on the inputs: exactly `text.Valence(model, **params)(...)`."""
+        return _text_Valence(
+            model,
+            positive=positive,
+            negative=negative,
+            backend_params=backend_params,
+        )(scores)
+
 
 class video:
     """The `video.*` tasks."""
@@ -4128,7 +4510,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -4141,7 +4523,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -4167,7 +4549,7 @@ class video:
     @staticmethod
     def localize_events(
         video: Video | str | PathLike[str],
-        audio: Audio | str | PathLike[str],
+        audio: Audio | Absent | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         instruction: str,
@@ -4198,6 +4580,345 @@ class video:
             backend_params=backend_params,
         )(video, audio)
 
+    class SampleFrames(ConfiguredTask):
+        """The configured, immutable task video.sample_frames v1 (transform): video -> frames."""
+
+        name = "video.sample_frames"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            interval_s: float = UNSET,
+            scene_threshold: float = UNSET,
+            max_frames: int | None = None,
+            analysis_fps: float = UNSET,
+            min_scene_gap_s: float = UNSET,
+            comparison: Comparison = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "interval_s": interval_s,
+                    "scene_threshold": scene_threshold,
+                    "max_frames": max_frames,
+                    "analysis_fps": analysis_fps,
+                    "min_scene_gap_s": min_scene_gap_s,
+                    "comparison": comparison,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            interval_s: float = UNSET,
+            scene_threshold: float = UNSET,
+            max_frames: int | None = UNSET,
+            analysis_fps: float = UNSET,
+            min_scene_gap_s: float = UNSET,
+            comparison: Comparison = UNSET,
+        ) -> "video.SampleFrames":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "interval_s": interval_s,
+                    "scene_threshold": scene_threshold,
+                    "max_frames": max_frames,
+                    "analysis_fps": analysis_fps,
+                    "min_scene_gap_s": min_scene_gap_s,
+                    "comparison": comparison,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def sample_frames(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        interval_s: float = UNSET,
+        scene_threshold: float = UNSET,
+        max_frames: int | None = None,
+        analysis_fps: float = UNSET,
+        min_scene_gap_s: float = UNSET,
+        comparison: Comparison = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.SampleFrames` on the inputs: exactly `video.SampleFrames(model, **params)(...)`."""
+        return _video_SampleFrames(
+            model,
+            interval_s=interval_s,
+            scene_threshold=scene_threshold,
+            max_frames=max_frames,
+            analysis_fps=analysis_fps,
+            min_scene_gap_s=min_scene_gap_s,
+            comparison=comparison,
+            backend_params=backend_params,
+        )(video)
+
+    class FrameMetrics(ConfiguredTask):
+        """The configured, immutable task video.frame_metrics v1 (transform): video -> measures, tiles."""
+
+        name = "video.frame_metrics"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            long_side_px: int = UNSET,
+            tiles: tuple[tuple[int, int, int, int], ...] = (),
+            near_black: NearBlack = UNSET,
+            bars: Bars = UNSET,
+            camera_off: CameraOff = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                    "long_side_px": long_side_px,
+                    "tiles": tiles,
+                    "near_black": near_black,
+                    "bars": bars,
+                    "camera_off": camera_off,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
+            long_side_px: int = UNSET,
+            tiles: tuple[tuple[int, int, int, int], ...] = UNSET,
+            near_black: NearBlack = UNSET,
+            bars: Bars = UNSET,
+            camera_off: CameraOff = UNSET,
+        ) -> "video.FrameMetrics":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                    "long_side_px": long_side_px,
+                    "tiles": tiles,
+                    "near_black": near_black,
+                    "bars": bars,
+                    "camera_off": camera_off,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def frame_metrics(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        long_side_px: int = UNSET,
+        tiles: tuple[tuple[int, int, int, int], ...] = (),
+        near_black: NearBlack = UNSET,
+        bars: Bars = UNSET,
+        camera_off: CameraOff = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.FrameMetrics` on the inputs: exactly `video.FrameMetrics(model, **params)(...)`."""
+        return _video_FrameMetrics(
+            model,
+            fps=fps,
+            long_side_px=long_side_px,
+            tiles=tiles,
+            near_black=near_black,
+            bars=bars,
+            camera_off=camera_off,
+            backend_params=backend_params,
+        )(video)
+
+    class DescribeScene(ConfiguredTask):
+        """The configured, immutable task video.describe_scene v1 (transform): video -> scene, tiles, notes."""
+
+        name = "video.describe_scene"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            notes: bool = True,
+            long_side_px: int = UNSET,
+            max_new_tokens: int = UNSET,
+            max_tiles: int = UNSET,
+            max_notes_chars: int = UNSET,
+            prompt: ScenePrompt = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "notes": notes,
+                    "long_side_px": long_side_px,
+                    "max_new_tokens": max_new_tokens,
+                    "max_tiles": max_tiles,
+                    "max_notes_chars": max_notes_chars,
+                    "prompt": prompt,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            notes: bool = UNSET,
+            long_side_px: int = UNSET,
+            max_new_tokens: int = UNSET,
+            max_tiles: int = UNSET,
+            max_notes_chars: int = UNSET,
+            prompt: ScenePrompt = UNSET,
+        ) -> "video.DescribeScene":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "notes": notes,
+                    "long_side_px": long_side_px,
+                    "max_new_tokens": max_new_tokens,
+                    "max_tiles": max_tiles,
+                    "max_notes_chars": max_notes_chars,
+                    "prompt": prompt,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def describe_scene(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        notes: bool = True,
+        long_side_px: int = UNSET,
+        max_new_tokens: int = UNSET,
+        max_tiles: int = UNSET,
+        max_notes_chars: int = UNSET,
+        prompt: ScenePrompt = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.DescribeScene` on the inputs: exactly `video.DescribeScene(model, **params)(...)`."""
+        return _video_DescribeScene(
+            model,
+            notes=notes,
+            long_side_px=long_side_px,
+            max_new_tokens=max_new_tokens,
+            max_tiles=max_tiles,
+            max_notes_chars=max_notes_chars,
+            prompt=prompt,
+            backend_params=backend_params,
+        )(video)
+
 
 _audio_Align = audio.Align
 _audio_Classify = audio.Classify
@@ -4213,6 +4934,7 @@ _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_VoiceFeatures = audio.VoiceFeatures
 _labels_Membership = labels.Membership
+_metrics_AsrAgreement = metrics.AsrAgreement
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
@@ -4222,6 +4944,7 @@ _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
 _multimodal_Demux = multimodal.Demux
 _signal_Activity = signal.Activity
+_signal_Changes = signal.Changes
 _signal_Channels = signal.Channels
 _signal_Crop = signal.Crop
 _signal_DetectPeaks = signal.DetectPeaks
@@ -4239,7 +4962,12 @@ _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
 _signal_Windows = signal.Windows
+_text_Classify = text.Classify
 _text_PiiSpans = text.PiiSpans
+_text_Valence = text.Valence
+_video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings
+_video_FrameMetrics = video.FrameMetrics
 _video_LocalizeEvents = video.LocalizeEvents
+_video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize

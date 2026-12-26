@@ -3,6 +3,7 @@
 import importlib.util
 import inspect
 import json
+import operator
 import os
 import pkgutil
 import platform
@@ -13,7 +14,7 @@ from collections.abc import Iterator
 from enum import Enum
 from pathlib import Path
 from types import ModuleType
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 import jsonschema
 import numpy
@@ -24,6 +25,7 @@ from senselab._api.call import ERROR_CODES, ApiError, ConfiguredTask, api_error,
 from senselab._api.declarations import DECLARATION_MODULES
 from senselab._api.describe import JSON_FORM, PORT_FORMS, describe, models, tasks, validate
 from senselab._api.packaged import CATALOGUE, register
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     REGISTRY,
     BackendSpec,
@@ -39,6 +41,7 @@ from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
 from senselab_core.kernel.results import TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, PlainText
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, Result, TaskCall, bind_input, input_binding, packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
@@ -49,6 +52,7 @@ from senselab_core.runtime.licenses import backend_license, packaged_lock_record
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartError
 from senselab_core.runtime.worker_client import ProtocolMismatch, WorkerOOMKilled, WorkerTimeout
+from senselab_core.testing.contracts import WIRE_INPUTS, probe_params
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab
@@ -885,3 +889,31 @@ def test_a_load_failure_has_its_own_envelope_naming_its_cause(cause: Exception, 
         envelope = api_error(failed)
     assert envelope is not None and envelope.envelope.code == code
     assert type(cause).__name__ in envelope.envelope.message or code != "worker_load_failed"
+
+
+_ACCEPT_PORTS = [
+    (spec, port) for spec in packaged().registry.tasks() for port, m in spec.absent.items() if m == "accept"
+]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("spec", "port"), _ACCEPT_PORTS, ids=[f"{s.name}.{p}" for s, p in _ACCEPT_PORTS])
+def test_a_direct_call_takes_an_absent_on_an_accept_port_and_on_no_other(spec: TaskSpec, port: str) -> None:
+    """The public class and function take it there and say so; the task's propagate ports refuse it."""
+    absent = Absent(cause_class="content", cause="not-requested")
+    qualified = callable_names(spec)
+    configured, function = (operator.attrgetter(name)(senselab) for name in qualified)
+    task = configured.from_mapping(params=probe_params(spec).model_dump(mode="json"))
+    given = {
+        p: from_wire_form(cast(dict[str, Any], WIRE_INPUTS[t]("a", p))) for p, t in spec.inputs.items() if p != port
+    }
+    assert task.call(**given, **{port: absent}).inputs[port] == absent
+    annotations = {p: str(inspect.signature(function).parameters[p].annotation) for p in spec.inputs}
+    assert "Absent" in annotations[port]
+    others = [p for p in spec.inputs if spec.absent.get(p, "propagate") == "propagate"]
+    assert others
+    for other in others:
+        assert "Absent" not in annotations[other]
+        with pytest.raises(ApiError) as refused:
+            task.call(**{**given, port: absent, other: absent})
+        assert (refused.value.envelope.code, refused.value.envelope.field) == ("wrong_input_type", other)

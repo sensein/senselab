@@ -1,4 +1,4 @@
-"""A job's formation, and so its key, from its own length: its backend's fixed formation or its length's bucket."""
+"""A job's formation, and so its key, from its own length: its call's fixed formation or its length's bucket."""
 
 import bisect
 import functools
@@ -9,10 +9,10 @@ from pydantic import Field, model_validator
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
-from senselab_core.kernel.declare import BackendSpec, kernel_types, list_item
+from senselab_core.kernel.declare import BackendSpec, TaskSpec, list_item
 from senselab_core.kernel.signals import IrregularGroup, Recording, RegularGroup, Text
 from senselab_core.runtime.execution.executor import AbsentRead
-from senselab_core.runtime.keys import BUCKET, SINGLE, fixed_formation
+from senselab_core.runtime.keys import BUCKET, fixed_formation, recording_type
 from senselab_core.runtime.storage import load_policy_values
 
 if TYPE_CHECKING:
@@ -75,11 +75,6 @@ def recording_span_ns(value: object) -> int | None:
     return max(_span_ns(g) for g in value.groups.values()) if isinstance(value, Recording) else None
 
 
-def _recording_type(declared: str) -> bool:
-    found = kernel_types().get(declared)
-    return isinstance(found, type) and issubclass(found, Recording)
-
-
 def job_length_ns(job: "Job") -> int | None:
     """Return the longest span of `job`'s recording inputs in ns, None when it has none.
 
@@ -96,7 +91,7 @@ def job_length_ns(job: "Job") -> int | None:
             if isinstance(ref, AbsentRead):
                 continue
             declared = up.declared if ref.item is None else (list_item(up.declared) or up.declared)
-            if ref.length_ns is None and _recording_type(declared):
+            if ref.length_ns is None and recording_type(declared):
                 raise LengthUnrecorded(f"input {port!r} reads recording {ref.outputs}, whose length was not recorded")
             read.append(ref.length_ns)
     lengths = [n for n in (*held, *read) if n is not None]
@@ -109,29 +104,33 @@ def job_text_chars(job: "Job") -> int | None:
     return sum(held) if held else None
 
 
-def bucket_edges(backend: BackendSpec, unit_kind: str) -> tuple[float, ...]:
-    """Return the grid's edges in the units of an estimate of `unit_kind` when `backend` keys a bucket, else none.
+def bucket_edges(backend: BackendSpec, task: TaskSpec, unit_kind: str) -> tuple[float, ...]:
+    """Return the grid's edges in the units of an estimate of `unit_kind` when a length picks the formation, else none.
 
     Only recording seconds are cut by length buckets; the edges of any other unit kind are not the grid's.
     """
-    if fixed_formation(backend) is not None or unit_kind != "audio_s":
+    if fixed_formation(backend, task) is not None or unit_kind != "audio_s":
         return ()
     return BucketGrid.load_default().edges_s
 
 
-def formation(job: "Job", backend: BackendSpec, grid: BucketGrid) -> str:
-    """Return the formation `job` is sent and keyed in: the backend's fixed one, else its length's bucket in `grid`.
+def formation_class_of(backend: BackendSpec, task: TaskSpec) -> str:
+    """Return the formation class of every call of `task` to `backend`: its fixed formation, else the grid's."""
+    return fixed_formation(backend, task) or BucketGrid.load_default().unindexed
 
-    A job with no recording input (`job_length_ns`) to a backend that keys a bucket is `single`.
+
+def formation(job: "Job", backend: BackendSpec, grid: BucketGrid) -> str:
+    """Return the formation `job` is sent and keyed in: its call's fixed one, else its length's bucket in `grid`.
+
+    A job whose recording inputs are all absent has no length and is in the first bucket.
 
     Raises:
-        LengthUnrecorded: as `job_length_ns`, for a backend that keys a bucket.
+        LengthUnrecorded: as `job_length_ns`, for a call a length picks.
     """
-    fixed = fixed_formation(backend)
+    fixed = fixed_formation(backend, job.call.task)
     if fixed is not None:
         return fixed
-    length = job_length_ns(job)
-    return SINGLE if length is None else grid.formation(length)
+    return grid.formation(job_length_ns(job) or 0)
 
 
 def keyed_formation(job: "Job", backend: BackendSpec, grid: BucketGrid) -> tuple[str, LengthUnrecorded | None]:

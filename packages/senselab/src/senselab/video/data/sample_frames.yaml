@@ -1,0 +1,16 @@
+format: sample-frames-settings@1.0
+# The packaged settings of `video.sample_frames`.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# Seconds between the frames kept at regular instants.
+interval_s: 60.0
+# A frame farther than this from the frame compared before it is a scene cut: 0 is one colour distribution, 1 disjoint.
+scene_threshold: 0.3
+# Frames compared for scene cuts, per second.
+analysis_fps: 2.0
+# The least time from any kept frame to a scene cut after it, in seconds.
+min_scene_gap_s: 2.0
+# What two frames are compared on: each is reduced to `size` (width, height) pixels, `bins` histogram bins per channel.
+comparison:
+  size: [64, 36]
+  bins: 16

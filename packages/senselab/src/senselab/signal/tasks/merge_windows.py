@@ -68,17 +68,6 @@ class Numpy:
     """The merge in numpy, in integer ns."""
 
 
-def _rows(windows: Intervals, keep: Sequence[int]) -> Intervals:
-    at = numpy.asarray(keep, dtype=numpy.int64)
-    return Intervals(
-        start_ns=windows.start_ns[at],
-        end_ns=windows.end_ns[at],
-        label=windows.label[at],
-        clock_id=windows.clock_id,
-        time_step_ns=windows.time_step_ns,
-    )
-
-
 def _chained(
     start: numpy.ndarray, end: numpy.ndarray, label: numpy.ndarray, gap_ns: int, min_duration_ns: int
 ) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
@@ -109,19 +98,18 @@ def merge(
     """
     if len(elements) != len(windows.start_ns):
         raise ContentFault(f"{len(elements)} elements for {len(windows.start_ns)} windows; one per window")
-    keep = [i for i, s in enumerate(elements) if not isinstance(s, Absent)]
-    if not keep:
+    present = [e for e in elements if not isinstance(e, Absent)]
+    if not present:
         first = elements[0]
         assert isinstance(first, Absent)
         return first
-    present = [elements[i] for i in keep]
     kinds = sorted({type(e).__name__ for e in present})
     steps = sorted({e.time_step_ns for e in present if isinstance(e, Intervals | Events)})
     if len(kinds) != 1 or len(steps) != 1:
         raise ContentFault(f"the windows hold {kinds} on time steps {steps} ns; a merge keeps one kind and one step")
     if any(isinstance(e, Events) and e.value is not None for e in present):
         raise ContentFault("events carry values; a merge of points would invent the value of a chain")
-    placed = place(present, _rows(windows, keep))
+    placed = place(elements, windows)
     if isinstance(placed, Events):
         s, _, lab = _chained(placed.time_ns, placed.time_ns, placed.label, gap_ns, min_duration_ns)
         return Events(time_ns=s, label=lab, value=None, clock_id=windows.clock_id, time_step_ns=steps[0])

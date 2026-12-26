@@ -37,7 +37,7 @@ from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import lock_file_sha
 from senselab_core.runtime.execution.absence import to_pydra
-from senselab_core.runtime.execution.batching import BucketGrid
+from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.execution.executor import (
     Carried,
     ElementRef,
@@ -62,7 +62,6 @@ from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import (
     call_identity_of,
     environment_input,
-    fixed_formation,
     graph_input_identity,
     request_components,
 )
@@ -277,7 +276,7 @@ def keyed_lock(backend: BackendSpec) -> str:
 def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
     """Return the inputs of node `node` of `placed` that its ports do not give, under identity policy `policy`.
 
-    The call's batch formation is its class: the backend's fixed one, or `bucket:<grid id>`.
+    The call's batch formation is its class (`formation_class_of`).
 
     Raises:
         ValueError, UnpinnedModel: as `node_call`, `placement_of_record` or `call_identity_of`.
@@ -288,8 +287,8 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
     record = placed.placement.nodes[node]
     placement = placement_of_record(record, call.task, registry)
     backend = placement.backend
-    formation = fixed_formation(backend) or BucketGrid.load_default().unindexed
-    keyed = replace(placement, **request_components(backend, formation))
+    formation = formation_class_of(backend, call.task)
+    keyed = replace(placement, **request_components(backend, call.task, formation))
     identity = call_identity_of(replace(call, service=service_of(backend, call.model)), keyed)
     lock = keyed_lock(backend) if policy.environment_mode(backend.name) == "keyed" else None
     worker = WorkerSpec(
