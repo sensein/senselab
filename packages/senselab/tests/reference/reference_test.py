@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 from senselab._api.describe import describe
-from senselab.reference import _api, _render, _specs
+from senselab.reference import _api, _render, _site, _specs
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.profiles import ExecutionProfile
 
 import senselab
 
-PAGES = ("tasks", "models", "datasets", "status", "plans", "runs", "executors", "profiles", "librispeech_example")
+PAGES = ("models", "datasets", "status", "plans", "runs", "executors", "profiles", "librispeech_example")
 
 
 def _tasks() -> list[str]:
@@ -119,8 +119,8 @@ def test_task_state_follows_the_ledger_and_the_registry() -> None:
 @pytest.mark.logic
 def test_backend_table_states_each_backends_supports() -> None:
     """The backend table's Supports column names each declared value, or `every value` for a backend with none."""
-    assert _render._supports({}) == "every value"
-    assert _render._supports({"layers": ["output"], "w": [1, 3]}) == "`layers`: 'output'; `w`: 1, 3"
+    assert _site._supports({}) == "every value"
+    assert _site._supports({"layers": ["output"], "w": [1, 3]}) == "`layers`: 'output'; `w`: 1, 3"
 
 
 @pytest.mark.contract
@@ -137,17 +137,6 @@ def test_each_page_module_documents_itself_with_its_badge(page: str) -> None:
     module = importlib.import_module(f"senselab.reference.{page}")
     assert module.__doc__ is not None
     assert module.__doc__.startswith(_render.BADGES["2x"])
-
-
-@pytest.mark.contract
-def test_tasks_page_has_a_section_per_declared_task_and_every_default_model() -> None:
-    """Tasks page has a section per declared task and every default model."""
-    page = _render.tasks_page()
-    for name in _tasks():
-        assert f"### `{name}`" in page
-    for name in _tasks():
-        default = describe(name)["default_model"]
-        assert default is None or default in page
 
 
 @pytest.mark.contract

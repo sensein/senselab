@@ -7,7 +7,8 @@ import numpy
 import pytest
 import soundfile
 from senselab._api.describe import describe
-from senselab.reference._render import tasks_page
+from senselab.reference._catalog import task_entry
+from senselab.reference._site import task_page
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.licenses import (
     LicensePolicy,
@@ -58,11 +59,11 @@ def test_the_opensmile_backend_license_is_non_commercial_and_praats_is_strong_co
 @pytest.mark.logic
 def test_the_task_reference_shows_each_backends_commercial_use_and_copyleft() -> None:
     """Anyone choosing a backend sees from the reference page that opensmile is not for commercial use."""
-    page = tasks_page()
-    (opensmile_row,) = [line for line in page.splitlines() if line.startswith("| `opensmile` ")]
-    (praat_row,) = [line for line in page.splitlines() if line.startswith("| `praat` ")]
-    assert "| no |" in opensmile_row and RESEARCH in opensmile_row
-    assert "| yes |" in praat_row and "strong" in praat_row
+    page = task_page(task_entry(TASK))
+    opensmile_choice, opensmile_detail = [line for line in page.splitlines() if line.startswith("| `opensmile` ")]
+    praat_choice, praat_detail = [line for line in page.splitlines() if line.startswith("| `praat` ")]
+    assert opensmile_choice.endswith("| no |") and RESEARCH in opensmile_detail
+    assert praat_choice.endswith("| yes |") and "| strong |" in praat_detail
 
 
 @pytest.mark.logic

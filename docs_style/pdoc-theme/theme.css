@@ -55,3 +55,25 @@
 .badge-2x { border-color: var(--def); }
 .badge-1x { border-color: var(--name); }
 .badge-planned { border-style: dashed; }
+
+.site-home {
+    display: block;
+    font-weight: bold;
+    font-size: 1.2em;
+    margin-bottom: 0.5em;
+}
+
+nav .current { font-weight: bold; }
+
+.site-page table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+    margin-bottom: 1em;
+}
+
+.site-page th, .site-page td {
+    border: 1px solid var(--accent2);
+    padding: 0.25em 0.5em;
+    vertical-align: top;
+}

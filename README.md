@@ -42,9 +42,12 @@ environments.
   audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrolment vector (run over a
   participant key), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
   `audio.embedding_centre` centre them; all run on the host and rerun no model. Pipelines are not ported yet.
-- The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
-  2.x status page are built from the code, the declarations and the specs; see `senselab.reference` in the
-  pull-request preview.
+- The docs site is organised by the questions a recording answers. Install notes, a quick start that CI runs
+  (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
+  question index, a page per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
+  the declarations, the catalogue and `senselab._api.information` (what each output measures, its units and time
+  resolution, research use, limits and backend choice); then the API and developer references.
+  `scripts/build_docs.py <dir>` builds it (needs the `docs` group).
 - Environments are built with uv-managed Python interpreters only.
 - 1.x is developed on the `alpha` branch and released on PyPI as `senselab` 1.x. On this branch
   `src/` is the frozen 1.x source pool that use cases are ported from, one at a time; triage's
@@ -81,7 +84,7 @@ Lint with `uv run lint-imports` and `uv run pre-commit run --all-files`.
 - Working state: [`specs/20261030-140022-senselab-2x-api/STATE.md`](specs/20261030-140022-senselab-2x-api/STATE.md)
 - Principles: [`principles.md`](specs/20261030-140022-senselab-2x-api/principles.md)
 - Decisions: [the ADR index](specs/20261030-140022-senselab-2x-api/adr/ADR-000-index.md)
-- API docs of a pull request: `https://sensein.group/senselab/2x/pr-<N>/`
+- Docs of a pull request: `https://sensein.group/senselab/2x/pr-<N>/`
 
 ## License
 
