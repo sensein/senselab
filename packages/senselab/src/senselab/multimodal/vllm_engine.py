@@ -7,7 +7,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, NamedTuple, TypeVar
 
 from senselab_worker.faults import InfrastructureFault
 
@@ -15,6 +15,7 @@ __all__ = [
     "LENGTH_REFUSALS",
     "EngineStartFailed",
     "EngineState",
+    "Generated",
     "OfflineEngine",
     "Refused",
     "RequestRefused",
@@ -53,6 +54,13 @@ def too_long(message: str) -> bool:
     return any(pattern.match(message) for pattern in LENGTH_REFUSALS)
 
 
+class Generated(NamedTuple):
+    """An engine's answer: its text, and why it ended as vLLM names it (`stop`, or `length` at the token limit)."""
+
+    text: str
+    finish_reason: str | None
+
+
 class OfflineEngine:
     """vLLM's offline engine over a pinned hub model and its processor, one request at a time, greedy."""
 
@@ -68,7 +76,9 @@ class OfflineEngine:
         engine = {k: v for k, v in settings.items() if k != "flashinfer_sampler"}
         self.llm = LLM(model=name, revision=commit, tokenizer_revision=commit, seed=0, **engine)
 
-    def generate(self, request: Mapping[str, Any], schema: Mapping[str, Any], max_new_tokens: int, what: str) -> str:
+    def generate(
+        self, request: Mapping[str, Any], schema: Mapping[str, Any], max_new_tokens: int, what: str
+    ) -> Generated:
         """Return the reply to `request`, constrained to the JSON `schema`; `what` names the request in a refusal.
 
         Raises:
@@ -90,7 +100,8 @@ class OfflineEngine:
             if too_long(str(error)):
                 raise Refused(str(error)) from error
             raise RequestRefused(f"the engine refused the request of {what}: {error}") from error
-        return str(out.outputs[0].text)
+        [answer] = out.outputs
+        return Generated(str(answer.text), answer.finish_reason)
 
 
 Made = TypeVar("Made")

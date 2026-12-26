@@ -392,21 +392,35 @@ def reduced(width: int, height: int, long_side: int) -> tuple[int, int]:
 
 
 def stored(frame: Any) -> numpy.ndarray:  # noqa: ANN401 - a decoded frame
-    """Return the pixels of a decoded `frame` in its own layout: PyAV's array, or the planes' bytes where it has none.
+    """Return the bytes of a decoded `frame`'s pixels in its own layout.
 
-    The planes come in order, each row without the padding after its last pixel.
+    The planes come in order, each row without the padding after its last pixel, then the palette of a layout that has
+    one.
+
+    Raises:
+        ContentFault: naming the layout, if the frame holds no plane.
     """
-    try:
-        return numpy.asarray(frame.to_ndarray())
-    except ValueError:  # PyAV converts some layouts only; reading the planes raises on a frame that holds none
-        return numpy.concatenate([_plane(frame, i) for i in range(len(frame.planes))])
+    if not frame.planes:
+        raise ContentFault(f"a frame of layout {frame.format.name!r} holds no pixels that can be read")
+    planes = [_plane(frame, i) for i in range(len(frame.planes))]
+    if frame.format.has_palette:
+        _, palette = frame.to_ndarray()
+        planes.append(numpy.asarray(palette).reshape(-1))
+    return numpy.concatenate(planes)
+
+
+CHROMA_PROBE = 64  # invariant: a multiple of every layout's chroma group
 
 
 def _plane(frame: Any, index: int) -> numpy.ndarray:  # noqa: ANN401 - a decoded frame
-    """Return the bytes of plane `index` of `frame` without its rows' padding."""
+    """Return the bytes of plane `index` of `frame` without its rows' padding.
+
+    A row of the only plane is whole chroma groups, so the last pixels of an odd width keep their chroma.
+    """
     plane, layout = frame.planes[index], frame.format
     if len(frame.planes) == 1:
-        row = -(-plane.width * layout.padded_bits_per_pixel // BYTE_BITS)
+        group = CHROMA_PROBE // (layout.chroma_width(CHROMA_PROBE) or CHROMA_PROBE)
+        row = -(-(-(-plane.width // group) * group) * layout.padded_bits_per_pixel // BYTE_BITS)
     else:
         row = plane.width * sum(-(-c.bits // BYTE_BITS) for c in layout.components if c.plane == index)
     rows = numpy.frombuffer(plane, numpy.uint8, plane.line_size * plane.height).reshape(plane.height, plane.line_size)
@@ -485,10 +499,39 @@ def _shown(decoded: Iterable[tuple[int, Any]], see: See, tick_ns: Fraction | int
     return times
 
 
-def _within(decoded: Iterable[tuple[int, Any]], span: Span, times_ns: numpy.ndarray) -> Iterator[tuple[int, Any]]:
-    """Yield the frames of `decoded` inside `span`, each with its time in `times_ns`, the clip's own."""
-    inside = (frame for t, frame in itertools.takewhile(lambda f: f[0] < span[1], decoded) if t >= span[0])
-    yield from zip(times_ns.tolist(), inside, strict=False)
+def _inside(decoded: Iterable[tuple[int, Any]], span: Span) -> Iterator[tuple[int, Any]]:
+    """Yield the `(time_ns, frame)` of `decoded` at or after the start of `span` and before its end."""
+    return ((t, frame) for t, frame in itertools.takewhile(lambda f: f[0] < span[1], decoded) if t >= span[0])
+
+
+def _on_clip(decoded: Iterable[tuple[int, Any]], span: Span) -> Iterator[tuple[int, Any]]:
+    """Yield the frames of `decoded` inside `span`, each with its time on the clip's own clock."""
+    zero = on_grid(span[0])
+    return ((on_grid(t) - zero, frame) for t, frame in _inside(decoded, span))
+
+
+def _shown_whole(
+    frames: Iterable[tuple[Frame, Any]], span: Span, see: See, rate: Fraction | None
+) -> tuple[list[int], str | None]:
+    """Show `see` the frames of a clip as `_shown` does, and return the span's frame times and root.
+
+    `frames` are the span's, each as `digested` takes it, with the frame `see` is given. All of the span is read, also
+    when `see` stops. `rate` is the one the stream states.
+    """
+    digest, zero = FrameDigest(span[0]), on_grid(span[0])
+    times: list[int] = []
+
+    def passing() -> Iterator[tuple[int, Any]]:
+        for (t, layout, size, pixels), frame in frames:
+            digest.frame(layout, size, t, pixels)
+            times.append(t)
+            yield on_grid(t) - zero, frame
+
+    rest = passing()
+    _shown(rest, see, TIME_GRID_NS, rate)
+    for _ in rest:
+        pass
+    return times, digest.finish(span[1]) if digest.frames else None
 
 
 def _check_root(video: Mapping[str, Any], found: str | None) -> None:
@@ -563,16 +606,22 @@ class StubFrames:
         found = [(t, _Rgb(pixels)) for t, _, _, pixels in self.frames(data, start, end)]
         return rgb_of(found, None, indices, long_side)
 
-    def visit(self, video: Mapping[str, Any], see: See) -> Timeline:
-        """Show `see` the frames in order and return the timeline of those shown, as `PyAvFrames.visit`."""
-        line, found = self.read(through_checked(video, lambda file: file.read()))
-        decoded = list(zip(line.times_ns.tolist(), map(_Rgb, found), strict=True))
+    def visit(self, video: Mapping[str, Any], see: See, line: Timeline | None = None) -> Timeline:
+        """Show `see` the frames in order and return the timeline, as `PyAvFrames.visit`."""
+        data = through_checked(video, lambda file: file.read())
+        whole, found = self.read(data)
         span = _span(video)
-        if span is not None:
-            line = self.timeline(video)
-            _shown(_within(decoded, span, line.times_ns), see, TIME_GRID_NS, line.declared_rate)
-            return line
-        return timeline_of(_shown(decoded, see, 0, line.declared_rate), line.declared_rate)
+        if span is not None and line is None:
+            frames = ((form, _Rgb(form[3])) for form in self.frames(data, *span))
+            times, root = _shown_whole(frames, span, see, whole.declared_rate)
+            _check_root(video, root)
+            return clip_timeline(times, span, rate=whole.declared_rate)
+        decoded = list(zip(whole.times_ns.tolist(), map(_Rgb, found), strict=True))
+        if span is None:
+            shown = _shown(decoded, see, 0, whole.declared_rate)
+        else:
+            shown = _shown(_on_clip(decoded, span), see, TIME_GRID_NS, whole.declared_rate)
+        return timeline_of(shown, whole.declared_rate) if line is None else line
 
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
         """Return the timeline of the checked file `video` names, or of its span for a clip, whose root is checked.
@@ -668,36 +717,37 @@ class PyAvFrames:
         )
         return timeline_of(times, found["frame_rate"], origin, found["index"], found[TICK])
 
-    def visit(self, video: Mapping[str, Any], see: See) -> Timeline:
+    def visit(self, video: Mapping[str, Any], see: See, line: Timeline | None = None) -> Timeline:
         """Show `see` the frames of the checked file `video` names, or of its span for a clip, in order; one is held.
 
-        The result is the timeline: of the frames shown for a whole video, read in the same decode; of the clip for a
-        clip, whose span is decoded once before to check its root.
+        The result is the timeline: of the frames shown for a whole video, of the clip for a clip. One decode gives
+        both and checks a clip's root, so a clip's span is read to its end. Given the `line` that `timeline` read, it
+        is returned as it is, the root is not checked again and decoding stops when `see` does.
 
         Raises:
             ContentFault: as `timeline`, or if the frame times do not ascend.
         """
         span = _span(video)
-        if span is not None:
-            line = self.timeline(video)
-            through_checked(
+        if span is not None and line is None:
+            (times, root), found, origin = through_checked(
                 video,
                 lambda file: _visited(
                     file,
                     span,
-                    lambda frames, _: _shown(
-                        _within(frames, span, line.times_ns), see, TIME_GRID_NS, line.declared_rate
-                    ),
+                    lambda frames, of: _shown_whole(_formed(frames, span), span, see, declared(of["frame_rate"])),
                 ),
             )
-            return line
-        times, found, origin = through_checked(
-            video,
-            lambda file: _visited(
-                file, None, lambda frames, of: _shown(frames, see, of[TICK], declared(of["frame_rate"]))
-            ),
-        )
-        return timeline_of(times, found["frame_rate"], origin, found["index"], found[TICK])
+            _check_root(video, root)
+            return clip_timeline(times, span, origin, found["index"], found["frame_rate"], found[TICK])
+
+        def show(frames: Iterator[tuple[int, Any]], of: Mapping[str, Any]) -> list[int]:
+            rate = declared(of["frame_rate"])
+            if span is None:
+                return _shown(frames, see, of[TICK], rate)
+            return _shown(_on_clip(frames, span), see, TIME_GRID_NS, rate)
+
+        shown, found, origin = through_checked(video, lambda file: _visited(file, span, show))
+        return timeline_of(shown, found["frame_rate"], origin, found["index"], found[TICK]) if line is None else line
 
     def roots(self, video: Mapping[str, Any], spans: Sequence[Span]) -> list[tuple[list[int], str | None]]:
         """Return the frame times and root of each span of the source of the checked file `video` names.
@@ -763,6 +813,12 @@ def _seek(opened: Any, stream: Any, origin_ns: int, t_ns: int) -> None:  # noqa:
         opened.seek(stream.start_time or 0, stream=stream, backward=True, any_frame=False)
 
 
+def _formed(decoded: Iterable[tuple[int, Any]], span: Span) -> Iterator[tuple[Frame, Any]]:
+    """Yield the frames of `decoded` inside `span` as `digested` takes them, each with the frame itself."""
+    for t, frame in _inside(decoded, span):
+        yield (t, frame.format.name, (frame.width, frame.height), stored(frame)), frame
+
+
 def _spans_of(
     source: BinaryIO, spans: Sequence[Span]
 ) -> tuple[list[tuple[list[int], str | None]], Mapping[str, Any], int]:
@@ -770,24 +826,8 @@ def _spans_of(
 
     The video stream is decoded from a seek to the earliest start up to the latest end.
     """
-    av = container.load_av()
-    lo, hi = min(s for s, _ in spans), max(e for _, e in spans)
-    with container.open_container(av, source) as opened:
-        streams = container.streams_of(opened)
-        found = _video_stream(streams)
-        origin = _origin(streams)
-        video = opened.streams[found["index"]]
-        found = {**found, TICK: Fraction(video.time_base) * NS_PER_S}
-
-        def frames() -> Iterator[Frame]:
-            _seek(opened, video, origin, lo)
-            for t, frame in _decoded(opened, video, origin):
-                if t >= hi:
-                    return
-                if t >= lo:
-                    yield t, frame.format.name, (frame.width, frame.height), stored(frame)
-
-        return digested(spans, frames()), found, origin
+    whole = min(s for s, _ in spans), max(e for _, e in spans)
+    return _visited(source, whole, lambda frames, _: digested(spans, (form for form, _ in _formed(frames, whole))))
 
 
 def _visited(

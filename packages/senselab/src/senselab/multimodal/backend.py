@@ -52,9 +52,10 @@ def pyav_backend(task: str, worker: str, *imported: str, **fields: Any) -> Calla
     )
 
 
-def cut_backend(task: str, worker: str) -> Callable[[type], type]:
+def cut_backend(task: str, worker: str, version: str = "1") -> Callable[[type], type]:
     """Return the decorator that declares backend `pyav` of `task`, which cuts the video on its `series` port.
 
     It reads the frames module and the window plan, and reads clips (`BackendSpec.reads_clips`).
     """
-    return pyav_backend(task, worker, FRAMES, WINDOWING, input_types={"series": "Video"}, reads_clips=True)
+    fields = {"version": version, "input_types": {"series": "Video"}, "reads_clips": True}
+    return pyav_backend(task, worker, FRAMES, WINDOWING, **fields)

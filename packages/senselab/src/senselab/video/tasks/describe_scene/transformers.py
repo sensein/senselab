@@ -5,7 +5,7 @@ Replies are not constrained; the shared validation refuses one that is no descri
 and `av` load when they are first needed.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -13,7 +13,7 @@ import numpy
 
 from senselab.item_faults import init_model
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.tasks.describe_scene.describe import Describer, StubDescriber, describe_items, messages
+from senselab.video.tasks.describe_scene.describe import Describer, Reply, StubDescriber, describe_items, messages
 
 WORKER_MODULE = "senselab.video.tasks.describe_scene.transformers"
 BACKEND = "transformers"
@@ -36,7 +36,7 @@ class Model:
         self.model = loaded.to(device).eval()
         self.device = device
 
-    def reply(self, prompt: str, image: numpy.ndarray | None, max_new_tokens: int) -> str:
+    def reply(self, prompt: str, image: numpy.ndarray | None, params: Mapping[str, Any]) -> Reply:
         """Return the greedy reply, as `Describer.reply`."""
         import torch  # noqa: PLC0415 - loads with the model
         from PIL import Image  # noqa: PLC0415 - as above
@@ -44,12 +44,19 @@ class Model:
         chat = self.processor.apply_chat_template(
             messages(prompt, image is not None), add_generation_prompt=True, tokenize=False
         )
+        limit = int(params["max_new_tokens"])
         images = {} if image is None else {"images": [Image.fromarray(image)]}
         inputs = self.processor(text=[chat], return_tensors="pt", **images).to(self.device)
         with torch.inference_mode():
-            out = self.model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False)
-        [text] = self.processor.batch_decode(out[:, inputs["input_ids"].shape[1] :], skip_special_tokens=True)
-        return str(text)
+            out = self.model.generate(**inputs, max_new_tokens=limit, do_sample=False)
+        answer = out[:, inputs["input_ids"].shape[1] :]
+        [text] = self.processor.batch_decode(answer, skip_special_tokens=True)
+        return Reply(str(text), cut_off=ran_out(answer[0].tolist(), limit, self.model.generation_config.eos_token_id))
+
+
+def ran_out(answer: Sequence[int], limit: int, ends: int | Sequence[int]) -> bool:
+    """Return whether the tokens of an `answer` stopped at the `limit` and not at one of the end tokens `ends`."""
+    return len(answer) >= limit and answer[-1] not in ([ends] if isinstance(ends, int) else ends)
 
 
 @dataclass(frozen=True)

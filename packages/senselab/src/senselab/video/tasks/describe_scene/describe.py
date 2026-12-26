@@ -5,7 +5,8 @@ A backend gives a `Describer`, which answers one prompt with or without an image
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from fractions import Fraction
+from typing import Any, NamedTuple, Protocol
 
 import numpy
 from senselab_worker.canonical import canonical_text
@@ -13,7 +14,7 @@ from senselab_worker.fake import injected
 from senselab_worker.notes import validation
 
 from senselab.item_faults import NOT_REQUESTED, per_item
-from senselab.multimodal.frames import PyAvFrames, StubFrames
+from senselab.multimodal.frames import PyAvFrames, StubFrames, rgb
 from senselab.video.tasks.describe_scene.reply import (
     DISTRACTIONS,
     LAYOUTS,
@@ -23,6 +24,7 @@ from senselab.video.tasks.describe_scene.reply import (
     TILE_COLUMNS,
     InvalidReply,
     describe_prompt,
+    limits_of,
     parse,
     repair_prompt,
     scene_row,
@@ -33,25 +35,34 @@ from senselab.video.tasks.rows import rows_wire
 SHARED = ("senselab.video.tasks.describe_scene.describe", "senselab.video.tasks.describe_scene.reply")
 """This module and that of the reply, which both workers import."""
 QWEN3_VL = "Qwen/Qwen3-VL-4B-Instruct"
-INVALID, REPAIRED = "invalid_replies", "repaired"
-"""The validation counts: replies that were no valid description, and 1 when the second one was."""
+INVALID, REPAIRED, CUT_OFF = "invalid_replies", "repaired", "cut_off"
+"""The validation counts: replies that were no valid description, 1 when the second one was, and replies that ended at
+the token limit."""
 
 
 def absent(cause: str) -> dict[str, Any]:
-    """Return the three outputs of a frame that has no description because of `cause`."""
-    value = {"format": "absent@1.0", "cause_class": "content", "cause": cause, "source": None}
-    return {"scene": value, "tiles": value, "notes": value}
+    """Return the wire form of an output without a value because of the content `cause`."""
+    return {"format": "absent@1.0", "cause_class": "content", "cause": cause, "source": None}
 
 
 class TooLong(Exception):  # noqa: N818 - the model's answer
     """The model refused a request as longer than its context."""
 
 
+class Reply(NamedTuple):
+    """A model's answer to one prompt: its text, and whether it ended at the token limit."""
+
+    text: str
+    cut_off: bool
+
+
 class Describer(Protocol):
     """A loaded vision-language model."""
 
-    def reply(self, prompt: str, image: numpy.ndarray | None, max_new_tokens: int) -> str:
+    def reply(self, prompt: str, image: numpy.ndarray | None, params: Mapping[str, Any]) -> Reply:
         """Return the greedy reply to `prompt` about `image`, `(height, width, 3)` RGB, or to `prompt` alone.
+
+        `params` holds the task's params, of which the token limit and those of `limits_of` bound the reply.
 
         Raises:
             TooLong: if the request does not fit the model's context.
@@ -61,7 +72,7 @@ class Describer(Protocol):
 class StubDescriber:
     """The fake stack's model: a valid description that depends on the image's mean level only."""
 
-    def reply(self, prompt: str, image: numpy.ndarray | None, max_new_tokens: int) -> str:  # noqa: ARG002 - as declared
+    def reply(self, prompt: str, image: numpy.ndarray | None, params: Mapping[str, Any]) -> Reply:  # noqa: ARG002
         """Return a description of `image` with one tile."""
         level = 0 if image is None else int(image.mean())
 
@@ -73,7 +84,8 @@ class StubDescriber:
             f'"camera_on": true, "n_people_visible": 1, "other_people_present": false, {choices}, '
             f'"distractions": [{one((*DISTRACTIONS, NO_DISTRACTION))}]'
         )
-        return f'{{"layout": {one(LAYOUTS)}, "n_tiles": 1, "tiles": [{{{tile}}}], "notes": "level {level}"}}'
+        text = f'{{"layout": {one(LAYOUTS)}, "n_tiles": 1, "tiles": [{{{tile}}}], "notes": "level {level}"}}'
+        return Reply(text, cut_off=False)
 
 
 def messages(prompt: str, with_image: bool) -> list[dict[str, Any]]:
@@ -86,18 +98,24 @@ def _described(
     model: Describer, image: numpy.ndarray, params: Mapping[str, Any], counts: dict[str, int]
 ) -> dict[str, Any] | str:
     """Return the description of `image`, or the cause it has none; an invalid reply is sent back once, as text."""
-    template, limit = params["prompt"], int(params["max_new_tokens"])
+    template, limits = params["prompt"], limits_of(params)
+
+    def asked(prompt: str, about: numpy.ndarray | None) -> str:
+        text, cut_off = model.reply(prompt, about, params)
+        counts[CUT_OFF] += cut_off
+        return text
+
     try:
-        text = model.reply(describe_prompt(template), image, limit)
+        text = asked(describe_prompt(template), image)
     except TooLong:
         return "too-long"
     try:
-        return parse(text)
+        return parse(text, limits)
     except InvalidReply as error:
         counts[INVALID] += 1
         repair = repair_prompt(template, text, str(error))
     try:
-        found = parse(model.reply(repair, None, limit))
+        found = parse(asked(repair, None), limits)
     except (InvalidReply, TooLong):
         counts[INVALID] += 1
         return "invalid-reply"
@@ -120,12 +138,19 @@ def describe_items(
 
     def describe(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
-        line = frames.timeline(video)
-        [image] = frames.pixels(video, numpy.zeros(1, dtype=numpy.int64), params["long_side_px"])
-        counts = counted[str(item["id"])] = {INVALID: 0, REPAIRED: 0}
-        found = _described(model, image, params, counts)
+        images: list[numpy.ndarray] = []
+
+        def see(index: int, t_ns: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001 - a `See`
+            """Keep the first frame; the second one's time ends its span."""
+            if index == 0:
+                images.append(rgb(frame, params["long_side_px"]))
+            return index == 0
+
+        line = frames.visit(video, see)
+        counts = counted[str(item["id"])] = {INVALID: 0, REPAIRED: 0, CUT_OFF: 0}
+        found = _described(model, images[0], params, counts)
         if isinstance(found, str):
-            return absent(found)
+            return dict.fromkeys(("scene", "tiles", "notes"), absent(found))
         start = int(line.times_ns[0])
         end = int(line.times_ns[1]) if line.times_ns.size > 1 else line.end_ns
         clock, step, n = video["anchor"]["clock_id"], line.step_ns, len(found["tiles"])
@@ -141,14 +166,17 @@ def describe_items(
             _units(TILE_COLUMNS),
             [tile_row(t) for t in found["tiles"]],
         )
-        notes = {"format": "text@1.0", "content": canonical_text(found["notes"])} if params["notes"] else NOT_REQUESTED
-        return {"scene": scene, "tiles": tiles, "notes": notes}
+        return {"scene": scene, "tiles": tiles, "notes": _remark(found["notes"]) if params["notes"] else NOT_REQUESTED}
 
     results = per_item(items, injected(params), describe)
     for item, result in zip(items, results, strict=True):
         if "outputs" in result:
             result["notes"] = [validation(backend, counted[str(item["id"])])]
     return results
+
+
+def _remark(text: str | None) -> dict[str, Any]:
+    return absent("not-stated") if text is None else {"format": "text@1.0", "content": canonical_text(text)}
 
 
 def _units(names: Sequence[str]) -> list[tuple[str, str]]:

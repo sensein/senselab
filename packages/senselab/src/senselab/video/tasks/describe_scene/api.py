@@ -34,6 +34,8 @@ class DescribeSceneSettings(DeclaredParams):
 
     long_side_px: int
     max_new_tokens: int
+    max_tiles: int
+    max_notes_chars: int
     prompt: ScenePrompt
 
 
@@ -70,6 +72,17 @@ class DescribeSceneParams(TaskParams):
         ge=1,
         description="The most tokens a reply may take; a reply cut off is invalid.",
     )
+    max_tiles: int = Field(
+        default_factory=lambda: packaged_settings().max_tiles,
+        ge=1,
+        description="The most participant tiles a reply may list; a longer list is invalid.",
+        examples=[49],
+    )
+    max_notes_chars: int = Field(
+        default_factory=lambda: packaged_settings().max_notes_chars,
+        ge=1,
+        description="The most characters of the free-text remark; a longer one is invalid.",
+    )
     prompt: ScenePrompt = Field(
         default_factory=lambda: packaged_settings().prompt,
         description="The questions asked; the packaged ones by default.",
@@ -89,8 +102,9 @@ class DescribeScene:
     `distraction.<value>`. `notes` is the model's remark in one sentence. So the mean of a flag over frames
     (`signal.summarize`) is the fraction of frames that show it. The values are the model's judgement and carry no
     confidence. A reply that is not valid is sent back once for correction; a frame with no valid reply is `Absent`
-    (`invalid-reply`) in every output, never filled in, and one the model refuses as too long is `too-long`. The
-    counts of invalid and repaired replies are in the result's provenance.
+    (`invalid-reply`) in every output, never filled in, and one the model refuses as too long is `too-long`. A valid
+    reply without a remark leaves `notes` `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies
+    are in the result's provenance.
     """
 
     inputs = {"video": Video}

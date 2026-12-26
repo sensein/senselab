@@ -62,7 +62,6 @@ def test_the_processor_takes_both_questions_within_the_engine_context(real_worke
     )
     assert done.returncode == 0, done.stderr[-4000:]
     found = json.loads(done.stdout.strip().splitlines()[-1])
-    print(found)
     assert found["image"] and found["tokens"] > found["text_tokens"]
     limit = vllm_backend.VllmParams().settings.max_model_len
     assert found["tokens"] + settings.max_new_tokens <= limit
@@ -71,8 +70,8 @@ def test_the_processor_takes_both_questions_within_the_engine_context(real_worke
 @pytest.mark.gpu
 @pytest.mark.timeout(3600)
 @pytest.mark.parametrize("name", ["transformers", "vllm"])
-def test_the_model_describes_a_frame_or_says_it_did_not(real_worker: RealWorkers, tmp_path: Path, name: str) -> None:
-    """A frame of colour gradients has a description of the declared columns, or an absence with a cause."""
+def test_the_model_describes_a_frame(real_worker: RealWorkers, tmp_path: Path, name: str) -> None:
+    """A frame of colour gradients has a description of the declared columns, valid at the first or second reply."""
     video = synth_video(tmp_path / "gradient.avi", frames=2, side=256)
     params: dict[str, Any] = DescribeSceneParams().model_dump(mode="json")
     params["backend_params"] = (
@@ -82,14 +81,11 @@ def test_the_model_describes_a_frame_or_says_it_did_not(real_worker: RealWorkers
         [{"id": "a", "inputs": {"video": wire_form(video)}}], params
     )
     assert "outputs" in result, result.get("error")
-    print(result["notes"], result["outputs"]["notes"])
     scene, tiles, notes = (from_wire_form(result["outputs"][port]) for port in ("scene", "tiles", "notes"))
     [note] = result["notes"]
-    if note["counts"]["invalid_replies"] == 2:
-        assert all(isinstance(v, Absent) and v.cause == "invalid-reply" for v in (scene, tiles, notes))
-        assert name != "vllm", "a reply held to the schema and within its tokens is valid"
-        return
+    assert note["counts"]["invalid_replies"] < 2, note
     assert isinstance(scene, Intervals) and scene.values is not None and scene.value_names == reply.SCENE_COLUMNS
     layouts = [scene.values[0, i] for i, c in enumerate(scene.value_names) if c.startswith("layout.")]
     assert numpy.sum(layouts) == 1.0
-    assert isinstance(tiles, Intervals) and isinstance(notes, PlainText)
+    assert isinstance(tiles, Intervals)
+    assert isinstance(notes, PlainText) or (isinstance(notes, Absent) and notes.cause == "not-stated")

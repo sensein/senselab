@@ -173,37 +173,98 @@ class _Plane(bytearray):
         self.width, self.height, self.line_size = width, height, line_size
 
 
-def _unconverted(planes: list[_Plane], bits: int, components: list[tuple[int, int]]) -> SimpleNamespace:
-    """A frame of a layout PyAV has no array for; `components` are `(plane, bits)`."""
+def _stored(planes: list[_Plane], bits: int, components: list[tuple[int, int]], **over: Any) -> SimpleNamespace:  # noqa: ANN401
+    """A decoded frame of a planar or packed layout; `components` are `(plane, bits)`."""
+    given = {
+        "name": "x",
+        "padded_bits_per_pixel": bits,
+        "components": [SimpleNamespace(plane=p, bits=b) for p, b in components],
+        "has_palette": False,
+        "chroma_width": lambda width: width,
+    }
+    return SimpleNamespace(planes=planes, format=SimpleNamespace(**{**given, **over}), width=2, height=2)
 
-    def to_ndarray() -> numpy.ndarray:
-        raise ValueError("Conversion to numpy array with format `x` is not yet supported")
 
-    layout = SimpleNamespace(
-        padded_bits_per_pixel=bits, components=[SimpleNamespace(plane=p, bits=b) for p, b in components]
-    )
-    return SimpleNamespace(planes=planes, format=layout, to_ndarray=to_ndarray)
-
-
-def test_a_layout_without_an_array_is_read_from_its_planes_without_the_padding() -> None:
+def test_a_frame_is_read_from_its_planes_without_the_padding() -> None:
     """A packed layout, a 10-bit planar one and an interleaved chroma plane keep every pixel byte and no padding."""
     packed = _Plane(bytes(range(20)), width=2, height=2, line_size=10)
     components = [(0, 8), (0, 8), (0, 8)]
-    assert frames.stored(_unconverted([packed], 32, components)).tolist() == [*range(8), *range(10, 18)]
+    assert frames.stored(_stored([packed], 32, components)).tolist() == [*range(8), *range(10, 18)]
     luma, chroma = _Plane(bytes(range(12)), 2, 2, 6), _Plane(bytes(range(100, 106)), 1, 1, 6)
-    planar = _unconverted([luma, chroma, chroma], 24, [(0, 10), (1, 10), (2, 10)])
+    planar = _stored([luma, chroma, chroma], 24, [(0, 10), (1, 10), (2, 10)])
     assert frames.stored(planar).tolist() == [0, 1, 2, 3, 6, 7, 8, 9, 100, 101, 100, 101]
-    interleaved = _unconverted([luma, chroma], 24, [(0, 10), (1, 10), (1, 10)])
+    interleaved = _stored([luma, chroma], 24, [(0, 10), (1, 10), (1, 10)])
     assert frames.stored(interleaved).tolist() == [0, 1, 2, 3, 6, 7, 8, 9, 100, 101, 102, 103]
 
 
-def test_a_layout_with_an_array_is_read_as_that_array() -> None:
-    """The bytes digested for a layout PyAV converts are its array's, so a clip's root keeps its value."""
-    pixels = numpy.arange(12, dtype=numpy.uint8).reshape(2, 2, 3)
-    assert frames.stored(SimpleNamespace(to_ndarray=lambda: pixels)) is pixels
+def test_an_odd_row_of_shared_chroma_keeps_its_last_group() -> None:
+    """Three pixels of a packed 4:2:2 layout are two groups of four bytes: the last holds the third pixel's chroma."""
+    row = _Plane(bytes(range(12)), width=3, height=1, line_size=12)
+    frame = _stored([row], 16, [(0, 8), (0, 8), (0, 8)], chroma_width=lambda width: -(-width // 2))
+    assert frames.stored(frame).tolist() == list(range(8))
 
 
-def test_a_frame_with_neither_an_array_nor_planes_raises() -> None:
-    """A frame whose pixels cannot be read is a fault, never an empty one."""
-    with pytest.raises(ValueError, match="at least one array"):
-        frames.stored(_unconverted([], 0, []))
+def test_a_palette_is_part_of_the_pixels() -> None:
+    """Two frames of the same indices under two palettes differ."""
+
+    def indexed(level: int) -> SimpleNamespace:
+        frame = _stored([_Plane(bytes([0, 1]), 2, 1, 2), _Plane(b"", 256, 1, 0)], 8, [(0, 8)], has_palette=True)
+        frame.to_ndarray = lambda: (numpy.zeros((1, 2), numpy.uint8), numpy.full((256, 4), level, numpy.uint8))
+        return frame
+
+    dark, light = frames.stored(indexed(0)), frames.stored(indexed(9))
+    assert dark.tolist() == [0, 1, *([0] * 1024)] and light.tolist() == [0, 1, *([9] * 1024)]
+
+
+def test_a_frame_without_planes_is_a_content_fault_naming_its_layout() -> None:
+    """A frame whose pixels are not in memory is refused, never digested as an empty one."""
+    with pytest.raises(ContentFault, match="vaapi"):
+        frames.stored(_stored([], 0, [], name="vaapi"))
+
+
+@pytest.fixture
+def digests(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The time of each frame the reader digests, in order: how often a clip's span is decoded for its root."""
+    seen: list[int] = []
+    add = frames.FrameDigest.frame
+
+    def counted(self: Any, layout: str, size: tuple[int, int], t_ns: int, pixels: numpy.ndarray) -> None:  # noqa: ANN401
+        seen.append(t_ns)
+        add(self, layout, size, t_ns, pixels)
+
+    monkeypatch.setattr(frames.FrameDigest, "frame", counted)
+    return seen
+
+
+def _clip(video: dict[str, Any], span: tuple[int, int]) -> dict[str, Any]:
+    [(_, root)] = frames.StubFrames().roots(video, [span])
+    bound = from_wire_form(clip_wire(video, span, str(root), None))
+    assert isinstance(bound, Video)
+    return wire_form(bound.model_copy(update={"stamp": video_io.stamp(bound.source)}))
+
+
+def test_a_visit_of_a_clip_checks_its_root_in_the_same_pass(digests: list[int]) -> None:
+    """Every frame of the span is digested once, also when the visit ends early, and a false root is refused."""
+    clip = _clip(_video(), (3 * STEP, 9 * STEP))
+    digests.clear()
+    seen, _, line = _visited(clip, stop=1)
+    assert [i for i, _ in seen] == [0, 1] and digests == [i * STEP for i in range(3, 9)]
+    assert line.times_ns.tolist() == [i * STEP for i in range(6)] and line.end_ns == 6 * STEP
+    with pytest.raises(ContentFault, match="not the frames root"):
+        _visited({**clip, "frames_root": "ab" * 32}, stop=1)
+
+
+def test_a_visit_after_the_timeline_does_not_check_the_root_again(digests: list[int]) -> None:
+    """Given the timeline `timeline` read, a visit digests nothing and shows the same frames and times."""
+    clip = _clip(_video(), (3 * STEP, 9 * STEP))
+    alone = _visited(clip)
+    line = frames.StubFrames().timeline(clip)
+    digests.clear()
+    shown: list[tuple[int, int]] = []
+
+    def see(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001
+        shown.append((index, t))
+        return True
+
+    assert frames.StubFrames().visit(clip, see, line) is line
+    assert shown == alone[0] and digests == []

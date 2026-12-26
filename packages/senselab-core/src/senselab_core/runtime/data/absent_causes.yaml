@@ -5,6 +5,7 @@ format: absent-causes@1.0
 # The item cannot have the value: the absence is a result and is reused.
 content:
 - unfitted
+- no-verified-producer
 - not-routed
 - no-speech
 - out-of-protocol
@@ -17,6 +18,7 @@ content:
 - too-short
 - too-long
 - invalid-reply
+- not-stated
 # The run could not produce the value now: the absence is never served from the store.
 environment:
 - awaiting-review

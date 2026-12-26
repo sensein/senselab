@@ -1029,7 +1029,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     for given, node in zip(jobs, nodes, strict=True):
         job = replace(given, call=replace(given.call, service=expected))
         picked, unrecorded = keyed_formation(job, backend, grid)
-        keyed = replace(placement, **request_components(backend, picked))
+        keyed = replace(placement, **request_components(backend, job.call.task, picked))
         gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))
         refused = job.clocks if isinstance(job.clocks, FaultRecord) else None
         failure = refused or gap or stale(job) or keyed_lock_fault(given.ref, node.task, env)

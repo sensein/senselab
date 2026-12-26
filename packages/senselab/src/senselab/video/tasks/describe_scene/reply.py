@@ -6,7 +6,7 @@ Imports are stdlib, so the worker envs and the host read one copy.
 import json
 import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 LAYOUTS = ("gallery", "speaker_view", "screen_share", "single", "other")
 DISTRACTIONS = ("pets", "children", "tv_screen", "phone_use", "eating", "moving_background", "noise_source_visible")
@@ -30,6 +30,18 @@ class InvalidReply(ValueError):
     """A reply that is not a scene description; the message says where."""
 
 
+class Limits(NamedTuple):
+    """The most a reply may hold: participant tiles, and characters of its remark."""
+
+    max_tiles: int
+    max_notes_chars: int
+
+
+def limits_of(params: Mapping[str, Any]) -> Limits:
+    """Return the limits in the task's `params`."""
+    return Limits(int(params["max_tiles"]), int(params["max_notes_chars"]))
+
+
 def describe_prompt(template: Mapping[str, Any]) -> str:
     """Return the prompt sent with a frame: `template["describe"]` with its `{schema}`."""
     return str(template["describe"]).replace("{schema}", str(template["schema_text"]))
@@ -45,21 +57,22 @@ def repair_prompt(template: Mapping[str, Any], text: str, error: str) -> str:
     return re.sub(r"\{(?:schema|error|text)\}", lambda m: values[m.group()], str(template["repair"]))
 
 
-def schema() -> dict[str, Any]:
+def schema(limits: Limits) -> dict[str, Any]:
     """Return the JSON schema a reply is constrained to; `parse` checks the counts, whose range grammars skip."""
+    distractions = {"type": "string", "enum": [*DISTRACTIONS, NO_DISTRACTION]}
     tile: dict[str, Any] = {
         "camera_on": {"type": "boolean"},
         "n_people_visible": {"type": "integer"},
         **{name: {"type": "string", "enum": list(values)} for name, values in TILE_CHOICES.items()},
         "other_people_present": {"type": "boolean"},
-        "distractions": {"type": "array", "items": {"type": "string", "enum": [*DISTRACTIONS, NO_DISTRACTION]}},
+        "distractions": {"type": "array", "items": distractions, "maxItems": len(DISTRACTIONS)},
     }
     return _object(
         {
             "layout": {"type": "string", "enum": list(LAYOUTS)},
             "n_tiles": {"type": "integer"},
-            "tiles": {"type": "array", "items": _object(tile)},
-            "notes": {"type": "string"},
+            "tiles": {"type": "array", "items": _object(tile), "maxItems": limits.max_tiles},
+            "notes": {"type": "string", "maxLength": limits.max_notes_chars},
         }
     )
 
@@ -116,11 +129,12 @@ def _tile(value: object, where: str) -> dict[str, Any]:
     }
 
 
-def parse(text: str) -> dict[str, Any]:
+def parse(text: str, limits: Limits) -> dict[str, Any]:
     """Return the description in a reply: `layout`, `n_tiles`, `tiles` (the main one first) and `notes`.
 
     The reply is one JSON object, alone or inside a code fence or other text. Words of the closed sets are matched
-    after case, space and hyphen folding; `notes` may be left out or null. Nothing else is coerced or filled in.
+    after case, space and hyphen folding; `notes` is None when it is left out, null or blank. Nothing else is coerced
+    or filled in.
 
     Raises:
         InvalidReply: naming the first field that is not as `schema` states it.
@@ -136,14 +150,18 @@ def parse(text: str) -> dict[str, Any]:
     found = _keys(value, _KEYS, frozenset({"notes"}), "reply")
     if not isinstance(found["tiles"], list):
         raise InvalidReply("tiles: not a list")
+    if len(found["tiles"]) > limits.max_tiles:
+        raise InvalidReply(f"tiles: {len(found['tiles'])}, at most {limits.max_tiles}")
     notes = found.get("notes")
     if notes is not None and not isinstance(notes, str):
         raise InvalidReply(f"notes: {notes!r} is not text")
+    if notes is not None and len(notes) > limits.max_notes_chars:
+        raise InvalidReply(f"notes: {len(notes)} characters, at most {limits.max_notes_chars}")
     return {
         "layout": _choice(found["layout"], LAYOUTS, "layout"),
         "n_tiles": _count(found["n_tiles"], "n_tiles"),
         "tiles": [_tile(tile, f"tiles[{i}]") for i, tile in enumerate(found["tiles"])],
-        "notes": notes or "",
+        "notes": notes if notes and notes.strip() else None,
     }
 
 

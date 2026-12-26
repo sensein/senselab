@@ -5,7 +5,11 @@ format: describe-scene-settings@1.0
 # The described frame is reduced to this many pixels on its longer side.
 long_side_px: 896
 # The most tokens of one reply.
-max_new_tokens: 1024
+max_new_tokens: 3072
+# The most participant tiles of one reply.
+max_tiles: 25
+# The most characters of the remark.
+max_notes_chars: 500
 prompt:
   # The wording's number; a changed text takes the next.
   version: 1
@@ -45,4 +49,4 @@ prompt:
     {text}
     Return only the corrected JSON object, no markdown and no commentary.
   # The most characters of the error, and of the reply, that the repair prompt quotes.
-  repair_max_chars: 4000
+  repair_max_chars: 8192

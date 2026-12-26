@@ -14,8 +14,15 @@ import numpy
 from senselab.item_faults import init_model
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.multimodal.vllm_engine import EngineState, OfflineEngine, Refused, settings_of
-from senselab.video.tasks.describe_scene.describe import Describer, StubDescriber, TooLong, describe_items, messages
-from senselab.video.tasks.describe_scene.reply import schema
+from senselab.video.tasks.describe_scene.describe import (
+    Describer,
+    Reply,
+    StubDescriber,
+    TooLong,
+    describe_items,
+    messages,
+)
+from senselab.video.tasks.describe_scene.reply import limits_of, schema
 
 WORKER_MODULE = "senselab.video.tasks.describe_scene.vllm"
 BACKEND = "vllm"
@@ -25,26 +32,27 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
 class Engine(OfflineEngine):
     """vLLM's offline engine over an image-text model, its replies under the description's JSON schema."""
 
-    def reply(self, prompt: str, image: numpy.ndarray | None, max_new_tokens: int) -> str:
+    def reply(self, prompt: str, image: numpy.ndarray | None, params: Mapping[str, Any]) -> Reply:
         """Return the reply, as `Describer.reply`.
 
         Raises:
             TooLong: if the engine refuses the request as too long.
             RequestRefused: if it refuses it for any other reason.
         """
-        text = self.processor.apply_chat_template(
+        chat = self.processor.apply_chat_template(
             messages(prompt, image is not None), add_generation_prompt=True, tokenize=False
         )
-        request: dict[str, Any] = {"prompt": text}
+        request: dict[str, Any] = {"prompt": chat}
         if image is not None:
             from PIL import Image  # noqa: PLC0415 - loads with the engine
 
             request["multi_modal_data"] = {"image": Image.fromarray(image)}
         what = "a repair" if image is None else f"a frame of {image.shape[1]}x{image.shape[0]} px"
         try:
-            return self.generate(request, schema(), max_new_tokens, what)
+            text, ended = self.generate(request, schema(limits_of(params)), int(params["max_new_tokens"]), what)
         except Refused as error:
             raise TooLong(str(error)) from error
+        return Reply(text, cut_off=ended == "length")
 
 
 @dataclass

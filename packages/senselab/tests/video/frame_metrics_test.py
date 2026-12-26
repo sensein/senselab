@@ -137,7 +137,7 @@ def test_an_uneven_video_is_measured_at_the_frames_own_times_and_a_gap_adds_no_r
         def timeline(self, video: Any) -> frames.Timeline:  # noqa: ANN401, ARG002
             return frames.timeline_of(times, None)
 
-        def visit(self, video: Any, see: frames.See) -> frames.Timeline:  # noqa: ANN401
+        def visit(self, video: Any, see: frames.See, line: Any = None) -> frames.Timeline:  # noqa: ANN401, ARG002
             for index, t in enumerate(times):
                 see(index, t, frames._Rgb(still), Fraction(0))  # noqa: SLF001 - the stub's decoded frame
             return self.timeline(video)
