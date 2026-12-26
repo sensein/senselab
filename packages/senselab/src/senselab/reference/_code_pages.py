@@ -79,13 +79,13 @@ Fields: {_api.field_names(InputManifest)}.
 """
 
 
-def evaluation_page() -> str:
-    """Return the evaluation reference: `compare`, its settings and its result."""
+def _comparison_text() -> str:
+    """Return the reference of `compare`, its settings and its result."""
     rows = "\n".join(
         f"### `{row.__name__}`\n\n{_api.doc(row)}\n\nFields: {_api.field_names(row)}.\n"
         for row in (ScoreRow, Estimate, PairRow, DisagreementRow, ItemRow, ToolRow)
     )
-    return f"""{BADGES["2x"]}
+    return f"""## Comparing tools
 
 How well a tool does what it says changes with the recordings. `senselab.evaluation.compare` runs several tools on your
 own recordings and says how each did, how sure that is, and what became of every recording.
@@ -143,25 +143,83 @@ are in `outputs`. When the metric is a task, the references and outputs it read 
 The time in `tools` is that of computing, without loading a task's model, and depends on how many recordings were
 computed at once. It is not a speed test.
 
-## Comparing
-
 {_api.entry("senselab.evaluation.compare", evaluation.compare)}
-### Settings
+### `CompareSettings`
 
 {_api.doc(evaluation.CompareSettings)}
 
-`Resampling`: {_api.doc(evaluation.Resampling)}
+### `Resampling`
+
+{_api.doc(evaluation.Resampling)}
+
+### `ONE_RECORDING_EACH`
+
+Given as `group`: every recording is of a different person.
 
 ### `Tool`
 
 {_api.doc(evaluation.Tool)}
 
-## The result
+### `Comparison`
 
 {_api.doc(evaluation.Comparison)}
 
 {_api.members(evaluation.Comparison, ("to_dict", "to_frame"))}
-{rows}"""
+{rows}
+"""
+
+
+def _predictions_text() -> str:
+    """Return the reference of the table, the split check and the classification report."""
+    return f"""## The table
+
+### `Table`
+
+{_api.doc(evaluation.Table)}
+
+{_api.members(evaluation.Table, ("of",))}
+## The split
+
+### `Splits`
+
+{_api.doc(evaluation.Splits)}
+
+{_api.members(evaluation.Splits, ("from_table", "rows"))}
+### `SplitViolation`
+
+{_api.doc(evaluation.SplitViolation)}
+
+## Classification
+
+{_api.entry("senselab.evaluation.classification_report", evaluation.classification_report)}
+### `ClassificationReport`
+
+{_api.doc(evaluation.ClassificationReport)}
+
+{_api.properties(evaluation.ClassificationReport, ("notes",))}
+
+{_api.members(evaluation.ClassificationReport, ("to_dict", "to_frame"))}
+### `Score`
+
+{_api.doc(evaluation.Score)}
+
+{_api.properties(evaluation.Score, ("lift", "normalized_lift"))}
+
+### `LabelScore`
+
+{_api.doc(evaluation.LabelScore)}
+"""
+
+
+def evaluation_page() -> str:
+    """Return the evaluation reference: comparing tools, then tables of predictions."""
+    return f"""{BADGES["2x"]}
+
+`senselab.evaluation.compare` compares tools on your own recordings. `Table`, `Splits` and `classification_report` judge
+predictions made anywhere.
+
+{_comparison_text()}
+{_predictions_text()}"""
 
 
 def runs_page() -> str:

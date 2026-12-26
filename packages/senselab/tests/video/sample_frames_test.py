@@ -2,6 +2,7 @@
 
 import json
 import math
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +46,14 @@ def _params(**given: Any) -> dict[str, Any]:  # noqa: ANN401
     return SampleFramesParams.model_validate(given).model_dump(mode="json")
 
 
-def _kept(decoded: list[tuple[int, numpy.ndarray]], **given: Any) -> list[tuple[int, str, float]]:  # noqa: ANN401
+def _kept(
+    decoded: list[tuple[int, numpy.ndarray]],
+    early_ns: Fraction = Fraction(frames.EARLY_NS),
+    **given: Any,  # noqa: ANN401
+) -> list[tuple[int, str, float]]:
     sampler = worker.Sampler.of(_params(**given))
     for index, (t, pixels) in enumerate(decoded):
-        if not sampler.see(index, t, _Frame(pixels)):
+        if not sampler.see(index, t, _Frame(pixels), early_ns):
             break
     return [(decoded[i][0], label, found) for i, label, found in sampler.kept]
 
@@ -123,11 +128,34 @@ def test_an_instant_missed_by_a_gap_keeps_one_frame() -> None:
 
 
 @pytest.mark.logic
-def test_a_frame_rounded_down_to_just_before_an_instant_is_at_it() -> None:
-    """A frame 333 ns before 1 s, as container ticks round, is the frame of 1 s."""
+@pytest.mark.parametrize("early_ns", [333, 90_000])
+def test_a_frame_rounded_down_to_just_before_an_instant_is_at_it(early_ns: int) -> None:
+    """A frame up to 0.1 ms before 1 s, as container ticks round, is the frame of 1 s."""
     still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
-    kept = _kept([(0, still), (NS - 333, still), (NS + STEP, still)], interval_s=1.0)
-    assert [t for t, _, _ in kept] == [0, NS - 333]
+    kept = _kept([(0, still), (NS - early_ns, still), (NS + STEP, still)], interval_s=1.0)
+    assert [t for t, _, _ in kept] == [0, NS - early_ns]
+
+
+@pytest.mark.logic
+def test_a_frame_read_on_a_coarse_tick_is_taken_up_to_half_a_tick_early() -> None:
+    """A frame that reads 33 ms on 1 ms ticks is that of 33.333 ms, and with exact times is not."""
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+    line = [(t * 1_000_000, still) for t in (0, 33, 67)]
+    third = 0.0333333333
+    assert [i for i, _, _ in _kept(line, frames.early_of(1_000_000, False), interval_s=third)] == [
+        0,
+        33_000_000,
+        67_000_000,
+    ]
+    assert [i for i, _, _ in _kept(line, frames.early_of(1_000_000, True), interval_s=third)] == [0, 67_000_000]
+
+
+@pytest.mark.logic
+def test_regular_instants_count_from_the_videos_zero() -> None:
+    """A video whose first frame is late keeps that frame, then the first at or after each whole second."""
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+    kept = _kept([(round(t * NS), still) for t in (0.7, 0.9, 1.1, 1.8, 2.1)], interval_s=1.0)
+    assert [t / NS for t, _, _ in kept] == [0.7, 1.1, 2.1]
 
 
 def _sampled(count: int, **given: Any) -> Intervals:  # noqa: ANN401
@@ -160,9 +188,9 @@ def test_decoding_stops_after_the_last_frame_wanted() -> None:
 
     class Counting(frames.StubFrames):
         def visit(self, video: Any, see: frames.See, line: Any = None) -> frames.Timeline:  # noqa: ANN401, ARG002
-            def counted(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
+            def counted(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401
                 seen.append(index)
-                return see(index, t, frame)
+                return see(index, t, frame, early_ns)
 
             return super().visit(video, counted)
 

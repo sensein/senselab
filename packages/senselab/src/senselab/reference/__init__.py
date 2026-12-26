@@ -7,7 +7,8 @@ Pick the page that answers your question.
 - [datasets](reference/datasets.html): the public datasets examples and benchmarks run on, and the dataset objects.
 - [plans](reference/plans.html): planning a task over a dataset, the plan and its hash, `explain` and `resume`.
 - [runs](reference/runs.html): starting a run, its status and wait, its results, and the session defaults.
-- [evaluation](reference/evaluation.html): comparing tools on your own recordings, packaged or not.
+- [evaluation](reference/evaluation.html): comparing tools on your own recordings; a table of predictions, the check
+  of its split and a classification report.
 - [executors](reference/executors.html): `PoolSession`, and how a profile becomes pydra worker classes and a substrate.
 - [profiles](reference/profiles.html): every execution profile key, and how a group writes a site profile.
 - [librispeech_example](reference/librispeech_example.html): a speech-to-text plan over LibriSpeech utterances.

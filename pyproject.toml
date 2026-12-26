@@ -103,7 +103,7 @@ senselab-worker = { workspace = true }
 [tool.hatch.metadata.hooks.custom]
 path = "hatch_build_pins.py"
 pins = ["senselab-core", "senselab-worker"]
-dependencies = ["scipy>=1.11"]
+dependencies = ["scikit-learn>=1.8", "scipy>=1.11"]
 
 [tool.senselab.release]
 RELEASE_FLOOR = "2.0.0a0"

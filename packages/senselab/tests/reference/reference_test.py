@@ -171,6 +171,13 @@ def test_models_page_lists_the_whole_catalogue_by_revision() -> None:
 
 
 @pytest.mark.contract
+def test_evaluation_page_has_an_entry_for_every_exported_name() -> None:
+    """Nothing `senselab.evaluation` exports is missing from the page."""
+    page = importlib.import_module("senselab.reference.evaluation").__doc__ or ""
+    assert not [name for name in senselab.evaluation.__all__ if not re.search(rf"^#+ `.*\b{name}\b.*`$", page, re.M)]
+
+
+@pytest.mark.contract
 def test_datasets_page_names_each_manifest_and_how_to_fetch_it() -> None:
     """Datasets page names each manifest and how to fetch it."""
     root = _specs.checkout_root()

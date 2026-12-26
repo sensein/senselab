@@ -50,7 +50,13 @@ environments.
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
   `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
-  ported yet. `sl.evaluation.compare` runs several tools on your own recordings (packaged tasks, Python functions, or
+  ported yet.
+- `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
+  list of rows; `classification_report` scores them beside chance (balanced accuracy, macro-F1, MCC, AUROC, PR-AUC,
+  recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or
+  ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). Its values have no intervals
+  yet.
+- `sl.evaluation.compare` runs several tools on your own recordings (packaged tasks, Python functions, or
   outputs you already have), scores them by a `metrics.*` task or a function, and reports each tool's value with an
   interval over people, the differences between tools, the recordings they disagree on, and every failure.
 - The API reference, including plans, runs, executors, the profile keys and a LibriSpeech example, and the generated
