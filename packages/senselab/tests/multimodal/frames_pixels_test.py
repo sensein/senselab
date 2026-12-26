@@ -134,7 +134,7 @@ def _visited(
     seen: list[tuple[int, int]] = []
     shown: list[numpy.ndarray] = []
 
-    def see(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401
+    def see(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001
         seen.append((index, t))
         shown.append(frames.rgb(frame))
         return index != stop
@@ -265,7 +265,7 @@ def test_a_visit_after_the_timeline_does_not_check_the_root_again() -> None:
     reader = _Counted()
     shown: list[tuple[int, int]] = []
 
-    def see(index: int, t: int, frame: Any) -> bool:  # noqa: ANN401, ARG001 - a `See`
+    def see(index: int, t: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001
         shown.append((index, t))
         return True
 
@@ -364,7 +364,7 @@ def test_a_rotation_stated_on_some_frames_holds_for_the_stream(
 ) -> None:
     """Every frame is turned, also those read from a seek past the only one that states the rotation."""
     fake_av.install(monkeypatch, _Opened(stated))
-    sizes, _, _ = frames._visited(BytesIO(), span, lambda read: [(f.width, f.height) for _, f in read])
+    sizes, _, _ = frames._visited(BytesIO(), span, lambda read, _: [(f.width, f.height) for _, f in read])
     assert set(sizes) == {(2, 3)} and len(sizes) == (12 if span is None or span[0] == 0 else 8)
 
 
@@ -378,7 +378,7 @@ def test_a_rotation_that_changes_is_refused(
     """A video that states a second rotation is a typed fault, not frames of two orientations."""
     fake_av.install(monkeypatch, _Opened(stated))
     with pytest.raises(UnsupportedInput, match="rotation changes"):
-        frames._visited(BytesIO(), span, list)
+        frames._visited(BytesIO(), span, lambda read, _: list(read))
 
 
 def test_a_rotation_is_part_of_a_clips_root(monkeypatch: pytest.MonkeyPatch) -> None:

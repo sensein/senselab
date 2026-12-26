@@ -135,7 +135,7 @@ found = {"stated": stated, "rotation": container.probe(open(form["source"], "rb"
 
 def seen(video):
     given = []
-    reader.visit(video, lambda i, t, frame: given.append(quarters(frames.rgb(frame))) or True)
+    reader.visit(video, lambda i, t, frame, early: given.append(quarters(frames.rgb(frame))) or True)
     return given
 
 

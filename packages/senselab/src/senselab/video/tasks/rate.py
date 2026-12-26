@@ -13,8 +13,9 @@ RATE_TEXT = re.compile(r"[0-9]{1,18}(?:\.[0-9]{1,18})?(?:/[0-9]{1,18})?")
 """The text of a rate: ASCII digits, an optional fraction part and an optional denominator; no sign or exponent."""
 MAX_RATE_TEXT = 64  # invariant: two 18-digit numbers, a point and a slash fit well within it
 DESCRIPTION = (
-    "Resample to this exact rate, which must divide the video's frame rate: a ratio such as `10000/1001`, or an int "
-    "or float that is exactly the rate (`5`, `12.5`); `9.99` is not `10000/1001`. It is kept as the reduced fraction."
+    "Take the first frame at or after each instant of this rate, by the frames' own times and each frame once: a ratio "
+    "such as `10000/1001`, or an int or float (`5`, `12.5`), kept as the reduced fraction. A rate that divides a "
+    "constant frame rate takes every `d`th frame; one above the frame rate takes every frame."
 )
 """What an `ExactRate` param takes; a field adds what its None means."""
 

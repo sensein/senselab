@@ -114,6 +114,9 @@ class FrameMetrics:
     `tiles` has a row per frame and tile, labelled by the tile's position in the param `tiles`, with its
     `near_black_fraction` and `camera_off` (1 or 0); a tile smaller than a block has neither (NaN). With no tiles
     given it is `Absent` (`not-requested`).
+
+    A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
+    mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.
     """
 
     inputs = {"video": Video}
