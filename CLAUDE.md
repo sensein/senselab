@@ -30,14 +30,8 @@ Guidance for work on **senselab 2.x** in this branch. 1.x guidance lives on `alp
   loads the ML stack separately.
 - Lint: `uv run lint-imports` and `uv run pre-commit run --all-files`.
 
-## Local machine versus ORCD
+## Probes
 
-- Locally, run only scoped tests and lint, in the existing `.venv`.
-- The shared local `.venv` is rebuilt by the controller alone, with `scripts/sync_local_venv.sh`, whenever `uv.lock`
-  or a `pyproject.toml` changes. Agents run `uv run --no-sync` and never sync. A run that prints `STALE VENV` is
-  not evidence, and a branch that changes dependencies is only linted locally; its tests run in CI and on ORCD.
-- Do not run full suites, create new venvs or download models locally. The full `packages` suite and the
-  release-gate builds run on ORCD.
 - Every probe bounds itself: finite input, a file-size limit and a timeout.
 
 ## Conventions
