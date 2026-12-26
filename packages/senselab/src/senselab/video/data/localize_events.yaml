@@ -1,0 +1,46 @@
+format: localize-events-settings@1.0
+# The packaged settings of `video.localize_events` and of the `localize_events` pipeline.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# The prompt of one window: `head` (or `head_without_audio` when the item has no audio) and `rules`, around the
+# call's instruction and labels. `{win}` is the window's length in seconds, one decimal; `{example}` the first label.
+# `version` numbers the wording: 1 was 1.x's word for word; 2 adds the rule that a stream may be absent or degraded;
+# 3 names the point labels as instants (`points`, after the rules, only when a call has point labels).
+prompt:
+  version: 3
+  head: >-
+    You are watching {win} seconds of a recording, with its soundtrack. Time in this clip starts at 0.0 seconds and
+    ends at {win} seconds.
+  head_without_audio: >-
+    You are watching {win} seconds of a silent recording. Time in this clip starts at 0.0 seconds and ends at {win}
+    seconds.
+  points: >-
+    Except: {points} are instants, not intervals. Report each occurrence of them as one item whose start_s equals
+    its end_s, the moment it happens, for example {{"label": "{point}", "start_s": 0.4, "end_s": 0.4}}.
+  rules: |-
+    Rules:
+    - Report every separate occurrence as its own item; the same label may occur several times, and different labels may occur in the same clip.
+    - start_s and end_s are seconds from the start of this clip, between 0.0 and {win}, with one decimal; end_s is after start_s.
+    - Use only the labels listed above, spelled exactly.
+    - Any stream may be absent, silent, frozen or distorted in part or all of this clip; judge each label only from the evidence actually present in the stream it refers to, what is seen for something visible and what is heard for a sound.
+    - If nothing from the list occurs in this clip, reply with an empty list: []
+    Reply with only a JSON list and no other text, for example [{{"label": "{example}", "start_s": 2.5, "end_s": 6.0}}]
+# The resolution the rules ask the reply's times in, in seconds.
+reply_resolution_s: 0.1
+# The frame-sampling rate a call takes when it names none: an exact rate (`video.embeddings`' rule).
+fps: '2'
+# A window the engine refuses as too long is halved while its halves are at least this long, in seconds.
+min_window_s: 4.0
+# The most tokens a reply may take.
+max_new_tokens: 2048
+# The pipeline's windows: their length and the hop between starts, in seconds.
+window:
+  length_s: 30.0
+  hop_s: 20.0
+# The pipeline's audio: the sampling rate the demuxed audio is resampled to, in Hz (the model's).
+audio_rate: 16000
+# Audio that ends at most this long before a clip does is zero-filled to the clip's end, in seconds; longer
+# is refused.
+audio_tolerance_s: 0.05
+# The pipeline's merge: spans of one label at most this far apart are chained, in seconds.
+gap_s: 1.0

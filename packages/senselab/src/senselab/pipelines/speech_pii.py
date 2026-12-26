@@ -10,7 +10,6 @@ video's clock): `multimodal.demux`; a mono copy (`signal.channels`) resampled to
 ASR model to the catalogue's. The execution profile picks each node's backend, `text.pii_spans` included.
 """
 
-from collections.abc import Mapping
 from importlib import resources
 from typing import Any
 
@@ -22,6 +21,7 @@ from senselab_core.runtime.layers import LoadedProfile
 import senselab as sl
 from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
+from senselab.pipelines import run_config_section
 
 NAME = "speech_pii"
 REQUIRED = ("pad_s", "fill")
@@ -53,18 +53,7 @@ def settings(config: LoadedProfile | None) -> dict[str, Any]:
         PipelineError: `config` is no run config, the section is missing or no mapping, it lacks `pad_s` or `fill`, it
             has another key, or a model is not text.
     """
-    if config is None or config.kind != "run":
-        raise PipelineError(f"{NAME} reads a run config giving pipelines.{NAME}.pad_s and fill")
-    section = config.document.get("pipelines")
-    found = section.get(NAME) if isinstance(section, Mapping) else None
-    if not isinstance(found, Mapping):
-        raise PipelineError(f"pipelines.{NAME} of the run config is a mapping with {list(REQUIRED)}")
-    unknown, missing = sorted(set(found) - set(SETTINGS)), [k for k in REQUIRED if k not in found]
-    if unknown or missing:
-        raise PipelineError(
-            f"pipelines.{NAME} of the run config lacks {missing} or has unknown {unknown}; "
-            f"its keys are {list(SETTINGS)}"
-        )
+    found = run_config_section(config, NAME, REQUIRED, SETTINGS)
     for key in ("asr_model", "align_model"):
         if key in found and not isinstance(found[key], str):
             raise PipelineError(f"pipelines.{NAME}.{key} of the run config is text, not {type(found[key]).__name__}")

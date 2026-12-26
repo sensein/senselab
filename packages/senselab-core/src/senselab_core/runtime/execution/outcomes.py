@@ -23,8 +23,10 @@ from senselab_core.runtime.execution.portable import (
     ABSENT_PORTS,
     ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
+    ELEMENT_SPANS,
     LENGTHS,
     PORT_CLOCKS,
+    PORT_SPANS,
     JobCarry,
     recorded_notes,
     recorded_output,
@@ -110,6 +112,10 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         notes=notes,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
+        element_spans_ns={
+            p: tuple(None if s is None else tuple(s) for s in spans) for p, spans in recorded[ELEMENT_SPANS].items()
+        },
+        port_spans_ns={p: None if s is None else tuple(s) for p, s in recorded[PORT_SPANS].items()},
         port_clocks={p: ValueClocks.model_validate(c) for p, c in recorded[PORT_CLOCKS].items()},
         element_clocks={
             p: tuple(ValueClocks.model_validate(c) for c in items) for p, items in recorded[ELEMENT_CLOCKS].items()

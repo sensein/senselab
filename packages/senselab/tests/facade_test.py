@@ -324,6 +324,27 @@ def test_packaged_pipelines_lists_each_modules_ports_and_listing(
 
 
 @pytest.mark.logic
+def test_a_pipeline_needing_settings_is_listed_from_its_example(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module whose `build` needs run-config settings declares `EXAMPLE`, the settings its listing is built from."""
+    package = tmp_path / "set_pipelines"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    (package / "resampling.py").write_text(
+        "import senselab as sl\n\nEXAMPLE = {'pipelines': {'resampling': {'rate': 8000}}}\n\n\n"
+        "def build(config=None):\n    if config is None:\n        raise ValueError('give the rate')\n"
+        "    rate = config.document['pipelines']['resampling']['rate']\n    p = sl.Pipeline('resampled')\n"
+        "    r = p.add(sl.signal.Resample(target_rate=rate), series=p.input('series', 'RegularSeries'))\n"
+        "    p.output(series=r.out.series)\n    return p\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    [found] = sl.packaged_pipelines("set_pipelines")
+    assert (found["name"], found["inputs"]) == ("resampling", {"series": "RegularSeries"})
+    assert "8000" in found["listing"]
+
+
+@pytest.mark.logic
 @pytest.mark.usefixtures("fake_stack")
 def test_plan_takes_a_pipeline_as_its_checked_graph() -> None:
     """`sl.plan(pipeline, dataset)` is the plan of `pipeline.graph()`."""

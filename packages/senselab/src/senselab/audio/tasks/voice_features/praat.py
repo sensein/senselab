@@ -27,7 +27,7 @@ from senselab.audio.tasks.voice_features.common import (
     intervals_wire,
     recording_wire,
 )
-from senselab.item_faults import NOT_MEASURED, mono_samples
+from senselab.item_faults import NOT_REQUESTED, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.praat"
 EXPECTED_RATE = 16_000
@@ -694,7 +694,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     """Return one `{"outputs": {"features": ..., "tracks": ...}}` per item, or its typed fault.
 
     `params` holds the task's `features`, `output`, `f0_range_hz`, `win_length_s` and `hop_length_s` and
-    `backend_params`; the output not asked for is `Absent` (`not-measured`).
+    `backend_params`; the output not asked for is `Absent` (`not-requested`).
 
     Raises:
         ValueError: on an unknown backend param, or `output` other than `summary` and `track`.
@@ -719,13 +719,13 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     "features": intervals_wire(
                         features, [SUMMARY[f][1] for f in features], values, clock_id, length, step
                     ),
-                    "tracks": NOT_MEASURED,
+                    "tracks": NOT_REQUESTED,
                 }
             else:
                 found = state.engine.tracks(samples, features, settings)
                 anchor = dict(item["inputs"]["audio"]["anchor"])
                 units = {f: TRACKS[f][1] for f in features}
-                outputs = {"features": NOT_MEASURED, "tracks": recording_wire(found, units, anchor)}
+                outputs = {"features": NOT_REQUESTED, "tracks": recording_wire(found, units, anchor)}
             results.append({"outputs": outputs})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

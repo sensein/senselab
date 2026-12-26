@@ -43,7 +43,7 @@ from senselab_core.runtime.execution.workers import (
     worker_init,
 )
 from senselab_core.runtime.host_worker import HostWorker
-from senselab_core.runtime.launch import launch
+from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
@@ -288,6 +288,27 @@ def _client(group: ProcessGroup, init: dict[str, Any], **options: Any) -> Worker
         raise
 
 
+def backend_group(python: str | Path, backend: BackendSpec, declared: Mapping[str, str]) -> SerialGroup:
+    """Start `backend`'s worker under `python` with the profile's `declared` variables and its own."""
+    return worker_group(python, backend.worker, worker_variables(backend, declared))
+
+
+def open_backend_worker(
+    python: str | Path,
+    backend: BackendSpec,
+    declared: Mapping[str, str],
+    *,
+    init: dict[str, Any],
+    **options: Any,  # noqa: ANN401 - the client's options
+) -> WorkerClient:
+    """Start `backend`'s worker (`backend_group`) and return its `WorkerClient`, built with `init` and `options`.
+
+    Raises:
+        As `WorkerClient`; the group is stopped first.
+    """
+    return _client(backend_group(python, backend, declared), init, **options)
+
+
 def open_worker(
     python: str | Path,
     module: str,
@@ -371,7 +392,7 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
         procgroup.process_baseline().take()
 
         def start() -> WorkerClient:
-            group = worker_group(found.env.python, found.backend.worker, network_variables(profile.network))
+            group = backend_group(found.env.python, found.backend, network_variables(profile.network))
             try:
                 return _client(group, init, load_timeout=profile.timeouts.load_s, settings=profile.worker)
             except WorkerLost as exc:

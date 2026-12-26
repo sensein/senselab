@@ -236,11 +236,19 @@ def test_the_stream_param_chooses_the_audio_stream() -> None:
 
 
 @pytest.mark.logic
-def test_a_video_with_no_audio_is_a_content_fault() -> None:
-    """A container with no audio stream has no audio to put on the video's clock."""
+def test_a_video_with_no_audio_has_an_absent_audio() -> None:
+    """A container with no audio stream gives an `Absent` audio (`no-audio`), decoding nothing and making up nothing."""
     fake = _Fake(_plain()[:1], numpy.zeros((1, 8), dtype=numpy.float32))
-    error = _handle(_real(fake), _video())[0]["error"]
-    assert isinstance(error, ContentFault) and "no audio stream" in str(error)
+    [result] = _handle(_real(fake), _video())
+    assert result["outputs"]["audio"] == worker.NO_AUDIO and fake.decoded == []
+
+
+@pytest.mark.logic
+def test_a_stream_named_in_a_video_with_no_audio_is_a_content_fault() -> None:
+    """Naming a stream of a video with no audio stream is still a fault: the stream asked for does not exist."""
+    fake = _Fake(_plain()[:1], numpy.zeros((1, 8), dtype=numpy.float32))
+    error = _handle(_real(fake), _video(), stream=1)[0]["error"]
+    assert isinstance(error, ContentFault) and "not an audio stream" in str(error)
 
 
 @pytest.mark.logic

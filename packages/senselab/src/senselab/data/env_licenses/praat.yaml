@@ -1,0 +1,115 @@
+envs:
+  praat:
+    einops:
+      expression: MIT
+      source: einops 0.8.2 license-field
+      verified:
+        date: '2026-12-16'
+        how: license-field
+      version: 0.8.2
+    filelock:
+      expression: MIT
+      source: filelock 4.0.9 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 4.0.9
+    fsspec:
+      expression: BSD-3-Clause
+      source: fsspec 2026.9.0 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 2026.9.0
+    hyper-connections:
+      expression: MIT
+      source: hyper-connections 0.4.11 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 0.4.11
+    jinja2:
+      expression: BSD-3-Clause
+      source: jinja2 3.1.6 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 3.1.6
+    local-attention:
+      expression: MIT
+      source: local-attention 1.11.2 license-field
+      verified:
+        date: '2026-12-16'
+        how: license-field
+      version: 1.11.2
+    markupsafe:
+      expression: BSD-3-Clause
+      source: markupsafe 3.0.3 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 3.0.3
+    mpmath:
+      expression: BSD-3-Clause
+      source: mpmath 1.3.0 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 1.3.0
+    networkx:
+      expression: BSD-3-Clause
+      source: networkx 3.7 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: '3.7'
+    numpy:
+      expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+      source: numpy 2.5.3 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 2.5.3
+    praat-parselmouth:
+      expression: GPL-3.0-or-later
+      source: praat-parselmouth 0.4.7 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 0.4.7
+    setuptools:
+      expression: MIT
+      source: setuptools 81.0.0 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 81.0.0
+    sympy:
+      expression: BSD-3-Clause
+      source: sympy 1.14.0 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 1.14.0
+    torch-einops-utils:
+      expression: MIT
+      source: torch-einops-utils 0.1.34 classifier
+      verified:
+        date: '2026-12-16'
+        how: classifier
+      version: 0.1.34
+    torchfcpe:
+      expression: MIT
+      source: torchfcpe 0.0.4 manual
+      verified:
+        date: '2026-12-16'
+        how: manual
+      version: 0.0.4
+    typing-extensions:
+      expression: PSF-2.0
+      source: typing-extensions 4.16.0 License-Expression
+      verified:
+        date: '2026-12-16'
+        how: pep639
+      version: 4.16.0
+format: env-licenses@1.0

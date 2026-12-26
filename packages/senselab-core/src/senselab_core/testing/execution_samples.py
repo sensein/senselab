@@ -25,6 +25,7 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     Unplaced,
     UpstreamRef,
+    Validation,
     ValueClocks,
     WorkerSpec,
 )
@@ -444,6 +445,11 @@ def register_ending_samples(register: Register) -> None:
         EncodeMode,
         lambda: [EncodeMode(mode="encode", encoder="libx264"), EncodeMode(mode="remux", encoder="h264_nvenc")],
         invalid_updates=[{"mode": "copy"}, {"encoder": ""}],
+    )
+    register(
+        Validation,
+        lambda: [Validation(backend="vllm", counts={"bad_label": 1, "clamped": 0}), Validation(backend="b", counts={})],
+        invalid_updates=[{"backend": ""}, {"counts": {"bad_label": -1}}],
     )
 
 

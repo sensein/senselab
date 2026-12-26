@@ -298,7 +298,7 @@ def test_vendored_license_is_in_the_policy_and_the_wheel() -> None:
     policy = lic.load_policy()
     assert policy.vendored["pydra"].expression == "Apache-2.0"
     assert [f.problem for f in lic.check_vendored(policy)] == [""]
-    host = yaml.safe_load(lic.ENV_LICENSES.read_text())["envs"]["host"]["pydra"]
+    host = lic.env_licenses(lic.ENV_LICENSES)["host"]["pydra"]
     assert (host["commit"], host["license_blob"]) == (RECORD["commit"], RECORD["license_blob"])
 
 
@@ -306,11 +306,10 @@ def test_vendored_license_is_in_the_policy_and_the_wheel() -> None:
 def test_a_stale_env_record_of_the_vendored_code_is_found(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """An env record naming another commit than SOURCE.json fails the licence check."""
     lic = _load("check_licenses")
-    raw = yaml.safe_load(lic.ENV_LICENSES.read_text())
-    raw["envs"]["host"]["pydra"]["commit"] = "0" * 40
-    stale = tmp_path / "env_licenses.yaml"
-    stale.write_text(yaml.safe_dump(raw))
-    monkeypatch.setattr(lic, "ENV_LICENSES", stale)
+    host = lic.env_licenses(lic.ENV_LICENSES)["host"]
+    host["pydra"]["commit"] = "0" * 40
+    lic.write_env_records(tmp_path, "host", host)
+    monkeypatch.setattr(lic, "ENV_LICENSES", tmp_path)
     assert [f.problem for f in lic.check_vendored(lic.load_policy())] == [
         "host env record differs from its source in commit"
     ]

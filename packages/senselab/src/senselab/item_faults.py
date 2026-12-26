@@ -9,10 +9,10 @@ from senselab_worker.fake import FakeFaults
 from senselab_worker.faults import ContentFault, ResourceFault
 from senselab_worker.units import NS_PER_S
 
-NOT_MEASURED: dict[str, Any] = {
+NOT_REQUESTED: dict[str, Any] = {
     "format": "absent@1.0",
     "cause_class": "content",
-    "cause": "not-measured",
+    "cause": "not-requested",
     "source": None,
 }
 """The wire form of an output the call did not ask for: one of a task's outputs that a param chooses between."""

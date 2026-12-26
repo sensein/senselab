@@ -1,9 +1,9 @@
-"""A host backend whose items carry notes: `note` leaves a segment unplaced, `badnote` is malformed."""
+"""A host backend whose items carry notes: `note` unplaced, `counted` validation counts, `badnote` malformed."""
 
 from typing import Any
 
 from senselab_worker.faults import ContentFault
-from senselab_worker.notes import unplaced
+from senselab_worker.notes import unplaced, validation
 
 
 def load(init: dict[str, Any]) -> object:
@@ -19,6 +19,8 @@ def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -
         entry: dict[str, Any] = {"outputs": {"value": value}}
         if value == "note":
             entry["notes"] = [unplaced(1, "noting", ContentFault("a segment holds 10 ms"))]
+        elif value == "counted":
+            entry["notes"] = [validation("noting", {"bad_label": 2, "clamped": 0})]
         elif value == "badnote":
             entry["notes"] = [{"segment": "one"}]
         elif value == "_notes":

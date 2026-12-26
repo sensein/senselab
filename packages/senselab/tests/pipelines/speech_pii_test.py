@@ -29,7 +29,9 @@ from senselab_core.runtime.execution.job import as_declared
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.synth_video import scratch_directory, synth_video
 from senselab_worker.units import NS_PER_S
+from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
 
@@ -523,3 +525,21 @@ def test_a_name_timed_inside_the_chunk_before_it_is_masked_where_it_was_timed() 
     assert any(a <= 1 * NS_PER_S and 3 * NS_PER_S <= b for a, b in zip(masked.start_ns, masked.end_ns, strict=True)), (
         list(zip(masked.start_ns, masked.end_ns, strict=True))
     )
+
+
+@pytest.mark.logic
+def test_a_video_with_no_audio_stream_gives_absent_outputs() -> None:
+    """Demux gives `Absent` (`no-audio`); every node its audio reaches passes it on, so each output is that absence.
+
+    No node of the pipeline accepts an absent audio, so nothing is transcribed, searched or redacted, and no silence
+    is made up for it.
+    """
+    config = _config()
+    graph = speech_pii.build(config).graph()
+    video = synth_video(scratch_directory() / "silent-pii-30.avi", frames=30)
+    audio = demuxed_silent(video, _nodes(config)["demux"].params)["audio"]
+    assert audio["format"].startswith("absent@") and audio["cause"] == "no-audio"
+    modes = reached(graph)
+    assert modes and set(modes.values()) == {"propagate"}
+    fed = {source.partition(".")[0] for source in graph.outputs.values()}
+    assert fed <= {target.partition(".")[0] for target in modes}

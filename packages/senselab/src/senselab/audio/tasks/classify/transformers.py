@@ -14,11 +14,10 @@ from typing import Any, Final
 
 import numpy
 from senselab_core.kernel.declare import BackendParams
-from senselab_core.kernel.signals import frame_at
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
-from senselab_worker.units import NS_PER_S
+from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab._api.declarations import ClassifyParams
 from senselab.audio.tasks.classify.common import check_names, scores_wire

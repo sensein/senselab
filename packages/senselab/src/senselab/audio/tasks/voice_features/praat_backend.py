@@ -87,7 +87,7 @@ _F0_STEP = Fixed(
 )
 
 
-@voice_backend("praat", "4", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams, fixed=(_F0_STEP,))
+@voice_backend("praat", "5", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams, fixed=(_F0_STEP,))
 class Praat:
     """FCPE's f0 and Praat's intensity, harmonicity, spectral, formant, jitter and shimmer of mono 16 kHz audio.
 

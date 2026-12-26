@@ -32,13 +32,14 @@ from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, Unsu
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
+from senselab_core.kernel.media import Video
 from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import NOTE, EncodeMode, FaultRecord, Unplaced
+from senselab_core.runtime.execution.executor import NOTE, EncodeMode, FaultRecord, Unplaced, Validation
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -55,8 +56,10 @@ from senselab_core.runtime.execution.outputs import (
 from senselab_core.runtime.execution.portable import (
     ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
+    ELEMENT_SPANS,
     LENGTHS,
     PORT_CLOCKS,
+    PORT_SPANS,
     JobCarry,
     open_store,
     ran,
@@ -139,6 +142,22 @@ def worker_store(root: Path, work: Path) -> PortableStore:
         if found is None:
             found = _STORES[(root, work)] = open_store(root, work)
     return found
+
+
+def _span(value: object) -> list[int] | None:
+    return [value.span.start_ns, value.span.end_ns] if isinstance(value, Video) and value.span is not None else None
+
+
+def recorded_spans(
+    read: Mapping[str, object], lists: set[str]
+) -> tuple[dict[str, list[list[int] | None]], dict[str, list[int] | None]]:
+    """Return the span on its source's clock of each item of each port of `lists` in `read`, and of each other port.
+
+    A value that is not a clip (a whole video, an `Absent`, any other type) has None, so every item and port of a
+    result has a recorded span or a recorded None.
+    """
+    elements = {p: [_span(v) for v in typing.cast(list[object], read[p])] for p in sorted(lists)}
+    return elements, {p: _span(v) for p, v in read.items() if p not in lists}
 
 
 def read_held(locator: Path) -> object:
@@ -242,6 +261,7 @@ def _settled(
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
     encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
+    validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
     store = worker_store(carry.store, carry.work)
     try:
         wired = as_wire(result["outputs"])
@@ -267,6 +287,7 @@ def _settled(
             for p in lists
         },
     }
+    lengths[ELEMENT_SPANS], lengths[PORT_SPANS] = recorded_spans(read, lists)
     absent = {p: v.model_dump(mode="json") for p, v in read.items() if isinstance(v, Absent)}
     ran(
         carry.key_digest,
@@ -278,6 +299,7 @@ def _settled(
         absent,
         notes,
         encodings=encodings,
+        validations=validations,
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(outputs),
     )

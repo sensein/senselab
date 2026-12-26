@@ -1337,6 +1337,169 @@ The aggregators break ties by input order (the stable sort, the first minimum of
 
 `SPEAKERS` 3 and `PER_SPEAKER` 3: the first three speakers of LibriSpeech test-clean and their first three utterances, so that an enrolment pools nine or more windows from several recordings and the nearest-centroid check has others to be nearer than. The verification pairs are every pair of the nine utterances cropped to the shortest utterance's whole seconds, so that 1.x encodes each pair as one batch with no padding. 1.x's own pair embeddings, recorded by the golden, are scored within the run config's `score` threshold (1e-6 relative and absolute); 2.x's embeddings of each clip alone are scored within the `embedding` threshold, since cuDNN differs by batch shape (7.8e-6 on a pair, on an H100). The enrolment on 1.x's own window vectors is compared within the same threshold, since the vectors are the same and only the pooling differs. The end-to-end enrolment (2.x windows, embeddings and pooling) is compared within the `embedding` threshold, the standard one for embeddings, and each speaker's centroid must be nearer its 1.x centroid than any other speaker's: 1.x floors a window's start to a sample from a float of seconds (`3.8499999999999996 * 16000` is 61599), so its pinned tail window is one sample longer than 2.x's, which differs by 1e-5 in cosine, above the `score` threshold. The golden's `CENTRED_VECTORS` 6 vectors of `HEAR_DIM` 512 (the size 1.x's `centred_cosine_similarity` accepts) share a component `CENTRED_SHARED` 5.0 times a unit normal, so that centring changes the cosines as it does for HeAR.
 
+## packages/senselab/src/senselab/video/data/localize_events.yaml
+
+The settings of `video.localize_events` and of its composition (Task 29h). Every value is 1.x's at #636's head
+(`7dbff3ae`), where #636 set it; none is fitted. #636's `specs/20261105-video-event-localization/design.md` measured them
+on 24 synthetic 90 s clips (25 and 30 fps, five known events each) with Qwen3-Omni-30B-A3B-Instruct in vLLM 0.32, greedy,
+windows of 30 s every 20 s; events matched at tIoU 0.5 of 20 per condition:
+
+| Clip and event asked for | Matched | Median start error |
+|---|---|---|
+| red square on silent video, asked for the square | 20 | -0.2 s |
+| square plus tone together, asked for the square | 16 | -0.1 s |
+| tone on a static picture, asked for the tone | 0 (no prediction) | none |
+| square plus tone together, asked for the tone | 2 | -1.2 s |
+| the same four with a burned-in `t=` clock | 19, 18, 0, 6 | 0.0, 0.0, none, -0.2 s |
+
+A window cut was checked separately there: every window held exactly its source frames and a tone sat at its expected
+window-relative time to within 0.1 s. Visual events localize; audio-only tone events do not.
+
+### prompt
+
+1.x's `PROMPT_HEAD` and `PROMPT_RULES` (`parsing.py`), word for word, so the prompt of a window with sound is 1.x's
+`build_prompt` text (`test_member_build_prompt_parity`). `head_without_audio` is new: an item whose audio is `Absent`
+(a video with no sound) is sent without audio, and the head says so instead of naming a soundtrack the model is not
+given. The model's clock restarts at 0 for every request (Qwen3-Omni's position ids are tied to the clip), so the head
+states that the clip starts at 0.0 s.
+
+`version` 2 adds one rule after the one on the labels, and changes no other word: any stream may be absent, silent,
+frozen or distorted in part or all of the clip, and each label is judged only from the evidence present in the stream it
+refers to. An input is never dropped or altered to spare the model a degraded stream (owner, 2026-12-25); the model is
+told to expect it. The evidence it answers: on version 1, the same four 90 s clips of a red square, asked for the square,
+matched 12 of 20 events at tIoU 0.5 with an all-zero soundtrack sent beside the video and 16 of 20 with no audio track at
+all (ORCD jobs 34593760 and 34593764, identical); the silent track, read as audio interleaved with the video, cost the
+visual timing. The rule's own effect is measured by the usecase run after it.
+
+`version` 3 adds `points`, a paragraph after the rules, rendered only when a call has point labels, so a call without
+them reads exactly as on version 2. It names those labels as instants, each reported as one item with `start_s` equal
+to `end_s`, with an example. It comes last because the rules say `end_s` is after `start_s`: placed after the labels,
+before that rule, it drew the instant in none of the 64 contract replies (ORCD job 34609340); placed after it, with
+the example, in 11 of 64 with the point label listed second and 63 of 64 listed first (jobs 34609790, 34610199). Version 2 never told the model a label was an instant: asked on the contract items for a picture on screen and
+for two instants (the clip's start, speech's onset), every one of the 64 replies logged in ORCD job 34605103 gave
+intervals of `picture` only, and no instant, so the `points` port stayed empty.
+
+### reply_resolution_s
+
+The rules ask for times "with one decimal", so a reply's times are 0.1 s apart at best; the output's `time_step_ns` is
+the coarser of this and the model's temporal grid.
+
+### fps
+
+2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). An exact
+rate (Task 29f's rule), so it applies only where it divides the frame rate: 30 fps and its divisors' multiples take it,
+25 fps does not and a call gives `5/2`. 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
+temporal grid steps (temporal patch 2).
+
+### min_window_s
+
+1.x's `min_win_s` (4 s): a refused window is halved while each half is at least this long.
+
+### max_new_tokens
+
+2048: a reply of five events per label is about 25 tokens an event, so the bound is far above any reply of a 30 s
+window; it only stops a runaway reply, which `parse` then salvages.
+
+### window
+
+1.x's `win_s` 30 s and `stride_s` 20 s. The engine's cap of 25 088 video embedding tokens per item is about 34 s of
+720p30 at the server's own pixel budget (#636's design), so a 30 s window fits with room, and a 10 s overlap gives an
+event cut by one window's edge a whole view in the next.
+
+### audio_rate
+
+The pipeline resamples the demuxed audio to 16 000 Hz, mono (`signal.channels` by mean, then `signal.resample`),
+because the model reads audio at that rate alone: the pinned revision's `preprocessor_config.json` names a
+`WhisperFeatureExtractor` with `sampling_rate` 16000, and the backend refuses audio at any other rate or with more
+than one channel rather than converting it. The env test `localize_events_env_test.py` reads the rate from the pinned
+processor and checks it equals this value. 1.x had the server decode the container's own audio track.
+
+### audio_tolerance_s
+
+0.05 s, the audio-duration tolerance of `video.standardize`'s check (`standardize.yaml`, `check`): an AAC
+encode adds priming and a container may end its audio a few ms before its last frame, so a standardized recording's
+audio may be up to that much shorter than its video. Audio that ends at most this long before a clip does is filled
+with zeros to the clip's end, and the zero samples are counted in the item's validation note
+(`audio_filled_samples`); audio that ends earlier is a fault of the recording, not a shorter window.
+
+### gap_s
+
+1.x's `gap_s` (1 s): same-label spans of overlapping windows at most 1 s apart are one event.
+
+## packages/senselab/src/senselab/data/server_settings/localize_events_vllm.yaml
+
+The engine of backend `vllm` of `video.localize_events` (Task 29h), vLLM's offline engine in the worker's process.
+
+### settings
+
+- `max_model_len` 32768: the model card's serving length for one GPU (`vllm serve ... --max-model-len 32768 -tp 1`). A
+  window whose video, audio and prompt tokens do not fit beside the reply is refused at validation and halved.
+- `max_num_seqs` 1: the worker sends one item at a time (batch-invariant by construction).
+- `gpu_memory_utilization` 0.9: the share the H100 server test runs a model with; the weights are 66 GB in bf16, so an
+  H200 (141 GB) holds them with room for the KV cache and the encoder cache, and an H100 (80 GB) holds them with about
+  6 GB to spare.
+- `kv_cache_dtype` `auto`: the model's own dtype; a quantised cache changes outputs.
+- `generation_config` `vllm`: the repository's generation config does not override the greedy sampling the worker asks.
+- `limit_mm_per_prompt` image 0, video 1, audio 1: one clip and its audio per request; nothing reserved for images.
+- `enable_prefix_caching` false: a reply does not depend on what the engine answered before.
+- `flashinfer_sampler` false: FlashInfer's sampler compiles a kernel with a CUDA toolkit the env does not carry (job
+  27603492, `text.pii_spans`); vLLM's own sampler needs none.
+
+### mm_processor_cache_gb
+
+0: vLLM's multimodal processor cache hands the processor only the items it has not seen. A window whose audio repeats one already processed (silence, a stretch with no tone, the shared prefix of the contract items) reached it as a video with no audio, and with `use_audio_in_video` vLLM 0.32 refuses that ("Video doesn't have audio track with `audio_in_video=True`", `qwen2_5_omni_thinker.py:533`). ORCD job 34496609 logged it on 47 of 119 requests, silent or repeated audio among them. With the cache off every request is processed whole. The throughput cost of that is not measured: no run has compared the cache on and off.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (Task 29h)
+
+### envs
+
+`vllm-video` is `vllm==0.32.0` and `av` (19.x, the `av` env's range). vLLM 0.32 is the release #636 measured with, and
+the newest whose torch pin (2.13.0) the `cu130` index serves under the `max_cuda` 13.0 ceiling ORCD's driver sets (0.33
+and later pin torch 2.14.0, which that index does not serve). The env holds the engine and the frame reader together:
+the worker decodes a clip's span itself, which a server backend's worker, in the host process, may not do (the host
+imports no container library). `exclude_newer` is the day the lock was compiled.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (Task 29h)
+
+`no-audio`: a video with no audio stream, of `multimodal.demux`. The item cannot have an audio, so the absence is a result: a task that accepts an `Absent` audio (`video.localize_events`) reads the video alone, and one that does not propagates it. Before this a silent video was a content fault of the whole record; the public clip of the `localize_events` usecase (`Big_Buck_Bunny_360_10s_1MB.mp4`) has a video stream only (ORCD jobs 34499488, 34499532). No silence is made up for it.
+
+### content
+
+`not-requested`: an output the call's params chose not to compute, one of a task's outputs that a param
+chooses between (`layer_embeddings` of `audio.embeddings` under the default pooling, `tracks` of
+`audio.voice_features` under `output="summary"`, and the reverse). It is not `not-measured`, which says the task has no
+method for the input: the batch-invariance case counts a port `not-requested` on every item as satisfied and
+`not-measured` as empty.
+
+`too-long`: a clip that `video.localize_events`' engine refuses as too long for its context even at the shortest window
+halving allows. The item cannot have the value at that setting, so it is a content absence and is reused.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Task 29h)
+
+### entries
+
+`Qwen/Qwen3-Omni-30B-A3B-Instruct` at `26291f79`, the head of its repository on 2026-12-22 and the snapshot in the group's
+shared hub cache. The model card's metadata reads `license: other` with `license_name: apache-2.0`, and the repository
+ships no license file; the record is Apache-2.0 from the card, verified 2026-12-22 (owner decision Q3). It is the default
+of `video.localize_events` and the only model its backend serves.
+
+## scripts/data/license_policy.yaml (Task 29h)
+
+### distributions
+
+`env-lock/vllm-video` allows the `env-lock` sets for packages and, like `env-lock/av`, the copyleft set for bundled
+libraries only: the env pins the `av` 19.1.0 wheel, which bundles FFmpeg's libraries built with libx264 and libx265
+(GPL). The 35 `av bundles <library>` records are the `av` env's records of the same wheel, copied into `vllm-video`'s
+(2026-12-22), so a run's license policy sees the backend's strong copyleft and may refuse it at plan time.
+
+## packages/senselab/src/senselab/data/env_licenses/ (Task 29h)
+
+The env license records are one `env-licenses@1.0` file per env (`<env>.yaml`), each under the fixture budget's
+per-file limit; the single file had reached 222 kB and the `vllm-video` records took it past 256 kB. The files are
+generated by `scripts/check_licenses.py --write` and have no sections. `vllm-video`'s package records are read from
+PyPI's metadata of each pinned version (2026-12-22); the lock header's torch pins and the CUDA wheels the `cu130`
+index installs are not in the body, so they have no record yet (R-389).
+
 ## packages/senselab/src/senselab/pipelines/speech_pii.py (Task 29c)
 
 `pad_s` and `fill` are required settings with no default: `audio.redact` has none (the margin and the fill that damage a downstream measure least were never measured), so a pipeline that chose them would make that unmeasured choice for every caller. The listing is built from `EXAMPLE` (`pad_s` 0, `fill` silence), which only gives `packaged_pipelines` a valid run config; it is no default.
@@ -1380,3 +1543,51 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 ### device_memory_bytes
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
+
+## packages/senselab/tests/data/localize_events_usecase.yaml
+
+The accuracy the `localize_events` usecase asserts on the synthetic clips, against the clips' reference times (owner,
+2026-12-25: the references are the target; 1.x's counts are a hint only where model and clips are the same).
+
+### tiou
+
+0.5, the tIoU at which #636's table counted a reference matched, so a count here reads like one there.
+
+### measured_on
+
+H100: every run the minimums come from ran on an H100 (ORCD jobs 34600596, 34603353, 34613030, 34617770). Greedy
+decoding repeated every count across those runs, but another GPU type's kernels may flip tokens on a few windows,
+which no run has measured; on another type the test writes the counts and skips the minimums.
+
+### point_tolerance_s
+
+1 s: a predicted point within 1 s of a reference event's start matches it (`metrics.event_detection` at a 0.1 s step, 10 steps). The interval boundaries the model gives on these clips sit 0.3 to 1 s from the references (ORCD jobs 34512006 and 34513181), so a point closer than that is as good as the model places a boundary.
+
+### unguarded
+
+`cc-square` measures the model on a real cartoon with a planted square (0 of 5 in every run) and guards nothing.
+
+### min_matched
+
+The count each condition matched in the run of prompt version 2 (ORCD job 34600596, H100, at 8fdb970a), less 2:
+square 13, square-noaudio 18, square + clock 16, square-tone 12, square-tone + clock 15 (asked the square); square-tone
+20, square-tone + clock 18, tone 17, tone + clock 20 (asked the tone). Greedy decoding gave identical counts in three
+runs of prompt version 1 on two partitions (52f16afb; e9f3f96d twice), so the margin is not for run-to-run noise; two
+events (10% of a condition of 20) leave room for the numeric drift of another GPU type or a later vLLM, which no run has
+measured. `cc-square` (a real cartoon with a planted square, 0 of 5 in every run) has no minimum: it measures the model
+on real footage and guards nothing.
+
+The point conditions, the square clips asked `red square appears` as a point label (prompt version 3), take the same
+rule from their run (ORCD job 34613030, H100, at ff2c81ba): square 13, square + clock 19 within 1 s of the onsets
+(15 and 18 with the `points` paragraph before the rules, job 34607075). The interval conditions of both runs matched
+exactly as in the version 2 runs, the prompt of a call without point labels being unchanged.
+
+## packages/senselab/src/senselab/video/tasks/localize_events/vllm_backend.py
+
+### empty_outputs_allowed
+
+1: the batch-invariance case passes this backend with at most one contract item leaving a port empty alone, where every
+other backend must fill every port on every item. Every item must still give the same output alone as in a batch.
+Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
+same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
+34610828, 34611226). One is that count; a second empty item fails the case.
