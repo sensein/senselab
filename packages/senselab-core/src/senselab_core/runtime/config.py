@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from pydantic import ValidationError
 
 from senselab_core.kernel.refused import Refused
 
@@ -21,6 +22,12 @@ class ConfigError(ValueError, Refused):
         self.what = what
         self.label = label
         self.message = message
+
+
+def invalid(err: ValidationError) -> str:
+    """Return each problem of a document's validation: its key, what is wrong and the value given."""
+    problems = err.errors(include_url=False)
+    return "; ".join(f"{'.'.join(map(str, p['loc']))}: {p['msg']}, given {p['input']!r}" for p in problems)
 
 
 class _DuplicateKeys(yaml.YAMLError):
