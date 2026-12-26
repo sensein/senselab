@@ -353,6 +353,8 @@ class InputFormError(TypeError):
 def _formed(task: TaskSpec, port: str, kind: str, value: Any) -> Any:  # noqa: ANN401 - a wire form or a list of them
     """Return the wire `value` of `port`, of type `kind`, in the form `task` declares for it (`TaskSpec.input_forms`).
 
+    An element of a list port that accepts absences (`TaskSpec.absent`) may be `Absent`.
+
     Raises:
         InputFormError: the form's value is not of type `kind`, or two calls on `value` differ.
     """
@@ -364,7 +366,9 @@ def _formed(task: TaskSpec, port: str, kind: str, value: Any) -> Any:  # noqa: A
     element = list_item(kind)
     decoded = [_kernel(v) for v in value] if element else _kernel(value)
     made = [make(decoded) for _ in range(2)]
-    expected = kernel_types().get(element or kind, type(decoded))
+    expected: type | tuple[type, ...] = kernel_types().get(element or kind, type(decoded))
+    if element and task.absent.get(port) == "accept":
+        expected = (expected, Absent)
     found = made[0] if element else [made[0]]
     where = f"{task.name}: input form {form} of port {port!r}"
     if not isinstance(found, list) or not all(isinstance(v, expected) for v in found):
