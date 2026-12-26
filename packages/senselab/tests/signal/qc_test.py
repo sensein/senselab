@@ -283,13 +283,28 @@ def test_absent_clipping_is_a_cause_of_the_vocabulary_and_a_reader_of_it_propaga
 
 
 @pytest.mark.logic
-def test_placing_clippings_that_were_not_measured_gives_that_absence_and_its_cause(run: Run) -> None:
-    """`signal.place` reads an absent clipping; with every one absent the result is that absence, not no clipping."""
+def test_a_clipping_that_was_not_measured_is_placed_apart_from_one_that_found_none(run: Run) -> None:
+    """`signal.place` gives the same clipping rows for both, and names the span that was not measured, with the cause.
+
+    With every clipping absent the placed result is that absence, not no clipping.
+    """
     absent = Absent(cause_class="content", cause="not-measured")
     starts = numpy.array([0, 100], dtype=numpy.int64)
     label = numpy.array(["span"] * 2)
     spans = Intervals(start_ns=starts, end_ns=starts + 10, label=label, clock_id="recording", time_step_ns=1)
-    assert run(place, {}, elements=[absent, absent], spans=spans)["placed"] == absent
+    clipped, clean = numpy.zeros(5000), 0.05 * numpy.random.default_rng(3).standard_normal(5000)
+    clipped[1000:1020] = 0.8
+    found, none = (
+        run(qc, {"measures": ["clipped_fraction"]}, series=_audio(x, 100.0))["clipping"] for x in (clipped, clean)
+    )
+    assert len(found.start_ns) == 1 and len(none.start_ns) == 0
+    unmeasured = run(place, {}, elements=[found, absent], spans=spans)
+    measured = run(place, {}, elements=[found, none], spans=spans)
+    assert _rows(unmeasured["placed"]) == _rows(measured["placed"]) and len(measured["absent"].start_ns) == 0
+    assert _rows(unmeasured["absent"]) == [(100, 110)]
+    assert unmeasured["absent"].label.tolist() == ["content:not-measured"]
+    every = run(place, {}, elements=[absent, absent], spans=spans)
+    assert every["placed"] == absent and _rows(every["absent"]) == [(0, 10), (100, 110)]
 
 
 @pytest.mark.logic

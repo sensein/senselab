@@ -2482,7 +2482,7 @@ class signal:
         )(series, spans)
 
     class Place(ConfiguredTask):
-        """The configured, immutable task signal.place v3 (transform): elements, spans -> placed."""
+        """The configured, immutable task signal.place v3 (transform): elements, spans -> placed, absent."""
 
         name = "signal.place"
 

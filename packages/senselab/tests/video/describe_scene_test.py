@@ -341,6 +341,8 @@ def test_the_frames_of_a_recording_are_placed_and_summarised() -> None:
     )
     placed = place.place(found, spans)
     assert placed.start_ns.tolist() == [0, 120_000_000_000, 180_000_000_000]
+    missing = place.absent_spans(found, spans)
+    assert (missing.start_ns.tolist(), missing.label.tolist()) == ([60_000_000_000], ["content:invalid-reply"])
     item = {"id": "a", "inputs": {"measures": wire_form(placed)}}
     [result] = summarize.handle(None, [item], {"stats": ["mean", "max"], "over": None, "backend_params": {}})
     summary = from_wire_form(result["outputs"]["summary"])
