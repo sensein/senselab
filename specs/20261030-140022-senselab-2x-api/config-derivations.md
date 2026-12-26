@@ -2241,6 +2241,20 @@ Taking the whole direction out of `toward_camera` would leave as much as it remo
 no derivation. So nothing is taken out, and the task states the limit. The head angles of `video.facial_affect`, read from a
 crop of the face, changed by less than 4 degrees in the same views at 63 degrees, and its gaze by up to 10.
 
+A target measured at the place repairs the score for that place. The same photograph and its mirror image, 10 views at each
+place that differ by up to 1 degree, true field of view 63 degrees; medians of `toward_camera`. The own target is the
+median angles of 5 of the views, scored on the other 5:
+
+| Place | Target of the middle | Own target |
+| --- | --- | --- |
+| the middle | 0.99 to 1.00 | 0.99 to 1.00 |
+| 20 degrees to a side | 0.55 to 0.69 | 0.99 |
+| 35 degrees to a side | 0.04 to 0.28 | 0.98 to 1.00 |
+| 15 degrees up or down | 0.70 to 0.76 | 0.99 to 1.00 |
+
+The angles stay as they are, so it does not make them comparable between places, and a target from one place is wrong at
+another, as the middle's column shows. Two views of one head do not test real looks at a camera by a person who moves.
+
 ### target_pitch_deg
 
 0: 1.x's score is highest for a gaze straight at the camera, and has no such parameter.

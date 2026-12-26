@@ -6289,6 +6289,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("video.gaze")
     def gaze(
         faces: Intervals | str | PathLike[str],
         *,

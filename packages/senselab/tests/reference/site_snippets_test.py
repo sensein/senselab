@@ -28,6 +28,7 @@ from senselab.reference import _site, _specs
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
+from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
@@ -133,6 +134,22 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
     return ResultSet([*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)])
 
 
+SAMPLE_COLUMNS = {("video.gaze", "gaze"): ("gaze_pitch", "gaze_yaw", "toward_camera")}
+"""The value columns a sample output carries, for an output whose example reads them by name."""
+
+
+def _with_columns(sample: Intervals, names: tuple[str, ...]) -> Intervals:
+    """Return `sample` with its one value column under each of `names`."""
+    assert sample.values is not None
+    fields = {name: getattr(sample, name) for name in type(sample).model_fields}
+    fields |= {
+        "value_names": names,
+        "value_units": ("1",) * len(names),
+        "values": numpy.repeat(sample.values, len(names), axis=1),
+    }
+    return Intervals(**fields)
+
+
 class _Called:
     """A single call's result: a sample value on each output port, on the clock of the call's inputs.
 
@@ -159,7 +176,9 @@ class _Called:
             wire = WIRE_INPUTS[kind]("a", port)
             if clock is not None and isinstance(wire, dict) and "anchor" not in wire:
                 wire = _on_clock(wire, clock)
-            self.outputs[port] = _value(wire)
+            value = _value(wire)
+            names = SAMPLE_COLUMNS.get((task, port))
+            self.outputs[port] = value if names is None else _with_columns(value, names)
 
     def __getattr__(self, name: str) -> "_Result":
         return _Result()

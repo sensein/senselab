@@ -429,7 +429,8 @@ ABOUT: dict[str, About] = {
         outputs={
             "gaze": Output(
                 measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
-                "how near that is to the camera.",
+                "how near that is to the camera. The score, `toward_camera`, depends on where the person sits: someone "
+                "20 degrees off the middle of the picture who looks at the camera scores about 0.6 at best.",
                 units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1.",
                 resolution="The rows of `video.face_landmarks`.",
             )
@@ -441,13 +442,15 @@ ABOUT: dict[str, About] = {
             _CAMERAS,
             "The target applies to every row: for a call, run the task once per person's camera, on that tile's rows. "
             "It runs no model.",
-            "A person off the middle of the picture who looks at the camera scores too low: about 0.6 at best when "
-            "20 degrees off. For a person who stays there, set `target_yaw_deg` and `target_pitch_deg` to half "
-            "of that direction.",
+            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. "
+            "To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles over a stretch "
+            "in which the person is known to look at the camera, as in the example. The angles do not change, and a "
+            "person who moves to another place needs new values.",
             "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
             "looks at the screen.",
         ),
         backends={"numpy": "The only backend: geometry, no model."},
+        example=CODE_EXAMPLES["video.gaze"],
     ),
     "video.facial_affect": About(
         questions=("emotion-and-affect",),

@@ -1,9 +1,12 @@
 """`video.gaze`: where a face looks, from its head pose and the place of the iris, and whether that is the camera."""
 
+import sys
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
 import pytest
+from senselab._api.information import ABOUT
 from senselab.video.tasks import gaze
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -72,6 +75,25 @@ def test_the_score_is_highest_at_the_target() -> None:
     row = [(-10.0, 5.0, 0.0, LEVEL)]
     assert _looks(row, target_pitch_deg=-10.0, target_yaw_deg=5.0)[0] == pytest.approx([-10, 5, 1])
     assert _looks(row)[0, 2] == pytest.approx(numpy.exp(-0.625))
+
+
+@logic
+def test_the_example_scores_known_looks_from_one_place_near_1(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The packaged example takes its target from the first 10 seconds; the rows after it do not move the target."""
+    rows = [(-8.0 + d, -17.0 - d, 0.02, LEVEL) for d in (-1.0, 0.0, 1.0)]
+    seconds = numpy.array([0, 5, 9, 10, 20], dtype=numpy.int64) * 1_000_000_000
+    faces = _faces([*rows, rows[1], (0.0, 25.0, 0.0, LEVEL)]).model_copy(
+        update={"start_ns": seconds, "end_ns": seconds + 100}
+    )
+
+    def call(faces: Intervals, **params: Any) -> SimpleNamespace:  # noqa: ANN401
+        return SimpleNamespace(outputs={"gaze": gaze.gaze_of(faces, gaze.GazeParams(**params))})
+
+    monkeypatch.setitem(sys.modules, "senselab", SimpleNamespace(video=SimpleNamespace(gaze=call)))
+    names: dict[str, Any] = {"faces": faces}
+    exec(ABOUT["video.gaze"].example, names)  # noqa: S102 - the package's own example
+    assert _looks(rows)[1, 2] < 0.2
+    assert names["gaze"].values[:, 2] == pytest.approx([0.99, 1, 0.99, 1, 0], abs=0.01)
 
 
 @logic

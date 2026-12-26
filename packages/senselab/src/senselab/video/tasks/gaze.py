@@ -54,13 +54,15 @@ class GazeParams(TaskParams):
     target_pitch_deg: float | None = Field(
         default=None,
         allow_inf_nan=False,
-        description="The `gaze_pitch` of a look at the camera, in degrees up; None: the packaged value.",
+        description="The `gaze_pitch` of a look at the camera, in degrees up, such as its median over a stretch of "
+        "known looks at the camera from the same place; None: the packaged value.",
         examples=[10.0],
     )
     target_yaw_deg: float | None = Field(
         default=None,
         allow_inf_nan=False,
-        description="The `gaze_yaw` of a look at the camera, in degrees to the person's right; None: the packaged one.",
+        description="The `gaze_yaw` of a look at the camera, in degrees to the person's right, such as its median over "
+        "a stretch of known looks at the camera from the same place; None: the packaged value.",
         examples=[-5.0],
     )
 
@@ -86,18 +88,21 @@ class Gaze:
     every row, so for a call run this task once per person's camera, on that tile's rows; it runs no model. The tiles
     share the recording's clock, but each picture came with a delay of its own, which is not known.
 
-    Limit: the head's angles hold about half of the direction from the camera to the face, so a person off the middle of
-    the picture who looks at the camera scores too low: 20 degrees off, the head reads 10 degrees away, and the score is
-    about 0.6 at best. For a person who stays there, set `target_yaw_deg` and `target_pitch_deg` to half of that
-    direction, positive yaw on the right side of the picture and negative pitch above its middle. In a tile that shows
-    only part of the camera's picture, the camera's middle is not the tile's.
+    Limit: `toward_camera` depends on where the person sits. The head's angles hold about half of the direction from the
+    camera to the face, so someone 20 degrees off the middle of the picture who looks at the camera scores about 0.6 at
+    best. Do not compare people in different places by it.
+
+    To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the medians of `gaze_pitch` and `gaze_yaw`
+    over a stretch in which the person is known to look at the camera. The score is then near 1 for such looks from that
+    place. The angles do not change, and a person who moves to another place needs new values.
 
     `faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up) and `gaze_yaw` (to
     the person's right) in degrees, and `toward_camera`, `exp(-d^2 / (2 sigma_deg^2))` for a gaze `d` degrees from
-    `target_pitch_deg` and `target_yaw_deg`: 1 at the target, which is 0, 0 unless given. With a camera above the
-    screen, looking at the screen reads as looking down, and a target of that angle scores looks at the screen. A row
-    with no face has no gaze (NaN). `n_faces`, `face` and the face's box are kept from `faces`, when it has them, to
-    tell rows of one tile apart.
+    `target_pitch_deg` and `target_yaw_deg`: 1 at the target, which is 0, 0 unless given. `toward_camera` depends on
+    where the person sits: with the target at 0, 0, a look at the camera from 20 degrees off the middle scores about 0.6
+    at best. With a camera above the screen, looking at the screen reads as looking down, and a target of that angle
+    scores looks at the screen. A row with no face has no gaze (NaN). `n_faces`, `face` and the face's box are kept from
+    `faces`, when it has them, to tell rows of one tile apart.
     """
 
     inputs = {"faces": Intervals}

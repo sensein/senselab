@@ -120,6 +120,22 @@ video.face_landmarks: |
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.gaze: |
+  import numpy
+
+  import senselab as sl
+
+  # `faces` is the output of `sl.video.face_landmarks` for one person's camera.
+  gaze = sl.video.gaze(faces).outputs["gaze"]
+
+  # The person is known to look at the camera for the first 10 seconds. Their median angles are the target.
+  known = gaze.start_ns < 10 * 1_000_000_000
+  pitch, yaw = (
+      float(numpy.nanmedian(gaze.values[known, gaze.value_names.index(name)])) for name in ("gaze_pitch", "gaze_yaw")
+  )
+
+  # Now a look at the camera from the same place scores near 1. A person who moves needs new values.
+  gaze = sl.video.gaze(faces, target_pitch_deg=pitch, target_yaw_deg=yaw).outputs["gaze"]
 video.facial_affect: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video
