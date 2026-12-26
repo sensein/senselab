@@ -34,7 +34,8 @@ from senselab_core.kernel.identity import CallIdentity, ExecutionContext
 from senselab_core.kernel.license import License, MissingLicense
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Events, TextSpans, Transcript
-from senselab_core.kernel.signals import Audio, PlainText, RegularGroup
+from senselab_core.kernel.signals import Audio, ChannelInfo, PlainText, RegularGroup
+from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
@@ -769,6 +770,59 @@ def test_contract_items_of_one_recording_share_its_clock_and_the_text_of_its_spa
         assert all(w.span is not None and w.span.end_ns > w.span.start_ns for w in words)
 
 
+def _two_named(audio: Audio) -> Audio:
+    """Return mono `audio` as two channels named `left` and `right`: the form of a port in these tests."""
+    samples = numpy.concatenate([audio.read(), audio.read()[:, ::-1]])
+    channels = tuple(ChannelInfo(name=n, type="audio", units="FS") for n in ("left", "right"))
+    group = RegularGroup(channels=channels, sampling_rate=audio.sampling_rate, data=samples)
+    identity = Audio.identity_of({"audio": group})
+    return Audio(
+        groups={"audio": group}, anchor=TimeAnchor(clock_id=identity, absolute_start_ns=None), identity=identity
+    )
+
+
+def _as_text(audio: Audio) -> PlainText:
+    """Return a text in place of `audio`: a form of another type than its port's."""
+    return PlainText(content=f"{audio.frames} frames")
+
+
+_CALLS: list[int] = []
+
+
+def _drifting(audio: Audio) -> Audio:
+    """Return `audio` reversed on every other call: a form that is not deterministic."""
+    _CALLS.append(1)
+    return _two_named(audio) if len(_CALLS) % 2 else audio
+
+
+def _formed_task(form: str) -> TaskSpec:
+    ports = {"pair": "Audio", "whole": "Audio"}
+    fields = {"name": "t.formed", "inputs": ports, "input_forms": {"pair": f"{__name__}:{form}"}}
+    return _registry(fields, {"task": "t.formed"}).tasks()[0]
+
+
+@pytest.mark.logic
+def test_every_generated_item_holds_a_port_in_its_declared_form() -> None:
+    """`input_forms` makes the port's value of the type's, at each length; a port that declares none is unchanged."""
+    spec = _formed_task("_two_named")
+    speech = numpy.arange(1, 4_001, dtype=numpy.float32) / 4_000
+    items = [*contract_items(spec), *contracts._batch_items(spec, 4, speech)]  # noqa: SLF001
+    sent: list[dict[str, Any]] = [{p: from_wire_form(v) for p, v in i["inputs"].items()} for i in items]
+    for values in sent:
+        assert [[c.name for c in values[p].channels] for p in ("pair", "whole")] == [["left", "right"], ["ch0"]]
+        assert values["pair"].frames == values["whole"].frames
+    lengths = [values["pair"].frames for values in sent]
+    assert lengths == [contracts.AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("form", "match"), [("_as_text", "PlainText, not Audio"), ("_drifting", "deterministic")])
+def test_a_form_of_another_type_or_not_deterministic_is_refused(form: str, match: str) -> None:
+    """A form whose value is not of its port's type, or differs between two calls on one input, is refused by name."""
+    with pytest.raises(contracts.InputFormError, match=rf"t\.formed: .*{form} of port 'pair' .*{match}"):
+        contract_items(_formed_task(form))
+
+
 @pytest.mark.logic
 def test_a_backend_minimum_frame_size_sets_the_side_of_the_generated_batch_videos() -> None:
     """A video input of the batch case is as large as the backend's minimum, rounded up to a whole AVI row."""
@@ -776,7 +830,7 @@ def test_a_backend_minimum_frame_size_sets_the_side_of_the_generated_batch_video
     from senselab_core.kernel.wire import from_wire_form  # noqa: PLC0415
 
     class Spec:
-        name, inputs = "video.x", {"video": "Video"}
+        name, inputs, input_forms = "video.x", {"video": "Video"}, {}  # type: ignore[var-annotated]
 
     [item] = contracts._batch_items(Spec(), 1, None, 18)  # type: ignore[arg-type]  # noqa: SLF001
     video = from_wire_form(item["inputs"]["video"])

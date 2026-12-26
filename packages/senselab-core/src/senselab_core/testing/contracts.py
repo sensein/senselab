@@ -43,15 +43,18 @@ from senselab_worker.faults import FaultClass, UnsupportedInput
 from senselab_worker.files import OUTPUT_DIR_KEY
 from senselab_worker.units import NS_PER_S
 
-from senselab_core.kernel._base import thawed
+from senselab_core.kernel._base import Frozen, thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
+    PROBE_KEY,
     BackendSpec,
     Registry,
     TaskParams,
     TaskSpec,
     backend_label,
+    kernel_types,
+    list_item,
 )
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, TranscriptNode, Trials
@@ -331,6 +334,46 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
 }
 """Per input port type, the wire value `content_fault_isolated` sends for an item id and port."""
 
+
+def _kernel(value: object) -> object:
+    """Return the kernel value of a wire form, any other value as it is."""
+    return from_wire_form(value) if isinstance(value, Mapping) and "format" in value else value
+
+
+def _wire(value: object) -> object:
+    """Return the wire form of a kernel value, any other value as it is."""
+    return wire_form(value) if isinstance(value, Frozen) else value
+
+
+class InputFormError(TypeError):
+    """A task's input form (`TaskSpec.input_forms`) returns other than one value of its port's type for one input."""
+
+
+def _formed(task: TaskSpec, port: str, kind: str, value: Any) -> Any:  # noqa: ANN401 - a wire form or a list of them
+    """Return the wire `value` of `port`, of type `kind`, in the form `task` declares for it (`TaskSpec.input_forms`).
+
+    Raises:
+        InputFormError: the form's value is not of type `kind`, or two calls on `value` differ.
+    """
+    if port not in task.input_forms:
+        return value
+    form = task.input_forms[port]
+    module, _, function = form.partition(":")
+    make = getattr(importlib.import_module(module), function)
+    element = list_item(kind)
+    decoded = [_kernel(v) for v in value] if element else _kernel(value)
+    made = [make(decoded) for _ in range(2)]
+    expected = kernel_types().get(element or kind, type(decoded))
+    found = made[0] if element else [made[0]]
+    where = f"{task.name}: input form {form} of port {port!r}"
+    if not isinstance(found, list) or not all(isinstance(v, expected) for v in found):
+        raise InputFormError(f"{where} returned {type(made[0]).__name__}, not {kind}")
+    wired = [[_wire(v) for v in m] if element else _wire(m) for m in made]
+    if _comparable(wired[0]) != _comparable(wired[1]):
+        raise InputFormError(f"{where} returned two values for one input; a form is deterministic")
+    return wired[0]
+
+
 SERIES_TYPES = ("RegularSeries", "Sequenced")
 """The port types a series of samples may be wired into: the audio and accelerometry cases of `_like_keeps_class`."""
 
@@ -465,7 +508,11 @@ def _batch_items(
         {
             "id": f"i{i}",
             "inputs": _on_one_clock(
-                _recording_audio({port: value(i, port, kind) for port, kind in types.items()}, types, f"i{i}")
+                _recording_audio(
+                    {port: _formed(task, port, kind, value(i, port, kind)) for port, kind in types.items()},
+                    types,
+                    f"i{i}",
+                )
             ),
         }
         for i in range(count)
@@ -523,9 +570,6 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
                 assert found.agree, f"{where} differs from its result alone at {found.paths}"
 
 
-PROBE_KEY = "contract_probe"
-"""The `json_schema_extra` key under which a param declares the sample value contract cases build it with."""
-
 SLICE_PROBES: Mapping[str, Any] = {"dataset.fitted.peaks.{profile}": {"prominence": 0.0}}
 """The sample value of each declared profile slice, by its declared name, that contract requests carry."""
 
@@ -538,10 +582,9 @@ def probe_params(task: TaskSpec) -> TaskParams:
     """
     probes: dict[str, Any] = {}
     for name, field in task.params.model_fields.items():
-        extra = field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
-        if PROBE_KEY in extra:
-            probes[name] = extra[PROBE_KEY]
-        else:
+        try:
+            probes[name] = task.params.contract_sample(name)
+        except KeyError:
             assert not field.is_required(), f"required param {name!r} of {task.name!r} declares no {PROBE_KEY!r} sample"
     return task.params.model_validate(probes)
 
@@ -848,7 +891,9 @@ def contract_items(
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
     items = []
     for i in ids:
-        inputs = _recording_audio({port: WIRE_INPUTS[t](i, port) for port, t in types.items()}, types, i)
+        inputs = _recording_audio(
+            {port: _formed(task, port, t, WIRE_INPUTS[t](i, port)) for port, t in types.items()}, types, i
+        )
         items.append({"id": i, "inputs": _on_one_clock(inputs)})
     return items
 
@@ -878,7 +923,8 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
     """Run the backend on audio and on accelerometry: each output `like` a series is of its input's class.
 
     A class the task names as one it does not take (`UnsupportedInput`) is skipped; any other fault is a failure, and
-    the task must take at least one class. The accelerometry source is 1 kHz, above twice any probe cutoff.
+    the task must take at least one class. The accelerometry source is 1 kHz, above twice any probe cutoff; it and the
+    audio are sent as they are, every other input in its declared form.
     """
     from senselab_core.testing.synth import accelerometry  # noqa: PLC0415 - synth imports the runtime
 
@@ -894,7 +940,7 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
             for name, source in sources.items():
                 kind = type(from_wire_form(source))
                 clock = from_wire_form(source).anchor.clock_id  # type: ignore[attr-defined]
-                inputs = {p: _retargeted(WIRE_INPUTS[t]("a", p), clock) for p, t in types.items()}
+                inputs = {p: _retargeted(_formed(task, p, t, WIRE_INPUTS[t]("a", p)), clock) for p, t in types.items()}
                 [result] = w.run([{"id": "a", "inputs": {**inputs, in_port: source}}], params)
                 if "outputs" not in result:
                     assert result["error"]["type"] == UnsupportedInput.__name__, f"{name}: {result}"
@@ -919,8 +965,8 @@ def _input_below_minimum(task: TaskSpec, backend: BackendSpec) -> None:
     assert minimum > 1, f"min_input_ns {backend.min_input_ns} is under two samples at {AUDIO_RATE} Hz"
 
     def item(frames: int) -> dict[str, Any]:
-        inputs = {p: WIRE_INPUTS[t]("a", p) for p, t in types.items()}
-        return {"id": "a", "inputs": inputs | {p: _audio("a", p, frames) for p in ports}}
+        made = {p: _audio("a", p, frames) if p in ports else WIRE_INPUTS[t]("a", p) for p, t in types.items()}
+        return {"id": "a", "inputs": {p: _formed(task, p, types[p], v) for p, v in made.items()}}
 
     params = probe_request(task, backend)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
