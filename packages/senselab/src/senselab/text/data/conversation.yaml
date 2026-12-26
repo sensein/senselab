@@ -1,0 +1,20 @@
+# Defaults of the text.* conversation tasks.
+
+# Silence of at least this many seconds between two words of a speaker ends an inter-pausal unit.
+pause_s: 0.2
+# The longest backchannel, in seconds.
+backchannel_max_s: 1.0
+# The longest backchannel, in words.
+backchannel_max_words: 3
+# A backchannel leaves another speaker talking, or starting again within this many seconds.
+backchannel_window_s: 1.0
+# A silence of at least this many seconds beside a filled pause is a pause.
+silent_pause_s: 0.2
+# A word is prolonged when its duration per letter is over this many standard deviations above its speaker's mean.
+prolongation_z: 2.0
+# The fewest words of a speaker prolongations are looked for in.
+prolongation_min_words: 10
+# The longest immediate repeat looked for, in words.
+repetition_max_words: 3
+# The fewest content words that make an utterance substantive.
+substantive_min_words: 2

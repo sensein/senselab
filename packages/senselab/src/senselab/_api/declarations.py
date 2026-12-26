@@ -67,12 +67,21 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.localize_events.api",
     "senselab.video.tasks.localize_events.vllm_backend",
     "senselab.labels.tasks.membership",
+    "senselab.labels.tasks.floor_transfers",
+    "senselab.labels.tasks.overlaps",
+    "senselab.labels.tasks.entrainment",
     "senselab.audio.tasks.speaker_enrollment.centroid",
     "senselab.audio.tasks.speaker_similarity.similarity",
     "senselab.audio.tasks.embedding_centring.mean",
     "senselab.audio.tasks.embedding_centring.centre",
     "senselab.text.tasks.pii_spans.vllm_backend",
     "senselab.text.tasks.pii_spans.transformers_backend",
+    "senselab.text.tasks.conversation.turns",
+    "senselab.text.tasks.conversation.dialogue_acts",
+    "senselab.text.tasks.conversation.dialogue_acts_rules",
+    "senselab.text.tasks.conversation.dialogue_acts_vllm_backend",
+    "senselab.text.tasks.conversation.disfluencies",
+    "senselab.text.tasks.conversation.turn_markers",
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order."""
 

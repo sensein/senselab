@@ -1,9 +1,10 @@
 """Backend `vllm` of `text.pii_spans`: the catalogue's model served by `VllmServer` in the `vllm-server` env."""
 
+from collections.abc import Callable
 from importlib import resources
 from pathlib import Path
 
-from senselab_core.kernel.declare import Env, ServerConfig, backend
+from senselab_core.kernel.declare import BackendParams, Env, ServerConfig, backend
 from senselab_core.runtime.config import load_yaml
 
 from senselab.text.tasks.pii_spans.engine import MODEL_ID
@@ -39,20 +40,37 @@ def server_config(source: Path | None = None) -> ServerConfig:
 _CONFIG = server_config()
 
 
-@backend(
-    task="text.pii_spans",
-    name="vllm",
-    version="1",
-    stack="vllm",
-    env=Env.server("vllm-server"),
-    models=(MODEL_ID,),
-    worker=WORKER_MODULE,
-    devices=("cuda",),
-    load_stub={"stub": True, "device": "cpu"},
-    server=_CONFIG,
-    device_memory_bytes=_CONFIG.settings["device_memory_bytes"],
-    batch_invariant=True,
-    data_sources=(f"data/server_settings/{SETTINGS_FILE}",),
-)
+def served_backend(
+    task: str,
+    worker: str,
+    *,
+    params: type[BackendParams] = BackendParams,
+    data_sources: tuple[str, ...] = (),
+    batch_invariant: bool = True,
+) -> Callable[[type], type]:
+    """Return the decorator that declares backend `vllm` of `task`: the served model, asked by the module `worker`.
+
+    One that is not `batch_invariant` is never batched by the pool: it is sent one item per request.
+    """
+    return backend(
+        task=task,
+        name="vllm",
+        version="1",
+        stack="vllm",
+        env=Env.server("vllm-server"),
+        models=(MODEL_ID,),
+        params=params,
+        worker=worker,
+        devices=("cuda",),
+        load_stub={"stub": True, "device": "cpu"},
+        server=_CONFIG,
+        device_memory_bytes=_CONFIG.settings["device_memory_bytes"],
+        batch_invariant=batch_invariant,
+        output_affecting=() if batch_invariant else ("batch_formation",),
+        data_sources=(f"data/server_settings/{SETTINGS_FILE}", *data_sources),
+    )
+
+
+@served_backend("text.pii_spans", WORKER_MODULE)
 class Vllm:
     """The catalogue's language model answering the profile's prompt with greedy decoding; each item alone."""

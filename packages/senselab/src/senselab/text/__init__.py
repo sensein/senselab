@@ -10,15 +10,31 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
+    "DialogueActs",
+    "Disfluencies",
     "PiiSpans",
+    "TurnMarkers",
+    "Turns",
+    "dialogue_acts",
+    "disfluencies",
     "pii_spans",
+    "turn_markers",
+    "turns",
 ]
 
 if TYPE_CHECKING:
     from senselab._api.generated import text as _namespace
 
+    DialogueActs = _namespace.DialogueActs
+    Disfluencies = _namespace.Disfluencies
     PiiSpans = _namespace.PiiSpans
+    TurnMarkers = _namespace.TurnMarkers
+    Turns = _namespace.Turns
+    dialogue_acts = _namespace.dialogue_acts
+    disfluencies = _namespace.disfluencies
     pii_spans = _namespace.pii_spans
+    turn_markers = _namespace.turn_markers
+    turns = _namespace.turns
 
 
 def __getattr__(name: str) -> Any:

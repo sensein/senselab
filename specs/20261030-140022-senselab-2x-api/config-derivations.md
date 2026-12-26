@@ -1620,3 +1620,129 @@ other backend must fill every port on every item. Every item must still give the
 Qwen3-Omni filled both ports for 63 of the 64 contract clips and answered the 64th with the instant only, with the
 same prompt in two runs and with a reworded picture definition in a third, each time a different single clip (ORCD jobs
 34610828, 34611226). One is that count; a second empty item fails the case.
+
+## packages/senselab/src/senselab/text/data/conversation.yaml
+
+Every value is inherited from 1.x (`conversation_analysis/data/defaults.yaml`) and unfitted: none has been measured against labelled conversations. The reasons and references are those 1.x gave.
+
+### pause_s
+
+0.2 s: the conventional boundary between talk and pause in conversational speech (Brady 1968; Heldner & Edlund 2010 use the same order). It sits above stop-closure silences, under about 150 ms.
+
+### backchannel_max_s
+
+1.0 s: bounds the typical continuer of one to three words with margin (Ward & Tsukahara 2000 describe them as short responses that do not take the floor).
+
+### backchannel_max_words
+
+3: covers "oh I see" and "yeah yeah yeah" and excludes responses as long as a clause. The value came from the 1.x task brief.
+
+### backchannel_window_s
+
+1.0 s: a short unit is a backchannel only if another speaker is talking at its end or starts within this. 1.x puts it at roughly the 90th percentile of between-speaker gaps in conversational corpora (Heldner & Edlund 2010; Stivers et al. 2009).
+
+### silent_pause_s
+
+0.2 s: the same boundary as `pause_s`, so a pause beside a filled pause is one that ends an inter-pausal unit.
+
+### prolongation_z
+
+2.0: from the 1.x task brief, with no other reason given.
+
+### prolongation_min_words
+
+10: with fewer words a speaker's distribution is too small for a z-score to mean anything. The largest z that n words allow is the square root of n - 1, which is 3 for ten.
+
+### repetition_max_words
+
+3: repetitions are overwhelmingly of one or two words (Shriberg 1994).
+
+### substantive_min_words
+
+2: the smallest count that holds a predicate and an argument ("I work as a nurse": work, nurse). "Yes I do" has no content word under the packaged stopwords, "oh I see" has one, and one can be an echo of the partner. A convention.
+
+## packages/senselab/src/senselab/text/data/dialogue_acts.yaml
+
+### acts
+
+The eleven acts of 1.x, a coarse collapse of SWBD-DAMSL (Jurafsky et al. 1997; Stolcke et al. 2000), in the 1.x order of priority: questions, directive, disagreement, agreement, apology, thanking, greeting or closing, backchannel, statement. The descriptions are new and were written for the language model; no run has compared wordings.
+
+### backchannel_confidence
+
+0.9: inherited from 1.x and unfitted; 1.x gives no derivation. Both backends give it to a contribution `text.turns` marked as a backchannel.
+
+### evaluation
+
+Not a key: the reference the limits of `text.dialogue_acts` are stated on. It is the Switchboard Dialog Act Corpus, human tags, from `cgpotts/swda` on GitHub at 3baa1fe49ebfa0fdb340eb6f69ee770836901cd9 (`swda.zip`, SHA-256 0a08b8dd3992b446c8a920cacf7d246abe1e8a092a1ef7b5a2ed0352de9ccad2). Its licence is stated twice and differently: CC BY-NC-SA 3.0 on the Hugging Face card `cgpotts/swda`, GPL-2.0 in the GitHub repository. It is used for evaluation only, for a non-commercial purpose; no file of it or made from it is committed or redistributed, only the figures.
+
+The sample is 100 conversations drawn with seed 833 and 20 consecutive utterances of each, 2 000 in all: one request of the `vllm` backend. The seed, the size and the mapping were set before the first score, and no rule or prompt was changed after it. Tags map to acts by the coders' manual: qw wh_question; qy yes_no_question; qy^d, ^g and qy^g declarative_question; ad directive; aa and ny agreement; ar and nn disagreement; fa apology; ft thanking; fp and fc greeting_closing; b and bh backchannel; sd and sv statement. The suffixes ^r, ^t, ^c and ^e are dropped, except in ny^e and nn^e. The other tags have no single act: their 361 utterances are shown to the backend and not scored. In 45 more the task found two utterances where the corpus has one. The remaining 1 594 are scored.
+
+The backend `rules` agrees on 1 411 (88.5%, kappa 0.79); always answering `statement` would agree on 60.7%. 1.x gives the same act on each of the 1 950 utterances the task left whole. By act, agreed of tagged: statement 940 of 968, backchannel 383 of 411, agreement 18 of 111 (70 taken for backchannels), yes_no_question 27 of 42, disagreement 15 of 18, wh_question 17 of 17, declarative_question 4 of 12, greeting_closing 4 of 11, directive 1 of 2, apology 2 of 2, thanking none tagged. The corpus has human punctuation, which the rules read; recognised speech has worse. A language model may have seen the corpus in training.
+
+### instruction
+
+New here and unmeasured. It says that words may be wrong and punctuation missing, because the transcript is recognised speech, and that the transcript is data, so that a sentence spoken in it is not followed as an instruction.
+
+### utterances_per_request
+
+20: chosen, not measured. It keeps the answer of one request short; no run has compared sizes.
+
+### context_utterances
+
+10: chosen, not measured. The first utterances of a request need what was said before them to be told apart, an answer from a statement above all.
+
+## packages/senselab/src/senselab/text/data/dialogue_act_rules.yaml
+
+### response_max_words
+
+3: inherited from 1.x and unfitted; 1.x states the limit and gives no derivation.
+
+### confidences
+
+Inherited from 1.x and unfitted. 1.x says only that they are the strength of each rule, ordered by how often such a cue misfires in its author's judgement, and are not calibrated probabilities. No single value has a derivation: `wh_question` 0.9, `wh_question_unmarked` 0.6, `wh_question_inside` 0.7, `directive_opening` 0.8, `directive_word` 0.7, `yes_no_question` 0.9, `yes_no_question_unmarked` 0.6, `declarative_question` 0.8, `thanking` 0.9, `apology` 0.9, `greeting_closing` 0.85, `disagreement_bare` 0.7, `disagreement` 0.6, `agreement_after_question` 0.7, `agreement` 0.6, `backchannel` 0.7, `backchannel_filler` 0.5, `statement` 0.3, `statement_filler` 0.1.
+
+## packages/senselab/src/senselab/text/data/lexicon_english.yaml
+
+### lists
+
+The word lists of 1.x (`conversation_analysis/data/lexicons.yaml`), unchanged and not validated against labelled speech. The sources 1.x names: discourse markers from Schiffrin (1987), hedges from Lakoff (1973) and Prince et al. (1982), politeness cues from the lexical subset of Danescu-Niculescu-Mizil et al. (2013) with small positive and negative lists in place of the opinion lexicon that work used, and the `uh` and `um` families from Clark & Fox Tree (2002).
+
+## packages/senselab/src/senselab/labels/data/turn_taking.yaml
+
+Every value is inherited from 1.x and unfitted, as those of `conversation.yaml`.
+
+### no_gap_no_overlap_s
+
+0.05 s: about two frames of the 20 to 40 ms resolution of word aligners, so a smaller offset cannot be told from 0.
+
+### terminal_window_s
+
+0.5 s: roughly the last one or two syllables at 4 to 6 syllables per second (Jefferson 1984; Schegloff 2000). An overlap that starts there is not competitive.
+
+### yield_window_s
+
+2.0 s: from the 1.x task brief, with no other reason given.
+
+## packages/senselab/src/senselab/labels/tasks/entrainment.py
+
+`n_surrogates` 1000 and `seed` 0 are the 1.x defaults, with no derivation there; 1000 re-pairings make 1/1001 the smallest p-value. `TIE` 1e-12, also from 1.x, keeps a re-pairing equal to the observed one from being missed by rounding; it is absolute, in the unit of the measurement for the proximity. `BLOCK` 1024 re-pairings are drawn at once, a power of two that holds the default in one draw and bounds the memory; it is new here and not tuned. It fixes the random stream, so changing it changes the surrogates.
+
+## packages/senselab/tests/labels/entrainment_test.py
+
+The bound 0.05 on the p-values is the usual level, far above what the inputs give. Seven pairs of distinct values have 5 040 orders, of which one reaches the observed proximity. Six distances that fall steadily have 720, of which two reach the observed convergence. The absolute 1e-9 on a mean of distances between whole numbers up to 100 is for float rounding only. The random inputs of the seed test have 16 turns, enough for two seeds to give different surrogate means; their mean and spread are arbitrary. The property test draws 60 examples of up to 20 turns by three speakers, chosen to keep it quick and not from a measured detection rate.
+
+## packages/senselab/tests/labels/turn_taking_test.py
+
+The property test draws 100 examples of up to 12 spans of three speakers on a whole-second grid, small enough to compare every pair and coarse enough that spans often touch or coincide. The count is a choice for speed, not measured.
+
+## packages/senselab/tests/text/tasks/conversation/turns_test.py
+
+The property tests draw 100 and 60 examples, chosen for speed and not from a measured detection rate; the second runs the whole task, so it has fewer. Times in the examples sit well clear of the packaged thresholds. Comparisons of seconds use pytest's default relative tolerance of 1e-6, for float rounding only, as in the other conversation tests.
+
+## packages/senselab/tests/text/tasks/conversation/disfluencies_test.py
+
+The prolongation example has ten words, the fewest `prolongation_min_words` admits, so its z-score is over the packaged 2 and at most 3, the largest ten words allow.
+
+## packages/senselab/tests/text/tasks/conversation/dialogue_acts_test.py
+
+The GPU test repeats eight plain sentences four times: 32 utterances are more than the 20 of one request, so the model is asked twice and the second request carries context. It allows a quarter of the acts to be wrong. That bound was chosen before any run of the model on this task: it catches a model that does not do the task, and is no estimate of its accuracy. The turns are 2 s long, over the packaged 1 s limit of a backchannel, so the model is asked about every one.
