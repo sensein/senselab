@@ -1,13 +1,13 @@
 """What a comparison returns: its rows, how it was made, and the text it prints as."""
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, fields, is_dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, fields, replace
 from typing import Any, Literal
 
 from senselab_core.kernel._base import value_digest
-from senselab_core.runtime.execution.results import MissingExtra
 
+from senselab.evaluation._output import bullets, data_frame, plain, text_table
 from senselab.evaluation.tools import NoValue, ToolRow
 
 Outcome = Literal["scored", "not_scorable", "unscored"] | NoValue
@@ -45,7 +45,6 @@ class ItemRow:
     value: float | None = None
     numerator: float | None = None
     denominator: float | None = None
-    reused: bool = False
     fault: str | None = None
     fault_type: str | None = None
     message: str = ""
@@ -63,7 +62,7 @@ class Estimate:
     value: float | None
     low: float | None
     high: float | None
-    reason: str
+    reason: str | None
     groups: int
     items: int
     largest_share: float | None
@@ -115,8 +114,18 @@ class DisagreementRow:
     expected: int
 
 
-TABLES = ("scores", "differences", "agreement", "disagreements", "items", "tools")
-"""The tables of a `Comparison`."""
+ESTIMATE = tuple(f.name for f in fields(Estimate))
+"""The fields of an `Estimate`."""
+
+TABLES: Mapping[str, type] = {
+    "scores": ScoreRow,
+    "differences": PairRow,
+    "agreement": PairRow,
+    "disagreements": DisagreementRow,
+    "items": ItemRow,
+    "tools": ToolRow,
+}
+"""The tables of a `Comparison`, each with the type of its rows."""
 
 
 @dataclass(frozen=True)
@@ -156,41 +165,29 @@ class Comparison:
     def __post_init__(self) -> None:
         """Compute the digest."""
         content = {
-            "metric": [self.metric, dict(self.metric_params)],
-            "items": [_fields(row, without=("reused", "message")) for row in self.items],
-            "tools": [[t.tool, t.kind, t.what, t.model, t.weights, dict(t.params), t.backend] for t in self.tools],
-            "settings": dict(self.settings),
-            "disagreements": [_fields(row) for row in self.disagreements],
-            "agreement": [_fields(row) for row in self.agreement],
+            "metric": [self.metric, plain(self.metric_params)],
+            "items": [plain(replace(row, message="")) for row in self.items],
+            "tools": [[t.tool, t.kind, t.what, t.model, t.weights, plain(t.params), t.backend] for t in self.tools],
+            "settings": plain(self.settings),
+            "disagreements": plain(self.disagreements),
+            "agreement": plain(self.agreement),
         }
         object.__setattr__(self, "digest", value_digest("evaluation.comparison", content))
 
     def to_dict(self) -> dict[str, Any]:
         """Return the comparison as plain JSON values, without `outputs`, which can be of any type."""
-        held = {name: [_fields(row) for row in getattr(self, name)] for name in TABLES}
-        return held | {
-            "metric": self.metric,
-            "metric_params": dict(self.metric_params),
-            "settings": dict(self.settings),
-            "versions": dict(self.versions),
-            "notes": list(self.notes),
-            "digest": self.digest,
-        }
+        return {f.name: plain(getattr(self, f.name)) for f in fields(self) if f.name != "outputs"}
 
-    def to_frame(self, table: str) -> Any:  # noqa: ANN401 - a pandas DataFrame
-        """Return one of the tables (`TABLES`) as a data frame; an estimate's columns start with its name.
+    def to_frame(self, name: str) -> Any:  # noqa: ANN401 - a pandas data frame
+        """Return the table `name`, one of `TABLES`, as a data frame; `scores` has `shared_` and `own_` columns.
 
         Raises:
-            ValueError: `table` names none.
+            ValueError: `name` is none of them.
             MissingExtra: pandas is not installed.
         """
-        if table not in TABLES:
-            raise ValueError(f"no table {table!r}; the tables are {', '.join(TABLES)}")
-        try:
-            import pandas  # noqa: PLC0415 - optional
-        except ImportError as error:
-            raise MissingExtra("pandas") from error
-        return pandas.DataFrame([_fields(row) for row in getattr(self, table)])
+        return data_frame(
+            name, {table: (_columns(row), map(_flat, getattr(self, table))) for table, row in TABLES.items()}
+        )
 
     def __str__(self) -> str:
         """Return the tables a reader needs first, as text; no output and no error message is in it."""
@@ -202,22 +199,25 @@ class Comparison:
         if self.agreement:
             parts.append(_pairs_text("Agreement: the metric between the outputs of two tools", self.agreement))
             parts.append(AGREEMENT_CAVEAT)
-        parts.extend(_lines("Problems", _problems(self)))
         estimates = [*(e for s in self.scores for e in (s.shared, s.own)), *self.differences, *self.agreement]
-        parts.extend(_lines("No interval", list(dict.fromkeys(e.reason for e in estimates if e.items and e.reason))))
-        parts.extend(_lines("Notes", self.notes))
-        return "\n\n".join(parts)
+        parts.append(bullets("Problems", _problems(self)))
+        parts.append(bullets("No interval", dict.fromkeys(e.reason for e in estimates if e.items and e.reason)))
+        parts.append(bullets("Notes", self.notes))
+        return "\n\n".join(part for part in parts if part)
 
 
-def _fields(row: Any, without: Sequence[str] = ()) -> dict[str, object]:  # noqa: ANN401 - a dataclass instance
-    out: dict[str, object] = {}
-    for name in (f.name for f in fields(row) if f.name not in without):
-        value = getattr(row, name)
-        if is_dataclass(value):
-            out |= {f"{name}_{part}": held for part, held in _fields(value).items()}
-        else:
-            out[name] = dict(value) if isinstance(value, Mapping) else value
-    return out
+def _columns(row: type) -> list[str]:
+    parts = {f.name: ESTIMATE if f.type is Estimate else () for f in fields(row)}
+    return [column for name, held in parts.items() for column in ([f"{name}_{part}" for part in held] or [name])]
+
+
+def _flat(row: object) -> dict[str, object]:
+    """Return a row's values by column, those of an estimate it holds under the estimate's name and its own."""
+    flat: dict[str, object] = {}
+    for name, value in plain(row).items():
+        held = isinstance(value, dict) and value.keys() == set(ESTIMATE)
+        flat |= {f"{name}_{part}": of for part, of in value.items()} if held else {name: value}
+    return flat
 
 
 def _number(value: float | None) -> str:
@@ -228,12 +228,6 @@ def _bounds(row: Estimate) -> str:
     return "-" if row.low is None else f"{_number(row.low)} to {_number(row.high)}"
 
 
-def _table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
-    cells = [list(header), *(list(row) for row in rows)]
-    widths = [max(len(row[i]) for row in cells) for i in range(len(header))]
-    return "\n".join("  ".join(cell.ljust(w) for cell, w in zip(row, widths, strict=True)).rstrip() for row in cells)
-
-
 def _scores_text(rows: Sequence[ScoreRow]) -> str:
     """Return the scores: over the recordings every tool scored first and, where these are fewer, over each own."""
     shown = [c for c in OUTCOMES if c == "scored" or any(getattr(r, c) for r in rows)]
@@ -242,7 +236,7 @@ def _scores_text(rows: Sequence[ScoreRow]) -> str:
     alike = all(r.shared.items == r.own.items for r in rows if r.own.items)
     titles = ["value"] if alike else [f"on the {shared} all scored", "on its own"]
     header = [name for title in titles for name in (title, "interval", *(["largest group"] if shares else []))]
-    table = _table(
+    table = text_table(
         ["tool", *header, *(c.replace("_", " ") for c in shown)],
         (
             [r.tool]
@@ -251,17 +245,15 @@ def _scores_text(rows: Sequence[ScoreRow]) -> str:
             for r in rows
         ),
     )
-    said = (
-        []
-        if alike
-        else [
+    said = []
+    if not alike:
+        said.append(
             f"The tools scored different recordings. Compare them on the {shared} that all scored; a value on its own "
             "recordings leaves out those the tool has no value for."
-        ]
-    )
+        )
     if shares:
         said.append("largest group: the part of a tool's errors that one group makes (of the metric's numerator).")
-    return "\n".join([table, *said])
+    return bullets(table, said) or table
 
 
 def _estimate_cells(row: Estimate, *, shares: bool) -> list[str]:
@@ -274,18 +266,15 @@ def _outcomes_text(items: Sequence[ItemRow]) -> str:
     kinds = [o for o in OUTCOMES if any(kind == o for _, kind in counted)]
     names = ["gave an output" if k == "unscored" else k.replace("_", " ") for k in kinds]
     tools = dict.fromkeys(i.tool for i in items)
-    return _table(["tool", *names], ([t, *(str(counted[t, k]) for k in kinds)] for t in tools))
+    return text_table(["tool", *names], ([t, *(str(counted[t, k]) for k in kinds)] for t in tools))
 
 
 def _pairs_text(title: str, rows: Sequence[PairRow]) -> str:
-    return f"{title}\n" + _table(
+    return f"{title}\n" + text_table(
         ["first", "second", "value", "interval", "recordings", "left out"],
         ([r.first, r.second, _number(r.value), _bounds(r), str(r.items), str(r.left_out)] for r in rows),
+        names=2,
     )
-
-
-def _lines(title: str, lines: Sequence[str]) -> list[str]:
-    return ["\n".join([title, *(f"- {line}" for line in lines)])] if lines else []
 
 
 def _problems(result: Comparison) -> list[str]:

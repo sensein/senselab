@@ -1,6 +1,6 @@
 """Percentile bootstrap intervals that resample whole groups, since the recordings of one person are not independent."""
 
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from importlib import resources
 from typing import Annotated, Any
@@ -43,14 +43,7 @@ class Interval:
 
     low: float | None
     high: float | None
-    reason: str = ""
-
-
-def group_codes(labels: Sequence[str]) -> tuple[numpy.ndarray, int]:
-    """Return the group number of each row, groups numbered by first appearance, and how many groups there are."""
-    numbers: dict[str, int] = {}
-    codes = [numbers.setdefault(label, len(numbers)) for label in labels]
-    return numpy.array(codes, dtype=numpy.int64), len(numbers)
+    reason: str | None = None
 
 
 def differing(values: numpy.ndarray) -> int:
@@ -59,13 +52,15 @@ def differing(values: numpy.ndarray) -> int:
     return int(counts.sum() - counts.max()) if counts.size else 0
 
 
-def group_draws(groups: int, settings: Resampling) -> Iterator[numpy.ndarray]:
+def group_draws(groups: int, settings: Resampling, cells: int = DEFAULTS["block_cells"]) -> Iterator[numpy.ndarray]:
     """Yield blocks of `(draws, groups)` group numbers, `settings.draws` rows in all, each drawn with replacement.
+
+    A block has at most `cells` numbers, or one draw.
 
     The rows are those of one `Generator.integers(0, groups, groups)` call per draw, however they are blocked.
     """
     rng = numpy.random.default_rng(settings.seed)
-    block = max(1, DEFAULTS["block_cells"] // groups)
+    block = max(1, cells // groups)
     for start in range(0, settings.draws, block):
         yield rng.integers(0, groups, size=(min(block, settings.draws - start), groups))
 

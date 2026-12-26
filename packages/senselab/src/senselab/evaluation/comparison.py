@@ -16,8 +16,9 @@ from senselab_core.kernel.results import Metric
 from senselab_core.kernel.time import clocks_in
 from senselab_core.runtime.execution.executor import FaultRecord
 
+from senselab.evaluation._codes import group_codes
 from senselab.evaluation.pooling import MixedRatios, declared_empty, parts, ratio
-from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, group_codes, interval, worst_coverage
+from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, interval, worst_coverage
 from senselab.evaluation.results import (
     OUTCOMES,
     Comparison,
@@ -28,6 +29,7 @@ from senselab.evaluation.results import (
     ScoreRow,
 )
 from senselab.evaluation.scoring import AnyMetric, Scorer, on_clock
+from senselab.evaluation.splits import _likeness
 from senselab.evaluation.tools import Answer, AnyTool, Reading, ToolRow, prepare
 
 
@@ -169,15 +171,6 @@ def _people(records: Sequence[Record], group: str | Grouping | None, how: Resamp
     if lacking := sum(value is None for value in found.values()):
         raise ValueError(f"{lacking} of {len(records)} recordings have no entity or sidecar field {group!r}")
     return _People({i: str(value) for i, value in found.items()}, True, True, "", how)
-
-
-def _loosely(name: str) -> str:
-    """Return `name` without case and spaces, and a number in its shortest form."""
-    text = "".join(name.casefold().split())
-    try:
-        return f"{float(text):g}"
-    except ValueError:
-        return text
 
 
 def _references(
@@ -372,7 +365,7 @@ def _notes(  # noqa: PLR0913 - what each note reads
 ) -> tuple[str, ...]:
     stray = 0 if references is None else len(references.keys() - people.of.keys())
     names = set(people.of.values())
-    alike = len(names) - len({_loosely(name) for name in names}) if people.named else 0
+    alike = len(names) - len({_likeness(name) for name in names}) if people.named else 0
     fewest = min((e.groups for e in estimates if e.low is not None), default=DEFAULTS["min_groups"])
     near, held = worst_coverage(fewest)
     asked, usual = how.min_differing, DEFAULTS["min_differing"]
@@ -383,8 +376,8 @@ def _notes(  # noqa: PLR0913 - what each note reads
         asked < usual and f"the fewest groups that must differ was lowered from {usual} to {asked}",
         not ordered and "the disagreements are not ordered: the metric has no value for an output against itself",
         alike
-        and f"{alike} groups have the name of another but for case, spaces or the form of a number; if they are the "
-        "same person, the intervals are too narrow",
+        and f"group names that differ from another only in case, spacing or idle zeros: {alike}; if they are the same "
+        "person, the intervals are too narrow",
         stray and f"{stray} references are of no recording",
         *(row.unused and f"{row.unused} outputs of {row.tool} are of no recording" for row in rows),
     ]

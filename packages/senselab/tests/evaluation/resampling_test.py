@@ -3,27 +3,20 @@
 import numpy
 import pytest
 from senselab.evaluation import resampling
-from senselab.evaluation.resampling import Resampling, differing, group_codes, group_draws, interval, worst_coverage
+from senselab.evaluation.resampling import Resampling, differing, group_draws, interval, worst_coverage
 
 pytestmark = pytest.mark.logic
 
 
 @pytest.mark.parametrize("groups", [2, 37, 1000])
 @pytest.mark.parametrize("cells", [1, 5000, 10**9], ids=["one_draw", "some_draws", "all_draws"])
-def test_draws_are_those_of_one_call_per_draw(groups: int, cells: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_draws_are_those_of_one_call_per_draw(groups: int, cells: int) -> None:
     """The block size changes memory, never a drawn group."""
-    monkeypatch.setitem(resampling.DEFAULTS, "block_cells", cells)
     rng = numpy.random.default_rng(3)
     one_by_one = numpy.stack([rng.integers(0, groups, size=groups) for _ in range(41)])
-    blocks = list(group_draws(groups, Resampling(min_groups=2, draws=41, seed=3)))
+    blocks = list(group_draws(groups, Resampling(min_groups=2, draws=41, seed=3), cells))
     assert numpy.array_equal(numpy.concatenate(blocks), one_by_one)
     assert all(b.size <= max(cells, groups) for b in blocks)
-
-
-def test_groups_are_numbered_by_first_appearance() -> None:
-    """Every row of a group has its number."""
-    codes, count = group_codes(["b", "a", "b", "c"])
-    assert codes.tolist() == [0, 1, 0, 2] and count == 3
 
 
 def test_the_interval_is_the_percentiles_of_the_drawn_statistic() -> None:
@@ -32,7 +25,7 @@ def test_the_interval_is_the_percentiles_of_the_drawn_statistic() -> None:
     means = numpy.concatenate(list(group_draws(30, settings))).mean(axis=1)
     found = interval(numpy.arange(30), lambda drawn: drawn.mean(axis=1), settings)
     assert (found.low, found.high) == pytest.approx(tuple(numpy.percentile(means, [5, 95])))
-    assert found.reason == "" and found == interval(numpy.arange(30), lambda drawn: drawn.mean(axis=1), settings)
+    assert found.reason is None and found == interval(numpy.arange(30), lambda drawn: drawn.mean(axis=1), settings)
 
 
 def test_too_few_groups_have_no_interval_and_draw_nothing() -> None:
@@ -64,7 +57,7 @@ def test_an_interval_is_withheld_when_too_many_draws_have_no_value(undefined: in
         return values
 
     found = interval(numpy.arange(10), statistic, Resampling(min_groups=2, draws=100, max_undefined=0.05))
-    assert (found.reason == "") == given and (found.low is not None) == given
+    assert (found.reason is None) == given and (found.low is not None) == given
     assert given or found.reason == "no value in 6% of the draws"
 
 

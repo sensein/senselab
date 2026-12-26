@@ -277,7 +277,7 @@ def test_rows_that_do_not_pool_lose_only_their_value() -> None:
 
     result = _compare({"a": TEXTS, "b": _says(r1=None)}, metric=mixed)
     a, b = result.scores
-    assert a.own.value is None and "numerator" in a.own.reason and b.own.value == 0.0
+    assert a.own.value is None and "numerator" in (a.own.reason or "") and b.own.value == 0.0
     assert len(result.items) == 8 and result.outputs["a"] == TEXTS
 
 
@@ -383,8 +383,8 @@ def test_without_a_group_there_is_no_interval() -> None:
     unnamed, stated = (_compare(tools, group=group, settings=how) for group in (None, ONE_RECORDING_EACH))
     [asked], [given] = unnamed.scores, stated.scores
     assert (asked.own.low, asked.own.high) == (None, None)
-    assert "speaker" in asked.own.reason and "ONE_RECORDING_EACH" in str(unnamed)
-    assert given.own.reason == "" and given.own.groups == 4
+    assert "speaker" in (asked.own.reason or "") and "ONE_RECORDING_EACH" in str(unnamed)
+    assert given.own.reason is None and given.own.groups == 4
 
 
 @pytest.mark.parametrize(("group", "groups"), [("speaker", 2), ("site", 4)])
@@ -400,9 +400,9 @@ def test_too_few_people_or_too_few_who_differ_have_no_interval() -> None:
     one_wrong = _compare(
         {"a": _says(r0="x b c d")}, settings=CompareSettings(intervals=Resampling(min_groups=2, min_differing=2))
     )
-    assert "only 1 of 2 groups differ" in one_wrong.scores[0].own.reason
+    assert "only 1 of 2 groups differ" in (one_wrong.scores[0].own.reason or "")
     lowered = _compare({"a": TEXTS})
-    assert lowered.scores[0].own.reason == ""
+    assert lowered.scores[0].own.reason is None
     assert any("with 5 groups" in note and "57%" in note for note in lowered.notes) and not default.notes
 
 
@@ -433,21 +433,27 @@ def test_a_model_that_is_not_found_is_the_callers_mistake(tmp_path: Path) -> Non
 
 def test_one_person_under_two_names_is_noted() -> None:
     """The note gives how many, and no name; other people are not taken for one."""
-    names = {"r0": "Ann B", "r1": "ann b ", "r2": "7", "r3": "7.0"}
+    names = {"r0": "Ann B", "r1": "ann b ", "r2": "07", "r3": "7.0"}
     rows = sl.Dataset.from_records(
         {"id": i, "entities": {"speaker": names[i]}, "inputs": {"text": t}} for i, t in TEXTS.items()
     )
     [note] = compare({"a": TEXTS}, rows, _errors, TEXTS, "speaker").notes
-    assert note.startswith("2 groups have the name of another") and "nn" not in note.replace("cannot", "")
-    assert not _compare({"a": TEXTS}, settings=CompareSettings()).notes
+    assert "idle zeros: 2;" in note and "ann" not in note.lower()
+    versions = sl.Dataset.from_records(
+        {"id": i, "entities": {"speaker": who}, "inputs": {"text": "a"}} for i, who in (("r0", "1.1"), ("r1", "1.10"))
+    )
+    same = {"r0": "a", "r1": "a"}
+    assert not compare({"a": same}, versions, _errors, same, "speaker").notes
 
 
 def test_a_comparison_is_plain_json_with_a_reason_for_every_missing_value() -> None:
     """No NaN and no object is in it, and a tool without a value says why."""
     result = _compare({"a": TEXTS, "none": {}}, group=None)
     held = json.loads(json.dumps(result.to_dict(), allow_nan=False))
-    assert held["digest"] == result.digest and held["scores"][0]["own_value"] == 0.0
-    assert held["scores"][1]["own_value"] is None and held["scores"][1]["own_reason"] == "no recording has a value"
+    assert held["digest"] == result.digest and held["scores"][0]["own"]["value"] == 0.0
+    assert (
+        held["scores"][1]["own"]["value"] is None and held["scores"][1]["own"]["reason"] == "no recording has a value"
+    )
 
 
 def test_the_recordings_of_one_batch_are_timed_once() -> None:
