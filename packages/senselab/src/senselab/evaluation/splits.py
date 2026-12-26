@@ -1,8 +1,8 @@
 """The split a table carries, checked: no group on two sides, no empty side, no class training never saw."""
 
+import re
 import unicodedata
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from typing import Literal, get_args
 
 import numpy
@@ -28,20 +28,16 @@ def check_protocol(protocol: object) -> None:
         raise ValueError(f"protocol is 'unseen_group', not {protocol!r}")
 
 
-def _likeness(name: str) -> str | Decimal:
-    """Return what `name` shares with other spellings of it: no case, invisible characters or repeated space.
+_WHOLE = re.compile(r"(-?)0*([0-9]+)(?:\.0+)?")
+"""A whole number, however many zeros are before it or after its point."""
 
-    Text that is a number is that number, compared exactly.
-    """
+
+def _likeness(name: str) -> str:
+    """Return what `name` shares with other spellings of it: no case, space, invisible characters or idle zeros."""
     visible = "".join(c for c in name if unicodedata.category(c) != "Cf")
-    text = " ".join(visible.casefold().split())
-    if "_" in text:  # Decimal reads 1_0 as 10
-        return text
-    try:
-        number = Decimal(text)
-    except InvalidOperation:
-        return text
-    return number if number.is_finite() else text
+    text = "".join(visible.casefold().split())
+    whole = _WHOLE.fullmatch(text)
+    return whole[1] + whole[2] if whole else text
 
 
 def _on_several(keys: numpy.ndarray, sides: numpy.ndarray) -> numpy.ndarray:
@@ -70,13 +66,23 @@ class Splits:
 
     @classmethod
     def from_table(cls, table: Table, protocol: Protocol) -> "Splits":
-        """Return the split in the `split` and `fold` columns of `table`.
+        r"""Return the split in the `split` and `fold` columns of `table`.
+
+        Ids on different sides that differ only in case, spacing or the zeros of a whole number (`01`, `1.0`) are
+        refused, for they may be one group. The message has their count; to find them, with `re` and `itertools`:
+
+        ```python
+        key = lambda i: re.sub(r"^0+(?=\d)|\.0+$|\s", "", "".join(filter(str.isprintable, i.casefold())))
+        alike = itertools.groupby(sorted({str(i) for i in data["speaker"]}, key=key), key)
+        print([ids for _, found in alike if len(ids := list(found)) > 1])
+        ```
+
+        Other spellings are not caught: `s01` and `s1`, or `N-1` and `N_1`, are two groups.
 
         Raises:
             ValueError: `protocol` is not one of `Protocol`.
             SplitViolation: the table has neither column, or in some fold a group is on two sides, no row is trained
-                on or tested, or a label is missing from training. Ids on different sides that differ only in case,
-                spacing or number format are refused too, for they may be one group.
+                on or tested, a label is missing from training, or two ids on different sides are spelled alike.
         """
         check_protocol(protocol)
         if table.split is None and table.fold is None:
@@ -119,7 +125,7 @@ def _check_groups(table: Table, fold: numpy.ndarray, side: numpy.ndarray) -> Non
         (group, "are on more than one side of a split; each must stay on one"),
         (
             alike[group],
-            "are spelled in several ways on different sides of a split (case, spacing or number format); spell the ids "
+            "are spelled in several ways on different sides of a split (case, spacing or idle zeros); spell the ids "
             "the same way if they are one person, or make them clearly different if they are two",
         ),
     ):

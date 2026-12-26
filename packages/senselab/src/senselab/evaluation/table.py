@@ -208,7 +208,8 @@ class Table:
         _check_positive(outcome, set(labels), score)
         by_label = _score_columns(score, outcome, set(labels))
         _distinct(
-            [("label=", label), ("predicted=", predicted), *((f"score= of {k!r}", v) for k, v in by_label.items())]
+            [("item=", item), ("group=", group), ("fold=", fold)],
+            [("label=", label), ("predicted=", predicted), *((f"score= of {k!r}", v) for k, v in by_label.items())],
         )
         table = cls(
             item=items,
@@ -250,10 +251,10 @@ class Table:
         return f"Table({len(self)} rows, {len(set(self.group))} groups, {len(set(self.label))} labels)"
 
 
-def _distinct(uses: Iterable[tuple[str, str | None]]) -> None:
-    """Refuse two uses of one column, which would score a column against itself."""
-    used: dict[str, str] = {}
-    for use, name in uses:
+def _distinct(kept: Iterable[tuple[str, str | None]], scored: Iterable[tuple[str, str | None]]) -> None:
+    """Refuse a `scored` column with a second use; the `kept` ones, which say how rows belong together, may be one."""
+    used = {name: use for use, name in kept if name is not None}
+    for use, name in scored:
         if name is not None and used.setdefault(name, use) != use:
             raise ValueError(f"{used[name]} and {use} name the same column")
 

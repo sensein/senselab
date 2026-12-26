@@ -116,6 +116,9 @@ REFUSED: list[tuple[dict[str, Any], dict[str, Any], str]] = [
     ({"truth": [0, 1] * 3}, {"score": {0: "p_a", 1: "p_b", "1": "p_x"}}, "1 keys of score= repeat a label"),
     ({}, {"score": {"a": "p_b", "b": "p_b"}}, "score= of 'a' and score= of 'b' name the same column"),
     ({"truth": [0, 1] * 3}, {"score": {1: "truth", 0: "p_b"}}, "label= and score= of '1' name the same column"),
+    ({}, {"group": "truth"}, "group= and label= name the same column"),
+    ({}, {"score": "clip", "positive": "b"}, "item= and score= of 'b' name the same column"),
+    ({}, {"predicted": "k", "fold": "k"}, "fold= and predicted= name the same column"),
     ({"p_b": [0.1, 10**400, 0.3, 0.4, 0.5, 0.6]}, {"score": "p_b", "positive": "b"}, "1 scores are infinite"),
     ({"part": ["train", "dev", None, "test", "test", "test"]}, {"split": "part"}, "2 rows have a split other than"),
     ({"k": [1, 1, 2, 2, 3, None]}, {"fold": "k"}, "1 rows have no fold"),
@@ -128,6 +131,11 @@ def test_a_bad_table_is_refused_in_counts(changed: dict[str, Any], names: dict[s
     with pytest.raises(ValueError, match=message) as caught:
         _table(_columns(**changed), **names)
     assert SECRET not in str(caught.value)
+
+
+def test_a_column_may_say_how_rows_belong_together_twice() -> None:
+    """One row per person, or one site per fold, is a table: only what is scored needs a column of its own."""
+    assert len(_table(_columns(), group="clip")) == len(_table(_columns(), group="k", fold="k")) == 6
 
 
 def test_an_empty_table_is_refused() -> None:

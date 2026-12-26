@@ -1,5 +1,9 @@
 """`Splits.from_table`: a table's own split column holds under `unseen_group`, or is refused in counts."""
 
+import ast
+import itertools
+import re
+import textwrap
 from collections.abc import Sequence
 from typing import Any
 
@@ -99,14 +103,25 @@ SPELLINGS = [
     ("S1", "s1"),
     ("07", 7),
     ("7.0", 7),
-    ("+7", 7),
-    ("1e3", 1000),
+    ("007.00", 7),
+    ("1" * 30, "0" + "1" * 30),
     ("s 1", "s  1"),
+    ("S 1", "S1"),
     ("s 1", "s\u00a01"),
     ("s1", "s1\u200b"),
     ("\ufeffs1", "S1"),
 ]
-APART = [("s1", "s2"), ("s01", "s1"), ("1_0", 10), ("1.5", 1), ("1" * 30 + "1", "1" * 30 + "2"), ("nan1", "nan2")]
+APART = [
+    ("s1", "s2"),
+    ("s01", "s1"),
+    ("N-1", "N_1"),
+    ("1_0", 10),
+    ("1.5", 1),
+    ("1.1", "1.10"),
+    ("1e3", 1000),
+    ("0", "00.5"),
+    ("1" * 30 + "1", "1" * 30 + "2"),
+]
 
 
 def _plain(first: object, second: object, **sides: list[object]) -> Table:
@@ -132,9 +147,41 @@ def test_ids_that_are_almost_the_same_on_two_sides_are_refused(
 
 @pytest.mark.parametrize(("first", "second"), APART)
 def test_ids_that_are_clearly_different_are_two_groups(first: object, second: object) -> None:
-    """Numbers inside an id, an underscore and long numbers are not rounded into one id."""
+    """Only whole numbers are compared as numbers, and exactly: 1.1 and 1.10 can be two people of one site."""
     table = _plain(first, second, split=["train", "train", "test", "test"])
     assert Splits.from_table(table, "unseen_group").rows("test").tolist() == [2, 3]
+
+
+@pytest.mark.parametrize(("first", "second"), SPELLINGS)
+def test_the_documented_recipe_finds_the_pair(
+    first: object, second: object, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The lines in the docstring of `from_table` print the ids the message only counts."""
+    recipe = (Splits.from_table.__doc__ or "").split("```")[1].removeprefix("python")
+    exec(textwrap.dedent(recipe), {"re": re, "itertools": itertools, "data": {"speaker": [first, first, second, "q"]}})
+    found = ast.literal_eval(capsys.readouterr().out)
+    assert [set(ids) for ids in found] == [{str(first), str(second)}]
+
+
+def test_a_label_a_fold_does_not_hold_is_no_fault() -> None:
+    """A label is asked of training only in the folds that validate or test on it."""
+    data: dict[str, list[Any]] = {
+        "item": [0, 1, 2, 3, 4, 5, 6],
+        "group": list("pqrstuv"),
+        "label": list("aaabcbc"),
+        "split": ["train", "test", "train", "train", "train", "test", "test"],
+        "fold": [1, 1, 2, 2, 2, 2, 2],
+        "guess": list("aaabcbc"),
+    }
+    names = {name: name for name in ("item", "group", "label", "split", "fold")} | {"predicted": "guess"}
+    assert Splits.from_table(Table.of(data, **names), "unseen_group").rows("test").tolist() == [1, 5, 6]
+
+
+def test_a_fold_without_training_is_counted_among_the_folds() -> None:
+    """One empty side in one of two folds is told from a table that has none anywhere."""
+    table = _table("pqrs", "abab", ["train", "test", "test", "test"], fold=[1, 1, 2, 2])
+    with pytest.raises(SplitViolation, match="no train rows in 1 of 2 folds"):
+        Splits.from_table(table, "unseen_group")
 
 
 def test_two_spellings_on_one_side_are_no_leak() -> None:
