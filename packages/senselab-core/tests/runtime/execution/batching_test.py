@@ -27,6 +27,7 @@ from senselab_core.runtime.execution.batching import (
     job_length_ns,
     job_text_chars,
     keyed_formation,
+    recording_span_ns,
 )
 from senselab_core.runtime.execution.executor import JobRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
@@ -260,8 +261,10 @@ def test_a_call_is_bucketed_only_when_a_port_as_read_is_a_recording(
 @pytest.mark.logic
 def test_a_multi_input_jobs_length_is_its_recordings() -> None:
     """A job of a call with a recording and a text port is bucketed by the recording's length alone."""
-    audio = _audio(SHORT, 0)
-    text = PlainText(content="x" * 10_000)
+    audio = Audio.from_array(numpy.zeros(1, dtype=numpy.float32), NS_PER_S)
+    span = recording_span_ns(audio)
+    assert span is not None
+    text = PlainText(content="x" * (span + 1))
     ref = JobRef(plan_hash="0" * 64, node="n", element=(0,))
     job = Job(
         ref,
@@ -269,7 +272,8 @@ def test_a_multi_input_jobs_length_is_its_recordings() -> None:
         {"audio": audio, "text": text},
     )
     keyed = _backend("keyed", MULTI_TASK, batch_invariant=False, output_affecting=("batch_formation",))
-    assert keyed_formation(job, keyed, GRID) == (GRID.formation(SHORT), None)
+    assert job_length_ns(job) == span
+    assert keyed_formation(job, keyed, GRID) == (GRID.formation(span), None)
 
 
 @pytest.mark.logic
