@@ -22,6 +22,7 @@ from senselab.video.tasks.describe_scene.reply import (
     TILE_CHOICES,
     TILE_COLUMNS,
     Contradiction,
+    CutOff,
     InvalidReply,
     describe_prompt,
     limits_of,
@@ -99,31 +100,37 @@ def _described(
 ) -> dict[str, Any] | str:
     """Return the description of `image`, or the cause it has none; an invalid reply is sent back once, as text.
 
-    A `Contradiction` is not: a correction made without the frame would pick a side.
+    A reply that was cut off or is a `Contradiction` is not: a correction made without the frame would invent what is
+    missing or pick a side.
     """
     template, limits = params["prompt"], limits_of(params)
 
-    def asked(prompt: str, about: numpy.ndarray | None) -> str:
+    def asked(prompt: str, about: numpy.ndarray | None) -> tuple[str, dict[str, Any] | InvalidReply]:
+        """Return the reply's text, and the description in it or why it holds none."""
         text, cut_off = model.reply(prompt, about, params)
         counts[CUT_OFF] += cut_off
-        return text
+        try:
+            if cut_off:
+                raise CutOff(f"cut off at {params['max_new_tokens']} tokens")
+            return text, parse(text, limits)
+        except InvalidReply as error:
+            counts[INVALID] += 1
+            return text, error
 
     try:
-        text = asked(describe_prompt(template), image)
+        text, found = asked(describe_prompt(template), image)
     except TooLong:
         return "too-long"
+    if not isinstance(found, InvalidReply):
+        return found
+    if isinstance(found, CutOff | Contradiction):
+        return "invalid-reply"
     try:
-        return parse(text, limits)
-    except Contradiction:
+        _, found = asked(repair_prompt(template, text, str(found)), None)
+    except TooLong:
         counts[INVALID] += 1
         return "invalid-reply"
-    except InvalidReply as error:
-        counts[INVALID] += 1
-        repair = repair_prompt(template, text, str(error))
-    try:
-        found = parse(asked(repair, None), limits)
-    except (InvalidReply, TooLong):
-        counts[INVALID] += 1
+    if isinstance(found, InvalidReply):
         return "invalid-reply"
     counts[REPAIRED] = 1
     return found

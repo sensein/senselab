@@ -334,10 +334,21 @@ def test_two_invalid_replies_are_an_absence_never_a_description(second: str | Ex
 
 
 @logic
-def test_a_reply_cut_off_at_the_token_limit_is_counted() -> None:
-    """The provenance tells a reply that ran into the limit from one the model ended itself."""
-    result = _described(_Canned(describe.Reply('{"layout": "si', cut_off=True), GOOD))
-    assert _counts(result) == {"invalid_replies": 1, "repaired": 1, "cut_off": 1}
+@pytest.mark.parametrize("text", ['{"layout": "si', GOOD[:-1], GOOD], ids=["early", "late", "whole"])
+def test_a_reply_cut_off_at_the_token_limit_is_absent_without_a_repair(text: str) -> None:
+    """What was cut is not in the text, so a correction would invent it; the provenance says it was cut off."""
+    model = _Canned(describe.Reply(text, cut_off=True), GOOD)
+    result = _described(model)
+    assert len(model.asked) == 1 and _counts(result) == {"invalid_replies": 1, "repaired": 0, "cut_off": 1}
+    assert {form["cause"] for form in result["outputs"].values()} == {"invalid-reply"}
+
+
+@logic
+def test_a_correction_cut_off_at_the_token_limit_is_absent() -> None:
+    """The reply to the repair is held to the same rule."""
+    result = _described(_Canned("{broken", describe.Reply(GOOD, cut_off=True)))
+    assert _counts(result) == {"invalid_replies": 2, "repaired": 0, "cut_off": 1}
+    assert {form["cause"] for form in result["outputs"].values()} == {"invalid-reply"}
 
 
 @logic

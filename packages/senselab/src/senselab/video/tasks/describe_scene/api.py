@@ -70,7 +70,7 @@ class DescribeSceneParams(TaskParams):
     max_new_tokens: int = Field(
         default_factory=lambda: packaged_settings().max_new_tokens,
         ge=1,
-        description="The most tokens a reply may take; a reply cut off is invalid.",
+        description="The most tokens a reply may take; a reply cut off there is invalid.",
     )
     max_tiles: int = Field(
         default_factory=lambda: packaged_settings().max_tiles,
@@ -101,10 +101,13 @@ class DescribeScene:
     `setting.<value>`, `background_type.<value>`, `lighting.<value>`, `head_framing.<value>` and
     `distraction.<value>`. `notes` is the model's remark in one sentence. So the mean of a flag over frames
     (`signal.summarize`) is the fraction of frames that show it. The values are the model's judgement and carry no
-    confidence. A reply that is not valid is sent back once for correction, unless it lists more tiles than it counts;
-    a frame with no valid reply is `Absent` (`invalid-reply`) in every output, never filled in, and one the model
-    refuses as too long is `too-long`. A valid reply without a remark leaves `notes` `Absent` (`not-stated`). The
-    counts of invalid, repaired and cut-off replies are in the result's provenance.
+    confidence. A reply that is not valid is sent back once for correction, unless it was cut off at `max_new_tokens`
+    or lists more tiles than it counts; a frame with no valid reply is `Absent` (`invalid-reply`) in every output,
+    never filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`
+    `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies are in the result's provenance.
+
+    On a GPU `transformers` does not give the same reply in every run: with `Qwen/Qwen3-VL-4B-Instruct` on an H100, 10
+    of 16 frames chosen near ties changed in four runs, 4 of them in more than the remark.
     """
 
     inputs = {"video": Video}

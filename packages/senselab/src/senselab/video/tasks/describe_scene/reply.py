@@ -53,6 +53,10 @@ def limits_of(params: Mapping[str, Any]) -> Limits:
     return Limits(int(params["max_tiles"]), int(params["max_notes_chars"]))
 
 
+class CutOff(InvalidReply):
+    """A reply that ended at the token limit; what it lacks is not in its text."""
+
+
 class Contradiction(InvalidReply):
     """A reply at odds with itself: only the frame could tell which part is right, so its text cannot be corrected."""
 
@@ -154,7 +158,7 @@ def _check_tiles(value: object) -> None:
 
 
 def _check_broken(body: str) -> None:
-    """Refuse a reply that is no JSON, such as a cut-off one, when its text shows more tiles than it counts.
+    """Refuse a reply that is no JSON when its text shows more tiles than it counts.
 
     A tile is seen by its keys; inside a JSON text their quotes are escaped, so a remark that names them is no tile.
     """
