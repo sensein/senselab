@@ -1,0 +1,8 @@
+# Defaults of labels.floor_transfers and labels.overlaps, in seconds.
+
+# A floor transfer offset closer to 0 than this is neither a gap nor an overlap.
+no_gap_no_overlap_s: 0.05
+# An overlap that starts within this of the end of the speech it overlaps is not competitive.
+terminal_window_s: 0.5
+# The speaker overlapped yields when they stop within this of the overlap's start.
+yield_window_s: 2.0
