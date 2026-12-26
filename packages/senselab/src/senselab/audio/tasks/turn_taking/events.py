@@ -84,19 +84,19 @@ class TurnTakingEventsParams(TaskParams):
 class TurnTakingEvents:
     """Read the frames of `audio.turn_taking` where a dyad's turns, interpausal units and backchannels say to.
 
-    `turns`, `ipus` (stretches of one speaker's speech between pauses) and `backchannels` are labelled by speaker as
+    `turns`, `ipus` (stretches of one speaker's speech between pauses) and `backchannels` are labeled by speaker as
     the frames' columns are; rows of other labels are left out. A backchannel listed in `ipus` too is the unit of the
     same label and times, and is not part of the floor. A reading the frames do not cover is missing (NaN).
 
-    - `shifts`: one row per pair of consecutive turns of different speakers, labelled by the next speaker, between the
+    - `shifts`: one row per pair of consecutive turns of different speakers, labeled by the next speaker, between the
       first's end and the second's onset; the floor changes at the row's start. `gap` is negative in an overlap;
       `p_now_mean` and `p_future_mean` average the next speaker's projection over the window before the change,
       `p_now_at_change` reads it there; `projected` is 1 when `p_now_mean` is above `shift_threshold`; `lead` is how
       long `p_now` had stayed above it.
-    - `pauses`: one row per mutual silence, labelled by the speaker who spoke last. `shift` is 1 when the other speaks
+    - `pauses`: one row per mutual silence, labeled by the speaker who spoke last. `shift` is 1 when the other speaks
       next; `p_shift` is the other's mean `p_now` early in the pause; `projected_shift` calls it at `shift_threshold`
       and `correct` compares the two; `with_backchannel` is 1 when a backchannel is heard in it.
-    - `opportunities`: the frames where a listener's `p_bc` peaks, labelled by the listener, with the row of
+    - `opportunities`: the frames where a listener's `p_bc` peaks, labeled by the listener, with the row of
       `backchannels` that answered it (`answered_by`). `Absent` when the frames hold no `p_bc`.
     - `backchannels`: the given ones with `p_bc_at_onset` and the row of `opportunities` each `answers`, at most one
       each way, earliest first.
