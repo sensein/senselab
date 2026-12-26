@@ -2364,14 +2364,18 @@ times, so its face is about 200 pixels wide. The mean of 120 of the camera that 
 - The call with a shared screen allows 10 pixels a side at half size, chosen: it holds the border inset, codec blur and the
   rounding of the analysis scale.
 
-### The memory of affect by length
+### The memory of affect by length and shape
 
-`MEMORY_MINUTES` 3, 15, 30 and 60: a constant shows as four equal peaks, and growth that levels off, as the file reader's
+`MEMORY_RUNS`. The first four are two tiles of the call for 3, 15, 30 and 60 minutes: a constant shows as four equal peaks, and growth that levels off, as the file reader's
 chunks do, differs from growth by row. Each length runs in a process of its own, because a peak never falls. The packets of
 one 4.5 s call are repeated, so the content is the same at each length; both cameras stay on, as rows and crops need faces.
-The video has 10 frames a second and affect reads its packaged 2, so an hour is 7200 frames and 14400 tiles, each with a
+The video has 10 frames a second and affect reads its packaged 2, so an hour of the call is 7200 frames and 14400 tiles, each with a
 face. Rows grow with the frames analysed and the tiles, and the reader's chunks with the size of the file, so both are
-written down. `MEMORY_EVERY` 10 gives a figure for each 160 tiles, 90 in an hour. No figure has a bound. The 7200 s a process
+written down. The other four run for 3 minutes, as length did not change the GPU's figure: an upright phone video of 720 x
+1280 as one whole frame, which `tile_width` makes 480 x 854, 3.2 times the pixels of a tile of the call; the same with
+`batch_size` 64, which `batch_pixels` still holds to 5 tiles in a pass; a whole frame at `tile_width` 1280, where a pass is
+2 tiles; and tiles of two sizes, which do not share a pass. They show whether the GPU's figure follows `batch_pixels` alone.
+Not yet measured on a GPU. `MEMORY_EVERY` 10 gives a figure for each 160 tiles, 90 in an hour. No figure has a bound. The 7200 s a process
 may take is a hang cap: 1.x's worker, start included, took 11.2 s for 45 frames on an H100 (job 34672586), which puts an hour
 below 30 minutes.
 
@@ -2463,7 +2467,8 @@ reports on its transfers.
 
 3 hours, 8 CPUs, and 32 GB (CPU) or 64 GB (GPU), with 1800 s a test, are the requests of `step-video-embeddings.sh`, taken
 as a **placeholder**: the CPU run fits them. On the GPU tier the tests took 15 minutes (job 34672586), and the memory of affect at
-four lengths, 108 minutes of video, adds at most 54 minutes by the rate above, so 3 hours hold both. That step has a cap of
+four lengths, 108 minutes of video, adds at most 54 minutes by the rate above, and the four shapes, 12 minutes, at most 20
+by their pixels, so 3 hours hold both. That step has a cap of
 7200 s and runs after the tests even when one failed, since its figures do not depend on them.
 
 ## scripts/data/license_policy.yaml (facial analysis)
