@@ -6,7 +6,7 @@ from importlib import resources
 from pydantic import Field
 from senselab_core.kernel.declare import DeclaredParams
 
-from senselab.video.settings import packaged
+from senselab.video.tasks.packaged import video_settings
 
 SETTINGS_FORMAT = "facial-affect-settings@1.0"
 SETTINGS_SOURCE = "video/data/facial_affect.yaml"
@@ -26,4 +26,4 @@ class AffectSettings(DeclaredParams):
 def packaged_settings() -> AffectSettings:
     """Return the packaged settings."""
     source = resources.files("senselab").joinpath("video", "data", "facial_affect.yaml")
-    return packaged(source, SETTINGS_FORMAT, AffectSettings)
+    return video_settings(source, SETTINGS_FORMAT, AffectSettings)

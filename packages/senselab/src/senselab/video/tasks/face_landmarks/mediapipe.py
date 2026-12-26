@@ -19,7 +19,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.tile_frames import Sample, Sampling, each
+from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
 WORKER_MODULE = "senselab.video.tasks.face_landmarks.mediapipe"
 RELEASE = "0.10.33"
@@ -262,7 +262,7 @@ class _Tracks:
         self._before: dict[Any, numpy.ndarray] = {}
         self._last_ms = -1
         self._frame_ns = -1
-        self.rows: list[list[float]] = []
+        self.rows = Rows()
 
     def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Track the face of one tile in one frame; a frame's time is at least 1 ms after the one before."""
@@ -273,7 +273,7 @@ class _Tracks:
             self._frame_ns = sample.start_ns
             self._last_ms = max(round(1000 * sample.start_ns / NS_PER_S), self._last_ms + 1)
         faces = self._held[key].detect(pixels, self._last_ms)
-        self.rows.append(values_of(faces, self._motion(key, pixels)))
+        self.rows.add(values_of(faces, self._motion(key, pixels)))
 
     def _motion(self, key: object, pixels: numpy.ndarray) -> float:
         """Return the mean absolute change in brightness, 0 to 1, since the last frame of `key`; NaN for its first."""

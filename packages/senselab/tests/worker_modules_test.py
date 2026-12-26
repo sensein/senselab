@@ -22,6 +22,7 @@ IMPORT_NAMES = {
     "pyannote_audio": "pyannote",
     "praat_parselmouth": "parselmouth",
     "nemo_toolkit": "nemo",
+    "pillow": "PIL",
     "opencv_python_headless": "cv2",
     "py_feat": "feat",
 }

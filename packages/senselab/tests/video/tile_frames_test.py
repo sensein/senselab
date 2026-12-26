@@ -9,7 +9,7 @@ from senselab.video import tile_frames
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.wire import wire_form
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
-from senselab_worker.faults import UnsupportedInput
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 pytestmark = pytest.mark.logic
 STEP = 1_000_000_000 // AVI_FPS
@@ -48,13 +48,13 @@ def test_each_tile_is_read_at_the_rate_during_its_rows_alone() -> None:
 def test_a_row_lasts_until_the_next_analysed_frame_or_its_tile_ends() -> None:
     """Rows of one tile do not overlap, and none outlasts the tile or the video."""
     _, found = _read(_tiles(("T0", (0, 5 * STEP), (0, 0, 8, 8))), "25/2")
-    assert [(s.start_ns // STEP, s.end_ns // STEP) for s in found.samples] == [(0, 2), (2, 4), (4, 5)]
+    assert (found.spans() // STEP).tolist() == [[0, 2], [2, 4], [4, 5]]
 
 
 def test_the_videos_own_rate_gives_each_frame_once() -> None:
     """Every frame is a sample, a frame's step long."""
     _, found = _read(_tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8))), str(AVI_FPS))
-    assert [s.start_ns // STEP for s in found.samples] == list(range(10)) and found.step_ns == STEP
+    assert (found.spans()[:, 0] // STEP).tolist() == list(range(10)) and found.step_ns == STEP
 
 
 @pytest.mark.parametrize("fps", ["8", "10", "100"])
@@ -68,7 +68,7 @@ def test_a_rate_that_does_not_divide_the_frame_rate_is_refused(fps: str) -> None
 def test_with_no_rate_it_is_the_fastest_divisor_the_settings_allow(most: float, stride: int) -> None:
     """At most 8 of 25 frames per second is every fourth; at most the video's own rate or more is every frame."""
     _, found = _read(_tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8))), None, most=most)
-    assert [s.start_ns // STEP for s in found.samples] == list(range(0, 10, stride))
+    assert (found.spans()[:, 0] // STEP).tolist() == list(range(0, 10, stride))
     assert found.step_ns == stride * STEP
 
 
@@ -93,19 +93,36 @@ def test_a_video_whose_times_tell_no_rate_is_refused_with_and_without_one() -> N
 def test_a_video_shorter_than_a_period_is_analysed_at_its_first_frame() -> None:
     """Three frames at one frame per second still give the first."""
     _, found = _read(_tiles(("T0", (0, 3 * STEP), (0, 0, 8, 8))), "1", frames=3)
-    assert [(s.start_ns, s.end_ns) for s in found.samples] == [(0, 3 * STEP)]
+    assert found.spans().tolist() == [[0, 3 * STEP]]
 
 
 def test_no_tile_and_a_tile_past_the_end_give_no_sample() -> None:
     """With nothing on screen no frame is read, and no row says one was."""
     for tiles in (_tiles(), _tiles(("T0", (100 * STEP, 101 * STEP), (0, 0, 8, 8)))):
         crops, found = _read(tiles, "5")
-        assert crops == [] and found.samples == []
+        assert crops == [] and found.tiles == []
 
 
 def test_frames_are_scaled_so_that_the_widest_tile_has_the_asked_width() -> None:
     """A 16-pixel tile read at 8 halves the frame; a narrower one beside it keeps the same scale; none is enlarged."""
     tiles = _tiles(("T0", (0, STEP), (0, 0, 16, 16)), ("T1", (0, STEP), (0, 0, 8, 8)))
-    crops, found = _read(tiles, str(AVI_FPS), width=8)
-    assert [shape for _, _, shape in crops] == [(8, 8, 3), (4, 4, 3)] and found.scale == 0.5
-    assert _read(tiles, str(AVI_FPS), width=640)[1].scale == 1.0
+    crops, _ = _read(tiles, str(AVI_FPS), width=8)
+    assert [shape for _, _, shape in crops] == [(8, 8, 3), (4, 4, 3)]
+    assert [shape for _, _, shape in _read(tiles, str(AVI_FPS), width=640)[0]] == [(16, 16, 3), (8, 8, 3)]
+
+
+def test_a_video_that_ends_before_its_index_does_is_a_content_fault() -> None:
+    """The timeline says ten frames and the pass shows six: the rows of the rest are not left out unsaid."""
+
+    class Short(StubFrames):
+        def timeline(self, video: Any) -> Any:  # noqa: ANN401, ARG002
+            return super().timeline(_video(10))
+
+    with pytest.raises(ContentFault, match="ends after 6 of the 10 frames"):
+        tile_frames.each(
+            Short(),
+            _video(6),
+            _tiles(("T0", (0, 10 * STEP), (0, 0, 8, 8))),
+            tile_frames.Sampling(str(AVI_FPS), 8.0, 640),
+            lambda *_: None,
+        )

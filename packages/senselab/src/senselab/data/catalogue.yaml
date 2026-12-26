@@ -284,6 +284,17 @@ entries:
     source: Qwen/Qwen3-Omni-30B-A3B-Instruct README.md at 26291f793822fb6be9555850f06dfe95f2d7e695 (license other, license_name apache-2.0; the repository ships no license file)
     verified: {date: 2026-12-22, how: hf-card}
     gated: false
+- id: Qwen/Qwen3-VL-4B-Instruct
+  revision: ebb281ec70b05090aa6165b016eac8ec08e71b17
+  tasks: [video.describe_scene]
+  backends: [transformers, vllm]
+  stacks: [transformers, vllm]
+  default_for: [video.describe_scene]
+  license:
+    expression: Apache-2.0
+    source: Qwen/Qwen3-VL-4B-Instruct README.md at ebb281ec70b05090aa6165b016eac8ec08e71b17 (license apache-2.0; the repository ships no license file)
+    verified: {date: 2026-12-26, how: hf-card}
+    gated: false
 - id: litert-community/MediaPipe-FaceLandmarker
   revision: cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1
   tasks: [video.face_landmarks]

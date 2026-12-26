@@ -20,6 +20,8 @@ from senselab.signal.tasks import series
 WORKER_MODULE = "senselab.video.tasks.gaze"
 READS = ("head_pitch", "head_yaw", "eye_horizontal", "eye_vertical")
 """The columns of `faces` the gaze is made from."""
+READ_UNITS = ("deg", "deg", "1", "1")
+"""The unit of each of `READS`."""
 _SETTINGS_FILE = "video/data/gaze.yaml"
 _SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "gaze.yaml")
 
@@ -49,7 +51,13 @@ class GazeParams(TaskParams):
     )
 
 
-@task(name="video.gaze", version="1", kind="transform", data_sources=(_SETTINGS_FILE,))
+@task(
+    name="video.gaze",
+    version="1",
+    kind="transform",
+    data_sources=(_SETTINGS_FILE,),
+    input_forms={"faces": "senselab.video.tasks.forms:posed"},
+)
 class Gaze:
     """Estimate where each face looks, from head pose and iris offset, and score how near that is to the camera.
 

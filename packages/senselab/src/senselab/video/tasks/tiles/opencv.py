@@ -13,7 +13,7 @@ import numpy
 from senselab_worker.fake import injected
 
 from senselab.item_faults import per_item
-from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline
+from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, gray
 from senselab.multimodal.frames import load as frame_reader
 from senselab.video.tasks.tiles.gutters import (
     Rect,
@@ -110,10 +110,14 @@ def sampled(line: Timeline, count: int, margin: float) -> numpy.ndarray:
 def _read(state: State, video: Mapping[str, Any], line: Timeline, indices: numpy.ndarray, width: int) -> Frames:
     """Return the gray frames at `indices`, scaled down to `width` pixels across."""
     held: list[numpy.ndarray] = []
-    scale = min(1.0, width / state.frames.size(video)[0])
-    state.frames.scan(
-        video, line, indices, lambda _, pixels: held.append(pixels), layout="gray", scale=scale, sparse=True
-    )
+    size = state.frames.size(video)
+    long_side = max(size) * min(1.0, width / size[0])
+
+    def see(_: int, __: int, frame: Any) -> bool:  # noqa: ANN401 - a frame reader's `See`
+        held.append(gray(frame, long_side))
+        return True
+
+    state.frames.visit_at(video, see, line, indices)
     return held
 
 

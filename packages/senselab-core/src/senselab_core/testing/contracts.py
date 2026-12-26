@@ -43,15 +43,18 @@ from senselab_worker.faults import FaultClass, UnsupportedInput
 from senselab_worker.files import OUTPUT_DIR_KEY
 from senselab_worker.units import NS_PER_S
 
-from senselab_core.kernel._base import thawed
+from senselab_core.kernel._base import Frozen, thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
+    PROBE_KEY,
     BackendSpec,
     Registry,
     TaskParams,
     TaskSpec,
     backend_label,
+    kernel_types,
+    list_item,
 )
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, TranscriptNode, Trials
@@ -183,6 +186,9 @@ def _video(item: str, port: str) -> dict[str, Any]:
     return contract_video(item, port, _digits(item, port))
 
 
+_DIGIT_VALUES = 16**4  # `_digits` is four hex digits: 0 .. _DIGIT_VALUES - 1
+
+
 def _digits(item: str, port: str) -> int:
     return int(identity_digest("contract-probe@1", [item, port])[:4], 16)
 
@@ -201,6 +207,8 @@ def _recording_audio(inputs: dict[str, Any], types: Mapping[str, str], item: str
     return {p: _audio(item, p, frames) if types[p] == "Audio" else v for p, v in inputs.items()}
 
 
+CONTRACT_SPAN_NS = 1_000_000_000  # invariant: the generated intervals and events lie within one second
+CONTRACT_TIMES_NS = (100_000_000, 900_000_000)  # invariant: where an item sets a boundary, inside the span
 CONTRACT_STEP_NS = 1  # invariant: a nanosecond grid holds any time a contract value carries
 TRANSCRIPT_PORT = "transcript"
 """The port whose contract transcript has the text the contract `TextSpans` are over; others add a digit of the port."""
@@ -233,13 +241,19 @@ def _transcript(item: str, port: str) -> dict[str, Any]:
     )
 
 
+def _spread_time(item: str, port: str) -> int:
+    """Return a time inside `CONTRACT_TIMES_NS`, spread over all of it by the item and port."""
+    low, high = CONTRACT_TIMES_NS
+    return low + _digits(item, port) * ((high - low) // _DIGIT_VALUES)
+
+
 def _intervals(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of two speaker turns with one value column, their boundary set by the item and port."""
-    cut = 400_000_000 + _digits(item, port) % 200_000_000
+    cut = _spread_time(item, port)
     return wire_form(
         Intervals(
             start_ns=[0, cut],
-            end_ns=[cut, 1_000_000_000],
+            end_ns=[cut, CONTRACT_SPAN_NS],
             label=numpy.array(["spk0", "spk1"]),
             clock_id="contract-clock",
             time_step_ns=CONTRACT_STEP_NS,
@@ -252,10 +266,10 @@ def _intervals(item: str, port: str) -> dict[str, Any]:
 
 def _events(item: str, port: str) -> dict[str, Any]:
     """Return the wire form of two labelled instants, the first set by the item and port."""
-    first = 100_000_000 + _digits(item, port) % 200_000_000
+    first = _spread_time(item, port)
     return wire_form(
         Events(
-            time_ns=numpy.array([first, 700_000_000], dtype=numpy.int64),
+            time_ns=numpy.array([first, CONTRACT_SPAN_NS], dtype=numpy.int64),
             label=numpy.array(["spk0", "spk1"]),
             value=None,
             clock_id="contract-clock",
@@ -333,25 +347,47 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
 """Per input port type, the wire value `content_fault_isolated` sends for an item id and port."""
 
 
-def _posed(turns: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return the wire form of `turns` (`_intervals`) with the pose and eye columns of a face in each."""
-    names = ("head_pitch", "head_yaw", "eye_horizontal", "eye_vertical")
-    return {
-        **turns,
-        "value_names": names,
-        "value_units": ("deg", "deg", "1", "1"),
-        "values": numpy.repeat(turns["values"], len(names), axis=1) / 10,
-    }
+def _kernel(value: object) -> object:
+    """Return the kernel value of a wire form, any other value as it is."""
+    return from_wire_form(value) if isinstance(value, Mapping) and "format" in value else value
 
 
-PORT_FORMS: Mapping[str, Callable[[Any], object]] = {"video.gaze.faces": _posed}
-"""By `<task>.<port>`, what a port that takes only some values of its type makes of the type's contract value."""
+def _wire(value: object) -> object:
+    """Return the wire form of a kernel value, any other value as it is."""
+    return wire_form(value) if isinstance(value, Frozen) else value
 
 
-def _formed(task: TaskSpec, port: str, value: object) -> object:
-    """Return the contract `value` of `port` in the form `task` takes there (`PORT_FORMS`)."""
-    form = PORT_FORMS.get(f"{task.name}.{port}")
-    return value if form is None else form(value)
+class InputFormError(TypeError):
+    """A task's input form (`TaskSpec.input_forms`) returns other than one value of its port's type for one input."""
+
+
+def _formed(task: TaskSpec, port: str, kind: str, value: Any) -> Any:  # noqa: ANN401 - a wire form or a list of them
+    """Return the wire `value` of `port`, of type `kind`, in the form `task` declares for it (`TaskSpec.input_forms`).
+
+    An element of a list port that accepts absences (`TaskSpec.absent`) may be `Absent`.
+
+    Raises:
+        InputFormError: the form's value is not of type `kind`, or two calls on `value` differ.
+    """
+    if port not in task.input_forms:
+        return value
+    form = task.input_forms[port]
+    module, _, function = form.partition(":")
+    make = getattr(importlib.import_module(module), function)
+    element = list_item(kind)
+    decoded = [_kernel(v) for v in value] if element else _kernel(value)
+    made = [make(decoded) for _ in range(2)]
+    expected: tuple[type, ...] = (kernel_types().get(element or kind, type(decoded)),)
+    if element and task.absent.get(port) == "accept":
+        expected = (*expected, Absent)
+    found = made[0] if element else [made[0]]
+    where = f"{task.name}: input form {form} of port {port!r}"
+    if not isinstance(found, list) or not all(isinstance(v, expected) for v in found):
+        raise InputFormError(f"{where} returned {type(made[0]).__name__}, not {kind}")
+    wired = [[_wire(v) for v in m] if element else _wire(m) for m in made]
+    if _comparable(wired[0]) != _comparable(wired[1]):
+        raise InputFormError(f"{where} returned two values for one input; a form is deterministic")
+    return wired[0]
 
 
 SERIES_TYPES = ("RegularSeries", "Sequenced")
@@ -484,15 +520,11 @@ def _batch_items(
             return contract_video(f"i{i}", port, _digits(f"i{i}", port), -(-min_frame_px // VIDEO_ALIGN) * VIDEO_ALIGN)
         return WIRE_INPUTS[kind](f"i{i}", port)
 
-    return [
-        {
-            "id": f"i{i}",
-            "inputs": _on_one_clock(
-                _recording_audio({p: _formed(task, p, value(i, p, kind)) for p, kind in types.items()}, types, f"i{i}")
-            ),
-        }
+    generated = {
+        f"i{i}": _recording_audio({port: value(i, port, kind) for port, kind in types.items()}, types, f"i{i}")
         for i in range(count)
-    ]
+    }
+    return _formed_items(task, types, generated)
 
 
 def _not_requested(value: object) -> bool:
@@ -546,9 +578,6 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
                 assert found.agree, f"{where} differs from its result alone at {found.paths}"
 
 
-PROBE_KEY = "contract_probe"
-"""The `json_schema_extra` key under which a param declares the sample value contract cases build it with."""
-
 SLICE_PROBES: Mapping[str, Any] = {"dataset.fitted.peaks.{profile}": {"prominence": 0.0}}
 """The sample value of each declared profile slice, by its declared name, that contract requests carry."""
 
@@ -561,10 +590,9 @@ def probe_params(task: TaskSpec) -> TaskParams:
     """
     probes: dict[str, Any] = {}
     for name, field in task.params.model_fields.items():
-        extra = field.json_schema_extra if isinstance(field.json_schema_extra, dict) else {}
-        if PROBE_KEY in extra:
-            probes[name] = extra[PROBE_KEY]
-        else:
+        try:
+            probes[name] = task.params.contract_sample(name)
+        except KeyError:
             assert not field.is_required(), f"required param {name!r} of {task.name!r} declares no {PROBE_KEY!r} sample"
     return task.params.model_validate(probes)
 
@@ -864,17 +892,38 @@ def contract_items(
 
     A port is of the type `backend` reads it as (`BackendSpec.inputs_for`). An item with one anchored recording has
     every other input on the recording's clock, as inputs of one recording are; an audio beside a video lasts as long
-    as the video (`_recording_audio`).
+    as the video (`_recording_audio`). Each input is then in the form its port declares (`TaskSpec.input_forms`).
     """
     types = task.inputs if backend is None else backend.inputs_for(task)
     missing = sorted(set(types.values()) - set(WIRE_INPUTS))
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
-    items = []
-    for i in ids:
-        formed = {port: _formed(task, port, WIRE_INPUTS[t](i, port)) for port, t in types.items()}
-        inputs = _recording_audio(formed, types, i)
-        items.append({"id": i, "inputs": _on_one_clock(inputs)})
-    return items
+    generated = [_recording_audio({port: WIRE_INPUTS[t](i, port) for port, t in types.items()}, types, i) for i in ids]
+    return _formed_items(task, types, dict(zip(ids, generated, strict=True)))
+
+
+def _formed_items(
+    task: TaskSpec, types: Mapping[str, str], generated: Mapping[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return an item per id of `generated` with each input in its declared form, on one clock (`_on_one_clock`).
+
+    Raises:
+        InputFormError: as `_formed`, or a form collapses items whose generated values differ to one value.
+    """
+    formed = {i: {p: _formed(task, p, types[p], v) for p, v in inputs.items()} for i, inputs in generated.items()}
+    for port in sorted(task.input_forms.keys() & types.keys()):
+        before = {_fingerprint(inputs[port]) for inputs in generated.values()}
+        after = {_fingerprint(inputs[port]) for inputs in formed.values()}
+        if len(before) > 1 and len(after) == 1:
+            raise InputFormError(
+                f"{task.name}: input form {task.input_forms[port]} of port {port!r} made {len(before)} distinct "
+                f"inputs {len(after)} values; a form keeps items apart"
+            )
+    return [{"id": i, "inputs": _on_one_clock(inputs)} for i, inputs in formed.items()]
+
+
+def _fingerprint(value: object) -> str:
+    """Return a string equal for two wire values exactly when they compare equal (`_comparable`)."""
+    return json.dumps(_comparable(value), sort_keys=True, default=repr)
 
 
 def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
@@ -902,7 +951,8 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
     """Run the backend on audio and on accelerometry: each output `like` a series is of its input's class.
 
     A class the task names as one it does not take (`UnsupportedInput`) is skipped; any other fault is a failure, and
-    the task must take at least one class. The accelerometry source is 1 kHz, above twice any probe cutoff.
+    the task must take at least one class. The accelerometry source is 1 kHz, above twice any probe cutoff; it and the
+    audio are sent as they are, every other input in its declared form.
     """
     from senselab_core.testing.synth import accelerometry  # noqa: PLC0415 - synth imports the runtime
 
@@ -918,7 +968,7 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
             for name, source in sources.items():
                 kind = type(from_wire_form(source))
                 clock = from_wire_form(source).anchor.clock_id  # type: ignore[attr-defined]
-                inputs = {p: _retargeted(WIRE_INPUTS[t]("a", p), clock) for p, t in types.items()}
+                inputs = {p: _retargeted(_formed(task, p, t, WIRE_INPUTS[t]("a", p)), clock) for p, t in types.items()}
                 [result] = w.run([{"id": "a", "inputs": {**inputs, in_port: source}}], params)
                 if "outputs" not in result:
                     assert result["error"]["type"] == UnsupportedInput.__name__, f"{name}: {result}"
@@ -943,8 +993,8 @@ def _input_below_minimum(task: TaskSpec, backend: BackendSpec) -> None:
     assert minimum > 1, f"min_input_ns {backend.min_input_ns} is under two samples at {AUDIO_RATE} Hz"
 
     def item(frames: int) -> dict[str, Any]:
-        inputs = {p: WIRE_INPUTS[t]("a", p) for p, t in types.items()}
-        return {"id": "a", "inputs": inputs | {p: _audio("a", p, frames) for p in ports}}
+        made = {p: _audio("a", p, frames) if p in ports else WIRE_INPUTS[t]("a", p) for p, t in types.items()}
+        return {"id": "a", "inputs": {p: _formed(task, p, types[p], v) for p, v in made.items()}}
 
     params = probe_request(task, backend)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:

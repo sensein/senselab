@@ -6,7 +6,7 @@ from importlib import resources
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import DeclaredParams
 
-from senselab.video.settings import packaged
+from senselab.video.tasks.packaged import video_settings
 
 SETTINGS_FORMAT = "tiles-settings@1.0"
 SETTINGS_SOURCE = "video/data/tiles.yaml"
@@ -67,4 +67,4 @@ class TilesSettings(DeclaredParams):
 def packaged_settings() -> TilesSettings:
     """Return the packaged settings."""
     source = resources.files("senselab").joinpath("video", "data", "tiles.yaml")
-    return packaged(source, SETTINGS_FORMAT, TilesSettings)
+    return video_settings(source, SETTINGS_FORMAT, TilesSettings)

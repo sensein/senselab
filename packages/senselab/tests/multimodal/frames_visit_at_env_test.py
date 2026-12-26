@@ -1,4 +1,4 @@
-"""`multimodal.frames.PyAvFrames.scan` in the env of `video.tiles`, against the stub reader on the same files."""
+"""`multimodal.frames.PyAvFrames.visit_at` in the env of `video.tiles`, against the stub reader on the same files."""
 
 import pickle
 import subprocess
@@ -23,32 +23,36 @@ pytestmark = pytest.mark.env
 
 STEP = 1_000_000_000 // AVI_FPS
 FRAMES = 12
-SCAN = """
+VISIT = """
 import pickle
 import shutil
 import sys
 from pathlib import Path
 
 import numpy
-from senselab.multimodal.frames import PyAvFrames
+from senselab.multimodal.frames import PyAvFrames, gray, rgb
 from senselab_worker.faults import ContentFault
 
 engine, answers = PyAvFrames(), []
-for video, indices, more, replacement in pickle.loads(Path(sys.argv[1]).read_bytes()):
+for video, indices, long_side, replacement in pickle.loads(Path(sys.argv[1]).read_bytes()):
     found = {}
+
+    def see(index, t, frame):
+        found[index, t] = rgb(frame), gray(frame, long_side)
+        return True
+
     try:
         size, line = engine.size(video), engine.timeline(video)
         if replacement:
             shutil.copyfile(replacement, video["source"])
-        engine.scan(video, line, numpy.array(indices, dtype=numpy.int64), found.__setitem__, **more)
+        engine.visit_at(video, see, line, numpy.array(indices, dtype=numpy.int64))
         answers.append((size, found))
     except ContentFault as fault:
         answers.append(str(fault))
 Path(sys.argv[2]).write_bytes(pickle.dumps(answers))
 """
-"""Answers each `(video, positions, options, replacement)` with the video's size and its frames by position, or a fault.
-
-`replacement` is a file copied over the video once its timeline is read."""
+"""Answers each `(video, positions, long side of the gray, replacement)` with the video's size and its frames by position
+and time, or a fault. `replacement` is a file copied over the video once its timeline is read."""
 ROOT = """
 import pickle
 import sys
@@ -88,35 +92,34 @@ def _clip(in_env: InEnv, video: dict[str, Any], span: tuple[int, int]) -> dict[s
 
 
 def test_pyav_gives_the_frames_the_stub_reads(in_env: InEnv, tmp_path: Path) -> None:
-    """Of a video and of a clip, in order or by seeking: each position once, ascending, with the frame's pixels.
+    """Of a video and of a clip: each position once, ascending, with its time on the item's clock and its pixels.
 
     The stub gives a frame's rows as the file stores them, the last one first.
     """
     video = wire_form(synth_video(tmp_path / "v.avi", frames=FRAMES, seed=5))
     clip = _clip(in_env, video, (3 * STEP, 9 * STEP))
-    asked = [(v, at, {"sparse": s}, None) for v, at in ((video, [9, 2, 2, 5]), (clip, [0, 5])) for s in (False, True)]
     pixels = StubFrames().pixels(video, numpy.arange(FRAMES))[:, ::-1]
-    given = [([2, 5, 9], [2, 5, 9])] * 2 + [([0, 5], [3, 8])] * 2
-    for (_, found), (positions, expected) in zip(in_env(SCAN, asked), given, strict=True):
-        assert list(found) == positions
-        assert numpy.array_equal(numpy.stack(list(found.values())), pixels[expected])
+    answers = in_env(VISIT, [(video, [9, 2, 2, 5], None, None), (clip, [0, 5], None, None)])
+    for (_, found), (positions, expected) in zip(answers, [([2, 5, 9], [2, 5, 9]), ([0, 5], [3, 8])], strict=True):
+        assert list(found) == [(i, i * STEP) for i in positions]
+        assert numpy.array_equal(numpy.stack([seen for seen, _ in found.values()]), pixels[expected])
 
 
-def test_pyav_scales_reads_gray_and_reads_nothing_when_asked_nothing(in_env: InEnv, tmp_path: Path) -> None:
-    """A scale halves the 16-pixel sides; gray frames have no channel axis; no position, no frame."""
+def test_pyav_reads_gray_reduced_and_shows_nothing_when_asked_nothing(in_env: InEnv, tmp_path: Path) -> None:
+    """A gray frame has no channel axis and is reduced to even sides; no position, no frame."""
     video = wire_form(synth_video(tmp_path / "v.avi", frames=FRAMES, seed=5))
-    options: list[dict[str, Any]] = [{"scale": 0.5}, {"scale": 0.5, "layout": "gray"}, {"layout": "gray"}]
-    *read, (size, nothing) = in_env(SCAN, [*((video, [0], more, None) for more in options), (video, [], {}, None)])
-    assert [found[0].shape for _, found in read] == [(8, 8, 3), (8, 8), (16, 16)]
-    assert {found[0].dtype for _, found in read} == {numpy.dtype(numpy.uint8)}
+    [(size, one), (_, half), (_, nothing)] = in_env(
+        VISIT, [(video, [0], None, None), (video, [0], 8.9, None), (video, [], None, None)]
+    )
     assert size == (16, 16) and nothing == {}
+    assert [seen.shape for _, seen in (one[0, 0], half[0, 0])] == [(16, 16), (8, 8)]
+    assert one[0, 0][1].dtype == numpy.uint8
 
 
 def test_pyav_refuses_a_position_past_the_end_and_a_file_that_changed(in_env: InEnv, tmp_path: Path) -> None:
     """Both are content faults, the second when other bytes are at the path after the timeline was read."""
     video = wire_form(synth_video(tmp_path / "v.avi", frames=FRAMES, seed=1))
     synth_video(tmp_path / "other.avi", frames=FRAMES, seed=2)
-    past = [(video, [FRAMES], {"sparse": sparse}, None) for sparse in (False, True)]
-    *ends, changed = in_env(SCAN, [*past, (video, [0], {}, str(tmp_path / "other.avi"))])
-    assert all(isinstance(fault, str) and f"holds {FRAMES} frames" in fault for fault in ends), ends
-    assert isinstance(changed, str), "the scan read a file other than the one stamped"
+    past, changed = in_env(VISIT, [(video, [FRAMES], None, None), (video, [0], None, str(tmp_path / "other.avi"))])
+    assert isinstance(past, str) and f"holds {FRAMES} frames" in past
+    assert isinstance(changed, str), "a file other than the one stamped was read"

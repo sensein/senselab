@@ -342,3 +342,10 @@ def test_a_declaration_without_a_recorded_module_is_refused(plant: Callable[...,
     bare.add_task(registry.spec("p.t"))
     with pytest.raises(LookupError, match="p.t"):
         code_versions.declared(bare)
+
+
+def test_the_input_forms_of_a_class_decorator_are_outside_the_hash() -> None:
+    """A task's `input_forms` shape only its contract inputs, so declaring or changing them moves no digest."""
+    plain = '@task(name="t", version="1")\nclass T:\n    inputs = {}\n'
+    formed = '@task(name="t", version="1", input_forms={"a": "m:f"})\nclass T:\n    inputs = {}\n'
+    assert code_versions.normalised(formed) == code_versions.normalised(plain)

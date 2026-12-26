@@ -9,9 +9,9 @@ from typing import Any, NamedTuple
 import numpy
 from senselab_worker.faults import UnsupportedInput
 
-from senselab.audio.tasks.classify.common import scores_wire
+from senselab.video.tasks.rows import rows_wire as wire_of
 
-TILE_ROWS = ("senselab.video.tile_rows", "senselab.audio.tasks.classify.common")
+TILE_ROWS = ("senselab.video.tile_rows", "senselab.video.tasks.rows", "senselab.signal.tasks.windowing")
 """This module and the ones it imports, which a worker that imports it is given the source of."""
 BOX = ("x", "y", "width", "height")
 LABEL_BOX = ("label_x", "label_y", "label_width", "label_height")
@@ -33,18 +33,16 @@ class Placement(NamedTuple):
 
 def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their time step
     labels: Sequence[Any],
-    spans: Iterable[tuple[int, int]],
+    spans: numpy.ndarray | Sequence[tuple[int, int]],
     columns: Mapping[str, str],
     values: numpy.ndarray | Sequence[Sequence[float]],
     clock_id: str,
     step_ns: int,
 ) -> dict[str, Any]:
     """Return the `intervals@3.0` wire form of rows `labels` over `spans`, `values` in `columns` (name to unit)."""
-    held = list(spans)
-    matrix = numpy.asarray(values, dtype=numpy.float64).reshape(len(held), len(columns))
-    starts, ends = [a for a, _ in held], [b for _, b in held]
-    wire = scores_wire(starts, ends, matrix, list(columns), clock_id, step_ns, list(columns.values()))
-    return {**wire, "label": numpy.asarray(labels) if held else numpy.zeros(0, dtype="<U1")}
+    held = numpy.asarray(spans, dtype=numpy.int64).reshape(-1, 2)
+    names = numpy.asarray(labels) if len(held) else numpy.zeros(0, dtype="<U1")
+    return wire_of(held[:, 0], held[:, 1], names, clock_id, step_ns, list(columns.items()), values)
 
 
 def placements(tiles: Mapping[str, Any]) -> list[Placement]:

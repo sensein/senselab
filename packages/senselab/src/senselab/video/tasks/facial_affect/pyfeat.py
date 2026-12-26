@@ -15,7 +15,7 @@ from senselab_worker.fake import injected
 
 from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.tile_frames import Sample, Sampling, each
+from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
 WORKER_MODULE = "senselab.video.tasks.facial_affect.pyfeat"
 MODEL_ID = "py-feat/face_multitask_v2"
@@ -171,7 +171,7 @@ class _Batches:
     def __init__(self, model: Any, settings: Mapping[str, Any]) -> None:  # noqa: ANN401 - as `State.model`
         self._model, self._settings = model, settings
         self._held: list[numpy.ndarray] = []
-        self.rows: list[list[float]] = []
+        self.rows = Rows()
 
     def visit(self, _: Sample, pixels: numpy.ndarray) -> None:
         """Hold one crop, and detect the ones held when they are a batch."""
@@ -183,7 +183,8 @@ class _Batches:
         """Detect the crops held, if any."""
         if self._held:
             found = self._model.detect(self._held, self._settings["face_detection_threshold"])
-            self.rows += [row_of(f, crop.shape) for f, crop in zip(found, self._held, strict=True)]
+            for faces, crop in zip(found, self._held, strict=True):
+                self.rows.add(row_of(faces, crop.shape))
             self._held = []
 
 

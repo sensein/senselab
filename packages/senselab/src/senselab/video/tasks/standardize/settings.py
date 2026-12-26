@@ -6,7 +6,7 @@ from importlib import resources
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import DeclaredParams
 
-from senselab.video.settings import packaged
+from senselab.video.tasks.packaged import video_settings
 
 SETTINGS_FORMAT = "standardize-settings@1.0"
 SETTINGS_SOURCE = "video/data/standardize.yaml"
@@ -86,4 +86,4 @@ class StandardizeSettings(DeclaredParams):
 def packaged_settings() -> StandardizeSettings:
     """Return the packaged settings."""
     source = resources.files("senselab").joinpath("video", "data", "standardize.yaml")
-    return packaged(source, SETTINGS_FORMAT, StandardizeSettings)
+    return video_settings(source, SETTINGS_FORMAT, StandardizeSettings)

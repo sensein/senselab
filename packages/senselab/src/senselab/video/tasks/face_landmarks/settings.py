@@ -6,7 +6,7 @@ from importlib import resources
 from pydantic import Field
 from senselab_core.kernel.declare import DeclaredParams
 
-from senselab.video.settings import packaged
+from senselab.video.tasks.packaged import video_settings
 
 SETTINGS_FORMAT = "face-landmarks-settings@1.0"
 SETTINGS_SOURCE = "video/data/face_landmarks.yaml"
@@ -29,4 +29,4 @@ class LandmarksSettings(DeclaredParams):
 def packaged_settings() -> LandmarksSettings:
     """Return the packaged settings."""
     source = resources.files("senselab").joinpath("video", "data", "face_landmarks.yaml")
-    return packaged(source, SETTINGS_FORMAT, LandmarksSettings)
+    return video_settings(source, SETTINGS_FORMAT, LandmarksSettings)

@@ -4,14 +4,14 @@ Imports are numpy and the frame and tile readers, so a worker's env needs `av` b
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from fractions import Fraction
 from typing import Any, NamedTuple
 
 import numpy
-from senselab_worker.faults import UnsupportedInput
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
-from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, no_rate, stride_or_refuse
+from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, no_rate, rgb, stride_or_refuse
 from senselab.video.tile_rows import TILE_ROWS, Placement, crop, placements, rows_wire, widest
 
 TILE_FRAMES = ("senselab.video.tile_frames", "senselab.multimodal.frames", *TILE_ROWS)
@@ -37,17 +37,41 @@ class Sampling(NamedTuple):
     tile_width: int
 
 
-class Analysed(NamedTuple):
-    """What was read: the samples in time order, the step between analysed frames, and the scale of the frames."""
+class Rows:
+    """The rows measured so far, one per sample in time order."""
 
-    samples: list[Sample]
-    step_ns: int
-    scale: float
+    def __init__(self) -> None:
+        self._held: list[list[float]] = []
 
-    def wire(self, columns: Mapping[str, str], values: list[list[float]], clock_id: str) -> dict[str, Any]:
-        """Return the `intervals@3.0` wire form of a row of `values` per sample, labelled by its tile."""
-        spans = [(s.start_ns, s.end_ns) for s in self.samples]
-        return rows_wire([s.place.tile for s in self.samples], spans, columns, values, clock_id, self.step_ns)
+    def add(self, row: Iterable[float]) -> None:
+        """Add one row."""
+        self._held.append(list(row))
+
+    def values(self) -> numpy.ndarray:
+        """Return the rows, one after the other."""
+        return numpy.array(self._held, dtype=numpy.float64)
+
+
+class Analysed:
+    """What was read: the tile and the time span of each sample in time order, and the step between analysed frames."""
+
+    def __init__(self, step_ns: int) -> None:
+        self.step_ns = step_ns
+        self.tiles: list[Any] = []
+        self._spans: list[tuple[int, int]] = []
+
+    def add(self, sample: Sample) -> None:
+        """Add one sample."""
+        self.tiles.append(sample.place.tile)
+        self._spans.append((sample.start_ns, sample.end_ns))
+
+    def spans(self) -> numpy.ndarray:
+        """Return the start and end of each sample, `(samples, 2)`."""
+        return numpy.array(self._spans, dtype=numpy.int64).reshape(-1, 2)
+
+    def wire(self, columns: Mapping[str, str], rows: Rows, clock_id: str) -> dict[str, Any]:
+        """Return the `intervals@3.0` wire form of `rows`, one per sample, labelled by its tile."""
+        return rows_wire(self.tiles, self.spans(), columns, rows.values(), clock_id, self.step_ns)
 
 
 def taken_every(line: Timeline, sampling: Sampling) -> int:
@@ -74,25 +98,40 @@ def each(
     """Give `visit` the RGB crop of each tile on screen in each frame of `video` taken at the rate, in time order.
 
     The first frame is taken, then every `taken_every`th. A row starts at its frame and lasts until the next frame
-    taken, within its tile's row and the video.
+    taken, within its tile's row and the video. Frames are reduced so that the widest tile has `sampling.tile_width`.
+
+    Raises:
+        ContentFault: if the video ends before a frame its timeline holds.
     """
     line = frames.timeline(video)
     rows = placements(tiles)
     stride = taken_every(line, sampling)
-    step = stride * line.step_ns
-    taken = numpy.arange(0, line.times_ns.size, stride)
-    times = line.times_ns[taken]
-    ends = numpy.append(times[1:], min(times[-1] + step, line.end_ns))
-    shown: dict[int, list[Sample]] = {
-        position: [Sample(p, t, min(end, p.end_ns)) for p in rows if p.start_ns <= t < p.end_ns]
-        for position, t, end in zip(taken.tolist(), times.tolist(), ends.tolist(), strict=True)
-    }
-    scale = min(1.0, sampling.tile_width / widest(rows, frames.size(video)[0]))
+    times = line.times_ns[::stride]
+    ends = numpy.append(times[1:], min(times[-1] + stride * line.step_ns, line.end_ns))
+    found = Analysed(stride * line.step_ns)
+    shown = numpy.zeros(times.size, dtype=bool)
+    for place in rows:
+        shown |= (place.start_ns <= times) & (times < place.end_ns)
+    if not shown.any():
+        return found
+    size, last = frames.size(video), int(numpy.flatnonzero(shown)[-1]) * stride
+    scale = min(1.0, sampling.tile_width / widest(rows, size[0]))
+    long_side, reached = max(size) * scale, -1
 
-    def read(position: int, pixels: numpy.ndarray) -> None:
-        for one in shown[position]:
-            visit(one, crop(pixels, one.place, scale))
+    def see(index: int, _: int, frame: Any) -> bool:  # noqa: ANN401 - a frame reader's `See`
+        nonlocal reached
+        reached = index
+        at, between = divmod(index, stride)
+        if not between and shown[at]:
+            pixels, start, end = rgb(frame, long_side), int(times[at]), int(ends[at])
+            for place in rows:
+                if place.start_ns <= start < place.end_ns:
+                    sample = Sample(place, start, min(end, place.end_ns))
+                    found.add(sample)
+                    visit(sample, crop(pixels, place, scale))
+        return index < last
 
-    wanted = numpy.array([p for p, held in shown.items() if held], dtype=numpy.int64)
-    frames.scan(video, line, wanted, read, scale=scale)
-    return Analysed([s for held in shown.values() for s in held], step, scale)
+    frames.visit(video, see, line)
+    if reached < last:
+        raise ContentFault(f"the video ends after {reached + 1} of the {line.times_ns.size} frames its index holds")
+    return found
