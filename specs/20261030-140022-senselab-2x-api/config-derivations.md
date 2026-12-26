@@ -1958,7 +1958,11 @@ the peaks need not fall together. With one CPU there are no helpers.
 On a GPU the passes run in turn in the worker's process, because the pool reads the device memory of that process alone:
 models in other processes would hold memory that it does not count. This costs time: for 600 s of audio on an H100 (ORCD
 job 34677259, three runs each) the median was 101.4 s, against 62.5 s for the three processes of 1.x. 8 CPU cores of
-another node took 97.2 s (job 34677254), so a CPU is the sensible device for now. #874 tracks it.
+other nodes took 76.8 s (job 34679340) and 97.2 s (34677254), so a CPU is the sensible device for now. #874 tracks it.
+
+On the CPU the two versions take about the same time. Over ten runs each in turns (job 34679340) the medians were 79.6 s
+for 1.x and 76.8 s for 2.x, which was faster in every pair. Three runs each on a busier node (34677254) gave 89.2 s and
+97.2 s, with overlapping ranges. Both are one length of audio.
 
 The worker reads the whole recording, and each helper process receives a copy, so memory grows with the length of the
 recording. Only one length was measured, so the rate of growth is not known. Reading in bounded windows is #821.
