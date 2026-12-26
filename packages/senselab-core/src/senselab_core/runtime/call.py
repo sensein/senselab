@@ -389,7 +389,7 @@ def placement_of(task: str, model: ModelRef | None, execution: ExecutionProfile)
         packaged().registry,
         packaged().catalogue,
     )
-    return replace(placement, **request_components(placement.backend, fixed_formation(placement.backend, spec)))
+    return replace(placement, **request_components(placement.backend, spec, fixed_formation(placement.backend, spec)))
 
 
 def _resolve_model(

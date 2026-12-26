@@ -104,7 +104,9 @@ def place_nodes(
         _check_input_bounds(node, spec, _entry(catalogue, plan.models[node.id]))
         params = _params(node.node, placement.backend, registry)
         formation = fixed_formation(placement.backend, spec)
-        placed[node.id] = replace(placement, backend_params=params, **request_components(placement.backend, formation))
+        placed[node.id] = replace(
+            placement, backend_params=params, **request_components(placement.backend, spec, formation)
+        )
     return placed
 
 

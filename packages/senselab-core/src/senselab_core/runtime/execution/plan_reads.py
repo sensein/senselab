@@ -55,7 +55,7 @@ def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and wha
     carried = []
     for job, task in zip(jobs, tasks, strict=True):
         picked, _ = keyed_formation(job, backend, grid)
-        keyed = replace(placement, **request_components(backend, picked))
+        keyed = replace(placement, **request_components(backend, job.call.task, picked))
         decoder = job_decoder(job)
         carry = JobCarry(
             job=replace(job, values={}),

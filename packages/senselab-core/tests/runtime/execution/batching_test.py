@@ -23,6 +23,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import (
     BucketGrid,
+    formation_class_of,
     job_length_ns,
     job_text_chars,
     keyed_formation,
@@ -32,7 +33,15 @@ from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragme
 from senselab_core.runtime.execution.job import Job
 from senselab_core.runtime.execution.nodes import node_inputs
 from senselab_core.runtime.fake_backend import EchoParams
-from senselab_core.runtime.keys import MIXED, SINGLE, Call, Placement, call_identity_of, request_components
+from senselab_core.runtime.keys import (
+    MIXED,
+    SINGLE,
+    Call,
+    Placement,
+    call_identity_of,
+    fixed_formation,
+    request_components,
+)
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
@@ -182,7 +191,7 @@ def test_a_text_call_to_a_bucketed_backend_is_single_in_plan_and_run() -> None:
     planned = node_inputs(placed, "n", IdentityPolicy(name="p")).call
     for job in jobs:
         picked, unrecorded = keyed_formation(job, placement.backend, GRID)
-        keyed = replace(placement, **request_components(placement.backend, picked))
+        keyed = replace(placement, **request_components(placement.backend, job.call.task, picked))
         assert (picked, unrecorded) == (SINGLE, None)
         assert call_identity_of(job.call, keyed) == planned
     assert planned.batch_formation == SINGLE
@@ -200,7 +209,7 @@ def test_a_recording_call_to_a_bucketed_backend_keeps_its_buckets(tmp_path: Path
     picked = [keyed_formation(job, placement.backend, GRID)[0] for job in jobs]
     assert picked == [GRID.formation(SHORT), GRID.formation(LONG)] and planned.batch_formation == GRID.unindexed
     for job, formation in zip(jobs, picked, strict=True):
-        keyed = replace(placement, **request_components(placement.backend, formation))
+        keyed = replace(placement, **request_components(placement.backend, job.call.task, formation))
         assert call_identity_of(job.call, keyed) == planned
 
 
@@ -213,24 +222,81 @@ def test_a_recording_job_whose_recording_is_absent_stays_in_its_calls_class() ->
     assert keyed_formation(gone, BUCKETED, GRID) == (GRID.formation(0), None)
 
 
+SERIES_TASK = AUDIO_TASK.model_copy(update={"name": "batching_test.series", "inputs": {"series": "RegularSeries"}})
+MULTI_TASK = AUDIO_TASK.model_copy(update={"name": "batching_test.multi", "inputs": {"audio": "Audio", "text": "json"}})
+CLIPS_TASK = AUDIO_TASK.model_copy(update={"name": "batching_test.clips", "inputs": {"clips": "list[Audio]"}})
+VIDEO_TASK = AUDIO_TASK.model_copy(update={"name": "batching_test.video", "inputs": {"video": "Video"}})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("task", "input_types", "fixed"),
+    [
+        (AUDIO_TASK, {}, None),
+        (SERIES_TASK, {"series": "Audio"}, None),
+        (SERIES_TASK, {}, SINGLE),
+        (MULTI_TASK, {}, None),
+        (CLIPS_TASK, {}, SINGLE),
+        (VIDEO_TASK, {}, SINGLE),
+        (TEXT_TASK, {}, SINGLE),
+    ],
+)
+def test_a_call_is_bucketed_only_when_a_port_as_read_is_a_recording(
+    task: TaskSpec, input_types: dict[str, str], fixed: str | None
+) -> None:
+    """A bucket-keying backend's call is bucketed iff a port, as the backend reads it, is a recording; else `single`."""
+    registry = Registry()
+    registry.add_task(task)
+    keyed = _backend(
+        "keyed", task, batch_invariant=False, output_affecting=("batch_formation",), input_types=input_types
+    )
+    invariant = _backend("invariant", task, input_types=input_types)
+    for backend in (keyed, invariant):
+        registry.add_backend(backend)
+    assert (fixed_formation(keyed, task), formation_class_of(keyed, task)) == (fixed, fixed or GRID.unindexed)
+    assert fixed_formation(invariant, task) == formation_class_of(invariant, task) == MIXED
+
+
+@pytest.mark.logic
+def test_a_multi_input_jobs_length_is_its_recordings() -> None:
+    """A job of a call with a recording and a text port is bucketed by the recording's length alone."""
+    audio = _audio(SHORT, 0)
+    text = PlainText(content="x" * 10_000)
+    ref = JobRef(plan_hash="0" * 64, node="n", element=(0,))
+    job = Job(
+        ref,
+        Call(MULTI_TASK, EchoParams(), {"audio": audio.identity, "text": text.identity}),
+        {"audio": audio, "text": text},
+    )
+    keyed = _backend("keyed", MULTI_TASK, batch_invariant=False, output_affecting=("batch_formation",))
+    assert keyed_formation(job, keyed, GRID) == (GRID.formation(SHORT), None)
+
+
 @pytest.mark.logic
 def test_bucket_index_is_not_in_the_call_identity() -> None:
-    """Two buckets of a grid are one call identity, another grid or `single` another; an unsent formation is refused."""
+    """Two buckets of a grid are one identity, another grid or `single` another; an off-rule formation is refused."""
     job = _jobs([SHORT])[0]
     base = Placement(backend=BUCKETED, backend_params=BUCKETED.params(), device="cpu")
 
     def key(formation: str) -> str:
-        return call_identity_of(job.call, replace(base, **request_components(BUCKETED, formation))).digest()
+        return call_identity_of(job.call, replace(base, batch_formation=formation)).digest()
 
     other_grid = GRID.model_copy(update={"id": "other"})
     assert key(GRID.formation(SHORT)) == key(GRID.formation(LONG))
     assert len({key(GRID.formation(SHORT)), key(other_grid.formation(SHORT)), key(SINGLE)}) == 3
-    with pytest.raises(ValueError, match="formation 'mixed'"):
-        request_components(BUCKETED, MIXED)
-    with pytest.raises(ValueError, match="formation 'bucket:"):
-        request_components(UNKEYED, GRID.formation(SHORT))
-    with pytest.raises(ValueError, match="formation 'single'"):
-        request_components(INVARIANT, SINGLE)
+    assert request_components(BUCKETED, AUDIO_TASK, GRID.formation(SHORT))["batch_formation"] == GRID.formation(SHORT)
+    refused = [
+        (BUCKETED, AUDIO_TASK, MIXED),
+        (BUCKETED, AUDIO_TASK, SINGLE),
+        (UNKEYED, AUDIO_TASK, GRID.formation(SHORT)),
+        (UNKEYED, AUDIO_TASK, None),
+        (INVARIANT, AUDIO_TASK, SINGLE),
+        (TEXT_BUCKETED, TEXT_TASK, GRID.formation(SHORT)),
+        (TEXT_BUCKETED, TEXT_TASK, GRID.unindexed),
+    ]
+    for backend, task, formation in refused:
+        with pytest.raises(ValueError, match=f"formation {formation!r}"):
+            request_components(backend, task, formation)
 
 
 @pytest.mark.logic

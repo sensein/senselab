@@ -288,7 +288,7 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
     placement = placement_of_record(record, call.task, registry)
     backend = placement.backend
     formation = formation_class_of(backend, call.task)
-    keyed = replace(placement, **request_components(backend, formation))
+    keyed = replace(placement, **request_components(backend, call.task, formation))
     identity = call_identity_of(replace(call, service=service_of(backend, call.model)), keyed)
     lock = keyed_lock(backend) if policy.environment_mode(backend.name) == "keyed" else None
     worker = WorkerSpec(

@@ -265,7 +265,7 @@ def test_a_measure_a_run_records_is_found_when_the_call_is_planned_again(
     placed, bound = _plan([str(tmp_path / "a.wav") if kind == "Audio" else "x"], profile, task, kind)
     [job], placement = fragment_jobs(node_fragment(placed), placed, bound)
     picked, _ = keyed_formation(job, placement.backend, BucketGrid.load_default())
-    keyed = replace(placement, **request_components(placement.backend, picked))
+    keyed = replace(placement, **request_components(placement.backend, job.call.task, picked))
     planned = _resolve(profile, placed)
     assert isinstance(planned, MeasureUnit)
     ran = MeasureUnit.of(keyed, call_identity_of(job.call, keyed), planned.env.model_dump(), planned.hardware)

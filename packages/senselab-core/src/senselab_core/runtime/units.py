@@ -163,7 +163,7 @@ class UnitResolver:
         except (LookupError, ValueError) as err:
             return Unresolved(f"the attestation of backend {backend.name!r}'s server is unreadable: {err}")
         formation = formation_class_of(backend, call.task)
-        keyed = replace(placement, **request_components(backend, formation))
+        keyed = replace(placement, **request_components(backend, call.task, formation))
         if env is not None:
             driver = (
                 dict(env["driver"]) if expected is None else {**env["driver"], "engine": ENGINE, **expected.driver()}

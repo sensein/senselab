@@ -186,40 +186,28 @@ def recording_type(declared: str) -> bool:
 def fixed_formation(backend: BackendSpec, task: TaskSpec) -> str | None:
     """Return the formation of every request of `task` to `backend`: `mixed`, `single`, or None when a length picks.
 
-    A length picks only when `backend` keys a bucket and reads a recording: an input port of `task` whose type, or the
-    type `backend` reads it as (`input_types`), is a `recording_type`.
+    A length picks only when `backend` keys a bucket and one of `task`'s input ports, as `backend` reads it
+    (`inputs_for`), is a `recording_type`.
     """
     if backend.batch_invariant:
         return MIXED
-    reads = (backend.input_types.get(port, declared) for port, declared in task.inputs.items())
+    reads = backend.inputs_for(task).values()
     return None if keys_bucket(backend) and any(recording_type(t) for t in reads) else SINGLE
 
 
-def request_size(backend: BackendSpec, task: TaskSpec, batch_size: int) -> int:
-    """Return the most items per request of `task` to `backend` under a placement of `batch_size`: 1 if `single`.
+def request_components(backend: BackendSpec, task: TaskSpec, formation: str | None) -> RequestComponents:
+    """Return the batch formation and chunk grid of a request of `task` to `backend` of a batch of `formation`.
+
+    `formation` is None while each job's length picks it. The chunk grid is the backend's.
 
     Raises:
-        ValueError: `batch_size` is below 1.
+        ValueError: `formation` disagrees with `fixed_formation(backend, task)`: not that formation when it is fixed,
+            not a bucket or None when a length picks.
     """
-    if batch_size < 1:
-        raise ValueError(f"a request holds at least one item, got batch size {batch_size}")
-    return 1 if fixed_formation(backend, task) == SINGLE else batch_size
-
-
-def request_components(backend: BackendSpec, formation: str | None) -> RequestComponents:
-    """Return the batch formation and chunk grid of a request to `backend` of a batch of `formation` (`form_batches`).
-
-    `formation` is None while each job's length picks it (`fixed_formation`). The chunk grid is the backend's.
-
-    Raises:
-        ValueError: `formation` is not one `backend` is sent in: `mixed` exactly when it is batch-invariant, a bucket
-            only when it keys one.
-    """
-    if formation is not None and (
-        backend.batch_invariant != (formation == MIXED)
-        or (formation.startswith(f"{BUCKET}:") and not keys_bucket(backend))
-    ):
-        raise ValueError(f"backend {backend.name!r} is not sent batches of formation {formation!r}")
+    fixed = fixed_formation(backend, task)
+    agrees = formation == fixed if fixed is not None else formation is None or formation.startswith(f"{BUCKET}:")
+    if not agrees:
+        raise ValueError(f"backend {backend.name!r} is not sent calls of {task.name!r} in formation {formation!r}")
     return {"batch_formation": formation, "chunk_grid": backend.chunk_grid}
 
 

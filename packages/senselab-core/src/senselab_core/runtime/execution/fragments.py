@@ -30,7 +30,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.job import Job, Upstream
 from senselab_core.runtime.execution.outputs import InputClocks, JobClocks, job_clocks
-from senselab_core.runtime.keys import Call, Placement, request_size
+from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
 
@@ -221,19 +221,6 @@ def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
         placed.logical.profile_slices[node_id],
         slice_values=placed.slice_values.get(node_id, {}),
     )
-
-
-def node_request_size(placed: Plan, node: str, placement: NodePlacement | None = None) -> int:
-    """Return the most jobs per request `execute` sends node `node` of `placed` on `placement` (the plan's when None).
-
-    Raises:
-        ValueError: as `placement_of_record`, or the plan has no such node.
-    """
-    registry = packaged().registry
-    record = placed.placement.nodes[node] if placement is None else placement
-    task = node_call(placed, node, registry).task
-    placed_on = placement_of_record(record, task, registry)
-    return request_size(placed_on.backend, task, placed_on.batch_size)
 
 
 def awaiting(placed: Plan) -> list[str]:
