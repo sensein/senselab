@@ -15,7 +15,7 @@ from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import RunConfig
-from senselab_core.runtime.config import ConfigError
+from senselab_core.runtime.config import ConfigError, invalid
 from senselab_core.runtime.execution.events import UNPLACEABLE, Event, placements, runs_root
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.provenance_check import check_provenance
@@ -249,7 +249,7 @@ def _profile(argument: str | None) -> ExecutionProfile:
         try:
             return ExecutionProfile.model_validate_json(Path(argument).read_text(encoding="utf-8"))
         except ValidationError as err:
-            raise ConfigError("execution profile", argument, str(err)) from err
+            raise ConfigError("execution profile", argument, invalid(err)) from err
     return ExecutionProfile.load(argument)
 
 

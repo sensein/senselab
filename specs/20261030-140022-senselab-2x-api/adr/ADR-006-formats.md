@@ -861,3 +861,10 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   exact (`{"exact": value}` in the canonical form) rather than bucketed.
 - `close` digests change; `bytes` digests and every exact key do not. Stored port identities carry no form version,
   so the store identity is `senselab-identity@8`; a results root of `@7` is refused with `StoreIdentityMismatch`.
+
+## Amendment 2026-12-26: the pool's first poll and poll cost (#844)
+
+- `execution-profile@9.0` replaces `@8.0`: it adds the required keys `pool.first_poll_s` and `pool.poll_cost_factor`,
+  pydra's waits between polls after progress and in proportion to listing time (config-derivations.md, `pool`).
+  `first_poll_s` may not exceed `poll_s`. `@8` is refused with `ProfileFormatRetired`, which gives the two keys with
+  their packaged values and the `extends:` that supplies them.
