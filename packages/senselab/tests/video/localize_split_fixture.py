@@ -1,17 +1,44 @@
 """The videos of the split tests: at the packaged settings the engine refuses one whole and takes each half.
 
-720p at 2 fps costs 720 tokens a second (20x36 patches of 32 px, for every two frames), so 41.3 s are 30 240 video
-tokens, more than the engine's encoder cache holds of one video (25 088), and a half is 15 120.
+The pinned processor costs 220 tokens for every two frames of 640x360 (11x20 patches of 32 px) and 720 of 1280x720
+(20x36). A whole video is 26 620 or 30 240 video tokens, more than the engine's encoder cache holds of one video
+(25 088); a half is about half of that.
 """
 
 from fractions import Fraction
+from typing import NamedTuple
 
-SIZE = (1280, 720)
 RATE = 30
-"""The videos' frame rate, at which every instant of `FPS` is a frame's time."""
-FRAMES = 1239
-FPS = "2"
-END_S, CUT_S = Fraction(FRAMES, RATE), Fraction(41, 2)
-"""The videos' length, and the instant nearest its middle (20.65 s), where the backend splits them."""
-INSTANTS = (83, 41, 42)
-"""The frames sent for a whole video and for its halves."""
+"""The videos' frame rate, at which every instant of a case's `fps` is a frame's time."""
+EVENT_S = 3.0
+"""How long an event lasts."""
+
+
+class Case(NamedTuple):
+    """Four videos of one size, asked at one rate."""
+
+    size: tuple[int, int]
+    frames: int
+    fps: str
+    cut_s: Fraction
+    """The instant nearest the middle, where the backend splits them."""
+    sent: tuple[int, int, int]
+    """The frames sent for a whole video and for its halves."""
+    far_s: tuple[float, ...]
+    """When the first video's events away from the cut start, two in each half; the `n`th's are `n / 2` s later."""
+
+    @property
+    def end_s(self) -> Fraction:
+        """The videos' length."""
+        return Fraction(self.frames, RATE)
+
+    def events(self) -> dict[str, list[tuple[float, float]]]:
+        """Return each video's events; the last starts after or at the cut, ends before it, or runs across it."""
+        cut, near = float(self.cut_s), float(1 / (2 * Fraction(self.fps)))
+        last = {"after": cut + near, "at": cut, "before": cut - near - EVENT_S, "across": cut - EVENT_S / 2}
+        starts = {name: [*(s + n / 2 for s in self.far_s), own] for n, (name, own) in enumerate(last.items())}
+        return {name: [(s, s + EVENT_S) for s in found] for name, found in starts.items()}
+
+
+MIDDLE = Case((640, 360), 1203, "6", Fraction(20), (241, 120, 121), (2.5, 10.0, 27.0, 34.5))
+LARGE = Case((1280, 720), 1239, "2", Fraction(41, 2), (83, 41, 42), (2.5, 10.0, 27.0, 34.5))

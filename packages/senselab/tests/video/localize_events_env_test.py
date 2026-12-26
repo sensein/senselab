@@ -69,13 +69,15 @@ print(info.get_mm_max_tokens_per_item(seq_len=length, mm_counts=items)["video"])
 """Prints the tokens of the largest video the engine makes room for, by the rule it sizes its encoder cache with."""
 
 
-def _processed(real_worker: RealWorkers, frames: int, height: int, width: int, seconds: float) -> dict[str, Any]:
-    """Return what the pinned processor makes of a window of `frames` at 2 fps and `seconds` of audio."""
+def _processed(  # noqa: PLR0913 - the worker, and the window
+    real_worker: RealWorkers, frames: int, height: int, width: int, seconds: float, fps: str = "2"
+) -> dict[str, Any]:
+    """Return what the pinned processor makes of a window of `frames` at `fps` and `seconds` of audio."""
     [backend] = REGISTRY.backends("video.localize_events")
     env = packaged().open_env(backend, real_worker.profile, real_worker.device)
     entry = CATALOGUE.entry(worker.QWEN3_OMNI)
     done = subprocess.run(
-        [str(env.python), "-I", "-c", PROCESS, entry.id, entry.revision, "2"]
+        [str(env.python), "-I", "-c", PROCESS, entry.id, entry.revision, fps]
         + [str(v) for v in (frames, height, width, seconds)],
         capture_output=True,
         text=True,
@@ -98,7 +100,10 @@ def test_the_processor_takes_the_engine_request_of_one_window(real_worker: RealW
 
 
 @pytest.mark.timeout(1800)
-def test_a_video_of_the_split_test_is_too_long_for_one_request_and_its_halves_are_not(real_worker: RealWorkers) -> None:
+@pytest.mark.parametrize("case", [split.MIDDLE, split.LARGE], ids=["640x360", "1280x720"])
+def test_a_video_of_the_split_test_is_too_long_for_one_request_and_its_halves_are_not(
+    real_worker: RealWorkers, case: split.Case
+) -> None:
     """The whole has more video tokens than the engine's encoder cache holds of one video; each half has fewer."""
     settings = VllmParams().settings
     limits = settings.limit_mm_per_prompt.model_dump(mode="json")
@@ -111,11 +116,11 @@ def test_a_video_of_the_split_test_is_too_long_for_one_request_and_its_halves_ar
     )
     assert done.returncode == 0, done.stderr[-4000:]
     largest = int(done.stdout.strip().splitlines()[-1])
-    width, height = split.SIZE
-    lengths = [split.END_S, split.CUT_S, split.END_S - split.CUT_S]
+    width, height = case.size
+    lengths = [case.end_s, case.cut_s, case.end_s - case.cut_s]
     whole, *halves = (
-        _processed(real_worker, frames, height, width, float(length))
-        for frames, length in zip(split.INSTANTS, lengths, strict=True)
+        _processed(real_worker, frames, height, width, float(length), case.fps)
+        for frames, length in zip(case.sent, lengths, strict=True)
     )
     assert whole["video_tokens"] > largest
     for half in halves:

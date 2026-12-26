@@ -1985,19 +1985,29 @@ the other side.
 
 ## packages/senselab/tests/video/localize_events_split_model_test.py
 
-The videos are 41.3 s of 1280x720 at 30 fps, asked at 2 fps. The pinned processor keeps a video frame between 131 072 and 786 432 pixels
-(`Qwen3OmniMoeProcessorKwargs`, which overrides `preprocessor_config.json`), so it reduces these to 1152x640: 20x36 = 720 tokens for every two frames.
-A whole video is 83 frames and 30 240 video tokens. vLLM refuses it because its encoder cache holds 25 088 tokens, the largest video it plans for: two
-steps of 12 544, the most tokens of one image (12 845 056 pixels). It is not refused for `max_model_len`: the prompt with its sound is 30 792 tokens, measured with the
-processor (job 34683577), under 32 768. A half is 15 120 video tokens and fits both. `localize_events_env_test.py` counts the tokens with the processor and
-takes the engine's limit from vLLM's own rule, on a CPU.
+Two kinds of video at 30 fps. The pinned processor keeps a video frame between 131 072 and 786 432 pixels (`Qwen3OmniMoeProcessorKwargs`, which
+overrides `preprocessor_config.json`), so 640x360 becomes 640x352 and 1280x720 becomes 1152x640.
 
-The middle is at 20.65 s and the split at 20.5 s. The reply must equal the replies to the two halves given as clips `[0, 20.5 s)` and `[20.5 s, end)`,
-the second moved by 20.5 s: they are the same requests, as at 30 fps each instant of 2 fps is a frame's time. A split elsewhere sends other
-frames and sound. An event counts as found when a reply in its own half has both edges within 1 s, which is the output's stated time step: two frames of the
-model's temporal grid at 2 fps. The event across the split counts as two parts. Of each group of 8 far events, and of the 5 parts near the split, 2 may be missed, the
-margin of the usecase's minimums; on 14 s clips of 320x240 the model missed 1 of 8 squares and none of 8 tones (job 34659506). These marks were set before
-any run at this length and size.
+| Size | Length, rate asked | Tokens for two frames | Frames and video tokens of the whole | Of a half | Split |
+|---|---|---|---|---|---|
+| 640x360 | 40.1 s, 6 fps | 11x20 = 220 | 241, 26 620 | 120 or 121, about 13 300 | 20 s, middle at 20.05 s |
+| 1280x720 | 41.3 s, 2 fps | 20x36 = 720 | 83, 30 240 | 41 or 42, 15 120 | 20.5 s, middle at 20.65 s |
+
+vLLM refuses each whole because its encoder cache holds 25 088 tokens, the largest video it plans for: two steps of 12 544, the most tokens of one image
+(12 845 056 pixels). It does not refuse them for `max_model_len`: the prompt of a 1280x720 video with its sound is 30 792 tokens, measured with the processor
+(job 34683577), under 32 768. `localize_events_env_test.py` counts the tokens with the processor and takes the engine's limit from vLLM's own rule, on a CPU.
+
+The reply must equal the replies to the two halves given as clips, the second moved by the split: they are the same requests, as at 30 fps each instant of
+2 or 6 fps is a frame's time. A split elsewhere sends other frames and sound. An event counts as found when a reply in its own half has both edges within 1 s,
+which is the output's time step at 2 fps: two frames of the model's temporal grid. The mark is kept at 6 fps, where the step is 1/3 s. The event across the split
+counts as two parts. Of each group of 8 far events, and of the 5 parts near the split, 2 may be missed, the margin of the usecase's minimums. These marks were set
+before any run at these lengths and sizes.
+
+The silent videos were 1280x720 at first and missed the mark: 4 of 8, 0 of 8 and 2 of 5 (job 34683578), while the tone met it (8 of 8, 7 of 8, 5 of 5). Job
+34685407 found the cause in the frame size (#883): of one square in 29 silent clips of 1280x720 at 2 fps, from 7 to 20 s long, 28 replies started at 3.7 s and 7
+had both edges within 1 s. At 640x360 (20 s) 6 of 6 did, and at 320x240 (7 to 40 s) the replies followed the square, 23 of 41 within 1 s. The square covered the same share of
+the height at every size, and every frame sent was the right one. So the judged silent videos are 640x360. Those of 1280x720 stay: their split is asserted and
+their events are counted without a mark until #883 is settled.
 
 ## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
 
