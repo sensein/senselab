@@ -156,7 +156,7 @@ def test_the_execution_activity_records_the_validation_counts_of_its_item(tmp_pa
     plan_entity.write(run_dir)
     [activity] = [a for a in ProvStore.read(run_dir).activities() if "senselab:validation" in a.node()]
     assert prov.literal_value(activity.node()["senselab:validation"]) == [
-        {"backend": "noting", "counts": {"bad_label": 2, "clamped": 0}}
+        {"backend": "noting", "counts": {"bad_label": 2, "clamped": 0}, "spans_ns": {"held": [[0, 40], [80, 120]]}}
     ]
 
 

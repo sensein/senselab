@@ -27,7 +27,7 @@ prompt:
     Reply with only a JSON list and no other text, for example [{{"label": "{example}", "start_s": 2.5, "end_s": 6.0}}]
 # The resolution the rules ask the reply's times in, in seconds.
 reply_resolution_s: 0.1
-# The frame-sampling rate a call takes when it names none: an exact rate (`video.embeddings`' rule).
+# The frame-sampling rate a call takes when it names none.
 fps: '2'
 # A window the engine refuses as too long is halved while its halves are at least this long, in seconds.
 min_window_s: 4.0

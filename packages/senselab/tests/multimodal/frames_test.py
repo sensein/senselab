@@ -1,8 +1,8 @@
-"""`multimodal.frames`: the frame-sampling rule, a timeline's step and end, and the digest naming a clip's frames."""
+"""`multimodal.frames`: the frame chooser, a timeline's step and end, and the digest naming a clip's frames."""
 
-import json
+import math
+from fractions import Fraction
 from pathlib import Path
-from typing import Any
 
 import numpy
 import pytest
@@ -16,48 +16,200 @@ pytestmark = pytest.mark.logic
 
 NS = 1_000_000_000
 MS = 1_000_000
-GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "frame_sampling_1x.json").read_text())
 
 
-def _cfr(n: int, rate: float) -> tuple[numpy.ndarray, int]:
-    """Return the `n` frame times of a constant rate, each rounded on its own, and the exact end."""
-    times = numpy.array([round(i * NS / rate) for i in range(n)], dtype=numpy.int64)
-    return times, round(n * NS / rate)
+def _one_x(times: list[int], fps: Fraction) -> list[int]:
+    """The frames 1.x's `iter_frames` takes at `156acfc2`, from `times` in ns from the first frame."""
+    step, wanted, taken = 1.0 / float(fps), 0.0, []
+    for index, t in enumerate(t / NS for t in times):
+        if t + 1e-4 >= wanted:
+            wanted = (math.floor(t / step + 1e-4) + 1) * step
+            taken.append(index)
+    return taken
 
 
-@pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda c: f"{c['n']}@{c['source_fps']}->{c['fps']}")
-def test_member_resample_indices_parity(case: dict[str, Any]) -> None:
-    """The frames 1.x's `_resample_indices` takes at #646 are the frames `sample` takes, for each recorded case."""
-    times, end = _cfr(case["n"], case["source_fps"])
-    assert frames.sample(times, case["fps"], end).tolist() == case["indices"]
+def _line(rate: Fraction, count: int, tick: Fraction | None, first: int = 0, declared: bool = True) -> frames.Timeline:
+    """The timeline of `count` frames at `rate` from frame `first`, each time rounded to the container's `tick`."""
+    exact = [i * NS / rate for i in range(first, first + count)]
+    times = [round(t) if tick is None else round(round(t / (tick * NS)) * tick * NS) for t in exact]
+    return frames.timeline_of(times, rate if declared else None, tick_ns=1 if tick is None else tick * NS)
 
 
-def _earlier(times: numpy.ndarray, instants: list[int]) -> list[int]:
-    return [max(i for i, t in enumerate(times.tolist()) if t <= at) for at in instants]
+UNEVEN = {
+    "jitter": [0, 20, 120, 153, 353, 990, 1003, 1036, 1236, 2129, 2162, 3061, 3500],
+    "gap": [0, 33, 67, 100, 133, 2050, 2083, 2117, 2150, 2183, 2217, 2250],
+    "slow": list(range(0, 7600, 390)),
+    "late": [5000 + t for t in (0, 40, 90, 130, 170, 260, 300, 420)],
+}
+"""Frame times in ms."""
 
 
-@pytest.mark.parametrize("fps", [4.0, 7.5, 25.0, 60.0])
-def test_frame_sampling_nearest_earlier(fps: float) -> None:
-    """Each output instant takes the latest frame at or before it, on a variable frame rate too."""
-    times = numpy.array([0, 30, 70, 80, 200, 230, 400, 410, 430, 700], dtype=numpy.int64) * 1_000_000
-    taken = frames.sample(times, fps)
-    instants = [int(times[0]) + round(k * NS / fps) for k in range(len(taken))]
-    assert taken.tolist() == _earlier(times, instants)
-    assert len(taken) == int((frames.timeline_of(times.tolist(), None).end_ns - times[0]) * fps // NS)
-    assert numpy.all(numpy.diff(taken) >= 0) and taken[0] == 0
+@pytest.mark.parametrize("fps", [Fraction(1, 2), Fraction(2), Fraction(15, 2), Fraction(10), Fraction(60)])
+@pytest.mark.parametrize("name", sorted(UNEVEN))
+def test_an_uneven_video_is_sampled_by_the_rule_of_1x(name: str, fps: Fraction) -> None:
+    """The frames taken are the first at or after each instant by their own times, those 1.x takes."""
+    times = [t * MS for t in UNEVEN[name]]
+    taken = frames.at_rate(frames.timeline_of(times, None), fps)
+    assert taken.frames.tolist() == _one_x([t - times[0] for t in times], fps)
+    assert (
+        taken.frames[0] == 0 and numpy.all(numpy.diff(taken.frames) > 0) and numpy.all(numpy.diff(taken.instants) > 0)
+    )
+    assert (
+        taken.instants <= numpy.floor((numpy.array(times)[taken.frames] - times[0] + 0.1 * MS) / NS * float(fps))
+    ).all()
 
 
-def test_sampling_from_an_offset_start_takes_the_first_frame_first() -> None:
-    """Instants run from the first frame's time, so a video that starts late is sampled as one that starts at zero."""
-    times, end = _cfr(30, 30.0)
-    assert frames.sample(times + 5 * NS, 10.0, end + 5 * NS).tolist() == frames.sample(times, 10.0, end).tolist()
+STANDARD = [
+    Fraction(24000, 1001),
+    *map(Fraction, (15, 24, 25)),
+    Fraction(30000, 1001),
+    Fraction(30),
+    Fraction(60000, 1001),
+]
+TICKS = {"ns": None, "ms": Fraction(1, 1000), "600": Fraction(1, 600), "90k": Fraction(1, 90000)}
+
+
+@pytest.mark.parametrize("tick", sorted(TICKS))
+@pytest.mark.parametrize("rate", STANDARD, ids=str)
+@pytest.mark.parametrize("first", [0, 7, 1003])
+def test_a_rate_that_divides_the_frame_rate_takes_every_dth_frame(first: int, rate: Fraction, tick: str) -> None:
+    """Whatever ticks the container rounds to, a video at a constant rate gives every `d`th frame at `rate / d`."""
+    whole = _line(rate, 2000, TICKS[tick], first)
+    clip = frames.clip_timeline(whole.times_ns.tolist(), (int(whole.times_ns[0]) - 5 * MS, whole.end_ns), rate=rate)
+    for line in (whole, clip):
+        assert frames.native_rate(line) == rate
+        for d in (1, 2, 3, 7, 60):
+            taken = frames.at_rate(line, rate / d)
+            assert taken.frames.tolist() == list(range(0, 2000, d))
+            assert taken.instants.tolist() == list(range(len(taken.frames))) and taken.whole == 2000 // d
+
+
+def test_an_exact_third_of_ntsc_is_every_third_frame_only_where_the_times_confirm_the_rate() -> None:
+    """At 10000/1001 of 30000/1001 on 1 ms ticks frame 6 reads 200 ms, before its instant of 200.2 ms.
+
+    With the rate confirmed it is taken at its exact time; one frame 3 ms late leaves the rate unconfirmed, and every
+    frame is taken by the time read: frame 7, the first at or after 200.2 ms.
+    """
+    line = _line(Fraction(30000, 1001), 100, TICKS["ms"])
+    assert line.times_ns[6] == 200 * MS
+    assert frames.at_rate(line, Fraction(10000, 1001)).frames.tolist() == list(range(0, 100, 3))
+    late = line.times_ns.copy()
+    late[50] += 3 * MS
+    almost = frames.timeline_of(late, Fraction(30000, 1001))
+    assert frames.native_rate(line) == Fraction(30000, 1001) and frames.native_rate(almost) is None
+    taken = frames.at_rate(almost, Fraction(10000, 1001)).frames.tolist()
+    assert taken[:5] == [0, 3, 7, 10, 13]
+
+
+@pytest.mark.parametrize("asked", [Fraction(30), Fraction(30000, 1001)], ids=str)
+@pytest.mark.parametrize("rate", [Fraction(30), Fraction(30000, 1001)], ids=str)
+def test_a_short_video_on_millisecond_ticks_with_no_stated_rate_keeps_its_frames(
+    rate: Fraction, asked: Fraction
+) -> None:
+    """Over 10 frames 1 ms ticks cannot tell 30 fps from 30000/1001, and either rate takes them all but one.
+
+    30000/1001 is the slower rate, so of true 30 fps frames it passes one over, and instant 7 has none.
+    """
+    line = _line(rate, 10, TICKS["ms"], declared=False)
+    assert frames.native_rate(line) is None and line.early_ns == MS // 2
+    taken = frames.at_rate(line, asked)
+    passed = [7] if (rate, asked) == (Fraction(30), Fraction(30000, 1001)) else []
+    assert taken.frames.tolist() == [i for i in range(10) if i not in passed] and taken.late.size == 0
+    assert taken.instants.tolist() == taken.frames.tolist()
+    exact = frames.at_rate(line._replace(early_ns=Fraction(frames.EARLY_NS)), asked)
+    assert len(exact.frames) < 10, "frames read more than 0.1 ms early"
+
+
+TICK_CASES = {
+    "an AVI's tick is one frame": (Fraction(1, 25), Fraction(25), [0, 1, 2, 5, 6], False),
+    "a field tick is half a frame": (Fraction(1, 50), Fraction(25), [0, 2, 4, 10, 12], False),
+    "whole frames on 1 ms ticks": (Fraction(1, 1000), Fraction(25), [0, 40, 80, 240], False),
+    "uneven on 1 ms ticks, stating 25 fps": (Fraction(1, 1000), Fraction(25), [0, 40, 80, 93, 240], True),
+    "uneven on 10 ms ticks, stating 25 fps": (Fraction(1, 100), Fraction(25), [0, 4, 8, 13, 17], True),
+    "30000/1001 on 1 ms ticks": (Fraction(1, 1000), Fraction(30000, 1001), [0, 33, 67, 100], True),
+    "no stated rate": (Fraction(1, 1000), None, [0, 40, 80], True),
+    "a 90 kHz tick": (Fraction(1, 90000), Fraction(25), [0, 3601, 7207], False),
+}
+"""The tick, the stated rate, the frames in ticks, and whether half a tick is the tolerance."""
+
+
+@pytest.mark.parametrize("case", sorted(TICK_CASES))
+def test_the_tolerance_is_half_a_tick_unless_every_frame_is_whole_periods_of_the_stated_rate_on(case: str) -> None:
+    """Times that are all whole frames apart carry no rounding; one that is not shows the tick rounds."""
+    tick, rate, ticks, half = TICK_CASES[case]
+    expected = tick * NS / 2 if half else frames.EARLY_NS
+    times = [round(t * tick * NS) for t in ticks]
+    assert frames.timeline_of(times, rate, tick_ns=tick * NS).early_ns == expected
+    assert frames.clip_timeline(times, (times[0], times[-1] + 1), rate=rate, tick_ns=tick * NS).early_ns == expected
+    shown: list[Fraction] = []
+
+    def see(index: int, t_ns: int, frame: object, early_ns: Fraction) -> bool:  # noqa: ARG001 - a frame reader's `See`
+        shown.append(early_ns)
+        return True
+
+    frames._shown([(t, None) for t in times], see, tick * NS, rate)  # noqa: SLF001 - the pass, without a container
+    assert shown[-1] == expected
+
+
+def test_half_a_second_of_an_avi_with_a_dropped_frame_is_the_frame_after_it() -> None:
+    """At 2 fps of 25 the frame at 0.52 s is taken, not the one at 0.48 s, which half the 40 ms tick would let in."""
+    ticks = [i for i in range(40) if i != 30]
+    line = frames.timeline_of([i * 40 * MS for i in ticks], Fraction(25), tick_ns=40 * MS)
+    assert frames.native_rate(line) is None
+    assert [ticks[i] for i in frames.at_rate(line, Fraction(2)).frames] == [0, 13, 25, 38]
+
+
+def test_an_instant_whose_frame_may_be_one_too_late_is_named() -> None:
+    """On 1 ms ticks a frame that reads 0.6 ms before its instant is passed over, and the instant is named."""
+    line = frames.timeline_of([t * MS for t in (0, 100, 200, 301, 402)], None, tick_ns=MS)
+    taken = frames.at_rate(line, Fraction(5000, 1003))
+    assert taken.frames.tolist() == [0, 3, 4] and taken.late.tolist() == [1]
+
+
+@pytest.mark.parametrize("tick", [None, Fraction(1, 1000)], ids=["exact", "ms"])
+def test_a_confirmed_rate_passes_over_one_frame_in_1001_and_names_no_instant_late(tick: Fraction | None) -> None:
+    """30000/1001 of a 30 fps video: each frame is at its exact time, so no rounding makes one late."""
+    taken = frames.at_rate(_line(Fraction(30), 3000, tick), Fraction(30000, 1001))
+    assert sorted(set(range(3000)) - set(taken.frames.tolist())) == [4, 1005, 2006]
+    assert taken.instants.tolist() == list(range(2997)) and taken.late.size == 0
+
+
+def test_an_unconfirmed_rate_passes_frames_over_in_clusters_and_names_the_late_instants() -> None:
+    """The same on 1 ms ticks with one frame moved 5 ms: rounding decides each frame while the rates drift apart."""
+    times = _line(Fraction(30), 3000, TICKS["ms"]).times_ns.copy()
+    times[1500] += 5 * MS
+    taken = frames.at_rate(frames.timeline_of(times, None, tick_ns=MS), Fraction(30000, 1001))
+    passed = sorted(set(range(3000)) - set(taken.frames.tolist()))
+    assert len(passed) == 22 and passed[:8] == [7, 10, 13, 16, 18, 21, 24, 1009]
+    assert taken.late.size == 30 and taken.late.tolist()[:4] == [18, 21, 24, 26]
+
+
+def test_a_rate_above_the_frame_rate_takes_every_frame_once() -> None:
+    """No frame is taken twice, so a faster rate leaves instants without a frame."""
+    taken = frames.at_rate(_line(Fraction(25), 5, None), Fraction(50))
+    assert taken.frames.tolist() == [0, 1, 2, 3, 4] and taken.instants.tolist() == [0, 2, 4, 6, 8] and taken.whole == 10
+
+
+def test_a_frame_just_before_an_instant_is_its_frame_and_the_next_frame_is_not() -> None:
+    """A frame up to 0.1 ms early is at the instant, which is then past; 1.x took the frame after it as well."""
+    regular = frames.Regular(Fraction(10))
+    times = [0, 33_300_000, 66_700_000, 99_900_000, 133_300_000, 199_899_999, 233_300_000]
+    assert [regular.takes(t) for t in times] == [0, None, None, 1, None, None, 2]
+    assert _one_x(times, Fraction(10)) == [0, 3, 4, 6]
+
+
+def test_instants_do_not_drift_at_a_period_that_is_not_whole_nanoseconds() -> None:
+    """Ten hours of 15 fps from exact 30 fps times is every second frame."""
+    regular = frames.Regular(Fraction(15))
+    late = range(30 * 36_000, 30 * 36_000 + 300)
+    found = [regular.takes(round(Fraction(i * NS, 30))) for i in (0, *late)]
+    assert found[1:] == [i // 2 if i % 2 == 0 else None for i in late]
 
 
 def test_a_frame_rate_that_is_not_positive_is_refused() -> None:
-    """A rate of zero or below samples nothing, so it is a content fault."""
-    times, _ = _cfr(3, 25.0)
+    """A rate of zero or below samples nothing."""
     with pytest.raises(ContentFault, match="frame rate"):
-        frames.sample(times, 0.0)
+        frames.Regular(Fraction(0))
 
 
 def test_the_frame_step_is_the_median_step_and_the_end_follows_the_last_frame() -> None:

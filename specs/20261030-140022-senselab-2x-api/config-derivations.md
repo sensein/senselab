@@ -1415,9 +1415,7 @@ the coarser of this and the model's temporal grid.
 
 ### fps
 
-2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). An exact
-rate (Task 29f's rule), so it applies only where it divides the frame rate: 30 fps and its divisors' multiples take it,
-25 fps does not and a call gives `5/2`. 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
+2 fps, the rate the model card evaluated every video at ("all video data are set to `fps=2` during evaluation"). 1.x let the server sample at its own rate; at 2 fps a 30 s window is 60 frames, 30
 temporal grid steps (temporal patch 2).
 
 ### min_window_s
@@ -1812,3 +1810,91 @@ Two differences from 1.x's `change_points`. A row whose value is missing is pass
 sides is reported from the last row before it to the first after it, where 1.x compared neighbours only and reported nothing. And a
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
+
+## packages/senselab/src/senselab/multimodal/frames.py (#841)
+
+One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after
+each instant `k / fps` by the frame's own time, no frame twice.
+
+The early tolerance is max(0.1 ms, the timestamps' rounding error). Where times are rounded to a tick, the error is half a tick.
+Where the container counts frames (AVI, MXF), times are exact and the error is zero, and so it is for any tick that is a whole
+fraction of a frame, such as 1/50 s at 25 fps. Half the 40 ms tick of a 25 fps AVI would take the frame at 0.48 s for the instant
+0.5 s, whose frame is the one at 0.52 s.
+
+The tick and the stated rate alone cannot tell the two apart: 1 ms divides the 40 ms of 25 fps, and an uneven video on 1 ms ticks can
+state 25 fps. The times can. They count as exact when every frame is a whole number of stated frame periods after the first (`on_period`,
+to the ns times are kept in); one frame off its period shows that the tick rounds. A task that reads a video in one pass
+(`video.sample_frames`) counts them exact until the first such frame.
+
+Known limit: a 60000/1001 GIF states 100 fps on 10 ms ticks. Its stated period is itself one tick, so its times read as exact although they
+are rounded, and it gets 0.1 ms.
+
+`EARLY_NS`, the 0.1 ms, is 1.x's tolerance, and covers the 90 kHz ticks of MPEG streams (error 5.6 us). It is a fortieth of the
+4.2 ms between frames at 240 fps, so it takes no frame of the instant before. 1.x applied it once in seconds and once in steps, so a
+frame a little early could be followed by a second one for the same instant; here both are the same.
+
+Read back from 8 s files written by ffmpeg 9.0.2 and PyAV 17.0.1 at 24000/1001, 24, 30000/1001, 30 and 60000/1001 fps (GIF, WMV and MXF
+by ffmpeg alone; Ogg not tried, for want of an encoder):
+
+| Container | Tick | Error in ticks, least and most |
+| --- | --- | --- |
+| Matroska, WebM, FLV, WMV | 1 ms | -0.48, +0.50 |
+| GIF | 10 ms | -0.50, +0.50 |
+| MP4, MOV, 3GP, NUT | 0.016 to 0.08 ms, a whole fraction of a frame | 0, 0 |
+| MPEG-TS | 1/90000 s | -0.25, +0.50 |
+| MPEG-PS by ffmpeg | 1/90000 s | -2 (0.02 ms), +0.50 |
+| MPEG-PS by PyAV | 1/90000 s | -9.25 (0.103 ms), +0.50 |
+| AVI without B-frames, MXF | one frame | 0, 0 |
+
+No format rounds down a time it stores. Three errors are not rounding, and the tolerance is deliberately not widened for them:
+
+- **MPEG-PS, up to 0.103 ms early.** The format stores a time per packet, not per frame: 15 for the 191 frames of the 24000/1001 file by
+  PyAV. The stored ones are within half a tick. FFmpeg's demuxer fills in the others by steps of a whole number of ticks, 3753 for 3753.75,
+  and falls behind until the next stored one. Files with few frames to a packet stay within 0.02 ms.
+- **MPEG-PS, some frames one whole frame late** in four of the ten files. In the three examined, 3 to 14 frames in a row are late: one stored
+  time in the file is that of the next frame, and the demuxer counts on from it: a defect of the writer, FFmpeg's muxer, which PyAV also uses.
+- **H.264 AVI with B-frames, up to three frames off** (written by ffmpeg or PyAV alike). AVI stores no presentation times, so the
+  demuxer gives the decoding order. This is how such files behave, not a writer's defect. Their times do not ascend, and the
+  frame reader refuses that (`NOT_ASCENDING`).
+
+An instant is counted from the first
+frame, whose time is rounded too, so two errors can add up to a whole tick. An instant whose frame before reads within twice the
+tolerance of it, but not within the tolerance, may therefore have a frame one too late; `Taken.late` names it and
+`video.localize_events` records it (`late_frames`). Only a tolerance of half a tick comes from rounding, so exact times, and those of a
+confirmed constant rate, name none.
+
+A confirmed constant rate needs no tolerance for rounding. At 10000/1001 of a 30000/1001 video on 1 ms ticks, frame 6 is at 200.2 ms,
+its instant, and reads 200 ms. Where the frame times confirm a constant rate each frame is at the exact time `i / rate` its read time
+stands for. Confirmed means `native_rate` finds a rate: one ratio, the stream's stated one or a standard rate, puts every frame of the
+item within 2 ms (`REPRODUCE_NS`, two roundings to the 1 ms grid) of its place counted from the first frame, and without a stated
+rate only one standard rate does. One frame further off, or two rates the times cannot tell apart, and every frame is taken by the
+time read. A rate that divides a confirmed rate therefore takes every `d`th frame, as before #841.
+
+A rate just under the frames' own must leave some out. 30000/1001 of a 30 fps video on 1 ms ticks:
+
+| Video | Frames left out | Instants without a frame |
+| --- | --- | --- |
+| 30000 frames, rate confirmed | 30, one in 1001 (4, 1005, 2006, ...) | 0 |
+| 30000 frames, one moved 5 ms, so not confirmed | 220, about 7 in 1000, in clusters (7, 10, 13, 16, 18, 21, 24, 1009, ...) | 190 |
+| 10 frames, no stated rate, so not confirmed | 1 (7) | 1 |
+| 40 frames, no stated rate, so not confirmed | 7 (7, 10, 13, 16, 18, 21, 24) | 6 |
+
+The clusters are where the two rates have drifted apart by about half a tick, so that rounding puts one frame before its instant and the
+next after. With no stated rate, 60 frames are enough to confirm 30 fps.
+
+`video.localize_events` sent the same prompts, frames, rates and audio before and after for 165 items at five rates each: seven
+standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks, whole videos and clips, stated and unstated rates, some windows halved
+(`tests/video/localize_requests_fixture.py`, run at 290f6351b for the record). Its version is unchanged, as are those of `video.embeddings` and
+`video.frame_metrics`.
+
+## packages/senselab/src/senselab/video/tasks/localize_events/vllm.py (#841)
+
+An instant without a frame is sent the frame on screen then, a step of this task alone. The model reads the frames as evenly spaced at
+`fps` and interleaves the audio by time. With a gap left out, the frames after it would run ahead of the audio, and one mapping of the
+reply's times could not be right for an event seen and an event heard. `held_frames` counts these instants and its spans say where they
+are, so a mostly frozen recording can be told from a normal one.
+
+## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
+
+Version 2: a regular frame may read before its instant by the shared chooser's tolerance, 0.1 ms or half a tick, where version 1
+allowed 1 us. A frame between the two is now kept; version 1 kept the next frame.

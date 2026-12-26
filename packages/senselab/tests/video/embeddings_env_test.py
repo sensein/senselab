@@ -137,6 +137,26 @@ for packet in stream.encode():
     out.mux(packet)
 out.close()
 """
+MAKE_UNEVEN = """
+import json
+import sys
+from fractions import Fraction
+
+import av
+import numpy
+
+times, path = json.loads(sys.argv[1]), sys.argv[2]
+out = av.open(path, "w")
+stream = out.add_stream("libx264", rate=25)
+stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+stream.time_base = stream.codec_context.time_base = Fraction(1, 1000)
+for i, t in enumerate(times):
+    frame = av.VideoFrame.from_ndarray(numpy.full((48, 64, 3), i * 7, dtype=numpy.uint8), format="rgb24")
+    frame.pts, frame.time_base = t, Fraction(1, 1000)
+    out.mux(stream.encode(frame))
+out.mux(stream.encode())
+out.close()
+"""
 TAKEN = """
 import json
 import sys
@@ -327,18 +347,26 @@ def _one_x_indices(n_frames: int, source_fps: float, fps: float) -> list[int]:
 def test_an_exact_third_of_ntsc_on_a_coarse_time_base_takes_the_frames_1x_takes(
     real_worker: RealWorkers, tmp_path: Path, frames: int, extension: str
 ) -> None:
-    """`10000/1001` on a 30000/1001 file on a 1/600 time base is every third frame, as in 1.x; `9.99`, `10` are not."""
+    """On a 30000/1001 file on a 1/600 time base `10000/1001`, and near its start `9.99` and `10`, is every third."""
     python = _python(real_worker)
     path = tmp_path / f"ntsc.{extension}"
     _in_env(python, MAKE_600, str(frames), str(path))
     per_clip = frames // 3
-    found = json.loads(_in_env(python, TAKEN, str(path), "10000/1001", str(per_clip)))
+    assert _one_x_indices(frames, 30000 / 1001, 10000 / 1001)[:per_clip] == [3 * k for k in range(per_clip)]
+    for fps in ("10000/1001", "9.99", "10"):
+        found = json.loads(_in_env(python, TAKEN, str(path), fps, str(per_clip)))
+        assert found["ok"], found["error"]
+        assert found["asked"] == [[3 * k for k in range(per_clip)]], fps
+
+
+def test_an_uneven_mkv_is_embedded_by_the_times_its_frames_carry(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """A variable frame rate is read as it is: 5 fps takes the first frame at or after each 200 ms, once each."""
+    python = _python(real_worker)
+    path = tmp_path / "uneven.mkv"
+    _in_env(python, MAKE_UNEVEN, json.dumps([0, 40, 130, 220, 380, 430, 610, 900, 1040]), str(path))
+    found = json.loads(_in_env(python, TAKEN, str(path), "5", "5"))
     assert found["ok"], found["error"]
-    assert found["asked"] == [_one_x_indices(frames, 30000 / 1001, 10000 / 1001)[:per_clip]]
-    assert found["asked"] == [[3 * k for k in range(per_clip)]]
-    for quoted in ("9.99", "10"):
-        refused = json.loads(_in_env(python, TAKEN, str(path), quoted, str(per_clip)))
-        assert not refused["ok"] and "10000/1001" in refused["error"], quoted
+    assert found["asked"] == [[0, 3, 5, 6, 7]]
 
 
 @pytest.mark.parametrize("frames", [7, 37, 121])

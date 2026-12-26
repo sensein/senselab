@@ -5,6 +5,7 @@ A backend gives a `Describer`, which answers one prompt with or without an image
 """
 
 from collections.abc import Mapping, Sequence
+from fractions import Fraction
 from typing import Any, NamedTuple, Protocol
 
 import numpy
@@ -153,7 +154,7 @@ def describe_items(
         video = item["inputs"]["video"]
         images: list[numpy.ndarray] = []
 
-        def see(index: int, t_ns: int, frame: Any) -> bool:  # noqa: ANN401, ARG001 - a frame reader's `See`
+        def see(index: int, t_ns: int, frame: Any, early_ns: Fraction) -> bool:  # noqa: ANN401, ARG001 - a `See`
             """Keep the first frame; the second one's time ends its span."""
             if index == 0:
                 images.append(rgb(frame, params["long_side_px"]))

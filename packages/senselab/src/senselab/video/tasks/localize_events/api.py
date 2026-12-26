@@ -176,15 +176,19 @@ class LocalizeEvents:
 
     The item is one clip (a `Video`, or a `Video` with a span) and its source recording's audio (`multimodal.demux` of
     the source), of which the clip's span is taken as `signal.crop` takes it; an `Absent` audio (a video without sound)
-    sends the video alone. Audio is mono at the model's rate (`signal.channels`, `signal.resample`). Frames are taken
-    at `fps`, which must divide the frame rate. The reply is constrained to the labels and validated; `segments` are
-    the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the item's start, at a
-    time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A clip the model
-    refuses as too long is halved, down to `min_window_s`, and the halves' items are joined; one still refused is
-    `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
-    `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip
-    enters the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent
-    is the span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
+    sends the video alone. Audio is mono at the model's rate (`signal.channels`, `signal.resample`). Frames are taken at
+    `fps` by their own times, its instants counted from the item's first frame. An instant no frame falls in, as in a
+    gap, is sent the frame on screen then, so frames and audio keep one clock; how many and where (`held_frames`), and
+    where a frame may be one too late by the rounding of its time (`late_frames`), is in the result's provenance.
+    Nothing is sent for the time before the first frame. The last frame stays on screen to a clip's end; a whole video,
+    and a clip at a constant rate, ends with its last frame. The reply is constrained to the labels and validated;
+    `segments` are the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the
+    item's start, at a time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A
+    clip the model refuses as too long is halved, down to `min_window_s`, and the halves' items are joined; one still
+    refused is `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance.
+    The `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip
+    enters the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent is
+    the span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
     """
 

@@ -1,9 +1,9 @@
 """Worker of backend `vllm` of `video.localize_events`: one `segments` and one `points` wire form per clip.
 
 The item is a `video@3.0` clip (or a whole video) and its source recording's `audio@3.0` audio, or an absent one,
-of which the worker takes the clip's span. Frames are taken every
-`d`th, `fps` dividing the frame rate exactly (`frames.stride_or_refuse`), from the clip's span alone; the audio is
-mono at the model's rate. The engine answers one window at a time, greedy, its reply constrained to the label set by
+of which the worker takes the clip's span. Frames are taken at `fps` (`frames.at_rate`) from the clip's span
+alone, and an instant no frame falls in is sent the frame on screen then (`fill`); the audio is mono at the model's
+rate. The engine answers one window at a time, greedy, its reply constrained to the label set by
 a JSON schema, then validated (`reply.parse`); a window it refuses as too long is halved down to `min_window_s`, and
 one still refused makes both outputs `Absent` (`too-long`). The validation counts are the item's `validation` note.
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub engine and the stub frame reader);
@@ -14,7 +14,7 @@ there.
 from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 import numpy
 from senselab_worker.fake import injected
@@ -23,7 +23,7 @@ from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab.item_faults import init_model, per_item, wire_audio
-from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, native_rate, stride_or_refuse
+from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, at_rate, native_rate
 from senselab.multimodal.vllm_engine import EngineState, OfflineEngine, Refused, settings_of
 from senselab.signal.tasks.windowing import intervals_wire
 from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, prompt, schema
@@ -38,6 +38,12 @@ AUDIO_FILLED = "audio_filled_samples"
 """The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 AUDIO_ABSENT = "audio_absent"
 """The validation count that is 1 when the item had no audio (an `Absent` audio) and the video was sent alone."""
+HELD_FRAMES = "held_frames"
+"""The count of the instants sent the frame on screen because no frame falls in them; the note's spans of this name
+say which."""
+LATE_FRAMES = "late_frames"
+"""The count of the instants whose frame may be one too late, by the rounding of the frame times (`Taken.late`); the
+note's spans of this name run from each instant to its frame."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
@@ -184,6 +190,51 @@ def time_step_ns(temporal_patch: int, fps: Fraction, resolution_s: float) -> int
     return max(round(Fraction(temporal_patch) / fps * NS_PER_S), round(Fraction(str(resolution_s)) * NS_PER_S))
 
 
+class Shown(NamedTuple):
+    """The frames sent for an item, one per instant of the rate from its first frame."""
+
+    frames: numpy.ndarray
+    """The index of the frame of each instant; an instant without one repeats the frame on screen."""
+    times_ns: numpy.ndarray
+    """The time of each: the frame's own, or the instant's for a repeated one, in ns from the item's start."""
+    counts: dict[str, int]
+    """How many are repeated (`HELD_FRAMES`) and how many may be a frame late (`LATE_FRAMES`)."""
+    spans_ns: dict[str, list[tuple[int, int]]]
+    """Where: consecutive repeated ones from the first instant to the next that has a frame; each late one from its
+    instant to its frame."""
+
+
+def fill(line: Timeline, fps: Fraction) -> Shown:
+    """Return the frames of `line` sent at `fps`: those `at_rate` takes, and the frame on screen at every other instant.
+
+    So the `k`th frame sent is `k / fps` after the first one, through a gap too. Instant 0 is the item's first frame:
+    nothing is sent for the time before it. After the last frame it stays on screen while whole periods fit before the
+    item's end, which a clip may have long after it; a whole video ends one frame step after it, and an item at a
+    constant rate ends with its last frame.
+    """
+    taken = at_rate(line, fps)
+    count = max(int(taken.instants[-1]) + 1, taken.whole)
+    source = line.on_source()[0]
+    period = NS_PER_S / fps
+    after = numpy.array([round(k * period) for k in range(count + 1)], dtype=numpy.int64)
+    frames = numpy.searchsorted(source, source[0] + after[:-1], side="right") - 1
+    times = line.times_ns[0] + after
+    frames[taken.instants], times[taken.instants] = taken.frames, line.times_ns[taken.frames]
+    held = numpy.ones(count, dtype=bool)
+    held[taken.instants] = False
+    edges = numpy.flatnonzero(numpy.diff(held, prepend=False, append=False)).reshape(-1, 2)
+    spans = [(int(line.times_ns[0] + after[a]), int(line.times_ns[0] + after[b])) for a, b in edges]
+    late = [
+        (int(line.times_ns[0] + after[k]), int(line.times_ns[0] + source[frames[k]] - source[0])) for k in taken.late
+    ]
+    return Shown(
+        numpy.maximum.accumulate(frames),
+        times[:-1],
+        {HELD_FRAMES: int(held.sum()), LATE_FRAMES: len(late)},
+        {HELD_FRAMES: spans, LATE_FRAMES: late},
+    )
+
+
 @dataclass
 class _Item:
     """One item being answered: its frames, audio, the request's params, and the counts so far."""
@@ -191,8 +242,7 @@ class _Item:
     state: State
     engine: StubEngine | Engine
     video: Mapping[str, Any]
-    line: Timeline
-    taken: numpy.ndarray
+    shown: Shown
     fps: Fraction
     audio: numpy.ndarray | None
     params: Mapping[str, Any]
@@ -204,8 +254,8 @@ class _Item:
         Raises:
             Refused: if a window no shorter than `min_window_s` twice over is still refused.
         """
-        times = self.line.times_ns[self.taken]
-        chosen = self.taken[(times >= start_ns) & (times < end_ns)]
+        times = self.shown.times_ns
+        chosen = self.shown.frames[(times >= start_ns) & (times < end_ns)]
         audio = None
         if self.audio is not None:
             rate = self.engine.audio_rate
@@ -291,15 +341,12 @@ def clip_audio(
     return (numpy.concatenate([taken, numpy.zeros(filled, numpy.float32)]) if filled else taken), filled
 
 
-def _fps(line: Timeline, given: str | None) -> tuple[int, Fraction]:
-    """Return the frame stride and the rate frames are taken at: `given`, or the item's own rate when None."""
-    if given is not None:
-        fps = Fraction(given)
-        return stride_or_refuse(line, fps), fps
-    rate = native_rate(line)
+def _fps(line: Timeline, given: str | None) -> Fraction:
+    """Return the rate frames are taken at: `given`, or the item's own rate when None."""
+    rate = native_rate(line) if given is None else Fraction(given)
     if rate is None:
         raise ContentFault("the item's frame rate is not a ratio its frame times tell; give fps")
-    return 1, rate
+    return rate
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -313,27 +360,20 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     engine = state.started(settings_of(params))
     points = set(params["point_labels"])
     counted: dict[str, dict[str, int]] = {}
+    where: dict[str, dict[str, list[tuple[int, int]]]] = {}
 
     def localize(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
-        stride, fps = _fps(line, params["fps"])
-        counts = counted[str(item["id"])] = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT), 0)
+        fps = _fps(line, params["fps"])
+        shown = fill(line, fps)
+        counts = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT), 0) | shown.counts
+        counted[str(item["id"])], where[str(item["id"])] = counts, shown.spans_ns
         audio, counts[AUDIO_FILLED] = clip_audio(
             item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])
         )
         counts[AUDIO_ABSENT] = int(audio is None)
-        answered = _Item(
-            state,
-            engine,
-            video,
-            line,
-            numpy.arange(0, line.times_ns.size, stride),
-            fps,
-            audio,
-            params,
-            counts,
-        )
+        answered = _Item(state, engine, video, shown, fps, audio, params, counts)
         try:
             rows = sorted(answered.ask(0, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
         except Refused:
@@ -348,5 +388,6 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     results = per_item(items, injected(params), localize)
     for item, result in zip(items, results, strict=True):
         if "outputs" in result:
-            result["notes"] = [validation(BACKEND, counted[str(item["id"])])]
+            key = str(item["id"])
+            result["notes"] = [validation(BACKEND, counted[key], where[key])]
     return results

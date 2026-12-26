@@ -118,13 +118,35 @@ class EncodeMode(Frozen):
     encoder: NonEmptyStr
 
 
+def _ordered(span: tuple[int, int]) -> tuple[int, int]:
+    if span[1] <= span[0]:
+        raise ValueError(f"a span ends after it starts, got {list(span)}")
+    return span
+
+
 class Validation(Frozen):
-    """What a backend counted while validating an item's model reply: each count by name (dropped, repaired)."""
+    """What a backend counted while validating an item's model reply: each count by name (dropped, repaired).
+
+    `spans_ns` holds the `[start, end)` spans of a count, in ns from the item's start; it is serialised only when it
+    holds one.
+    """
 
     backend: NonEmptyStr
     counts: Annotated[
         Mapping[NonEmptyStr, Annotated[int, Field(ge=0)]], AfterValidator(FrozenMapping), PlainSerializer(dict)
     ]
+    spans_ns: Annotated[
+        Mapping[NonEmptyStr, tuple[Annotated[tuple[int, int], AfterValidator(_ordered)], ...]],
+        AfterValidator(FrozenMapping),
+        PlainSerializer(dict),
+    ] = FrozenMapping({})
+
+    @model_serializer(mode="wrap")
+    def _omit_no_spans(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not data.get("spans_ns"):
+            data.pop("spans_ns", None)
+        return data
 
 
 NOTE: TypeAdapter[Unplaced | EncodeMode | Validation] = TypeAdapter(Unplaced | EncodeMode | Validation)
