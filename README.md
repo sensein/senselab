@@ -43,7 +43,10 @@ environments.
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
   audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrolment vector (run over a
   participant key), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
-  `audio.embedding_centre` centre them; all run on the host and rerun no model. `text.turns` divides a transcript of timed words into the turns,
+  `audio.embedding_centre` centre them; all run on the host and rerun no model. For a dialogue of two, `signal.mask_by_label`
+  gives each speaker a channel by masking the mix with their turns (any number of speakers), `audio.backchannels` finds the short units said inside
+  the other's turn, `audio.turn_taking` projects who will speak in every 100 ms frame (MaAI, in its own env), and
+  `audio.turn_taking_events` reads the shifts, pauses and backchannel opportunities off it. `text.turns` divides a transcript of timed words into the turns,
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
   `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
