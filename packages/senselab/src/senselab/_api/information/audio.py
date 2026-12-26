@@ -19,7 +19,8 @@ ABOUT: dict[str, About] = {
             "transcript": Output(
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
                 "and end time. Some backends add a per-word confidence.",
-                units="Text; times in seconds from the start of the recording.",
+                units="Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the "
+                "start of the recording.",
                 resolution="Word times on the model's timestamp grid (20 ms for Whisper models); the grid is "
                 "recorded on the output.",
             )
@@ -47,7 +48,7 @@ ABOUT: dict[str, About] = {
         outputs={
             "transcript": Output(
                 measures="The same words, each placed where it is spoken in the audio.",
-                units="Text; times in seconds on the audio's clock.",
+                units="Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds on the audio's clock.",
                 resolution="The aligner's grid: 80 ms for `qwen-aligner`, one CTC frame (20 ms) for `mms`.",
             )
         },
@@ -70,7 +71,8 @@ ABOUT: dict[str, About] = {
             "turns": Output(
                 measures="Who speaks when: one interval per speaker turn, labelled by an anonymous speaker label. "
                 "Labels are consistent within a recording, not across recordings.",
-                units="Times in seconds from the start of the recording; labels such as `SPEAKER_00`.",
+                units="Turns as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording; labels "
+                "such as `SPEAKER_00`.",
                 resolution="The model's frame grid, recorded on the output.",
             )
         },
@@ -114,11 +116,16 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect", "recording-quality", "events-in-video"),
         outputs={
             "scores": Output(
-                measures="How strongly each of the model's labels applies, window by window: sound events for "
-                "AudioSet models, emotion categories for the emotion model.",
-                units="Scores from 0 to 1, one column per label.",
-                resolution="One row per window of `win_length_s` every `hop_length_s`, or one row for the whole "
-                "recording; YAMNet scores 0.96 s frames every 0.48 s.",
+                measures="A score per label of the model, window by window: sound events for AudioSet models, "
+                "emotion categories for the emotion model. With the default `transformers` activation (softmax) the "
+                "scores of a window are shares that sum to 1 across labels, so a small score can still rank high; "
+                "`function_to_apply` selects `sigmoid` (each label from 0 to 1 on its own) or `none` (raw logits).",
+                units="Softmax shares or sigmoid scores from 0 to 1, or unbounded logits under `none`; one column per "
+                "label. Windows are `start_ns`/`end_ns`, integer nanoseconds.",
+                resolution="One row per window. With `win_length_s`, windows of that length every `hop_length_s` (half "
+                "the window when not given); without it, tiling windows of the model's longest input (about 10 s for "
+                "AST), or one window over the recording for a model with no limit. YAMNet scores 0.96 s frames every "
+                "0.48 s.",
             )
         },
         use="Finding music, laughter, crying or background events; screening recordings for non-speech content; "
@@ -228,7 +235,9 @@ ABOUT: dict[str, About] = {
                 measures="The same measures frame by frame: f0, its strength, HNR and formant frequencies and "
                 "bandwidths over time.",
                 units="Per channel; the feature table below lists each.",
-                resolution="Praat's analysis frames (a 5 ms step by default); unvoiced frames are missing (NaN).",
+                resolution="Each group on its own frames: `f0_hz` and `f0_strength` from the FCPE tracker on a fixed "
+                "10 ms step (`hop_length_s` does not change it); HNR and formants on Praat's frames, a 5 ms step "
+                "by default. Unvoiced frames are missing (NaN). Frame times are integer nanoseconds.",
                 columns={"praat": "senselab.audio.tasks.voice_features.praat:TRACKS"},
             ),
         },
@@ -256,7 +265,7 @@ ABOUT: dict[str, About] = {
             ),
             "masked": Output(
                 measures="Where the audio was masked, labelled by the category of what was removed.",
-                units="Times in seconds on the audio's clock.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the audio's clock.",
                 resolution="Sample-exact edges.",
             ),
         },

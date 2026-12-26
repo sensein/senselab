@@ -1,10 +1,13 @@
-"""Run the docs' question examples and record each one's output with the provenance needed to reproduce it.
+"""Run the docs' question examples and record each one's output with what ran, so the pages can show it.
 
-Each ``docs_site/examples/<question>.py`` whose ``# runs-on:`` line matches ``--runs-on`` is run in its own process,
-and ``<out>/<question>.json`` records its stdout, exit status and stderr tail, the senselab commit that ran and the
-one it was built from (``SOURCE_COMMIT``, a pull request's head; else the same), the example
-dataset and the commit it was read at, each task the example calls with its version and default model, the
-platform, and the CI run when there is one. The docs build shows a recorded output beside its example.
+Each ``docs_site/examples/<question>.py`` whose ``# runs-on:`` line matches ``--runs-on`` runs in its own process,
+which records every task call it makes from the call's own result: the task and its version, the backend and its
+version, the device and the model. ``<out>/<question>.json`` holds its stdout, exit status and stderr tail, those
+calls, the sha256 of the example's source, the dataset and its revision, the commit that ran (a pull request's merge
+commit) and the one it was built from (``SOURCE_COMMIT``, else the same), whether the checkout had local
+modifications, the platform and the CI run. An example whose ``# runs-on:`` line says ``needs HF_TOKEN`` is skipped,
+recording nothing, when ``HF_TOKEN`` is unset (a fork's pull request). A GPU record is refused from a modified
+checkout. The docs build shows a record only beside the example source and dataset revision it was made from.
 
 Usage::
 
@@ -15,27 +18,62 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import platform
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from senselab._api.information import EXAMPLE_DATASET
+from senselab.reference._site import EXAMPLES, OUTPUTS, SOURCES, git, source_commit
 
 import senselab
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLES = ROOT / "docs_site" / "examples"
-RUNS_ON = re.compile(r"^# runs-on: (cpu|gpu)\b", re.MULTILINE)
-CALLS = re.compile(r"\bsl\.([a-z]+)\.([a-z_]+)\(")
+RUNS_ON = re.compile(r"^# runs-on: (cpu|gpu)\b(.*)$", re.MULTILINE)
 
 
-def _commit() -> str:
-    """The commit checked out, which ran: for a pull request, its merge with the base."""
-    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+def _child(example: Path, calls_file: Path) -> None:
+    """Run `example` as `__main__`, recording each task call's resolved task, backend, device and model."""
+    from senselab._api import call  # noqa: PLC0415 - imported in the child process only
+
+    calls: list[dict[str, Any]] = []
+    run = call.ConfiguredTask._run  # noqa: SLF001 - the one method every single task call returns through
+
+    def recorded(self: call.ConfiguredTask, inputs: Any) -> Any:  # noqa: ANN401 - the method's own types
+        result = run(self, inputs)
+        backend = result.placement.backend
+        given = self._model  # noqa: SLF001 - the model the call was configured with; None takes the default
+        model = senselab.describe(self.spec.name)["default_model"] if given is None else f"{given.id}@{given.ref}"
+        calls.append(
+            {
+                "task": self.spec.name,
+                "version": self.spec.version,
+                "backend": backend.name,
+                "backend_version": backend.version,
+                "device": result.placement.device,
+                "env_lock": result.context.env_lock,
+                "model": model,
+                "model_given": given is not None,
+                "reused": None if result.reused is None else str(result.reused),
+            }
+        )
+        return result
+
+    call.ConfiguredTask._run = recorded  # type: ignore[method-assign]  # noqa: SLF001
+    try:
+        runpy.run_path(str(example), run_name="__main__")
+    finally:
+        calls_file.write_text(json.dumps(calls), encoding="utf-8")
+
+
+def _dirty() -> bool:
+    return bool(git(ROOT, "status", "--porcelain", "--", ".", f":!{SOURCES}/{OUTPUTS}"))
 
 
 def _ci_run() -> str | None:
@@ -45,63 +83,72 @@ def _ci_run() -> str | None:
     return "{}/{}/actions/runs/{}".format(*(os.environ[k] for k in keys))
 
 
-def _tasks(source: str) -> dict[str, dict[str, str | None]]:
-    found = {}
-    for namespace, function in CALLS.findall(source):
-        described = senselab.describe(f"{namespace}.{function}")
-        found[described["task"]] = {"version": described["version"], "default_model": described["default_model"]}
-    return found
-
-
-def record(example: Path, timeout_s: float, stderr_lines: int) -> dict[str, object]:
-    """Run `example` and return its record."""
+def record(example: Path, out: Path, timeout_s: float, stderr_lines: int) -> dict[str, Any]:
+    """Run `example` in a child process and return its record."""
     source = example.read_text("utf-8")
     runs_on = RUNS_ON.search(source)
+    calls_file = out / f"{example.stem}.calls.json"
+    calls_file.unlink(missing_ok=True)
     started = datetime.datetime.now(datetime.UTC)
+    command = [sys.executable, __file__, "--child", str(example), str(calls_file)]
     try:
-        done = subprocess.run(
-            [sys.executable, example.name], cwd=example.parent, capture_output=True, text=True, timeout=timeout_s, check=False
-        )
+        done = subprocess.run(command, cwd=example.parent, capture_output=True, text=True, timeout=timeout_s, check=False)
         returncode, stdout, stderr = done.returncode, done.stdout, done.stderr
     except subprocess.TimeoutExpired as err:
         returncode, stdout, stderr = None, str(err.stdout or ""), f"timed out after {timeout_s} s"
+    calls = json.loads(calls_file.read_text("utf-8")) if calls_file.is_file() else []
+    calls_file.unlink(missing_ok=True)
     repo, revision = EXAMPLE_DATASET
     return {
         "question": example.stem,
         "example": str(example.relative_to(ROOT)),
+        "example_sha256": hashlib.sha256(source.encode("utf-8")).hexdigest(),
         "runs_on": runs_on[1] if runs_on else None,
         "returncode": returncode,
         "stdout": stdout,
         "stderr_tail": "\n".join(stderr.splitlines()[-stderr_lines:]),
+        "calls": calls,
         "started": started.isoformat(timespec="seconds"),
         "seconds": round((datetime.datetime.now(datetime.UTC) - started).total_seconds(), 1),
-        "senselab_commit": _commit(),
-        "source_commit": os.environ.get("SOURCE_COMMIT") or _commit(),
+        "senselab_commit": git(ROOT, "rev-parse", "HEAD"),
+        "source_commit": source_commit(ROOT),
+        "dirty": _dirty(),
         "dataset": {"repo": repo, "revision": revision},
-        "tasks": _tasks(source),
         "platform": {"system": platform.system(), "machine": platform.machine(), "python": platform.python_version()},
         "ci_run": _ci_run(),
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Record every selected example; return 1 when one failed."""
+    """Record every selected example; return 1 when one failed or a GPU record would come from a modified tree."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--runs-on", choices=("cpu", "gpu", "all"), required=True)
-    parser.add_argument("--out", type=Path, default=ROOT / "docs_site" / "example_outputs")
-    parser.add_argument("--timeout-s", type=float, default=1800.0, help="per example; a model's first download counts")
-    parser.add_argument("--stderr-lines", type=int, default=40, help="stderr lines kept for a failed example")
+    parser.add_argument("--runs-on", choices=("cpu", "gpu", "all"))
+    parser.add_argument("--out", type=Path, default=ROOT / SOURCES / OUTPUTS)
+    parser.add_argument("--timeout-s", type=float, required=False, help="per example; its step's timeout bounds the sum")
+    parser.add_argument("--stderr-lines", type=int, default=40, help="the stderr lines kept in a record")
+    parser.add_argument("--child", nargs=2, type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.child:
+        _child(*args.child)
+        return 0
+    if args.runs_on is None or args.timeout_s is None:
+        parser.error("--runs-on and --timeout-s are required")
+    if args.runs_on != "cpu" and _dirty():
+        print("refused: a GPU record must come from a checkout without local modifications", file=sys.stderr)
+        return 1
     args.out.mkdir(parents=True, exist_ok=True)
     failed = []
-    for example in sorted(EXAMPLES.glob("[!_]*.py")):
+    for example in sorted((ROOT / SOURCES / EXAMPLES).glob("*.py")):
         found = RUNS_ON.search(example.read_text("utf-8"))
         if found is None or args.runs_on not in ("all", found[1]):
             continue
-        result = record(example, args.timeout_s, args.stderr_lines)
+        if "needs HF_TOKEN" in found[2] and not os.environ.get("HF_TOKEN"):
+            print(f"{example.stem}: skipped, HF_TOKEN is not set")
+            continue
+        result = record(example, args.out, args.timeout_s, args.stderr_lines)
         (args.out / f"{example.stem}.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-        print(f"{example.stem}: exit {result['returncode']} in {result['seconds']} s")
-        if result["returncode"] != 0:
+        print(f"{example.stem}: exit {result['returncode']} in {result['seconds']} s, {len(result['calls'])} calls")
+        if result["returncode"] != 0 or not result["calls"]:
             failed.append(example.stem)
     if failed:
         print(f"failed: {', '.join(failed)}", file=sys.stderr)

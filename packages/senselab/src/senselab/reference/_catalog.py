@@ -3,13 +3,14 @@
 import importlib
 import inspect
 import json
+import typing
 from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
-from senselab_core.runtime.call import input_binding
+from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.catalogue import Catalogue
 
 from senselab._api.describe import describe, packaged_pipelines
@@ -21,6 +22,9 @@ FORMAT = "senselab-tasks@2"
 
 MODALITIES = ("audio", "video", "text", "multimodal", "signal", "labels", "metrics")
 """The task namespaces, in the order the docs list them."""
+
+SUFFIX_UNITS = {"_ns": "ns", "_ppm": "ppm", "_hz": "Hz", "_db": "dB"}
+"""Name suffixes that state a unit, and that unit."""
 
 _PLACEHOLDERS = {"path": '"path/to/{port}"', "text": '"{port} text"', "value": "{port}"}
 
@@ -98,12 +102,31 @@ def columns(path: str) -> dict[str, str]:
     return {str(k): str(v[-1] if isinstance(v, tuple) else v) for k, v in found.items()}
 
 
+def stored_fields(model: object, seen: frozenset[object] = frozenset()) -> dict[str, str]:
+    """Return each field, at any depth of a kernel model, whose name ends in a unit suffix, with that unit."""
+    if not isinstance(model, type) or not issubclass(model, BaseModel) or model in seen:
+        return {}
+    found = {n: SUFFIX_UNITS[s] for n in model.model_fields for s in SUFFIX_UNITS if n.endswith(s)}
+    for field in model.model_fields.values():
+        stack: list[object] = [field.annotation]
+        while stack:
+            annotation = stack.pop()
+            stack.extend(typing.get_args(annotation))
+            found |= stored_fields(annotation, seen | {model})
+    return found
+
+
 def output_entry(port_type: str, about: Output) -> dict[str, Any]:
-    """Return an output port's entry: its type, what it measures, units, time resolution and columns."""
+    """Return an output port's entry: its type, what it measures, units, time resolution, columns and stored fields.
+
+    `fields` names each field of the port's kernel type that carries a unit in its name, with that unit.
+    """
+    item = port_type.removeprefix("list[").removesuffix("]")
     return {
         "type": port_type,
         **about.model_dump(exclude={"columns"}),
         "columns": {backend: columns(path) for backend, path in about.columns.items()},
+        "fields": stored_fields(input_model(item)),
     }
 
 

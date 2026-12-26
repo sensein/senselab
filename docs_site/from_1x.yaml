@@ -67,7 +67,8 @@ rows:
 - area: Diarization
   1x: calculate_diarization_error_rate
   tasks: [metrics.der]
-  status: same
+  status: partial
+  note: One number; the greedy speaker mapping, the error components and the returned mapping are not carried. collar and skip_overlap are new.
 - area: Speaker embeddings
   1x: extract_speaker_embeddings_from_audios
   tasks: [audio.embeddings]
@@ -88,10 +89,6 @@ rows:
   tasks: [audio.speaker_similarity]
   status: renamed or merged
   note: 2.x returns the score; the threshold is yours.
-- area: Speaker embeddings
-  1x: centred_cosine_similarity
-  tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
-  status: renamed or merged
 - area: Speaker embeddings
   1x: self-supervised embeddings (Hugging Face)
   tasks: [audio.embeddings]
@@ -251,10 +248,6 @@ rows:
   status: planned
   note: Works once posteriorgrams land.
 - area: Voice features
-  1x: HeAR embeddings and events
-  tasks: []
-  status: planned
-- area: Voice features
   1x: extract_features_from_audios (all extractors at once)
   tasks: []
   status: planned
@@ -280,10 +273,20 @@ rows:
   1x: dynamic_range_normalize
   tasks: []
   status: not planned yet
+- area: Health acoustics
+  1x: centred_cosine_similarity
+  tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
+  status: partial
+  note: A HeAR helper in 1.x that returns an n-by-m matrix; 2.x centres embeddings and scores one pair.
+- area: Health acoustics
+  1x: HeAR embeddings and events
+  tasks: []
+  status: planned
 - area: Classification and emotion
   1x: classify_audios
-  tasks: [audio.classify]
-  status: same
+  tasks: [audio.classify, labels.membership]
+  status: renamed or merged
+  note: The top_k labels 1.x kept in the call are labels.membership.
 - area: Classification and emotion
   1x: YAMNet
   tasks: [audio.classify]

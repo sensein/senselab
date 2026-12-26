@@ -3,9 +3,12 @@
 `pages` returns every page; `scripts/build_docs.py` renders them to HTML and writes the machine-readable files.
 """
 
+import hashlib
 import importlib
 import json
+import os
 import re
+import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,6 +16,7 @@ from typing import Any
 
 from senselab_core.runtime.config import load_yaml
 
+from senselab._api.information import EXAMPLE_DATASET
 from senselab.reference._catalog import MODALITIES, catalogue
 from senselab.reference._render import table
 
@@ -24,9 +28,6 @@ EXAMPLES = "examples"
 
 OUTPUTS = "example_outputs"
 """The directory under `SOURCES` of the recorded outputs, `<question id>.json` (`scripts/record_example_outputs.py`)."""
-
-DATASET_URL = "https://huggingface.co/datasets/sensein/senselab-examples"
-"""The public dataset the question examples read."""
 
 FROM_1X = "from_1x.yaml"
 """The file under `SOURCES` mapping each 1.x audio task to its 2.x counterpart."""
@@ -120,9 +121,10 @@ def _code(text: str, language: str = "python") -> str:
 
 
 def _what_you_get(entry: Mapping[str, Any]) -> str:
-    """The outputs: what each measures, its units, its time resolution, an illustrative value and its columns."""
+    """The outputs: what each measures, its units, its time resolution, its stored unit fields and its columns."""
     parts = []
     for port, out in entry["outputs"].items():
+        stored = ", ".join(f"`{name}` ({unit})" for name, unit in out["fields"].items())
         columns = "\n\n".join(
             f"Columns from the `{backend}` backend:\n\n"
             + table(["Column", "Unit"], [(f"`{c}`", u) for c, u in cols.items()])
@@ -135,6 +137,7 @@ def _what_you_get(entry: Mapping[str, Any]) -> str:
 
 - **Units:** {out["units"]}
 - **Time resolution:** {out["resolution"]}
+{f"- **Stored as:** {stored}" if stored else ""}
 
 {columns}"""
         )
@@ -255,37 +258,74 @@ def gives(entry: Mapping[str, Any]) -> str:
     return str(next(iter(entry["outputs"].values()))["measures"])
 
 
-def example_slot(root: Path, question: str) -> str:
-    """Return the runnable example of `question`, `SOURCES/EXAMPLES/<question>.py`, or a note that none exists yet."""
+def git(root: Path, *args: str) -> str:
+    """Return the stripped output of `git <args>` in the checkout at `root`."""
+    return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def source_commit(root: Path) -> str:
+    """Return the commit a build or record is made from: `SOURCE_COMMIT` (a pull request's head), else `HEAD`."""
+    return os.environ.get("SOURCE_COMMIT") or git(root, "rev-parse", "HEAD")
+
+
+def example_slot(root: Path, question: str, commit: str) -> str:
+    """Return the runnable example of `question`, `SOURCES/EXAMPLES/<question>.py`, with its recorded output.
+
+    Without an example file, a note that one is being prepared. `commit` is the commit this build is made from.
+    """
     path = root / SOURCES / EXAMPLES / f"{question}.py"
     if not path.is_file():
         return "_A worked example on a public recording is being prepared._"
+    source = path.read_text("utf-8")
+    repo = EXAMPLE_DATASET[0]
     return (
-        f"Example (`{path.relative_to(root)}`). `fetch` downloads one file of the public "
-        f"[senselab-examples]({DATASET_URL}) dataset at a pinned commit:\n\n{_code(path.read_text('utf-8'))}\n\n"
-        + recorded_output(root / SOURCES / OUTPUTS / f"{question}.json")
+        f"Example (`{path.relative_to(root)}`), reading the public [{repo}](https://huggingface.co/datasets/{repo}) "
+        f"dataset at a pinned commit:\n\n{_code(source)}\n\n"
+        + recorded_output(root / SOURCES / OUTPUTS / f"{question}.json", source, commit)
     )
 
 
-def recorded_output(path: Path) -> str:
-    """Return an example's recorded output with where, when and from what it was recorded, or why there is none."""
+def _call_text(call: Mapping[str, Any]) -> str:
+    default = "" if call.get("model_given") else ", the default"
+    model = f", model `{call['model']}`{default}" if call.get("model") else ""
+    backend = f"`{call['backend']}` v{call['backend_version']}"
+    return f"`{call['task']}` v{call['version']} on {backend} ({call['device']}{model})"
+
+
+def recorded_output(path: Path, source: str, commit: str) -> str:
+    """Return the record at `path` of the example `source`, as this build made from `commit` may show it.
+
+    A record of another example source or dataset revision is stale and its output is not shown; one made at another
+    commit, or from a checkout with local modifications, says so. Otherwise the output, with what ran: the commit run
+    (a pull request's merge commit) and the one it was built from, the dataset revision and each call's task,
+    backend, device and model.
+    """
     if not path.is_file():
         return "_Its output has not been recorded in this build._"
     run = json.loads(path.read_text("utf-8"))
+    if (
+        run["example_sha256"] != hashlib.sha256(source.encode("utf-8")).hexdigest()
+        or run["dataset"]["revision"] != EXAMPLE_DATASET[1]
+    ):
+        return "_Its last recorded output is stale: it was made from another version of this example or dataset._"
     where = f"[CI run]({run['ci_run']})" if run["ci_run"] else f"a {run['platform']['system']} run"
     if run["returncode"] != 0:
         return f"_This example failed when last run ({where}, exit {run['returncode']})._"
-    tasks = ", ".join(
-        f"`{name}` v{t['version']}" + (f" ({t['default_model']})" if t["default_model"] else "")
-        for name, t in run["tasks"].items()
-    )
+    notes = []
+    if run["source_commit"] != commit:
+        notes.append(f"recorded at another commit than this build (`{commit[:12]}`)")
+    if run["dirty"]:
+        notes.append("recorded from a checkout with local modifications")
+    calls = "; ".join(_call_text(c) for c in run["calls"])
+    caveat = f" **Note: {'; '.join(notes)}.**" if notes else ""
     return (
-        f"Output, recorded by {where} on {run['started']} at senselab `{run['source_commit'][:12]}` from dataset "
-        f"revision `{run['dataset']['revision'][:12]}`; tasks {tasks}:\n\n{_code(run['stdout'], 'text')}"
+        f"Output, recorded by {where} on {run['started']}: senselab `{run['senselab_commit'][:12]}` (built from "
+        f"`{run['source_commit'][:12]}`), dataset revision `{run['dataset']['revision'][:12]}`; calls: {calls}."
+        f"{caveat}\n\n{_code(run['stdout'], 'text')}"
     )
 
 
-def questions_section(document: Mapping[str, Any], root: Path) -> str:
+def questions_section(document: Mapping[str, Any], root: Path, commit: str) -> str:
     """Return a section per question: what senselab gives, its tasks and pipelines, and its example."""
     tasks = {t["name"]: t for t in document["tasks"]}
     needs = {p["name"]: p["need"] for p in document["pipelines"]}
@@ -307,7 +347,7 @@ def questions_section(document: Mapping[str, Any], root: Path) -> str:
 
 {f"Also useful here: {also}." if also else ""}
 
-{example_slot(root, q["id"])}"""
+{example_slot(root, q["id"], commit)}"""
         )
     return "\n\n".join(sections)
 
@@ -426,8 +466,10 @@ def from_1x(root: Path, entries: Sequence[Mapping[str, Any]]) -> str:
     return summary + "\n\n" + "\n\n".join(sections)
 
 
-def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
+def pages(root: Path, document: Mapping[str, Any] | None = None, commit: str = "") -> list[Page]:
     """Return every page: the hand-written ones under `root / SOURCES`, includes expanded, then one per task.
+
+    `commit` is the commit the build is made from; a recorded example output from another commit says so.
 
     Raises:
         FileNotFoundError: a hand-written page is missing.
@@ -438,7 +480,7 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
     source = root / SOURCES
     includes: dict[str, Callable[[], str]] = {
         "quickstart": lambda: _code((source / "quickstart.py").read_text("utf-8")),
-        "questions": lambda: questions_section(found_document, root),
+        "questions": lambda: questions_section(found_document, root, commit),
         "tasks": lambda: tasks_index(entries),
         "backends": lambda: backends_by_device(entries),
         "pipelines": lambda: pipelines_section(found_document),

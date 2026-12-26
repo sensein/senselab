@@ -1,18 +1,23 @@
 """The docs site's task catalogue and pages: generated from the registry and the catalogue, and nothing else."""
 
+import ast
+import hashlib
 import json
 import re
+import sys
+import typing
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 from senselab._api.call import callable_names
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES
 from senselab.reference import _catalog, _site, _specs
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.runtime.call import input_binding
+from senselab_core.runtime.call import input_binding, input_model
 
 import senselab
 
@@ -254,48 +259,154 @@ def test_each_question_example_names_a_question_says_where_it_runs_and_is_on_its
 
 
 @pytest.mark.contract
-def test_samples_name_path_inputs_and_the_docs_examples_pin_the_same_dataset_commit() -> None:
-    """A sample feeds a declared input port read from a path; `docs_site/examples` reads `EXAMPLE_DATASET` too."""
+def test_samples_name_path_inputs_and_every_example_pins_the_one_dataset_commit() -> None:
+    """A sample feeds a declared path input; every docs example downloads `EXAMPLE_DATASET` at its revision only."""
     for task, ports in SAMPLES.items():
         (spec,) = [s for s in REGISTRY.tasks() if s.name == task]
         for port, path in ports.items():
             assert input_binding(spec.inputs[port]) == "path", (task, port)
             assert f'"{path}"' in _entries()[task]["example"]["python"]
-    helper = (_root() / _site.SOURCES / _site.EXAMPLES / "_dataset.py").read_text("utf-8")
     repo, revision = EXAMPLE_DATASET
-    assert f'REPO = "{repo}"' in helper and f'REVISION = "{revision}"' in helper
+    sources = [e["example"]["python"] for e in _entries().values()]
+    sources += [p.read_text("utf-8") for p in (_root() / _site.SOURCES / _site.EXAMPLES).glob("*.py")]
+    for source in sources:
+        if "hf_hub_download" in source:
+            assert set(re.findall(r'revision="([^"]*)"', source)) == {revision}
+            assert set(re.findall(r'hf_hub_download\(\s*"([^"]*)"', source)) == {repo}
+
+
+@pytest.mark.contract
+def test_each_question_example_runs_on_its_own() -> None:
+    """A question example imports only `senselab`, `huggingface_hub` and the standard library: it runs as shown."""
+    allowed = {"senselab", "huggingface_hub", *sys.stdlib_module_names}
+    for path in (_root() / _site.SOURCES / _site.EXAMPLES).glob("*.py"):
+        assert not path.name.startswith("_"), path.name
+        tree = ast.parse(path.read_text("utf-8"))
+        imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+        imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        assert {m.split(".")[0] for m in imported} <= allowed, path.name
+
+
+SUFFIXES = {"_ns": "ns", "_ppm": "ppm", "_hz": "Hz", "_db": "dB"}
+"""Field and column name suffixes that state a unit, and that unit."""
+
+
+def _suffixed_fields(model: object, seen: set[object] | None = None) -> set[str]:
+    """Return the field names, at any depth of a kernel model, that end in a unit suffix."""
+    seen = set() if seen is None else seen
+    if not isinstance(model, type) or not issubclass(model, BaseModel) or model in seen:
+        return set()
+    seen.add(model)
+    found = {n for n in model.model_fields if n.endswith(tuple(SUFFIXES))}
+    for field in model.model_fields.values():
+        stack = [field.annotation]
+        while stack:
+            annotation = stack.pop()
+            stack.extend(typing.get_args(annotation))
+            found |= _suffixed_fields(annotation, seen)
+    return found
+
+
+@pytest.mark.contract
+def test_every_unit_named_by_a_field_or_column_suffix_is_the_unit_declared() -> None:
+    """A stored field or a value column ending `_ns`, `_ppm`, `_hz` or `_db` is declared in that unit.
+
+    Each such field of an output's kernel type is listed in the output's `fields` with its suffix's unit, the output's
+    `units` never call a time stored in nanoseconds seconds, and each such column's declared unit is the suffix's.
+    """
+    disagree = {}
+    for entry in _entries().values():
+        for port, out in entry["outputs"].items():
+            fields = _suffixed_fields(input_model(out["type"].removeprefix("list[").removesuffix("]")))
+            for name in fields:
+                assert out["fields"].get(name) == SUFFIXES["_" + name.rsplit("_", 1)[1]], (entry["name"], port, name)
+            if any(n.endswith("_ns") for n in fields):
+                assert not re.search(r"\bseconds?\b", out["units"], re.IGNORECASE), (entry["name"], port)
+            for backend, cols in out["columns"].items():
+                for column, unit in cols.items():
+                    suffix = "_" + column.rsplit("_", 1)[-1].lower()
+                    if suffix in SUFFIXES and unit != SUFFIXES[suffix]:
+                        disagree[(entry["name"], backend, column)] = unit
+    assert disagree == MISNAMED_COLUMNS
+
+
+MISNAMED_COLUMNS = {("audio.voice_features", "praat", "range_ratio_intensity_db"): "1"}
+"""Columns whose name states one unit while the code declares another, each a known defect of the column's name.
+
+`range_ratio_intensity_db` is the ratio of two intensities in dB, so it has no unit; the name came from 1.x. Renaming
+it changes the task's output and is tracked separately; this entry is removed when it is renamed.
+"""
 
 
 @pytest.mark.contract
 def test_no_output_carries_an_example_value_until_one_is_recorded_from_a_run() -> None:
-    """Outputs describe what they measure; no hand-written example value reaches the pages or `tasks.json`."""
+    """Outputs describe what they measure; their declared keys hold no example value."""
     for entry in _entries().values():
         for out in entry["outputs"].values():
-            assert "example" not in out
-        assert "Looks like" not in _pages()[entry["page"]].markdown
+            assert set(out) == {"type", "measures", "units", "resolution", "columns", "fields"}
 
 
-@pytest.mark.logic
-def test_a_recorded_output_shows_its_provenance_and_a_failed_or_missing_one_says_so(tmp_path: Path) -> None:
-    """A recorded run shows its stdout with the commit, dataset revision and task versions; a failure shows none."""
+def _record(tmp_path: Path, source: str, **changes: Any) -> Path:  # noqa: ANN401 - record fields of any JSON type
     run: dict[str, Any] = {
         "returncode": 0,
         "stdout": "SPEAKER_00: 0.00-4.21 s",
         "started": "2026-12-26T12:00:00+00:00",
         "senselab_commit": "c" * 40,
         "source_commit": "a" * 40,
-        "dataset": {"repo": "r", "revision": "b" * 40},
-        "tasks": {"audio.diarize": {"version": "2", "default_model": "m@c"}},
+        "dirty": False,
+        "example_sha256": hashlib.sha256(source.encode()).hexdigest(),
+        "dataset": {"repo": EXAMPLE_DATASET[0], "revision": EXAMPLE_DATASET[1]},
+        "calls": [
+            {
+                "task": "audio.diarize",
+                "version": "2",
+                "backend": "pyannote",
+                "backend_version": "1",
+                "device": "cpu",
+                "model": "m@" + "d" * 40,
+            }
+        ],
         "platform": {"system": "Linux"},
         "ci_run": "https://example.org/run/1",
+        **changes,
     }
     path = tmp_path / "q.json"
     path.write_text(json.dumps(run), encoding="utf-8")
-    shown = _site.recorded_output(path)
-    assert run["stdout"] in shown and "a" * 12 in shown and "b" * 12 in shown and "`audio.diarize` v2 (m@c)" in shown
-    path.write_text(json.dumps({**run, "returncode": 1}), encoding="utf-8")
-    assert run["stdout"] not in _site.recorded_output(path) and "failed" in _site.recorded_output(path)
-    assert "not been recorded" in _site.recorded_output(tmp_path / "absent.json")
+    return path
+
+
+@pytest.mark.logic
+def test_a_current_record_shows_its_output_with_what_ran(tmp_path: Path) -> None:
+    """A record of this example, dataset and commit shows its stdout, the merge and head commits, and each call."""
+    shown = _site.recorded_output(_record(tmp_path, "src"), "src", "a" * 40)
+    for part in ("SPEAKER_00: 0.00-4.21 s", "c" * 12, "a" * 12, "`audio.diarize` v2", "`pyannote`", "cpu", "m@ddd"):
+        assert part in shown
+    assert "another commit" not in shown
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "changes", [{"example_sha256": "0" * 64}, {"dataset": {"repo": "r", "revision": "e" * 40}}], ids=["example", "data"]
+)
+def test_a_record_of_another_example_or_dataset_revision_is_stale_and_hidden(tmp_path: Path, changes: Any) -> None:  # noqa: ANN401
+    """A record of another example source or dataset revision than this build's is stale, its output hidden."""
+    shown = _site.recorded_output(_record(tmp_path, "src", **changes), "src", "a" * 40)
+    assert "stale" in shown and "SPEAKER_00" not in shown
+
+
+@pytest.mark.logic
+def test_a_record_from_an_earlier_commit_or_a_modified_checkout_says_so(tmp_path: Path) -> None:
+    """A record made at another commit, or from a checkout with local changes, is never shown as current."""
+    assert "another commit" in _site.recorded_output(_record(tmp_path, "src"), "src", "f" * 40)
+    assert "local modifications" in _site.recorded_output(_record(tmp_path, "src", dirty=True), "src", "a" * 40)
+
+
+@pytest.mark.logic
+def test_a_failed_or_missing_record_shows_no_output(tmp_path: Path) -> None:
+    """A failed run shows that it failed and no output; a missing record says it is not recorded."""
+    failed = _site.recorded_output(_record(tmp_path, "src", returncode=1), "src", "a" * 40)
+    assert "failed" in failed and "SPEAKER_00" not in failed
+    assert "not been recorded" in _site.recorded_output(tmp_path / "absent.json", "src", "a" * 40)
 
 
 @pytest.mark.logic

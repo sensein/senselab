@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
 
     pdoc.render.configure(docformat="google", favicon=FAVICON, template_directory=THEME)
     tasks = catalogue()
-    pages = _site.pages(ROOT, tasks)
+    pages = _site.pages(ROOT, tasks, _site.source_commit(ROOT))
     _write(out / "tasks.json", json.dumps(tasks, indent=2) + "\n")
     for entry in tasks["tasks"]:
         _write(out / entry["schema"], json.dumps(senselab.describe(entry["name"]), indent=2) + "\n")

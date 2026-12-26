@@ -2,6 +2,7 @@ name: 2x Docs Preview
 
 permissions:
   contents: write
+  actions: read
 
 on:
   # Previews of the 2.x line under 2x/pr-<N>/. 1.x PRs run docs-preview.yaml (root pr-<N>/).
@@ -29,31 +30,35 @@ jobs:
       uses: astral-sh/setup-uv@v5
       with:
         version: 0.13.9
-    - name: Install the 2.x packages with torch, and pdoc, from uv.lock
+    - name: Install the 2.x packages and pdoc, from uv.lock
       env:
         UV_PROJECT_ENVIRONMENT: .docs
-      run: uv sync --locked --python 3.13 --no-default-groups --group docs --extra torch
+      run: uv sync --locked --python 3.13 --no-default-groups --group docs
     - name: Run the quick start
       run: .docs/bin/python docs_site/quickstart.py
-    - name: Run the CPU question examples on the example dataset and record their outputs
-      timeout-minutes: 75
+    - name: Fetch the last recorded example outputs
+      # From the last successful 2x Docs Examples run of this branch, else of the base branch. The build marks a
+      # record of another example source or dataset revision as stale and says when one is from another commit.
       env:
-        HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
-      run: .docs/bin/python scripts/record_example_outputs.py --runs-on cpu
+        GH_TOKEN: ${{ github.token }}
+        HEAD_REF: ${{ github.head_ref }}
+      run: |
+        for branch in "$HEAD_REF" "$GITHUB_BASE_REF"; do
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$branch" \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run_id" ]; then
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n example-outputs -D docs_site/example_outputs
+            echo "example outputs from run $run_id ($branch)"
+            exit 0
+          fi
+        done
+        echo "no recorded example outputs yet"
     - name: Build docs
-      if: ${{ !cancelled() }}
       env:
         PR_NUMBER: ${{ github.event.pull_request.number }}
+        SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
       run: .docs/bin/python scripts/build_docs.py docs --base-url "https://sensein.group/senselab/2x/pr-$PR_NUMBER/"
-    - name: Keep the recorded outputs
-      if: ${{ !cancelled() }}
-      uses: actions/upload-artifact@v4
-      with:
-        name: example-outputs
-        path: docs_site/example_outputs/
     - name: Deploy preview
-      if: ${{ !cancelled() }}
       id: deploy
       env:
         PR_NUMBER: ${{ github.event.pull_request.number }}

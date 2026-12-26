@@ -168,7 +168,7 @@ PIPELINES: dict[str, PipelineAbout] = {
             ),
             "masked": Output(
                 measures="Where the soundtrack was masked, by category.",
-                units="Seconds.",
+                units="`start_ns`/`end_ns`, integer nanoseconds.",
                 resolution="Sample-exact.",
             ),
             "spans": Output(
@@ -178,7 +178,7 @@ PIPELINES: dict[str, PipelineAbout] = {
             ),
             "transcript": Output(
                 measures="What was said, word by word on the video's timeline.",
-                units="Text and seconds.",
+                units="Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds.",
                 resolution="The aligner's grid.",
             ),
         },
@@ -191,7 +191,7 @@ PIPELINES: dict[str, PipelineAbout] = {
         outputs={
             "voice": Output(
                 measures="Where any voice is present: the union of all speaker turns.",
-                units="Seconds.",
+                units="`start_ns`/`end_ns`, integer nanoseconds.",
                 resolution="The diarization model's grid.",
             ),
         },

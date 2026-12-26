@@ -11,7 +11,7 @@ def _series(measures: str) -> Output:
     return Output(measures=measures, units=_SERIES, resolution="Sample by sample.")
 
 
-def _spans(measures: str, units: str = "Times in seconds on the input's clock.") -> Output:
+def _spans(measures: str, units: str = "`start_ns`/`end_ns`, integer nanoseconds on the input's clock.") -> Output:
     return Output(measures=measures, units=units, resolution="Sample-exact edges.")
 
 
@@ -73,7 +73,7 @@ ABOUT: dict[str, About] = {
         outputs={
             "placed": Output(
                 measures="Results computed on clips, joined back on the original recording's timeline.",
-                units="Times in seconds on the original clock.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the original clock.",
                 resolution="The coarsest grid of the joined results.",
             )
         },
@@ -171,8 +171,9 @@ ABOUT: dict[str, About] = {
         outputs={
             "timemap": Output(
                 measures="The offset and drift between two recordings of the same event, with its uncertainty.",
-                units="Seconds of offset; drift as a rate.",
-                resolution="Better than one sample at the common rate.",
+                units="`offset_ns` and `uncertainty_ns` in integer nanoseconds; `drift_ppm` in parts per million.",
+                resolution="One map per pair of recordings; `uncertainty_ns` is never below one sample of the "
+                "reference.",
             )
         },
         use="Aligning a camera's audio with a separate microphone or sensor.",
@@ -196,8 +197,8 @@ ABOUT: dict[str, About] = {
             "gaps": _spans("Stretches with no samples, where the grid carries no information."),
             "timemap": Output(
                 measures="How the new grid's timeline maps to the original.",
-                units="Seconds.",
-                resolution="Nanoseconds.",
+                units="`offset_ns` and `uncertainty_ns` in integer nanoseconds; `drift_ppm` in parts per million.",
+                resolution="One map for the recording.",
             ),
         },
         use="Making phone or wearable sensor logs usable by the other `signal` tasks.",
