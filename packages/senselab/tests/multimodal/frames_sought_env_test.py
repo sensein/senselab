@@ -19,13 +19,18 @@ FRAMES, GROUP = 40, 10
 
 
 class Kind(NamedTuple):
-    """How a file is written: its suffix, codec, that codec's options and the container's."""
+    """How a file is written: its suffix, codec, that codec's options and the container's.
+
+    With `packet` given, the stream is stored in packets of that many bytes, each with the time of the first frame that
+    starts in it, so the file states no time for the other frames.
+    """
 
     suffix: str
     codec: str
     options: dict[str, str]
     container: dict[str, str] = {}
     layout: str = "yuv420p"
+    packet: int = 0
 
 
 def _x264(more: str) -> dict[str, str]:
@@ -49,6 +54,7 @@ KINDS = {
     "camera, TS of MPEG-2": Kind("ts", "mpeg2video", B_FRAMES),
     "camera, M2TS of H.264": Kind("m2ts", "libx264", OPEN),
     "camera, TS of H.264 without keyframes": Kind("ts", "libx264", _x264("bframes=0:intra-refresh=1")),
+    "camera, TS of MPEG-1 with a time for some frames": Kind("ts", "mpeg1video", {"g": "7", "bf": "0"}, packet=12000),
     "camera, MPG of MPEG-2": Kind("mpg", "mpeg2video", B_FRAMES),
     "camera, AVI of H.264": Kind("avi", "libx264", _x264("bframes=0")),
     "camera, AVI of MPEG-4": Kind("avi", "mpeg4", B_FRAMES),
@@ -64,6 +70,7 @@ KINDS = {
 DISORDERED = Kind("avi", "libx264", OPEN)
 """AVI states no times for B-frames, so they read in the order in which they are stored."""
 MAKE = """
+import itertools
 import json
 import sys
 from fractions import Fraction
@@ -71,17 +78,30 @@ from fractions import Fraction
 import av
 import numpy
 
-path, frames, (_, codec, options, container, layout) = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3])
+path, frames, (_, codec, options, container, layout, size) = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3])
 out = av.open(path, "w", options=container)
 stream = out.add_stream(codec, rate=25, options=options)
 stream.width, stream.height, stream.pix_fmt = 160, 128, layout
 blocks = numpy.random.default_rng(0).integers(0, 255, (16, 40, 3), dtype=numpy.uint8)
 scene = numpy.kron(blocks, numpy.ones((8, 8, 1), numpy.uint8))
+packets = []
 for i in range(frames):
     frame = av.VideoFrame.from_ndarray(scene[:, 3 * i : 3 * i + 160].copy(), format="rgb24")
     frame.pts, frame.time_base = i, Fraction(1, 25)
-    out.mux(stream.encode(frame))
-out.mux(stream.encode())
+    packets += stream.encode(frame)
+packets += stream.encode()
+if size:
+    data = b"".join(bytes(packet) for packet in packets)
+    starts = [*itertools.accumulate((packet.size for packet in packets), initial=0)]
+    whole, packets = packets, []
+    for at in range(0, len(data), size):
+        packets.append(av.Packet(data[at : at + size]))
+        packets[-1].stream, packets[-1].time_base = stream, whole[0].time_base
+        for start, packet in zip(starts, whole):
+            if at <= start < at + size:
+                packets[-1].pts, packets[-1].dts = packet.pts, packet.dts
+                break
+out.mux(packets)
 out.close()
 """
 """Writes a scene that moves in each frame, so no two frames are equal and most are built from others."""
