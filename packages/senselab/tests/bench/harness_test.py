@@ -16,6 +16,7 @@ from typing import Any, Literal
 import numpy
 import pytest
 from senselab.cli import main
+from senselab.evaluation.pooling import MixedRatios
 from senselab.metrics.tasks import (  # noqa: F401 - declares the `metrics.wer` task and backend in REGISTRY
     der,
     eer,
@@ -541,7 +542,7 @@ def test_a_split_mixing_ratio_and_plain_rows_is_refused() -> None:
     """Rows of one split either all carry ratio parts or none does."""
     ratio = Metric(name="wer", value=0.5, unit="ratio", items=2, numerator=1, denominator=2)
     plain = Metric(name="eer", value=0.5, unit="ratio", items=2)
-    with pytest.raises(harness.MixedRatios, match="mix ratio parts"):
+    with pytest.raises(MixedRatios, match="mix ratio parts"):
         harness._aggregate((_row("a", "calibration", ratio), _row("b", "calibration", plain)))
 
 
