@@ -136,3 +136,6 @@ be a future enhancement. the voice dataset is bids-like."
   before MVP that can test robustness (that it runs), and end-to-end pipeline builds will optimize as appropriate". So
   before the first release each tool is shown to run on varied recordings; how well it does, and tuning, come with the
   pipelines that use it. Extra models do not block the first release.
+- On recorded video calls: "a zoom video is effectively two cameras but not at the same place observing the same objects",
+  "two or more". So each tile is a view of its own: measured by itself, with its own direction toward the camera; positions
+  are not compared between views, and a view is not a person (#951). Several cameras in one room are the opposite case.
