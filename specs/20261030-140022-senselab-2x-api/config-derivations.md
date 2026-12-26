@@ -1952,6 +1952,9 @@ from a laptop in use; `benchmarks/turn_taking_speed.py` measures both versions o
 On a GPU the passes run in turn in the worker's process, because the pool reads the device memory of that process alone:
 models in other processes would hold memory that it does not count.
 
+The worker reads the whole recording, and each helper process receives a copy, so memory grows with the length of the
+recording. The growth was not measured. Reading in bounded windows is #821.
+
 ## benchmarks/turn_taking_speed.py
 
 `--seconds` 600 is the length 1.x was timed on (`speed_10min.json` of its turn-taking spec: 73.7 s with three workers).
@@ -1991,6 +1994,9 @@ insertion.
 `RATE` 1000 Hz makes a sample 1 ms, so spans read as sample indices; `RAMP_S` 0.01 is then `RAMP` 10 samples. `1e-6`
 is several float32 steps at 1, for a mask computed in float32 and compared with one in float64. The property uses 200
 samples, up to 8 spans and ramps up to 60 samples, so that spans overlap, touch both ends and share ramps.
+
+`signal.mask_by_label` holds the whole series: its peak was 2.3 GB for one hour of audio with two labels, on a laptop.
+Reading in bounded windows is #821.
 
 ## packages/senselab/src/senselab/audio/tasks/turn_taking/forms.py
 

@@ -72,7 +72,8 @@ class MaskByLabel:
     With speaker turns, as `audio.diarize` gives them, each speaker has a channel. A channel is named by its label
     and is the series times a gain of 1 inside the label's spans, with a raised-cosine ramp of `ramp_s` outside each
     edge. Where labels overlap the series is in each of their channels: a mask separates no sources. The result keeps
-    the series' rate, length, clock and class; a class that cannot hold that many channels is refused.
+    the series' rate, length, clock and class; a class that cannot hold that many channels is refused. The whole
+    series is held in memory, once for each channel and more while masking, so memory grows with its length.
     """
 
     inputs = {"series": RegularSeries, "spans": Intervals}
