@@ -193,7 +193,7 @@ class RunConfig:
 
 @dataclass(frozen=True)
 class Result:
-    """One call's result: its outputs and their identity, its job's checksum and entry, its context and placement.
+    """One call's result: its outputs and their identity, its entry, its context and placement.
 
     `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
     result store that holds it, `lineage_digest` its entry's lineage digest and `given` the identity each input was
@@ -202,7 +202,6 @@ class Result:
 
     outputs: dict[str, object]
     output_identity: OutputIdentity
-    checksum: str
     entry: EntryAddress
     context: ExecutionContext
     placement: Placement
@@ -210,6 +209,11 @@ class Result:
     store: Path = field(repr=False, compare=False)
     lineage_digest: str = field(repr=False, compare=False)
     given: Mapping[str, InputIdentity] = field(repr=False, compare=False)
+
+    @property
+    def checksum(self) -> str:
+        """The checksum of the job that made the result, which its entry is stored under."""
+        return self.entry.checksum
 
     def lineage(self) -> "Lineage":
         """Return what made the result, back to its sources: each entry's call, context, times and run.

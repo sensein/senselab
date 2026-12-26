@@ -92,7 +92,6 @@ def call(
     return Result(
         outputs=outputs,
         output_identity=identity,
-        checksum=entry.checksum,
         entry=entry,
         context=found.context,
         placement=placement,
