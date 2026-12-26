@@ -1,6 +1,7 @@
 # ADR-010: Provenance is W3C PROV
 
-**Status:** accepted 2026-11-01 (owner: "use w3c prov, add ADR-010"); amended 2026-11-01 (four times).
+**Status:** accepted 2026-11-01 (owner: "use w3c prov, add ADR-010"); amended 2026-11-01 (four times);
+last amended 2026-12-26.
 
 ## Context
 
@@ -389,3 +390,22 @@ Amended 2026-12-08 (Phase 4 Task 4d-7): an execution's upstream reads are made, 
   repaired or refused). The entry's context holds it (`senselab.validation`) and the execution carries it as
   `senselab:validation`; an execution with none carries no such attribute.
 - The vocabulary adds `senselab:validation` (additive; the version is not bumped, as for `senselab:encoding`).
+
+## Amendment 2026-12-26: activities record what they read and its lineage (#850)
+
+ADR-002 amendment of this date. **State: designed, not built,** except the correction at the end.
+- **`senselab:reads` replaces `senselab:elementsRead`.** Every execution and `senselab:Reuse` of a job carries its
+  `reads` (`rdf:JSON`), so equal bytes from two producers are told apart. A Reuse carries the reads of the job that was
+  served, not those of the entry. `prov:used` is unchanged; an execution's is derived from its `reads`.
+- **`senselab:lineage`** (`xsd:string`) is the lineage digest of the entry an execution made or a Reuse served.
+- **`senselab:provenanceRead`** (`rdf:JSON`) is `{query, answer}` per declaring port, on both. The record therefore stays
+  complete when an upstream entry is later removed.
+- **A reused result names the run that made it** (UX-43, guarantee 6). A Reuse carries `senselab:storedRun`
+  (`xsd:string`), the `plan:` address of the run whose execution made the entry, read from the entry's section. A user
+  asking a `Result` is told that run and its attempt. Today a Reuse names the stored context and agent, not the run.
+- **`senselab-vocab@3.0`** removes `senselab:elementsRead` and adds these four terms; `senselab-vocab@2` is retired.
+- **Completeness.** `check_provenance` gains a rule: every entry address in `senselab:reads` is that of an execution or a
+  Reuse in the run's union, or is marked external, as for a direct call given a port of an earlier `Result`.
+- **Contexts only.** Resolving a lineage reads recorded contexts and no output, as the 2026-12-08 clause requires.
+- **Correction.** The first 2026-12-01 text on elements says an `ElementRef` holds `key_digest`. It holds `entry`, the
+  address (checksum and fingerprint) of the entry read, since 2026-12-08 (ADR-006 amendment of that date).

@@ -1,6 +1,6 @@
 # ADR-006: Formats, versioning and evolution
 
-**Status:** accepted 2026-10-30; amended 2026-10-31, 2026-11-01.
+**Status:** accepted 2026-10-30; amended 2026-10-31, 2026-11-01; last amended 2026-12-26.
 
 ## Context
 Architect review §5 (R-42) found:
@@ -234,6 +234,8 @@ Phase 2 Task 22f.
 - 2026-11-01: retired formats refused before the first 2.x release (P2-44); data format `provenance@3.0`;
   `provenance@2.0` and `provenance-id@4` retired; `value@2` loses the set, enum, path, bytes and `Decimal`
   families (Phase 2 Task 3c).
+- 2026-12-26: tags and formats of recorded lineage and provenance reads; when a field belongs on a type;
+  `logical-key@8` is retired (#850; designed, not built).
 
 ## Amendment 2026-11-01: the label map's format
 
@@ -1119,3 +1121,25 @@ while its class bodies did not move (Task 11a review). The baseline is the commi
 
 - ADR-006: the kernel type `recognizer-agreement@1.0`. It is the first type to nest other kernel values, so
   `compare_test.py` now looks up each field's rule in the value that holds it, as the runtime does.
+
+## Amendment 2026-12-26: lineage and provenance reads (#850)
+
+ADR-002 amendment of this date. **State: designed, not built,** except the correction at the end.
+
+| Name | Kind | Change |
+|---|---|---|
+| `lineage@1` | identity tag | New: an entry's address and its `reads`. |
+| `provenance-read@1` | identity tag | New: the answer to a port's declared provenance query. |
+| `senselab-identity@9` | store identity | Replaces `@8` outright. An entry's `senselab` section gains `reads`, `lineage` and, for a declaring port, `provenance` (`{port: {query, answer}}`). `reads` replaces `elements_read` and `used`. |
+| `plan-fragment@12.0` | data format | Replaces `@11.0`: an `UpstreamRef` carries its entry's `lineage` and, for a declaring port, the digest of its answer. |
+| `senselab-vocab@3.0` | data format | Replaces `@2.3`: a term is removed (ADR-010 amendment of this date). |
+
+- `reads` and `lineage` join the sections an entry must hold to be served; one lacking either is run again at its own
+  address.
+- **When a field belongs on a type.** A kernel type carries a field only when its value cannot be interpreted without
+  it, as `Embedding.space`. How a value was made is provenance, not a field: a field would make equal content from two
+  producers unequal, could be written by hand, and would leave out params that change the output.
+- **Correction: `logical-key@8` is retired.** The registered-tag list of the 2026-10-31 amendment still names it. A job's
+  key is pydra's record of its compiled node, whose values digest under `senselab_call@1`, `senselab_content@1`,
+  `senselab_scope@1`, `senselab_env@1` and `senselab_worker@1`. The registry is `IDENTITY_TAGS` and `BLOB_TAGS` in
+  `senselab_worker.digest`; `DIGEST_TAGS` in earlier text means these.

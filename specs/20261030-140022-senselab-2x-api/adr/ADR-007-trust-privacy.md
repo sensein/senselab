@@ -1,6 +1,6 @@
 # ADR-007: Trust and privacy
 
-**Status:** accepted 2026-10-30; amended 2026-11-01, 2026-11-02, 2026-11-08.
+**Status:** accepted 2026-10-30; amended 2026-11-01, 2026-11-02, 2026-11-08; last amended 2026-12-26.
 
 ## Context
 Architect review §12 (R-48):
@@ -146,3 +146,18 @@ is scientifically useful.
   may still carry identity; its documentation says when that is known.
 - **State.** `export` copies only a run's provenance documents today. The declaration and the check that no document or
   export holds such a value are not built yet.
+
+## Amendment 2026-12-26: what a task may read of an input's provenance, and exporting it (#850)
+
+ADR-002 amendment of this date. **State: designed, not built.**
+- **An allowlist.** A task may declare a read only of context fields on a packaged list, each with its derivation. The
+  first list is `numerics.precision` and `numerics.device_kind`. A contract test checks every declaration against it.
+- **Adding a field.** It must be in the context fingerprint and must name no host, site or account.
+- **Never readable by a task:** `host`, `protocol`, `env_license`, `model_source`, and the plan, node, element, attempt,
+  times and profile of an entry.
+- **Params may be copied.** An answer holds the params of upstream calls, and a task may copy them into its outputs
+  within a project's store. Such an output follows the rules of any other output.
+- **One project.** The reader follows entries of the store it was asked in, and no other; an entry elsewhere is
+  `unrecorded`.
+- **Export.** A lineage leaves the project only as the PROV export (ADR-010), rendered for its audience. There is no
+  second export form. A lineage shown to a user follows the same audience rule.

@@ -1,6 +1,6 @@
 # ADR-002: Identity v2. Exact keys over portable facts, a recorded context, and a reuse policy
 
-**Status:** accepted, 2026-10-30. Supersedes the key in design §4.8 as of commit `6c6e4dd5`.
+**Status:** accepted, 2026-10-30; last amended 2026-12-26. Supersedes the key in design §4.8 as of commit `6c6e4dd5`.
 Principle P-38.
 
 ## Context
@@ -166,6 +166,9 @@ Rulings P2-23, P2-43, P2-60, P2-83, P2-89 (Phase 2 Task 21; R-112, R-155). This 
 
 ## Amendment log
 
+- 2026-12-26: every entry records the entries it read and a lineage digest; a task may declare a provenance read of an
+  input, whose answer enters its key; a backend declares its precision; `senselab-identity@9` (#850, #849; designed,
+  not built).
 - 2026-12-15: an env group changes the recorded context (`driver.env_group` and the lock) and, under the
   `keyed` environment mode of owner decision 25 (one checksum per lock), the key of each member; under `context`
   it never changes the key (Phase 4 Task 12c).
@@ -530,3 +533,83 @@ or `element_clocks` is replaced at its own address and run again, never served, 
 - **One frame per job.** It cannot bind one clip identity to two starts; per-value frames can.
 - **Storing a result's live absolute start.** It leaks one session's time to another under a content key, and a
   present-day start exceeds the I-JSON range entries are written in.
+
+## Amendment 2026-12-26: an input can be asked for its provenance (#850)
+
+Owner, 2026-12-26 ([`owner-requests.md`](../owner-requests.md)): an input should carry its full provenance and be able
+to be asked for it, with any number of nodes in between; "provenance should be accurate". **State: designed, not
+built.** Formats are in ADR-006, records in ADR-010 and readable fields in ADR-007, amendments of this date.
+
+**What an entry records**
+- **`reads`: one record per value a job read**, in port and position order.
+  - An upstream value: its entry's address, output identity, port, item, content identity, hasher and lineage digest.
+  - An accepted `Absent`: its form, and the output identity of the result that gave it when a job stored it.
+  - A graph input: the identity it was bound under.
+- This completes the 2026-12-01 rule that each read records its own entry. Today only a read of a list item does; a
+  read of a whole port records the output identity alone, which two producers of equal bytes share.
+- **`lineage`: one digest over the entry's address and its `reads`.** Each upstream read holds its own entry's lineage
+  digest, so one digest fixes the whole chain. It costs one hash and no read: the digests arrive on the references,
+  outside every reference's registered digest.
+- **An entry's lineage names what made it.** It is that of the execution that produced the stored bytes, not what the
+  current run would have used. A run that is served the entry records its own reads on its Reuse activity. So if a
+  resampler's version 2 reproduces version 1's audio, a transcript made under version 1 is served and says version 1.
+  Two stores can therefore answer differently for one plan; both answers are true.
+
+**Asking**
+- **One reader** walks the recorded contexts from entry to entry, opens no output, and checks each hop's output identity
+  and lineage digest. It follows an address once, because an entry run again at its own address can close a cycle.
+- **A user** asks a `Result` for its lineage and gets the whole graph back to the sources, with times, node, and the run
+  that made each entry.
+- **A task** declares, per input port, a query: the tasks to stop at (`until`) and the context fields to read. Its body
+  gets the answer to that query alone; any other read is refused, as for profile slices.
+- **The answer** is the calls from the port back to the first `until` task on each path, or to the path's end. A node
+  holds its full `CallIdentity`, the declared fields of its stored context, and its inputs. It holds no address, host,
+  time, plan or node path.
+- **A path ends** in an `until` task or in a leaf:
+  - `source`: a graph input or a bare value, for which no producer is claimed;
+  - `absent`, with its cause;
+  - `unrecorded`, with its reason: `not-in-store`, or `replaced` when a check of the hop fails.
+- **The answer is a flat list of nodes** that name their inputs by position, equal nodes once. Nested, a long chain
+  would pass the canonical depth limit (64 containers, ADR-006) and a shared node would be repeated.
+- **A `source` leaf in a task's answer names no content identity.** The port's key already holds the identity its policy
+  gives; adding the bound one would key a quantised input by its exact bytes. The user's view shows it.
+- **A direct call** answers the same when it is given a port of a `Result`; a bare value is a `source`.
+
+**The key**
+- A declaring port adds the digest of its answer to the consumer's key. The keys of tasks that declare nothing do not
+  change with this rule.
+- **This is a bounded exception** to §2 ("never part of the key") and to I-2 and I-4. A job's own context still never
+  enters its own key. Allowlisted fields of upstream entries do, through a declared read. Each such field is in the
+  context fingerprint, so the entry's address fixes it.
+- **It bounds early cutoff too** (§1, and the 2026-12-01 "leaves every downstream key as it was"): a declaring task runs
+  again when a call or field its answer shows changes, even if the bytes it reads do not. Removing an upstream entry
+  can also change the answer, and so the key.
+- Two producers of equal bytes give a declaring task two keys, so neither's result is served for the other. Under
+  `equivalent` or `tolerant` the answer shows the context of the entry served, not the placement.
+
+**Which entries a chain names**
+- A gathered list gives one read per element, in position order.
+- An item's lineage is that of the entry holding the list, plus its index. An entry that forwards items of several
+  upstreams attributes all of them to each item.
+- A route's merge has no entry, so a chain passes from its reader to the branch's job. A gate is not in the chain.
+- Each loop round reads the previous round's entries, so the chain lists the rounds.
+
+**Precision (#849)**
+- `numerics.precision` is the constant `default` today, whatever a backend ran in.
+- A backend declares its precision as a function of device kind and params, and the worker checks the loaded model
+  against it and fails the load on a mismatch. It cannot be read off the model and recorded afterwards: the field is in
+  the fingerprint an entry is looked up by before any model loads.
+- It is built before any task reads the field. Equivalence classes measured under `default` are measured again.
+
+**Stores.** The store identity becomes `senselab-identity@9`. A store of any other identity is refused, so every entry
+is computed once more (P-14).
+
+**Retention.** The MVP removes no committed entry by age. Before it does, lineage records move to a sidecar that
+outlives the entries.
+
+### Alternatives rejected
+- **Keying the whole lineage digest.** Any upstream change would then recompute every declaring task: the
+  input-addressed key rejected above (R-39), and through the fingerprint the environment in the key (R-40).
+- **A producer field on the value** (ADR-006, amendment of this date).
+- **Lineage of the current run.** It would claim producers that did not make the stored bytes.
+- **Walking PROV documents.** They are per run, and an entry made in another run has its execution record there.
