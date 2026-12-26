@@ -1,9 +1,10 @@
 """The lineage of an output of a run as the run read it: `RunLineage`, over its events, provenance and store."""
 
 import functools
+import itertools
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -16,6 +17,7 @@ from senselab_core.runtime.execution.ancestry import (
     AbsentNode,
     Followed,
     Lineage,
+    UnrecordedNode,
     ancestry,
 )
 from senselab_core.runtime.execution.events import Event
@@ -51,6 +53,34 @@ class RunStep:
         return self.run.followed(self.job)
 
 
+Gave = tuple[EntryAddress, str | None]
+"""An entry and the output port of it that was read; None for a port that is not known."""
+Giver = RunStep | UnrecordedNode
+"""The job that gave a value, or that it cannot be told."""
+Member = dict[Gave, Giver]
+"""Who gave what one job a port reads may have given it."""
+
+
+def _root(path: str) -> str:
+    """Return the node of the graph that the node or output at `path` is, or is in."""
+    return path.partition(".")[0].split(PATH_SEPARATOR, 1)[0]
+
+
+@dataclass
+class _Given:
+    """Who gave each value a port was given, in position order, taken as the reads of it are followed."""
+
+    of: dict[Gave, list[Giver]] = field(default_factory=dict)
+    met: Counter[tuple[Gave, int | None]] = field(default_factory=Counter)
+
+    def next(self, gave: Gave, item: int | None) -> Giver | None:
+        """Return who gave the next read of `gave`, at list index `item` if any; None when no other job did."""
+        among = self.of.get(gave) or self.of.get((gave[0], None), [])
+        at = self.met[gave, item]
+        self.met[gave, item] += 1
+        return among[at] if at < len(among) else None
+
+
 class RunLineage:
     """The lineages of the outputs of the run in `run_dir`, of plan `placed`, whose jobs `jobs` holds."""
 
@@ -60,6 +90,8 @@ class RunLineage:
         self.jobs = jobs
         self.run_dir = run_dir
         self.contexts = contexts
+        self.givers: dict[Job, Giver] = {}
+        self.leaves = {n.id: n for n in placed.graph.nodes}
 
     @functools.cached_property
     def recorded(self) -> Mapping[Job, Recorded]:
@@ -91,10 +123,13 @@ class RunLineage:
             As `ancestry`.
         """
         if event.absent is not None:
-            giver = self._giver(event.absent)
-            if giver is None:
+            named = self._named(event.absent)
+            if named is None:
                 return Lineage((AbsentNode(event.absent.cause_class, event.absent.cause),))
-            event = giver
+            giver = self._giver(event, named)
+            if isinstance(giver, UnrecordedNode):
+                return Lineage((giver,))
+            event = self.jobs.latest[giver.job]
         assert event.job is not None and event.entry is not None and event.output is not None
         job = event.job.node, event.job.element
         if job not in self.recorded:
@@ -102,59 +137,129 @@ class RunLineage:
         result = Stored(event.entry, event.output, self.recorded[job].lineage)
         return ancestry(self.contexts, result, RunStep(self, job))
 
-    def _giver(self, absent: Absent) -> Event | None:
-        """Return the terminal event of the job that stored `absent`, None when no job did."""
-        found = None if absent.source is None else self.by_name.get(absent.source.rpartition(".")[0])
-        return found if found is not None and found.entry is not None else None
+    def _named(self, absent: Absent) -> Gave | None:
+        """Return the entry and output port that hold `absent`, None when no job stored it.
+
+        Its source names the first of the jobs that share the entry, not the one whose reader became absent.
+        """
+        if absent.source is None:
+            return None
+        name, _, port = absent.source.rpartition(".")
+        found = self.by_name.get(name)
+        return None if found is None or found.entry is None else (found.entry, port)
+
+    def _giver(self, event: Event, named: Gave) -> Giver:
+        """Return the job that stored `named`, the `Absent` the job of `event` became absent by without running.
+
+        It is followed along what that job reads, where a port takes the first `Absent` of its list. A job in a
+        pipeline, route or loop may instead have become absent with all of it, by anything it reads from outside. It
+        cannot be told when more than one job may have given it.
+        """
+        assert event.job is not None
+        job = event.job.node, event.job.element
+        if job not in self.givers:
+            found: set[Giver] = set()
+            for edges in self._ports(job[0]).values():
+                found.update(self._stored(job, edges, named, first=True))
+            leaf, k = round_of(self.jobs.graph, job[0])
+            for other in (o for o in self.leaves if o != leaf and _root(o) == _root(leaf)):
+                alike = self.jobs.axes.get(other) == self.jobs.axes.get(leaf)
+                of = job[1] if alike else job[1][:1] if self.jobs.kind(other) == self.jobs.kind(leaf) else ()
+                for edges in self._ports(other if k is None else at_round(other, k)).values():
+                    outside = [e for e in edges if _root(e.source) != _root(leaf) or e in self._carried(leaf)]
+                    found.update(self._stored((other if k is None else at_round(other, k), of), outside, named, alike))
+            self.givers[job] = found.pop() if len(found) == 1 else UnrecordedNode("job-unknown", named[0])
+        return self.givers[job]
+
+    def _stored(self, job: Job, edges: Sequence[LeafEdge], named: Gave, first: bool) -> Iterator[Giver]:
+        """Yield the jobs that may have given `job` the `Absent` that `named` holds by `edges`, into one port.
+
+        They are in position order; only the first when `first`.
+        """
+        members = (member for edge in edges for member in self._members(job, edge))
+        found = (giver for m in members if (giver := m.get(named) or m.get((named[0], None))) is not None)
+        yield from itertools.islice(found, 1 if first else None)
+
+    def _carried(self, leaf: str) -> Sequence[LeafEdge]:
+        return self.jobs.graph.loops.get(_root(leaf), ())
+
+    def _ports(self, node: str) -> dict[str, list[LeafEdge]]:
+        """Return the edges into each port of `node`, in position order, and each gate of it as an edge."""
+        found: dict[str, list[LeafEdge]] = {}
+        for edge in sorted(edges_into(self.jobs.graph, node), key=lambda e: e.position or 0):
+            found.setdefault(split(edge.target)[1], []).append(edge)
+        for gate in self.leaves[round_of(self.jobs.graph, node)[0]].gates:
+            found[f"gate {gate}"] = [LeafEdge(gate, gate)]
+        return found
 
     def followed(self, job: Job) -> list[Followed]:
         """Return what `job` read, in the recorded order: each with the job that gave it, or a graph input's name.
 
         Equal values of several jobs or records are told apart by their order on the port they were read on.
         """
-        node, element = job
-        edges = sorted(edges_into(self.jobs.graph, node), key=lambda e: e.position or 0)
-        given = {port: self._given(job, [e for e in edges if split(e.target)[1] == port]) for port in self._ports(job)}
-        met: Counter[tuple[str, EntryAddress | str, int | None]] = Counter()
+        into = self._ports(job[0])
+        names = {port: self._names(job, held) for port, held in into.items()}
+        given = {port: self._given(job, held) for port, held in into.items()}
         found: list[Followed] = []
         for read in self.recorded[job].reads:
-            producer = None if isinstance(read, InputRead) else read.producer
-            value: EntryAddress | str
             if isinstance(read, InputRead):
-                value, item = read.port_identity, None
-            elif producer is not None:
-                value, item = producer.entry, producer.item
-            else:
+                found.append((read, None, next(names[read.port].get(read.port_identity, iter(())), None)))
+            elif read.producer is None:
                 found.append((read, None, None))
-                continue
-            among = given[read.port].get(value, ())
-            at = min(met[read.port, value, item], len(among) - 1)
-            met[read.port, value, item] += 1
-            giver = among[at] if among else None
-            found.append((read, None, giver) if isinstance(giver, str) else (read, giver, None))
+            else:
+                key, item = (read.producer.entry, read.producer.port), read.producer.item
+                untold = UnrecordedNode("job-unknown", key[0])
+                found.append((read, given[read.port].next(key, item) or untold, None))
         return found
 
-    def _ports(self, job: Job) -> set[str]:
-        return {read.port for read in self.recorded[job].reads}
-
-    def _given(self, job: Job, edges: Sequence[LeafEdge]) -> dict[EntryAddress | str, list[RunStep | str]]:
-        """Return what `edges`, into one port of `job`, give it, in position order: who gave each entry and input.
-
-        An entry is by its address, given by a job; a graph input is by its identity, given by its name.
-        """
-        found: dict[EntryAddress | str, list[RunStep | str]] = {}
+    def _names(self, job: Job, edges: Sequence[LeafEdge]) -> dict[str, Iterator[str]]:
+        """Return the names of the graph inputs `edges` read for `job`, by their identity, in position order."""
+        found: dict[str, list[str]] = {}
         for edge in edges:
             if split(edge.source)[0] == INPUT:
                 for identity, name in self._inputs(job, edge):
                     found.setdefault(identity, []).append(name)
-                continue
-            for event in self._read(job, edge):
-                giver = event if event.absent is None else self._giver(event.absent)
-                if giver is not None and giver.entry is not None and giver.job is not None:
-                    at = giver.job.node, giver.job.element
-                    if at in self.recorded:
-                        found.setdefault(giver.entry, []).append(RunStep(self, at))
+        return {identity: iter(held) for identity, held in found.items()}
+
+    def _given(self, job: Job, edges: Sequence[LeafEdge]) -> "_Given":
+        """Return who gave each value that `edges`, into one port of `job`, give it, in position order."""
+        found = _Given()
+        for edge in edges:
+            for member in self._members(job, edge):
+                for gave, giver in member.items():
+                    found.of.setdefault(gave, []).append(giver)
         return found
+
+    def _members(self, job: Job, edge: LeafEdge) -> Iterator[Member]:
+        """Yield, for each job that `job` reads by `edge`, by element, who gave what it may have read of it."""
+        if split(edge.source)[0] == INPUT:
+            return
+        port, loop = split(edge.source)[1], _root(edge.source)
+        ended = loop in self.jobs.graph.loops and loop != _root(job[0])
+        for event in self._read(job, edge):
+            assert event.job is not None
+            if event.entry is not None:
+                yield {
+                    **(self._round(loop, event.job.element) if ended else {}),
+                    (event.entry, port): self._step((event.job.node, event.job.element), event.entry),
+                }
+            elif event.absent is not None and (named := self._named(event.absent)) is not None:
+                yield {named: self._giver(event, named)}
+
+    def _round(self, loop: str, element: tuple[int, ...]) -> Member:
+        """Return the jobs of the last round of `loop` at `element`: one of them gave the `Absent` that ended it."""
+        found: Member = {}
+        for leaf in (leaf for leaf in self.leaves if _root(leaf) == loop):
+            event = self.jobs.by_node.get(leaf, {}).get(element)
+            if event is not None and event.entry is not None and event.job is not None:
+                step = self._step((event.job.node, element), event.entry)
+                twin = UnrecordedNode("job-unknown", event.entry)
+                found[event.entry, None] = twin if (event.entry, None) in found else step
+        return found
+
+    def _step(self, job: Job, entry: EntryAddress) -> Giver:
+        """Return `job`, which gave `entry`, when the run's provenance records it."""
+        return RunStep(self, job) if job in self.recorded else UnrecordedNode("job-unknown", entry)
 
     def _inputs(self, job: Job, edge: LeafEdge) -> Iterator[tuple[str, str]]:
         """Yield each record's identity of the graph input `edge` reads for `job`, and what a user knows it by."""
@@ -172,8 +277,8 @@ class RunLineage:
         graph, (node, element) = self.jobs.graph, job
         leaf, k = round_of(graph, node)
         source = split(edge.source)[0]
-        loop = source.split(PATH_SEPARATOR, 1)[0]
-        if k is not None and loop == leaf.split(PATH_SEPARATOR, 1)[0]:
+        loop = _root(source)
+        if k is not None and loop == _root(leaf):
             source = at_round(source, k - 1 if edge in graph.loops[loop] else k)
         for parent, pattern in self.jobs.reads(node, element):
             if parent == round_of(graph, source)[0]:

@@ -100,14 +100,14 @@ class AbsentNode:
 
 @dataclass(frozen=True)
 class UnrecordedNode:
-    """Where the record of a lineage ends: at `entry`, or at an `Absent` whose producer was not named.
+    """Where a lineage ends for want of a record: at `entry`, or at an `Absent` whose producer was not named.
 
     `not-in-store`: the entry does not exist. `damaged`: what is stored of it, or was moved to the store's quarantine,
     fails its checks. `replaced`: it records another output identity or lineage digest than the entry that read it
-    names, or its digest is not that of its reads.
+    names, or its digest is not that of its reads. `job-unknown`: which of the asker's jobs gave it cannot be told.
     """
 
-    reason: Literal["not-in-store", "damaged", "replaced", "producer-unnamed"]
+    reason: Literal["not-in-store", "damaged", "replaced", "producer-unnamed", "job-unknown"]
     entry: EntryAddress | None
 
 
@@ -188,8 +188,11 @@ def _named(node: Node) -> str:
     return f"not recorded: {node.reason}{entry}"
 
 
-Followed = tuple[ReadRecord, "Step | None", "str | None"]
-"""What a job read, the job of whoever asks that gave it, and the name of the source it is; None for what is unknown."""
+Followed = tuple[ReadRecord, "Step | UnrecordedNode | None", "str | None"]
+"""What a job read, the job of whoever asks that gave it, and the name of the source it is.
+
+Without a job, None, an entry is followed as it is recorded; where the asker cannot tell the job, its lineage ends.
+"""
 
 
 class Step(Protocol):
@@ -281,12 +284,14 @@ class _Walk:
             self.open.append(_Open(index, iter(own if same else [*own, *first]), None if same else len(own), []))
         return index
 
-    def edge(self, read: ReadRecord, step: Step | None, name: str | None) -> Edge:
+    def edge(self, read: ReadRecord, step: "Step | UnrecordedNode | None", name: str | None) -> Edge:
         """Return the edge of `read`, its node visited."""
         if isinstance(read, InputRead):
             return Edge(read.port, None, None, self.visit(SourceNode(read.port_identity, name)))
         given = read.producer
-        if given is not None:
+        if isinstance(step, UnrecordedNode):
+            edge = Edge(read.port, None, None, self.visit(step))
+        elif given is not None:
             edge = Edge(read.port, given.port, given.item, self.visit(Stored.of(given), step))
         else:
             assert isinstance(read, AbsentValueRead | DroppedRead)

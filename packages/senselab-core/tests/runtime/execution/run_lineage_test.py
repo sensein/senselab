@@ -1,19 +1,28 @@
 """`ResultSet.lineage`: where an output of a run comes from, each value followed to the job of the run that gave it."""
 
+import random
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import DROPPED, HEAR, JOIN, MAYBE, SPLIT, THRESHOLDED, TITLE, packaged_here
+from elements_fixture import DROPPED, HEAR, JOIN, KEPT, MAYBE, SPLIT, STEP, THRESHOLDED, TITLE, packaged_here
 from lineage_fixture import EQUAL, lineage_plan
-from loops_fixture import loop_plan, looped
-from routes_fixture import edge, task
+from loops_fixture import BODY, loop_plan, looped
+from routes_fixture import TWO_CASES, edge, route_plan, task
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.runtime.execution.ancestry import AbsentNode, Edge, EntryNode, Lineage, Node, SourceNode
+from senselab_core.runtime.execution.ancestry import (
+    AbsentNode,
+    Edge,
+    EntryNode,
+    Lineage,
+    Node,
+    SourceNode,
+    UnrecordedNode,
+)
 from senselab_core.runtime.execution.provenance_check import check_provenance
-from senselab_core.runtime.execution.results import Output, ResultSet
+from senselab_core.runtime.execution.results import Output, ResultSet, read_results
 from senselab_core.runtime.execution.run import bind_sources, start
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import PROV_DIR
@@ -195,6 +204,147 @@ def test_an_absent_output_leads_to_what_made_it_absent(tmp_path: Path) -> None:
     top = first.lineage("value", "r0").nodes[0]
     assert isinstance(top, EntryNode) and top.node == "t"
     assert second.lineage("value", "r0").nodes == (AbsentNode("content", "unfitted"),)
+
+
+INNER = {
+    "inputs": {"title": "json"},
+    "nodes": [task("x", TITLE), task("y", TITLE)],
+    "edges": [edge("input.title", "x.title"), edge("x.value", "y.title")],
+    "outputs": {"value": "y.value"},
+}
+SKIPPED = {
+    "nodes": ([task("u", TITLE), task("w", TITLE)], [edge("t.value", "u.title"), edge("u.value", "w.title")], "w"),
+    "pipeline": ([{"id": "p", "kind": "pipeline", "graph": INNER}], [edge("t.value", "p.title")], "p"),
+}
+"""What runs between `t`, which may store an absence, and its reader, and is skipped by it: nodes, edges, the last."""
+
+
+@pytest.mark.parametrize("between", SKIPPED)
+def test_an_absence_through_a_skipped_node_leads_to_the_records_own_input(tmp_path: Path, between: str) -> None:
+    """Records of repeated input share an absence, and each reader and gather of it still ends at its own record."""
+    names = random.Random(850).choices(["content", "x", "y"], k=7)  # noqa: S311 - a test's input
+    assert names.count("content") > 1
+    nodes, edges, last = SKIPPED[between]
+    nodes = [task("t", MAYBE), *nodes, task("k", KEPT), task("d", DROPPED)]
+    edges = [
+        edge("input.name", "t.maybe", "map"),
+        *edges,
+        edge(f"{last}.value", "k.kept"),
+        edge(f"{last}.value", "d.items", "gather"),
+    ]
+    outputs = {"absent": f"{last}.value", "value": "k.value", "joined": "d.value"}
+    [results] = _results(tmp_path, lineage_plan(nodes, edges, names, outputs=outputs))
+    for output in ("absent", "value"):
+        for i in range(len(names)):
+            found = results.lineage(output, f"r{i}")
+            assert found.complete and _names(found) == [f"input 'name' of record 'r{i}'"]
+    joined = results.lineage("joined")
+    read = [(e.position, _names(Lineage((s,)))) for e, n in _read(joined, joined.nodes[0]) for _, s in _read(joined, n)]
+    absent = [i for i, name in enumerate(names) if name == "content"]
+    assert joined.complete
+    assert [r for r in read if r[0] is not None] == [(i, [f"input 'name' of record 'r{i}'"]) for i in absent]
+    assert sorted(map(str, _names(joined))) == [f"input 'name' of record 'r{i}'" for i in range(len(names))]
+
+
+def test_an_absent_list_leads_to_its_first_absent_member(tmp_path: Path) -> None:
+    """A node, or a pipeline of two that read the list, is absent by the first member that is, of equal ones."""
+    inner = {
+        "inputs": {"values": "list[json]"},
+        "nodes": [task("x", JOIN), task("y", JOIN)],
+        "edges": [edge("input.values", "x.values"), edge("input.values", "y.values")],
+        "outputs": {"value": "y.value"},
+    }
+    nodes = [task("t", MAYBE), task("j", JOIN), {"id": "p", "kind": "pipeline", "graph": inner}]
+    edges = [
+        edge("input.name", "t.maybe", "map"),
+        edge("t.value", "j.values", "gather"),
+        edge("t.value", "p.values", "gather"),
+    ]
+    outputs = {"node": "j.value", "pipeline": "p.value"}
+    names = ["x", "content", "content"]
+    [results] = _results(tmp_path, lineage_plan(nodes, edges, names, outputs=outputs))
+    for output in outputs:
+        found = results.lineage(output)
+        assert found.complete and _names(found) == ["input 'name' of record 'r1'"]
+
+
+def test_a_skipped_pipeline_leads_to_what_another_node_of_it_reads(tmp_path: Path) -> None:
+    """A node whose own input is there is absent with its pipeline, by the input that is not."""
+    inner = {
+        "inputs": {"given": "json", "missing": "json"},
+        "nodes": [task("x", TITLE), task("y", TITLE)],
+        "edges": [edge("input.missing", "x.title"), edge("input.given", "y.title")],
+        "outputs": {"value": "y.value"},
+    }
+    nodes = [task("t", MAYBE), task("s", TITLE), {"id": "p", "kind": "pipeline", "graph": inner}]
+    edges = [edge("input.name", "t.maybe", "map"), edge("input.name", "s.title", "map")]
+    edges += [edge("t.value", "p.missing"), edge("s.value", "p.given")]
+    [results] = _results(tmp_path, lineage_plan(nodes, edges, ["content"] * 2, outputs={"value": "p.value"}))
+    for name in ("r0", "r1"):
+        found = results.lineage("value", name)
+        assert found.complete and _names(found) == [f"input 'name' of record {name!r}"]
+
+
+@pytest.mark.parametrize("skipped", [True, False])
+def test_a_loop_that_ended_absent_leads_through_the_records_own_rounds(tmp_path: Path, skipped: bool) -> None:
+    """Loops that end at one shared round are each followed through the rounds they took, to their own start."""
+    graph = looped()
+    graph["nodes"] = [graph["nodes"][0], task("u", TITLE), task("k", KEPT)]
+    source = "u.value" if skipped else "l.value"
+    graph["edges"] = [graph["edges"][0], edge("l.value", "u.title"), edge(source, "k.kept")]
+    starts = [f"{n}|a3" for n in (2, 1, 0, 1, 2)]
+    [results] = _results(tmp_path, loop_plan(graph, starts))
+    for i, start_ in enumerate(starts):
+        found = results.lineage("value", f"r{i}")
+        node, path = found.nodes[0], []
+        while isinstance(node, EntryNode):
+            path.append((node.node, node.element))
+            node = found.nodes[node.inputs[0].node]
+        assert len(path) == 1 + 3 - int(start_[0])
+        assert found.complete and isinstance(node, SourceNode) and node.name == f"input 'start' of record 'r{i}'"
+
+
+def test_an_absent_gate_leads_to_the_records_own_answer(tmp_path: Path) -> None:
+    """A route whose gate is absent makes its reader absent by the gate's job of that record."""
+    [results] = _results(tmp_path, route_plan(TWO_CASES, [("maybe", "no"), ("maybe", "no")]))
+    for i in range(2):
+        found = results.lineage("value", f"r{i}")
+        assert found.complete and _names(found) == [f"input 'first' of record 'r{i}'"]
+
+
+def test_a_job_that_cannot_be_told_ends_an_incomplete_lineage(tmp_path: Path) -> None:
+    """Where two nodes of a loop's last round share the entry that ended it absent, neither is named as the giver."""
+    body = {**BODY, "nodes": [task("s", STEP), task("q", STEP)], "outputs": {"value": "q.value", "done": "s.done"}}
+    body["edges"] = [edge("input.step", "s.step"), edge("input.step", "q.step")]
+    graph = looped()
+    graph["nodes"] = [{**graph["nodes"][0], "body": body}, task("u", TITLE), task("k", KEPT)]
+    graph["edges"] = [graph["edges"][0], edge("l.value", "u.title"), edge("u.value", "k.kept")]
+    graph["outputs"] = {"absent": "u.value", "value": "k.value"}
+    [results] = _results(tmp_path, loop_plan(graph, ["0|a1"]))
+    for output in graph["outputs"]:
+        found = results.lineage(output, "r0")
+        last = found.nodes[-1]
+        assert not found.complete and isinstance(last, UnrecordedNode) and last.reason == "job-unknown"
+        assert "not recorded: job-unknown" in str(found)
+
+
+def test_equal_gates_that_are_both_absent_are_not_told_apart(tmp_path: Path) -> None:
+    """Two gates of a route that share one absence leave a lineage that ends there and is not complete."""
+    [results] = _results(tmp_path, route_plan(TWO_CASES, [("maybe", "maybe")]))
+    [last] = results.lineage("value", "r0").nodes
+    assert isinstance(last, UnrecordedNode) and last.reason == "job-unknown"
+
+
+def test_a_value_whose_job_the_events_do_not_name_is_not_complete(tmp_path: Path) -> None:
+    """Where no event says which job gave a value, its lineage ends there, not at the run that first made it."""
+    placed = lineage_plan(*CHAIN, ["x"], outputs={"value": "u.value"})
+    [results] = _results(tmp_path, placed)
+    assert results.run is not None
+    known = [e for e in results.run.events() if e.job is None or e.job.node != "t"]
+    found = read_results(placed, known, lambda *_: None, results.run).lineage("value", "r0")
+    [(edge_, last)] = _read(found, found.nodes[0])
+    assert edge_.output is None and not found.complete
+    assert isinstance(last, UnrecordedNode) and last.reason == "job-unknown"
 
 
 def test_what_has_no_lineage_is_named(tmp_path: Path) -> None:
