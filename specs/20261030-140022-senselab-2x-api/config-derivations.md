@@ -1268,6 +1268,28 @@ from it. All are 1.x's.
 
 An encode may take 12 hours (43200 s) and a probe one hour: 1.x's bounds, which only stop a hung `ffmpeg`.
 
+## packages/senselab/src/senselab/multimodal/frames.py (#921)
+
+The rotation a file states reaches a decoded frame as FFmpeg's display matrix. PyAV's `frame.rotation` is not enough: it is -180 for a frame mirrored left to
+right and 0 for one mirrored top to bottom. So the signs of the matrix's four turning values decide, and only the four quarter turns are accepted.
+A matrix of zeros turns nothing, as in FFmpeg.
+
+The rotation is the stream's, not a frame's. A matrix in the track header is on every frame that states no other. H.264 can also state the rotation in a message at keyframes
+(display orientation SEI): it replaces the track's matrix on the frames that carry it, and PyAV shows it on those alone. So the first frame's rotation holds until another is stated. A read that seeks decodes the stream's first frame before
+it, as the keyframe it lands on may not state it. FFmpeg's program shows the whole of such a file by its first frame, also when a later message states another rotation; here
+that is refused, since the frames' true rotation is then not one. A change before a seek's landing that is not stated again after it is not seen.
+
+The stored pixels are not turned; only the RGB read from them is. A turned 4:2:2 frame has no 4:2:2 form (FFmpeg gives 4:4:4), so turning the stored planes would
+make the root depend on a conversion. The rotation is named with the pixel layout in the digested stream's header instead, so an upright and a rotated file with equal stored
+pixels have two roots, and a file without a rotation keeps its root.
+The root of a clip of a rotated file changed with this, and a clip made before it holds the root of an upright twin; so the identity's tag went up, to `video-frames@7`, and the stored
+results of every clip are computed once more. The RGB frames equal FFmpeg's `transpose` of the same RGB frame exactly.
+
+The reader ignores a pixel aspect ratio other than 1:1, before and after this change: sizes are counts of pixels, and the turn swaps them.
+
+A refusal does not name `video.standardize` for a frame mirrored top to bottom: FFprobe reports its rotation as 0, so a file that already conforms is copied with its matrix.
+The other refused forms (mirrored left to right, along either diagonal, and turned by 30 degrees) came out upright, or turned by their angle, with no matrix left (FFmpeg on 320x240 clips, conforming and not).
+
 ## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
 
 A clip writes no file (owner decision 2026-12-21): its root is computed in the worker from the source's frames in its span,
@@ -1280,7 +1302,7 @@ digest again; the cost grows with the clip's length, never with the source's. A 
 took 0.036 s for one item and 0.011 s per item over 100 items, at 289 MB peak RSS in both (same job).
 
 `TIME_GRID_NS` is 1 ms: Matroska's tick, the coarsest container time base in common use, so a stream that two containers
-time to their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@6`, so it
+time to their own ticks (33.333 ms and 33 ms at 30 fps) has one clip. It is part of the definition of `video-frames@7`, so it
 is not a setting: another grid is another tag. Frames that round to one cell (a video over 1000 fps) cannot be timed on it,
 and a crop of them is refused with `UnsupportedInput` naming the grid and the rate (R-385).
 
@@ -2240,6 +2262,17 @@ gaze and head angles do not read the action units. Two runs of one env on one H1
   - The CPU build of 0.17.0 links no CUDA on x86_64 or aarch64, and imports without FFmpeg. The macOS wheel, whose Python
     files are the same version, was imported with FFmpeg's libraries refused.
   - TorchCodec's compatibility table gives 0.17 for `torch` 2.11 and later.
+
+## packages/senselab/tests/video/facial_rotated_env_test.py
+
+The bound is 0: a rotated file and its upright twin give equal outputs. The files hold lossless RGB (H.264 High 4:4:4 at `qp` 0), so no
+chroma is shared between pixels, and `MAKE` checks that the stated turn gives back the pixels drawn. A frame is 960 pixels wide and a
+tile 474, within every `analysis_width` and `tile_width`, so no model's input is scaled: scaling a stored frame and then turning it need not round
+as scaling the upright one does. An ordinary phone video has both, shared chroma and scaling, and no such twin to compare with.
+
+- `LATE`: 1.55 to 2.85 s, off the keyframes at 0, 1 and 2 s, so a read of it lands on a keyframe that does not state the rotation.
+- Boxes within 12 pixels of the drawn ones: `inside_border` insets each edge by 1.2 % of the shorter side, 4 pixels here, so a width is 8
+  less, and 4 more are left for where the edges are found.
 
 ## packages/senselab/tests/video/facial_analysis_env_test.py
 

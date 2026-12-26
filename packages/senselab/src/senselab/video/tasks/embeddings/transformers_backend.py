@@ -11,7 +11,7 @@ _FLOAT32 = "senselab.float32"
 @backend(
     task="video.embeddings",
     name="transformers",
-    version="1",
+    version="2",
     stack="transformers",
     env=Env.isolated("video-transformers"),
     models=(VJEPA2_VITL, VJEPA2_VITG),

@@ -5,7 +5,8 @@ start, so a caller can hand over a file whose reads it checks.
 """
 
 import importlib
-from collections.abc import Iterator
+import struct
+from collections.abc import Iterator, Mapping
 from fractions import Fraction
 from typing import Any, BinaryIO, NamedTuple
 
@@ -23,6 +24,7 @@ __all__ = [
     "load_av",
     "open_container",
     "probe",
+    "streams",
     "streams_of",
     "ticks_ns",
 ]
@@ -107,8 +109,8 @@ def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
         return {
             **base,
             "kind": "video",
-            "width": context.width,
-            "height": context.height,
+            "stored_width": context.width,
+            "stored_height": context.height,
             "frame_rate": rate,
             "frames": s.frames or None,
         }
@@ -122,11 +124,63 @@ def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
     return None
 
 
-def probe(source: BinaryIO) -> list[dict[str, Any]]:
-    """Return the video and audio streams of the container open on `source`, as stream fields.
+_TURNS = {(0, 0, 0, 0): 0, (1, 0, 0, 1): 0, (0, -1, 1, 0): 90, (-1, 0, 0, -1): 180, (0, 1, -1, 0): 270}
+"""The degrees counterclockwise a display matrix turns a frame, by the signs of its first two rows and columns.
 
-    Each stream is the fields of a `VideoStream` or an `AudioStream`.
-    A stream with no start time starts at zero. Frames are not decoded.
+One of zeros turns nothing, as FFmpeg reads it.
+"""
+
+
+def display_matrix(frame: Any) -> tuple[int, int, int, int] | None:  # noqa: ANN401 - a decoded video frame
+    """Return the signs of the turn, the first two rows and columns, in the display matrix `frame` states, if any."""
+    stated = frame.side_data.get("DISPLAYMATRIX")
+    if stated is None:
+        return None
+    a, b, _, c, d, *_ = struct.unpack("=9i", bytes(stated))
+    signs = [(v > 0) - (v < 0) for v in (a, b, c, d)]
+    return signs[0], signs[1], signs[2], signs[3]
+
+
+def rotation_of(matrix: tuple[int, int, int, int] | None) -> int | None:
+    """Return the degrees counterclockwise, a multiple of 90, that show a stored frame as `matrix` states.
+
+    0 without a matrix; None when it mirrors the frame or turns it by another angle.
+    """
+    return 0 if matrix is None else _TURNS.get(matrix)
+
+
+def first_frame(av: Any, opened: Any, stream: Any) -> Any:  # noqa: ANN401 - av objects
+    """Return the next frame that `stream` of `opened` decodes to, the first of a container just opened.
+
+    None if it holds none or the next one does not decode.
+    """
+    try:
+        return next(iter(opened.decode(stream)), None)
+    except av.error.FFmpegError:
+        return None
+
+
+def _upright_size(av: Any, opened: Any, stream: Mapping[str, Any]) -> dict[str, int | None]:  # noqa: ANN401 - av objects
+    """Return the rotation of a video `stream`'s first frame and the size of its upright frames, or None for each."""
+    held = opened.streams[stream["index"]]
+    cover = held.disposition & av.stream.Disposition.attached_pic
+    frame = None if cover else first_frame(av, opened, held)
+    rotation = None if frame is None else rotation_of(display_matrix(frame))
+    if rotation is None:
+        return {"rotation": None, "width": None, "height": None}
+    width, height = stream["stored_width"], stream["stored_height"]
+    if rotation in {90, 270}:
+        width, height = height, width
+    return {"rotation": rotation, "width": width, "height": height}
+
+
+def probe(source: BinaryIO) -> list[dict[str, Any]]:
+    """Return the video and audio streams of the container open on `source`, as `streams` does, with upright sizes.
+
+    One frame of a video stream is decoded for its `rotation`, the degrees counterclockwise that make its frames
+    upright as the file states, and for the `width` and `height` of the upright frames. The three are None when no
+    frame decodes, when the file states a mirroring or an angle that is no multiple of 90 degrees, and for an attached
+    picture, such as a cover, which is not decoded.
 
     Raises:
         NotAContainer: if PyAV cannot open it.
@@ -134,11 +188,27 @@ def probe(source: BinaryIO) -> list[dict[str, Any]]:
     """
     av = load_av()
     with open_container(av, source) as opened:
+        found = streams_of(opened)
+        return [{**s, **_upright_size(av, opened, s)} if s["kind"] == "video" else s for s in found]
+
+
+def streams(source: BinaryIO) -> list[dict[str, Any]]:
+    """Return the video and audio streams of the container open on `source`, as `streams_of` does.
+
+    Raises:
+        NotAContainer: if PyAV cannot open it.
+        ModuleNotFoundError: if `av` is not installed.
+    """
+    with open_container(load_av(), source) as opened:
         return streams_of(opened)
 
 
 def streams_of(opened: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - an av container
-    """Return the video and audio streams of the open container `opened`, as `probe` does."""
+    """Return the video and audio streams of the open container `opened`, each as plain fields; no frame is decoded.
+
+    A stream with no start time starts at zero. A video stream's `stored_width` and `stored_height` are those of its
+    frames as stored, before any rotation the file states.
+    """
     return [found for s in opened.streams if (found := _stream(s)) is not None]
 
 
