@@ -18,15 +18,14 @@ class Question(_Record):
 class Output(_Record):
     """What one output port measures, in plain words.
 
-    `units` and `resolution` say what its numbers are and how finely they are placed in time; `example` shows the
-    shape of a value with illustrative numbers. `columns`, per backend, names a `module:ATTRIBUTE` mapping each value
-    column to its unit, or to `(group, unit)`, when the backend's columns are declared in code.
+    `units` and `resolution` say what its numbers are and how finely they are placed in time. `columns`, per backend,
+    names a `module:ATTRIBUTE` mapping each value column to its unit, or to `(group, unit)`, when the backend's
+    columns are declared in code.
     """
 
     measures: str
     units: str
     resolution: str
-    example: str
     columns: dict[str, str] = Field(default_factory=dict)
 
 
@@ -44,9 +43,9 @@ class About(_Record):
 
 
 class PipelineAbout(_Record):
-    """What a packaged pipeline is for: the `questions` it answers, the research `need`, its `outputs` and `example`."""
+    """What a packaged pipeline is for: the `questions` it answers, the research `need`, its `steps` and `outputs`."""
 
     questions: tuple[str, ...]
     need: str
+    steps: str
     outputs: dict[str, Output]
-    example: str

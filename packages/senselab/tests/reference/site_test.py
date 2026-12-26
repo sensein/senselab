@@ -1,6 +1,7 @@
 """The docs site's task catalogue and pages: generated from the registry and the catalogue, and nothing else."""
 
 import json
+import re
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -8,9 +9,10 @@ from typing import Any
 import pytest
 from pydantic_core import to_jsonable_python
 from senselab._api.call import callable_names
-from senselab._api.information import ABOUT, PIPELINES, QUESTIONS
+from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES
 from senselab.reference import _catalog, _site, _specs
 from senselab_core.kernel.declare import REGISTRY
+from senselab_core.runtime.call import input_binding
 
 import senselab
 
@@ -236,6 +238,63 @@ def test_a_1x_row_with_a_stray_key_or_unknown_status_is_refused(tmp_path: Path, 
     (tmp_path / _site.SOURCES / _site.FROM_1X).write_text(f"rows:\n- {row}\n", encoding="utf-8")
     with pytest.raises(ValueError, match="unknown status"):
         _site.from_1x(tmp_path, [])
+
+
+@pytest.mark.contract
+def test_each_question_example_names_a_question_says_where_it_runs_and_is_on_its_page() -> None:
+    """An example file is `<question id>.py`, states `# runs-on: cpu` or `gpu`, and the home page embeds it."""
+    examples = sorted((_root() / _site.SOURCES / _site.EXAMPLES).glob("[!_]*.py"))
+    assert examples
+    known = {q.id for q in QUESTIONS}
+    for path in examples:
+        text = path.read_text("utf-8")
+        assert path.stem in known
+        assert re.search(r"^# runs-on: (cpu|gpu)\b", text, re.MULTILINE), path.name
+        assert text.strip() in _pages()["index.html"].markdown
+
+
+@pytest.mark.contract
+def test_samples_name_path_inputs_and_the_docs_examples_pin_the_same_dataset_commit() -> None:
+    """A sample feeds a declared input port read from a path; `docs_site/examples` reads `EXAMPLE_DATASET` too."""
+    for task, ports in SAMPLES.items():
+        (spec,) = [s for s in REGISTRY.tasks() if s.name == task]
+        for port, path in ports.items():
+            assert input_binding(spec.inputs[port]) == "path", (task, port)
+            assert f'"{path}"' in _entries()[task]["example"]["python"]
+    helper = (_root() / _site.SOURCES / _site.EXAMPLES / "_dataset.py").read_text("utf-8")
+    repo, revision = EXAMPLE_DATASET
+    assert f'REPO = "{repo}"' in helper and f'REVISION = "{revision}"' in helper
+
+
+@pytest.mark.contract
+def test_no_output_carries_an_example_value_until_one_is_recorded_from_a_run() -> None:
+    """Outputs describe what they measure; no hand-written example value reaches the pages or `tasks.json`."""
+    for entry in _entries().values():
+        for out in entry["outputs"].values():
+            assert "example" not in out
+        assert "Looks like" not in _pages()[entry["page"]].markdown
+
+
+@pytest.mark.logic
+def test_a_recorded_output_shows_its_provenance_and_a_failed_or_missing_one_says_so(tmp_path: Path) -> None:
+    """A recorded run shows its stdout with the commit, dataset revision and task versions; a failure shows none."""
+    run: dict[str, Any] = {
+        "returncode": 0,
+        "stdout": "SPEAKER_00: 0.00-4.21 s",
+        "started": "2026-12-26T12:00:00+00:00",
+        "senselab_commit": "a" * 40,
+        "dataset": {"repo": "r", "revision": "b" * 40},
+        "tasks": {"audio.diarize": {"version": "2", "default_model": "m@c"}},
+        "platform": {"system": "Linux"},
+        "ci_run": "https://example.org/run/1",
+    }
+    path = tmp_path / "q.json"
+    path.write_text(json.dumps(run), encoding="utf-8")
+    shown = _site.recorded_output(path)
+    assert run["stdout"] in shown and "a" * 12 in shown and "b" * 12 in shown and "`audio.diarize` v2 (m@c)" in shown
+    path.write_text(json.dumps({**run, "returncode": 1}), encoding="utf-8")
+    assert run["stdout"] not in _site.recorded_output(path) and "failed" in _site.recorded_output(path)
+    assert "not been recorded" in _site.recorded_output(tmp_path / "absent.json")
 
 
 @pytest.mark.logic

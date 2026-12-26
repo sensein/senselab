@@ -22,6 +22,12 @@ SOURCES = "docs_site"
 EXAMPLES = "examples"
 """The directory under `SOURCES` holding one runnable example per question, `<question id>.py`."""
 
+OUTPUTS = "example_outputs"
+"""The directory under `SOURCES` of the recorded outputs, `<question id>.json` (`scripts/record_example_outputs.py`)."""
+
+DATASET_URL = "https://huggingface.co/datasets/sensein/senselab-examples"
+"""The public dataset the question examples read."""
+
 FROM_1X = "from_1x.yaml"
 """The file under `SOURCES` mapping each 1.x audio task to its 2.x counterpart."""
 
@@ -129,7 +135,6 @@ def _what_you_get(entry: Mapping[str, Any]) -> str:
 
 - **Units:** {out["units"]}
 - **Time resolution:** {out["resolution"]}
-- **Looks like** (illustrative values): `{out["example"]}`
 
 {columns}"""
         )
@@ -255,7 +260,29 @@ def example_slot(root: Path, question: str) -> str:
     path = root / SOURCES / EXAMPLES / f"{question}.py"
     if not path.is_file():
         return "_A worked example on a public recording is being prepared._"
-    return f"Example (`{path.relative_to(root)}`):\n\n{_code(path.read_text('utf-8'))}"
+    return (
+        f"Example (`{path.relative_to(root)}`). `fetch` downloads one file of the public "
+        f"[senselab-examples]({DATASET_URL}) dataset at a pinned commit:\n\n{_code(path.read_text('utf-8'))}\n\n"
+        + recorded_output(root / SOURCES / OUTPUTS / f"{question}.json")
+    )
+
+
+def recorded_output(path: Path) -> str:
+    """Return an example's recorded output with where, when and from what it was recorded, or why there is none."""
+    if not path.is_file():
+        return "_Its output has not been recorded in this build._"
+    run = json.loads(path.read_text("utf-8"))
+    where = f"[CI run]({run['ci_run']})" if run["ci_run"] else f"a {run['platform']['system']} run"
+    if run["returncode"] != 0:
+        return f"_This example failed when last run ({where}, exit {run['returncode']})._"
+    tasks = ", ".join(
+        f"`{name}` v{t['version']}" + (f" ({t['default_model']})" if t["default_model"] else "")
+        for name, t in run["tasks"].items()
+    )
+    return (
+        f"Output, recorded by {where} on {run['started']} at senselab `{run['senselab_commit'][:12]}` from dataset "
+        f"revision `{run['dataset']['revision'][:12]}`; tasks {tasks}:\n\n{_code(run['stdout'], 'text')}"
+    )
 
 
 def questions_section(document: Mapping[str, Any], root: Path) -> str:
@@ -342,7 +369,7 @@ def pipelines_section(document: Mapping[str, Any]) -> str:
 
 **Research need:** {p["need"]}
 
-{p["how"]}
+{p["steps"]}
 
 Helps answer: {answers}
 

@@ -6,7 +6,6 @@ _EMBEDDING = Output(
     measures="A vector that places the recording in the model's space: recordings that sound alike are close.",
     units="None; compare vectors by cosine similarity, never by their raw values.",
     resolution="One vector per input recording or clip.",
-    example="Embedding(vector=[0.031, -0.118, ..., 0.074])  # 192 numbers for the ECAPA speaker model",
 )
 _ONE_EMBEDDING = (
     "Pooled speaker embeddings are compared across sessions to follow a person's voice over time, and to check that "
@@ -15,7 +14,7 @@ _ONE_EMBEDDING = (
 
 ABOUT: dict[str, About] = {
     "audio.speech_to_text": About(
-        questions=("words", "production"),
+        questions=("what-was-said", "speech-rate-and-pauses"),
         outputs={
             "transcript": Output(
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
@@ -23,7 +22,6 @@ ABOUT: dict[str, About] = {
                 units="Text; times in seconds from the start of the recording.",
                 resolution="Word times on the model's timestamp grid (20 ms for Whisper models); the grid is "
                 "recorded on the output.",
-                example='segment 0.00-2.84 s "I went to the store"; words: "I" 0.00-0.18, "went" 0.18-0.42, ...',
             )
         },
         use="Transcripts feed language measures (word counts, vocabulary, content), word-level timing for speaking "
@@ -45,13 +43,12 @@ ABOUT: dict[str, About] = {
         },
     ),
     "audio.align": About(
-        questions=("words", "production"),
+        questions=("what-was-said", "speech-rate-and-pauses"),
         outputs={
             "transcript": Output(
                 measures="The same words, each placed where it is spoken in the audio.",
                 units="Text; times in seconds on the audio's clock.",
                 resolution="The aligner's grid: 80 ms for `qwen-aligner`, one CTC frame (20 ms) for `mms`.",
-                example='"store" 2.36-2.84 s  # within its segment 0.00-2.84 s',
             )
         },
         use="Word times precise enough for pause and speaking-rate measures, for cutting words out of a recording and "
@@ -68,14 +65,13 @@ ABOUT: dict[str, About] = {
         },
     ),
     "audio.diarize": About(
-        questions=("speakers",),
+        questions=("who-is-speaking-and-when",),
         outputs={
             "turns": Output(
                 measures="Who speaks when: one interval per speaker turn, labelled by an anonymous speaker label. "
                 "Labels are consistent within a recording, not across recordings.",
                 units="Times in seconds from the start of the recording; labels such as `SPEAKER_00`.",
                 resolution="The model's frame grid, recorded on the output.",
-                example="SPEAKER_00 0.00-4.21 s; SPEAKER_01 4.35-9.80 s; SPEAKER_00 9.62-12.10 s",
             )
         },
         use="Separating interviewer from participant, measuring talk time and turn-taking, and finding recordings "
@@ -92,14 +88,13 @@ ABOUT: dict[str, About] = {
         },
     ),
     "audio.embeddings": About(
-        questions=("speakers", "voice"),
+        questions=("who-is-speaking-and-when", "how-the-voice-sounds"),
         outputs={
             "embedding": _EMBEDDING,
             "layer_embeddings": Output(
                 measures="The model's hidden layers, frame by frame, for analyses that need more than one vector.",
                 units="None.",
                 resolution="One vector per model frame (20 ms for wav2vec 2.0 and Whisper encoders), per layer.",
-                example="LayerEmbeddings(layers=13, frames=250, dim=768)",
             ),
         },
         use="Speaker identity checks, clustering recordings by voice, and features for models of speech and voice. "
@@ -116,7 +111,7 @@ ABOUT: dict[str, About] = {
         },
     ),
     "audio.classify": About(
-        questions=("affect", "quality", "video"),
+        questions=("emotion-and-affect", "recording-quality", "events-in-video"),
         outputs={
             "scores": Output(
                 measures="How strongly each of the model's labels applies, window by window: sound events for "
@@ -124,7 +119,6 @@ ABOUT: dict[str, About] = {
                 units="Scores from 0 to 1, one column per label.",
                 resolution="One row per window of `win_length_s` every `hop_length_s`, or one row for the whole "
                 "recording; YAMNet scores 0.96 s frames every 0.48 s.",
-                example="window 0-1 s: Speech 0.92, Music 0.03, ...  # or neu 0.71, hap 0.12, ang 0.09, sad 0.08",
             )
         },
         use="Finding music, laughter, crying or background events; screening recordings for non-speech content; "
@@ -142,7 +136,7 @@ ABOUT: dict[str, About] = {
         },
     ),
     "audio.speaker_enrollment": About(
-        questions=("speakers",),
+        questions=("who-is-speaking-and-when",),
         outputs={"embedding": _EMBEDDING},
         use="Building one reference voice per participant from several recordings. " + _ONE_EMBEDDING,
         limits=(
@@ -153,13 +147,12 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),
     "audio.speaker_similarity": About(
-        questions=("speakers",),
+        questions=("who-is-speaking-and-when",),
         outputs={
             "similarity": Output(
                 measures="How alike two voice embeddings are.",
                 units="Cosine similarity, from -1 to 1; higher is more alike.",
                 resolution="One score per pair.",
-                example="cosine 0.71",
             )
         },
         use="Checking whether a recording matches a participant's enrolled voice, with a threshold you choose and "
@@ -168,7 +161,7 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),
     "audio.embedding_mean": About(
-        questions=("speakers",),
+        questions=("who-is-speaking-and-when",),
         outputs={"mean": _EMBEDDING},
         use="The centre of a set of embeddings, for example of a whole cohort, to subtract with "
         "`audio.embedding_centre`.",
@@ -176,20 +169,19 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),
     "audio.embedding_centre": About(
-        questions=("speakers",),
+        questions=("who-is-speaking-and-when",),
         outputs={"centred": _EMBEDDING},
         use="Removing what all recordings share (microphone, room, model bias) before comparing voices.",
         limits=("The centre must come from the same model as the embedding.",),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),
     "audio.enhance": About(
-        questions=("quality",),
+        questions=("recording-quality",),
         outputs={
             "enhanced": Output(
                 measures="The recording with background noise suppressed.",
                 units="Audio samples, at the input's sampling rate.",
                 resolution="Sample by sample, the same length and timeline as the input.",
-                example="Audio(sampling_rate=16000, samples=160000)",
             )
         },
         use="Cleaner audio for listening and for some downstream models.",
@@ -201,14 +193,13 @@ ABOUT: dict[str, About] = {
         backends={"sepformer": "SepFormer trained on WHAM! noisy speech at 16 kHz, in the SpeechBrain environment."},
     ),
     "audio.scene_quality": About(
-        questions=("quality",),
+        questions=("recording-quality",),
         outputs={
             "frames": Output(
                 measures="Frame by frame: the probability that speech is present, the signal-to-noise ratio and the "
                 "room's clarity (C50, how much reverberation blurs speech).",
                 units="`vad` from 0 to 1; `snr` and `c50` in dB.",
                 resolution="One row per model frame; the step is recorded on the output.",
-                example="0.000-0.017 s: vad 0.98, snr 18.4 dB, c50 34.1 dB",
             )
         },
         use="Screening recordings for noise and reverberation before analysis, and recording quality as a covariate.",
@@ -220,7 +211,7 @@ ABOUT: dict[str, About] = {
         backends={"brouhaha": "Brouhaha, in its own environment; the model is gated on the Hub."},
     ),
     "audio.voice_features": About(
-        questions=("voice", "production"),
+        questions=("how-the-voice-sounds", "speech-rate-and-pauses"),
         outputs={
             "features": Output(
                 measures="Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, "
@@ -228,7 +219,6 @@ ABOUT: dict[str, About] = {
                 "including voiced and unvoiced segment rates and lengths.",
                 units="Per column; the feature table below lists each.",
                 resolution="One row for the recording.",
-                example="mean_f0_hertz 182.4, local_jitter 0.0061, local_shimmer 0.042, mean_hnr_db 14.9",
                 columns={
                     "praat": "senselab.audio.tasks.voice_features.praat:SUMMARY",
                     "opensmile": "senselab.audio.tasks.voice_features.opensmile:UNITS",
@@ -239,7 +229,6 @@ ABOUT: dict[str, About] = {
                 "bandwidths over time.",
                 units="Per channel; the feature table below lists each.",
                 resolution="Praat's analysis frames (a 5 ms step by default); unvoiced frames are missing (NaN).",
-                example="t=1.250 s: f0_hz 176.2, hnr_db 15.3, f1_hz 612, f2_hz 1730",
                 columns={"praat": "senselab.audio.tasks.voice_features.praat:TRACKS"},
             ),
         },
@@ -258,19 +247,17 @@ ABOUT: dict[str, About] = {
         },
     ),
     "audio.redact": About(
-        questions=("privacy",),
+        questions=("private-information",),
         outputs={
             "audio": Output(
                 measures="The recording with the identifying words silenced or replaced by a tone.",
                 units="Audio samples, at the input's sampling rate.",
                 resolution="Masks start and end at the word times of the transcript, widened by `pad_s`.",
-                example="Audio(sampling_rate=16000, samples=480000)  # 3 masks applied",
             ),
             "masked": Output(
                 measures="Where the audio was masked, labelled by the category of what was removed.",
                 units="Times in seconds on the audio's clock.",
                 resolution="Sample-exact edges.",
-                example="PERSON 4.12-4.58 s; LOCATION 10.02-10.77 s",
             ),
         },
         use="Sharing recordings with names, places and other identifiers removed.",
