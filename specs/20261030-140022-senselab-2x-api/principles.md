@@ -374,6 +374,13 @@ amending its origin.
   `scripts/check_config_derivations.py` refuses an inline `derivation:` or `derivations:` key in any YAML file
   tracked under a `data/` directory of `packages/` or `scripts/`, and a key without its section; the files outside
   either check are listed in it with their reasons (R-220).
+- **Amended 2026-12-26** (owner: thresholds, parameters and ranges "are often brittle and exactly the kind of thing
+  that should be adjustable for use cases, unless the model is robust"): a value that shapes a result can be set by the
+  user, enters the key and the provenance, and is visible in the result when it differs from the default. This holds for
+  a default of the wrapped library or model as well, once it shapes the result. A value stays fixed only when the model's
+  contract requires it, or when evidence shows that results do not depend on it; without evidence the derivation says
+  "unknown". The lint named under **Check** was never built. [`threshold-audit.md`](threshold-audit.md) lists the
+  values as of this date, and the 128 high-risk ones nobody can change.
 
 ### P-18 Configuration, not flags
 - **Status**: active. **Statement**: entry points take inputs and configuration, and the merged
