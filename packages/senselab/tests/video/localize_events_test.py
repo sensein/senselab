@@ -558,6 +558,37 @@ def test_every_half_starts_at_an_instant_and_its_sound_there(  # noqa: PLR0913 -
     samples = numpy.cumsum([a.size for a in sounds[:-1]]).tolist()
     assert samples == [frame_at(t, RATE) for t in starts]
     assert _outputs(result)[0].start_ns.tolist() == [0, *starts]
+    least = localize_requests_fixture.MIN_WINDOW_S - 1 / (2 * float(Fraction(fps)))
+    assert all(w.audio is not None and w.audio.size >= least * RATE - 1 for w in engine.windows[1:])
+
+
+@logic
+def test_an_event_across_the_split_is_one_item_in_each_half() -> None:
+    """The halves' items are put together as they are: an interval becomes two that touch, an instant there is twice."""
+    reply = json.dumps(
+        [{"label": "square", "start_s": 0, "end_s": 99}]
+        + [{"label": "tone", "start_s": t, "end_s": t} for t in (0, 99)]
+    )
+    _, result = _sent(frames.timeline_of([i * STEP for i in range(500)], Fraction(25)), "2", reply, limit=20)
+    segments, points = _outputs(result)
+    assert (segments.start_ns.tolist(), segments.end_ns.tolist()) == ([0, 10 * NS], [10 * NS, 20 * NS])
+    assert points.time_ns.tolist() == [0, 10 * NS, 10 * NS, 20 * NS]
+
+
+@logic
+@pytest.mark.parametrize(
+    ("least_s", "halves_s"), [(4.0, [3.75, 4.25]), (4.01, None)], ids=["twice-the-least", "under-twice-the-least"]
+)
+def test_a_half_is_at_most_half_a_period_shorter_than_min_window_s(
+    least_s: float, halves_s: list[float] | None
+) -> None:
+    """An 8 s clip whose first frame is 0.25 s in has its middle halfway between two instants of 2 fps."""
+    line = frames.clip_timeline([250 * MS + i * STEP for i in range(193)], (0, 8 * NS))
+    engine = localize_requests_fixture.Recorder(12)
+    result = localize_requests_fixture.sent(line, "2", engine, min_window_s=least_s)
+    sizes = [w.audio.size / RATE for w in engine.windows if w.audio is not None]
+    assert sizes == [8.0, *(halves_s or [])]
+    assert (result["outputs"]["segments"].get("cause") == "too-long") == (halves_s is None)
 
 
 @logic

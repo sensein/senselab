@@ -182,12 +182,13 @@ class LocalizeEvents:
     a gap, is sent the frame on screen then, so frames and audio keep one clock; how many and where (`held_frames`),
     and where a frame may be one too late by the rounding of its time (`late_frames`) or because the one before it
     reads just too early (`passed_over`), is in the result's provenance. Nothing is sent for the time before the first
-    frame. The last frame stays on screen to a clip's end; a whole video, and a clip at a constant rate, ends with its
-    last frame. The reply is constrained to the labels and validated; `segments` are the intervals of the other labels,
-    `points` the instants of `point_labels`, both in ns from the item's start, at a time step that is the coarser of
-    the model's temporal grid at `fps` and `reply_resolution_s`. A clip the model refuses as too long is halved at the
-    instant nearest its middle, down to `min_window_s`, and the halves' items are joined; one still refused is `Absent`
-    (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
+    frame. The last frame stays on screen to a clip's end, and no instant at or after the end is sent; a whole video,
+    and a clip at a constant rate, ends with its last frame. The reply is constrained to the labels and validated;
+    `segments` are the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the
+    item's start, at a time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A
+    clip the model refuses as too long is halved at the instant nearest its middle, down to `min_window_s`, and the
+    halves' items are put together as they are, so an event across the split is one item in each; a clip still refused
+    is `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
     `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip enters
     the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent is the
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the

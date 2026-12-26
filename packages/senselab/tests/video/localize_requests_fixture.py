@@ -20,6 +20,7 @@ NS = 1_000_000_000
 COUNT = 121
 ENGINE_FRAMES = 40
 """The most frames the engine here takes in one window, so long items are halved."""
+MIN_WINDOW_S = 0.1
 RATES = ("24000/1001", "15", "24", "25", "30000/1001", "30", "60000/1001")
 TICKS = {"ns": Fraction(1, NS), "ms": Fraction(1, 1000), "600": Fraction(1, 600), "90k": Fraction(1, 90000)}
 CUTS = {"whole": 0, "frame-5": 5, "frame-1003": 1003}
@@ -59,7 +60,9 @@ class Recorder(worker.StubEngine):
         return self.reply
 
 
-def sent(line: frames.Timeline, fps: str | None, engine: Recorder) -> dict[str, Any]:
+def sent(
+    line: frames.Timeline, fps: str | None, engine: Recorder, min_window_s: float = MIN_WINDOW_S
+) -> dict[str, Any]:
     """Return the worker's result for an item with timeline `line` and counted audio, asked at `fps`."""
     end = line.on_source()[1][1]
     samples = numpy.arange(frame_at(end, engine.audio_rate), dtype=numpy.float32)[None, :]
@@ -79,7 +82,7 @@ def sent(line: frames.Timeline, fps: str | None, engine: Recorder) -> dict[str, 
             "points": "{point}",
         },
         "fps": fps,
-        "min_window_s": 0.1,
+        "min_window_s": min_window_s,
         "max_new_tokens": 8,
         "strict": True,
         "audio_tolerance_s": 0.1,

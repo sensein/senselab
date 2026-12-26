@@ -6,12 +6,14 @@ backend's request names them, so a request shape the processor cannot take fails
 
 import json
 import subprocess
+from typing import Any
 
+import localize_split_fixture as split
 import pytest
-import senselab.video.tasks.localize_events.vllm_backend  # noqa: F401 - declares the backend
 from senselab._api.packaged import CATALOGUE
 from senselab.video.tasks.localize_events import vllm as worker
 from senselab.video.tasks.localize_events.api import packaged_settings
+from senselab.video.tasks.localize_events.vllm_backend import VllmParams
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.call import packaged
 from senselab_core.testing.workers import RealWorkers
@@ -27,12 +29,12 @@ from transformers import AutoConfig, AutoProcessor
 
 from senselab.video.tasks.localize_events import vllm as worker
 
-name, revision, fps, frames, side, seconds = sys.argv[1], sys.argv[2], sys.argv[3], *map(int, sys.argv[4:7])
+name, revision, fps, frames, height, width = sys.argv[1], sys.argv[2], sys.argv[3], *map(int, sys.argv[4:7])
 processor = AutoProcessor.from_pretrained(name, revision=revision)
 config = AutoConfig.from_pretrained(name, revision=revision)
 rate = int(processor.feature_extractor.sampling_rate)
-pixels = numpy.random.default_rng(0).integers(0, 256, (frames, side, side, 3), dtype=numpy.uint8)
-audio = numpy.zeros(seconds * rate, dtype=numpy.float32)
+pixels = numpy.random.default_rng(0).integers(0, 256, (frames, height, width, 3), dtype=numpy.uint8)
+audio = numpy.zeros(round(float(sys.argv[7]) * rate), dtype=numpy.float32)
 window = worker.Window("List them.", {}, pixels, worker.Fraction(fps), audio, 8, frozenset())
 request = worker.engine_request(processor, window, rate)
 data, kwargs = request["multi_modal_data"], request["mm_processor_kwargs"]
@@ -49,22 +51,42 @@ print(json.dumps({
 """
 
 
-@pytest.mark.timeout(1800)
-def test_the_processor_takes_the_engine_request_of_one_window(real_worker: RealWorkers) -> None:
-    """The pinned processor reads one window's frames at a scalar `fps` and its audio; its rate is the packaged one."""
+def _processed(real_worker: RealWorkers, frames: int, height: int, width: int, seconds: float) -> dict[str, Any]:
+    """Return what the pinned processor makes of a window of `frames` at 2 fps and `seconds` of audio."""
     [backend] = REGISTRY.backends("video.localize_events")
     env = packaged().open_env(backend, real_worker.profile, real_worker.device)
     entry = CATALOGUE.entry(worker.QWEN3_OMNI)
     done = subprocess.run(
-        [str(env.python), "-I", "-c", PROCESS, entry.id, entry.revision, "2", "8", "112", "4"],
+        [str(env.python), "-I", "-c", PROCESS, entry.id, entry.revision, "2"]
+        + [str(v) for v in (frames, height, width, seconds)],
         capture_output=True,
         text=True,
         check=False,
         timeout=1800,
     )
     assert done.returncode == 0, done.stderr[-4000:]
-    found = json.loads(done.stdout.strip().splitlines()[-1])
+    found: dict[str, Any] = json.loads(done.stdout.strip().splitlines()[-1])
     print(found)
+    return found
+
+
+@pytest.mark.timeout(1800)
+def test_the_processor_takes_the_engine_request_of_one_window(real_worker: RealWorkers) -> None:
+    """The pinned processor reads one window's frames at a scalar `fps` and its audio; its rate is the packaged one."""
+    found = _processed(real_worker, 8, 112, 112, 4)
     assert found["rate"] == packaged_settings().audio_rate
     assert found["fps"] == 2.0 and found["temporal_patch"] == worker.STUB_TEMPORAL_PATCH
     assert "pixel_values_videos" in found["keys"] and "input_features" in found["keys"]
+
+
+@pytest.mark.timeout(1800)
+def test_a_video_of_the_split_test_is_too_long_for_one_request_and_its_halves_are_not(real_worker: RealWorkers) -> None:
+    """By the processor's own count, the whole exceeds the engine's packaged `max_model_len` and each half fits it."""
+    limit = VllmParams().settings.max_model_len
+    width, height = split.SIZE
+    lengths = [split.END_S, split.CUT_S, split.END_S - split.CUT_S]
+    whole, *halves = (
+        _processed(real_worker, frames, height, width, float(length))["tokens"]
+        for frames, length in zip(split.INSTANTS, lengths, strict=True)
+    )
+    assert whole > limit and all(half + packaged_settings().max_new_tokens < limit for half in halves)

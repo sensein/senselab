@@ -1965,17 +1965,37 @@ sent as 21 and 19 frames for 10 s of sound each. Now each frame sent is at its i
   The cut is less than one sample after the instant, 0.0625 ms at 16 kHz.
 - Reply times are offset by the same boundary.
 - A half is split again at one of its own instants. One with a single instant, or shorter than twice `min_window_s`, is not split, and the item is
-  `Absent` (`too-long`) as before. Each split leaves fewer instants on both sides, so it ends. A half may be shorter than `min_window_s` by at most half a period.
+  `Absent` (`too-long`) as before. Each split leaves fewer instants on both sides, so it ends.
+- A half may be shorter than `min_window_s` by at most half a period, 0.25 s at 2 fps: the instant nearest the middle is at most that far from it.
+  The exception is an item whose first frame comes after its middle (#847): it is split at the instant after that frame, wherever that is.
+- The halves' items are put together as they are. An interval across the split is two that touch there, and an instant exactly at the split that both
+  halves report is there twice. The `localize_events` pipeline chains both within `gap_s`; the task alone does not.
 - An item's first window starts at the item's zero, not at an instant: a clip cut between two frames has its first frame up to one frame step later.
   That offset, and the longer one of a clip that starts in a gap, stays in the first window (#847).
-- An instant at or after the item's end is not sent. Version 3 sent it when its frame read just before the end.
+- An instant at or after the item's end is not sent: its frame belongs to the time after the item, though it may read just before the end.
+  Version 3 sent such a frame, one more than the item's sound has room for.
 
 The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
 (`tests/video/localize_requests_fixture.py`, first recorded at 290f6351b): seven standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks,
 whole videos and clips, stated and unstated rates. The 165 requests that fit one window are the same. All 660 that were halved moved, for every kind of item:
 the split is at another time and one half has another number of frames. In 144 of them a prompt also states another length, in tenths of a second. As each
-item is halved at some rate, all 165 digests were recorded again. A video of 121 frames has its middle between two instants at nearly every rate; a window
-whose middle is an instant is split as before, unless a frame's read time put it on the other side.
+item is halved at some rate, all 165 digests were recorded again. They all moved because the items have 121 frames: the middle, where version 3 cut, falls
+between two instants, and version 4 cuts at one of them. A window whose middle is an instant is split as before, unless a frame's read time put it on
+the other side.
+
+## packages/senselab/tests/video/localize_events_split_model_test.py
+
+The videos are 41.3 s of 1280x720 at 30 fps, asked at 2 fps. The pinned processor rounds a frame to 1280x704, 22x40 = 880 tokens for every two frames.
+A whole video is 83 frames, 36 960 tokens of video and about 540 of sound, over the engine's `max_model_len` of 32768. Its largest frame
+is 12 845 056 pixels, so the encoder cache holds 25 088 tokens, which the video exceeds too. A half is 18 480 tokens of video and fits both. The counts are
+computed from the processor's code and config; `localize_events_env_test.py` checks the totals with the processor itself, on a CPU.
+
+The middle is at 20.65 s and the split at 20.5 s. The reply must equal the replies to the two halves given as clips `[0, 20.5 s)` and `[20.5 s, end)`,
+the second moved by 20.5 s: they are the same requests, as at 30 fps each instant of 2 fps is a frame's time. A split elsewhere sends other
+frames and sound. An event counts as found when a reply in its own half has both edges within 1 s, which is the output's stated time step: two frames of the
+model's temporal grid at 2 fps. The event across the split counts as two parts. Of each group of 8 far events, and of the 5 parts near the split, 2 may be missed, the
+margin of the usecase's minimums; on 14 s clips of 320x240 the model missed 1 of 8 squares and none of 8 tones (job 34659506). These marks were set before
+any run at this length and size.
 
 ## packages/senselab/src/senselab/video/tasks/sample_frames/pyav_backend.py (#841)
 
