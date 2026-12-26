@@ -1,0 +1,25 @@
+format: frame-metrics-settings@1.0
+# The packaged settings of `video.frame_metrics`. Luma is on a 0-255 scale.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# Frames are reduced to this many pixels on their longer side before they are measured.
+long_side_px: 896
+near_black:
+  # The side of the square blocks a frame is cut into, in pixels of the reduced frame.
+  block: 16
+  # The highest mean luma of a near-black block.
+  max_mean: 40.0
+  # The highest standard deviation of luma of a near-black block.
+  max_std: 8.0
+bars:
+  # The highest mean luma of a row or column of a letterbox or pillarbox bar.
+  max_mean: 40.0
+  # The highest standard deviation of luma along it.
+  max_std: 8.0
+  # A pair of bars covering more of an axis than this fraction is not removed.
+  max_fraction: 0.75
+  # The two bars of a pair differ in length by at most this fraction of the axis.
+  symmetry_tolerance: 0.02
+camera_off:
+  # A tile with at least this fraction of near-black area is camera-off.
+  tile_min_near_black: 0.6

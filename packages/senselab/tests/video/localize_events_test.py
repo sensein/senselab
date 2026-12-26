@@ -10,7 +10,7 @@ import numpy
 import pytest
 from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
-from senselab.multimodal import frames
+from senselab.multimodal import frames, vllm_engine, vllm_settings
 from senselab.video.tasks.localize_events import reply, vllm_backend
 from senselab.video.tasks.localize_events import vllm as worker
 from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
@@ -277,7 +277,7 @@ OTHER_REFUSALS = [
 )
 def test_only_a_length_or_encoder_cache_refusal_is_a_window_too_long(message: str, too_long: bool) -> None:
     """The three length refusals of the pinned vLLM are `too_long`; any other validation error is not."""
-    assert worker.too_long(message) is too_long
+    assert vllm_engine.too_long(message) is too_long
 
 
 @logic
@@ -288,12 +288,12 @@ def test_a_request_the_engine_refuses_otherwise_is_a_typed_fault_and_never_halve
     class Rejecting(worker.StubEngine):
         def answer(self, window: worker.Window) -> str:
             seen.append(window)
-            raise worker.RequestRefused("the engine refused the request: max_tokens must be at least 1")
+            raise vllm_engine.RequestRefused("the engine refused the request: max_tokens must be at least 1")
 
     state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
     state.engine, state.settings = Rejecting(), params["backend_params"]["settings"]
     [result] = worker.handle(state, [_item(_video(96), _audio(3.84))], params)
-    assert isinstance(result.get("error"), worker.RequestRefused) and len(seen) == 1
+    assert isinstance(result.get("error"), vllm_engine.RequestRefused) and len(seen) == 1
 
 
 class _Template:
@@ -534,7 +534,7 @@ def test_an_engine_that_does_not_start_is_an_infrastructure_fault(monkeypatch: p
     """An engine that fails to start (here: no model files offline) is a typed infrastructure fault naming the model."""
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     state = worker.State({"source": "hf", "id": "nobody/none", "identity": "0" * 40}, frames.StubFrames())
-    with pytest.raises(worker.EngineStartFailed, match="nobody/none") as raised:
+    with pytest.raises(vllm_engine.EngineStartFailed, match="nobody/none") as raised:
         state.started(_params(fps="5")["backend_params"]["settings"])
     assert isinstance(raised.value, InfrastructureFault) and state.engine is None
 
@@ -545,10 +545,13 @@ def test_the_engine_runs_without_the_multimodal_processor_cache() -> None:
 
     A cached audio would reach the processor without its video.
     """
-    assert vllm_backend.packaged_engine().mm_processor_cache_gb == 0
-    settings = vllm_backend.packaged_engine().model_dump()
+    assert vllm_backend.VllmParams().settings.mm_processor_cache_gb == 0
+    settings = vllm_backend.VllmParams().settings.model_dump()
+    none = {**settings, "limit_mm_per_prompt": {"image": 0, "video": 0, "audio": 1}}
+    with pytest.raises(ValidationError, match="video"):
+        vllm_backend.VllmParams.model_validate({"settings": none})
     with pytest.raises(ValidationError, match="mm_processor_cache_gb"):
-        vllm_backend.EngineSettings.model_validate({**settings, "mm_processor_cache_gb": 4})
+        vllm_settings.EngineSettings.model_validate({**settings, "mm_processor_cache_gb": 4})
 
 
 @logic
@@ -659,7 +662,7 @@ def test_the_backend_is_the_pinned_model_in_its_own_env_reading_clips() -> None:
     entry = CATALOGUE.entry(worker.QWEN3_OMNI)
     assert len(entry.revision) == 40 and entry.default_for == (TASK,)
     assert entry.license is not None and entry.license.expression == "Apache-2.0"
-    assert vllm_backend.packaged_engine().limit_mm_per_prompt.video == 1
+    assert vllm_backend.VllmParams().settings.limit_mm_per_prompt.video == 1
 
 
 @pytest.mark.contract
