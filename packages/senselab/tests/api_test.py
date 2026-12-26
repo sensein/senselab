@@ -928,3 +928,15 @@ def test_a_direct_call_takes_an_absent_on_an_accept_port_and_on_no_other(spec: T
         with pytest.raises(ApiError) as refused:
             task.call(**{**given, port: absent, other: absent})
         assert (refused.value.envelope.code, refused.value.envelope.field) == ("wrong_input_type", other)
+
+
+@pytest.mark.logic
+def test_boxes_from_a_detector_are_given_as_an_array() -> None:
+    """Tiles as an array, or as a list of arrays, are the params of tiles as a list; a boolean inside is refused."""
+    boxes = [[0, 0, 640, 720], [640, 0, 640, 720]]
+    configured = senselab.video.FrameMetrics.from_mapping
+    listed = configured(params={"tiles": boxes}).params
+    for given in (numpy.array(boxes), [numpy.array(b) for b in boxes]):
+        assert configured(params={"tiles": given}).params == listed
+    with pytest.raises(ApiError, match="takes an integer, got True"):
+        configured(params={"tiles": numpy.array([[True] * 4])})

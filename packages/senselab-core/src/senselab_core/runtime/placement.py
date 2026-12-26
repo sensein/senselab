@@ -4,7 +4,8 @@
 params; `node_licenses` gives each node the union of its own licenses and its upstream nodes'.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
 from typing import Any, Final
@@ -12,6 +13,7 @@ from typing import Any, Final
 from pydantic import ValidationError
 from senselab_worker.units import NS_PER_S
 
+from senselab_core.kernel._base import refuse_unknown
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry, UnsupportedParams
 from senselab_core.kernel.graph import NodePath, TaskNode, leaf_graph, split
 from senselab_core.kernel.graph import order as graph_order
@@ -44,15 +46,65 @@ def _entry(catalogue: Catalogue, model: ResolvedModel | None) -> CatalogueEntry 
     return next((e for e in catalogue.entries if (e.id, e.revision) == (model.ref.id, model.identity)), None)
 
 
-def _params(node: TaskNode, backend: BackendSpec, registry: Registry) -> BackendParams:
-    unknown = sorted(set(node.backend_params) - {b.name for b in registry.backends(node.task)})
-    if unknown:
-        raise BackendParamsMismatch(node.id, unknown[0], [f"task {node.task!r} declares no backend {unknown[0]!r}"])
+def check_backend_params(node: TaskNode, registry: Registry) -> None:
+    """Validate every entry of `node`'s `backend_params` against its own backend, whichever backend will run.
+
+    Raises:
+        BackendParamsMismatch: an entry names a backend the task does not declare, or that backend rejects it.
+    """
+    _refuse_undeclared(node, registry)
+    for backend in registry.backends(node.task):
+        if backend.name in node.backend_params:
+            _params(node, backend)
+
+
+def _refuse_undeclared(node: TaskNode, registry: Registry) -> None:
+    backends = {b.name: b for b in registry.backends(node.task)}
+    for name in sorted(set(node.backend_params) - set(backends)):
+        try:
+            refuse_unknown("backend", [name], backends)
+        except ValueError as err:
+            errors = [str(err)]
+            if owner := next((b.name for b in backends.values() if name in b.params.model_fields), None):
+                errors.append(f"the first level is a backend name: write {{{owner!r}: {{{name!r}: ...}}}}")
+            raise BackendParamsMismatch(node.id, name, errors) from err
+
+
+def _problems(err: ValidationError) -> list[str]:
+    """Return each error of `err` as its path, what is wrong and a value out of range."""
+    out = []
+    for error in err.errors():
+        path = ".".join(map(str, error["loc"]))
+        said = error["msg"] if error["type"] == "missing" else f"{error['msg']}, got {error['input']!r}"
+        if error["type"] == "value_error":
+            said = str(error["ctx"]["error"])
+            if path and said.startswith((f"{error['loc'][-1]} ", f"{error['loc'][-1]}[")):
+                out.append(path + said.removeprefix(str(error["loc"][-1])))
+                continue
+        out.append(f"{path}: {said}" if path else said)
+    return out
+
+
+@contextmanager
+def from_store() -> Iterator[None]:
+    """Add to a refused backend param how to go on: a stored plan is not changed.
+
+    Raises:
+        BackendParamsMismatch: the one raised inside, with that sentence.
+    """
+    try:
+        yield
+    except BackendParamsMismatch as err:
+        hint = "a stored plan is not changed; plan again with the value corrected, and stored results are reused"
+        raise BackendParamsMismatch(err.node, err.backend, [*err.errors, hint]) from err
+
+
+def _params(node: TaskNode, backend: BackendSpec) -> BackendParams:
+    """Return `node`'s params for `backend`: its entry over the backend's defaults, or those defaults."""
     try:
         return backend.params.model_validate(dict(node.backend_params.get(backend.name, {})))
     except ValidationError as err:
-        errors = [f"{'.'.join(str(p) for p in e['loc']) or '<root>'}: {e['msg']}" for e in err.errors()]
-        raise BackendParamsMismatch(node.id, backend.name, errors) from err
+        raise BackendParamsMismatch(node.id, backend.name, _problems(err)) from err
 
 
 def _check_input_bounds(node: Any, spec: Any, entry: CatalogueEntry | None) -> None:  # noqa: ANN401 - a TaskNode, a TaskSpec
@@ -102,7 +154,8 @@ def place_nodes(
                 f"does not take {'; '.join(refused)}"
             )
         _check_input_bounds(node, spec, _entry(catalogue, plan.models[node.id]))
-        params = _params(node.node, placement.backend, registry)
+        _refuse_undeclared(node.node, registry)
+        params = _params(node.node, placement.backend)
         formation = fixed_formation(placement.backend, spec)
         placed[node.id] = replace(
             placement, backend_params=params, **request_components(placement.backend, spec, formation)

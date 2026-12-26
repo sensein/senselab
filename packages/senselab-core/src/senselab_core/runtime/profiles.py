@@ -7,7 +7,6 @@ packaged profile (`laptop`, `slurm`) or a user's file through `layers.load_profi
 over it. A profile is recorded with each result through `canonical_digest` and never reaches a key.
 """
 
-import difflib
 import functools
 import json
 import os
@@ -19,7 +18,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import AfterValidator, Field, PlainSerializer, ValidationError, model_validator
 
-from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed, value_digest
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, refuse_unknown, thawed, value_digest
 from senselab_core.kernel.declare import BackendSpec, Registry, TaskSpec
 from senselab_core.kernel.formats import (
     EXECUTION_PROFILE_FORMAT,
@@ -407,12 +406,11 @@ _SECTIONS: Mapping[str, type[Frozen]] = {
 
 
 def _check_keys(mapping: Mapping[str, Any], fields: Mapping[str, object], path: str = "") -> None:
-    known = list(fields)
+    try:
+        refuse_unknown("profile key", mapping, fields, path)
+    except ValueError as err:
+        raise UnknownProfileKey(str(err)) from err
     for key, value in mapping.items():
-        if key not in known:
-            close = difflib.get_close_matches(str(key), known, n=1)
-            hint = f"did you mean {close[0]!r}?" if close else f"known keys: {known}"
-            raise UnknownProfileKey(f"unknown profile key {path + str(key)!r}; {hint}")
         if path or not isinstance(value, Mapping):
             continue
         if key in _SECTIONS:
