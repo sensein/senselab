@@ -71,8 +71,8 @@ class Entrainment:
     the share of them that reach it, `*_p`: one-sided for proximity, two-sided for the correlations. NaN is a
     statistic with too few turns.
 
-    Limits: every statistic covers the turns with a value only, so a turn without one is passed over and its
-    neighbours are paired as if they followed each other.
+    Limits: every statistic covers the turns with a value only, so a turn without one is passed over and its neighbours
+    are paired as if they followed each other. Every row is held in memory, so memory use grows with their number.
     """
 
     inputs = {"turns": Intervals}

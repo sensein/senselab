@@ -49,6 +49,8 @@ class Overlaps:
     holder of a competitive overlap stopped and the overlapper outlasted them, 0 when not, NaN on the others.
     `by_speaker` has one row per speaker: their overlaps, the competitive ones they made and received, how many of
     each took the floor, and `floor_holding_index`, the share of their competitive overlaps they came out of speaking.
+
+    Limits: every row is held in memory, so memory use grows with their number.
     """
 
     inputs = {"spans": Intervals}

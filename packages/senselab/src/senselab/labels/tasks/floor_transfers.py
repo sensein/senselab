@@ -43,7 +43,8 @@ class FloorTransfers:
     `answers` is NaN when it is not known of each of them whether it followed one.
 
     Limits: the mean and median offset of the answers cover the changes known to follow a question only. Where
-    `ends_in_question` is missing, an answer may be left out of them, and `answers` is NaN to say so.
+    `ends_in_question` is missing, an answer may be left out of them, and `answers` is NaN to say so. Every row is held
+    in memory, so memory use grows with their number.
     """
 
     inputs = {"turns": Intervals}

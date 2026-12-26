@@ -76,6 +76,10 @@ class Disfluencies:
     `pause_after_s` it, NaN at the turn's edge, and `speaker_follows`, 1 when another speaker is heard after it; a
     prolongation has its `zscore`. `by_speaker` has the counts, their rates per 100 words and per minute spoken, and
     the filled pauses by place in the turn and by what follows.
+
+    Limits: the whole transcript is held in memory, so memory use grows with its length. The packaged word lists, of
+    filled pauses above all, are for English. A transcript carries no language, so one in another language is read with
+    them without a warning; the param `lexicon` replaces the lists.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}

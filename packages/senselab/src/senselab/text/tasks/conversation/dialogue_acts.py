@@ -85,12 +85,17 @@ class DialogueActs:
     Limits: both were compared with human tags on 1 594 utterances of 100 telephone conversations in American English
     (Switchboard Dialog Act Corpus). `rules` gives the human's act to 1 411 (88.5%), `vllm` to 1 446 (90.7%), and
     `statement` for every utterance to 968 (60.7%). Of 111 agreements `rules` finds 18, taking most for backchannels,
-    and `vllm` 66, but `vllm` calls 129 utterances agreements and finds 352 of 411 backchannels where `rules` finds
-    383. Of 12 declarative questions they find 4 and 6. Greetings, thanks, apologies and directives were too few to
-    judge. The corpus has human punctuation, which the rules read, so expect less on recognised speech. It is public:
-    the model may have seen it in training, and its agreement may be too high. In a transcript without punctuation a
-    whole turn is one utterance, and with `vllm` a turn too long for the served model's context makes its conversation
-    fail with a content fault.
+    and `vllm` 66, but `vllm` calls 129 utterances agreements and finds 352 of 411 backchannels where `rules` finds 383.
+    Of 12 declarative questions they find 4 and 6. Greetings, thanks, apologies and directives were too few to judge.
+    The corpus has human punctuation, which the rules read, so expect less on recognised speech. It is public: the model
+    may have seen it in training, and its agreement may be too high. In a transcript without punctuation a whole turn is
+    one utterance, and with `vllm` a turn too long for the served model's context makes its conversation fail with a
+    content fault. The whole transcript is held in memory, so memory use grows with its length. The packaged word lists,
+    the rules and the sentence-final marks are for English. A transcript carries no language, so one in another language
+    is labelled with them without a warning; the param `lexicon` replaces the lists, not the rules. `vllm` runs on Linux
+    only, and a plan for another system is accepted and fails later. An offline plan is accepted although the
+    environment or the weights of `vllm` are missing; the run then fails when it prepares the environment or starts the
+    server.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}

@@ -67,6 +67,10 @@ class Turns:
     other `text.*` conversation tasks take the two together. `by_speaker` has one row per speaker, over the turns
     and backchannels: counts, rates per minute of the conversation, seconds spoken and their share, and `labelled_s`,
     the seconds `speakers` gives them.
+
+    Limits: the whole transcript is held in memory, so memory use grows with its length. The packaged `backchannel`
+    words are for English. A transcript carries no language, so one in another language is read with them without a
+    warning; the param `lexicon` replaces the lists.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}

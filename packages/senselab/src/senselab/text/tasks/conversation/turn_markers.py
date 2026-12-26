@@ -62,6 +62,10 @@ class TurnMarkers:
     (2013) that a word list finds. `content_words` counts the turn's distinct words that are neither function words
     nor filled pauses, and `lexical_alignment` is the share of them in the latest earlier turn of another speaker, NaN
     without one. `by_speaker` has the rates per 100 words, the politeness counts and the mean alignment.
+
+    Limits: the whole transcript is held in memory, so memory use grows with its length. The packaged word lists are for
+    English. A transcript carries no language, so one in another language is read with them without a warning; the param
+    `lexicon` replaces the lists.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}
