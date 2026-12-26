@@ -90,7 +90,7 @@
         "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
         "senselab.metrics.tasks.wer": "297c184a4310c88ff614983c025ac8eb19d4bcb192673c9bfaf934e448516350",
         "senselab.multimodal.backend": "7422e0874dd571fb6442fb16df4b5a5eae9cab211d1807b5a48ef2517b9e7d97",
-        "senselab.multimodal.frames": "366a5ee5a64ff6c7d8b08af783a82a81b5ab402be77d7ae625ed3d69d0e87a90",
+        "senselab.multimodal.frames": "a10d6365f615b562ccc09706a6d447a2838cf75e959c13a9b14421b229030a0b",
         "senselab.multimodal.tasks.demux.declaration": "340235a6f0e16074ed5bd4430bdcbd7c939b9a9134687a1878cae0d3fd558554",
         "senselab.multimodal.tasks.demux.pyav": "b09256e0e62def2d106dab687d20ec503bff889da3422d0e275266fc41b3b6ae",
         "senselab.multimodal.tasks.demux.pyav_backend": "6b8ca13d0828a4c7e556be2faa33883b5fb8d019ffd21a16ef30aa865e4580b3",
@@ -2902,7 +2902,7 @@
             ]
         },
         "signal.crop/pyav": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
