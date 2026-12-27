@@ -1,11 +1,12 @@
 """What two outputs differ by, whatever their type, and the numbers and times one holds."""
 
+import wave
 from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
-from senselab.evaluation import CheckSettings, check_robustness
+from senselab.evaluation import check_robustness
 from senselab.evaluation.outputs import (
     ABOUT_INPUT,
     Apart,
@@ -18,9 +19,10 @@ from senselab.evaluation.outputs import (
     times,
 )
 from senselab.evaluation.plausibility import implausible, same_answer
+from senselab.evaluation.robustness import CheckRow
 from senselab_core.kernel.declare import REGISTRY, kernel_types, member_type
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
-from senselab_core.kernel.signals import PlainText
+from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.time import Span
 from senselab_core.runtime.audio_io import open_audio
 from senselab_core.testing.synth import tone, write_wav
@@ -89,7 +91,12 @@ def _samples(port: str) -> list[Any]:
     return [v for t in types for v in samples_of(t) if isinstance(v, kernel_types()[port])]
 
 
-@pytest.mark.parametrize("port", sorted({member_type(p) for t in REGISTRY.tasks() for p in t.outputs.values()}))
+OUTPUT_TYPES = pytest.mark.parametrize(
+    "port", sorted({member_type(p) for t in REGISTRY.tasks() for p in t.outputs.values()})
+)
+
+
+@OUTPUT_TYPES
 def test_an_output_of_every_type_a_task_gives_is_read(port: str) -> None:
     """With a clock or without one, and the same as itself."""
     held = _samples(port)
@@ -100,19 +107,42 @@ def test_an_output_of_every_type_a_task_gives_is_read(port: str) -> None:
         assert all(isinstance(column, Column) for column in columns(value))
 
 
-def test_a_check_ends_with_a_result_for_a_tool_whose_output_has_no_clock() -> None:
-    """Such as an embedding: it ran, and is not empty."""
-    recordings = sl.Dataset.from_mapping({"one": {"payload": [1.0, 2.0]}})
-    tools = {"embed": lambda payload: Embedding(vector=payload, space="s")}
-    [row] = check_robustness(tools, recordings, CheckSettings(repeat=False)).items
-    assert (row.status, row.reason) == ("ran", "")
+def _checked(values: list[Any]) -> list[CheckRow]:
+    """The rows of a check of one tool for each of `values`, which it gives for every recording."""
+    recordings = sl.Dataset.from_mapping({"one": {"payload": 1}})
+    tools = {f"tool {i}": lambda payload, value=value: value for i, value in enumerate(values)}
+    return check_robustness(tools, recordings).items
 
 
-NO_ROW = numpy.zeros(0, int)
+@OUTPUT_TYPES
+def test_a_check_ends_with_a_result_for_an_output_of_every_type(port: str) -> None:
+    """Whatever else is said of the kernel's samples: each tool ran, and only an empty output is called empty."""
+    held = _samples(port)
+    rows = _checked(held)
+    assert [row.status for row in rows] == ["ran"] * len(held)
+    assert ["its output is empty" in row.reason for row in rows] == [is_empty(v) for v in held]
+
+
+def test_a_check_says_that_a_recording_without_a_sample_is_empty(tmp_path: Path) -> None:
+    """A valid file of 0 s."""
+    path = tmp_path / "none.wav"
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, 16_000, 0, "NONE", ""))
+    [row] = _checked([open_audio(str(path))])
+    assert (row.status, row.reason) == ("ran", "its output is empty")
+
+
+NO_ROW, NO_SAMPLE = numpy.zeros(0, int), numpy.zeros((1, 0))
+HR = (ChannelInfo(name="hr", type="hr", units="bpm"),)
+NO_GROUP = RegularGroup(channels=HR, sampling_rate=1.0, data=NO_SAMPLE)
 NOTHING = [
     Transcript(segments=()),
     PlainText(content=""),
     TextSpans(text=PlainText(content="a").identity, length=1, start=NO_ROW, end=NO_ROW, label=[]),
+    Recording(
+        groups={"a": NO_GROUP, "b": IrregularGroup(channels=HR, timestamps_ns=NO_ROW, data=NO_SAMPLE)},
+        anchor=tone(100, duration_s=0.1).anchor,
+    ),
 ]
 
 
