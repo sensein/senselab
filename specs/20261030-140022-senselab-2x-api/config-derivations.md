@@ -3093,26 +3093,12 @@ ms pause, longer than `min_pause_s`, a tenth of the span plus half the first tur
 ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
 at its shortest, so there is a backchannel. All are constructed, none is fitted.
 
-## benchmarks/localize_events_times.py and localize_events_scores.py (#883)
+## benchmarks/event_times.py and event_times.yaml (#883)
 
-Whether the default model's event times can be used, and at which frame size, rate and padding. An earlier run of synthetic clips alone could not tell: its events all lasted 3 s at one
-spacing, and the model gives one length and one spacing whatever it sees, so it scored well there without locating each event. Hence public videos weigh most, and made-up clips with two events or more have uneven lengths and gaps (`LENGTHS_S`, `GAP_S`; the gap is over the pipeline's `gap_s` of 1 s, which joins nearer ones).
+**The videos.** Perception Test, chosen by a rule before any answer of a tool existed, so that no video is picked for its answer: events of one kind, 2 to 8 of them, at least 0.5 s long and 1 s apart; 12 to 30 s of video; no
+pretended or tried action, which the picture cannot tell from a real one; for each of ten kinds the six lowest video numbers. Upright videos are rare there (24), so their rule is looser, 0.3 s apart and up to 36 s, and takes the kind
+with the most events. The start, middle and end of up to three events were compared with the picture in all of them; `video_1205` was left out, as the thing lifted is behind a box. "Turning on" is mostly heard. A model may have been trained on these videos, so the report has each split apart.
+Two MEVA videos of one door stand for longer video. An event runs from the door's opening to the last person through it, from the annotated activities that lie within 1 s of each other. The annotated starts are before the door visibly moves, by up to about 1 s.
 
-**Public videos.** Perception Test (CC BY 4.0) by a rule (`chosen`), so that no video is picked for its answer: events of one kind, 2 to 8 of them, at least 0.5 s long (`SHORTEST_EVENT_S`, one frame at 2 a second) and 1 s apart; 12 to 30 s, so one window holds them; no pretended or tried action, which the picture cannot
-tell from a real one; the first six of each kind. Upright videos are rare there (24), so their rule is looser: 0.3 s apart and up to 36 s, and they are scored before joining. The start, middle and end of the events were compared with the picture in all of them before any answer existed; `DROPPED` names the one whose events cannot be seen, and it is not replaced.
-"Turning on" is mostly heard, so it is reported apart in the silent cell. The model may have been trained on this dataset, so the splits are reported apart.
-Two MEVA videos of one door (CC BY 4.0) stand for longer video. An event runs from the door's opening to the last person through it, from the annotated activities that lie within 1 s of each other. The annotators' starts are before the door visibly moves, by up to about 1 s.
-
-**Made-up clips.** One event of 3 s, 12 starts, the first runs' scene and the generator's, in 7, 14 and 30 s at three sizes: these crossed the things that had changed together (`old_scene` keeps the first runs' square, bar and encoder settings). 960x540 and 960x544 are as many patches and differ in whether the processor resamples the frame.
-The first event under way when a clip starts is a cell of its own, over the same layouts without it, because lists of eight equal answers or more (`RUNAWAY`) came only from such windows. 30 s at 4 frames a second and 960x540 is not asked: it does not fit the encoder's cache.
-
-**Scores.** The start within 1 s is the main measure: evenly spaced answers get 26 % of the landscape starts within 1 s but 76 % within 5 s, as the videos are short. `USUALLY` (0.70), `MADE_UP` (0.10) and `ABOVE_CHANCE` (0.20) are working choices made before the run, not measured; `--bar` changes the first. The five main comparisons have 99 % intervals, one in twenty for the five together; the
-others are hints. `WRONGLY_FLAGGED` is 2 %, as a warning on right answers would soon be ignored. `SAME_S` is just over the 0.1 s in which the model answers.
-
-**Result** (job 34708084, 836 windows, all answered): not fit for event times. 43 of 140 landscape starts were within 1 s, 31 % (99 % interval 21 to 42), 19 points above evenly spaced answers (10 to 28). #883 has every
-comparison and what was decided.
-
-## Known limits left for later
-
-A clip stored before the identity `video-frames@7` is rebuilt by `runtime/blobs.py` (`_resolved`) without its identity being compared, so an old clip of a file whose rotation is stated in the stream could take the identity of
-its upright twin. It belongs with #934.
+**The score.** `TOLERANCE_S` is 1 s, the main measure of #883's plan. Chance is high in short videos: evenly spaced answers in the true number get 26 % of the landscape starts, so the share is given less that of as many evenly spaced answers. `PLACINGS` (60) places the first of them every sixtieth of
+the space between two. Answers are not joined, as some events lie 1 s apart: joining cost the default model of `video.localize_events` 6 of its 49 starts. That model's results are in #883.
