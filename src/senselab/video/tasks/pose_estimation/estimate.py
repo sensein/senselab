@@ -358,6 +358,9 @@ class YOLOPoseEstimator(PoseEstimator):
                 "`ultralytics` is not installed. "
                 "Please install senselab video dependencies using `pip install 'senselab[video]'`."
             )
+        from ultralytics.utils.callbacks.hub import events
+
+        events.enabled = False  # Ultralytics' usage reports
         self.model_path = get_model("yolo", model_type)
         self._model = YOLO(self.model_path)
 

@@ -146,6 +146,7 @@ with open(os.path.join(out, "%d.json" % os.getpid()), "w") as handle:
             "pgid": os.getpgid(0),
             "ports": [int(value("--port")), side.server_port],
             "devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
+            "no_usage_stats": os.environ.get("VLLM_NO_USAGE_STATS"),
         },
         handle,
     )
@@ -329,6 +330,13 @@ def test_the_server_dies_when_the_owners_group_is_killed(fake: dict[str, Path]) 
     finally:
         holder.wait()
     assert _gone(info)
+
+
+def test_server_sends_no_usage_reports(fake: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server runs with vLLM's usage reports off, whatever the parent's value."""
+    monkeypatch.setenv("VLLM_NO_USAGE_STATS", "0")
+    with _server(fake):
+        assert [info["no_usage_stats"] for info in _infos(fake)] == ["1"]
 
 
 def test_devices_set_the_visible_devices_only_when_given(

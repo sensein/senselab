@@ -95,6 +95,79 @@ def test_unset_flag_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.stdout.strip() == "False"
 
 
+def _fresh(code: str, **env: str) -> dict:
+    """Run ``code`` in an interpreter whose environment holds only the given usage-report variables."""
+    base = {k: v for k, v in os.environ.items() if k not in network_guard.OFFLINE_ENV}
+    base.pop(network_guard.BLOCK_NETWORK_ENV, None)
+    result = subprocess.run(
+        [sys.executable, "-c", code], env={**base, **env}, capture_output=True, text=True, timeout=600
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+_REPORT = """
+import json, os
+from huggingface_hub import constants
+from pyannote.audio.telemetry.metrics import is_metrics_enabled
+print(json.dumps({
+    "pyannote": is_metrics_enabled(),
+    "hub_reports_off": constants.HF_HUB_DISABLE_TELEMETRY,
+    "hub_offline": constants.HF_HUB_OFFLINE,
+    "connects": connects,
+    "env": dict(os.environ),
+}))
+"""
+
+_RECORD_CONNECTS = """
+import socket
+connects = []
+socket.socket.connect = lambda self, address: connects.append(str(address))
+"""
+
+
+def test_worker_env_turns_usage_reports_off_and_stays_online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """By default a worker reports no usage, whatever the parent's values, and can still download."""
+    for name in (network_guard.BLOCK_NETWORK_ENV, *network_guard.OFFLINE_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PYANNOTE_METRICS_ENABLED", "true")
+    monkeypatch.setattr("senselab.utils.dependencies.resolve_model", _unavailable)
+    for env in (_clean_subprocess_env(), hf_subprocess_env("org/model", base_env={})):
+        assert {k: env.get(k) for k in network_guard.NO_USAGE_REPORTS_ENV} == {
+            "HF_HUB_DISABLE_TELEMETRY": "1",
+            "PYANNOTE_METRICS_ENABLED": "false",
+            "VLLM_NO_USAGE_STATS": "1",
+            "DISABLE_SAFETENSORS_CONVERSION": "true",
+        }
+        assert not {"HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE"} & env.keys()
+
+
+def _unavailable(*args: object, **kwargs: object) -> None:
+    raise OSError("not cached")
+
+
+@pytest.mark.parametrize("senselab_first", [True, False])
+def test_importing_senselab_turns_usage_reports_off(senselab_first: bool) -> None:
+    """In the user's process reports are off whichever is imported first, and the Hub stays online."""
+    libraries = "import huggingface_hub, pyannote.audio.telemetry.metrics\n"
+    order = ["import senselab\n", libraries] if senselab_first else [libraries, "import senselab\n"]
+    out = _fresh(_RECORD_CONNECTS + "".join(order) + _REPORT)
+    assert out["pyannote"] is False
+    assert out["hub_reports_off"] is True
+    assert out["hub_offline"] is False
+    assert out["connects"] == []
+    assert network_guard.NO_USAGE_REPORTS_ENV.items() <= out["env"].items()
+
+
+def test_explicit_user_values_stay_in_the_users_process() -> None:
+    """A value the user set before importing senselab is kept."""
+    code = _RECORD_CONNECTS + "import huggingface_hub, senselab\n" + _REPORT
+    out = _fresh(code, PYANNOTE_METRICS_ENABLED="true", HF_HUB_DISABLE_TELEMETRY="0")
+    assert out["pyannote"] is True
+    assert out["hub_reports_off"] is False
+    assert out["env"]["HF_HUB_DISABLE_TELEMETRY"] == "0"
+
+
 def test_guard_dir_is_prepended_once() -> None:
     """Applying the guard twice leaves one PYTHONPATH entry."""
     env = {network_guard.BLOCK_NETWORK_ENV: "true", "PYTHONPATH": "/elsewhere"}

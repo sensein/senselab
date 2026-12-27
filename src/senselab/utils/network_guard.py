@@ -1,6 +1,9 @@
-"""Opt-in network blocking for subprocess-venv workers: ``SENSELAB_BLOCK_NETWORK=1``.
+"""Usage reports off by default, and opt-in network blocking for workers: ``SENSELAB_BLOCK_NETWORK=1``.
 
-When the variable is set in the parent, :func:`apply_network_guard` (called by
+:data:`NO_USAGE_REPORTS_ENV` is set in every worker's environment by :func:`apply_network_guard` and in the user's
+process by :func:`disable_usage_reports`. It leaves downloads working.
+
+When ``SENSELAB_BLOCK_NETWORK`` is set in the parent, :func:`apply_network_guard` (called by
 :func:`senselab.utils.subprocess_venv._clean_subprocess_env` and
 :func:`senselab.utils.dependencies.hf_subprocess_env`) adds two things to a worker's environment:
 
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import sys
 from pathlib import Path
 from typing import Dict, Mapping, MutableMapping, Optional
 
@@ -28,18 +32,25 @@ BLOCK_NETWORK_ENV = "SENSELAB_BLOCK_NETWORK"
 GUARD_DIR = Path(__file__).parent / "data" / "network_guard"
 """Directory holding the worker-side ``sitecustomize.py``."""
 
+NO_USAGE_REPORTS_ENV: Dict[str, str] = {
+    "HF_HUB_DISABLE_TELEMETRY": "1",
+    "PYANNOTE_METRICS_ENABLED": "false",
+    "VLLM_NO_USAGE_STATS": "1",
+    "DISABLE_SAFETENSORS_CONVERSION": "true",
+}
+"""Variables that turn off the usage reports of the libraries senselab runs."""
+
 OFFLINE_ENV: Dict[str, str] = {
+    **NO_USAGE_REPORTS_ENV,
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
     "HF_DATASETS_OFFLINE": "1",
-    "HF_HUB_DISABLE_TELEMETRY": "1",
     "HF_HUB_DISABLE_IMPLICIT_TOKEN": "1",
     "DO_NOT_TRACK": "1",
     "OTEL_SDK_DISABLED": "true",
     "OTEL_TRACES_EXPORTER": "none",
     "OTEL_METRICS_EXPORTER": "none",
     "OTEL_LOGS_EXPORTER": "none",
-    "PYANNOTE_METRICS_ENABLED": "false",
     "WANDB_MODE": "disabled",
     "GRADIO_ANALYTICS_ENABLED": "False",
     "MODELSCOPE_OFFLINE": "1",
@@ -62,12 +73,28 @@ def network_blocked(env: Optional[Mapping[str, str]] = None) -> bool:
     return value.strip().lower() in _TRUE
 
 
-def apply_network_guard(env: MutableMapping[str, str]) -> MutableMapping[str, str]:
-    """Add the offline variables and the startup guard to a worker environment, when blocking is on.
+def disable_usage_reports() -> None:
+    """Turn usage reports off in the current process, including in libraries that are already imported.
 
-    Blocking is on when either ``env`` or this process's environment requests it. The variables in
-    :data:`OFFLINE_ENV` overwrite any existing values; :data:`GUARD_DIR` is prepended to
-    ``PYTHONPATH`` once.
+    A variable the user has set keeps its value. The exception is ``PYANNOTE_METRICS_ENABLED`` once pyannote's
+    telemetry module is loaded, because that module sets it too; call pyannote's ``set_telemetry_metrics(True)``
+    after importing senselab to turn those reports on.
+    """
+    hub = sys.modules.get("huggingface_hub.constants")
+    if hub is not None and "HF_HUB_DISABLE_TELEMETRY" not in os.environ:
+        setattr(hub, "HF_HUB_DISABLE_TELEMETRY", True)
+    if "pyannote.audio.telemetry.metrics" in sys.modules:
+        os.environ.pop("PYANNOTE_METRICS_ENABLED", None)
+    for name, value in NO_USAGE_REPORTS_ENV.items():
+        os.environ.setdefault(name, value)
+
+
+def apply_network_guard(env: MutableMapping[str, str]) -> MutableMapping[str, str]:
+    """Turn usage reports off in a worker environment and, when blocking is on, block its network.
+
+    :data:`NO_USAGE_REPORTS_ENV` always overwrites existing values. Blocking is on when either ``env`` or this
+    process's environment requests it; then :data:`OFFLINE_ENV` overwrites existing values too and :data:`GUARD_DIR`
+    is prepended to ``PYTHONPATH`` once.
 
     Args:
         env: The worker's environment, modified in place.
@@ -75,6 +102,7 @@ def apply_network_guard(env: MutableMapping[str, str]) -> MutableMapping[str, st
     Returns:
         ``env``.
     """
+    env.update(NO_USAGE_REPORTS_ENV)
     if not (network_blocked(env) or network_blocked()):
         return env
     env[BLOCK_NETWORK_ENV] = "1"

@@ -14,7 +14,7 @@ from senselab.video.data_structures.pose import (
     PoseModel,
     YOLOPoseLandmark,
 )
-from senselab.video.tasks.pose_estimation import estimate_pose, visualize_pose
+from senselab.video.tasks.pose_estimation import estimate, estimate_pose, visualize_pose
 from senselab.video.tasks.pose_estimation.estimate import MediaPipePoseEstimator, PoseEstimator, YOLOPoseEstimator
 
 if docker_is_running():
@@ -190,3 +190,14 @@ def test_visualize_pose(sample_pose: str, request: pytest.FixtureRequest, tmpdir
     # Verify that the output file can be opened
     loaded_image = cv2.imread(output_path)
     assert loaded_image is not None
+
+
+def test_yolo_estimator_sends_no_usage_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Building the YOLO estimator turns Ultralytics' usage reports off."""
+    from ultralytics.utils.callbacks.hub import events
+
+    monkeypatch.setattr(events, "enabled", True)
+    monkeypatch.setattr(estimate, "get_model", lambda *args: "model.pt")
+    monkeypatch.setattr(estimate, "YOLO", lambda path: path)
+    YOLOPoseEstimator("8n")
+    assert events.enabled is False

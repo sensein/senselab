@@ -254,6 +254,16 @@ There is no `articulatory` extra — it was documented here and in `CONTRIBUTING
 so `uv sync --extra articulatory` fails outright and `pip install 'senselab[articulatory]'` warns and
 installs base only.
 
+### Usage reports
+
+Some libraries that senselab runs send usage reports to their makers. senselab turns off, by default, the ones we know
+of: `pyannote.audio` (audio duration and requested number of speakers), the Hugging Face libraries (library versions
+sent with Hub requests, and requests to convert a model's weights to safetensors), vLLM, and Ultralytics YOLO. Earlier
+versions of senselab did not do this. Downloading a model still contacts the Hugging Face Hub. In your own process, a
+value you set yourself for `PYANNOTE_METRICS_ENABLED`, `HF_HUB_DISABLE_TELEMETRY`, `VLLM_NO_USAGE_STATS` or
+`DISABLE_SAFETENSORS_CONVERSION` before you import senselab is kept, unless pyannote was imported first; the separate
+worker processes that senselab starts always have the reports off.
+
 ### Released vs pre-release
 
 Merging a PR into `alpha` publishes an **alpha pre-release** automatically (`release.yaml` →
