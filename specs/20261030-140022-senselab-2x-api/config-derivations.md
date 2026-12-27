@@ -372,7 +372,7 @@ Read from the sources of the locked versions (2026-12-27). Each value is one the
   that asks the Hub about the model and posts its name, whether it is private, and the token `from_pretrained` was given
   to `https://safetensors-convert.hf.space` (5.18.0, `safetensors_conversion.py:26-48`). senselab gives none there. Of the
   models of the catalog, `facebook/wav2vec2-base` and `superb/wav2vec2-base-superb-er` are such. This was read in the source,
-  not seen on the wire.
+  not seen on the wire. 4.57 ignores the variable when `use_safetensors=True` is passed; no backend passes it.
 - They win over the user's own values: they are set last, and a backend that declares one is refused. An ambient
   `HF_HUB_DISABLE_TELEMETRY=0` would otherwise pass with the `hugging_face` family.
 - They are not in the launch digest, as `ISOLATED` is not: they change what is reported, never what is computed.
@@ -380,6 +380,7 @@ Read from the sources of the locked versions (2026-12-27). Each value is one the
   on each class. The user's own process is left as it is: it loads no model, and its one request, for a model's commit
   (`revision.hub_commit`), is made with the hub client's session but not through `HfApi`, whose headers cost the request
   for the list of agents. No parameter of `HfApi` avoids that.
+- `ultralytics`, which reports to Google Analytics and has no variable for that alone, is in no lock of 2.x (1.x uses it).
 - Not found to report: `gradio` (reports from its web apps, which only `qwen-asr`'s demo imports), `sentry-sdk` (started only by the
   FastAPI command line), NeMo's OneLogger (a training callback), OpenTelemetry (needs an endpoint). These were searched for
   known names of such settings and services in the 514 locked wheels that could be read. torch, TensorFlow, `opencv-contrib-python`,
@@ -2475,6 +2476,8 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
   online. The online run may name the Hub alone: hub clients before 1.33 check a cached commit again, and `transformers` looks for
   a safetensors file beside a `.bin` one. The two cannot be told from the request for the list of agents, which has a test of its own
   (`launch_test.py`). What a library sends only after an answer does not show in the online run.
+- MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
+  `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.
 - `OWN_ADDRESS`: `vllm/utils/network_utils.py`, `get_ip`. Connecting a datagram socket sends nothing.
 - It replaced a kernel filter for the landmark worker alone (x86_64), which could not be used where a backend needs a
   loopback socket.
