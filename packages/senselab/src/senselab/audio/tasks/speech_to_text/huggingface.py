@@ -28,6 +28,7 @@ from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
+    drop_encoder_attentions,
     merge_confidence_blocks,
     special_token_ids,
     word_confidences,
@@ -157,7 +158,9 @@ def load(init: dict[str, Any]) -> State:
     )
     check_module(pipe.model, str(init["dtype"]), str(model["id"]))
     extractor: Any = pipe.feature_extractor
-    return State(pipe, int(extractor.sampling_rate), pipeline_time_step_ns(pipe))
+    state = State(pipe, int(extractor.sampling_rate), pipeline_time_step_ns(pipe))
+    drop_encoder_attentions(pipe.model)
+    return state
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
