@@ -63,8 +63,9 @@ CACHE_VARIABLES = frozenset(
 REFUSED = 4
 """The exit code of a run whose backend refused the example."""
 NOT_COVERED = (
-    "Each case ran one example item with the params it names; what other params load is not covered, "
-    f"and a file under {LARGE_BYTES} bytes is seen only with a suffix weights have."
+    "Each case ran one example item with the params it names; what other params load is not covered. "
+    f"A file under {LARGE_BYTES} bytes is seen only with a suffix weights have. A file fetched online under the name of "
+    "one that is unpacked or converted offline too is taken for that one."
 )
 ASKED = re.compile(r'"([^"]*)"')
 """The path a call asks for, which the line of a call resumed after another does not hold."""

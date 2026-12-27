@@ -25,28 +25,39 @@ from senselab.evaluation._output import bullets, data_frame, plain, text_table
 from senselab.evaluation.comparison import _check_kinds
 from senselab.evaluation.conditions import SETTINGS, Condition, Kind, conditions, recordings_of
 from senselab.evaluation.outputs import Apart, difference, has_times, is_empty, kernel_values
-from senselab.evaluation.plausibility import FlagRow, Ranges, duration_s, implausible, listed, same_answer
+from senselab.evaluation.plausibility import (
+    FlagRow,
+    Ranges,
+    duration_s,
+    implausible,
+    listed,
+    never_measured,
+    same_answer,
+    unmeasured,
+)
 from senselab.evaluation.scoring import guarded
 from senselab.evaluation.time_limit import can_limit
-from senselab.evaluation.tools import Answer, AnyTool, Reading, ToolRow, located, prepare, refuse_unbound
+from senselab.evaluation.tools import Answer, AnyTool, Reading, ToolRow, located, of_machine, prepare, refuse_unbound
 
-Status = Literal["ran", "refused", "absent", "failed", "stopped", "not_run"]
+Status = Literal["ran", "refused", "absent", "failed", "stopped", "not_run", "blocked"]
 """What became of a tool on a recording.
 
-`ran`: it gave an output. `refused`: it said it does not take this recording, senselab could not read the file, or the
-tool cannot run on this host or under this license policy. `absent`: it gave an absent result, or None. `stopped`: the
-time limit ended it. `not_run`: it was not tried, as it was ended before or the condition's file could not be made.
-`failed`: anything else, such as an error that does not say it is a refusal.
+`ran`: it gave an output, which may be `empty`. `refused`: it said it does not take this recording, or senselab could
+not read the file. `absent`: it gave an absent result, or None. `stopped`: the time limit ended it. `not_run`: it was
+not tried, as it was ended before or the condition's file could not be made. `blocked`: the machine kept it from being
+tried, and another one may not: it has no device for the tool, its disk or memory is full, the tool did not start, or
+the license policy forbids it. `failed`: anything else, such as an error that does not say it is a refusal.
 """
 
 STATUSES: tuple[Status, ...] = get_args(Status)
 WORDS: Mapping[Status, tuple[str, str]] = {
     "ran": ("ran", "it gave an output"),
-    "refused": ("refused", "it says that it does not take the recording, or it cannot run here"),
+    "refused": ("refused", "it says that it does not take the recording"),
     "absent": ("absent", "it says that there is no result"),
     "failed": ("failed", "it broke with an error"),
     "stopped": ("too slow", "the time limit of {time_limit_s:g} s passed"),
     "not_run": ("not tried", "it was given up before, or the file could not be made"),
+    "blocked": ("cannot run here", "the machine or its settings kept it from being tried"),
 }
 """The word a print has for each status, and its meaning."""
 SAME = "same on 2nd run"
@@ -94,7 +105,7 @@ class CheckRow:
     Attributes:
         tool: The tool's name.
         recording: The recording's id, for a generated one the condition's name.
-        status: `ran`, `refused`, `absent`, `failed`, `stopped` or `not_run`.
+        status: `ran`, `refused`, `absent`, `failed`, `stopped`, `not_run` or `blocked`.
         reason: Why it did not run; after `ran`, what is particular about its output: parts that are absent and their
             causes, that it is empty, or that it could not be checked.
         fault_type: The type of the error.
@@ -104,6 +115,8 @@ class CheckRow:
         repeat_reason: How it differs, or why that is not known.
         difference: The largest difference between the numbers of the two outputs, None when more than numbers differ.
             Two runs count as the `same` up to `same_rel`.
+        empty: Whether it ran and gave nothing: no text, row or item in any output.
+        missing: The outputs that are absent, and the columns without a value in any row.
     """
 
     tool: str
@@ -116,6 +129,8 @@ class CheckRow:
     repeat: Literal["same", "differs"] | None = None
     repeat_reason: str = ""
     difference: float | None = None
+    empty: bool = False
+    missing: tuple[str, ...] = ()
 
 
 TABLES: Mapping[str, type] = {"items": CheckRow, "flags": FlagRow, "tools": ToolRow}
@@ -267,7 +282,9 @@ def _again(name: str, tool: AnyTool, answers: Mapping[str, Answer], reading: Rea
 
 def _by_itself(answer: Answer) -> bool:
     """Whether a tool answered, refused or failed in its own time, with its worker left."""
-    return not (answer.held or answer.stopped or answer.none in ("refused", "not_run"))
+    if answer.held or answer.stopped or answer.unasked or answer.none in ("refused", "not_run"):
+        return False
+    return answer.fault is None or not of_machine(answer.fault)
 
 
 def _times_typed(answers: Mapping[str, Answer]) -> bool | None:
@@ -327,9 +344,11 @@ def _status(answer: Answer, settings: CheckSettings) -> tuple[Status, str]:
     if none in ("absent", "missing"):
         return "absent", answer.reason or "it gave None"
     if none != "failed" or fault is None:
-        return cast(Status, none), answer.reason
+        return "blocked" if none == "refused" else cast(Status, none), answer.reason
     if answer.stopped:
         return "stopped", f"stopped after the time limit of {settings.time_limit_s:g} s"
+    if answer.unasked or of_machine(fault):
+        return "blocked", fault.message
     return "refused" if fault.refusal else "failed", fault.message
 
 
@@ -353,6 +372,8 @@ def _checked(
             None if answer.fault is None else answer.fault.type,
             answer.seconds,
             answer.batch,
+            empty=status == "ran" and _gave_nothing(answer),
+            missing=_missing(answer) if status == "ran" else (),
         )
         items.append(_repeated(item, answer, again.get(name), settings))
         if status == "ran" and not answer.unread:
@@ -365,6 +386,8 @@ def _checked(
         flags.append(
             FlagRow(row.tool, None, "same_answer", f"the same answer for all {len(held)} recordings it ran on")
         )
+    if guarded(functools.partial(never_measured, held, settings.same_answer_min)) is True:
+        flags.append(FlagRow(row.tool, None, "never_measured", "every value of every output is missing"))
     return row, items, flags
 
 
@@ -375,24 +398,42 @@ _VERBS: Mapping[Status, str] = {
     "failed": "failed",
     "stopped": "was stopped",
     "not_run": "was not run",
+    "blocked": "could not run here",
 }
 
 
 def _particular(answer: Answer) -> Iterator[str]:
-    """Yield what is particular about an output there is: its note, its absent parts, and that it is empty."""
+    """Yield what is particular about an output: its note, its absent and missing parts, and that it is empty."""
     if answer.note:
         yield answer.note
     value = answer.value
     if isinstance(value, Mapping):
         yield from (f"{port} is absent: {v.cause}" for port, v in value.items() if isinstance(v, Absent))
-    if not answer.unread and guarded(functools.partial(is_empty, value)) is True:
+    if _gave_nothing(answer):
         yield "its output is empty"
+    if columns := _without_value(answer):
+        yield f"no row has a value of {listed(columns)}"
+
+
+def _gave_nothing(answer: Answer) -> bool:
+    return not answer.unread and guarded(functools.partial(is_empty, answer.value)) is True
+
+
+def _without_value(answer: Answer) -> tuple[str, ...]:
+    found = () if answer.unread else guarded(functools.partial(unmeasured, answer.value))
+    return found if isinstance(found, tuple) else ()
+
+
+def _missing(answer: Answer) -> tuple[str, ...]:
+    """Return the absent parts of an output, and its columns without a value."""
+    parts = answer.value.items() if isinstance(answer.value, Mapping) else ()
+    return tuple(dict.fromkeys([*(str(p) for p, v in parts if isinstance(v, Absent)), *_without_value(answer)]))
 
 
 def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: CheckSettings) -> CheckRow:
     """Return `item` with what a second run gave beside it, None for no second run."""
     if second is None:
-        if not settings.repeat or first.none in ("refused", "not_run"):
+        if not settings.repeat or item.status == "blocked" or first.none == "not_run":
             return item
         ended = "it breaks the tool on its own" if first.held else "it ended the tool's worker"
         why = "the time limit stopped it" if item.status == "stopped" else ended

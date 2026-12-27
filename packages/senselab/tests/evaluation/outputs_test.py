@@ -1,5 +1,6 @@
 """What two outputs differ by, whatever their type, and the numbers and times one holds."""
 
+import math
 import wave
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,7 +21,7 @@ from senselab.evaluation.outputs import (
     is_empty,
     times,
 )
-from senselab.evaluation.plausibility import implausible, same_answer
+from senselab.evaluation.plausibility import implausible, never_measured, same_answer, unmeasured
 from senselab.evaluation.robustness import CheckRow
 from senselab_core.kernel.declare import kernel_types, member_type
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
@@ -164,6 +165,43 @@ def test_zero_and_no_are_an_output(value: object) -> None:
 def test_one_answer_that_can_be_right_for_a_whole_set_is_not_flagged(value: object) -> None:
     """Nothing found, or one label."""
     assert not same_answer([value] * 5, 3)
+
+
+def _table(**columns: list[float]) -> Intervals:
+    """Return one row per number of `columns`, a second each."""
+    rows = len(next(iter(columns.values())))
+    return Intervals(
+        start_ns=numpy.arange(rows) * 10**9,
+        end_ns=numpy.arange(1, rows + 1) * 10**9,
+        label=numpy.array(["a"] * rows),
+        clock_id="c",
+        time_step_ns=1,
+        values=numpy.array(list(columns.values())).T,
+        value_names=tuple(columns),
+        value_units=("1",) * len(columns),
+    )
+
+
+def test_a_table_of_zero_counts_is_nothing_found() -> None:
+    """The faults counted in a clean recording; a score of 0 and other counts are an answer."""
+    zeros = _table(clipped=[0.0, 0.0], late=[0.0, math.nan])
+    assert not same_answer([zeros.model_copy(update={"value_units": ("count",) * 2})] * 5, 3)
+    assert same_answer([zeros] * 5, 3) and same_answer([_table(late=[0.0, 0.1])] * 5, 3) and same_answer([0.0] * 5, 3)
+
+
+def test_a_tool_that_measured_nothing_at_all_is_told_from_one_that_did_once() -> None:
+    """Every value of every column is missing; outputs without a row count for neither."""
+    nothing, one = _table(f0=[math.nan] * 2, hnr=[math.nan] * 2), _table(f0=[math.nan] * 2, hnr=[math.nan, 1.0])
+    assert never_measured([{"track": nothing}, *[nothing] * 2, []], 3)
+    assert not never_measured([nothing, nothing, one], 3) and not never_measured([nothing, nothing, []], 3)
+    assert not never_measured(["a"] * 3, 3) and not never_measured([{"n": 3, "f0": nothing}] * 3, 3)
+
+
+def test_a_column_given_as_missing_is_named_and_no_sign() -> None:
+    """A measure the input does not allow, such as one of confidences that were not given."""
+    given = _table(wer=[0.5, math.nan], confidence=[math.nan] * 2)
+    assert (implausible(given, 5.0, {}, 0), unmeasured(given)) == ({}, ("confidence",))
+    assert set(implausible({"level": math.nan}, 5.0, {}, 0)) == {"no_value"}
 
 
 @pytest.mark.parametrize("value", ["thank you", 0.7, {"language": "en", "sure": 0.7}, _turns()])
