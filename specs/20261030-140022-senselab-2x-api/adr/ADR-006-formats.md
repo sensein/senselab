@@ -1180,3 +1180,12 @@ This replaces the file name given in the amendment of 2026-11-01 and in the list
 - **On a cluster nothing is tried,** since the coordinator is not the node that runs the worker. Local and cluster runs need
   `env_roots` of their own until a node chooses for itself (#984).
 - **Identity is unchanged:** the context holds the env's lock and wheel set, not the build, so stored results stay served.
+
+## Amendment 2026-12-27: exact identity for values without a known scale (#916, #937)
+
+Under `close`, embeddings, layer embeddings, trials, accelerometry, generic recordings, their regular groups and metrics
+are now hashed exactly. The fixed steps suited one scale only, so clearly different embeddings, or recordings in tesla,
+shared a key and could be served each other's result. `audio@3` keeps its step of 1e-6 of full scale. A near-equal value of
+an exact type now misses the store, which costs a computation and never gives a wrong result.
+
+`code-versions@3` replaces the earlier format: it names the sources that every declaration has once.

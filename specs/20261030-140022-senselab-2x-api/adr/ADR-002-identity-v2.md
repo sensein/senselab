@@ -641,3 +641,25 @@ the entry read (ADR-006, amendment 2026-12-08).
 - **Choosing the first of two equal jobs by plan order.** The earlier job in plan order may not have started, so the
   other would have to wait for it.
 - **Walking PROV documents.** They are per run, and an entry made in another run has its execution record there.
+
+## Amendment 2026-12-27: what #937 built of the lineage and precision design
+
+**Built:** `reads` and `lineage` in every entry, the readers `results.lineage(...)` and `Result.lineage()`, declared and
+checked precision, and `senselab-identity@9`. **Not built:** the query a port declares, its delivery to the task body and
+its digest in the key (#850).
+
+- **Dropped members are reads.** A port that drops absent members records each one with its position, its cause and the
+  job that stored it. Without this a result made from four of five members looked as if made from four.
+- **Lists.** A list given to a call or by `.map` has one read per member. A JSON list given once for all records is one value.
+- **An `Absent` that passed through skipped nodes** is followed along the record's own jobs to the job that stored it. Its
+  identity is its class and cause alone, without the name of the job that gave it.
+- **A reused entry:** the reads of this run come first, then those the entry was first made from, if the histories differ.
+- **A value given by hand** has no recorded history and says so, also when it came from another direct call (#945). A
+  source that cannot be known makes a lineage not `complete`.
+- **Precision also covers TF32** on CUDA (`float32/tf32-conv`, `float32/tf32-matmul`, `float32/tf32`), since it changes
+  results. The worker sets what is declared, so its own check cannot find a wrong declaration; only a comparison of
+  outputs before and after can.
+- **A model without a catalogue record** is taken to be unquantized and runs in the declared dtype. The worker refuses it
+  if it is quantized. This relaxes the refusal in the amendment of 2026-12-26.
+- **A precision mismatch** is a refusal held by the worker: it is not retried and does not rebuild the model.
+- **The check cannot see** a forward pass in another process, such as a vLLM engine; its dtype is a server argument.
