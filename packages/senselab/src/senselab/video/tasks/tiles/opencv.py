@@ -7,13 +7,12 @@ container is first read. Under `"stub": True` the frame reader is the stub and n
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from pathlib import Path
 from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
 
-from senselab.item_faults import per_item
+from senselab.item_faults import check_packaged, init_companion, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, fitted, gray
 from senselab.multimodal.frames import load as frame_reader
 from senselab.video.tasks.tiles.gutters import (
@@ -37,7 +36,8 @@ RULES = ("gutter", "aspect_split", "face_split", "whole_frame")
 TILE_COLUMNS = {**dict.fromkeys((*BOX, *LABEL_BOX), "px"), "confidence": "1", **dict.fromkeys(RULES, "1")}
 """The columns of `tiles` and their units."""
 LAYOUT_COLUMNS = {"n_tiles": "1", "samples": "1"}
-CASCADE = "haarcascade_frontalface_default.xml"
+FACES = "faces"
+"""The companion that finds faces: OpenCV's frontal-face Haar cascade, a file of its wheel."""
 
 
 def no_faces(frames: Frames, rect: Rect) -> Faces:  # noqa: ARG001 - a FaceFinder
@@ -46,20 +46,20 @@ def no_faces(frames: Frames, rect: Rect) -> Faces:  # noqa: ARG001 - a FaceFinde
 
 
 class HaarFaces:
-    """OpenCV's frontal-face Haar cascade, from the files of its wheel."""
+    """A Haar cascade that finds faces, read by OpenCV."""
 
-    def __init__(self) -> None:
-        """Load the cascade.
+    def __init__(self, companion: Mapping[str, str]) -> None:
+        """Load the cascade, whose file and sha256 are `companion`'s (`init_companion`).
 
         Raises:
-            FileNotFoundError: the wheel holds no such cascade.
+            ValueError: the file is not the pinned one, or OpenCV reads no cascade in it.
         """
+        path = check_packaged(companion)
         import cv2  # noqa: PLC0415 - loads with the detector
 
-        path = Path(cv2.data.haarcascades) / CASCADE
         self._cascade = cv2.CascadeClassifier(str(path))
         if self._cascade.empty():
-            raise FileNotFoundError(f"OpenCV {cv2.__version__} reads no cascade at {path}")
+            raise ValueError(f"OpenCV {cv2.__version__} reads no cascade at {path}")
 
     def finder(self, settings: Settings) -> FaceFinder:
         """Return the finder that reads each rectangle scaled down to `face_width` pixels across."""
@@ -93,12 +93,15 @@ class State:
 
 
 def load(init: dict[str, Any]) -> State:
-    """Return the worker's state from `init`, which holds `device` or `"stub": True`, and may hold `array_dir`.
+    """Return the worker's state from `init`: `device` and the companion that finds faces, or `"stub": True`.
+
+    It may hold `array_dir`.
 
     Raises:
-        ValueError: on an unknown key or a model.
+        ValueError: on an unknown key or a model, or as `init_companion`.
     """
-    return State(frame_reader(init), None if init.get("stub") else HaarFaces())
+    frames = frame_reader({k: v for k, v in init.items() if k != "companions"})
+    return State(frames, None if init.get("stub") else HaarFaces(init_companion(init, FACES, "opencv")))
 
 
 def sampled(line: Timeline, count: int, margin: float) -> numpy.ndarray:

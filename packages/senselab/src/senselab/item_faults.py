@@ -141,8 +141,8 @@ def init_companion(init: Mapping[str, Any], role: str, who: str) -> Mapping[str,
     return {"id": str(found["id"]), "identity": str(found["identity"])}
 
 
-def check_packaged(companion: Mapping[str, str]) -> None:
-    """Raise unless the installed file that `companion` (`init_companion`) names is the pinned one, importing nothing.
+def check_packaged(companion: Mapping[str, str]) -> Path:
+    """Return the installed file that `companion` (`init_companion`) names, the pinned one, importing nothing.
 
     Raises:
         ValueError: no installed package holds the file, or its sha256 is another; the message names both digests.
@@ -156,6 +156,7 @@ def check_packaged(companion: Mapping[str, str]) -> None:
     found = hashlib.sha256(path.read_bytes()).hexdigest()
     if found != companion["identity"]:
         raise ValueError(f"{path.name} has sha256 {found}, not the pinned {companion['identity']}")
+    return path
 
 
 def max_new_tokens_params(given: Mapping[str, Any], default: int) -> dict[str, Any]:

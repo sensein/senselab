@@ -101,6 +101,28 @@ def test_a_run_is_judged_by_what_it_opened_of_what_is_declared(tmp_path: Path) -
     }
 
 
+@pytest.mark.logic
+def test_a_file_somebody_read_is_not_listed_again_and_a_model_among_them_has_to_be_declared(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The digest says which file it is: with other content it is a new one."""
+    script = _script()
+    words, cascade, new = (letter * script.LARGE_BYTES for letter in (b"w", b"c", b"n"))
+    digests = [hashlib.sha256(content).hexdigest() for content in (words, cascade)]
+    monkeypatch.setattr(
+        script, "READ", {digests[0]: ("p, w.dict", "word list"), digests[1]: ("p, c.xml", script.MODEL)}
+    )
+    files = [_written(tmp_path / f"env/{n}", c) for n, c in (("w.dict", words), ("c.xml", cascade), ("n.dict", new))]
+    ref = ModelRef(source="package", id="p==1/env/c.xml", ref=digests[1])
+    for refs, undeclared in (([], [str(files[1])]), ([ref], [])):
+        found = script.judged(dict.fromkeys(files, ""), refs, tmp_path / "home")
+        assert (found["undeclared"], found["large"]) == (undeclared, {str(files[2]): script.LARGE_BYTES})
+        assert found["not_opened"] == []
+    folder = script.COMPILED[0]
+    code = [_written(tmp_path / f"{root}/{folder}/graph/x.ir", new) for root in ("home", "elsewhere")]
+    assert script.judged(dict.fromkeys(code, ""), [], tmp_path / "home")["large"] == {str(code[1]): script.LARGE_BYTES}
+
+
 FETCHES = """
 import os, pathlib, tempfile
 for folder in (pathlib.Path.home() / ".cache/torch/hub", pathlib.Path(tempfile.gettempdir())):
