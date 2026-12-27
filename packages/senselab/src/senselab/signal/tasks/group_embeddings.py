@@ -92,10 +92,10 @@ class GroupEmbeddingsParams(TaskParams):
 
 @task(name="signal.group_embeddings", version="1", kind="transform", data_sources=(BANDS_FILE,))
 class GroupEmbeddings:
-    """Sort `embeddings` of one space into `groups` of like ones, such as one per person; set `band` for your model.
+    """Sort `embeddings` into `groups` of like ones by `band`, which you give: the similarities of unlike and of like.
 
-    They are clustered by average linkage on cosine distance, cut at the upper similarity of `band`. An embedding that
-    fits no group clearly is `unsure`, and one of a group that is too small is `left_out`; neither has a label. The
+    The embeddings are of one space. They are clustered by average linkage on cosine distance, cut at the upper
+    similarity of `band`. An embedding that fits no group clearly is `unsure`, and one of a group that is too small is `left_out`; neither has a label. The
     order of the embeddings changes only which group is `P0`. The similarity to a group is to all that were clustered
     in it or joined it, the unsure ones included.
 

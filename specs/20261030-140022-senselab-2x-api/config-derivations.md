@@ -3225,6 +3225,8 @@ similarities within and between known people in that space, a centered space bei
 `min_group_fraction` 0.05 and `max_clustered` 2000 are 1.x's defaults for faces (`cluster_identities`), inherited and not
 fitted. The first drops tracks of false detections and, with them, a person who appears briefly, which the param's
 description says. The second bounds the pairwise distances to 2 million, 16 MB; the time grows with its square.
+`max_pairs` 100 is a stated bound on how much is read by hand: n groups have n(n - 1) / 2 pairs, so all pairs of 14 groups
+are listed, and 2,000 groups of noise, with 2 million pairs, stay a small value. All are counted in `may_be_one_count`.
 
 Differences from 1.x's `cluster_identities`:
 
@@ -3234,6 +3236,10 @@ Differences from 1.x's `cluster_identities`:
 - With more, 1.x clustered an evenly spaced sample of the order given and compared the others with each cluster's
   normalized mean. Here the sample is evenly spaced over the embeddings sorted by value, and the others are compared by the
   mean similarity to the members, which is what average linkage cuts at. So the order given does not change the groups.
+  The others join until none is at least the upper similarity like a group as it then is, so a reason agrees with the
+  similarities given.
 - Ties of the linkage are broken in the sorted order too.
+- Cosines are held to 9 decimals: below the precision of float32 components and above the rounding of float64 sums, so a
+  similarity that equals a value of `band` is not under it by a last digit.
 
 The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.

@@ -69,16 +69,47 @@ packaged_pipeline: |
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
 signal.group_embeddings: |
   import senselab as sl
+  from senselab_core.kernel.wire import from_wire_form
 
-  pipeline = sl.Pipeline("group")
+  task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
+  visits = ["visit1", "visit2", "visit10"]
+  dataset = sl.Dataset.from_records(
+      [{"id": v, "entities": {"family": "f1"}, "inputs": {"audio": f"{v}.wav"}} for v in visits]
+  )
+
+  # Recordings of one speaker each: one embedding per recording, grouped within each family.
+  pipeline = sl.Pipeline("recordings")
   audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
   embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
-  task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
-  grouped = pipeline.add(task, embeddings=pipeline.gather(embedded.out.embedding))
+  grouped = pipeline.add(task, embeddings=embedded.out.embedding, over="family")
   pipeline.output(groups=grouped.out.groups)
-  paths = ["rec1.wav", "rec2.wav", "rec3.wav"]  # recordings of one speaker each
-  dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
   results = sl.run(pipeline, dataset)
+  for family, _ in results.groups["family"]:
+      groups = from_wire_form(results.outputs("groups")[family.value])
+      print(family.value, groups)
+      for recording, label, reason in zip(family.records, groups.label, groups.reason, strict=True):
+          print(recording, label or reason)
+
+  # Recordings of several speakers: one embedding per turn.
+  pipeline = sl.Pipeline("turns")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  turns = pipeline.add(sl.audio.Diarize(), audio=audio)
+  clips = pipeline.add(sl.signal.Crop(), series=audio, spans=turns.out.turns)
+  embedded = pipeline.add(sl.audio.Embeddings(), audio=pipeline.map(clips.out.clips))
+  grouped = pipeline.add(task, embeddings=pipeline.gather(embedded.out.embedding), over="family")
+  pipeline.output(groups=grouped.out.groups, extents=clips.out.extents)
+  results = sl.run(pipeline, dataset)
+  for family, _ in results.groups["family"]:
+      groups = from_wire_form(results.outputs("groups")[family.value])
+      extents = {recording: from_wire_form(results.outputs("extents")[recording]) for recording in family.records}
+      starts = [(recording, start) for recording in family.records for start in extents[recording].start_ns]
+      for (recording, start), label, reason in zip(starts, groups.label, groups.reason, strict=True):
+          print(recording, f"{start / 1e9:.1f} s", label or reason)
+
+  # Embeddings you already have: one call per family; the rows are in the order of the list.
+  embeddings = [sl.audio.embeddings(f"{v}.wav").outputs["embedding"] for v in visits]
+  groups = task(embeddings).outputs["groups"]
+  print(groups)
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile
