@@ -113,7 +113,8 @@ def _misnamed(run_dir: Path) -> list[str]:
     if not (run_dir / PLAN_FILE).is_file():
         return []
     placed = load_plan(run_dir)
-    jobs = JobReader(placed.graph, read_events(run_dir), lambda *_: None, placed.groups)
+    ids = [row.id for row in placed.manifest.rows]
+    jobs = JobReader(placed.graph, read_events(run_dir), lambda *_: None, placed.groups, ids)
     return list(RunLineage(placed, jobs, run_dir).misnamed())
 
 

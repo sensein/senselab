@@ -1,7 +1,9 @@
 """A host backend with list outputs, a reader of their elements and a `bool` output.
 
 By the item's input ports: `spans` (`"a,b,a"`; `""` for none) gives on `segments` one recording per letter, its samples
-the letter's and its anchor its position on one parent clock, so equal letters are equal samples at different spans;
+the letter's and its anchor its position on one parent clock, so equal letters are equal samples at different spans,
+or for `content` a content absence and for `review:<path>` an environment absence until `<path>` exists, then `z`;
+`counted` gives the same with their number on `value`;
 `recording` gives itself twice on `segments`, on its own clock; `audio` (or `clip`) gives the sum of its samples on
 `value`; `fragile` fails the recording of letter `a` and gives any other's sum; `answer` gives `yes` as true, `no` as
 false, `review:<path>` an environment absence until `<path>` exists, `missing` no output and anything else a content
@@ -109,14 +111,32 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
         return {"value": f"{inputs['label']}:{joined}" if "label" in inputs else joined}
     if "flags" in inputs:
         return {"value": "+".join(str(_absent(f)) for f in inputs["flags"])}
-    if "spans" in inputs:
-        letters = [letter for letter in str(inputs["spans"]).split(",") if letter]
-        return {"segments": [segment(letter, i) for i, letter in enumerate(letters)]}
-    if "recording" in inputs:
-        return {"segments": [inputs["recording"]] * COPIES}
     if "audio" in inputs or "clip" in inputs:
         return {"value": _sum(inputs["audio"] if "audio" in inputs else inputs["clip"])}
     return _gate(inputs["answer"])
+
+
+def _list_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
+    """Return the outputs of the input sets that give a list (`spans`, `counted`, `recording`), or None."""
+    if "spans" in inputs:
+        return {"segments": _segments(str(inputs["spans"]))}
+    if "counted" in inputs:
+        found = _segments(str(inputs["counted"]))
+        return {"segments": found, "value": len(found) if isinstance(found, list) else 0}
+    if "recording" in inputs:
+        return {"segments": [inputs["recording"]] * COPIES}
+    return None
+
+
+def _segments(spans: str) -> object:
+    """Return the recordings of `spans`, or an absence in place of the list (the module docstring)."""
+    if spans == "content":
+        return Absent(cause_class="content", cause=ABSENT_CAUSES["content"])
+    if spans.startswith(REVIEW):
+        if not Path(spans.removeprefix(REVIEW)).exists():
+            return Absent(cause_class="environment", cause="awaiting-review")
+        spans = "z"
+    return [segment(letter, i) for i, letter in enumerate(filter(None, spans.split(",")))]
 
 
 def _gate(answer: object) -> dict[str, object]:
@@ -156,7 +176,7 @@ def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
     if VETO in inputs.get("values", ()):
         return {"error": Vetoed(f"values holding {VETO} are refused")}
     held = {"audio": inputs["fragile"]} if "fragile" in inputs else inputs
-    return {"outputs": _absence_outputs(held) or _outputs(held)}
+    return {"outputs": _absence_outputs(held) or _list_outputs(held) or _outputs(held)}
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

@@ -277,6 +277,9 @@ ABOUT: dict[str, About] = {
             "gathers turns without `over` groups within each recording.",
             "In a pipeline, a recording that fails blocks the group it is in. `results.failures` names it: take it out "
             "of the dataset and run again.",
+            "A recording without any turn does not stop its group. If it has no speech, `left_out` of the group's "
+            "result in `results.groups` names it. If its turns could not be made at that time, "
+            "`results.failures` names it too: run again to take it in.",
             "Embeddings that can identify a person are identifying data, and the groups link the recordings of one "
             "person. Labels beside file names show who was where.",
         ),

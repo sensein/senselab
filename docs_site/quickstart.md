@@ -64,7 +64,9 @@ you pass `extensions=`, such as `extensions=(".mp4",)` for video.
 
 A run's outputs are keyed by record id and held as JSON, unlike a single call's, which are objects
 ([#791](https://github.com/sensein/senselab/issues/791)); `from_wire_form` turns one back into an object. A record
-that failed has a fault in place of its output, and `results.failures` lists them:
+that failed has a fault in place of its output, and `results.failures` lists them. It also lists a group that was
+computed without one of its records because a value could not be made at that time: the group has its result, and
+another run may take the record in.
 
 ```python
 import csv

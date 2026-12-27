@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.graph import (
     INPUT,
@@ -22,8 +23,9 @@ from senselab_core.kernel.graph import (
     split,
 )
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.rounds import round_of
+from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import ClockFrame
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
@@ -47,17 +49,38 @@ class MissingExtra(ImportError, Refused):
 
 
 @dataclass(frozen=True)
+class LeftOut:
+    """A list of a group's `record` that the group's job, gathering lists on input `port`, read nothing of.
+
+    `source` is the output that is absent or empty, `<node>[<element>].<port>`. `cause_class` and `cause` are None for
+    an empty list.
+    """
+
+    record: str
+    port: str
+    source: str
+    cause_class: AbsentClass | None = None
+    cause: str | None = None
+
+    def __str__(self) -> str:
+        """Return the record, why the list was not read and the output that says so."""
+        return f"computed without {self.record!r}: {self.cause or 'its list is empty'} ({self.source})"
+
+
+@dataclass(frozen=True)
 class Output:
     """What one record gave: each graph output's value by name, with the entry and output identity it came from.
 
     A graph output whose job completed absent is its kernel `Absent`, from no entry. `loops` holds how each loop node
-    ended for the record (or the run's, for a loop not per record).
+    ended for the record (or the run's, for a loop not per record). `left_out` holds each record of a group whose list
+    is absent, so that the group's outputs were computed without it in this run.
     """
 
     outputs: Mapping[str, object]
     entries: Mapping[str, EntryAddress] = field(default_factory=dict)
     identities: Mapping[str, str] = field(default_factory=dict)
     loops: Mapping[str, LoopEnd] = field(default_factory=dict)
+    left_out: tuple[LeftOut, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -162,9 +185,21 @@ class ResultSet:
 
     @property
     def failures(self) -> list[tuple[Record | Group | OnceJob, FaultRecord]]:
-        """The records that failed, then the groups, then the jobs run once, with their faults."""
-        held = [*self, *(item for items in self.groups.values() for item in items)]
-        return [*((r, o) for r, o in held if isinstance(o, FaultRecord)), *self._once_failed]
+        """The records that failed, then the groups, then the jobs run once, with their faults.
+
+        A group whose outputs were computed without a record, for an environment cause, is listed too, once per such
+        record (`ComputedWithout`): `groups` and `outputs` give its result, and another run may take the record in.
+        """
+        groups = [item for items in self.groups.values() for item in items]
+        failed = [(of, held) for of, held in [*self, *groups] if isinstance(held, FaultRecord)]
+        without = [
+            (group, _without(group, gone))
+            for group, held in groups
+            if isinstance(held, Output)
+            for gone in held.left_out
+            if gone.cause_class == "environment"
+        ]
+        return [*failed, *without, *self._once_failed]
 
     def outputs(self, port: str) -> dict[str, object]:
         """Return output `port` of each record by its id, or of each group by its key value, as `port` runs.
@@ -233,6 +268,12 @@ class ResultSet:
         return pandas.DataFrame(columns, index=index)
 
 
+def _without(group: Group, gone: LeftOut) -> FaultRecord:
+    """Return the entry of `failures` for `group`, computed without the record `gone` names."""
+    message = f"group {group.value!r} was computed without {gone.record!r}: {gone.cause}; run again"
+    return FaultRecord.gap_of("ComputedWithout", message)
+
+
 Pattern = tuple[int | None, ...]
 """A job's element, None for an index any job matches."""
 
@@ -268,9 +309,18 @@ class JobReader:
     """Reads the graph outputs of one record, one group or the run from the terminal event of each job."""
 
     def __init__(
-        self, graph: LeafGraph, events: Sequence[Event], read: "Reader", groups: Mapping[str, Sequence[Sequence[int]]]
+        self,
+        graph: LeafGraph,
+        events: Sequence[Event],
+        read: "Reader",
+        groups: Mapping[str, Sequence[Sequence[int]]],
+        ids: Sequence[str],
     ) -> None:
-        """Read what `events` says of the jobs of `graph`, grouped as `groups`, and stored outputs with `read`."""
+        """Read what `events` says of the jobs of `graph` over the records `ids`, grouped as `groups`.
+
+        Stored outputs are read with `read`.
+        """
+        self.ids = ids
         self.graph = graph
         self.axes = node_splits(graph)
         self.groups = groups
@@ -381,6 +431,49 @@ class JobReader:
             return self.groups[key][element[0]]
         return element[:1] if axes[:1] == (INPUT,) else None
 
+    def left_out(self, node: str, element: tuple[int, ...]) -> Iterator[LeftOut]:
+        """Yield each record of the group `node`'s job `element` runs for whose list has no element, by port and record.
+
+        A `gather` into such a node is of one list per record, which its source is split over.
+        """
+        key = group_key(self._splits(node))
+        for edge in [] if key is None else edges_into(self.graph, node):
+            source = split(edge.source)[0]
+            if edge.kind != "gather" or not self.per_element(source):
+                continue
+            maker, port = split(self._splits(source)[-1])
+            for row in self.groups[str(key)][element[0]]:
+                *_, event = self._ended(maker, _Scope(row))
+                if event is None or event.job is None or self._ended(source, _Scope(row)):
+                    continue
+                absent = event.absent or self._absent_port(event, port)
+                made = f"{maker}{list(event.job.element)}.{port}"
+                found = (made,) if absent is None else (absent.source or made, absent.cause_class, absent.cause)
+                yield LeftOut(self.ids[row], split(edge.target)[1], *found)
+
+    def _without(self, scope: _Scope) -> Iterator[LeftOut]:
+        """Yield what each node that ran for the group `scope` is did without (`left_out`), in graph order."""
+        if scope.key is None or scope.row is None:
+            return
+        for node in order(self.graph):
+            ran = self.kind(node) == _Scope(0, scope.key) and self._ended(node, scope)
+            if any(event is not None and event.absent is None for event in ran or ()):
+                yield from self.left_out(node, (scope.row,))
+
+    def _absent_port(self, event: Event, port: str) -> Absent | None:
+        """Return the `Absent` that list output `port` of the job of `event` is, None when it is a list."""
+        if event.entry is None or event.output is None:
+            return None
+        held = (self._stored(event.entry, event.output) or {}).get(port)
+        found = from_wire_form(held) if isinstance(held, Mapping) else held
+        return found if isinstance(found, Absent) else None
+
+    def _stored(self, entry: EntryAddress, output: str) -> Mapping[str, object] | None:
+        """Return the stored outputs of `entry`, read once."""
+        if (entry, output) not in self.held:
+            self.held[entry, output] = self.read(entry, output)
+        return self.held[entry, output]
+
     def _failure(self, node: str, pattern: Pattern) -> tuple[tuple[int, ...], FaultRecord] | None:
         """Return the first failed job of `node`, by element, that `pattern` matches."""
         head = pattern[:1] if pattern[:1] != (None,) else ()
@@ -435,10 +528,7 @@ class JobReader:
             return None, None, event.absent
         assert event is not None and event.job is not None and event.entry is not None and event.output is not None
         node = event.job.node
-        wanted = (event.entry, event.output)
-        if wanted not in self.held:
-            self.held[wanted] = self.read(*wanted)
-        found = self.held[wanted]
+        found = self._stored(event.entry, event.output)
         if found is None or port not in found:
             return FaultRecord.gap_of("MissingOutput", f"output {port!r} of {node!r} is not in the result store")
         frame, items = event.port_frames.get(port, ClockFrame()), event.element_frames.get(port, ())
@@ -461,6 +551,7 @@ class JobReader:
                     stopped = self._stopped(event)
                     if stopped is not None:
                         return stopped
+        missed = dict.fromkeys(gone for gone in self._without(scope) if gone.cause is not None)
         values: dict[str, object] = {}
         entries: dict[str, EntryAddress] = {}
         identities: dict[str, str] = {}
@@ -472,7 +563,7 @@ class JobReader:
             if entry is not None and identity is not None:
                 entries[name], identities[name] = entry, identity
         ended = {} if scope.key is not None else self.loops.get(() if scope.row is None else (scope.row,), {})
-        return Output(values, entries, identities, ended)
+        return Output(values, entries, identities, ended, tuple(missed))
 
 
 def _later(reader: JobReader, names: Sequence[str], scope: _Scope) -> Callable[[], Given]:
@@ -513,7 +604,7 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     A graph output is read per record, per group of its node's key or once, as its node runs.
     """
     graph, rows, grouping = placed.graph, placed.manifest.rows, placed.groups
-    reader = JobReader(graph, events, read, grouping)
+    reader = JobReader(graph, events, read, grouping, [row.id for row in rows])
     named: dict[_Scope, list[str]] = {}
     for name in sorted(graph.outputs):
         named.setdefault(reader.kind(split(graph.outputs[name])[0]), []).append(name)
