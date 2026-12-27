@@ -27,11 +27,12 @@ def _agreed(over: str, resolution: str) -> Output:
     )
 
 
-_SILENT = (
-    "Measured on made-up clips, not on real video: without sound, times were mostly wrong with frames of 960x544 or "
-    "more, without a warning; at 640x360 they were mostly right, though a reply can still be made up, and sizes "
-    "between were not measured ([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter "
-    "against the video."
+_ROUGH = (
+    "Times are rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can "
+    "be made up. Portrait video failed at every size measured: most times were wrong by more than a second, and in "
+    "the larger sizes events were made up. In the one real video measured, with 10 events whose annotated times may "
+    "be up to a second off, most events had a start or an end more than a second from the annotation at every size "
+    "([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter against the video."
 )
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
@@ -210,7 +211,7 @@ ABOUT: dict[str, About] = {
             "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
             "pipeline does this).",
             "Needs a GPU served by vLLM.",
-            _SILENT,
+            _ROUGH,
             _REDUCE,
             _DRIFT,
         ),
@@ -326,9 +327,11 @@ ABOUT: dict[str, About] = {
         limits=(
             "The values are a language model's judgment and carry no confidence; check them against your own coding.",
             "Only the first frame of the clip given is described.",
+            "One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind of card; its "
+            "backend param `deterministic: false` gives that up for speed and memory. `vllm`, Apple silicon and a CPU "
+            "promise no repeatable answer.",
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
-            "The `transformers` backend on a GPU can describe the same frame differently from run to run.",
         ),
         backends={
             "transformers": "Qwen3-VL 4B through transformers, on a GPU, Apple silicon or a CPU.",
@@ -391,7 +394,7 @@ PIPELINES: dict[str, PipelineAbout] = {
         "video-language model for the events in each window, and joins the answers on the video's timeline.",
         limits=(
             "The answers come from a language model: check them against human annotation before use.",
-            _SILENT,
+            _ROUGH,
             "The pipeline keeps the source size: its `Standardize` step gets no `resolution`, and its config cannot "
             "set one. " + _REDUCE,
             _DRIFT,
