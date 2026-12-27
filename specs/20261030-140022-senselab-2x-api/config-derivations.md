@@ -3543,12 +3543,22 @@ model which released earlier", and names no training data. The weights of the pa
 https://huggingface.co/ChiTu/FCPE, CC BY-NC-SA 4.0) are a later model, trained on speech and singing made again from M4Singer
 (CC BY-NC-SA 4.0) and VCTK (CC BY 4.0). Whether the bundled model saw the same sets is not known.
 
+nagisa's model is in the `nagisa` wheel that the `qwen-asr` env installs, and has the same kind of id. The wheel and the
+repository (https://github.com/taishi-i/nagisa, read 2026-12-27) are MIT. The README tells how to train a model of one's own
+and names no training data for this one.
+
 ## Companion models of a backend (#868)
 
 `companions` of a backend is the one place that holds a companion's commit. The worker got it from a constant of its own
 before, and only a test held that constant to the catalogue, so nothing outside the worker knew of the model.
 
-A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE is of the last kind: a backend of a task
+nagisa's model splits Japanese text into words, so another one gives other words to place. The `qwen_asr` library imports the
+package at its start, and the package loads the model then, for every language. So it is a companion of `qwen-aligner` and of
+`qwen-asr` with no `when`, and all keys of the two backends moved (2026-12-27). The two workers check the file's sha256 before
+that import. The dictionary beside it, `nagisa_v001.dict`, and the library's Korean word list, `korean_dict_jieba.dict`, are
+data of the packages, whose versions the env's lock fixes.
+
+A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE and nagisa are of the last kind. A backend of a task
 with no model may have companions too. A test holds the version in the reference to the env's lock.
 
 `when` names params because a result must not name a model that did not run: Qwen's aligner is not run with
@@ -3565,6 +3575,10 @@ The companions are also in the execution context of a result (`execution-context
 (`placement@4.1`), and not in the context's fingerprint. A record made before holds None there, which the lineage says as
 "companion models not recorded"; an empty one says that there were none.
 
+A plan whose placement names other companions than its backend now loads does not run (`placement_of_record`). The backend's
+version need not have changed, and the results would name a model that the plan's own record and its licenses lack. Planned
+again over the same store, it computes only what moved.
+
 `packages/senselab/tests/companion_models_test.py` refuses a commit, a digest or a URL of weights written in a worker's
 source, and a repo or revision given to a library's loader other than from init. It reads the sources each env gets and what
 a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.
@@ -3575,7 +3589,8 @@ file and go on without it: offline that leaves nothing behind. The home itself i
 an earlier run had already put the file.
 
 A weights file that the offline run makes too is no fetch: it was unpacked or converted from a declared model, as NeMo does
-with its `.nemo` archives. Such files are matched by name, so an online fetch of the same name would pass.
+with its `.nemo` archives. Such files are matched by name, so an online fetch of the same name would pass; the report says
+so.
 
 Weights are not always known by their suffix: spaCy keeps them in files named `model`. So the check also lists each other
 file of `LARGE_BYTES` (100 kB) or more that is no code, library, font, certificate or package metadata. The smallest file of

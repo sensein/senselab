@@ -283,6 +283,17 @@ entries:
     source: drivendata/pasketti-word README.md at 7756647568342982e5f9777f1c34fdcd5fa59866 (license bigcode-openrail-m; the repository ships no license file)
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
+- id: nagisa==0.2.11/nagisa/data/nagisa_v001.model
+  revision: 9db9abc06a927c56e18af8d485e20a14908138752be459a83f0dc7ac85368c1b
+  tasks: []
+  backends: []
+  stacks: [qwen-asr]
+  default_for: []
+  license:
+    expression: MIT
+    source: MIT for the package, LICENSE.txt of nagisa 0.2.11; the README of https://github.com/taishi-i/nagisa names no training data for the model
+    verified: {date: 2026-12-27, how: manual}
+    gated: false
 - id: Qwen/Qwen3-ForcedAligner-0.6B
   revision: c7cbfc2048c462b0d63a45797104fc9db3ad62b7
   tasks: [audio.align]

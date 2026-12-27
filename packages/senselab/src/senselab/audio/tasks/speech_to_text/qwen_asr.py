@@ -32,9 +32,9 @@ from senselab.audio.tasks.forced_alignment.common import (
     span,
     unspan_collapsed,
 )
-from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, STEP_NS
+from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, SPLITTER, STEP_NS
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
-from senselab.item_faults import init_companion, max_new_tokens_params, mono_samples
+from senselab.item_faults import check_packaged, init_companion, max_new_tokens_params, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.qwen_asr"
 MODEL_ID = "Qwen/Qwen3-ASR-1.7B"
@@ -104,13 +104,16 @@ class StubModel:
 class Library:
     """Qwen3-ASR from a pinned snapshot, and its aligner built when first asked for, on one device and in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], aligner: Mapping[str, str], device: str, dtype: str) -> None:
-        """Download the model at its commit and load it from that local snapshot; hold which model aligns."""
+    def __init__(
+        self, model: Mapping[str, Any], companions: Mapping[str, Mapping[str, str]], device: str, dtype: str
+    ) -> None:
+        """Download the model at its commit and load it from that local snapshot; hold which of `companions` aligns."""
+        check_packaged(companions[SPLITTER])
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
         from qwen_asr import Qwen3ASRModel  # noqa: PLC0415 - as above
 
-        self.device, self.dtype, self._aligner = device, dtype, aligner
+        self.device, self.dtype, self._aligner = device, dtype, companions[ALIGNER]
         self.asr = Qwen3ASRModel.from_pretrained(
             huggingface_hub.snapshot_download(str(model["id"]), revision=str(model["identity"])),
             dtype=getattr(torch, dtype),
@@ -180,7 +183,8 @@ def load(init: dict[str, Any]) -> State:
     """
 
     def build(model: Mapping[str, Any], device: str, dtype: str) -> Library:
-        return Library(model, init_companion(init, ALIGNER, "qwen-asr"), device, dtype)
+        companions = {role: init_companion(init, role, "qwen-asr") for role in (ALIGNER, SPLITTER)}
+        return Library(model, companions, device, dtype)
 
     return loaded(init, "qwen-asr", StubModel, build, INIT_KEYS | {"companions"})
 

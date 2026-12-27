@@ -13,6 +13,7 @@
 
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
 - `signal.merge_windows` (2.x) has a second output, `absent`: the windows without a result and why, which `merged` alone cannot tell from windows where nothing was found. The `localize_events` pipeline returns them as `failed`. A run with `merge_windows` that was not finished before this change cannot be resumed: plan it again over the same store, and the model is not asked again for stored answers ([#851](https://github.com/sensein/senselab/issues/851)).
+- `qwen-asr` and `qwen-aligner` (2.x) name the model of the `nagisa` package that splits Japanese text into words, which they always loaded: it is in a plan, its licenses and each result, and stored results of the two are computed again. A plan made before a backend named such a model cannot be run or resumed: plan it again over the same store ([#868](https://github.com/sensein/senselab/issues/868)).
 
 #### 💥 Breaking Change
 
