@@ -220,9 +220,10 @@ called with a directory and returns the path of the file. One whose `make` fails
 bytes, as the format numbers each stream at random.
 
 A tool refuses a recording when its error says so: a function does it by raising
-`senselab_worker.faults.ContentFault("why")`. Any other error is `failed`. A task's recording that broke its worker is
-tried again alone, so the others keep their results. A tool that keeps running into the time limit, or a task that
-breaks on everything, is ended after `end_after` recordings.
+`senselab_worker.faults.ContentFault("why")`. Any other error is `failed`. When one recording breaks a task for the
+others, they are run again without it, on a new worker, so they keep their results. Errors never end a tool early; one
+that runs into the time limit, or whose worker dies, `end_after` times is given up. The print says `too slow` for the
+status `stopped` and `not tried` for `not_run`.
 
 Every tool runs twice, and the second run computes everything again, but for recordings that were stopped or broke the
 worker. `differs` is no fault in a tool that draws random numbers. Two outputs whose numbers are within `same_rel` of
@@ -238,8 +239,8 @@ A function is stopped in this process, on the main thread and not on Windows; on
 stopped when that returns, and one that catches every error and starts over is never stopped.
 
 On recordings of your own, a `Condition` you made among them, the print shows the types of errors, not their messages,
-which can hold paths or text; those are in `items`. The outputs are not kept unless you give a `directory`. The records
-of a task's runs stay under `runs/` in the senselab cache.
+which can hold paths or text; those are in `items`. The outputs and the records of the runs are not kept unless you give
+a `directory`.
 
 {_api.entry("senselab.evaluation.check_robustness", evaluation.check_robustness)}
 {_api.entry("senselab.evaluation.conditions", evaluation.conditions)}

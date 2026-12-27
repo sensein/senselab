@@ -22,6 +22,7 @@ from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import NotRun
+from senselab_worker.faults import ContentFault
 
 import senselab as sl
 
@@ -65,6 +66,23 @@ def test_scores_pool_as_the_ratio_of_sums_with_an_interval_over_groups() -> None
         ("r2", "bob", 0, 0, 2),
         ("r3", "bob", 0, 0, 2),
     ]
+
+
+def test_a_tool_that_says_no_is_not_counted_as_one_that_broke() -> None:
+    """A refusal of one recording is told apart in the scores, the items and the print; its message stays in `items`."""
+
+    def picky(text: str) -> str:
+        if text == TEXTS["r1"]:
+            raise ContentFault("not my language")
+        return text
+
+    result = _compare({"picky": picky})
+    [row] = result.scores
+    assert (row.scored, row.refused, row.failed) == (len(TEXTS) - 1, 1, 0)
+    [refused] = [i for i in result.items if i.outcome == "refused"]
+    assert (refused.item, refused.fault_type, refused.message) == ("r1", "ContentFault", "not my language")
+    assert "picky refused 1: ContentFault" in str(result) and "not my language" not in str(result)
+    assert "refused" in str(result).splitlines()[2]
 
 
 def test_every_way_to_give_no_value_is_counted_beside_the_score() -> None:

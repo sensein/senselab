@@ -1,7 +1,8 @@
 """A host backend that does with each payload what its `do` says.
 
-`refuse`, `break`, `untyped` and `leave` are raised; `nothing`, `few` and `mistyped` are wrong answers;
-`die` ends the process, `hang` never returns, `lack` and `half` are absent, `roll` is random, `say` is an answer.
+`refuse`, `break`, `untyped` and `leave` are raised; `once` is an answer until its process has given one; `nothing`,
+`few` and `mistyped` are wrong answers; `die` ends the process, `hang` never returns, `lack` and `half` are absent,
+`roll` is random, `say` is an answer.
 """
 
 import os
@@ -14,6 +15,8 @@ from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.faults import ContentFault
 
+answered = 0
+"""How many items this process was asked for `once`."""
 ABSENT = Absent(cause_class="content", cause="no-speech")
 
 
@@ -60,7 +63,11 @@ def _given(payload: dict[str, Any]) -> dict[str, Any]:
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG001 - a worker handle
     """Return, per item, what its payload asks for."""
+    global answered  # noqa: PLW0603 - the state of a tool that works once
     asked = {item["inputs"]["payload"]["do"] for item in items}
+    answered += len(items) * ("once" in asked)
+    if answered > 1:
+        raise RuntimeError("stereo unsupported")
     if "nothing" in asked:
         return None  # type: ignore[return-value]
     if "few" in asked:

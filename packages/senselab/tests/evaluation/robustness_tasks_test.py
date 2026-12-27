@@ -173,13 +173,38 @@ def test_a_worker_that_dies_has_failed_and_not_refused() -> None:
     assert [(i.status, i.fault_type) for i in result.items] == [("ran", None), ("failed", "JobCrashedWorker")]
 
 
-def test_a_task_that_breaks_on_everything_is_ended_after_a_few() -> None:
-    """The others are not run, and the print says why."""
-    given = _recordings(**{f"r{n}": {"do": "untyped", "n": n} for n in range(4)})
+def test_errors_on_the_first_recordings_keep_no_later_one_from_being_tried() -> None:
+    """More errors than `end_after`, then recordings the tool takes: each has its own end."""
+    given = _recordings(**{f"r{n}": {"do": "untyped" if n < 3 else "say", "n": n} for n in range(5)})
     result = check_robustness({"fickle": Fickle()}, given, CheckSettings(end_after=2))
-    assert Counter(i.status for i in result.items) == {"failed": 2, "not_run": 2}
-    assert "RuntimeError" in str(result) and "ended its worker, 2 times" in str(result)
-    assert {i.repeat for i in result.items} == {None}
+    assert [i.status for i in result.items] == ["failed"] * 3 + ["ran"] * 2
+    assert {i.fault_type for i in result.items[:3]} == {"RuntimeError"}
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_task_whose_workers_die_is_ended_after_a_few() -> None:
+    """The others are not tried, and the print says why."""
+    given = _recordings(**{f"r{n}": {"do": "die", "n": n} for n in range(4)})
+    result = check_robustness({"fickle": Fickle()}, given, CheckSettings(end_after=1, repeat=False))
+    counted = Counter(i.status for i in result.items)
+    assert counted["failed"] >= 1 and counted["not_run"] >= 1 and counted["failed"] + counted["not_run"] == 4
+    assert "its worker died" in str(result)
+
+
+def test_one_recording_that_breaks_a_task_leaves_the_others_together(tmp_path: Path) -> None:
+    """The recording is found by halves, in fewer runs than there are recordings, all kept in the check's directory."""
+    given = _recordings(**{f"n{n:02}": {"do": "untyped" if n == 5 else "say", "n": n} for n in range(16)})
+    result = check_robustness({"fickle": Fickle()}, given, CheckSettings(repeat=False), tmp_path)
+    assert [i.recording for i in result.items if i.status != "ran"] == ["n05"]
+    assert 1 < len(list(tmp_path.glob("check-*/runs/first-0/**/plan.json"))) <= 1 + 2 * 4 + 1
+
+
+def test_a_check_reads_its_own_runs_alone() -> None:
+    """A tool that works once in a process: a second run, and a later check, give what they computed themselves."""
+    given = _recordings(**{f"r{n}": {"do": "once", "n": n} for n in range(4)})
+    for _ in range(2):
+        result = check_robustness({"fickle": Fickle()}, given)
+        assert [(i.status, i.fault_type, i.repeat) for i in result.items] == [("ran", None, "same")] * 4
 
 
 def test_the_check_gives_up_a_worker_sooner_only_on_this_host() -> None:

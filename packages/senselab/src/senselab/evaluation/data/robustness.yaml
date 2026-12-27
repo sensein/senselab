@@ -3,6 +3,8 @@
 
 # Seconds one call of a tool may take.
 time_limit_s: 900
+# After how many calls that the time limit stopped, or whose worker died, a tool is given up.
+end_after: 3
 # Seconds more a call of a task has to end once past the limit, and seconds without a sign of life after which a worker
 # on this host is taken for dead. A profile's shorter ones stay.
 timeout_grace_s: 5

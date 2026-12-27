@@ -15,6 +15,7 @@ from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.workers import mit_lock_records
 
@@ -115,6 +116,10 @@ def _said(text: str) -> Transcript:
     return Transcript(segments=(TranscriptNode(text=text),))
 
 
+def _words(reference: str, output: Transcript) -> float:
+    return float(output.segments[0].text != reference)
+
+
 def _recordings(**fields: Mapping[str, object]) -> Any:  # noqa: ANN401 - a Dataset
     return sl.Dataset.from_mapping({i: {"payload": {"text": t, **fields.get(i, {})}} for i, t in TEXTS.items()})
 
@@ -208,6 +213,29 @@ def test_an_untyped_error_fails_its_recording_alone_with_the_real_error() -> Non
     result = compare({"task": Talk()}, rows, metric=sl.metrics.Wer(), references=TEXTS)
     [score], [tool] = result.scores, result.tools
     assert (score.scored, score.failed, tool.refusal) == (2, 1, None)
+    [failed] = [i for i in result.items if i.outcome == "failed"]
+    assert (failed.item, failed.fault_type, failed.message) == ("r1", "RuntimeError", "stereo unsupported")
+
+
+def test_a_pool_that_was_given_keeps_its_hold_and_the_others_are_not_tried(tmp_path: Path) -> None:
+    """The pool of the caller is not replaced: what ran is scored, and the rest is no failure of the tool."""
+    profile = ExecutionProfile.load("laptop", {"devices": ["cpu"]})
+    with PoolSession(profile, tmp_path / "pool", tmp_path / "store") as pool, sl.use(execution=profile, pool=pool):
+        result = compare({"task": Talk()}, _recordings(r1={"crash": True}), metric=_words, references=TEXTS)
+    [score] = result.scores
+    assert (score.scored, score.failed, score.not_run) == (1, 0, 2)
+    assert all("the pool that was given" in i.message for i in result.items if i.outcome == "not_run")
+
+
+def test_what_an_earlier_comparison_stored_elsewhere_is_not_this_ones(tmp_path: Path) -> None:
+    """The same recordings over another store: the tool now breaks on one, and gives the others itself."""
+    cut = tmp_path / "cut"
+    rows = _recordings(r1={"crash_after": str(cut)})
+    for store, scored in ("one", 3), ("two", 2):
+        with sl.use(store=tmp_path / store):
+            result = compare({"task": Talk()}, rows, metric=sl.metrics.Wer(), references=TEXTS)
+        assert [s.scored for s in result.scores] == [scored]
+        cut.write_text("")
     [failed] = [i for i in result.items if i.outcome == "failed"]
     assert (failed.item, failed.fault_type, failed.message) == ("r1", "RuntimeError", "stereo unsupported")
 

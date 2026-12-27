@@ -23,6 +23,7 @@ from senselab_core.runtime.execution.events import Event, terminal_events
 from senselab_core.runtime.execution.executor import TIMED_OUT, EntryAddress, FaultRecord, QueueHeld, RunCancelled
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import Run
+from senselab_core.runtime.execution.run import start as start_run
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, UnlistedSource
@@ -30,7 +31,6 @@ from senselab_core.runtime.worker_client import WorkerTimeout
 
 from senselab._api.call import ConfiguredTask, reraise
 from senselab._api.facade import Session, plan_map, session
-from senselab.evaluation.resampling import DEFAULTS
 from senselab.evaluation.scoring import guarded, kernel_value, refuse_class
 from senselab.evaluation.time_limit import TimeLimitReached, time_limit
 
@@ -38,6 +38,8 @@ P = TypeVar("P")
 
 STOPPED_TYPES = frozenset({TIMED_OUT, WorkerTimeout.__name__, TimeLimitReached.__name__})
 """The types of the faults a time limit leaves: of a call on the pool, of a worker, of a function in this process."""
+CRASHED = "JobCrashedWorker"
+"""The type of the pool's fault of a job whose worker process died."""
 
 NoValue = Literal["failed", "refused", "absent", "not_run", "missing"]
 """Why a tool gave no value for a record."""
@@ -94,8 +96,8 @@ class Answer:
 
     `seconds` is the time of the call that gave it, shared by the `batch` recordings of that call. It is None where
     nothing was computed, or the run keeps no time, as for a task that failed. `note` says what is particular about an
-    output there is; one that could not be copied is `unread`, and its `value` None. `held` marks an error for which the
-    pool held the queue.
+    output there is; one that could not be copied is `unread`, and its `value` None. `stopped` marks a call the time
+    limit ended, `held` an error of a call that ended the pool's work for the tool.
     """
 
     value: object = None
@@ -106,6 +108,7 @@ class Answer:
     batch: int | None = None
     note: str = ""
     unread: bool = False
+    stopped: bool = False
     held: bool = False
 
 
@@ -158,9 +161,9 @@ class Reading:
     `bind` maps a task's port, or a function's argument, to the record input it reads. `port` names the output; with
     none it is the task's one output of a type `accepts` takes, or with `every_port` all of them, as a mapping. `read`
     returns an output as the caller takes it. A call of a function is ended after `time_limit_s` seconds; a task is
-    bounded by its profile. Tasks run on `session`, or on the one in force with none. A tool is ended after the time
-    limit stopped `end_after` of its calls, or as many tries each ended its worker before one recording did not. With
-    `unread_ran`, a function whose output cannot be copied has run, else it failed.
+    bounded by its profile. Tasks run on `session`, or on the one in force with none, and their runs are kept under
+    `run_root`. A tool is given up once the time limit or the death of its worker ended `end_after` of its calls,
+    never with None. With `unread_ran`, a function whose output cannot be copied has run, else it failed.
     """
 
     records: tuple[Record, ...]
@@ -172,7 +175,8 @@ class Reading:
     every_port: bool = False
     time_limit_s: float | None = None
     session: Session | None = None
-    end_after: int = DEFAULTS["end_after"]
+    run_root: Path | None = None
+    end_after: int | None = None
     unread_ran: bool = False
 
 
@@ -290,7 +294,8 @@ def _called(function: Callable[..., object], record: Record, reading: Reading) -
     except KeyboardInterrupt:
         raise
     except BaseException as error:  # noqa: BLE001 - one recording's error stops no other recording and no other tool
-        return Answer(none="failed", fault=_raised(error), seconds=time.perf_counter() - began, batch=1)
+        spent, stopped = time.perf_counter() - began, isinstance(error, TimeLimitReached)
+        return Answer(none="failed", fault=_raised(error), seconds=spent, batch=1, stopped=stopped)
     spent = time.perf_counter() - began
     notes = []
     if reading.time_limit_s is not None and spent > reading.time_limit_s:
@@ -312,24 +317,24 @@ def _raised(error: BaseException) -> FaultRecord:
     return FaultRecord.from_exception(error, item=True)
 
 
-def was_stopped(answer: Answer) -> bool:
-    """Whether a time limit ended the call: of the pool, of a worker, or of a function in this process."""
-    return answer.fault is not None and answer.fault.type in STOPPED_TYPES
+def _given_up(faults: Iterable[FaultRecord | None], reading: Reading) -> str:
+    """Return why a tool whose calls ended in `faults` is not tried any more, empty while it is.
 
-
-def _ended(reading: Reading, *, stopped: bool) -> Answer:
-    """Return the answer for a recording a tool was ended before, for its `stopped` calls or for its errors."""
-    why = "the time limit stopped it" if stopped else "each recording it was tried on ended its worker,"
-    return Answer(none="not_run", reason=f"not tried, as {why} {reading.end_after} times")
+    Only a call past its time limit and a worker that died count: another error says nothing of the next recording.
+    """
+    kinds = [f.type for f in faults if f is not None]
+    stops, deaths = sum(k in STOPPED_TYPES for k in kinds), kinds.count(CRASHED)
+    if reading.end_after is None or stops + deaths < reading.end_after:
+        return ""
+    why = ["the time limit stopped it"] * bool(stops) + ["its worker died"] * bool(deaths)
+    return f"given up, as {' or '.join(why)} {stops + deaths} time{'s' * (stops + deaths > 1)}"
 
 
 def _run_function(name: str, function: Callable[..., object], reading: Reading) -> Ran:
     answers: dict[str, Answer] = {}
-    stops = 0
     for record in reading.records:
-        ended = stops >= reading.end_after
-        answers[record.id] = _ended(reading, stopped=True) if ended else _called(function, record, reading)
-        stops += was_stopped(answers[record.id])
+        why = _given_up((a.fault for a in answers.values() if a.stopped), reading)
+        answers[record.id] = Answer(none="not_run", reason=why) if why else _called(function, record, reading)
     spent = [a.seconds for a in answers.values() if a.seconds is not None]
     what = getattr(function, "__qualname__", type(function).__qualname__)
     return ToolRow(name, "function", what=what, computed=len(spent), compute_s=sum(spent)), answers
@@ -386,13 +391,12 @@ def _prepare_task(name: str, tool: Tool, task: ConfiguredTask, reading: Reading)
     if planned is None:
         return lambda: (row, unread)
 
-    def alone(record: Record) -> Plan:
-        return plan_map(current, task, RecordSet([located(record, reading.dataset)]), bind)
-
-    run = functools.partial(_run_task, _planned(row, planned), planned, current, port, reading, alone)
+    def of(records: Sequence[Record]) -> Plan:
+        return plan_map(current, task, RecordSet([located(r, reading.dataset) for r in records]), bind)
 
     def run_all() -> Ran:
-        ran, answers = run()
+        reads = replace(reading, records=tuple(r for r in reading.records if r.id not in unread))
+        ran, answers = _run_task(_Attempts(_planned(row, planned), current, port, reads, of), planned)
         return ran, {r.id: unread.get(r.id) or answers[r.id] for r in reading.records}
 
     return run_all
@@ -460,25 +464,24 @@ def _refused(row: ToolRow, refusal: str, reading: Reading) -> Ran:
 
 @dataclass(frozen=True)
 class _Tried:
-    """A run that ended: its results, the error that ended it, and whether it was ended for its stopped calls."""
+    """A run that ended: its results, the error that ended it, and why its tool was given up."""
 
     results: ResultSet
     error: BaseException | None = None
-    ended: bool = False
+    ended: str = ""
 
 
-def _wait(run: Run, planned: Plan, reading: Reading) -> bool:
-    """Wait for `run`; under a time limit cancel it once `end_after` of its calls were stopped, and return whether."""
-    profile = None if reading.time_limit_s is None else planned.execution
+def _wait(run: Run, planned: Plan, reading: Reading) -> str:
+    """Wait for `run`, cancelling it once its tool is given up (`_given_up`), and return why, empty when it was not."""
+    profile = None if reading.end_after is None else planned.execution
     while profile is not None and not run.wait(profile.pool.event_poll_s).done:
-        failed = [e.failure for e in terminal_events(run.events()).values() if e.failure is not None]
-        if sum(f.type in STOPPED_TYPES for f in failed) >= reading.end_after:
+        if why := _given_up((e.failure for e in terminal_events(run.events(own=True)).values()), reading):
             run.cancel()
             with contextlib.suppress(RunCancelled):
                 run.wait()
-            return True
+            return why
     run.wait()  # its events can say it is done before it has ended
-    return False
+    return ""
 
 
 def _tried(planned: Plan, current: Session, reading: Reading) -> _Tried:
@@ -487,7 +490,7 @@ def _tried(planned: Plan, current: Session, reading: Reading) -> _Tried:
     Raises:
         Refused: the run was refused as a whole, before a recording was tried.
     """
-    run = planned.run(current.pool, store=current.store)
+    run = start_run(planned, current.pool, store=current.store, run_root=reading.run_root)
     try:
         ended = _wait(run, planned, reading)
     except KeyboardInterrupt:
@@ -495,46 +498,71 @@ def _tried(planned: Plan, current: Session, reading: Reading) -> _Tried:
     except BaseException as error:  # noqa: BLE001 - what the run finished is kept
         if isinstance(error, (*REFUSALS, Refused)) and not isinstance(error, QueueHeld):
             raise
-        return _Tried(run.results(), error)
-    return _Tried(run.results(), ended=ended)
+        return _Tried(run.results(own=True), error)
+    return _Tried(run.results(own=True), ended=ended)
 
 
-def _run_task(  # noqa: PLR0913 - the plan of all its recordings, and how to plan one
-    row: ToolRow,
-    planned: Plan,
-    current: Session,
-    port: str | None,
-    reading: Reading,
-    alone: Callable[[Record], Plan],
-) -> Ran:
-    """Run a task, then each recording a held queue kept from an end on its own, so that one stops no other."""
+@dataclass
+class _Attempts:
+    """The runs of one task: how it was run so far, its answers, and whether the pool is `renewed` for the next run."""
+
+    row: ToolRow
+    current: Session
+    port: str | None
+    reading: Reading
+    plan: Callable[[Sequence[Record]], Plan]
+    answers: dict[str, Answer] = field(default_factory=dict)
+    renewed: bool = False
+
+    def run(self, records: Sequence[Record], planned: Plan) -> None:
+        """Run `planned`, the task on `records`, and again by halves those that an error kept from an end.
+
+        One recording can break the task for the others, so an error is a recording's only when it was run by itself, on
+        a new pool.
+        """
+        tried = _tried(planned, self.current, self.reading)
+        row, given = _read(self.row, tried, self.port, self.reading)
+        self.row = _together(self.row, row)
+        self.answers |= given
+        held = [r for r in records if given[r.id].held]
+        alone, self.renewed = self.renewed and len(records) == 1, bool(held)
+        if held and not alone:
+            half = (len(held) + 1) // 2
+            self.again(held[:half])
+            self.again(held[half:])
+
+    def again(self, records: Sequence[Record]) -> None:
+        """Run the task on `records` on a new pool, unless it was given up; one that was given is not replaced."""
+        if not records:
+            return
+        why = _given_up((a.fault for a in self.answers.values()), self.reading)
+        if not why and self.current.pool is not None:
+            why = "a recording ended the tool's worker, and the pool that was given holds the tool since"
+        if why:
+            self.answers |= {r.id: replace(self.answers[r.id], none="not_run", reason=why) for r in records}
+            return
+        try:
+            self.run(records, self.plan(records))
+        except KeyboardInterrupt:
+            raise
+        except BaseException as error:  # noqa: BLE001 - these recordings' error stops no others
+            fault = FaultRecord.from_exception(error)
+            self.answers |= {r.id: Answer(none="failed", fault=fault) for r in records}
+
+
+def _run_task(attempts: _Attempts, planned: Plan) -> Ran:
+    """Run a task on every recording, and again on those an error of another recording kept from an end."""
+    records = attempts.reading.records
     try:
-        row, answers = _read(row, _tried(planned, current, reading), port, reading)
+        attempts.run(records, planned)
     except KeyboardInterrupt:
         raise
     except (*REFUSALS, Refused) as error:
-        return _refused(row, _message(error), reading)
+        return _refused(attempts.row, _message(error), attempts.reading)
     except BaseException as error:  # noqa: BLE001 - this tool's run stops no other tool
         fault = FaultRecord.from_exception(error)
-        return row, {r.id: Answer(none="failed", fault=fault) for r in reading.records}
-    waiting = [r for r in reading.records if r.id in answers and answers[r.id].held] if len(answers) > 1 else []
-    worked = any(not a.held for a in answers.values())
-    held, stops = 0, sum(map(was_stopped, answers.values()))
-    for record in waiting:
-        if stops >= reading.end_after or (held >= reading.end_after and not worked):
-            answers[record.id] = _ended(reading, stopped=stops >= reading.end_after)
-            continue
-        try:
-            one, given = _read(row, _tried(alone(record), current, reading), port, reading)
-            row = _together(row, one)
-        except KeyboardInterrupt:
-            raise
-        except BaseException as error:  # noqa: BLE001 - one recording's error stops no other recording
-            given = {record.id: Answer(none="failed", fault=FaultRecord.from_exception(error))}
-        answers |= given
-        held, stops = held + given[record.id].held, stops + was_stopped(given[record.id])
-        worked = worked or not given[record.id].held
-    return row, answers
+        return attempts.row, {r.id: Answer(none="failed", fault=fault) for r in records}
+    return attempts.row, attempts.answers
 
 
 def _read(row: ToolRow, tried: _Tried, port: str | None, reading: Reading) -> Ran:
@@ -544,11 +572,13 @@ def _read(row: ToolRow, tried: _Tried, port: str | None, reading: Reading) -> Ra
     answers = {record.id: _answer(functools.partial(_output, given, port), reading) for record, given in results}
     for name, answer in answers.items():
         if answer.none == "not_run" and tried.ended:
-            answers[name] = _ended(reading, stopped=True)
+            answers[name] = Answer(none="not_run", reason=tried.ended)
         elif answer.none == "not_run" and isinstance(error, QueueHeld):
-            answers[name] = Answer(none="failed", fault=error.cause, held=True)
+            answers[name] = Answer(none="failed", fault=error.cause, held=error.of_call)
         elif answer.none == "not_run" and error is not None:
             answers[name] = Answer(none="failed", fault=FaultRecord.from_exception(error))
+        elif answer.fault is not None and answer.fault.type in STOPPED_TYPES:
+            answers[name] = replace(answer, stopped=True)
     return _with_time(
         replace(row, reused=0, computed=0, compute_s=None, device_peak_bytes=None), results, results.run, answers
     )
@@ -575,7 +605,7 @@ def _output(given: Output | FaultRecord | NotRun, port: str | None) -> object:
 
 def _with_time(row: ToolRow, results: ResultSet, run: Run, answers: Mapping[str, Answer]) -> Ran:
     """Return `row` with how many outputs were computed or reused and what that took, and each answer with its time."""
-    events = run.events()
+    events = run.events(own=True)
     ended = {element: event.kind for (_, element), event in terminal_events(events).items()}
     worked: dict[str, tuple[datetime, datetime]] = {}
     reused = 0

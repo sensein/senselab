@@ -2741,12 +2741,6 @@ page states it, and the print shows the part of the errors, and of a difference,
 at most 1e-10 over a million of them, and two people's equal values can differ in the last digits. Two rates that really differ are
 further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words of a person.
 
-### end_after
-
-Three calls that each ran into the time limit, or three recordings that each broke a task which answered none, cost the most a check should
-spend on a tool that does not work here, and are enough to look into. A task that answered one recording is not ended for its errors, so a
-few it breaks on hide no other. Chosen, not measured.
-
 ### better
 
 What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric that is
@@ -2770,6 +2764,12 @@ None of these decides whether a tool is accurate. They choose what is tried and 
 
 The longest generated recording is 300 s, so a tool three times slower than the recording still ends. Chosen, not measured; set it
 for a slower tool or longer recordings.
+
+### end_after
+
+Three calls that each ran into the time limit, or lost their worker, cost the most a check should spend on a tool that does not work here,
+and are enough to look into. Other errors do not count: they are quick, and a tool that needs two channels breaks on every recording with
+one. Chosen, not measured.
 
 ### timeout_grace_s
 

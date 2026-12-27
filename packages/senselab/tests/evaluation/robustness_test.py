@@ -241,7 +241,11 @@ def test_a_tool_that_keeps_running_into_the_limit_is_ended_and_the_next_one_runs
     settings = CheckSettings(time_limit_s=0.05, end_after=2)
     result = check_robustness({"loops": loops, "fine": lambda text: text}, RECORDINGS, settings)
     assert [i.status for i in result.items] == ["stopped", "stopped", "not_run", "ran", "ran", "ran"]
-    assert calls == ["one", "two"] and "stopped it 2 times" in str(result)
+    assert calls == ["one", "two"] and "given up, as the time limit stopped it 2 times" in str(result)
+    header, *_ = text = str(result).split("\n\n")[1].splitlines()
+    assert "too slow" in header and "not tried" in header and "same on 2nd run" in header
+    assert "too slow: the time limit of 0.05 s passed; not tried: it was given up" in text[-1]
+    assert "refused:" not in text[-1] and "too slow: stopped after the time limit of 0.05 s" in str(result)
 
 
 def test_your_own_conditions_and_a_kept_directory(tmp_path: Path) -> None:
