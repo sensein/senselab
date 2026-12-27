@@ -1,6 +1,7 @@
 """What two outputs differ by, whatever their type, and the numbers and times one holds."""
 
 import wave
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -107,7 +108,7 @@ def test_an_output_of_every_type_a_task_gives_is_read(port: str) -> None:
         assert all(isinstance(column, Column) for column in columns(value))
 
 
-def _checked(values: list[Any]) -> list[CheckRow]:
+def _checked(values: list[Any]) -> Sequence[CheckRow]:
     """The rows of a check of one tool for each of `values`, which it gives for every recording."""
     recordings = sl.Dataset.from_mapping({"one": {"payload": 1}})
     tools = {f"tool {i}": lambda payload, value=value: value for i, value in enumerate(values)}
