@@ -250,7 +250,7 @@ def test_fcpe_checks_the_file_and_the_digest_its_companion_names(
         built.append(device)
         return SimpleNamespace(get_mel_config=lambda: {"hop_size": 160}, get_model_sr=lambda: pr.EXPECTED_RATE)
 
-    installed = SimpleNamespace(origin=str(package / "__init__.py"))
+    installed = SimpleNamespace(submodule_search_locations=[str(package)])
     library = SimpleNamespace(__spec__=installed, spawn_bundled_infer_model=build)
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "torchfcpe", library)

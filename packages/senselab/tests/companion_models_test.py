@@ -181,7 +181,7 @@ def test_a_worker_refuses_a_companion_that_is_missing_or_not_pinned(companions: 
 def test_a_packaged_companion_is_checked_without_importing_its_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A file of another sha256 is refused, naming both digests, and so is a package that is not installed."""
+    """A file of another sha256 is refused, naming both digests, and so is one that no package holds."""
     package = tmp_path / "packaged_model"
     (package / "data").mkdir(parents=True)
     (package / "__init__.py").write_text("raise AssertionError('imported')")
@@ -192,5 +192,8 @@ def test_a_packaged_companion_is_checked_without_importing_its_package(
     check_packaged(named)
     with pytest.raises(ValueError, match=rf"w\.model has sha256 {found}, not the pinned {other}"):
         check_packaged(named | {"identity": other})
-    with pytest.raises(ValueError, match="no package of absent==1/absent_model/w.model is installed"):
-        check_packaged({"id": "absent==1/absent_model/w.model", "identity": found})
+    (package / "__init__.py").unlink()
+    check_packaged(named)
+    for absent in ("absent==1/absent_model/w.model", "packaged-model==1/packaged_model/w.model"):
+        with pytest.raises(ValueError, match=f"no installed package holds {absent}"):
+            check_packaged({"id": absent, "identity": found})

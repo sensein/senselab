@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from senselab.audio.tasks.forced_alignment.qwen_aligner import SPLITTER
+from packaged_splitter_fixture import install_splitter, splitter_pinned
 from senselab.audio.tasks.speech_to_text import crisperwhisper, huggingface, qwen_asr
 from senselab.text.tasks.pii_spans import transformers as pii
 from senselab_core.testing.workers import fake_parameters
@@ -76,7 +76,7 @@ def libraries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Libraries:
         "crisperwhisper": {"CrisperWhisperModel": made.crisper},
         "crisperwhisper.converter": {"ensure_ct2_model": None},
     }
-    monkeypatch.setattr(qwen_asr, "check_packaged", lambda _: None)
+    install_splitter(tmp_path / "installed", monkeypatch)
     for name, attributes in named.items():
         monkeypatch.setitem(sys.modules, name, SimpleNamespace(**attributes))
     (tmp_path / "preprocessor_config.json").write_text('{"chunk_length": 30}')
@@ -90,7 +90,7 @@ def _init(dtype: str) -> dict[str, Any]:
 
 
 def _qwen(dtype: str) -> None:
-    qwen_asr.load(_init(dtype) | {"companions": {qwen_asr.ALIGNER: MODEL, SPLITTER: MODEL}})
+    qwen_asr.load(_init(dtype) | {"companions": splitter_pinned({qwen_asr.ALIGNER: MODEL})})
 
 
 def _aligner(dtype: str) -> None:

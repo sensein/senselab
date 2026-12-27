@@ -132,13 +132,14 @@ def check_packaged(companion: Mapping[str, str]) -> None:
     """Raise unless the installed file that `companion` (`init_companion`) names is the pinned one, importing nothing.
 
     Raises:
-        ValueError: the file's package is not installed, or its sha256 is another; the message names both digests.
+        ValueError: no installed package holds the file, or its sha256 is another; the message names both digests.
     """
-    inside = companion["id"].partition("/")[2]
-    spec = importlib.util.find_spec(inside.partition("/")[0])
-    if spec is None or spec.origin is None:
-        raise ValueError(f"no package of {companion['id']} is installed")
-    path = Path(spec.origin).parents[1] / inside
+    package, _, inside = companion["id"].partition("/")[2].partition("/")
+    spec = importlib.util.find_spec(package)
+    folders = [] if spec is None else spec.submodule_search_locations or []
+    path = next((path for folder in folders if (path := Path(folder, inside)).is_file()), None)
+    if path is None:
+        raise ValueError(f"no installed package holds {companion['id']}")
     found = hashlib.sha256(path.read_bytes()).hexdigest()
     if found != companion["identity"]:
         raise ValueError(f"{path.name} has sha256 {found}, not the pinned {companion['identity']}")
