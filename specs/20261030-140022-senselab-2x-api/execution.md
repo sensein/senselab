@@ -1090,3 +1090,15 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   without Slurm, are not checked.
 - **Why not in the substrate's `can_start`.** Placement asks it too, and a class that cannot start makes a job
   `Unplaceable`, a failure of the job. Here the jobs have not failed.
+
+## Amendment 2026-12-27: answers of the default event finder that cannot be read (#1020)
+
+- The default backend of `video.localize_events` gives such a window an empty result. It is the fixed comparison for
+  other work, so its events, version and stored results stay as they are. The report reads what each stored result
+  already has: the count `unparsed` of its validation note. Runs made before the report can therefore be read too.
+- `senselab.pipelines.localize_events.unread_windows(results)` finds the task's jobs in a run, plain or in any
+  pipeline, and gives the record, the window's times (from the `extents` of the `signal.crop` step it is mapped over)
+  and how many answers could not be read. One small file is read per window.
+- `senselab.run`, `senselab.resume` and `.map` warn once at the end with the number and that call. A report that nobody
+  is told about helps nobody. A run started with `Plan.run` and a single call of the task do not warn.
+- No other task keeps an `unparsed` count, so the report is for this one.

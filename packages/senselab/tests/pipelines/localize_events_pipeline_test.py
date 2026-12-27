@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import canned_events_fixture
+import canned_unread_fixture
 import pytest
 from senselab.pipelines import localize_events
 from senselab.signal.tasks import channels as channels_worker
@@ -24,7 +25,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import synth
 from senselab_core.testing.synth_video import scratch_directory, synth_video
 from senselab_worker.units import NS_PER_S
-from silent_run_fixture import run_silent
+from silent_run_fixture import run_silent, silent_recording
 from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
@@ -38,6 +39,19 @@ GPU_HOST = HardwareInfo(
     platform="linux-x86_64",
 )
 """A host with one GPU, so the cuda backend places; planning starts no worker."""
+CANNED: dict[str, dict[str, Any]] = {
+    **canned_events_fixture.STEPS,
+    "video.standardize": {},
+    "video.localize_events": {
+        "models": (localize_worker.QWEN3_OMNI,),
+        "params": VllmParams,
+        "precision": {"cpu": "float32"},
+        "name": "vllm",
+        "stack": "vllm",
+        "reads_clips": True,
+    },
+}
+"""The steps a canned worker does, with what their backends declare."""
 PYAV = {"signal.windows": ["pyav"], "signal.crop": ["pyav"]}
 """The stack preferences under which windows and crop cut a video."""
 
@@ -246,13 +260,48 @@ def test_a_silent_video_runs_through_the_pool(
     At 25 pictures a second the stub engine refuses every window as too long, and `failed` holds them.
     """
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    model = {"models": (localize_worker.QWEN3_OMNI,), "params": VllmParams, "precision": {"cpu": "float32"}}
-    named = {"name": "vllm", "stack": "vllm", "reads_clips": True}
-    canned = {**canned_events_fixture.STEPS, "video.standardize": {}, "video.localize_events": {**model, **named}}
     built = localize_events.build(_config(length_s=1.0, hop_s=1.0, fps=fps))
-    found = run_silent(built, ("segments", "failed"), tmp_path, canned_events_fixture.__name__, canned)
+    found = run_silent(built, ("segments", "failed"), tmp_path, canned_events_fixture.__name__, CANNED)
     segments, missing = found["segments"], found["failed"]
     assert isinstance(missing, Intervals)
     assert list(zip(missing.start_ns.tolist(), missing.end_ns.tolist(), strict=True)) == failed
     assert missing.label.tolist() == ["content:too-long"] * len(failed)
     assert isinstance(segments, Absent) if failed else isinstance(segments, Intervals) and segments.start_ns.size > 0
+
+
+@pytest.mark.logic
+def test_a_window_whose_answer_could_not_be_read_is_told(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run, and its resume from what is stored, warns once with the number of such windows and the call for them."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    built = localize_events.build(_config(length_s=1.0, hop_s=1.0, fps="5"))
+    worker = canned_unread_fixture.__name__
+    with silent_recording(built, ("segments", "failed"), tmp_path, worker, CANNED) as (pipeline, records):
+        first = sl.run(pipeline, records)
+        assert first.run is not None
+        again = sl.resume(first.run)
+    said = [r.getMessage() for r in caplog.records if "could not be read" in r.getMessage()]
+    assert len(said) == 2 and all("1 window had" in s and "unread_windows(results)" in s for s in said)
+    for results in (first, again):
+        assert not results.failures
+        [window] = localize_events.unread_windows(results)
+        assert window == localize_events.UnreadWindow("a", NS_PER_S, 2 * NS_PER_S, answers=1)
+    assert again.run is not None
+    events = again.run.events()
+    latest = max(e.ordinal for e in events)
+    assert {e.kind for e in events if e.ordinal == latest and e.output is not None} == {"cache_hit"}
+
+
+@pytest.mark.logic
+def test_a_run_whose_answers_were_all_read_says_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """No warning, and no window."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    built = localize_events.build(_config(length_s=1.0, hop_s=1.0, fps="5"))
+    worker = canned_events_fixture.__name__
+    with silent_recording(built, ("segments", "failed"), tmp_path, worker, CANNED) as (pipeline, records):
+        results = sl.run(pipeline, records)
+    assert not results.failures and localize_events.unread_windows(results) == []
+    assert not any("could not be read" in r.getMessage() for r in caplog.records)

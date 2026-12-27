@@ -47,7 +47,7 @@ from senselab_core.runtime.execution.events import (
 )
 from senselab_core.runtime.execution.executor import EntryAddress, QueueHeld, RunCancelled
 from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
-from senselab_core.runtime.execution.results import ResultSet, read_results
+from senselab_core.runtime.execution.results import JobReader, ResultSet, read_results
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
@@ -584,6 +584,10 @@ class Run:
             FileNotFoundError: the run has no `plan.json`.
         """
         return read_results(self.plan, self.events(own=own), self._read, self)
+
+    def jobs(self) -> JobReader:
+        """Return a reader of what each job of the run gave, graph output or not. The events are read now."""
+        return JobReader(self.plan.graph, self.events(), self._read, self.plan.groups)
 
     def store(self) -> Any:  # noqa: ANN401 - a PortableStore; pydra is imported only here
         """Return the result store the run's results are read from, opened once."""

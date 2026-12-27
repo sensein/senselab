@@ -1,6 +1,7 @@
 """The facade: `plan`, `run`, `resume`, `use`, `Dataset` and the `.map` of a configured task, over the runtime."""
 
 import contextvars
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -26,6 +27,8 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
 from senselab._api.call import ApiError, ConfiguredTask, reraise
+
+logger = logging.getLogger("senselab")
 
 __all__ = [
     "Dataset",
@@ -212,9 +215,28 @@ def plan_on(
 
 def results_on(current: Session, planned: Plan) -> ResultSet:
     """Run `planned` on the pool and store of `current`, wait and return its results."""
-    started = planned.run(current.pool, store=current.store)
+    return _ended(planned.run(current.pool, store=current.store))
+
+
+def _ended(started: Run) -> ResultSet:
+    """Wait for `started` and return its results; log how many windows had an answer that could not be read."""
+    from senselab.pipelines.localize_events import unread_windows  # noqa: PLC0415 - it imports senselab
+
     started.wait()
-    return started.results()
+    results = started.results()
+    try:
+        unread = len(unread_windows(results))
+    except (OSError, ValueError) as err:
+        logger.warning("the answers that could not be read were not counted: %s", err)
+        return results
+    if unread:
+        logger.warning(
+            "%d %s an answer of the model that could not be read, so events in it may be missing; "
+            "senselab.pipelines.localize_events.unread_windows(results) names each",
+            unread,
+            "window had" if unread == 1 else "windows had",
+        )
+    return results
 
 
 def run(
@@ -257,8 +279,7 @@ def resume(
         placement=placement,
         placement_hook=placement_hook,
     )
-    started.wait()
-    return started.results()
+    return _ended(started)
 
 
 def plan_map(current: Session, task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> Plan:
