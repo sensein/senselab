@@ -319,6 +319,13 @@ derived by one function (`torch_build(index_url)`, the index URL's last path seg
 `other`), which the measures and a worker's ready mark use too. The index URL stays in the process environment and the
 operator log. The context fingerprint is `context@5`; stored contexts are `execution-context@4.0` under `store@6/`.
 
+## Amendment 2026-12-27: the companion models are in the key (#868)
+
+`CallIdentity` has `companion_models`: by role, the `ModelIdentity` of each model that the backend loads by itself for the
+call's params (`BackendSpec.companions_for`). It is left out of the digest when it is empty, so the key of a backend without
+companions is what it was. Stored contexts are `execution-context@4.1`, whose `companions` is None in an older record; the
+context fingerprint does not hold them.
+
 ## Amendment 2026-11-11: the equivalence table is a group's file (Phase 3 Task 24-6)
 
 `runtime/data/equivalence.yaml` is no longer package data. The table holds classes measured on one group's resources
