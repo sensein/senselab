@@ -10,6 +10,7 @@ from senselab_core.kernel.graph import INPUT, Graph, LeafGraph, split
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import ITEM_ID, TaskCall, bind_input, bind_shared, is_json, refuse_absent
 from senselab_core.runtime.datasets import record_bind, sourced_manifest
+from senselab_core.runtime.execution.graph_inputs import GraphInputs
 
 
 class RecordBinding(ValueError):
@@ -54,16 +55,16 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     bind: Mapping[str, str],
     inputs: Mapping[str, object],
     accepting: Collection[str],
-) -> tuple[InputManifest, dict[str, Any], dict[InputIdentity, object], dict[str, str]]:
+) -> tuple[InputManifest, dict[str, Any], GraphInputs, dict[str, str]]:
     """Return the records' manifest, the sources its inputs are read from, the live values and the resolved bind.
 
     The sources are `{"rows": [{port: source}], "shared": {port: source}}`, a row per manifest row and the broadcast
-    inputs once (`_source`); the live values are those of the `{"memory": <identity>}` sources, by identity. Over a
+    inputs once (`_source`); the live values are those of the sources in memory. Over a
     dataset each row holds its record's identity for every record-bound input and the broadcast identity of every
     other input. The resolved bind is `bind` with any automatic binding added (`record_bind`). `accepting` names the
     graph inputs that may be an `Absent` (`accepting_inputs`).
     """
-    live: dict[InputIdentity, object] = {}
+    live = GraphInputs()
     if dataset is not None:
         if call is not None and call.inputs:
             raise ValueError("a call planned over a dataset takes its inputs from the records; it gives none itself")
@@ -82,7 +83,7 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
         manifest = InputManifest(
             rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)
         )
-        sources = {port: _source(inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
+        sources = {port: _source(inputs[port], None, port, held, live) for port, held in bound.items()}
         return manifest, {"rows": rows, "shared": sources}, live, bind
     if bind or inputs:
         raise ValueError("bind and inputs name the inputs of a graph over a dataset; there is no dataset")
@@ -93,18 +94,16 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     return _call_manifest(call, spec)
 
 
-def _call_manifest(
-    call: TaskCall, spec: TaskSpec
-) -> tuple[InputManifest, dict[str, Any], dict[InputIdentity, object], dict[str, str]]:
+def _call_manifest(call: TaskCall, spec: TaskSpec) -> tuple[InputManifest, dict[str, Any], GraphInputs, dict[str, str]]:
     """Return what `bind_manifest` does for a call on its own inputs."""
     if set(call.inputs) != set(spec.inputs):
         raise ValueError(f"{call.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(call.inputs)}")
     bound = {port: bind_input(port, spec.inputs[port], value) for port, value in call.inputs.items()}
     refuse_absent({port: value for port, (_, value, _) in bound.items()}, spec.accepting)
-    live: dict[InputIdentity, object] = {}
+    live = GraphInputs()
     identities = {port: identity for port, (identity, _, _) in bound.items()}
     manifest = InputManifest(rows=(ManifestRow(id=ITEM_ID, entities={}, inputs=identities),))
-    row = {port: _source(call.inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
+    row = {port: _source(call.inputs[port], ITEM_ID, port, held, live) for port, held in bound.items()}
     return manifest, {"rows": [row], "shared": {}}, live, {}
 
 
@@ -119,15 +118,18 @@ def accepting_inputs(leaves: LeafGraph, specs: Mapping[str, TaskSpec]) -> set[st
     return set(leaves.inputs) - refused
 
 
-def _source(given: object, identity: InputIdentity, value: object, live: dict[InputIdentity, object]) -> object:
-    """Return what an input given as `given` is read from.
+def _source(
+    given: object, record: str | None, port: str, bound: tuple[InputIdentity, object, str | None], live: GraphInputs
+) -> object:
+    """Return what input `port` of `record`, given as `given` and `bound` (`bind_input`), is read from.
 
-    That is its path as text or its JSON value; any other object is `{"memory": identity}`, its bound `value` added to
-    `live`.
+    That is its path as text or its JSON value; any other object is held in `live`, and is read from there
+    (`GraphInputs.source`).
     """
     if isinstance(given, os.PathLike):
         return os.fspath(given)
     if is_json(given):
         return given
-    live[identity] = value
-    return {"memory": identity}
+    identity, value, _ = bound
+    live.add(record, port, identity, value)
+    return live.source(record, port, identity)

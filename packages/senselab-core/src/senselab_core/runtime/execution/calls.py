@@ -10,7 +10,7 @@ from senselab_core.runtime.execution.fragments import check_version, fragment_jo
 from senselab_core.runtime.execution.lineage import given_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
 from senselab_core.runtime.execution.results import NotRun, Output
-from senselab_core.runtime.execution.run import start
+from senselab_core.runtime.execution.run import bind_sources, start
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 
@@ -73,7 +73,7 @@ def call(
     )
     run_config = config or RunConfig()
     placed = plan(bound_call, config=run_config, execution=profile or ExecutionProfile.load(), session=session)
-    held = dict(bound.values())
+    held = bind_sources(placed)
     run = start(placed, session, values=held)
     run.wait()
     [(_, given)] = list(run.results())

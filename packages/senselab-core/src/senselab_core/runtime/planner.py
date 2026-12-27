@@ -41,7 +41,7 @@ from senselab_core.kernel.graph import (
     validate,
     walk,
 )
-from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
+from senselab_core.kernel.identity import ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
@@ -56,6 +56,7 @@ from senselab_core.runtime.call import (
     pin_model,
 )
 from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.execution.graph_inputs import GraphInputs
 from senselab_core.runtime.explain import (
     NodeSized,
     class_needs,
@@ -434,7 +435,7 @@ class Resolved:
     logical: LogicalPlan
     manifest: InputManifest
     sources: Mapping[str, Any]
-    live: Mapping[InputIdentity, object]
+    live: GraphInputs
     slice_values: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
@@ -550,7 +551,7 @@ class _Reading:
     source: MeasureSource
     store: Any
     work: Path
-    bound: Mapping[InputIdentity, object] | None
+    bound: GraphInputs | None
     unbound: str
     resolver: Any
     resolve: "Callable[[str], MeasureUnit | Unresolved]"
@@ -613,7 +614,7 @@ class Plan:
     execution: ExecutionProfile | None = field(default=None, compare=False, repr=False)
     config: RunConfig | None = field(default=None, compare=False, repr=False)
     sources: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
-    live: Mapping[InputIdentity, object] = field(default_factory=dict, compare=False, repr=False)
+    live: GraphInputs = field(default_factory=GraphInputs, compare=False, repr=False)
     slice_values: Mapping[str, Mapping[str, Any]] = field(default_factory=dict, compare=False, repr=False)
     overrides: Mapping[str, PlacementValues] = field(default_factory=dict, compare=False, repr=False)
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)
@@ -676,7 +677,7 @@ class Plan:
         lengths: Mapping[str, LengthProfile] | None = None,
         hardware: HardwareInfo | None = None,
         store: Path | None = None,
-        values: Mapping[InputIdentity, object] | None = None,
+        values: GraphInputs | None = None,
         root: Path | None = None,
     ) -> str:
         """Return, per node, the backend, stack, env, device, batch, resource class, partition, licenses and reason.
@@ -746,7 +747,7 @@ class Plan:
         measures: MeasureSource | None,
         units: "Callable[[str], MeasureUnit | Unresolved] | None",
         hardware: HardwareInfo | None,
-        values: Mapping[InputIdentity, object] | None,
+        values: GraphInputs | None,
         roots: tuple[Path | None, Path | None],
     ) -> "_Reading":
         """Return what `explain` and `placement_request` read a plan against: measures, inputs, store and units.
@@ -857,7 +858,7 @@ class Plan:
         lengths: Mapping[str, LengthProfile] | None = None,
         hardware: HardwareInfo | None = None,
         store: Path | None = None,
-        values: Mapping[InputIdentity, object] | None = None,
+        values: GraphInputs | None = None,
         root: Path | None = None,
     ) -> PlacementRequest:
         """Return what each resource class of this plan needs, as `placement-request@1.0`: the figures `explain` prints.

@@ -25,6 +25,7 @@ from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import bind_input, naming, refuse_absent
+from senselab_core.runtime.execution.graph_inputs import GraphInputs
 from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.storage import publish
 
@@ -444,11 +445,11 @@ def sourced_manifest(
     *,
     bind: Mapping[str, str] | None = None,
     accepting: Collection[str] = (),
-) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
+) -> tuple[InputManifest, list[dict[str, object]], GraphInputs]:
     """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
     A source is what `bind_input` reads the input from: the file's path as text, or the JSON value; an input held in
-    memory is `{"memory": <identity>}`, its value the live value of that identity.
+    memory is read from the live values (`GraphInputs.source`).
 
     Each port binds to the record input of the same name; `bind[port]` names another input instead (for a layout, a
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
@@ -462,7 +463,7 @@ def sourced_manifest(
     chosen = record_bind(dataset, ports, bind)
     rows = []
     sources: list[dict[str, object]] = []
-    live: dict[InputIdentity, object] = {}
+    live = GraphInputs()
     for record in dataset.records():
         identities: dict[str, InputIdentity] = {}
         read: dict[str, object] = {}
@@ -484,7 +485,8 @@ def sourced_manifest(
                 refuse_absent({port: bound}, accepting)
             identities[port], read[port] = identity, value
             if isinstance(ref, HeldInput):
-                live[identity], read[port] = bound, {"memory": identity}
+                live.add(record.id, port, identity, bound)
+                read[port] = live.source(record.id, port, identity)
         rows.append(ManifestRow(id=record.id, entities=record.entities, inputs=identities))
         sources.append(read)
     return InputManifest(rows=tuple(rows)), sources, live

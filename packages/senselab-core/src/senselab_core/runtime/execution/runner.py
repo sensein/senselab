@@ -37,7 +37,7 @@ from senselab_core.kernel.graph import (
     node_splits,
     order,
 )
-from senselab_core.kernel.identity import InputIdentity, ReusePolicy
+from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.kernel.rounds import at_round, loop_round, round_of
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import EnvHandle
@@ -75,6 +75,7 @@ from senselab_core.runtime.execution.fragments import (
     node_call,
     node_fragment,
 )
+from senselab_core.runtime.execution.graph_inputs import GraphInputs
 from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale
 from senselab_core.runtime.execution.lineage import DroppedRead, read_records
 from senselab_core.runtime.execution.nodes import (
@@ -466,7 +467,7 @@ class _Driver:
     def __init__(  # noqa: PLR0913 - the run's parts
         self,
         placed: Plan,
-        values: Mapping[InputIdentity, object],
+        values: GraphInputs,
         session: PoolSession,
         run: RunConfig,
         store: "SenselabStore",
@@ -1024,7 +1025,7 @@ def keyed_lock_fault(job: JobRef, task: object, env: EnvHandle) -> FaultRecord |
 def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     fragment: PlanFragment,
     placed: Plan,
-    values: Mapping[InputIdentity, object],
+    values: GraphInputs,
     run: RunConfig,
     session: PoolSession,
     attempt: str,
@@ -1113,7 +1114,7 @@ class PydraRunner:
         placed: Plan,
         session: PoolSession,
         *,
-        values: Mapping[InputIdentity, object],
+        values: GraphInputs,
         events: EventLog,
         store: SenselabStore | None = None,
         cancel: threading.Event | None = None,
@@ -1147,7 +1148,7 @@ class PydraRunner:
         self,
         placed: Plan,
         session: PoolSession,
-        values: Mapping[InputIdentity, object],
+        values: GraphInputs,
         events: EventLog,
         store: SenselabStore | None,
         cancel: threading.Event | None,
@@ -1188,8 +1189,6 @@ def _outcome(placed: Plan, driver: _Driver) -> RunOutcome:
     )
 
 
-def run_plan(
-    placed: Plan, session: PoolSession, *, values: Mapping[InputIdentity, object], events: EventLog
-) -> RunOutcome:
+def run_plan(placed: Plan, session: PoolSession, *, values: GraphInputs, events: EventLog) -> RunOutcome:
     """Run `placed` on `session` with a `PydraRunner` under the plan's profile."""
     return PydraRunner(profile=placed.execution).run_plan(placed, session, values=values, events=events)

@@ -11,7 +11,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.declare import InconsistentInputs, Registry, TaskSpec
 from senselab_core.kernel.graph import INPUT, Leaf, LeafEdge, group_key, node_splits, order
-from senselab_core.kernel.identity import InputIdentity, gather_identity, is_gather
+from senselab_core.kernel.identity import gather_identity, is_gather
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import AmbiguousClock, ClockFrame
@@ -28,6 +28,7 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     UpstreamRef,
 )
+from senselab_core.runtime.execution.graph_inputs import GraphInputs
 from senselab_core.runtime.execution.job import Job, Upstream
 from senselab_core.runtime.execution.outputs import InputClocks, JobClocks, job_clocks
 from senselab_core.runtime.keys import Call, Placement
@@ -80,8 +81,7 @@ def node_fragment(
     if not set(chosen) <= set(every):
         raise ValueError(f"node {node!r} has elements {every}; {sorted(set(chosen) - set(every))} are not among them")
     rows = placed.manifest.rows
-    axes = node_splits(graph)
-    per_record = axes[leaf][:1] == (INPUT,)
+    axes, per_record = node_splits(graph), _by_record(placed, leaf)
     over = next(n for n in graph.nodes if n.id == leaf).over is not None
     listed = {p for p, e in upstream.items() if e.kind in ("gather", "collect") or (over and _per_record(axes, e))}
     inputs: list[dict[str, str]] = []
@@ -104,6 +104,11 @@ def node_fragment(
         reads=tuple(held_reads) if upstream else (),
         placement=placed.placement.nodes[leaf],
     )
+
+
+def _by_record(placed: Plan, leaf: str) -> bool:
+    """Whether the first index of an element of node `leaf` is that of its record (`node_splits`)."""
+    return node_splits(placed.graph)[leaf][:1] == (INPUT,)
 
 
 def _per_record(axes: Mapping[str, tuple[str, ...]], edge: LeafEdge) -> bool:
@@ -255,7 +260,7 @@ def waits(placed: Plan, node: str) -> bool:
     return gated or any(s != "input" for fed in _feeds(placed, node).values() for s, _ in fed)
 
 
-def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:
+def node_jobs(placed: Plan, node: str, values: GraphInputs) -> list[Job] | None:
     """Return the jobs of `node` of `placed` over the graph-input `values`; None while they wait on an upstream."""
     try:
         fragment = node_fragment(placed, node)
@@ -264,7 +269,7 @@ def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -
         return None
 
 
-def node_decoder(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> str | None | Unresolved:
+def node_decoder(placed: Plan, node: str, values: GraphInputs) -> str | None | Unresolved:
     """Return the decoder the jobs of `node` read their file-backed inputs by; None when none is or they are unknown."""
     jobs = node_jobs(placed, node, values)
     return None if jobs is None else decoder_of(jobs)
@@ -285,9 +290,7 @@ def job_units(job: Job, kind: UnitKind) -> float | None:
     return None if length is None else length / NS_PER_S if kind == "audio_s" else float(length)
 
 
-def fragment_jobs(
-    fragment: PlanFragment, placed: Plan, values: Mapping[InputIdentity, object]
-) -> tuple[list[Job], Placement]:
+def fragment_jobs(fragment: PlanFragment, placed: Plan, values: GraphInputs) -> tuple[list[Job], Placement]:
     """Return the jobs of `fragment` of `placed`, with their graph-input `values` and upstream inputs, and placement.
 
     Each job's clocks are formed from its graph inputs and its reads' references (`job_clocks`); a job they refuse
@@ -300,9 +303,10 @@ def fragment_jobs(
     base = node_call(placed, fragment.node, registry)
     nodes = {n.id: n for n in placed.graph.nodes}
     feeds = _feeds(placed, fragment.node)
+    rows, by_record = placed.manifest.rows, _by_record(placed, round_of(placed.graph, fragment.node)[0])
     jobs = []
     for index, (ref, identities) in enumerate(zip(fragment.jobs, fragment.inputs, strict=True)):
-        held, upstream = {}, {}
+        held, upstream, clocks = {}, {}, {}
         reads = fragment.job_reads(index)
         for port, identity in identities.items():
             if port not in feeds:
@@ -313,24 +317,24 @@ def fragment_jobs(
                         f"{ref} reads input {port!r} from node {feeds[port][0][0]!r}; the fragment says not where"
                     )
                 upstream[port] = _upstream_input(reads[port], identity, feeds[port], nodes, registry)
-            elif identity in values:
-                held[port] = values[identity]
-            else:
+                clocks[port] = _read_clocks(upstream[port])
+                continue
+            given = values.clocks(rows[ref.element[0] if by_record else 0].id, feeds[port][0][1])
+            if identity not in values or given is None:
                 raise ValueError(f"no value is admitted for input {port!r} of {ref}")
+            held[port], clocks[port] = values[identity], given
         call = replace(base, inputs=dict(identities))
-        jobs.append(Job(ref, call, held, _clocks(base.task, held, upstream), upstream))
+        jobs.append(Job(ref, call, held, _clocks(base.task, clocks), upstream))
     return jobs, placement_of_record(fragment.placement, base, registry)
 
 
-def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, Upstream]) -> JobClocks | FaultRecord:
-    """Return a job's clocks from its graph inputs and its reads, or the fault that refuses it (`job_clocks`)."""
-    inputs = {
-        **{p: InputClocks.of_port(v) for p, v in held.items()},
-        **{
-            p: [InputClocks(r.clocks, r.frame, frozenset(r.unbound)) for r in up.refs if isinstance(r, UpstreamRef)]
-            for p, up in upstream.items()
-        },
-    }
+def _read_clocks(up: Upstream) -> list[InputClocks]:
+    """Return the clocks of each value an upstream input reads."""
+    return [InputClocks(r.clocks, r.frame, frozenset(r.unbound)) for r in up.refs if isinstance(r, UpstreamRef)]
+
+
+def _clocks(spec: TaskSpec, inputs: Mapping[str, Sequence[InputClocks]]) -> JobClocks | FaultRecord:
+    """Return a job's clocks from its inputs' by port, or the fault that refuses it (`job_clocks`)."""
     try:
         return job_clocks(spec, inputs)
     except (InconsistentInputs, AmbiguousClock) as exc:

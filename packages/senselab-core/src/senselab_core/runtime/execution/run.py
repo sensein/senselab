@@ -46,6 +46,8 @@ from senselab_core.runtime.execution.events import (
     status_from,
 )
 from senselab_core.runtime.execution.executor import EntryAddress, QueueHeld, RunCancelled
+from senselab_core.runtime.execution.graph_inputs import ANCHORED, GraphInputs, memory_of
+from senselab_core.runtime.execution.outputs import InputClocks
 from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
 from senselab_core.runtime.execution.results import ResultSet, read_results
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
@@ -151,17 +153,27 @@ class ConflictingSources(ValueError, Refused):
 
 
 class InputsUnavailable(ValueError, Refused):
-    """Inputs held in memory by the process that planned the run are not in this one; `missing` is (record, port)."""
+    """Inputs held in memory by the process that planned the run are not in this one.
 
-    def __init__(self, missing: Sequence[tuple[str, str]]) -> None:
+    `missing` is each one's (record, port), and `anchored` those of a recording given a clock or a start of its own.
+    """
+
+    def __init__(self, missing: Sequence[tuple[str, str]], anchored: Sequence[tuple[str, str]] = ()) -> None:
         """Name the records and ports whose inputs are missing."""
-        self.missing = tuple(missing)
-        ports = sorted({port for _, port in self.missing})
-        records = sorted({record for record, _ in self.missing})
+        self.missing, self.anchored = tuple(missing), tuple(anchored)
+        way = "or give them as paths or JSON values (a `wire_form` with its arrays as lists)"
+        if self.anchored:
+            way = (
+                f"with the start or clock that was set in Python on {self._named(self.anchored)}: a file holds neither"
+            )
         super().__init__(
-            f"inputs {ports} of records {records[:5]} were held in memory by the process that planned the run; run the"
-            " plan in that process, or give them as paths or JSON values (a `wire_form` with its arrays as lists)"
+            f"{self._named(self.missing)} were held in memory by the process that planned the run; run the plan in"
+            f" that process, {way}"
         )
+
+    @staticmethod
+    def _named(inputs: Sequence[tuple[str, str]]) -> str:
+        return f"inputs {sorted({p for _, p in inputs})} of records {sorted({r for r, _ in inputs})[:5]}"
 
 
 class SourcesUnrecorded(ValueError, Refused):
@@ -304,13 +316,6 @@ def _slice_values(stored: Mapping[str, Mapping[str, Any]], logical: LogicalPlan)
     return found
 
 
-def _memory(source: object) -> str | None:
-    """Return the identity a `{"memory": <identity>}` source names, None for a path or JSON value."""
-    if isinstance(source, Mapping) and set(source) == {"memory"} and isinstance(source["memory"], str):
-        return source["memory"]
-    return None
-
-
 def port_types(placed: Plan) -> dict[str, str]:
     """Return the type one record gives of each graph input of `placed`: `T` of a `list[T]` a `map` edge reads."""
     mapped = {e.source for e in placed.graph.edges if e.kind == "map"}
@@ -331,59 +336,57 @@ def recorded_sources(placed: Plan) -> tuple[Sequence[Mapping[str, object]], Mapp
     return placed.sources["rows"], placed.sources["shared"]
 
 
-def bind_sources(placed: Plan) -> dict[InputIdentity, object]:
-    """Return the value of each input identity of `placed`, bound from its sources and its live values.
+def bind_sources(placed: Plan) -> GraphInputs:
+    """Return the value and the clocks of each graph input of `placed`, bound from its sources and its live values.
 
     A path or JSON source is bound again (`bind_input`) and must give the identity the manifest holds, so a file
-    changed since planning is refused; a `{"memory": <identity>}` source takes the value `placed.live` holds. Every
-    record is checked before anything is raised.
+    changed since planning is refused; a `{"memory": <identity>}` source takes the value and the clocks `placed.live`
+    holds. Every record is checked before anything is raised.
 
     Raises:
         InputChanged: inputs have another identity than the manifest's, or cannot be read; it names every one, and the
             first `InputUnreadable` is its cause.
-        InputsUnavailable: an input held in memory is not in `placed.live`.
+        InputsUnavailable: an input held in memory is not in `placed.live`, or not its clocks.
         SourcesUnrecorded: the plan records no sources.
     """
     types = port_types(placed)
     rows, shared = recorded_sources(placed)
-    values: dict[InputIdentity, object] = {}
+    values = GraphInputs()
     missing: list[tuple[str, str]] = []
+    anchored: list[tuple[str, str]] = []
     changed: list[tuple[str, str]] = []
     unreadable: list[InputUnreadable] = []
     for row, read in zip(placed.manifest.rows, rows, strict=True):
         for port, expected in row.inputs.items():
-            if port in shared and expected in values:
+            record = None if port in shared else row.id
+            if record is None and values.clocks(record, port) is not None:
                 continue
             source = read[port] if port in read else shared[port]
-            held = _memory(source)
-            if held is not None and held == expected and held not in placed.live:
-                missing.append((row.id, port))
+            held = memory_of(source)
+            if held is not None and held == expected:
+                if not values.take(placed.live, record, port, held):
+                    missing.append((row.id, port))
+                    anchored += [(row.id, port)] if ANCHORED in cast("Mapping[str, object]", source) else []
                 continue
-            bound = _bound(port, types[port], source, placed.live, port in shared) if held in (None, expected) else None
+            bound = None if held is not None else _bound(port, types[port], source, port in shared)
             if isinstance(bound, InputUnreadable):
                 unreadable.append(bound)
             if not isinstance(bound, tuple) or bound[0] != expected:
                 changed.append((row.id, port))
                 continue
-            values[expected] = bound[1]
+            values.add(record, port, expected, bound[1])
     if changed:
         raise InputChanged(changed) from next(iter(unreadable), None)
     if missing:
-        raise InputsUnavailable(missing)
+        raise InputsUnavailable(missing, anchored)
     return values
 
 
-def _bound(
-    port: str, kind: str, source: object, live: Mapping[InputIdentity, object], shared: bool
-) -> tuple[str, object] | InputUnreadable:
+def _bound(port: str, kind: str, source: object, shared: bool) -> tuple[str, object] | InputUnreadable:
     """Return the identity and value of an input read from `source`, else why its file cannot be read.
 
-    A `{"memory": <identity>}` source is that identity's value in `live`, which holds it; a `shared` input is bound by
-    `bind_shared`.
+    A `shared` input is bound by `bind_shared`.
     """
-    held = _memory(source)
-    if held is not None:
-        return held, live[held]
     try:
         identity, value, _ = (bind_shared if shared else bind_input)(port, kind, source)
     except InputUnreadable as err:
@@ -391,8 +394,8 @@ def _bound(
     return identity, value
 
 
-def bind_inputs(run_dir: Path) -> dict[InputIdentity, object]:
-    """Return the value of each input identity of the plan in `run_dir` (`bind_sources` of `load_plan`).
+def bind_inputs(run_dir: Path) -> GraphInputs:
+    """Return the graph inputs of the plan in `run_dir` (`bind_sources` of `load_plan`).
 
     Raises:
         InputChanged, InputsUnavailable, SourcesUnrecorded: as `bind_sources`; an input held in memory is never on disk.
@@ -729,22 +732,24 @@ def _durable(source: object) -> object:
 
 
 def _kept(  # noqa: PLR0913 - the two sources, then what they are bound as
-    old: object, new: object, port: str, kind: str, expected: InputIdentity, *, shared: bool = False
+    old: object, new: object, record: str | None, port: str, kind: str, expected: InputIdentity, live: GraphInputs
 ) -> object | None:
     """Return the source an input keeps, `old` recorded and `new` given; None when the two durable ones conflict.
 
-    A durable source (a path or JSON value) is never replaced by a `{"memory": ...}` marker, and replaces one. Two
-    different durable sources keep the new one unless the old one still reads, as another identity than `expected`.
+    A durable source (a path or JSON value) replaces a `{"memory": ...}` marker, and is replaced by one unless it still
+    reads as the `expected` content on the clocks `live` holds for the input: a run resumed from its directory would
+    else give its results on other clocks. Two different durable sources keep the new one unless the old one still
+    reads, as another identity than `expected`.
     """
-    if old is None or old == new or _memory(old) is not None:
+    if old is None or old == new or memory_of(old) is not None:
         return new
-    if _memory(new) is not None:
-        return old
-    try:
-        identity = (bind_shared if shared else bind_input)(port, kind, old)[0]
-    except InputUnreadable:
+    found = _bound(port, kind, old, record is None)
+    if isinstance(found, InputUnreadable):
         return new
-    return new if identity == expected else None
+    same = found[0] == expected
+    if memory_of(new) is not None:
+        return old if same and live.clocks(record, port) == tuple(InputClocks.of_port(found[1])) else new
+    return new if same else None
 
 
 def merged_sources(placed: Plan, run_dir: Path) -> dict[str, Any]:
@@ -762,11 +767,11 @@ def merged_sources(placed: Plan, run_dir: Path) -> dict[str, Any]:
     rows, conflicts = placed.manifest.rows, []
     merged_rows = []
     for row, old, new in zip(rows, held["rows"], given["rows"], strict=True):
-        kept = {p: _kept(old.get(p), s, p, types[p], row.inputs[p]) for p, s in new.items()}
+        kept = {p: _kept(old.get(p), s, row.id, p, types[p], row.inputs[p], placed.live) for p, s in new.items()}
         conflicts += [(row.id, p) for p, s in kept.items() if s is None]
         merged_rows.append(kept)
     shared = {
-        p: _kept(held["shared"].get(p), s, p, types[p], rows[0].inputs[p], shared=True)
+        p: _kept(held["shared"].get(p), s, None, p, types[p], rows[0].inputs[p], placed.live)
         for p, s in given["shared"].items()
     }
     conflicts += [("*", p) for p, s in shared.items() if s is None]
@@ -935,7 +940,7 @@ def start(
     session: Any = None,  # noqa: ANN401 - a PoolSession; pydra is imported only once a run starts
     *,
     store: Path | None = None,
-    values: Mapping[InputIdentity, object] | None = None,
+    values: GraphInputs | None = None,
     run_root: Path | None = None,
 ) -> Run:
     """Start `placed` on a warm pool in a background thread, as a new attempt, and return its `Run`.

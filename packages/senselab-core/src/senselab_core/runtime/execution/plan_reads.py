@@ -1,13 +1,12 @@
 """What a placed plan says of itself before it runs: its nodes' units and lengths, and what the store would serve."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import attrs
 
-from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_decoder, packaged
 from senselab_core.runtime.envs import EnvHandle
@@ -18,6 +17,7 @@ from senselab_core.runtime.execution.fragments import (
     node_jobs,
     placement_of_record,
 )
+from senselab_core.runtime.execution.graph_inputs import GraphInputs, memory_of
 from senselab_core.runtime.execution.job import Job, held_decoder, job_context, job_decoder
 from senselab_core.runtime.execution.lineage import read_records
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
@@ -100,10 +100,10 @@ def plan_decoder(placed: Plan, node: str) -> str | None | Unresolved:
     for port in fed:
         for row in rows:
             source = row[port] if port in row else shared.get(port)
-            if isinstance(source, Mapping) and set(source) == {"memory"}:
-                if source["memory"] not in placed.live:
+            if (held := memory_of(source)) is not None:
+                if held not in placed.live:
                     return Unresolved("its inputs are held in memory by the process that planned the run")
-                found.add(held_decoder([placed.live[source["memory"]]]))
+                found.add(held_decoder([placed.live[held]]))
             elif isinstance(source, str) and input_binding(types[port]) == "path":
                 found.add(input_decoder(types[port]))
             else:
@@ -126,9 +126,7 @@ def unit_of_node(placed: Plan, resolver: UnitResolver) -> Callable[[str], Measur
     return of
 
 
-def node_work(
-    placed: Plan, node: str, values: Mapping[InputIdentity, object] | None, estimate: Estimate
-) -> LengthProfile | None:
+def node_work(placed: Plan, node: str, values: GraphInputs | None, estimate: Estimate) -> LengthProfile | None:
     """Return the input units of `node`'s jobs in the unit of `estimate`; None when they are not known at plan time."""
     jobs = None if values is None else node_jobs(placed, node, values)
     return None if jobs is None else LengthProfile(units=tuple(job_units(j, estimate.unit_kind) for j in jobs))

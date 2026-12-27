@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 from senselab_core.kernel.graph import INPUT, PATH_SEPARATOR, LoopNode, node_splits, order, split
-from senselab_core.kernel.identity import InputIdentity
 from senselab_core.kernel.rounds import round_of
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.absence import ABSENT_SETTLED, refuse_absent_nodes
@@ -21,6 +20,7 @@ from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths, job_node, own_outputs
 from senselab_core.runtime.execution.executor import JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment, waits
+from senselab_core.runtime.execution.graph_inputs import GraphInputs
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_refs
 from senselab_core.runtime.execution.outcomes import stored_ref, summary_of
 from senselab_core.runtime.execution.plan_reads import carried_tasks
@@ -117,7 +117,7 @@ class _Walk:
     def __init__(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
         self,
         placed: Plan,
-        values: Mapping[InputIdentity, object],
+        values: GraphInputs,
         store: PortableStore,
         work: Path,
         run: RunConfig,
@@ -381,7 +381,7 @@ class _Walk:
 
 def store_counts(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads
     placed: Plan,
-    values: Mapping[InputIdentity, object],
+    values: GraphInputs,
     *,
     store: PortableStore,
     work: Path,
