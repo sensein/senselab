@@ -63,6 +63,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartError
 from senselab_core.runtime.worker_client import ProtocolMismatch, WorkerOOMKilled, WorkerTimeout
 from senselab_core.testing.contracts import WIRE_INPUTS, probe_params
+from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab
@@ -210,7 +211,7 @@ def test_generated_source_is_formatter_stable(generated: ModuleType) -> None:
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
     """Every env is the running interpreter: the declared test seam of the fake stack; nothing is built."""
-    return EnvHandle(sys.executable, platform.python_version(), "1" * 64, "2" * 64, None)
+    return EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
 
 
 TOY_CATALOGUE = Catalogue.load(
