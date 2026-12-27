@@ -87,6 +87,7 @@ from senselab_core.runtime.execution.providers import (
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.execution_settings import ResourceClass, is_service_class
 from senselab_core.runtime.keys import MIXED, Call, fixed_formation
+from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -478,7 +479,7 @@ def worker_classes(
             if granted_s <= need_s:
                 raise ClassTimeTooShort(name, granted_s, need_s, setting)
         mem = resource.mem_bytes
-        env = cuda_env() if resource.device == "cuda" and not is_service_class(name) else {}
+        allocator = cuda_env() if resource.device == "cuda" and not is_service_class(name) else {}
         if mem is None and profile.substrate.kind == "local":
             mem = host_hardware(profile.sizing.device_query_s).memory_bytes
         exclude = placed[name].exclude if name in placed else profile.substrate.exclude_nodes
@@ -501,7 +502,7 @@ def worker_classes(
                 time=None if resource.time_s is None else int(resource.time_s),
                 max_workers=resource.max_workers,
                 substrate_args=args,
-                env=env,
+                env={**allocator, **OPT_OUTS},
                 tags=frozenset({resource.device}),
                 quantum_jobs=profile.pool.quantum_items,
                 quantum_s=profile.pool.quantum_s,

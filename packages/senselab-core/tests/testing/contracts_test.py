@@ -678,10 +678,10 @@ def test_batch_invariance_fails_more_empty_items_than_the_backend_allows() -> No
 
 @pytest.mark.contract
 def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
-    """Given speech, every audio input is a prefix of it, and the items of a batch differ in length."""
+    """Given speech, every audio input is a prefix of it of its own length, which a transcript beside it lasts."""
     sent: list[dict[str, Any]] = []
     speech = numpy.linspace(-0.5, 0.5, 16_000, dtype=numpy.float32)
-    registry = _registry({"inputs": {"audio": "Audio"}})
+    registry = _registry({"inputs": {"audio": "Audio", "transcript": "Transcript"}})
     [(_, case)] = batch_invariance_cases(
         registry, sizes=(2, 4), start=_fake_worker(FakeFaults(), sent=sent), speech=speech
     )
@@ -689,6 +689,8 @@ def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
     data = [item["inputs"]["audio"]["groups"]["audio"]["data"][0] for item in sent[:4]]
     assert len({d.size for d in data}) == 4
     assert all(numpy.array_equal(d, speech[: d.size]) for d in data)
+    ends = [item["inputs"]["transcript"]["extent"]["end_ns"] for item in sent[:4]]
+    assert ends == [d.size * 1_000_000_000 // contracts.AUDIO_RATE for d in data]
 
 
 @pytest.mark.contract

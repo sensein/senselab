@@ -2,8 +2,8 @@
 
 `build` gives the graph over `video` (`Video`): `signal.windows` tiles it, `signal.crop` cuts the clips,
 `video.localize_events` asks backend `glimmer` about each, and `signal.merge_windows` joins the answers of each label.
-It gives `segments` (`Intervals`) and `points` (`Events`) on the video's clock. Beside them `signal.place` gives
-`unjoined`, the windows' segments before joining, and `failed`, the windows without a valid answer, each labeled with
+It gives `segments` (`Intervals`) and `points` (`Events`) on the video's clock. Beside them are `unjoined`, the
+windows' segments before joining (`signal.place`), and `failed`, the windows without a valid answer, each labeled with
 the cause (`content:invalid-reply`, `content:too-long`). A failed window adds nothing to `segments` and `points`: look
 at `failed` before taking an empty result as "no events". The sound is taken from the video only because the task has
 a port for it; the model does not get it.
@@ -63,7 +63,7 @@ def build(config: LoadedProfile | None = None) -> Pipeline:
     found = pipeline.add(
         sl.video.LocalizeEvents(model, **task), video=pipeline.map(clips.out.clips), audio=sound.out.audio
     )
-    merged, points = joined(pipeline, found, clips, given)
+    merged, points, failed = joined(pipeline, found, clips, given)
     placed = pipeline.add(sl.signal.Place(), elements=pipeline.gather(found.out.segments), spans=clips.out.extents)
-    pipeline.output(segments=merged, points=points, unjoined=placed.out.placed, failed=placed.out.absent)
+    pipeline.output(segments=merged, points=points, unjoined=placed.out.placed, failed=failed)
     return pipeline
