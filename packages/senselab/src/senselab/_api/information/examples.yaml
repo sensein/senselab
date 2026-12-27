@@ -81,12 +81,17 @@ signal.group_embeddings: |
   )
 
 
+  def value_of(held):
+      """Return an output as its type; a result that is not there is an `Absent`."""
+      return held if isinstance(held, Absent) else from_wire_form(held)
+
+
   def grouped_families(results):
       """Print what failed, and return the families that were grouped; one failed recording stops its family."""
       for failed, fault in results.failures:
           print("failed:", getattr(failed, "id", failed), fault.message)
       ran = [(family, held.outputs) for family, held in results.groups["family"] if hasattr(held, "outputs")]
-      found = [(family, from_wire_form(outputs["groups"])) for family, outputs in ran]
+      found = [(family, value_of(outputs["groups"])) for family, outputs in ran]
       for family, groups in found:
           if isinstance(groups, Absent):  # none of the family's recordings has an embedding
               print("nothing to group:", family.value, groups.cause)
@@ -120,7 +125,7 @@ signal.group_embeddings: |
   pipeline.output(groups=grouped.out.groups, extents=clips.out.extents)
   results = sl.run(pipeline, dataset)
   for family, groups in grouped_families(results):
-      extents = {recording: from_wire_form(results.outputs("extents")[recording]) for recording in family.records}
+      extents = {recording: value_of(results.outputs("extents")[recording]) for recording in family.records}
       starts = []
       for recording, turns in extents.items():
           if isinstance(turns, Absent):  # it has no turns, so no place in `source`

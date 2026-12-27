@@ -50,6 +50,8 @@ def rows_of(embeddings: Sequence[Embedded | Absent], what: str) -> tuple[numpy.n
     if not here.any():
         counted = ", ".join(f"{cause} {n}" for cause, n in Counter(causes).items())
         why = f"every row is missing ({counted})" if counted else "there are no rows"
+        absent = Counter(e.cause for e in embeddings if isinstance(e, Absent))
+        why += "; absent as a whole: " * bool(absent) + ", ".join(f"{cause} {n}" for cause, n in absent.items())
         raise ContentFault(f"no {what} in the list of {len(embeddings)}: {why}")
     counts = [len(rows) for rows in missing]
     source = numpy.repeat(numpy.arange(len(counts)), counts)

@@ -100,7 +100,7 @@
         "senselab.signal.tasks.crop": "c186a4b071d311919656f91c80ddb6831b2c8f8c1735d69f40ceda8146b54e64",
         "senselab.signal.tasks.crop_pyav_backend": "f0b0bad92d51e56059940fb4cde7626fd9f302cf0db3e927aedee1f8845e39dc",
         "senselab.signal.tasks.crop_video": "bb11a91a53c3e2aa884c20fe758700662e957f1706dd7ee716f9c59f5bd7ef5e",
-        "senselab.signal.tasks.embedding_checks": "ee18a1cbfdfba42085e8128e54ffcac538212060324b6debc5c41565daa653ae",
+        "senselab.signal.tasks.embedding_checks": "c748450ca0a75055b479c514620f4002a2fa00ebac077fa5ee7f5bca59bf3c90",
         "senselab.signal.tasks.envelope": "c50205602787bcdd6925f9bff6b8ee74ee451094097e8dca7c29fb394f3ff78d",
         "senselab.signal.tasks.filter": "3b6d8f3cb8508e200bee05099a760e97561f25e69bbfb1c44dfd71d88ea2ad4e",
         "senselab.signal.tasks.floor": "472c36456c2a22626c6dbd423e5072b741eace1177491639b7438dd19a1ea1af",

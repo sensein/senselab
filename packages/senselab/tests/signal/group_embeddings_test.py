@@ -18,7 +18,7 @@ from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.contracts import contract_cases, contract_items
 from senselab_worker.faults import ContentFault
 
 import senselab as sl
@@ -514,6 +514,23 @@ def test_the_robustness_check_runs_the_task_and_tells_its_refusal(laptop: None) 
     checked = sl.evaluation.check_robustness({"groups": sl.signal.GroupEmbeddings(band=(0.4, 0.6))}, recordings)
     rows = {i.recording: (i.status, i.repeat) for i in checked.items}
     assert rows == {"two": ("ran", "same"), "mixed": ("refused", "same")}
+
+
+@pytest.mark.contract
+def test_the_contract_inputs_hold_one_matrix_and_one_absent_value() -> None:
+    """The generated cases read rows with one missing, and a value that is absent."""
+    [item] = contract_items(REGISTRY.spec("signal.group_embeddings"), ids=("a",))
+    rows, gone = map(from_wire_form, item["inputs"]["embeddings"])
+    assert isinstance(rows, EmbeddingRows)
+    assert (rows.missing, gone.cause) == ((None, None, "too-short"), "not-measured")
+
+
+@pytest.mark.contract
+def test_values_without_any_usable_row_are_refused_with_the_absent_ones_counted() -> None:
+    """The message names each cause of a missing row, and how many values were absent as a whole."""
+    none = EmbeddingRows(vectors=[[numpy.nan, numpy.nan]], missing=("too-small",), space="s")
+    with pytest.raises(ContentFault, match=r"every row is missing \(too-small 1\); absent as a whole: unreadable 1"):
+        ge.group([none, ABSENT], ge.GroupEmbeddingsParams(band=(0.4, 0.6)))
 
 
 @pytest.mark.contract

@@ -224,7 +224,8 @@ ABOUT: dict[str, About] = {
                 "`visit2`. With several embeddings per recording as single values, `source` counts them recording by "
                 "recording, in the order of the clips. `print(results.lineage('groups', 'f1'))` lists where each value "
                 "of group `f1` came from. `absent_source` has the place, counted alike, of each value that was "
-                "absent, such as that of a recording without what is asked for, and `absent_cause` why.",
+                "absent, such as that of a recording without what is asked for, and `absent_cause` why. A recording "
+                "without any clip has no place in the list, so it is not named there.",
             )
         },
         use="Finding which embeddings are like each other, such as those of one person, and which are in no "

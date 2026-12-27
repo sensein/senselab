@@ -346,10 +346,10 @@ def _embeddings(item: str, port: str) -> list[object]:
 
 
 def _embedded(item: str, port: str) -> list[object]:
-    """Return the wire forms of an embedding and of two as rows, one direction each, with a third row missing."""
+    """Return the wire forms of two embeddings as rows, with a third row missing, and of one more, a direction each."""
     one, *others = (_embedding(item, f"{port}{i}") for i in range(3))
     vectors = numpy.array([*(e["vector"] for e in others), numpy.full(8, numpy.nan)], dtype=numpy.float32)
-    return [one, wire_form(EmbeddingRows(vectors=vectors, missing=(None, None, "too-short"), space=one["space"]))]
+    return [wire_form(EmbeddingRows(vectors=vectors, missing=(None, None, "too-short"), space=one["space"])), one]
 
 
 def _timed(item: str, port: str) -> list[object]:
