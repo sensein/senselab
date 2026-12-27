@@ -36,6 +36,10 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}{'s' * (n != 1)}"
 
 
+LINES = 10
+"""The most groups, and the most pairs of groups, that the text of an `EmbeddingGroups` has a line for."""
+
+
 def _listed(counts: Mapping[str, int]) -> str:
     return ", ".join(f"{name} {n}" for name, n in counts.items())
 
@@ -143,7 +147,7 @@ class EmbeddingGroups(Formatted):
         return self
 
     @property
-    def sizes(self) -> Mapping[str, int]:
+    def sizes(self) -> Counter[str]:
         """The number of embeddings in each group, by label, in order of appearance."""
         return Counter(label for label in self.label if label is not None)
 
@@ -154,16 +158,22 @@ class EmbeddingGroups(Formatted):
 
     def _group_lines(self) -> list[str]:
         unsure = Counter(near for near, status in zip(self.nearest, self.status, strict=True) if status == "unsure")
+        sizes = self.sizes
+        shown = {label for label, _ in sizes.most_common(LINES)}
         lines = []
-        for (label, size), lowest in zip(self.sizes.items(), self.lowest_similarity.tolist(), strict=True):
+        for (label, size), lowest in zip(sizes.items(), self.lowest_similarity.tolist(), strict=True):
+            if label not in shown:
+                continue
             line = f"{label}: {_count(size, 'embedding')}"
             if unsure[label]:
                 line += f", and {unsure[label]} unsure nearest to it"
             if lowest < self.different_below:
-                line += f"; two members are less alike ({lowest:.2f}) than `different_below`"
+                line += f"; two members are less alike ({lowest:.2f}) than the first number of `band`"
             elif size > 1:
                 line += f"; lowest similarity between two members {lowest:.2f}"
             lines.append(line)
+        if rest := [size for label, size in sizes.items() if label not in shown]:
+            lines.append(f"{_count(len(rest), 'more group')}, of at most {_count(max(rest), 'embedding')} each")
         return lines
 
     def __str__(self) -> str:
@@ -180,14 +190,15 @@ class EmbeddingGroups(Formatted):
         lines += self._group_lines()
         lines += [
             f"{p.first} and {p.second} may be one {'person' if people else 'group'} (similarity {p.similarity:.2f})"
-            for p in self.may_be_one
+            for p in self.may_be_one[:LINES]
         ]
-        if more := self.may_be_one_count - len(self.may_be_one):
+        if more := self.may_be_one_count - len(self.may_be_one[:LINES]):
             lines.append(f"{_count(more, 'more pair')} may be one, none more alike")
         if held := self.reasons("unsure"):
-            columns = zip(self.status, self.nearest, self.second_nearest, strict=True)
-            near = Counter(", then ".join(filter(None, names)) for status, *names in columns if status == "unsure")
-            where = ", ".join(f"{n} closest to {names}" for names, n in near.items() if names)
+            alike = (self.second_similarity >= self.same_from).tolist()
+            rows_of_two = zip(self.status, alike, self.nearest, self.second_nearest, strict=True)
+            both = Counter(f"{a} and {b}" for found, two, a, b in rows_of_two if two and found == "unsure")
+            where = ", ".join(f"{n} like both {names}" for names, n in both.most_common(LINES))
             lines.append(f"{sum(held.values())} unsure ({_listed(held)}){': ' * bool(where)}{where}")
         if held := self.reasons("left_out"):
             lines.append(f"{sum(held.values())} left out ({_listed(held)})")

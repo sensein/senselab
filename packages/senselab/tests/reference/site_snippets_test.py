@@ -35,7 +35,7 @@ from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.results import Group, Output, ResultSet
+from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
@@ -122,7 +122,7 @@ def _check_pipeline(plan: Any, records: list[Record]) -> None:  # noqa: ANN401 -
 
 
 def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Plan`
-    """Return a sample of every graph output for each record or group, and one more record that failed."""
+    """Return a sample of every graph output for each record or group, and one more record that failed and its group."""
     nodes = {node.id: node for node in plan.graph.nodes}
     outputs: dict[str, object] = {}
     grouped: dict[str, dict[str, object]] = {}
@@ -137,10 +137,13 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
         else:
             outputs[name] = WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {}
     fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
-    ids = tuple(r.id for r in records)
+    ids, stopped = tuple(r.id for r in records), NotRun("blocked", because=fault)
     return ResultSet(
         [*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)],
-        groups={k: (tuple(held), [(Group(k, "sample", ids), Output(held))]) for k, held in grouped.items()},
+        groups={
+            k: (tuple(held), [(Group(k, "sample", ids), Output(held)), (Group(k, "stopped", ("broken",)), stopped)])
+            for k, held in grouped.items()
+        },
     )
 
 

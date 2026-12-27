@@ -9,6 +9,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.call import ApiError
+from senselab._api.describe import describe
 from senselab.signal.tasks import group_embeddings as ge
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
@@ -274,7 +275,7 @@ def test_a_group_shows_its_two_least_alike_members() -> None:
     held = _group(_at(20, 40, 45, 70, 70, 70, 75, 105))
     assert held.label == ("P0",) * 8
     assert held.lowest_similarity[0] == pytest.approx(numpy.cos(numpy.radians(85)), abs=1e-6)
-    assert "two members are less alike (0.09) than `different_below`" in str(held)
+    assert "two members are less alike (0.09) than the first number of `band`" in str(held)
     many = _group(_at(*numpy.linspace(0, 50, ge.BLOCK + 200)), band=[0.1, 0.5])
     assert many.lowest_similarity.tolist() == [pytest.approx(numpy.cos(numpy.radians(50)), abs=1e-6)]
 
@@ -313,6 +314,17 @@ def test_the_band_must_be_given_when_the_task_is_configured() -> None:
     assert "signal.group_embeddings" in str(info.value)
     with pytest.raises(ValueError, match="smaller"):
         ge.GroupEmbeddingsParams(band=(0.6, 0.4))
+
+
+@pytest.mark.logic
+def test_the_schema_requires_the_band_while_none_is_packaged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`describe` lists it as required and its example gives it; with a packaged one it may be left out."""
+    described = describe("signal.group_embeddings")
+    assert described["params"]["required"] == ["band"] and "default" not in described["params"]["properties"]["band"]
+    assert described["call"]["example"]["params"] == {"band": [0.4, 0.6]}
+    assert "['band'] must be given" in described["call"]["keys"]["params"]
+    monkeypatch.setattr(ge, "BANDS", {"s": (0.1, 0.2)})
+    assert "required" not in ge.GroupEmbeddingsParams.model_json_schema(mode="serialization")
 
 
 @pytest.mark.logic

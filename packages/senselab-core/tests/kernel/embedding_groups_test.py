@@ -5,7 +5,7 @@ from typing import cast
 import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
-from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
+from senselab_core.kernel.embedding_groups import LINES, EmbeddingGroups, GroupPair
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 
@@ -171,7 +171,7 @@ def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
         "P0: 2 embeddings; lowest similarity between two members 0.80",
         "P1: 1 embedding, and 1 unsure nearest to it",
         "P0 and P1 may be one group (similarity 0.31)",
-        "1 unsure (near-a-group 1): 1 closest to P1, then P0",
+        "1 unsure (near-a-group 1)",
         "1 left out (small-group 1)",
     ]
     alone = EmbeddingGroups.model_validate(
@@ -200,9 +200,47 @@ def test_the_text_says_what_was_not_compared_and_what_is_less_alike_than_the_ban
     }
     lines = str(_groups(**three, clustered=3, may_be_one_count=3)).splitlines()
     assert lines[1] == "3 of the 5 were clustered; the others joined the group they were most like, if any."
-    assert lines[2] == "P0: 2 embeddings; two members are less alike (0.29) than `different_below`"
+    assert lines[2] == "P0: 2 embeddings; two members are less alike (0.29) than the first number of `band`"
     assert lines[5:7] == ["P0 and P1 may be one group (similarity 0.31)", "2 more pairs may be one, none more alike"]
     assert "two members are less alike" not in str(_groups(lowest_similarity=[0.3, NAN]))
+
+
+@pytest.mark.logic
+def test_the_text_names_two_groups_for_a_row_only_when_it_is_like_both() -> None:
+    """The second most similar group is not named for a row that is under `same_from` alike to it."""
+    like_both = _groups(similarity=[0.8, NAN, 0.7, 0.8, 0.1], second_similarity=[0.2, 0.2, 0.6, 0.2, 0.0])
+    assert "1 unsure (near-a-group 1): 1 like both P1 and P0" in str(like_both).splitlines()
+
+
+@pytest.mark.logic
+def test_the_text_of_many_groups_is_short() -> None:
+    """The largest groups and the closest pairs have a line; the others are counted."""
+    count = LINES + 5
+    labels = [f"P{i}" for i in range(count)]
+    pairs = [{"first": "P0", "second": label, "similarity": 0.35} for label in labels[1:]]
+    of_two = [*labels, labels[-1]]
+    held = EmbeddingGroups.model_validate(
+        {
+            "space": "s",
+            "same_from": 0.4,
+            "different_below": 0.3,
+            "label": of_two,
+            "status": ["grouped"] * (count + 1),
+            "reason": [None] * (count + 1),
+            "nearest": [None] * (count - 1) + [labels[-1]] * 2,
+            "similarity": [NAN] * (count - 1) + [0.9] * 2,
+            "second_nearest": ["P1"] + ["P0"] * count,
+            "second_similarity": [0.35] * (count + 1),
+            "clustered": count + 1,
+            "lowest_similarity": [NAN] * (count - 1) + [0.9],
+            "may_be_one": pairs,
+            "may_be_one_count": len(pairs),
+        }
+    )
+    lines = str(held).splitlines()
+    assert lines[LINES] == f"{labels[-1]}: 2 embeddings; lowest similarity between two members 0.90"
+    assert lines[LINES + 1] == "5 more groups, of at most 1 embedding each"
+    assert lines[-1] == f"{len(pairs) - LINES} more pairs may be one, none more alike" and len(lines) == 2 * LINES + 3
 
 
 @pytest.mark.logic

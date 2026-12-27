@@ -169,7 +169,7 @@ def test_zero_norm_recordings_are_set_aside_and_fewer_than_two_left_is_a_content
         _enrol([vectors[0], numpy.zeros(DIM)])
     with pytest.raises(ContentFault, match="at least 2"):
         _enrol([vectors[0]])
-    with pytest.raises(ContentFault, match="no embedding"):
+    with pytest.raises(ContentFault, match="no recordings to enrol: the list is empty"):
         _enrol([])
 
 

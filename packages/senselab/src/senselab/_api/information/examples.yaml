@@ -68,6 +68,7 @@ packaged_pipeline: |
   results = sl.run(batch, dataset)
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
 signal.group_embeddings: |
+  import numpy
   import senselab as sl
   from senselab_core.kernel.wire import from_wire_form
 
@@ -77,15 +78,22 @@ signal.group_embeddings: |
       [{"id": visit, "entities": {"family": "f1"}, "inputs": {"audio": file}} for visit, file in files.items()]
   )
 
+
+  def grouped_families(results):
+      """Print what failed, and return the families that were grouped; one failed recording stops its family."""
+      for failed, fault in results.failures:
+          print("failed:", getattr(failed, "id", failed), fault.message)
+      ran = [(family, held.outputs) for family, held in results.groups["family"] if hasattr(held, "outputs")]
+      return [(family, from_wire_form(outputs["groups"])) for family, outputs in ran]
+
+
   # Recordings of one speaker each: one embedding per recording, grouped within each family.
   pipeline = sl.Pipeline("recordings")
   audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
   embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
   grouped = pipeline.add(task, embeddings=embedded.out.embedding, over="family")
   pipeline.output(groups=grouped.out.groups)
-  results = sl.run(pipeline, dataset)
-  for family, _ in results.groups["family"]:
-      groups = from_wire_form(results.outputs("groups")[family.value])
+  for family, groups in grouped_families(sl.run(pipeline, dataset)):
       print(family.value, groups)
       for recording, label, reason in zip(family.records, groups.label, groups.reason, strict=True):
           print(recording, label or reason)
@@ -96,20 +104,40 @@ signal.group_embeddings: |
   turns = pipeline.add(sl.audio.Diarize(), audio=audio)
   clips = pipeline.add(sl.signal.Crop(), series=audio, spans=turns.out.turns)
   embedded = pipeline.add(sl.audio.Embeddings(), audio=pipeline.map(clips.out.clips))
-  grouped = pipeline.add(task, embeddings=pipeline.gather(embedded.out.embedding), over="family")
+  grouped = pipeline.add(
+      task,
+      embeddings=pipeline.gather(embedded.out.embedding),
+      over="family",  # without this line nothing fails, but each recording is grouped alone and has a P0 of its own
+  )
   pipeline.output(groups=grouped.out.groups, extents=clips.out.extents)
   results = sl.run(pipeline, dataset)
-  for family, _ in results.groups["family"]:
-      groups = from_wire_form(results.outputs("groups")[family.value])
+  for family, groups in grouped_families(results):
       extents = {recording: from_wire_form(results.outputs("extents")[recording]) for recording in family.records}
       starts = [(recording, start) for recording in family.records for start in extents[recording].start_ns]
       for (recording, start), label, reason in zip(starts, groups.label, groups.reason, strict=True):
           print(recording, f"{start / 1e9:.1f} s", label or reason)
 
-  # Embeddings you already have: one call per family; the rows are in the order of the list.
-  embeddings = [sl.audio.embeddings(file).outputs["embedding"] for file in files.values()]
-  groups = task(embeddings).outputs["groups"]
-  print(groups)
+  # Embeddings you already have, here those of an earlier run by record id: one call per family.
+  earlier = sl.run(sl.audio.Embeddings(), dataset)
+  failed = {record.id for record, _ in earlier.failures}
+  embeddings = {visit: held for visit, held in earlier.outputs("embedding").items() if visit not in failed}
+  for family, visits in {"f1": ["visit1", "visit2"], "f2": ["visit10"]}.items():
+      visits = [visit for visit in visits if visit in embeddings]
+      groups = task([embeddings[visit] for visit in visits]).outputs["groups"]
+      print(family, groups)
+      print(dict(zip(visits, groups.label, strict=True)))
+
+  # A `band` to start from: the similarities of pairs of recordings of people you know.
+  people = {"visit1": "parent", "visit2": "parent", "visit10": "child"}
+  known = [visit for visit in people if visit in embeddings]
+  vectors = numpy.array([from_wire_form(embeddings[visit]).vector for visit in known])
+  vectors /= numpy.linalg.norm(vectors, axis=1, keepdims=True)
+  first, second = numpy.triu_indices(len(known), 1)
+  similarity = (vectors @ vectors.T)[first, second]
+  person = numpy.array([people[visit] for visit in known])
+  same = person[first] == person[second]
+  low, high = sorted([numpy.quantile(similarity[same], 0.05), numpy.quantile(similarity[~same], 0.95)])
+  print(f"band=({low:.2f}, {high:.2f})")
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile

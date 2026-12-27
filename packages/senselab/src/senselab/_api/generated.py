@@ -3357,7 +3357,7 @@ class signal:
     ) -> Result:
         """Run `signal.GroupEmbeddings` on the inputs: exactly `signal.GroupEmbeddings(model, **params)(...)`.
 
-        Sort `embeddings` into `groups` of like ones by `band`, which you give: the similarities of unlike and of like.
+        Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its second on alike.
         """
         return _signal_GroupEmbeddings(
             model,

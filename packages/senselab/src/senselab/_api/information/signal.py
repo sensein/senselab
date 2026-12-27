@@ -232,6 +232,11 @@ ABOUT: dict[str, About] = {
             "what falls there is `unsure`; with a wide overlap the model does not tell these people apart well. "
             "`band` is applied to the mean similarity to a group, not to pairs, so check the groups on other "
             "recordings.",
+            "A `band` that is too low merges people into one group. One that is too high splits a person or leaves "
+            "many embeddings out as `small-group`, which does not mean that the recordings are bad.",
+            "The end of the example computes the two numbers with 5 % as few, a rough start. 5 % of 20 pairs is one "
+            "pair, so have 20 pairs of each kind at the least. Pairs that share a recording count for less: take "
+            "several people and several recordings of each.",
             "A value is for one model. Centered embeddings and those of another model need their own.",
             "The task was tested on made-up vectors only. Nothing was measured on real voices or faces, of adults or "
             "of children.",

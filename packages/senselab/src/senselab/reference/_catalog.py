@@ -57,14 +57,12 @@ def _params(model: type[BaseModel], schema: Mapping[str, Any]) -> dict[str, Any]
 
     A default made by a factory is called, so every optional param states its value.
     """
-    properties = schema.get("properties", {})
+    properties, required = schema.get("properties", {}), schema.get("required", ())
     return {
         name: {
             "type": type_text(properties.get(name, {})),
-            "required": field.is_required(),
-            "default": None
-            if field.is_required()
-            else to_jsonable_python(field.get_default(call_default_factory=True)),
+            "required": name in required,
+            "default": None if name in required else to_jsonable_python(field.get_default(call_default_factory=True)),
             "description": field.description,
             "schema": properties.get(name, {}),
         }

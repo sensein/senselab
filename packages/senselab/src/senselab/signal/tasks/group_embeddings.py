@@ -11,7 +11,7 @@ from importlib import resources
 from typing import Annotated, Any, NamedTuple
 
 import numpy
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.sparse import csr_array
 from senselab_core.kernel.declare import TaskParams, task
@@ -43,8 +43,19 @@ BLOCK = 1024  # invariant: the rows multiplied at a time; the result is the same
 Cosine = Annotated[float, Field(ge=-1, le=1)]
 
 
+def _require_band(schema: dict[str, Any]) -> None:
+    """State `band` as required while no space has a packaged one; the params refuse a call without it."""
+    if not BANDS:
+        band = schema["properties"]["band"]
+        del band["default"]
+        band.update(band.pop("anyOf")[0])
+        schema["required"] = ["band"]
+
+
 class GroupEmbeddingsParams(TaskParams):
     """Params of `signal.group_embeddings`: the `band`, the smallest group, and how much is clustered and listed."""
+
+    model_config = ConfigDict(json_schema_extra=_require_band)
 
     band: tuple[Cosine, Cosine] | None = Field(
         default=None,
@@ -92,7 +103,7 @@ class GroupEmbeddingsParams(TaskParams):
 
 @task(name="signal.group_embeddings", version="1", kind="transform", data_sources=(BANDS_FILE,))
 class GroupEmbeddings:
-    """Sort `embeddings` into `groups` of like ones by `band`, which you give: the similarities of unlike and of like.
+    """Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its second on alike.
 
     The embeddings are of one space. They are clustered by average linkage on cosine distance, cut at the upper
     similarity of `band`. An embedding that fits no group clearly is `unsure`, and one of a group that is too small
