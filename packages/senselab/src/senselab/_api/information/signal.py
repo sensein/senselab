@@ -231,18 +231,28 @@ ABOUT: dict[str, About] = {
         "group, enroll the people you know (`audio.speaker_enrollment`) and compare with them, and try a higher "
         "second number, which leaves more embeddings out.",
         limits=(
-            "Set `band`, two similarities, for your model; no model has a packaged value yet. Take recordings of "
-            "people you know and compute the similarities of pairs. Find the value that few pairs of one person are "
-            "under, and the one that few pairs of two people are over. The smaller of the two is the first number of "
-            "`band`, whichever it is. If it is the one of one person, the two kinds overlap between the numbers, and "
-            "what falls there is `unsure`; with a wide overlap the model does not tell these people apart well. "
-            "`band` is applied to the mean similarity to a group, not to pairs, so check the groups on other "
-            "recordings.",
+            "Set `band`, two similarities, for your model; no model has a packaged value yet. "
+            "`sl.evaluation.choose_band` suggests one from people you know, at least three with two recordings each. "
+            "It names the two people who are most alike and the similarity at which they are joined. People more alike "
+            "than these two may be merged. Include relatives if you study families: with only strangers known, people "
+            "of a family were merged in 26.7 % of the runs of a simulation, no better than with a fixed band of 0.4 "
+            "to 0.6.",
+            "With relatives known they were merged in 2.1 % of the runs, when the new people were about as alike as "
+            "the known ones. More alike people are merged far more often. In a small check with known people 0.7 "
+            "alike and three in ten turns very noisy, new people were merged in 1 of 116 sets when they were 0.7 "
+            "alike too, in 50 when 0.8 and in 115 when 0.9. Alike is before the noise here: the similarities measured "
+            "between their recordings were 0.46, 0.53 and 0.60.",
+            "One person had two groups in 9.8 % of the runs: look at `may_be_one`. `choose_band` gives no band in "
+            "about a third of the cases where one could work, and then says who overlaps and what to do. It names "
+            "recordings to listen to, for a wrong name, noise or a second voice. A run counts as merged when "
+            "more than 2 % of the turns are in another person's group. All of this is on made-up vectors, not on real "
+            "voices or faces.",
+            "To choose by hand, group the known people with several second numbers. Take a `band` at which no two of "
+            "them share a label, and of several such bands the one that leaves the fewest of them without a label. Do "
+            "not take it from the similarities of all pairs: many pairs of unlike people hide the few that are alike. "
+            "Either way, check the groups on recordings that you kept back.",
             "A `band` that is too low merges people into one group. One that is too high splits a person or leaves "
             "many embeddings out as `small-group`, which does not mean that the recordings are bad.",
-            "The end of the example computes the two numbers with 5 % as few, a rough start. 5 % of 20 pairs is one "
-            "pair, so have 20 pairs of each kind at the least. Pairs that share a recording count for less: take "
-            "several people and several recordings of each.",
             "A value is for one model. Centered embeddings and those of another model need their own.",
             "The task was tested on made-up vectors only. Nothing was measured on real voices or faces, of adults or "
             "of children.",
