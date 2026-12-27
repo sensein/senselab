@@ -2,9 +2,9 @@
 
 from functools import cache
 from importlib import resources
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import DeclaredParams, Env, backend
 
 from senselab.multimodal.backend import FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
@@ -21,6 +21,10 @@ UNUSED = ("min_window_s", "max_new_tokens", "audio_tolerance_s")
 """The task's params that do nothing here and are refused unless left at their defaults."""
 
 
+PLACEHOLDERS = ("win", "a", "b", "n", "fps", "instruction", "labels", "label", "ex_a", "ex_b")
+"""What the `text` of a `PicturesPrompt` takes."""
+
+
 class PicturesPrompt(DeclaredParams):
     """The text after the pictures: `text`, then `points` when a call has point labels.
 
@@ -32,6 +36,18 @@ class PicturesPrompt(DeclaredParams):
     version: int = Field(ge=1)
     text: str = Field(min_length=1)
     points: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _check_placeholders(self) -> Self:
+        for text, names in ((self.text, PLACEHOLDERS), (self.points, ("points",))):
+            try:
+                text.format(**dict.fromkeys(names, ""))
+            except (AttributeError, LookupError, ValueError) as error:
+                raise ValueError(
+                    f"the wording takes only {', '.join(f'{{{n}}}' for n in names)}, and a plain brace is written "
+                    f"twice, as {{{{ or }}}}: {error!r}"
+                ) from error
+        return self
 
 
 class Request(DeclaredParams):
@@ -45,7 +61,10 @@ class Request(DeclaredParams):
     top_k: int = Field(ge=0, description="Sample from this many of the likeliest tokens; 0 for all.")
     seed: int = Field(ge=0, description="The seed of the sampling.")
     max_reply_tokens: int = Field(ge=1, description="The most tokens of a reply, its reasoning included.")
-    prompt: PicturesPrompt = Field(description="The text after the pictures.")
+    queued_at_once: int = Field(ge=1, description="The most clips whose pictures are held in memory at once.")
+    prompt: PicturesPrompt = Field(
+        description="The text after the pictures, in place of the task's `prompt`, which is not used here."
+    )
 
 
 class Sweep(DeclaredParams):
@@ -120,8 +139,9 @@ class Glimmer:
     Each frame at `fps` is one picture, after its own time in the recording. The trial had windows of 14 s at 4
     pictures a second, which the `sweep_events` pipeline gives; a direct call without `fps` gets the task's 2. The
     prompt, the reply's length and the sampling are the backend param `request`: the task's `prompt` is not used,
-    and its `min_window_s`, `max_new_tokens` and `audio_tolerance_s` are refused unless left alone. A reply that
-    is cut off, unreadable or holds an invalid item makes both outputs `Absent` (`invalid-reply`), and a clip too
+    its `min_window_s`, `max_new_tokens` (here `request.max_reply_tokens`) and `audio_tolerance_s` are refused unless
+    left alone, and every reply is read strictly, whatever its `strict` says. A reply that is cut off or not exactly
+    what was asked for makes both outputs `Absent` (`invalid-reply`), and a clip too
     long for the engine `Absent` (`too-long`); an empty result says that the model saw no event. The model comes
     with a use policy: see its entry in the catalogue.
     """

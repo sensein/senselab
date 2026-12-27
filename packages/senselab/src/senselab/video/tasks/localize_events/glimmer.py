@@ -1,10 +1,11 @@
 """Worker of backend `glimmer` of `video.localize_events`: one `segments` and one `points` wire form per clip.
 
 A clip is one question: its frames at `fps` as pictures, each after its own time in the recording, then the prompt.
-All items of a request are queued, then answered together. A reply is read whole or not at all (`read`): one that is cut
-off, unreadable or holds an invalid item makes both outputs `Absent` (`invalid-reply`), and a question refused as too
-long makes them `Absent` (`too-long`). The sound is not used. The counts are the item's `validation` note. `load` takes
-the pinned model in `init["model"]` (or `"stub": True`); the engine starts at the first request.
+The items of a request are queued, `queued_at_once` at a time, and answered together. A reply is read whole or not at
+all (`read`): one that is cut off or not exactly what was asked for makes both outputs `Absent` (`invalid-reply`), and
+a question refused as too long makes them `Absent` (`too-long`); a fault of the engine is that item's fault. The sound
+is not used. The counts are the item's `validation` note. `load` takes the pinned model in `init["model"]` (or
+`"stub": True`); the engine starts at the first request.
 """
 
 import importlib.util
@@ -18,7 +19,7 @@ from typing import Any, Final
 
 import numpy
 from senselab_worker.fake import injected
-from senselab_worker.faults import UnsupportedInput
+from senselab_worker.faults import InfrastructureFault, UnsupportedInput
 from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
@@ -34,7 +35,7 @@ from senselab.multimodal.vllm_engine import (
     too_long,
 )
 from senselab.signal.tasks.windowing import intervals_wire
-from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, schema
+from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, _seconds, schema
 from senselab.video.tasks.localize_events.vllm import (  # noqa: F401 - `state_bytes` is the worker's too
     TOO_LONG,
     _events_wire,
@@ -51,16 +52,17 @@ AUDIO_UNUSED = "audio_unused"
 """The validation count that is 1 when the item had a sound, which the model is not given."""
 CUT_OFF = "cut_off"
 """The validation count of a reply that did not end by itself, as at the token limit."""
+CUT_SHORT: Final = ("length", "repetition")
+"""The finish reasons of a reply that vLLM cut off."""
 OUTSIDE = "outside"
 """The validation count of the items with a time outside the window."""
-INVALID = (CUT_OFF, OUTSIDE, "unparsed", "salvaged", "bad_item", "bad_label", "bad_order")
-"""The counts any of which makes a reply invalid."""
 INVALID_REPLY: dict[str, Any] = {**TOO_LONG, "cause": "invalid-reply"}
 PICTURE_ORDER = "use_ij_pos_encoding"
 """The setting of the model's config that says in which order a picture's positions are counted."""
 EXAMPLE: Final = (Fraction(5, 28), Fraction(3, 7))  # invariant: 2.5 and 6 s of a 14 s window, the prompt's example
-_ANSWER = re.compile(r"to=user\s*<\|message\|>")
-_END = re.compile(r"(?:<\|eot\|>|<\|eom\|>)\s*$")
+FIELDS: Final = frozenset({"label", "start_s", "end_s"})
+"""What an item of a reply holds, and nothing else."""
+_MESSAGE = re.compile(r"to=(\w+)\s*<\|message\|>(.*?)(?:<\|eom\|>|<\|eot\|>|\Z)", re.S)
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
@@ -114,27 +116,76 @@ def question(  # noqa: PLR0913 - the parts of a question
     return Question([*shown, {"type": "text", "text": text}], pictures, names, frozenset(points), window_ns)
 
 
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise ValueError("a JSON object with a key given twice")
+    return found
+
+
+def _items(text: str) -> list[Any] | None:
+    """Return the events of the one message to the user in `text`, None unless it is `{"events": [...]}` alone."""
+    answers = [body for to, body in _MESSAGE.findall(text) if to == "user"]
+    if len(answers) != 1:
+        return None
+    try:
+        value = json.loads(answers[0], object_pairs_hook=_once)
+    except (RecursionError, ValueError):
+        return None
+    events = value["events"] if isinstance(value, dict) and value.keys() == {"events"} else None
+    return events if isinstance(events, list) else None
+
+
+def _row(item: object, labels: Sequence[str], points: Iterable[str], window_ns: tuple[int, int]) -> Row | str:
+    """Return a reply's `item` as `read` does, or the count of what is wrong with it."""
+    if not isinstance(item, dict) or item.keys() != FIELDS:
+        return "bad_item"
+    start, end = (_seconds(v) if isinstance(v := item[k], int | float) else None for k in ("start_s", "end_s"))
+    if start is None or end is None:
+        return "bad_item"
+    label = item["label"]
+    if label not in labels:
+        return "bad_label"
+    first, last = (Fraction(seconds(edge)) for edge in window_ns)
+    if start < first or end > last:
+        return OUTSIDE
+    begin, stop = window_ns
+    a, b = (min(max(round(at * NS_PER_S), begin), stop) - begin for at in (start, end))
+    if (a, start) != (b, end) if label in points else b <= a:
+        return "bad_order"
+    return str(label), a, b
+
+
 def read(
-    reply: Generated, labels: Sequence[str], points: Iterable[str], window_ns: tuple[int, int], strict: bool
+    reply: Generated, labels: Sequence[str], points: Iterable[str], window_ns: tuple[int, int]
 ) -> tuple[list[Row] | None, dict[str, int]]:
     """Return the items of a `reply` in ns from the window's start, None for an invalid one, and what was counted.
 
-    The answer is what the model says to the user, after its reasoning; times are the recording's. `strict` is as
-    `reply.parse` takes it. A time counts as in the window up to the edges as the prompt writes them, and is moved to
-    the edge itself.
+    A valid reply ended by itself and says one thing to the user, after its reasoning: a JSON object that holds
+    `events` alone, each with a `label` of `labels`, a `start_s` and an `end_s`. Times are numbers, in seconds of the
+    recording; both are the same for a label in `points`, else the end is the later. One counts as in the window up to
+    the edges as the prompt writes them, and is moved to the edge itself. Nothing is repaired or left out.
+
+    Raises:
+        InfrastructureFault: if the engine failed or gave the request up, which says nothing of the window.
     """
     counts = dict.fromkeys((*COUNT_KEYS, CUT_OFF, OUTSIDE), 0)
-    if reply.finish_reason != "stop":
+    if reply.finish_reason in CUT_SHORT:
         return None, {**counts, CUT_OFF: 1}
-    start, end = window_ns
-    first, last = (round(Fraction(seconds(edge)) * NS_PER_S) for edge in window_ns)
-    answer = _END.sub("", _ANSWER.split(reply.text)[-1]) if _ANSWER.search(reply.text) else ""
-    rows, found = parse(answer, labels, last, tuple(points), strict)
-    counts |= found
-    counts[OUTSIDE] = counts["clamped"] + sum(a < first for _, a, _ in rows)
-    if any(counts[name] for name in INVALID):
-        return None, counts
-    return [(label, max(a, start) - start, min(max(b, start), end) - start) for label, a, b in rows], counts
+    if reply.finish_reason != "stop":
+        raise InfrastructureFault(f"the engine ended a request with {reply.finish_reason!r}")
+    items = _items(reply.text)
+    if items is None:
+        return None, {**counts, "unparsed": 1}
+    rows = list[Row]()
+    for item in items:
+        found = _row(item, labels, points, window_ns)
+        if isinstance(found, str):
+            counts[found] += 1
+        else:
+            rows.append(found)
+    counts["empty"] = int(not items)
+    return (rows if len(rows) == len(items) else None), counts
 
 
 def check_picture_order(root: Path) -> None:
@@ -197,6 +248,7 @@ class GlimmerEngine(OfflineEngine):
         config = GenerationConfig.from_pretrained(str(model["id"]), revision=str(model["identity"]))
         ends = config.eos_token_id
         self.ends = ends if isinstance(ends, list) else [ends]
+        self.asked: list[str] = []
 
     def ask(self, question: Question, given: Mapping[str, Any]) -> str:
         """Queue `question`, asked as `given` says (the `request` params), and return its name.
@@ -222,12 +274,23 @@ class GlimmerEngine(OfflineEngine):
         except VLLMValidationError as error:
             refusal = Refused if too_long(str(error)) else RequestRefused
             raise refusal(f"a question of {len(question.pictures)} pictures: {error}") from error
+        self.asked.append(str(name))
         return str(name)
 
     def replies(self) -> dict[str, Generated]:
-        """Return the reply to each question queued, by name, once all are answered."""
+        """Return the reply to each question queued, by name, once all are answered.
+
+        vLLM gives a request's output another id than `enqueue` returned, and the outputs in the order of asking.
+
+        Raises:
+            InfrastructureFault: if there are not as many outputs as questions.
+        """
+        asked, self.asked = self.asked, []
         done = self.llm.wait_for_completion(use_tqdm=False)
-        return {str(o.request_id): Generated(str(o.outputs[0].text), o.outputs[0].finish_reason) for o in done}
+        if len(done) != len(asked):
+            raise InfrastructureFault(f"the engine answered {len(done)} of {len(asked)} requests")
+        answers = [o.outputs[0] for o in done]
+        return {n: Generated(str(a.text), a.finish_reason) for n, a in zip(asked, answers, strict=True)}
 
 
 def chat(processor: Any, question: Question, given: Mapping[str, Any]) -> str:  # noqa: ANN401 - a processor
@@ -325,15 +388,12 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             name, asked, video["anchor"]["clock_id"], step, {**shown.counts, AUDIO_UNUSED: int(sound)}, shown.spans_ns
         )
 
-    queued = per_item(items, injected(params), ask)
-    replies = engine.replies()
-
-    def result(asked: _Asked) -> dict[str, Any]:
+    def result(asked: _Asked, replies: Mapping[str, Generated]) -> dict[str, Any]:
         if asked.name is None:
             rows, counts, absent = None, {**dict.fromkeys(COUNT_KEYS, 0), "refused": 1}, TOO_LONG
         else:
             points, window = asked.question.points, asked.question.window_ns
-            rows, counts = read(replies[asked.name], asked.question.labels, points, window, bool(params["strict"]))
+            rows, counts = read(replies[asked.name], asked.question.labels, points, window)
             absent = INVALID_REPLY
         notes = [validation(BACKEND, counts | asked.counts, asked.spans_ns)]
         if rows is None:
@@ -348,4 +408,16 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         instants = _events_wire([r for r in rows if r[0] in asked.question.points], asked.clock_id, asked.step_ns)
         return {"outputs": {"segments": segments, "points": instants}, "notes": notes}
 
-    return [q if "error" in q else result(q["outputs"]) for q in queued]
+    def answered(some: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        queued = per_item(some, injected(params), ask)
+        replies = engine.replies()
+        results = list[dict[str, Any]]()
+        for q in queued:
+            try:
+                results.append(q if "error" in q else result(q["outputs"], replies))
+            except InfrastructureFault as fault:
+                results.append({"error": fault})
+        return results
+
+    size = given["queued_at_once"]
+    return [done for at in range(0, len(items), size) for done in answered(items[at : at + size])]

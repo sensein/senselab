@@ -3246,6 +3246,11 @@ The 50 prompts were built on a CPU and counted against the trial's. 47 have 112 
 - `prompt`: the trial's wording, with the labels as `video.localize_events` takes them. The example's times are fixed shares of
   the window (5/28 and 3/7), which are the trial's 2.5 and 6 s in 14 s. `points` is new and not measured.
 
+- `queued_at_once` 64: pictures wait in host memory, about 39 MB for 57 pictures of 640x360, so an hour of video queued
+  whole would take 10 GB before the first answer. 64 are 2.5 GB, and enough to keep 12 requests running (`max_num_seqs`).
+- A reply is read strictly: one JSON object with `events` alone, every item whole. The baseline's lenient reading would
+  take "unreadable [] sorry" as no events, and would drop the second of two lists.
+
 ### sweep
 
 The trial's windows of 14 s that tile, the last one ending at the video's end, at 4 pictures a second. `gap_s` 0: only answers

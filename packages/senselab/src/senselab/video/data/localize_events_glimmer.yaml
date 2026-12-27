@@ -15,6 +15,8 @@ request:
   seed: 0
   # The most tokens of a reply, its reasoning included.
   max_reply_tokens: 12000
+  # The most clips whose pictures are held in memory at once.
+  queued_at_once: 64
   # The text after the pictures; `points` follows it when a call has point labels.
   prompt:
     version: 1

@@ -1,8 +1,10 @@
 """Backend `glimmer` of `video.localize_events`: what the model is sent, how its reply is read, and failed windows."""
 
 import json
+import sys
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -19,6 +21,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.faults import InfrastructureFault
 
 logic = pytest.mark.logic
 
@@ -132,12 +135,25 @@ def test_a_point_label_is_asked_as_an_instant_only_when_there_is_one() -> None:
         ('{"events": [{"label": "square", "start_s": 12.5}]}', None),
         ("I could not tell.", None),
         ("", None),
+        ("[]", None),
+        (f"```json\n{_events()}\n```", None),
+        ("```[]```\n```" + _events(("square", 12.5, 13.0)) + "```", None),
+        ("The pictures are unreadable to me [] sorry", None),
+        ('{"error": "no video", "results": []}', None),
+        ('{"segments": [], "events": [{"label": "square", "start_s": 12.5, "end_s": 13.0}]}', None),
+        ('{"events": [], "events": [{"label": "square", "start_s": 12.5, "end_s": 13.0}]}', None),
+        ('{"events": [{"label": "square", "start_s": "about 12", "end_s": 13.0}]}', None),
+        ('{"events": [{"label": "square", "start_s": true, "end_s": 13.0}]}', None),
+        ('{"events": [{"label": "square", "start_s": 12.5, "end_s": Infinity}]}', None),
+        ('{"events": [{"label": "square", "start_s": 12.5, "end_s": 13.0, "sure": false}]}', None),
+        ('{"events": {"label": "square"}}', None),
+        (_events() + "<|eom|><|start|>assistant to=user<|message|>" + _events(("square", 12.5, 13.0)), None),
     ],
 )
 def test_a_reply_is_read_whole_or_not_at_all(answer: str, rows: list[tuple[str, int, int]] | None) -> None:
     """Times are the recording's, to the hundredth the prompt writes; one invalid item makes the reply invalid."""
     window = (12_083_000_000, 14_083_000_000)
-    assert worker.read(Generated(_framed(answer), "stop"), list(LABELS), (), window, strict=True)[0] == rows
+    assert worker.read(Generated(_framed(answer), "stop"), list(LABELS), (), window)[0] == rows
 
 
 @logic
@@ -145,12 +161,112 @@ def test_a_reply_is_read_whole_or_not_at_all(answer: str, rows: list[tuple[str, 
     "reply",
     [
         Generated(_framed(_events()).removesuffix("<|eot|>"), "length"),
+        Generated(_framed(_events()), "repetition"),
         Generated(' to=self<|message|>{"events": []}<|eom|>', "stop"),
     ],
 )
 def test_a_reply_cut_off_or_without_an_answer_is_invalid(reply: Generated) -> None:
     """A reply that ends at the token limit is not read, and what the model tells itself is no answer."""
-    assert worker.read(reply, list(LABELS), (), (0, 2 * NS), strict=True)[0] is None
+    assert worker.read(reply, list(LABELS), (), (0, 2 * NS))[0] is None
+
+
+@logic
+@pytest.mark.parametrize("reason", ["error", "abort", None])
+def test_a_fault_of_the_engine_is_retried_and_not_a_reply(reason: str | None) -> None:
+    """The engine's own failure says nothing of the window: that item is an infrastructure fault, the others stay."""
+    engine = Said(Generated("", reason), Generated(_framed(_events()), "stop"))
+    broken, fine = _run(engine, [_item("a"), _item("b")])
+    assert isinstance(broken["error"], InfrastructureFault)
+    assert isinstance(_segments(fine), Intervals)
+
+
+@logic
+@pytest.mark.parametrize(
+    ("start", "end", "at"),
+    [(1.0, 1.0, NS), (2.0, 2.0, 1_996_000_000), (1.0, 1.5, None), ("about 1", 1.0, None)],
+)
+def test_a_point_is_one_time_inside_the_clip(start: float | str, end: float, at: int | None) -> None:
+    """Both times of a point are the same; one at the edge as the prompt writes it is moved to the clip's end."""
+    answer = json.dumps({"events": [{"label": "tone", "start_s": start, "end_s": end}]})
+    rows, _ = worker.read(Generated(_framed(answer), "stop"), list(LABELS), ("tone",), (0, 1_996_000_000))
+    assert rows == (None if at is None else [("tone", at, at)])
+
+
+@logic
+def test_no_more_windows_are_queued_at_once_than_the_request_param_says() -> None:
+    """The pictures of a long recording are not all held before the first answer; the results keep their order."""
+    waiting: list[int] = []
+
+    class Counted(Said):
+        def replies(self) -> dict[str, Generated]:
+            waiting.append(len(self.held))
+            return super().replies()
+
+    answers = [_events(("square", at, 1.5)) for at in (0.1, 0.2, 0.3)]
+    engine = Counted(*(Generated(_framed(a), "stop") for a in answers))
+    request = {**GlimmerParams().request.model_dump(), "queued_at_once": 2}
+    results = _run(engine, [_item(n) for n in "abc"], _params({"request": request}))
+    assert waiting == [2, 1]
+    starts = [found.start_ns.tolist() for r in results if isinstance(found := _segments(r), Intervals)]
+    assert starts == [[100_000_000], [200_000_000], [300_000_000]]
+
+
+class TwoIds:
+    """vLLM's offline interface: `enqueue` returns another id than the request's output carries; one is refused."""
+
+    def __init__(self) -> None:
+        """Hold no request."""
+        self.counter, self.held = 0, list[tuple[str, str]]()
+
+    def enqueue(self, request: dict[str, Any], sampling: Any, use_tqdm: bool) -> list[str]:  # noqa: ANN401, ARG002, FBT001
+        """Queue `request` and return its internal id."""
+        name, self.counter = str(self.counter), self.counter + 1
+        if request["prompt"] == "long":
+            raise ValueError("The decoder prompt (length 9) is longer than the maximum model length of 8.")
+        self.held.append((name, request["prompt"]))
+        return [f"{name}-9d6a372f"]
+
+    def wait_for_completion(self, use_tqdm: bool) -> list[Any]:  # noqa: ARG002, FBT001
+        """Return the outputs by the external ids, in their order."""
+        held, self.held = self.held, []
+        one = SimpleNamespace
+        return [one(request_id=n, outputs=[one(text=f"re {p}", finish_reason="stop")]) for n, p in held]
+
+
+@logic
+def test_each_reply_comes_back_under_the_name_its_question_was_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A request has two names in vLLM: a reply still finds its question, past a refusal and in a second round."""
+    vllm = SimpleNamespace(SamplingParams=SimpleNamespace, exceptions=SimpleNamespace(VLLMValidationError=ValueError))
+    monkeypatch.setitem(sys.modules, "vllm", vllm)
+    monkeypatch.setitem(sys.modules, "vllm.exceptions", vllm.exceptions)
+    monkeypatch.setattr(worker, "engine_request", lambda _processor, asked, _given: {"prompt": asked.content})
+    engine = object.__new__(worker.GlimmerEngine)
+    engine.llm, engine.processor, engine.ends, engine.asked = TwoIds(), None, [1], []
+    given = GlimmerParams().request.model_dump()
+
+    def ask(text: Any) -> str:  # noqa: ANN401 - stands for a question's content
+        return engine.ask(worker.Question(text, numpy.zeros((1, 1, 1, 3)), (), frozenset(), (0, NS)), given)
+
+    first = ask("a")
+    with pytest.raises(Refused):
+        ask("long")
+    second = ask("b")
+    replies = engine.replies()
+    assert (replies[first].text, replies[second].text) == ("re a", "re b")
+    third = ask("c")
+    assert engine.replies()[third].text == "re c"
+    engine.asked.append("lost")
+    with pytest.raises(InfrastructureFault, match="0 of 1"):
+        engine.replies()
+
+
+@logic
+@pytest.mark.parametrize("wording", [{"text": 'like {"events": []}'}, {"text": "{windows}"}, {"points": "{}"}])
+def test_a_wording_with_an_unknown_placeholder_or_plain_braces_is_refused_before_a_run(wording: dict[str, str]) -> None:
+    """The params are checked when they are given, not once the model is loaded."""
+    request = GlimmerParams().request.model_dump()
+    with pytest.raises(ValidationError, match="{{"):
+        GlimmerParams.model_validate({"request": {**request, "prompt": {**request["prompt"], **wording}}})
 
 
 @logic

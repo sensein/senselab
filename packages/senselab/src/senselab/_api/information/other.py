@@ -43,10 +43,18 @@ def _missed(starts: str, chance: str, made_up: str, first: str, later: str) -> s
 
 
 _GLIMMER = (
-    "The `glimmer` backend, measured on 24 short public videos only (17 to 29 seconds, one label each, some of them "
-    "from the train split), in windows of 14 seconds at 4 pictures a second: 36 of 59 starts were within a second, "
-    "against 19 for the default backend, and 10 of its 65 answers were made up. It hears no sound, takes about ten "
-    "times the GPU time (61 GPU seconds for a minute of video, against 6), and its answers differ from run to run."
+    "The `glimmer` backend: in a trial on 24 short public videos only (17 to 29 seconds, one label each, some of them "
+    "from the train split), in windows of 14 seconds at 4 pictures a second, the same model on another engine put 36 "
+    "of 59 starts within a second, against 19 for the default backend, and 10 of its 65 answers were made up. It hears "
+    "no sound, took about ten times the GPU time (61 GPU seconds for a minute of video, against 6), and its answers "
+    "differ from run to run."
+)
+_GLIMMER_NEEDS = (
+    "The `glimmer` backend needs an 80 GB GPU (its weights alone take about 60 GB) and an NVIDIA driver for CUDA 13 "
+    "(580 or later). It uses a development build of vLLM; if its environment can no longer be built, see issue 995."
+)
+_GLIMMER_POLICY = (
+    "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."
 )
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
@@ -250,14 +258,16 @@ ABOUT: dict[str, About] = {
             _REDUCE,
             _DRIFT,
             _GLIMMER,
+            _GLIMMER_NEEDS,
+            _GLIMMER_POLICY,
         ),
         backends={
             "vllm": "Qwen3-Omni 30B in vLLM, in its own environment: the default. Choose it for a first look at many "
             "recordings, and for events that are heard.",
             "glimmer": "Experimental: Muse Glimmer 1.5 30B in a development build of vLLM, in its own environment. "
             "Choose it when finding more of the events you can see is worth ten times the GPU time; the "
-            "`sweep_events` pipeline gives it the windows it was measured with. Its license adds a use policy: read "
-            "the model's entry in the catalogue first.",
+            "`sweep_events` pipeline gives it the trial's windows. It has a prompt of its own, in "
+            "`backend_params`: the task's `prompt` is not used.",
         },
     ),
     "text.classify": About(
@@ -589,6 +599,8 @@ PIPELINES: dict[str, PipelineAbout] = {
         limits=(
             "The answers come from a language model: check them against human annotation before use.",
             _GLIMMER,
+            _GLIMMER_NEEDS,
+            _GLIMMER_POLICY,
             "An event that crosses the edge of two windows can come back as two.",
             "Use `localize_events` for events that are heard, or for a first look at many recordings.",
         ),
