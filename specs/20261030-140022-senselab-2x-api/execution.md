@@ -856,6 +856,15 @@ senselab is pinned to pydra `integration/senselab` @`b98cb8a0` (#988, the pool f
   (the default-session key).
 - *Start deadline as profile keys.* `pool.start_deadline_s` (120) and `pool.start_deadline_failures` (3), pydra's
   defaults, are passed to its `PoolSettings` (`execution-profile@6.2`; config-derivations.md, `pool`).
+- *A held default session is retired (#914).* A run on the process's default session that ends held (`QueueHeld`) retires
+  the session, so the next run opens a new pool; runs still on it end there. The hold is not lifted in place: a held run
+  leaves tickets in the pool that nobody follows, a lift lets a worker claim them, their errors set the hold again, and
+  the coordinator, which learns of a hold only from the outcomes it follows, then waits for ever. On a session that a
+  caller owns a hold stands until `pydracli pool release-hold`, which has the same gap.
+- *A run can read its own attempt alone (#914).* `Run.results(own=True)` and `Run.events(own=True)` leave out other
+  attempts of the plan, whose results can be in another store. `start` takes the `run_root` of a run on a default session.
+- *Refusals (#914).* A failed event's `refusal` is true when the tool refused the item, or senselab for it because its file
+  cannot be read or is no input the tool declares (`run-event@11.1`; wire-protocol.md, "Errors and faults").
 - `coordinator_live` opens the pool with the public `PoolRoot.open` and `LeaseSettings.from_json` (R-318 closed).
 
 **Fix round 2 (2026-11-22).**

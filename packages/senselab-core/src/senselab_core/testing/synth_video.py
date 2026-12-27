@@ -5,6 +5,7 @@ import functools
 import shutil
 import struct
 import tempfile
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any, Final
 
@@ -44,8 +45,8 @@ def _list(kind: bytes, body: bytes) -> bytes:
     return _chunk(b"LIST", kind + body)
 
 
-def _frame(index: int, seed: int, width: int, height: int) -> bytes:
-    rows = (numpy.arange(width * height * AVI_BYTES_PER_PIXEL, dtype=numpy.uint32) + 7 * index + seed) % 256
+def _frame(index: int, seed: int, pixels: int) -> bytes:
+    rows = (numpy.arange(pixels * AVI_BYTES_PER_PIXEL, dtype=numpy.uint32) + 7 * index + seed) % 256
     return rows.astype(numpy.uint8).tobytes()
 
 
@@ -61,32 +62,48 @@ def avi_audio(frames: int) -> numpy.ndarray:
     return (pcm.astype(numpy.float32) / numpy.float32(PCM_FULL_SCALE + 1))[None, :]
 
 
-def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH, height: int | None = None) -> Path:
-    """Write an AVI of `frames` 24-bit RGB frames and mono 16-bit audio of a tone, and return `path`.
+def _audio_stream(samples: int) -> bytes:
+    """Return the `strl` list of `samples` mono 16-bit samples at `AVI_AUDIO_RATE`."""
+    block = PCM_BYTES
+    audio_header = struct.pack(
+        "<4s4sIHHIIIIIIII4h",
+        b"auds",
+        b"\x00\x00\x00\x00",
+        0,
+        0,
+        0,
+        0,
+        1,
+        AVI_AUDIO_RATE,
+        0,
+        samples,
+        AVI_AUDIO_RATE,
+        0xFFFFFFFF,
+        block,
+        0,
+        0,
+        0,
+        0,
+    )
+    audio_format = struct.pack("<HHIIHH", WAVE_FORMAT_PCM, 1, AVI_AUDIO_RATE, AVI_AUDIO_RATE * block, block, 8 * block)
+    return _list(b"strl", _chunk(b"strh", audio_header) + _chunk(b"strf", audio_format))
 
-    The video is `side` pixels wide (`AVI_WIDTH` by default, a multiple of 4) and as high unless `height` is given, at
-    `AVI_FPS`; the audio is `AVI_AUDIO_RATE` Hz, each frame followed by its `AVI_AUDIO_RATE // AVI_FPS` samples. The
-    bytes depend only on `frames`, `seed` (the frames' gradient phase), `side` and `height`.
 
-    Raises:
-        ValueError: if `frames` is below 1.
-    """
-    if frames < 1:
-        raise ValueError(f"an AVI has at least one frame, got {frames}")
-    per_frame = AVI_AUDIO_RATE // AVI_FPS
-    height = side if height is None else height
-    image = side * height * AVI_BYTES_PER_PIXEL
+def _header(frames: int, fps: int, size: tuple[int, int], *, sound: bool) -> bytes:
+    """Return the `hdrl` list of an AVI of `frames` frames of `size`, width and height, at `fps`."""
+    (width, height), per_frame = size, AVI_AUDIO_RATE // fps
+    image = width * height * AVI_BYTES_PER_PIXEL
     main = struct.pack(
         "<14I",
-        1_000_000 // AVI_FPS,
+        1_000_000 // fps,
         0,
         0,
         AVIF_HASINDEX,
         frames,
         0,
-        2,
+        2 if sound else 1,
         image,
-        side,
+        width,
         height,
         0,
         0,
@@ -102,7 +119,7 @@ def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH, 
         0,
         0,
         1,
-        AVI_FPS,
+        fps,
         0,
         frames,
         image,
@@ -110,42 +127,50 @@ def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH, 
         0,
         0,
         0,
-        side,
+        width,
         height,
     )
-    video_format = struct.pack("<IiiHHIIiiII", BITMAP_INFO_HEADER_BYTES, side, height, 1, 24, 0, image, 0, 0, 0, 0)
-    block = PCM_BYTES
-    audio_header = struct.pack(
-        "<4s4sIHHIIIIIIII4h",
-        b"auds",
-        b"\x00\x00\x00\x00",
-        0,
-        0,
-        0,
-        0,
-        1,
-        AVI_AUDIO_RATE,
-        0,
-        frames * per_frame,
-        AVI_AUDIO_RATE,
-        0xFFFFFFFF,
-        block,
-        0,
-        0,
-        0,
-        0,
-    )
-    audio_format = struct.pack("<HHIIHH", WAVE_FORMAT_PCM, 1, AVI_AUDIO_RATE, AVI_AUDIO_RATE * block, block, 8 * block)
-    header = _list(
-        b"hdrl",
-        _chunk(b"avih", main)
-        + _list(b"strl", _chunk(b"strh", video_header) + _chunk(b"strf", video_format))
-        + _list(b"strl", _chunk(b"strh", audio_header) + _chunk(b"strf", audio_format)),
-    )
+    video_format = struct.pack("<IiiHHIIiiII", BITMAP_INFO_HEADER_BYTES, width, height, 1, 24, 0, image, 0, 0, 0, 0)
+    streams = [_list(b"strl", _chunk(b"strh", video_header) + _chunk(b"strf", video_format))]
+    if sound:
+        streams.append(_audio_stream(frames * per_frame))
+    return _list(b"hdrl", _chunk(b"avih", main) + b"".join(streams))
+
+
+def write_avi(  # noqa: PLR0913 - one argument per property of the synthetic video
+    path: Path,
+    *,
+    frames: int,
+    seed: int = 0,
+    side: int = AVI_WIDTH,
+    height: int | None = None,
+    fps: int = AVI_FPS,
+    sound: bool = True,
+    dropped: Collection[int] = (),
+) -> Path:
+    """Write an AVI of `frames` 24-bit RGB frames and mono 16-bit audio of a tone, and return `path`.
+
+    The video is `side` pixels wide (a multiple of 4) and `height` high (`side` when None), at `fps`; the audio is
+    `AVI_AUDIO_RATE` Hz, each frame followed by its samples. Without `sound` there is no audio stream. The frames
+    numbered in `dropped` are left out and those after them keep their times, so the frame rate is uneven. The bytes
+    depend only on the arguments; `seed` is the frames' gradient phase.
+
+    Raises:
+        ValueError: if `frames` is below 1, or `AVI_AUDIO_RATE` is no multiple of `fps`.
+    """
+    if frames < 1:
+        raise ValueError(f"an AVI has at least one frame, got {frames}")
+    if AVI_AUDIO_RATE % fps:
+        raise ValueError(f"fps divides the sampling rate of the audio, {AVI_AUDIO_RATE}, got {fps}")
+    per_frame, height = AVI_AUDIO_RATE // fps, side if height is None else height
+    header = _header(frames, fps, (side, height), sound=sound)
     movi = bytearray()
     index = bytearray()
     for n in range(frames):
-        for tag, body in ((b"00db", _frame(n, seed, side, height)), (b"01wb", _tone(n * per_frame, per_frame))):
+        chunks = [(b"00db", b"" if n in dropped else _frame(n, seed, side * height))]
+        if sound:
+            chunks.append((b"01wb", _tone(n * per_frame, per_frame)))
+        for tag, body in chunks:
             index += tag + struct.pack("<III", AVIIF_KEYFRAME, 4 + len(movi), len(body))
             movi += _chunk(tag, body)
     body = b"AVI " + header + _list(b"movi", bytes(movi)) + _chunk(b"idx1", bytes(index))

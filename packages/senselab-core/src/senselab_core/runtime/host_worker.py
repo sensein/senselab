@@ -11,7 +11,7 @@ from typing import Any
 from senselab_worker.codec import validate_message
 from senselab_worker.device_check import require_device
 from senselab_worker.device_peak import cuda_in_use, torch_meter
-from senselab_worker.faults import PASS_THROUGH, FaultClass, ProtocolError, error_record
+from senselab_worker.faults import PASS_THROUGH, FaultClass, ProtocolError, error_record, item_error_record
 from senselab_worker.serve import call_handle
 
 from senselab_core.runtime import request_reports
@@ -131,7 +131,9 @@ class HostWorker:
         self._tally.count()
         request_reports.record(len(items), since_load=since_load, load_s=load_s, device=device)
         return [
-            item_error(item["id"], error_record(entry["error"])) if "error" in entry else {"id": item["id"], **entry}
+            item_error(item["id"], item_error_record(entry["error"]))
+            if "error" in entry
+            else {"id": item["id"], **entry}
             for item, entry in zip(items, entries)
         ]
 

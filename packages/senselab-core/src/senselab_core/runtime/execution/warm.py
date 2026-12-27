@@ -39,7 +39,7 @@ from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import NOTE, EncodeMode, FaultRecord, Unplaced, Validation
+from senselab_core.runtime.execution.executor import NOTE, REFUSED_ITEM, EncodeMode, FaultRecord, Unplaced, Validation
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -202,7 +202,7 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         try:
             clips.refuse_unread(carry.placement.backend, job.values)
         except UnsupportedInput as exc:
-            found[index] = _failed(ItemFailed(FaultRecord.from_exception(exc)))
+            found[index] = _failed(ItemFailed(FaultRecord.from_exception(exc, item=True)))
             continue
         params = request_params(job.call, carry.placement.backend_params.model_dump(mode="json"))
         sent.setdefault(json.dumps(params, sort_keys=True), []).append((index, carry, job))
@@ -339,7 +339,9 @@ def classify(exc: BaseException, phase: str) -> PoolFault:
     if isinstance(exc, InputGap):
         return PoolFault("policy", exc.failure.type, exc.failure.message, phase, gap=True)
     if isinstance(exc, ItemFailed):
-        return _of(exc.failure.fault_class, exc.failure.gap, exc.failure.type, exc.failure.message, phase)
+        failure = exc.failure
+        reason = REFUSED_ITEM if failure.refusal else None
+        return _of(failure.fault_class, failure.gap, failure.type, failure.message, phase, reason)
     if isinstance(exc, LicenseRefused):
         return PoolFault("policy", name, message, phase)
     if isinstance(exc, WorkerLoadFailed) or (isinstance(exc, WorkerFatal) and exc.from_load):
@@ -367,11 +369,14 @@ def _device_unusable(exc: BaseException) -> bool:
     return False
 
 
-def _of(fault: FaultClass, gap: bool, name: str, message: str, phase: str) -> PoolFault:
+def _of(  # noqa: PLR0913 - the parts of a pool fault
+    fault: FaultClass, gap: bool, name: str, message: str, phase: str, reason: str | None = None
+) -> PoolFault:
+    """Return the pool's fault of a senselab class; `reason` is that of a content fault of a call."""
     if fault is FaultClass.RESOURCE:
         return PoolFault("resource", name, message, phase, reason="oom", gap=gap)
     if fault is FaultClass.CONTENT and phase == "call":
-        return PoolFault("content", name, message, phase, gap=gap)
+        return PoolFault("content", name, message, phase, reason=reason, gap=gap)
     return PoolFault("infrastructure", name, message, phase, gap=gap)
 
 
@@ -548,6 +553,7 @@ def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
         poll_cost_factor=profile.pool.poll_cost_factor,
         idle_polls=profile.pool.idle_polls,
         call_timeout=profile.timeouts.request_s,
+        **({} if profile.pool.timeout_grace_s is None else {"timeout_grace": profile.pool.timeout_grace_s}),
         target_wall_s=profile.sizing.target_wall_s,
         unmeasured_workers=profile.calibration.unmeasured_workers,
         recheck_fraction=0.0,
@@ -738,7 +744,7 @@ class PoolSession:
         self.close()
 
 
-_DEFAULTS: dict[tuple[str, str, str], PoolSession] = {}
+_DEFAULTS: dict[tuple[str, str, str, str], PoolSession] = {}
 _RETIRED: list[PoolSession] = []
 """Default sessions a key change replaced while runs were live on them; each is closed when its last run ends."""
 _LIVE: dict[int, int] = {}
@@ -762,19 +768,29 @@ os.register_at_fork(after_in_child=_forget_defaults)
 
 
 def default_session(
-    profile: ExecutionProfile, store: Path, placements: Mapping[str, ClassPlacement] | None = None
+    profile: ExecutionProfile,
+    store: Path,
+    placements: Mapping[str, ClassPlacement] | None = None,
+    run_root: Path | None = None,
 ) -> PoolSession:
     """Return this process's default session for `profile` over `store`, its classes placed by `placements`.
 
     It counts one more live run on it; the run hands it back with `release_default`. Its root is a directory of its own
-    under `<cache root>/2x/pools`, and its runs' directories are under the cache root; it is closed at exit by the
-    process that opened it, and a forked child opens its own. Every run started without a session, and every call, uses
-    it, so a model stays resident from one to the next for the profile's idle window. A process holds one current
-    session: a run of another profile, store or worker classes retires it (no new run goes to it), and a retired session
-    is closed once its last live run ends. Callers that ask at once for a key with no session wait for the one that
-    opens it.
+    under `<cache root>/2x/pools`, and its runs' directories are under `run_root`, by default the cache root; it is
+    closed at exit by the process that opened it, and a forked child opens its own. Every run started without a session,
+    and every call, uses it, so a model stays resident from one to the next for the profile's idle window. A process
+    holds one current session: a run of another profile, store, run root or worker classes retires it (no new run goes
+    to it), as does a run that ends held (`QueueHeld`), so that the next run is a fresh attempt. A retired session is
+    closed once its last live run ends. Callers that ask at once for a key with no session wait for the one that opens
+    it.
     """
-    key = (profile.canonical_digest(), str(Path(store).absolute()), repr(worker_classes(profile, placements)))
+    runs = Path(run_root).absolute() if run_root is not None else cache_root()
+    key = (
+        profile.canonical_digest(),
+        str(Path(store).absolute()),
+        str(runs),
+        repr(worker_classes(profile, placements)),
+    )
     idle: list[PoolSession] = []
     try:
         with _DEFAULTS_LOCK:
@@ -784,7 +800,7 @@ def default_session(
                     (_RETIRED if _LIVE.get(id(held), 0) else idle).append(held)
                 _DEFAULTS.clear()
                 root = cache_root() / POOLS_DIR / f"{os.getpid()}-{secrets.token_hex(4)}"
-                found = PoolSession(profile, root, Path(store), placements=placements, run_root=cache_root())
+                found = PoolSession(profile, root, Path(store), placements=placements, run_root=runs)
                 if not _OPENER:
                     atexit.unregister(close_default_sessions)
                     atexit.register(close_default_sessions)
@@ -797,9 +813,15 @@ def default_session(
     return found
 
 
-def release_default(found: PoolSession) -> None:
-    """Hand back one live run of the default session `found`; a retired session is closed when its last run ends."""
+def release_default(found: PoolSession, *, held: bool = False) -> None:
+    """Hand back one live run of the default session `found`; a retired session is closed when its last run ends.
+
+    With `held`, its pool held jobs of the run: the session is retired, for a hold ends with its pool.
+    """
     with _DEFAULTS_LOCK:
+        if held and found in _DEFAULTS.values():
+            _DEFAULTS.clear()
+            _RETIRED.append(found)
         left = _LIVE.get(id(found), 0) - 1
         if left > 0:
             _LIVE[id(found)] = left

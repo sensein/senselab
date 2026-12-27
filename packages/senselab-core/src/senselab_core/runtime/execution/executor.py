@@ -21,7 +21,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
-from senselab_worker.faults import FaultClass, error_record, wire_text
+from senselab_worker.faults import FaultClass, error_record, item_error_record, wire_text
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import Absent
@@ -154,12 +154,21 @@ NOTE: TypeAdapter[Unplaced | EncodeMode | Validation] = TypeAdapter(Unplaced | E
 """A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, or reply counts."""
 
 
+REFUSED_ITEM = "refused-item"
+"""The `reason` senselab's classifier gives the pool's record of an item its backend refused."""
+
+TIMED_OUT = "Timeout"
+"""The `type` of the failure record of a job whose call passed the pool's time limit (the profile's `request_s`)."""
+
+
 class FaultRecord(Frozen):
     """A job's failure: its fault class, the exception's type and message, whether it is a gap, whether it is charged.
 
     Only a content fault that is not a gap is charged against the item's retry budget; a resource or infrastructure
     fault re-places the job, and a gap fault, one the fallback table classified, is never charged. `load` is true for a
     fault stated while a worker started, loaded or reloaded its model: it is the environment's, not an item's.
+    `refusal` is true for a content fault a backend raised about its item, or senselab before it gave the item to one;
+    no failure of the pool, of a worker or of an output is one.
     """
 
     fault: FaultName
@@ -168,14 +177,13 @@ class FaultRecord(Frozen):
     gap: bool
     charged: bool
     load: bool = False
+    refusal: bool = False
 
     @model_serializer(mode="wrap")
-    def _omit_a_false_load(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Serialise `load` only when it is true, so a record that is no load's reads as it did before the field."""
+    def _omit_what_is_false(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Serialise `load` and `refusal` only when true, so any other record reads as it did before the field."""
         data: dict[str, Any] = handler(self)
-        if not data.get("load"):
-            data.pop("load", None)
-        return data
+        return {k: v for k, v in data.items() if v or k not in ("load", "refusal")}
 
     @field_validator("message")
     @classmethod
@@ -186,6 +194,8 @@ class FaultRecord(Frozen):
     def _check_charged(self) -> "FaultRecord":
         if self.charged and (self.gap or self.fault != FaultClass.CONTENT.value):
             raise ValueError("only a content fault that is not a gap is charged")
+        if self.refusal and (self.gap or self.fault != FaultClass.CONTENT.value):
+            raise ValueError("only a content fault that is not a gap is a refusal")
         return self
 
     @property
@@ -199,9 +209,12 @@ class FaultRecord(Frozen):
         return FaultClass(self.fault)
 
     @classmethod
-    def from_exception(cls, exc: BaseException) -> "FaultRecord":
-        """Return the record of `exc` as a worker classifies it (`error_record`), its notes after its message."""
-        error = error_record(exc)
+    def from_exception(cls, exc: BaseException, *, item: bool = False) -> "FaultRecord":
+        """Return the record of `exc` as a worker classifies it (`error_record`), its notes after its message.
+
+        With `item`, `exc` is what a tool, or senselab in its place, raised about its item (`item_error_record`).
+        """
+        error = (item_error_record if item else error_record)(exc)
         notes = [str(n) for n in getattr(exc, "__notes__", ())]
         message = wire_text("\n".join([error["message"], *notes]))
         return cls.of({**error, "message": message, "load": bool(getattr(exc, "from_load", False))})
@@ -215,17 +228,19 @@ class FaultRecord(Frozen):
     def from_pool(cls, fault: Mapping[str, Any], name: str) -> "FaultRecord":
         """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`).
 
-        A `policy` fault is content, or infrastructure when it is a gap. `name` is the type when the fault names none.
+        A `policy` fault is content, or infrastructure when it is a gap. `name` is the type when the fault names none,
+        a call that passed its time limit is `TIMED_OUT`, and a refusal has the reason `REFUSED_ITEM`.
         """
         gap = bool(fault.get("gap", False))
         policy = FaultClass.INFRASTRUCTURE.value if gap else FaultClass.CONTENT.value
         kind = {"content": "content", "resource": "resource", "policy": policy}.get(str(fault.get("kind")))
         return cls.of(
             {
-                "type": fault.get("type") or name,
+                "type": TIMED_OUT if fault.get("reason") == "timeout" else fault.get("type") or name,
                 "message": str(fault.get("message", "")),
                 "fault": kind or FaultClass.INFRASTRUCTURE.value,
                 "gap": gap,
+                "refusal": fault.get("reason") == REFUSED_ITEM,
             }
         )
 
@@ -244,6 +259,7 @@ class FaultRecord(Frozen):
             gap=gap,
             charged=fault is FaultClass.CONTENT and not gap,
             load=bool(error.get("load", False)),
+            refusal=bool(error.get("refusal", False)),
         )
 
 
@@ -623,6 +639,10 @@ def _item(items: tuple[V, ...], index: int, default: V) -> V:
     return items[index] if index < len(items) else default
 
 
+_LATEST = re.compile(r"; the latest, at (\w+): (\w+): (.*)", re.DOTALL)
+"""Where the pool's reason for holding a residency names the phase, type and message of the latest error."""
+
+
 class QueueHeld(RuntimeError, Refused):
     """The pool held `jobs` of a run's jobs placed on `resource_class`; they have no terminal event.
 
@@ -635,6 +655,19 @@ class QueueHeld(RuntimeError, Refused):
         """Name the class, how many jobs were held and the pool's reason."""
         super().__init__(f"the pool held {jobs} job(s) on resource class {resource_class!r}: {reason}")
         self.resource_class, self.jobs, self.reason = resource_class, jobs, reason
+
+    @property
+    def of_call(self) -> bool:
+        """Whether the latest error was of a call, whose jobs may be the cause, and not of a load or a start."""
+        latest = _LATEST.search(self.reason)
+        return latest is not None and latest[1] == "call"
+
+    @property
+    def cause(self) -> FaultRecord:
+        """The latest error that made the pool hold the jobs, as its reason names it, else the reason."""
+        latest = _LATEST.search(self.reason)
+        kind, message = latest.groups()[1:] if latest else (type(self).__name__, self.reason)
+        return FaultRecord.gap_of(kind, message)
 
 
 class NoProgress(RuntimeError):

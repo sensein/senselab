@@ -5,7 +5,7 @@ from collections.abc import Callable
 import pytest
 from pool_stack_fixture import host_env, registry, scoring
 from senselab_core.kernel.declare import BackendSpec
-from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.executor import TIMED_OUT, FaultRecord
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.execution.workers import WorkerLoadFailed, loaded
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -125,3 +125,13 @@ def test_the_message_of_a_record_with_notes_stays_within_the_text_cap() -> None:
     exc = RuntimeError("m" * MAX_TEXT_CHARS)
     exc.add_note("n" * 1000)
     assert len(FaultRecord.from_exception(exc).message) <= MAX_TEXT_CHARS
+
+
+@pytest.mark.parametrize("fault_type", ["ResourceExhausted", "Timeout"])
+def test_a_call_past_its_time_limit_has_one_type_whatever_the_pool_named_it(fault_type: str) -> None:
+    """It is told from a call out of memory, which the pool gives the same type once no class is left to try."""
+    late, full = (
+        FaultRecord.from_pool({"kind": "resource", "type": fault_type, "reason": r}, "TaskError")
+        for r in ("timeout", "oom")
+    )
+    assert (late.type, full.type) == (TIMED_OUT, fault_type)

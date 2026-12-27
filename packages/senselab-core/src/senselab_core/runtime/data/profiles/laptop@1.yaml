@@ -1,6 +1,6 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, by profile and key.
 # The profile's format.
-format: execution-profile@9.0
+format: execution-profile@9.1
 # The packaged profile's name.
 name: laptop
 # Per task, its stacks best first; empty lets each task's declared backend order decide.
@@ -58,6 +58,8 @@ pool:
   no_progress_s: 1800
   start_deadline_s: 120
   start_deadline_failures: 3
+  # Seconds more a call past its time limit has to end, null for the pool's own.
+  timeout_grace_s:
 # The fractions and targets each unit's batch, quantum and worker count are derived from: the load's largest share of a
 # quantum, the share of a worker's memory a batch fills, the wall time a queue's work aims to end in, and the one-job
 # items a unit without a measure runs first, the workers its queue is given for them, and the seconds a worker's read
