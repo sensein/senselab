@@ -22,6 +22,7 @@ TEXT_CLASSIFY_MODELS = (
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-256")
 LOCALIZE_MODEL = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+GLIMMER_MODEL = "meta-models/Muse-Glimmer-1.5-30B"
 DESCRIBE_MODEL = "Qwen/Qwen3-VL-4B-Instruct"
 FACE_MODELS = (
     "litert-community/MediaPipe-FaceLandmarker",
@@ -57,7 +58,7 @@ def test_packaged_catalogue_loads() -> None:
         + VIDEO_MODELS
         + CLASSIFY_MODELS
         + TEXT_CLASSIFY_MODELS
-        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, DESCRIBE_MODEL)
+        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, GLIMMER_MODEL, DESCRIBE_MODEL)
         + FACE_MODELS
         + NEMO_MODELS
         + (NEMO_TOKENIZER,)
@@ -110,6 +111,7 @@ def test_packaged_catalogue_loads() -> None:
         "jh4574",
         "litert-community",
         "maai-kyoto",
+        "meta-models",
         "nvidia",
         "nyralabs",
         "openai",

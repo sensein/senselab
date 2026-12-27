@@ -76,6 +76,7 @@ def test_every_pixi_lock_has_its_manifest_beside_it() -> None:
     ("env", "packages"),
     [
         ("av", ["av"]),
+        ("vllm-glimmer", ["av"]),
         ("opencv", ["av", "opencv-python-headless"]),
         ("mediapipe-face", ["av", "mediapipe", "opencv-contrib-python"]),
         ("pyfeat", ["av", "h5py", "nvidia-nccl-cu13", "pillow", "scikit-learn", "torchcodec", "xgboost"]),
@@ -88,7 +89,7 @@ def test_an_env_records_each_library_its_wheels_bundle(env: str, packages: list[
     assert declared == {n: e for n, e in bundled.items() if n.partition(" bundles ")[0] in packages}
 
 
-REFUSED = {("vllm-video", "torch")}
+REFUSED = {("vllm-video", "torch"), ("vllm-glimmer", "torch")}
 """The records that the policy of their env does not allow yet."""
 
 

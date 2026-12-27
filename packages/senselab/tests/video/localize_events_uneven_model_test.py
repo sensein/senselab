@@ -102,7 +102,7 @@ def _matched(found: Intervals, start_s: float) -> bool:
 @pytest.mark.timeout(3600)
 def test_events_after_a_gap_are_found_at_their_own_times(real_worker: RealWorkers, tmp_path: Path) -> None:
     """Events after a gap match where they are, about as often as in the twins, and never where the gap cut out is."""
-    [backend] = REGISTRY.backends("video.localize_events")
+    [backend] = [b for b in REGISTRY.backends("video.localize_events") if b.name == "vllm"]
     python = packaged().open_env(backend, real_worker.profile, real_worker.device).python
     given = json.dumps([LENGTH_S, GAP_S, EVENT_S, STARTS_S])
     made = subprocess.run(

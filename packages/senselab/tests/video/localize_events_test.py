@@ -913,7 +913,7 @@ def test_localized_events_within_a_frame_match_under_close() -> None:
 @logic
 def test_the_backend_is_the_pinned_model_in_its_own_env_reading_clips() -> None:
     """Backend `vllm` runs the catalogue's Qwen3-Omni, pinned by commit with its license, on cuda, reading clips."""
-    [spec] = REGISTRY.backends(TASK)
+    [spec] = [b for b in REGISTRY.backends(TASK) if b.name == "vllm"]
     assert (spec.name, spec.stack, spec.env.kind, spec.env.name, spec.devices) == (
         "vllm",
         "vllm",
