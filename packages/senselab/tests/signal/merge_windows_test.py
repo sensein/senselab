@@ -127,8 +127,25 @@ def test_every_window_absent_is_the_first_windows_absence(run: Run) -> None:
     """With no window present the result is absent, for the cause of the first window."""
     windows = _windows([(0, 30), (20, 50)])
     refused = Absent(cause_class="content", cause="too-long")
-    found = run(mw, {"gap_s": 1.0}, elements=[wire_form(refused)] * 2, windows=windows)["merged"]
-    assert found == refused
+    found = run(mw, {"gap_s": 1.0}, elements=[wire_form(refused)] * 2, windows=windows)
+    assert found["merged"] == refused
+    assert _rows(found["absent"]) == [("content:too-long", a * NS_PER_S, b * NS_PER_S) for a, b in ((0, 30), (20, 50))]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("kind", [Intervals, Events])
+def test_an_absent_window_is_told_from_an_empty_one(run: Run, kind: type) -> None:
+    """With nothing found in either case, `absent` holds the windows without a result and why, and only those."""
+    windows = _windows([(0, 30), (20, 50), (40, 70)])
+    empty = _segments("w0", []) if kind is Intervals else _events("w0", [])
+    refused = Absent(cause_class="content", cause="too-long")
+    asked = {"gap_s": 1.0}
+    nothing = run(mw, asked, elements=[wire_form(empty)] * 3, windows=windows)
+    unknown = run(mw, asked, elements=[wire_form(e) for e in (empty, refused, empty)], windows=windows)
+    assert nothing["merged"] == unknown["merged"]
+    assert isinstance(nothing["absent"], Intervals) and nothing["absent"].start_ns.size == 0
+    assert _rows(unknown["absent"]) == [("content:too-long", 20 * NS_PER_S, 50 * NS_PER_S)]
+    assert unknown["absent"].clock_id == PARENT
 
 
 def _events(clock: str, rows: list[tuple[str, float]], step: int = STEP) -> Events:
