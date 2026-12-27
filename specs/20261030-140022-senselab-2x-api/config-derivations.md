@@ -3671,8 +3671,12 @@ file with an unknown suffix is not seen.
 `READ` holds the files that a person read, by sha256, with what each is, so a run lists only files that are new or that
 another version changed. One that is a model must be declared, whatever its suffix: the run of 2026-12-27 over all CPU
 backends listed OpenCV's cascade as a large file only. The others of that run are nagisa's dictionary and the Korean word list
-of `qwen_asr`, and two tables of language codes that openSMILE's package brings. scikit-image's two `_decompositions.npy` are
-the structuring elements of its morphology functions.
+of `qwen_asr`, and two tables of language codes that openSMILE's package brings. The GPU run added pycountry's language
+codes and Triton's `libdevice.10.bc`, NVIDIA's math functions as LLVM bitcode, both from the vLLM server envs.
+scikit-image's two `_decompositions.npy` are the structuring elements of its morphology functions.
+
+vLLM compiles each model at its start and keeps the code in `.cache/vllm/torch_compile_cache` of the home directory, 822
+large files in that run. `COMPILED` leaves these out of the list. A file there with a suffix of weights is still reported.
 
 The check sees files. It does not see weights that are compiled into a library or written as numbers in its code. By the names
 of the packages in the env locks no backend has such a model (2026-12-27); the libraries' code was not searched.

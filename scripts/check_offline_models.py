@@ -75,12 +75,22 @@ READ = {
         "iso639-lang, data/iso-639_deprecated.json",
         "language codes",
     ),
+    "2c61a9bb90a8c50c46bfbab484838863a12335bfdd0a92b4809f3faf1756b22d": (
+        "pycountry, databases/iso639-3.json",
+        "language codes",
+    ),
+    "5c2fae37c86e68c3a38605a95f512d7d12d5f3db986310be47f57304aa72a5ee": (
+        "triton, backends/nvidia/lib/libdevice.10.bc",
+        "code: NVIDIA's math functions as LLVM bitcode",
+    ),
     "0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0": (
         "opencv-python-headless, data/haarcascade_frontalface_default.xml",
         MODEL,
     ),
 }
 """The files a person read, by sha256: the package and path, and what each is. A file with another digest is new."""
+COMPILED = (".cache/vllm/torch_compile_cache",)
+"""The folders of the new home whose large files are code that a library compiled in the run."""
 CACHE_VARIABLES = frozenset(
     "HF_ASSETS_CACHE HF_HUB_CACHE HF_MODULES_CACHE HF_XET_CACHE HUGGINGFACE_HUB_CACHE TORCH_HOME TRANSFORMERS_CACHE "
     "XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME".split()
@@ -93,7 +103,7 @@ NOT_COVERED = (
     "A backend that declares no model of its own ran the default model of its task; a model of a user's is not covered. "
     f"A file under {LARGE_BYTES} bytes is seen only with a suffix weights have. A file fetched online under the name of "
     "one that is unpacked or converted offline too is taken for that one. Weights compiled into a library or written in "
-    "its code are not seen."
+    "its code are not seen. The large files of vLLM's compile cache are not listed."
 )
 ASKED = re.compile(r'"([^"]*)"')
 """The path a call asks for, which the line of a call resumed after another does not hold."""
@@ -168,8 +178,9 @@ def judged(files: Mapping[Path, str], refs: Sequence[ModelRef], home: Path) -> d
 
     `undeclared` are the weights files that no model holds, there or gone since, `not_opened` the models none of the
     files is of, `made` the weights files under `home`, and `large` the sizes of the other large files that nobody read.
-    A file somebody read and found to be a model (`READ`) is a weights file, whatever its suffix.
+    Large files in the folders `COMPILED` are left out. A file somebody read and found to be a model (`READ`) is a weights file, whatever its suffix.
     """
+    compiled = [home.resolve() / folder for folder in COMPILED]
     held = {path: ref for ref in refs for path in _files(ref, home / "hf")}
     digests = {ref.ref: ref for ref in refs if ref.source == "package"}
     seen: set[ModelRef] = set()
@@ -183,7 +194,7 @@ def judged(files: Mapping[Path, str], refs: Sequence[ModelRef], home: Path) -> d
             holder, verdict = digests.get(digest), READ.get(digest, ("", ""))[1]
             if holder is None and (verdict == MODEL or (suffix and not verdict)):
                 undeclared.append(str(path) if path.is_file() else f"{path} (deleted since)")
-            elif holder is None and not verdict:
+            elif holder is None and not verdict and not any(path.is_relative_to(folder) for folder in compiled):
                 large[_under(path, home)] = _large(path)
         if holder is not None:
             seen.add(holder)

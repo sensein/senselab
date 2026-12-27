@@ -118,6 +118,9 @@ def test_a_file_somebody_read_is_not_listed_again_and_a_model_among_them_has_to_
         found = script.judged(dict.fromkeys(files, ""), refs, tmp_path / "home")
         assert (found["undeclared"], found["large"]) == (undeclared, {str(files[2]): script.LARGE_BYTES})
         assert found["not_opened"] == []
+    folder = script.COMPILED[0]
+    code = [_written(tmp_path / f"{root}/{folder}/graph/x.ir", new) for root in ("home", "elsewhere")]
+    assert script.judged(dict.fromkeys(code, ""), [], tmp_path / "home")["large"] == {str(code[1]): script.LARGE_BYTES}
 
 
 FETCHES = """
