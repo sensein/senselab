@@ -65,8 +65,9 @@ you pass `extensions=`, such as `extensions=(".mp4",)` for video.
 A run's outputs are keyed by record id and held as JSON, unlike a single call's, which are objects
 ([#791](https://github.com/sensein/senselab/issues/791)); `from_wire_form` turns one back into an object. A record
 that failed has a fault in place of its output, and `results.failures` lists them. It also lists a group that was
-computed without one of its records because a value could not be made at that time: the group has its result, and
-another run may take the record in.
+computed without one of its records because a value could not be made at that time (`ComputedWithout`). Keep such a
+result: `results.groups` and `results.outputs` hold it like any other. To take the record in, start the same run again
+once the cause is gone; only what is missing is computed, and the group is computed anew if the record gives a value.
 
 ```python
 import csv
@@ -98,8 +99,11 @@ with open("turns.csv", "w", newline="") as out:
         for start, end, speaker in zip(turns.start_ns, turns.end_ns, turns.label, strict=True):
             rows.writerow([recording, start / 1e9, end / 1e9, speaker])
 
-for record, fault in results.failures:
-    print(record.id, fault)
+for failed, fault in results.failures:
+    if fault.type == "ComputedWithout":  # a group that has its result
+        print(fault.message)
+    else:  # a record, or a group that has none
+        print("failed", getattr(failed, "id", failed), fault.message)
 ```
 
 Next: the [task list](tasks.html), or [Concepts](concepts.html) for what happens underneath.

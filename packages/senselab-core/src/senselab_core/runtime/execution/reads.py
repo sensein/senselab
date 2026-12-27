@@ -21,7 +21,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.fragments import absent_source, upstream_ref
 from senselab_core.runtime.execution.lineage import DroppedRead
-from senselab_core.runtime.execution.nodes import port_input
+from senselab_core.runtime.execution.nodes import joined_ports, port_input
 from senselab_core.runtime.planner import Plan
 from senselab_core.vendor.pydra.engine.absent import WHOLE
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
@@ -61,6 +61,7 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     identity under `policy`, naming the output port that stored it when a job did (`absent_read`).
     """
     ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
+    joined = joined_ports(placed.graph, node)
     found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
     for element, job in jobs.items():
         upstream = graph.upstream(job) if ports else {}
@@ -69,18 +70,32 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             field = port_input(port)
             resolved = getattr(job.task, field)
             held = resolved if isinstance(resolved, list) else [resolved]
-            named = upstream.get(field) or []
+            named = [job for job, _ in upstream.get(field) or []]
+            givers = _members(graph, named, refs) if port in joined else [refs.get(j) for j in named]
+            if len(givers) != len(held):
+                givers = [None] * len(held)
             absent = iter(_absents(graph, job, field, refs, [r.cause for r in held if isinstance(r, PydraAbsent)]))
-            paired = len(named) == len(held) and all(j in refs for j, _ in named)
             read[port] = [
                 absent_read(*next(absent), policy)
                 if isinstance(r, PydraAbsent)
-                else upstream_ref(refs[named[i][0]], r.port, _item(r))
-                if paired
                 else read_given(given.entries[r.entry], r.port, _item(r))
-                for i, r in enumerate(held)
+                if giver is None
+                else upstream_ref(giver, r.port, _item(r))
+                for r, giver in zip(held, givers, strict=True)
             ]
         found[element] = read
+    return found
+
+
+def _members(graph: GraphRunner, lists: Sequence[Job], refs: Mapping[Job, ResultRef]) -> list[ResultRef | None]:
+    """Return the result each member of `lists`, a merge per record (`joined_lists`), is of; None for an `Absent` list.
+
+    A record's `Absent` is one member.
+    """
+    found: list[ResultRef | None] = []
+    for held in lists:
+        absent = isinstance(held.result().get_output_field("out"), PydraAbsent)
+        found += [None] if absent else [refs.get(job) for job, _ in graph.upstream(held).get("value_0", ())]
     return found
 
 

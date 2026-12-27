@@ -118,6 +118,19 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
     return _gate(inputs["answer"])
 
 
+def _audio_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
+    """Return the outputs of the input sets that give recordings (`quiet`, `echo`, `first`), None for another."""
+    if "quiet" in inputs:
+        held = segment("z", 1)
+        own = TimeAnchor(clock_id=held.identity, absolute_start_ns=held.anchor.absolute_start_ns)
+        return {"segments": [held.model_copy(update={"anchor": own})]}
+    if "echo" in inputs:
+        return {"audio": inputs["echo"]}
+    if "first" in inputs:
+        return {"audio": inputs["first"][0]}
+    return None
+
+
 def _list_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
     """Return the outputs of the input sets that give a list (`spans`, `counted`, `recording`), or None."""
     if "spans" in inputs:
@@ -178,7 +191,7 @@ def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
     if VETO in inputs.get("values", ()):
         return {"error": Vetoed(f"values holding {VETO} are refused")}
     held = {"audio": inputs["fragile"]} if "fragile" in inputs else inputs
-    return {"outputs": _absence_outputs(held) or _list_outputs(held) or _outputs(held)}
+    return {"outputs": _absence_outputs(held) or _audio_outputs(held) or _list_outputs(held) or _outputs(held)}
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

@@ -4,13 +4,22 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
-from elements_fixture import ADMITTED, COUNTED, HEAR, JOIN, SPLIT, packaged_here
+import soundfile
+from backends.elements_backend_fixture import NS_PER_SPAN, RATE, samples
+from elements_fixture import ADMITTED, COUNTED, ECHO, FIRST, FIRST_ADMITTED, HEAR, JOIN, QUIET, SPLIT, packaged_here
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
+from senselab_core.kernel.dataset import FileInput, Record
 from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.graph import Graph
+from senselab_core.kernel.identity import InputIdentity
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime.call import RunConfig, bind_input
+from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.results import Group, LeftOut, Output, ResultSet
 from senselab_core.runtime.execution.run import bind_sources, start
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
@@ -189,3 +198,34 @@ def test_the_lineage_leads_from_each_member_to_its_record(tmp_path: Path) -> Non
     shown = str(results.lineage("joined", "p"))
     assert "admitted: absent (content: no-speech): segments of" in shown
     assert all(f"input 'name' of record 'r{i}'" in shown for i in range(3))
+
+
+@pytest.mark.parametrize("reader", [FIRST, FIRST_ADMITTED], ids=["propagates", "accepts"])
+def test_a_group_reads_an_entry_two_groups_share_at_its_own_records_time(tmp_path: Path, reader: TaskSpec) -> None:
+    """Two recordings hold the same second of sound, so its result is one entry, and each group has its own time."""
+    starts = {"p": 1000 * NS_PER_SPAN, "q": 5000 * NS_PER_SPAN}
+    values: dict[InputIdentity, object] = {}
+    records = []
+    for site, start_ns in starts.items():
+        path = tmp_path / f"{site}.wav"
+        soundfile.write(path, samples(site), RATE, subtype="FLOAT")
+        identity, held, *_ = bind_input("recording", "Audio", str(path))
+        assert isinstance(held, Audio)
+        values[identity] = held.model_copy(update={"anchor": TimeAnchor(clock_id="day", absolute_start_ns=start_ns)})
+        records.append(Record(id=site, inputs={"recording": FileInput(path=str(path))}, entities={"site": site}))
+    document = {
+        "inputs": {"recording": "list[Audio]"},
+        "nodes": [task("s", QUIET), task("e", ECHO), {**task("j", reader), "over": "site"}],
+        "edges": [
+            edge("input.recording", "s.quiet", "map"),
+            edge("s.segments", "e.echo", "map"),
+            edge("e.audio", "j.first", "gather"),
+        ],
+        "outputs": {"first": "j.audio"},
+    }
+    placed = plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        run = start(placed, session, values=values)
+        assert run.wait(timeout=120).done
+        found = {site: held["anchor"]["absolute_start_ns"] for site, held in run.results().outputs("first").items()}
+    assert found == {site: start_ns + NS_PER_SPAN for site, start_ns in starts.items()}
