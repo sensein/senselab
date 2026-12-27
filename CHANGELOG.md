@@ -12,6 +12,7 @@
 
 #### 🐛 Bug Fix
 
+- A run warns once about input files that were cut (2.x): wav, mp4, mov, mkv and webm files that end before their header says they do. `results.cut_inputs` lists them by record and input ([#1014](https://github.com/sensein/senselab/issues/1014)).
 - `results.left_out` (2.x) names each file that could not be read, by its record and input, with the records that a group was computed without. Printed `results` say how many records have such a file ([#1040](https://github.com/sensein/senselab/issues/1040)).
 - A file that is no video (2.x), such as one cut before its index, now gives an `Absent` output of cause `unreadable` from each task that reads a video, not a failure: it is stored, and a group is computed without it. A read that failed, or a codec without a decoder, stays a failure of that recording alone, also for `video.standardize`, which stored some of these as absent. Only the stream that a task reads needs a decoder, so a second sound track or a track of other data, such as a camera's timecode, no longer stops the read ([#1005](https://github.com/sensein/senselab/issues/1005)).
 - A run (2.x) is refused when two of its inputs hold the same samples, or the same video file, and were given different start times or clock names in Python. Until now both silently got the start and clock name of the last one. Run them separately, or leave the starts and names out. Inputs given as files have no start and are not affected, and stored results are right ([#1035](https://github.com/sensein/senselab/issues/1035)).

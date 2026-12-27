@@ -40,7 +40,7 @@ from senselab_core.runtime.store import output_identity
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
     from senselab_core.runtime.execution.portable import StoredContexts
-    from senselab_core.runtime.execution.run import Run
+    from senselab_core.runtime.execution.run import CutInput, Run
     from senselab_core.runtime.execution.run_lineage import RunLineage
 
 
@@ -179,10 +179,16 @@ class ResultSet:
         self._unread = unread
 
     def __repr__(self) -> str:
-        """Return the number of records and, when there are any, of those with a file that could not be read."""
-        unread = len({gone.record for gone in self._unread()})
+        """Return the number of records and, when there are any, of those with a file that was not read or was cut.
+
+        It reads no file: the cut ones of a run opened over a directory are counted once `cut_inputs` was asked for.
+        """
+        held = [] if self.run is None else self.run.cut_held or []
+        unread, cut = len({gone.record for gone in self._unread()}), len({short.record for short in held})
+        said = [f"{unread} unreadable: see results.left_out"] * bool(unread)
+        said += [f"{cut} cut short: see results.cut_inputs"] * bool(cut)
         size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
-        return f"<results of {size}{f', {unread} unreadable: see results.left_out' if unread else ''}>"
+        return f"<results of {', '.join([size, *said])}>"
 
     def _given(self, index: int) -> Item:
         record, held = self._entries[index]
@@ -239,6 +245,15 @@ class ResultSet:
             if gone.cause_class == "environment"
         ]
         return [*failed, *without, *self._once_failed]
+
+    @property
+    def cut_inputs(self) -> "list[CutInput]":
+        """The inputs whose file ends before its header says it does, by record: the run read the part that is there.
+
+        For a run opened over a directory the files are looked at as they are now. One that is gone, was moved or was
+        replaced since is not listed; the warning of the run itself named it, or counted it.
+        """
+        return [] if self.run is None else self.run.cut_inputs
 
     @property
     def left_out(self) -> list[LeftOut]:

@@ -147,7 +147,8 @@ class PoolSettings(Frozen):
     jobs or seconds. `poll_s` is the longest wait between two polls, a worker's for a claim and the coordinator's for
     outcomes. After progress the waits start at `first_poll_s` and double up to `poll_s`; a wait is at least
     `poll_cost_factor` times the seconds the last poll spent listing, up to `poll_s`. `admit_threads` bounds the
-    threads that ask the result store which jobs it would serve, for a plan's counts. A worker exits once its queues
+    threads that ask the result store which jobs it would serve, for a plan's counts, and those that read the header of
+    each input file for one that was cut. A worker exits once its queues
     stayed empty for `idle_polls` polls of `poll_s`; a following coordinator checks its cancel event every
     `cancel_check_s`; `Run.wait` reads the event log of a run another process drives every `event_poll_s`. A run with
     jobs in the pool fails with `NoProgress` once no outcome has come back, no job was sent and no worker of theirs was
