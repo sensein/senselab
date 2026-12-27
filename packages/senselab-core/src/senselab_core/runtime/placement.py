@@ -25,7 +25,6 @@ from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Placement, fixed_formation, request_components
-from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.precision import PrecisionUnknown, precision_of
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, resolve_execution
 
@@ -234,24 +233,3 @@ def node_licenses(
         except LicenseConflict as err:
             raise LicenseConflict(err.subject, node_id) from err
     return sets
-
-
-def check_licenses(
-    policy: LicensePolicy | None,
-    licenses: Mapping[NodePath, LicenseSet],
-    backends: Mapping[NodePath, BackendSpec],
-    companions: Mapping[NodePath, Companions],
-) -> None:
-    """Raise `LicenseRefused` when `policy` refuses any record of any node's license set; None refuses nothing.
-
-    A refused companion is named with its role and backend.
-    """
-    if policy is None:
-        return
-    for node_id, found in licenses.items():
-        says = {
-            f"model {m.ref}": f"{companion_subject(backends[node_id], role)} model {m.ref}"
-            for role, m in companions[node_id].items()
-        }
-        for subject, record in found.records.items():
-            policy.check(f"node {node_id!r}: {says.get(subject, subject)}", record)

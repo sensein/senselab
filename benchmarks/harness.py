@@ -37,12 +37,13 @@ from senselab_core.kernel.formats import (
 from senselab_core.kernel.identity import ExecutionContext
 from senselab_core.kernel.results import Embedding, Intervals, Metric, TextSpans, Transcript, TranscriptNode, Trials
 from senselab_core.kernel.signals import PlainText
-from senselab_core.runtime.call import Result, TaskCall, placement_of
+from senselab_core.runtime.call import Result, RunConfig, TaskCall, placement_of
 from senselab_core.runtime.config import ConfigError, load_yaml
 from senselab_core.runtime.execution.calls import CallFailed, call
 from senselab_core.runtime.execution.events import runs_root
 from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.fetch import DataManifest, fetch
+from senselab_core.runtime.licenses import ALL, LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile, NoDevice
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.synth import tone
@@ -50,6 +51,8 @@ from senselab_core.testing.synth import tone
 SUITE_FORMAT = "benchmark-suite@1.0"
 SPLITS = ("calibration", "heldout")
 POOLED = "pooled:"
+ANY_LICENSE = RunConfig(licenses=LicensePolicy(accept=frozenset({ALL})))
+"""The run config of a benchmark, which accepts every license."""
 SplitUnit = Literal["item", "speaker", "recording"]
 
 REFERENCE_STEP_NS = 1  # invariant: reference turns are float seconds rounded to whole ns, so their grid is 1 ns
@@ -574,7 +577,7 @@ def _run_benchmark(  # noqa: PLR0913 - the benchmark and everything it runs unde
             {"task": bench.task, "inputs": item.inputs, "params": bench.params, "model": bench.model}
         )
         try:
-            result = call(task, profile=execution, session=session)
+            result = call(task, config=ANY_LICENSE, profile=execution, session=session)
         except CallFailed as err:
             rows.append(Row(label=item.id, split=item.split, fault=_fault_text(err.failure.model_dump(mode="json"))))
             continue

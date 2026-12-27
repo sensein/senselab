@@ -1,4 +1,4 @@
-"""`audio.voice_features` licenses: praat is GPL and opensmile non-commercial, both visible and checked at plan time."""
+"""`audio.voice_features` licenses: praat is GPL and opensmile non-commercial, both visible in the plan."""
 
 import itertools
 from pathlib import Path
@@ -84,19 +84,22 @@ def test_praat_is_the_default_backend() -> None:
 
 
 @pytest.mark.logic
-def test_a_policy_refusing_the_research_license_refuses_opensmile_at_plan_time_and_not_praat(tmp_path: Path) -> None:
+def test_a_policy_refusing_the_research_license_refuses_opensmile_before_it_runs_and_not_praat(tmp_path: Path) -> None:
     """A run that cannot use non-commercial software plans praat and is refused opensmile before anything runs."""
     refusing = RunConfig(licenses=LicensePolicy(refuse=frozenset({RESEARCH})))
     dataset = _dataset(tmp_path)
     assert sl.plan(sl.audio.VoiceFeatures(), dataset, config=refusing) is not None
+    with pytest.warns(UserWarning, match=RESEARCH):
+        planned = sl.plan(sl.audio.VoiceFeatures(), dataset, execution=_opensmile_profile(), config=refusing)
     with pytest.raises(LicenseRefused, match=RESEARCH):
-        sl.plan(sl.audio.VoiceFeatures(), dataset, execution=_opensmile_profile(), config=refusing)
+        planned.refuse_unlicensed()
 
 
 @pytest.mark.logic
 def test_choosing_opensmile_records_the_non_commercial_license_in_the_plan(tmp_path: Path) -> None:
     """The plan's license set of the node holds the backend's env record with commercial use `no`."""
-    placed = sl.plan(sl.audio.VoiceFeatures(), _dataset(tmp_path), execution=_opensmile_profile())
+    accepting = RunConfig(licenses=LicensePolicy(accept=frozenset({"opensmile"})))
+    placed = sl.plan(sl.audio.VoiceFeatures(), _dataset(tmp_path), execution=_opensmile_profile(), config=accepting)
     (node_set,) = placed.placement.licenses.values()
     env = {k: v for k, v in node_set.records.items() if k.startswith("env of backend")}
     (record,) = env.values()

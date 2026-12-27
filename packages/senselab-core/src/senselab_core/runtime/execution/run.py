@@ -959,11 +959,13 @@ def start(
     must have been opened with the same placement of each class the plan uses. `store` is the root of the result store
     the run's results go to and are read from: the session's, else the cache's (`results_root`); the run directory is
     under `run_root`: the session's, else the cache root (`run_dir_of`). The input values are bound (`bind_sources`)
-    before anything is written: from their paths or JSON values, or from the values the plan holds in memory; `values`
-    gives them already bound. The sources are merged into `inputs.json` under its lease (`record_sources`), also before
-    anything else is written. The run claims its attempt (`prepare`); its thread then runs the plan.
+    before anything is written, after its license policy is checked: from their paths or JSON values, or from the values
+    the plan holds in memory; `values` gives them already bound. The sources are merged into `inputs.json` under its
+    lease (`record_sources`), also before anything else is written. The run claims its attempt (`prepare`); its thread
+    then runs the plan.
 
     Raises:
+        LicenseRefused: the plan's license policy refuses a model or tool it uses (`Plan.refusals`).
         OtherProfile: the plan was placed under another profile than the session's or the packaged default's.
         ValueError: `store` or `run_root` is not the session's, or the session places a class of the plan otherwise.
         PlacementAnswerRefused: an explicit placement value or the site hook's answer is refused.
@@ -975,6 +977,7 @@ def start(
     """
     from senselab_core.runtime.execution.runner import PydraRunner  # noqa: PLC0415 - imports this module
 
+    placed.refuse_unlicensed()
     default = session.profile if session is not None else ExecutionProfile.load()
     profile = placed.execution if placed.execution is not None else default
     if profile.identity_digest() != placed.placement.profile_digest:

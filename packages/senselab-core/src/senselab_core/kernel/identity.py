@@ -413,8 +413,10 @@ class ExecutionContext(Frozen):
     reached (a `ModelSource`, or None for a call without a model); `env_license` is the code license of the env, derived
     from its lock's license records (None when no records were handed to the runtime). `companions` are the companion
     models the call ran, by role, each as its reference's text, or None in a record that does not say. `host` is the
-    writer's `host_token()`, never a name. None of these, nor `host`, is fingerprinted; whether `env_license` is
-    recorded is.
+    writer's `host_token()`, never a name. None of these, nor `host` and `accepted_licenses`, is fingerprinted; whether
+    `env_license` is recorded is. `accepted_licenses` are the models and tools the run's license policy refuses by
+    default and was set to accept, by model id or backend name, each with the entry that accepts it; None in a record
+    that does not say.
     """
 
     env_lock: NonEmptyStr
@@ -428,13 +430,15 @@ class ExecutionContext(Frozen):
     model_source: ModelSource | None
     env_license: License | None
     companions: StrMap | None = None
+    accepted_licenses: StrMap | None = None
 
     def fingerprint(self) -> str:
-        """Return `identity_digest("context@5", fields)`: every field but the five not fingerprinted, and `licensed`.
+        """Return `identity_digest("context@5", fields)`: every field but the six not fingerprinted, and `licensed`.
 
         `licensed` is whether `env_license` is recorded.
         """
-        fields = self.model_dump(exclude={"host", "protocol", "model_source", "env_license", "companions"})
+        told = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses"}
+        fields = self.model_dump(exclude=told)
         return identity_digest("context@5", {**fields, "licensed": self.env_license is not None})
 
 

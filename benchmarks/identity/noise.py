@@ -38,6 +38,7 @@ from senselab_core.runtime.compare import COMPARISONS, RunConfigFile
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.identity_policies import identity_policy
+from senselab_core.runtime.licenses import ALL, LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
 
 HERE = Path(__file__).resolve().parent
@@ -130,6 +131,7 @@ def run_backends(
     """
     close = identity_policy("close")
     registry = packaged().registry
+    accepting = RunConfig(licenses=LicensePolicy(accept=frozenset({ALL})))
     records: list[dict[str, Any]] = []
     for task in sorted(t.name for t in registry.tasks()):
         for backend in registry.backends(task):
@@ -139,7 +141,7 @@ def run_backends(
             for fixture, inputs in fixtures(task, config, wavs):
                 given = TaskCall.model_validate({"task": task, "inputs": inputs, "params": _params(task, config)})
                 try:
-                    result = call(given, profile=profile)
+                    result = call(given, config=accepting, profile=profile)
                 except Exception as error:  # noqa: BLE001 - recorded per backend and fixture
                     records.append({**where, "fixture": fixture, "error": f"{type(error).__name__}: {error}"})
                     continue

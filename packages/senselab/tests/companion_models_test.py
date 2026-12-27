@@ -20,6 +20,7 @@ import senselab as sl
 BACKENDS = [b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)]
 WITH_COMPANIONS = [b for b in BACKENDS if b.companions]
 COMMIT = "a" * 40
+ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 
 
 def _sources() -> dict[str, Path]:
@@ -146,12 +147,16 @@ def test_a_plan_names_the_companions_its_params_need() -> None:
 
 
 @pytest.mark.contract
-def test_a_policy_refusing_a_companions_license_refuses_the_plan() -> None:
+def test_a_companion_with_unclear_terms_is_refused_by_default() -> None:
     """MaAI's own models are MIT; the encoder under them states no license, and that is what is refused."""
-    stated = "LicenseRef-none-stated"
     call = sl.audio.TurnTaking().call(_audio(2))
-    with pytest.raises(LicenseRefused, match=f"'encoder', a companion model backend 'maai' .*librilight.*{stated}"):
-        sl.plan(call, config=RunConfig(licenses=LicensePolicy(refuse=frozenset({stated}))))
+    with pytest.warns(UserWarning, match="'encoder', a companion model backend 'maai' .*librilight.*none-stated"):
+        planned = sl.plan(call)
+    (refusal,) = planned.refusals
+    assert refusal.name == ENCODER
+    with pytest.raises(LicenseRefused, match="librilight"):
+        planned.refuse_unlicensed()
+    assert not sl.plan(call, config=RunConfig(licenses=LicensePolicy(accept=frozenset({ENCODER})))).refusals
 
 
 @pytest.mark.logic
