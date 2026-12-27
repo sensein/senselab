@@ -1,0 +1,9 @@
+format: facial-affect-settings@1.0
+# What each key means is said by its field in video/tasks/facial_affect/settings.py.
+max_fps: 2.0
+tile_width: 480
+batch_size: 16
+batch_pixels: 2073600
+face_detection_threshold: 0.5
+face_overlap: 0.4
+face_margin: 1.2

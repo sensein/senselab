@@ -950,3 +950,17 @@ def test_boxes_from_a_detector_are_given_as_an_array() -> None:
         assert configured(params={"tiles": given}).params == listed
     with pytest.raises(ApiError, match="takes an integer, got True"):
         configured(params={"tiles": numpy.array([[True] * 4])})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("name", ["face_landmarks", "facial_affect"])
+def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str) -> None:
+    """The example runs on a video of one camera first, and on a call by its tiles second."""
+    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as refused:
+        getattr(senselab.video, name)("a.mp4")
+    said = str(refused.value)
+    configured = getattr(senselab.video, "".join(w.capitalize() for w in name.split("_")))()
+    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as also:
+        configured("a.mp4")
+    assert str(also.value) == said
+    assert 0 < said.index("clock_id=video.anchor.clock_id") < said.index("sl.video.tiles(")

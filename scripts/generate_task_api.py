@@ -25,6 +25,7 @@ from senselab_core.kernel.declare import kernel_types
 
 from senselab._api.call import callable_names
 from senselab._api.declarations import DECLARATION_MODULES
+from senselab._api.information import ABOUT
 
 OUTPUT = Path(__file__).resolve().parents[1] / "packages" / "senselab" / "src" / "senselab" / "_api" / "generated.py"
 RESERVED = frozenset({"self", "model", "backend_params"})
@@ -152,6 +153,9 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
         ("typing", "Any"),
     ):
         imports.add(module, name)
+    exemplified = spec.name in ABOUT and bool(ABOUT[spec.name].example)
+    if exemplified:
+        imports.add("senselab._api.call", "with_example")
     params, optional = [], []
     for name, field in fields.items():
         default = _default(field, imports)
@@ -190,6 +194,7 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
         *_dict_arg(ports, "            "),
         "        )",
         "",
+        *([f'    @with_example("{spec.name}")'] if exemplified else []),
         *_signature("def __call__", ["self", *data], [], "Result", "    "),
         '        """Run this task on the inputs on a warm pool and return its one result."""',
         "        return self._run(",
@@ -207,6 +212,7 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
         "        return self._map(dataset, bind)",
         *([""] if namespace else ["", ""]),
         *(["@staticmethod"] if namespace else []),
+        *([f'@with_example("{spec.name}")'] if exemplified else []),
         *_signature(f"def {func}", data, [model, *params, backend], "Result"),
         f'    """Run `{qualified}` on the inputs: exactly `{qualified}(model, **params)(...)`.{ending}',
         f"    return {_alias(qualified)}(",

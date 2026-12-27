@@ -388,6 +388,43 @@ def test_a_rotation_that_changes_is_refused(
         frames._visited(BytesIO(), span, lambda read, _: list(read))
 
 
+def _open(monkeypatch: pytest.MonkeyPatch, stated: dict[int, tuple[int, int, int, int]]) -> frames.PyAvFrames:
+    """The PyAV reader, whose PyAV opens any file as `_Opened(stated)`."""
+    fake_av.install(monkeypatch, _Opened(stated))
+    return frames.PyAvFrames()
+
+
+@pytest.mark.parametrize(
+    ("matrix", "size"), [(UPRIGHT, (3, 2)), (LEFT, (2, 3)), (OVER, (3, 2)), (RIGHT, (2, 3))], ids=[0, 90, 180, 270]
+)
+def test_the_size_of_a_video_is_that_of_its_upright_frames(
+    monkeypatch: pytest.MonkeyPatch, matrix: tuple[int, int, int, int], size: tuple[int, int]
+) -> None:
+    """A quarter turn swaps the stored width and height."""
+    assert _open(monkeypatch, {0: matrix}).size(_video()) == size
+
+
+def test_the_size_of_a_video_no_quarter_turn_makes_upright_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """There is no upright frame to give the size of."""
+    with pytest.raises(UnsupportedInput, match="display matrix"):
+        _open(monkeypatch, {0: (-1, 0, 0, 1)}).size(_video())
+
+
+def test_frames_sought_past_the_one_that_states_the_rotation_are_turned(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The rotation is that of the stream's first frame, for each frame sought; another one stated there is refused."""
+    line = frames.timeline_of([100 * MS * i for i in range(12)], None)
+    seen: list[tuple[int, int, int]] = []
+
+    def see(index: int, _: int, frame: Any, __: Fraction) -> bool:  # noqa: ANN401
+        seen.append((index, frame.width, frame.height))
+        return True
+
+    _open(monkeypatch, {0: LEFT}).visit_at(_video(), see, line, numpy.array([0, 5, 9]))
+    assert seen == [(0, 2, 3), (5, 2, 3), (9, 2, 3)]
+    with pytest.raises(UnsupportedInput, match="rotation changes"):
+        _open(monkeypatch, {0: LEFT, 4: RIGHT}).visit_at(_video(), see, line, numpy.array([5]))
+
+
 def test_a_rotation_is_part_of_a_clips_root(monkeypatch: pytest.MonkeyPatch) -> None:
     """Four turns of the same stored pixels have four roots; a matrix that turns nothing has the root of none."""
 
