@@ -178,10 +178,12 @@ def write_avi(  # noqa: PLR0913 - one argument per property of the synthetic vid
     return path
 
 
-def synth_video(path: Path, *, frames: int, seed: int = 0, write: bool = True, side: int = AVI_WIDTH) -> Video:
+def synth_video(  # noqa: PLR0913 - the fields of `write_avi`, and whether to write
+    path: Path, *, frames: int, seed: int = 0, write: bool = True, side: int = AVI_WIDTH, height: int | None = None
+) -> Video:
     """Return the `Video` of an AVI of `frames` frames at `path`, written first unless `write` is False."""
     if write:
-        write_avi(path, frames=frames, seed=seed, side=side)
+        write_avi(path, frames=frames, seed=seed, side=side, height=height)
     return video_io.open_video(path)
 
 
