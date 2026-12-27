@@ -5,18 +5,35 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from elements_fixture import ADMITTED, COUNTED, FRAGILE, HEAR, JOIN, SPLIT, packaged_here
+from elements_fixture import (
+    ADMITTED,
+    BOTH,
+    COUNTED,
+    FILMED,
+    FRAGILE,
+    HEAR,
+    JOIN,
+    KEPT,
+    MAYBE,
+    SPLIT,
+    TITLE,
+    packaged_here,
+)
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
+from senselab_core.kernel.dataset import FileInput, Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.execution.plan_walk import store_counts
 from senselab_core.runtime.execution.provenance_check import check_provenance
 from senselab_core.runtime.execution.results import Group, LeftOut, NotRun, Output, Reader, ResultSet, read_results
 from senselab_core.runtime.execution.run import Run, bind_sources, start
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.synth_video import write_avi
 
 pytestmark = pytest.mark.contract
 
@@ -217,6 +234,116 @@ def test_a_list_that_is_gone_from_the_store_is_not_called_empty(tmp_path: Path, 
     assert (gone.record, gone.gone, gone.cause) == ("r1", True, None)
     assert "is not known" in str(gone) and "empty" not in str(gone)
     assert results.failures == []
+
+
+MAYBE_ALONE = ([task("m", MAYBE)], [edge("input.name", "m.maybe", "map")])
+
+
+def _unread(record: str, source: str, port: str) -> LeftOut:
+    return LeftOut(record, port, source, cause_class="content", cause="unreadable", unread=True, input="name")
+
+
+@pytest.mark.parametrize("after", [None, TITLE, KEPT], ids=["alone", "a step after it", "a step that accepts"])
+def test_a_file_that_cannot_be_read_is_named_by_record_and_input(tmp_path: Path, after: TaskSpec | None) -> None:
+    """Whatever follows, each is named once, and the printed results say how many; another absence is no such file."""
+    nodes, edges = [task("m", MAYBE)], [edge("input.name", "m.maybe", "map")]
+    spans = ["b", "unreadable", "content", "unreadable"]
+    if after is not None:
+        nodes.append(task("t", after))
+        edges.append(edge("m.value", f"t.{next(iter(after.inputs))}"))
+    placed = lineage_plan(nodes, edges, spans, outputs={"out": f"{nodes[-1]['id']}.value"})
+    [results] = _results(tmp_path, placed)
+    assert results.left_out == [_unread(f"r{i}", f"m[{i}].value", "maybe") for i in (1, 3)]
+    assert str(results.left_out[0]) == "input 'name' of 'r1': unreadable (m[1].value)"
+    assert repr(results) == "<results of 4 records, 2 unreadable: see results.left_out>" and results.failures == []
+
+
+@pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
+def test_a_file_a_group_went_without_is_named_once(tmp_path: Path, reader: TaskSpec) -> None:
+    """The group's note and the record's are one line, with the input; so it is when the whole group is absent."""
+    [some, none] = _results(tmp_path, _heard(["b", "unreadable", "c"], reader), _heard(["unreadable"], reader))
+    assert some.left_out == [_unread("r1", "s[1].segments", "spans")] and some.failures == []
+    assert none.left_out == [_unread("r0", "s[0].segments", "spans")]
+    assert "1 unreadable" in repr(some) and "1 unreadable" in repr(none)
+
+
+def test_a_group_whose_task_accepts_an_absence_names_the_file_it_did_without(tmp_path: Path) -> None:
+    """On the group's own result; an absence that says something of the recording is not named."""
+    nodes = [task("m", MAYBE), {**task("j", ADMITTED), "over": "site"}]
+    edges = [edge("input.name", "m.maybe", "map"), edge("m.value", "j.admitted")]
+    placed = lineage_plan(nodes, edges, ["b", "unreadable", "content"], outputs=OUTPUTS, groups=["p"] * 3)
+    [results] = _results(tmp_path, placed)
+    assert [(gone.record, gone.cause) for gone in _given(results)[1].left_out] == [("r1", "unreadable")]
+    assert results.left_out == [_unread("r1", "m[1].value", "maybe")] and "1 unreadable" in repr(results)
+
+
+@pytest.mark.parametrize("names", [["unreadable", "unreadable", "b"], ["b", "unreadable", "b", "unreadable"]])
+@pytest.mark.parametrize("grouped", [False, True], ids=["alone", "in a group"])
+def test_each_record_of_equal_bad_files_is_named_in_every_run(tmp_path: Path, names: list[str], grouped: bool) -> None:
+    """One job serves the two, such as empty files; so do a resumed run and another run served from the store."""
+
+    def planned(over: list[str]) -> Plan:
+        return _plan(over) if grouped else lineage_plan(*MAYBE_ALONE, over, outputs={"out": "m.value"})
+
+    first, resumed, served_again = _results(tmp_path, planned(names), planned(names), planned([*names, "c"]))
+    made, port = ("s[{}].segments", "spans") if grouped else ("m[{}].value", "maybe")
+    bad = [_unread(f"r{i}", made.format(i), port) for i, name in enumerate(names) if name == "unreadable"]
+    for results in (first, resumed, served_again):
+        assert results.left_out == bad
+        assert repr(results) == f"<results of {len(results)} records, 2 unreadable: see results.left_out>"
+
+
+def test_a_file_that_several_steps_read_is_named_once(tmp_path: Path) -> None:
+    """The first of the steps is given, and what the groups of the others went without is not said again."""
+    nodes = [task("a", MAYBE), task("m", MAYBE), {**task("j", ADMITTED), "over": "site"}]
+    edges = [edge("input.name", "a.maybe", "map"), edge("input.name", "m.maybe", "map"), edge("m.value", "j.admitted")]
+    placed = lineage_plan(nodes, edges, ["b", "unreadable"], outputs=OUTPUTS, groups=["p"] * 2)
+    [results] = _results(tmp_path, placed)
+    assert len(_given(results)[1].left_out) == 1
+    assert results.left_out == [_unread("r1", "a[1].value", "maybe")]
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["its own video and label", "only the label its own"])
+def test_a_step_with_several_inputs_names_the_video_or_no_input(tmp_path: Path, own: bool) -> None:
+    """The step says only that a file was unreadable; an input that is no video is never named for it."""
+    path = write_avi(tmp_path / "a.avi", frames=2)
+    nodes = [task("f", FILMED)] if own else [task("t", TITLE), task("f", BOTH)]
+    edges = [edge("input.name", "f.about" if own else "f.right", "map")]
+    edges.append(edge("input.film", "f.film", "map") if own else edge("input.name", "t.title", "map"))
+    edges.extend([] if own else [edge("t.value", "f.left")])
+    inputs = {"name": "list[json]", **({"film": "list[Video]"} if own else {})}
+    graph = Graph.model_validate({"inputs": inputs, "nodes": nodes, "edges": edges, "outputs": {"out": "f.value"}})
+    held = {"name": ValueInput(value="unreadable"), **({"film": FileInput(path=str(path))} if own else {})}
+    placed = plan(graph, RecordSet([Record(id="r1", inputs=held)]), config=RunConfig(), execution=POOL_PROFILE)
+    [results] = _results(tmp_path, placed)
+    [gone] = results.left_out
+    named = "input 'film'" if own else "an input"
+    assert str(gone) == f"{named} of 'r1': unreadable (f[0].value)"
+    assert repr(results) == "<results of 1 record, 1 unreadable: see results.left_out>"
+
+
+def test_printing_the_results_reads_nothing_from_the_store(tmp_path: Path) -> None:
+    """The count comes from the events of the run, also for a step of two outputs in front of a group."""
+    placed = _plan(["b", "unreadable", "c"], split=COUNTED)
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        run = start(placed, session, values=bind_sources(placed))
+        run.wait(timeout=120)
+        reads: list[EntryAddress] = []
+
+        def read(entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
+            reads.append(entry)
+            return run._read(entry, identity)  # noqa: SLF001 - the run's own reader
+
+        results = read_results(placed, run.events(), read, run)
+        Path(run.store().path).rename(tmp_path / "gone")
+        assert repr(results) == "<results of 3 records, 1 unreadable: see results.left_out>" and reads == []
+
+
+def test_results_without_a_file_that_cannot_be_read_say_only_how_many_they_are(tmp_path: Path) -> None:
+    """An environment absence of a group is in the same list."""
+    [whole, waiting] = _results(tmp_path, _plan(["b", "c"]), _plan(["b", f"review:{tmp_path / 'never'}"]))
+    assert repr(whole) == "<results of 2 records>" and whole.left_out == []
+    assert [(gone.record, gone.cause, gone.input) for gone in waiting.left_out] == [("r1", "awaiting-review", None)]
 
 
 def _without_segments(run: Run) -> Reader:

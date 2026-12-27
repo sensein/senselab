@@ -323,7 +323,7 @@ def test_a_codec_this_build_cannot_decode_is_a_fault_of_the_file(tmp_path: Path)
     """The frames are there, so the file is neither unreadable nor without frames."""
     src = _make(tmp_path / "src.mp4")
     src.write_bytes(src.read_bytes().replace(b"avc1", b"zzz1"))
-    with pytest.raises(ContentFault, match="no decoder"):
+    with pytest.raises(ContentFault, match="no decoder for the video of .*, codec tag zzz1$"):
         _standardize(tmp_path, src)
     assert worker.decodes(TOOLS, "h264", 60.0) and not worker.decodes(TOOLS, None, 60.0)
 
@@ -334,7 +334,7 @@ def test_a_first_sound_track_without_a_decoder_is_named(tmp_path: Path) -> None:
     before, sound, after = src.read_bytes().partition(b"mp4a")
     assert sound
     src.write_bytes(before + b"apac" + after.replace(b"esds", b"dapa", 1))
-    with pytest.raises(ContentFault, match="no decoder for the first sound track"):
+    with pytest.raises(ContentFault, match="first sound track of .*, codec .*, and ffmpeg exited [0-9]+: .*[a-z]"):
         _standardize(tmp_path, src)
     assert not list((tmp_path / "out").iterdir())
 
