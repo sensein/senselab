@@ -15,13 +15,16 @@ ISOLATE = """
 set -e
 echo "nameserver 127.0.0.1" > "$1.resolv"
 mount --bind "$1.resolv" /etc/resolv.conf
+echo "127.0.0.1 localhost $(uname -n)" > "$1.hosts"
+mount --bind "$1.hosts" /etc/hosts
 ip link set lo up
 ip route add local default dev lo src 127.0.0.1
 trace="$1"
 shift
 exec strace -f -qq --seccomp-bpf -xx -s 512 -e trace=connect,sendto,sendmsg,sendmmsg -o "$trace" "$@"
 """
-"""In namespaces of its own: only the loopback device, every address on it, and name lookups sent to it unanswered."""
+"""In namespaces of its own: only the loopback device, every address on it, and name lookups sent to it unanswered,
+but for this computer's own name."""
 ADDRESS = re.compile(r'sin6?_port=htons\((\d+)\).*?(?:inet_addr\(|inet_pton\(AF_INET6, )"([^"]*)"')
 SENT = re.compile(r'"((?:\\x[0-9a-f]{2})+)"')
 QUERY = re.compile(
@@ -53,22 +56,28 @@ def contacts(trace: str) -> set[str]:
     return found
 
 
-def run_isolated(argv: list[str], trace: Path) -> set[str]:
+def run_isolated(argv: list[str], trace: Path, *, may_stop: bool = False) -> set[str]:
     """Run `argv` under `ISOLATE`, its calls recorded in `trace`, and return its `contacts`.
 
     Raises:
-        AssertionError: it does not exit 0.
+        AssertionError: it does not exit 0, unless it `may_stop` at a contact it needed and has made one.
     """
-    checked(["unshare", "--map-root-user", "--net", "--mount", "sh", "-c", ISOLATE, "sh", str(trace), *argv])
-    return contacts(trace.read_text())
+    done = _run(["unshare", "--map-root-user", "--net", "--mount", "sh", "-c", ISOLATE, "sh", str(trace), *argv])
+    found = contacts(trace.read_text()) if trace.is_file() else set()
+    assert done.returncode == 0 or (may_stop and found), done.stdout[-4000:]
+    return found
 
 
 def checked(argv: list[str]) -> None:
     """Run `argv`; raise `AssertionError` with the end of its output when it does not exit 0."""
-    done = subprocess.run(
+    done = _run(argv)
+    assert done.returncode == 0, done.stdout[-4000:]
+
+
+def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", check=False
     )
-    assert done.returncode == 0, done.stdout[-4000:]
 
 
 def main(label: str, network: str) -> None:

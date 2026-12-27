@@ -42,7 +42,7 @@ cluster, not on every change.
 
 - This is a check of the libraries as they are now. senselab does not block the network, so a worker could reach it.
 - A report that a library sends only after another request succeeds would not show in the online check, because no
-  request succeeds there. For this we rely on the offline check and on reading the libraries' code.
+  request succeeds there; some backends stop at that request. For this we rely on the offline check and on reading the libraries' code.
 - The sites you download from see your network address, what you download, and the version of the program that asks.
   With a token set, the Hub knows your account.
 - Code of your own, and other libraries you use in the same Python, are not covered.

@@ -67,7 +67,7 @@ def test_the_names_and_outside_addresses_of_a_trace_are_read() -> None:
     assert contacts("\n".join(lines)) == {"stats.vllm.ai", "2001:db8::1:443", "192.0.2.1:80"}
 
 
-@pytest.mark.logic
+@pytest.mark.env
 def test_transformers_reads_the_variable_that_turns_its_conversion_requests_off() -> None:
     """The installed release names it where a model is loaded."""
     files = metadata.files("transformers") or []
@@ -95,7 +95,7 @@ def test_a_backend_reaches_for_nothing_but_the_hub(
     command = [sys.executable, contacts_fixture.__file__, label]
     checked([*command, first])
     own = OWN_ADDRESS if (backend.env.name or "").startswith("vllm") else set()
-    found = {run: run_isolated([*command, run], tmp_path / run) - own for run in isolated}
+    found = {n: run_isolated([*command, n], tmp_path / n, may_stop=n == "online") - own for n in isolated}
     print(label, found)
     assert not found["offline"], found
     assert found["online"] <= {urlsplit(constants.ENDPOINT).hostname}, found

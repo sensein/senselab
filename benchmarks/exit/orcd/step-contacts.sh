@@ -30,9 +30,9 @@ case "$TIER" in
 esac
 export SENSELAB_CACHE="$WORK/cache"
 TESTS=packages/senselab/tests/contacts_test.py
-uv run --no-sync pytest "$TESTS::test_a_contact_from_any_code_is_recorded" -m "env and model" -p no:cacheprovider -q
 set +e
-uv run --no-sync pytest "$TESTS" -m "logic or (env and model)" ${SELECT:+-k "$SELECT"} -p no:cacheprovider -q -rfEsxP \
-  --durations=25 --basetemp="$WORK/pytest-contacts" --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
+uv run --no-sync pytest "$TESTS" -m "logic or env" \
+  ${SELECT:+-k "test_a_contact or ($SELECT)"} -p no:cacheprovider -q -rfEsxP --durations=25 --timeout=1800 \
+  --basetemp="$WORK/pytest-contacts" -o log_cli=true --log-cli-level=WARNING --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 STATUS=${PIPESTATUS[0]}
 orcd_driver suite --out "$WORK/verdict.json" --tier "contacts-$TIER" --junit "$OUT/junit.xml" --status "$STATUS"
