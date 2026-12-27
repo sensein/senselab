@@ -3806,7 +3806,14 @@ person's name.
 - **What is there.** The hub's cache does not say whether a repository is whole: a worker downloads only the files it reads,
   and the folder of a commit exists from the first file on. `fetch` keeps its own record beside the files, `started` and then
   `complete` with each file and its size. Without a record, a model counts as there, so that offline runs that worked before
-  the record existed go on; a part of a file whose whole is missing, or a link to nowhere, shows a download that was cut off.
+  the record existed go on; a link to nowhere is a lost file.
+- **Complete is judged by the Hub's file list**, names and sizes, not by the end of `snapshot_download`: when the Hub cannot
+  be asked, that returns the folder of the commit as it is. Nor does it replace a file that has another size than listed.
+- **A failed or killed fetch hides no model that worked.** The `started` record keeps the files that were there before.
+- **A part of a file (`*.incomplete`)** lies in a folder shared by all commits. It hides a model only if the library's kept
+  file list (`trees/<commit>.json`) has the file and its whole is missing. Files of the list without a part are warned of and
+  not refused: the workers of `mms`, `canary-qwen` and `pasketti-phonetic` download by name, and leave a list with most of its
+  files missing and a model that works. Offline there would be no way on.
 - **A record holds what was left out.** A pattern taken out of `unused` later makes the model missing until it is fetched again.
 - **Stored results.** Models are looked for before the store is read; the store is read only when one is missing. A shared
   store can then be read by someone without the models. An environment is always needed, as a result's context names it.
@@ -3827,4 +3834,5 @@ person's name.
   others, are never changed. The library itself gives the large files it shares between repositories the rights of the top
   folder, read-only.
 - **The command** names the device beside each backend, as one plan may use several, and never a path: a profile that is not a
-  packaged one is `YOUR_PROFILE.yaml`.
+  packaged one is `YOUR_PROFILE.yaml`. An item without a model is an environment alone, as for a model that is a folder.
+- **Errors of the Hub** are shown without the query of an address, as a signed one is a key to the file.

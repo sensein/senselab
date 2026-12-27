@@ -10,7 +10,6 @@ import contextlib
 import hashlib
 import multiprocessing
 import os
-import tempfile
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
@@ -22,6 +21,7 @@ import numpy
 from senselab_worker.fake import FakeFaults, injected
 from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.precision import PrecisionMismatch, check_module
+from senselab_worker.stage import download, stage_url
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
@@ -60,47 +60,6 @@ PASSES = 1 + SPEAKERS
 _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
 _UNUSED_IMPORTS = ("pyaudio", "pygame")
 """What `maai.input` imports for microphones and playback; the env leaves them out."""
-
-
-def _digest(path: Path) -> str:
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
-
-
-def download(url: str, target: Path) -> None:
-    """Write what `url` serves to `target` with the hub's HTTP client: its trust roots, proxy and download timeout."""
-    from huggingface_hub import constants, get_session  # noqa: PLC0415 - loads when a file is fetched
-
-    timeout = constants.HF_HUB_DOWNLOAD_TIMEOUT
-    with get_session().stream("GET", url, timeout=timeout) as reply, target.open("wb") as file:
-        reply.raise_for_status()
-        for block in reply.iter_bytes():
-            file.write(block)
-
-
-def stage_url(url: str, sha256: str, cache: Path, get: Callable[[str, Path], None], offline: bool) -> Path:
-    """Return the file of digest `sha256` kept in `cache`, fetched from `url` with `get` unless it is there.
-
-    A file appears in `cache` whole and verified, so processes staging it at once each find a good one.
-
-    Raises:
-        FileNotFoundError: the file is not kept and `offline`.
-        ValueError: `url` serves another content.
-    """
-    kept = cache / f"{sha256}{Path(url).suffix}"
-    if kept.is_file() and _digest(kept) == sha256:
-        return kept
-    if offline:
-        raise FileNotFoundError(f"{url} is not staged in {cache.name}/ of the hub cache; load the model once online")
-    cache.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=cache) as scratch:
-        fetched = Path(scratch) / kept.name
-        get(url, fetched)
-        found = _digest(fetched)
-        if found != sha256:
-            raise ValueError(f"{url} has sha256 {found}, not the pinned {sha256}")
-        os.replace(fetched, kept)
-    return kept
 
 
 class StubModel:

@@ -31,7 +31,7 @@ class NoParams(TaskParams):
     """No params."""
 
 
-TALK, GPU_TALK, LISTEN, READ = (
+TALK, GPU_TALK, FAR_TALK, LISTEN, READ = (
     TaskSpec(
         name=name,
         version="1",
@@ -43,19 +43,20 @@ TALK, GPU_TALK, LISTEN, READ = (
     for name, inputs in (
         ("comparison_test.talk", {"payload": "json"}),
         ("comparison_test.gpu_talk", {"payload": "json"}),
+        ("comparison_test.far_talk", {"payload": "json"}),
         ("comparison_test.listen", {"series": "Sequenced"}),
         ("comparison_test.read", {"texts": "list[json]"}),
     )
 )
 
 
-def _backend(spec: TaskSpec, stack: str, device: str, worker: str) -> BackendSpec:
+def _backend(spec: TaskSpec, stack: str, device: str, worker: str, env: Env = Env.host()) -> BackendSpec:  # noqa: B008
     return BackendSpec(
         task=spec.name,
         name=f"talk-{device}-{stack}",
         version="1",
         stack=stack,
-        env=Env.host(),
+        env=env,
         devices=(device,),
         batch_invariant=True,
         worker=worker,
@@ -65,12 +66,16 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str) -> BackendSpe
 
 
 TOYS = Registry()
-for _spec in (TALK, GPU_TALK, LISTEN, READ, *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der"))):
+for _spec in (
+    *(TALK, GPU_TALK, FAR_TALK, LISTEN, READ),
+    *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der")),
+):
     TOYS.add_task(_spec)
 for _backend_spec in (
     _backend(TALK, "one", "cpu", "talker_fixture"),
     _backend(TALK, "two", "cpu", "zwei_talker_fixture"),
     _backend(GPU_TALK, "one", "cuda", "talker_fixture"),
+    _backend(FAR_TALK, "one", "cpu", "talker_fixture", Env.isolated("far")),
     _backend(LISTEN, "one", "cpu", "listener_fixture"),
     _backend(READ, "one", "cpu", "reader_fixture"),
     *(b for name in ("metrics.wer", "metrics.der") for b in REGISTRY.backends(name)),
@@ -93,6 +98,12 @@ class GpuTalk(Talk):
     """`comparison_test.gpu_talk`, whose one backend needs a GPU."""
 
     name = GPU_TALK.name
+
+
+class FarTalk(Talk):
+    """`comparison_test.far_talk`, whose environment is not built."""
+
+    name = FAR_TALK.name
 
 
 class Listen(Talk):
@@ -179,6 +190,17 @@ def test_a_tool_this_host_cannot_run_is_refused_and_the_others_go_on() -> None:
     gpu, cpu = result.scores
     assert (gpu.refused, gpu.own.value, cpu.scored) == (3, None, 3)
     assert "cuda" in (result.tools[0].refusal or "") and "cuda" in str(result)
+
+
+def test_a_tool_that_an_offline_computer_lacks_is_refused_and_the_others_go_on() -> None:
+    """Its row says what is missing and how to fetch it."""
+    tools = {"far": FarTalk(), "near": Talk()}
+    offline = ExecutionProfile.load("laptop", {"devices": ["cpu"], "network": "offline"})
+    with sl.use(execution=offline):
+        result = compare(tools, _recordings(), metric=sl.metrics.Wer(), references=TEXTS, settings=FEW)
+    far, near = result.scores
+    assert (far.refused, far.own.value, near.scored) == (3, None, 3)
+    assert "environment 'far' for cpu" in (result.tools[0].refusal or "") and "senselab fetch" in str(result)
 
 
 def test_times_given_on_another_clock_are_read_on_the_recordings() -> None:

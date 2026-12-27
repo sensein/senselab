@@ -95,10 +95,10 @@ _ITEM = re.compile(r"(?P<task>[^/=\s]+)/(?P<backend>[^/:=\s]+):(?P<device>cuda|m
 
 
 def _used(item: str, profile: ExecutionProfile) -> Used:
-    """Return what `item` of `senselab fetch` names, its model pinned: a branch or tag is resolved on the Hub.
+    """Return what `item` of `senselab fetch` names: an environment, and a model pinned, by the Hub if it is a branch.
 
     Raises:
-        ValueError: `item` has another form, or names no model where the backend takes one.
+        ValueError: `item` has another form, or its model cannot be fetched.
         UnlistedSource: the model is not from an allowed source.
         RevisionResolutionError: the Hub gives no commit for the model.
     """
@@ -107,9 +107,6 @@ def _used(item: str, profile: ExecutionProfile) -> Used:
         raise ValueError(f"{item!r} is not TASK/BACKEND:DEVICE or TASK/BACKEND:DEVICE=MODEL@COMMIT")
     backend = backend_of(parts["task"], parts["backend"])
     if parts["model"] is None:
-        served = [e.ref for e in catalogue.entries if backend.task in e.tasks and backend.name in e.backends]
-        if served:
-            raise ValueError(f"{item} takes a model; name it, for example {item}={served[0]}")
         return Used(backend, parts["device"])
     ref = ModelRef.parse(parts["model"])
     if ref.source not in ("hf", "url") or not ref.ref:
@@ -148,7 +145,8 @@ def _mount_fetch(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") 
         "items",
         nargs="+",
         metavar="TASK/BACKEND:DEVICE[=MODEL@COMMIT]",
-        help="a backend's environment for a device, and a model of it; a refused offline run prints the whole command",
+        help="the environment of a backend for a device and, with =MODEL@COMMIT, a model; a refused offline run prints "
+        "the whole command",
     )
     getting.add_argument("--profile", default=None, help="the execution profile that says where environments are kept")
     getting.add_argument(

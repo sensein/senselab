@@ -17,8 +17,9 @@ from huggingface_hub import constants
 from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment.mms import ADAPTER_FILES
-from senselab.audio.tasks.turn_taking.maai import stage_url
 from senselab.cli import main
+from senselab.evaluation import compare
+from senselab.evaluation.tools import AnyTool
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.identity import ModelRef
@@ -27,6 +28,7 @@ from senselab_core.runtime.downloads import NotOnThisComputer, Used, fetch
 from senselab_core.runtime.layout import LayoutDataset
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_worker.stage import stage_url
 
 import senselab as sl
 
@@ -104,6 +106,21 @@ def test_a_call_keeps_the_command_on_its_own_line() -> None:
         sl.audio.speech_to_text(Audio.from_array(numpy.zeros((1, 16000), dtype=numpy.float32), 16000))
     assert raised.value.envelope.code == "not_on_this_computer"
     assert str(raised.value).splitlines()[-1].startswith("senselab fetch ")
+
+
+@pytest.mark.usefixtures("offline")
+def test_a_comparison_goes_on_without_a_tool_whose_commit_cannot_be_looked_up(tmp_path: Path) -> None:
+    """A model named by a branch needs the Hub at planning; its tool is refused, and the other is scored."""
+    dataset = _recording(tmp_path)
+    [record] = dataset.records()
+    tools: dict[str, AnyTool] = {
+        "branch": sl.audio.SpeechToText(model="openai/whisper-tiny@main"),
+        "given": {record.id: "a"},
+    }
+    result = compare(tools, dataset, metric=lambda _, output: float(output != "a"), references={record.id: "a"})
+    branch, given = result.scores
+    assert (branch.refused, given.scored) == (1, 1)
+    assert "name the model by its commit" in (result.tools[0].refusal or "")
 
 
 @pytest.mark.usefixtures("offline")

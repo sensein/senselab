@@ -2,16 +2,19 @@
 
 import hashlib
 import json
+import multiprocessing
 import os
 import platform
 import shlex
 import stat
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import huggingface_hub
 import pytest
 from huggingface_hub import constants
 from senselab_core.cli import main
@@ -25,6 +28,7 @@ from senselab_core.runtime.downloads import (
     Fetched,
     FetchFailed,
     NotOnThisComputer,
+    Used,
     fetch,
     is_there,
     uses_of,
@@ -75,13 +79,18 @@ class Site:
     url: str = ""
     asked: list[str] = field(default_factory=list)
     broken: set[str] = field(default_factory=set)
+    status: int = 404
+    held: set[str] = field(default_factory=set)
+    go_on: threading.Event = field(default_factory=threading.Event)
     built: set[str] = field(default_factory=set)
 
     def reply(self, path: str) -> tuple[int, bytes, dict[str, str]]:
         """Return the status, body and headers of `path`."""
         path = path.partition("?")[0]
         if any(name in path for name in self.broken):
-            return 404, b"", {}
+            return self.status, b"", {}
+        if any(name in path for name in self.held):
+            self.go_on.wait(60)
         if path == "/encoder.pt":
             return 200, WEIGHTS, {}
         for name, files in REPOSITORIES.items():
@@ -127,6 +136,7 @@ def site() -> Iterator[Site]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield held
+    held.go_on.set()
     server.shutdown()
     server.server_close()
     thread.join()
@@ -308,6 +318,7 @@ def test_a_profile_of_the_users_own_is_not_named_in_the_command() -> None:
     own = OFFLINE.model_copy(update={"name": "ward-7", "env_roots": {**OFFLINE.env_roots, "isolated": "/ward/envs"}})
     text = _plan(profile=own).missing_text
     assert "--profile YOUR_PROFILE.yaml" in text and "ward" not in text
+    assert "a profile without a file" in text and "a profile without a file" not in _plan().missing_text
 
 
 def test_a_refused_license_fetches_nothing(site: Site, capsys: pytest.CaptureFixture[str]) -> None:
@@ -342,42 +353,155 @@ def test_a_fetch_that_stopped_halfway_is_missing(site: Site, hub: Path) -> None:
     assert (snapshot / "config.json").is_file() and not is_there(ModelRef.parse(MAIN))
 
 
+def _blob(name: str) -> str:
+    return "blob-" + name.replace("/", "-").replace(".", "-")
+
+
 def _worker_download(hub: Path, *names: str) -> Path:
     """Lay out the files of the main model as a worker's download does; return its folder."""
     folder = hub / "models--org--main"
     (folder / "blobs").mkdir(parents=True)
     (folder / "snapshots" / COMMIT).mkdir(parents=True)
     for name in names:
-        (folder / "blobs" / f"blob-{name}").write_bytes(b"x")
-        (folder / "snapshots" / COMMIT / name).symlink_to(f"../../blobs/blob-{name}")
+        (folder / "blobs" / _blob(name)).write_bytes(REPOSITORIES["org/main"][name])
+        (folder / "snapshots" / COMMIT / name).symlink_to(f"../../blobs/{_blob(name)}")
     return folder
 
 
-def _part(folder: Path) -> None:
-    (folder / "blobs" / "0123.89abcdef.incomplete").write_bytes(b"x")
+def _listed(folder: Path) -> None:
+    """Keep the Hub's list of the files of the main model as its library does."""
+    files = {f: {"size": len(b), "blob_id": _blob(f)} for f, b in REPOSITORIES["org/main"].items()}
+    (folder / "trees").mkdir()
+    (folder / "trees" / f"{COMMIT}.json").write_text(json.dumps({"format_version": 1, "files": files}))
 
 
-def _part_of_a_whole(folder: Path) -> None:
-    (folder / "blobs" / "blob-config.89abcdef.incomplete").write_bytes(b"x")
-    (folder / "blobs" / "blob-config").write_bytes(b"x")
+def _leave_part(folder: Path, blob: str) -> None:
+    (folder / "blobs" / f"{blob}.89abcdef.incomplete").write_bytes(b"x")
 
 
-def _dangling(folder: Path) -> None:
-    (folder / "blobs" / "blob-config.json").unlink()
+def test_a_model_a_worker_downloaded_is_there_unless_a_file_was_lost(hub: Path) -> None:
+    """It has no record of a fetch; a link to nowhere is a file that was lost."""
+    assert not is_there(ModelRef.parse(MAIN))
+    folder = _worker_download(hub, "config.json", "model.safetensors")
+    assert is_there(ModelRef.parse(MAIN))
+    (folder / "blobs" / _blob("config.json")).unlink()
+    assert not is_there(ModelRef.parse(MAIN))
 
 
 @pytest.mark.parametrize(
-    ("change", "there"),
-    [(lambda _: None, True), (_part, False), (_part_of_a_whole, True), (_dangling, False)],
-    ids=["whole", "a part of a file", "a part beside its whole", "a link to nowhere"],
+    ("blob", "there"),
+    [
+        ("blob-model-safetensors", False),
+        ("blob-config-json", True),
+        ("blob-original-model-pth", True),
+        ("of-another-commit", True),
+    ],
+    ids=["a file of it", "a file since whole", "a file left out", "another commit's"],
 )
-def test_a_model_a_worker_downloaded_is_there_unless_the_cache_shows_a_cut(
-    change: Callable[[Path], None], there: bool, hub: Path
-) -> None:
-    """It has no record of a fetch."""
-    assert not is_there(ModelRef.parse(MAIN))
-    change(_worker_download(hub, "config.json", "model.safetensors"))
+def test_a_part_of_a_file_hides_only_the_model_it_is_of(blob: str, there: bool, hub: Path) -> None:
+    """The folder of the parts is shared by all commits; the Hub's list, where it is kept, says whose a part is."""
+    folder = _worker_download(hub, "config.json")
+    _listed(folder)
+    _leave_part(folder, blob)
     assert is_there(ModelRef.parse(MAIN)) is there
+
+
+def test_a_worker_that_downloads_by_name_leaves_a_model_that_is_there_with_a_warning(hub: Path) -> None:
+    """A run may need no other file, and offline there is no way on; the warning names what is not there."""
+    folder = _worker_download(hub, "config.json")
+    _listed(folder)
+    with pytest.warns(UserWarning, match=rf"model {MAIN} .* model\.safetensors") as said:
+        assert f"- model {MAIN}" not in _plan(times=False).missing_text
+    assert LEFT_OUT not in str(said[0].message)
+
+
+def test_a_part_of_no_known_file_is_named_and_the_model_accepted(hub: Path) -> None:
+    """Without the Hub's list it can be another commit's."""
+    folder = _worker_download(hub, "config.json", "model.safetensors")
+    _leave_part(folder, "0123")
+    with pytest.warns(UserWarning, match=r"0123\.89abcdef\.incomplete"):
+        assert f"- model {MAIN}" not in _plan(times=False).missing_text
+
+
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_a_fetch_that_cannot_ask_the_hub_completes_nothing(status: int, site: Site, hub: Path) -> None:
+    """The library then returns the folder it has; a record of it as whole would keep the rest from being fetched."""
+    _worker_download(hub, "config.json")
+    site.broken, site.status = {"/api/"}, status
+    planned = _plan(times=False)
+    with pytest.raises(FetchFailed, match=rf"- model {MAIN}: "):
+        _fetch(planned)
+    site.broken = set()
+    assert f"model {MAIN}" in _fetch(planned).fetched
+    assert (hub / "models--org--main" / "snapshots" / COMMIT / "model.safetensors").is_file()
+
+
+def test_a_fetch_that_ends_without_a_file_is_not_complete(
+    site: Site, hub: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Hub answers for the list and is gone for the files: what is there is compared with the list."""
+    _worker_download(hub, "config.json")
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda *_, **__: None)
+    with pytest.raises(FetchFailed, match=r"model\.safetensors"):
+        _fetch(_plan(times=False))
+    assert site.asked
+
+
+def test_a_failed_fetch_leaves_a_model_that_a_worker_uses(site: Site, hub: Path) -> None:
+    """One more file of it could not be had; it is as usable as before, and the next fetch goes on."""
+    _worker_download(hub, "config.json")
+    site.broken.add("model.safetensors")
+    planned = _plan(times=False)
+    with pytest.raises(FetchFailed):
+        _fetch(planned)
+    with pytest.raises(FetchFailed):
+        _fetch(planned)
+    with pytest.warns(UserWarning, match=r"model\.safetensors"):
+        assert f"- model {MAIN}" not in planned.missing_text
+    site.broken.clear()
+    assert _fetch(planned).fetched == (f"model {MAIN}",)
+
+
+def _fetch_main(url: str) -> None:
+    use_packaged(Packaged(_catalogue(Site(url=url)), lambda *_: None, Registry(), lock_records=lambda _: {}))  # type: ignore[arg-type]
+    backend = BackendSpec(
+        task=TASK.name,
+        name="h",
+        version="1",
+        stack="s",
+        env=Env.host(),
+        devices=("cpu",),
+        batch_invariant=True,
+        worker="backends.sizes_backend_fixture",
+        load_stub={},
+        requirements=("numpy",),
+    )
+    fetch([Used(backend, "cpu", (ModelRef.parse(MAIN),))], ExecutionProfile.load())
+
+
+@pytest.mark.parametrize("used_before", [True, False])
+def test_a_killed_fetch_changes_nothing_of_whether_a_model_is_there(
+    used_before: bool, site: Site, hub: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The process is killed while the Hub sends the weights."""
+    if used_before:
+        _worker_download(hub, "config.json")
+    site.held = {"/resolve/" + COMMIT + "/model.safetensors"}
+    monkeypatch.setenv("HF_ENDPOINT", site.url)
+    monkeypatch.setenv("HF_HOME", str(hub.parent))
+    for name in ("HF_HUB_CACHE", "HF_HUB_OFFLINE", "HF_XET_CACHE"):
+        monkeypatch.delenv(name, raising=False)
+    child = multiprocessing.get_context("spawn").Process(target=_fetch_main, args=(site.url,))
+    child.start()
+    until = time.monotonic() + 60
+    while not any("model.safetensors" in request for request in site.asked):
+        assert child.is_alive() and time.monotonic() < until
+        time.sleep(0.05)
+    child.kill()
+    child.join(60)
+    assert is_there(ModelRef.parse(MAIN)) is used_before
+    site.go_on.set()
+    assert _fetch(_plan(times=False)).fetched
 
 
 def test_a_fetch_completes_what_a_worker_downloaded(site: Site, hub: Path) -> None:
@@ -396,7 +520,10 @@ def test_a_file_lost_after_the_fetch_is_missing(change: Callable[[Path], object]
     _fetch(planned)
     change((hub / "models--org--main" / "snapshots" / COMMIT / "model.safetensors").resolve())
     assert MAIN in planned.missing_text and _fetch(planned).fetched == (f"model {MAIN}",)
-    assert not planned.missing_text
+    assert (
+        not planned.missing_text
+        and (hub / "models--org--main" / "snapshots" / COMMIT / "model.safetensors").stat().st_size == 40
+    )
 
 
 def test_a_file_no_longer_called_unused_is_fetched(site: Site, packaged: Packaged) -> None:
@@ -462,6 +589,48 @@ def test_a_folder_this_user_cannot_write_is_named(hub: Path) -> None:
     assert str(locks) in str(failed.value) and is_there(ModelRef.parse(MAIN))
 
 
+@pytest.mark.skipif(not hasattr(os, "getuid") or os.getuid() == 0, reason="root reads everywhere")
+@pytest.mark.parametrize("closed", ["blobs", "senselab", f"snapshots/{COMMIT}/config.json"])
+def test_a_model_of_the_cache_this_user_cannot_read_is_named(closed: str, hub: Path) -> None:
+    """As one that another user downloaded for themselves: the plan can be explained, and the run is refused."""
+    planned = _plan()
+    _fetch(planned)
+    path = (hub / "models--org--main" / closed).resolve()
+    rights = path.stat().st_mode
+    path.chmod(0)
+    try:
+        with pytest.raises(NotOnThisComputer, match=rf"- model {MAIN}, .* cannot read \S+models--org--main"):
+            planned.run()
+    finally:
+        path.chmod(rights)
+    assert not planned.missing_text
+
+
+def test_an_error_does_not_show_the_query_of_an_address(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The address a file is served from can carry a signature."""
+
+    def refused(*_: object, **__: object) -> None:
+        raise OSError("403 Forbidden for url 'https://files.example/a/b?X-Signature=secret&Key=1' (id 7)")
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", refused)
+    with pytest.raises(FetchFailed) as failed:
+        _fetch(_plan(times=False))
+    assert "secret" not in str(failed.value) and "'https://files.example/a/b' (id 7)" in str(failed.value)
+    assert site.asked
+
+
+def test_the_environment_of_a_local_model_is_fetched_by_the_command(
+    site: Site, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A model that is a folder cannot be fetched; the item names the environment alone."""
+    planned = _plan()
+    site.built.clear()
+    item = f"{TASK.name}/b:cpu"
+    assert main(["fetch", item]) == 0
+    assert capsys.readouterr().out.splitlines() == ["fetched: environment 'words' for cpu"]
+    assert not any("/org/" in request for request in site.asked) and MAIN in planned.missing_text
+
+
 def test_a_model_named_by_a_branch_is_fetched_at_its_commit(capsys: pytest.CaptureFixture[str]) -> None:
     """The command asks the Hub for the commit and prints it, to be named in the offline call."""
     assert main(["fetch", f"{TASK.name}/b:cpu=org/main@main"]) == 0
@@ -473,7 +642,6 @@ def test_a_model_named_by_a_branch_is_fetched_at_its_commit(capsys: pytest.Captu
     [
         ("words", "is not TASK/BACKEND:DEVICE"),
         (f"{TASK.name}/c:cpu", "has no backend 'c'; it has b"),
-        (f"{TASK.name}/b:cpu", f"name it, for example {TASK.name}/b:cpu={MAIN}"),
         (f"{TASK.name}/b:cpu=local:/data/m", "cannot be fetched"),
         (f"{TASK.name}/b:cpu=else/m@{COMMIT}", "not in the allowed sources"),
     ],

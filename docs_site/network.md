@@ -60,9 +60,11 @@ senselab fetch audio.speech_to_text/transformers:cuda=openai/whisper-large-v3-tu
 ```
 
 - **A second fetch does nothing** and asks no site. One that was cut off goes on where it stopped.
+- **`sl.fetch(plan)` needs no file for the profile**, so use it when you changed the profile in Python.
 - **Licenses come first.** What your run config does not accept is not fetched; the command takes `--accept NAME`.
 - **Files.** A model is its whole repository at the commit, less the files known not to be read. `facebook/mms-1b-all`
-  comes with the files of all its languages.
+  comes with the files of all its languages. Your own offline `snapshot_download` of a model with files left out fails, as
+  it asks for all of them; name the files you need with `allow_patterns`.
 - **A cache shared by a group.** When the folder of the Hub cache gives its group rights, new files and folders get the
   same ones. Files that were there are left as they are.
 - **Environments cannot be moved.** They work only in the folder they were built in, so fetch where the cluster sees them
@@ -72,7 +74,8 @@ senselab fetch audio.speech_to_text/transformers:cuda=openai/whisper-large-v3-tu
 - **A result in the result store** needs no model, so a run that computes nothing new is not refused for a missing model.
   On Slurm this cannot be told before the jobs start, and the model is needed.
 - **Limit:** a model that a run downloaded earlier, without `fetch`, counts as there when its folder holds files and shows
-  no download that was cut off. If a file is missing all the same, the job fails when the model is loaded.
+  no download that was cut off. A warning names the files that may be missing. If one is needed, the job fails when the model
+  is loaded.
 
 ## How reports are turned off
 

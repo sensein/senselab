@@ -53,7 +53,7 @@
         "senselab.audio.tasks.speech_to_text.window_confidence": "742c831baa7444b7034eda041ada04eab8f4b81aab4f15f784846eb20a6d734a",
         "senselab.audio.tasks.turn_taking.backchannels": "978550bf448097855320996de2598d15c09453af7fb9679055477307496dec93",
         "senselab.audio.tasks.turn_taking.events": "75b3623fc0df77ac4a66a99ef8cf8bd981517db8c08714c1696990171cd6c009",
-        "senselab.audio.tasks.turn_taking.maai": "066ba27e4be7dabe092cb98ff681e34e60664e4723f5365912669f1914a6829a",
+        "senselab.audio.tasks.turn_taking.maai": "86bdb94e4475796dc7cc575a562022dc181b7991e69ccedf3467ea5c45649f7c",
         "senselab.audio.tasks.turn_taking.maai_backend": "ecb710a6898121fde246fb5770c556b642b16dfeb42e45a322a9c6f77156f2a6",
         "senselab.audio.tasks.turn_taking.projection": "dc929ec3c0bca403f2d30b5d687913dc051bd46451284c20d465e5b549c9174f",
         "senselab.audio.tasks.turn_taking.settings": "fc871430a241267ac470e354f26479f776eb0ea5c8286c062495f5a8fc66632e",
@@ -303,6 +303,7 @@
         "senselab_worker.notes": "b8fe851e3e5201e71260b38dfe80d18c6fd3b58f476637f8495b646376f1de17",
         "senselab_worker.ownership": "56ff8374bb5b9034c156ed2961a10f0c963ef8db82d32e0e1b14730ac37203c5",
         "senselab_worker.precision": "2bc9adeab40ba51869972720424118c7636eb89977c741446882a689cd654adf",
+        "senselab_worker.stage": "98d8b0ded77d372f51e60beba979144f96e94631613b3304c9129260f6204806",
         "senselab_worker.units": "3f6e16de7a240ed55726ebda93fe387cb88ad791262a7eea8c45fc808b5089c8"
     },
     "shared": [
@@ -923,7 +924,8 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
-                "senselab_worker.ownership"
+                "senselab_worker.ownership",
+                "senselab_worker.stage"
             ]
         },
         "audio.turn_taking/maai": {
@@ -939,7 +941,8 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
-                "senselab_worker.ownership"
+                "senselab_worker.ownership",
+                "senselab_worker.stage"
             ]
         },
         "audio.turn_taking_events": {
