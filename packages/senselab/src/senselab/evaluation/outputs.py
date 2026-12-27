@@ -6,8 +6,8 @@ from typing import Any
 
 import numpy
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.results import Events, Intervals, Metric, Transcript
-from senselab_core.kernel.signals import BlobStamp, IrregularGroup, RegularGroup
+from senselab_core.kernel.results import Events, Intervals, Metric, TextSpans, Transcript
+from senselab_core.kernel.signals import BlobStamp, IrregularGroup, PlainText, RegularGroup
 from senselab_core.runtime.audio_io import READER
 
 from senselab.evaluation.scoring import kernel_value
@@ -131,10 +131,11 @@ def has_times(value: object) -> bool:
 
 def is_empty(value: object) -> bool:
     """Whether `value` holds nothing: no text, row, sample or item, in none of its parts. 0 and False are something."""
-    if isinstance(value, Transcript):
-        return not value.content
+    if isinstance(value, Transcript | PlainText):
+        return not value.content.strip()
     if isinstance(value, Frozen):
-        return any(numpy.size(getattr(value, name)) == 0 for name in getattr(value, "clock_fields", ()))
+        rows = ("start",) if isinstance(value, TextSpans) else getattr(value, "clock_fields", None) or ()
+        return any(numpy.size(getattr(value, name)) == 0 for name in rows)
     if isinstance(value, Mapping | list | tuple):
         return all(is_empty(part) for part in (_parts(value) or {}).values())
     return isinstance(value, str) and not value.strip() or (hasattr(value, "__array__") and numpy.size(value) == 0)

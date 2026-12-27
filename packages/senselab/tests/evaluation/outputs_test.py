@@ -5,14 +5,29 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.evaluation.outputs import ABOUT_INPUT, Apart, Column, Times, columns, difference, is_empty, times
+from senselab.evaluation import CheckSettings, check_robustness
+from senselab.evaluation.outputs import (
+    ABOUT_INPUT,
+    Apart,
+    Column,
+    Times,
+    columns,
+    difference,
+    has_times,
+    is_empty,
+    times,
+)
 from senselab.evaluation.plausibility import implausible, same_answer
+from senselab_core.kernel.declare import REGISTRY, kernel_types, member_type
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.runtime.audio_io import open_audio
 from senselab_core.testing.synth import tone, write_wav
 from senselab_core.testing.synth_video import synth_video
+from senselab_core.testing.values import registered_types, samples_of
+
+import senselab as sl
 
 pytestmark = pytest.mark.logic
 
@@ -68,7 +83,40 @@ def test_the_part_of_a_difference_is_of_the_largest_number(first: Any, second: A
     assert found is not None and found.part == pytest.approx(part, rel=1e-3)
 
 
-@pytest.mark.parametrize("value", ["", " ", [], {}, {"a": []}, numpy.zeros(0), Transcript(segments=())])
+def _samples(port: str) -> list[Any]:
+    """The kernel's own samples of each type that an output port `port` can hold."""
+    types = sorted(registered_types(), key=lambda t: f"{t.__module__}.{t.__qualname__}")
+    return [v for t in types for v in samples_of(t) if isinstance(v, kernel_types()[port])]
+
+
+@pytest.mark.parametrize("port", sorted({member_type(p) for t in REGISTRY.tasks() for p in t.outputs.values()}))
+def test_an_output_of_every_type_a_task_gives_is_read(port: str) -> None:
+    """With a clock or without one, and the same as itself."""
+    held = _samples(port)
+    assert not all(map(is_empty, held))
+    for value in held:
+        assert difference(value, value) == Apart()
+        assert has_times(value) or not list(times(value))
+        assert all(isinstance(column, Column) for column in columns(value))
+
+
+def test_a_check_ends_with_a_result_for_a_tool_whose_output_has_no_clock() -> None:
+    """Such as an embedding: it ran, and is not empty."""
+    recordings = sl.Dataset.from_mapping({"one": {"payload": [1.0, 2.0]}})
+    tools = {"embed": lambda payload: Embedding(vector=payload, space="s")}
+    [row] = check_robustness(tools, recordings, CheckSettings(repeat=False)).items
+    assert (row.status, row.reason) == ("ran", "")
+
+
+NO_ROW = numpy.zeros(0, int)
+NOTHING = [
+    Transcript(segments=()),
+    PlainText(content=""),
+    TextSpans(text=PlainText(content="a").identity, length=1, start=NO_ROW, end=NO_ROW, label=[]),
+]
+
+
+@pytest.mark.parametrize("value", ["", " ", [], {}, {"a": []}, numpy.zeros(0), *NOTHING])
 def test_an_empty_output_holds_nothing(value: object) -> None:
     """No text, row or item."""
     assert is_empty(value)
