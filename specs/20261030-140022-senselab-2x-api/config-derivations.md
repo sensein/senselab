@@ -3635,6 +3635,27 @@ License Agreement For Open Source Computer Vision Library" (read 2026-12-27): us
 no endorsement in Intel's name. SPDX has no id for this text, so it is `LicenseRef-Intel-OpenCV`. The head names no training
 data.
 
+## The license gate (#758)
+
+The owner's rule of 2026-12-27: refuse what is non-commercial and what is unknown, and let the user allow it. senselab
+still ships all of them.
+
+- **Class.** `license_class` reads the license record: `non-commercial` when it forbids commercial use, `unknown` when there
+  is no record, when commercial use cannot be told from it, or when the entry has an `unclear` text. There is no list by hand.
+- **`unclear`** is for a model whose license is known and whose publisher itself names training data with non-commercial
+  terms. The license shown stays what the publisher states. Two entries have it: `speechbrain/sepformer-wham16k-enhancement`
+  (WHAM!, CC BY-NC 4.0) and `superb/wav2vec2-base-superb-er` (IEMOCAP, internal research only). Training data that is not
+  named is no reason to refuse.
+- **Environments.** Only `non-commercial` counts: a package that forbids commercial use is a tool the user would not expect,
+  and today that is openSMILE alone. NVIDIA's runtime libraries have terms that cannot be told from an id; refusing
+  `unknown` there would refuse every GPU environment.
+- **`accept`** is one set of names and classes, so that one line allows a model, a class or all. It is not part of the rule
+  that a run's policy is never loosened (`laxer_than`): a user who allows one model and later its whole class plans the same
+  run, and must not be refused for it. Each result records what was accepted for it instead.
+- **Stored results.** The check is before the lookup, so a result made with a refused model is served only when the model is
+  allowed now. There is no other mechanism.
+- **Keys.** The policy, the class and `unclear` are in no key and no plan hash.
+
 ## Companion models of a backend (#868)
 
 `companions` of a backend is the one place that holds a companion's commit. The worker got it from a constant of its own
@@ -3659,7 +3680,7 @@ moved with this change are of `qwen-asr` (calls that ask for word or segment tim
 `pyfeat`; a result one of them stored before is computed again. The alternative was to have the record of code versions
 (`code_versions.json`) ask for a new backend version. It binds only who edits this repository, and a key binds every store.
 
-The companions are also in the execution context of a result (`execution-context@4.1`) and in a placement
+The companions are also in the execution context of a result (since `execution-context@4.1`) and in a placement
 (`placement@4.1`), and not in the context's fingerprint. A record made before holds None there, which the lineage says as
 "companion models not recorded"; an empty one says that there were none.
 
@@ -3701,7 +3722,8 @@ of the packages in the env locks no backend has such a model (2026-12-27); the l
 
 One example runs for each model, and one more for each companion that the example does not turn on; what other params load
 is not covered, and the report says so. What the report lists as `large` or `made` does not fail the run, so a person must
-read it. `video.localize_events` on `glimmer` was not checked yet on 2026-12-27 (job 34812117).
+read it. `video.localize_events` on `glimmer` passed on 2026-12-27 (job 34812117): 12 minutes, no large
+undeclared file and nothing to read.
 
 ## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
 

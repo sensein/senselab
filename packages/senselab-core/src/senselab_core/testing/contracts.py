@@ -1099,7 +1099,7 @@ def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
     items = contract_items(task, backend=backend)
     params = probe_request(task, backend)
     with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch:
-        with _stub_worker(backend, Path(scratch)) as w:
+        with stub_worker(backend, Path(scratch)) as w:
             clean = w.run(items, params)
             faulted = w.run(items, {**params, FAULT_KEY: {"fail_items": [FAULTED_ITEM]}})
         assert not any(Path(scratch).iterdir()), "the worker's array directory was left behind"
@@ -1130,7 +1130,7 @@ def _like_keeps_class(task: TaskSpec, backend: BackendSpec) -> None:
         raise unittest.SkipTest(f"{task.name!r} has no output like a RegularSeries")
     sources = {"audio": _audio("a", "series", AUDIO_RATE), "accelerometry": wire_form(accelerometry(1.0, 1000.0))}
     params = probe_request(task, backend)
-    with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
+    with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, stub_worker(backend, Path(scratch)) as w:
         for out_port, in_port in ports.items():
             kept = []
             for name, source in sources.items():
@@ -1165,7 +1165,7 @@ def _input_below_minimum(task: TaskSpec, backend: BackendSpec) -> None:
         return {"id": "a", "inputs": {p: _formed(task, p, types[p], v) for p, v in made.items()}}
 
     params = probe_request(task, backend)
-    with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, _stub_worker(backend, Path(scratch)) as w:
+    with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, stub_worker(backend, Path(scratch)) as w:
         [short] = w.run([item(minimum - 1)], params)
         [enough] = w.run([item(minimum)], params)
     assert short.get("error", {}).get("fault") is FaultClass.CONTENT, f"{minimum - 1} samples were not refused: {short}"
@@ -1184,7 +1184,7 @@ def _comparable(value: object) -> object:
 
 
 @contextlib.contextmanager
-def _stub_worker(backend: BackendSpec, scratch: Path) -> Iterator[WorkerClient]:
+def stub_worker(backend: BackendSpec, scratch: Path) -> Iterator[WorkerClient]:
     """Yield the backend's worker, loaded once on its stub with arrays under `scratch`; stop it on exit."""
     from senselab_core.runtime.execution.providers import open_backend_worker  # noqa: PLC0415 - pydra, on use
 

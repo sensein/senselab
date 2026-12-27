@@ -2,6 +2,7 @@
 
 import contextvars
 import logging
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -203,9 +204,15 @@ def plan(
 
     `plan_kwargs` are those of `senselab_core.runtime.planner.plan` (`bind`, `inputs`, `execution`, `config`, ...) and
     override the session's. A configured task is planned as its call, over the dataset's records, and a pipeline as
-    its checked graph. A session's pool supplies the store and run root the plan's storage is checked on.
+    its checked graph. A session's pool supplies the store and run root the plan's storage is checked on. It warns of
+    the models and tools the run config's license policy refuses (`Plan.refusals`): running the plan raises
+    `LicenseRefused`.
     """
-    return plan_on(session(), target, dataset, **plan_kwargs)
+    planned = plan_on(session(), target, dataset, **plan_kwargs)
+    if planned.refusals:
+        text = f"running this plan will be refused by its license policy:\n{planned.refusal_text}"
+        warnings.warn(text, UserWarning, stacklevel=2)
+    return planned
 
 
 def plan_on(
@@ -250,8 +257,13 @@ def run(
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> ResultSet:
-    """Plan `target` over `dataset` (`plan`), run it on the session's pool, wait and return its results."""
-    return results_on(session(), plan(target, dataset, **plan_kwargs))
+    """Plan `target` over `dataset` (`plan`), run it on the session's pool, wait and return its results.
+
+    Raises:
+        LicenseRefused: the run config's license policy refuses a model or tool, before anything runs.
+    """
+    current = session()
+    return results_on(current, plan_on(current, target, dataset, **plan_kwargs))
 
 
 def resume(

@@ -63,4 +63,5 @@ your own Python. GPU memory is listed where a backend declares it.
 ## Licenses
 
 Each backend environment and each model has a license record; the task pages list them. Some are for
-non-commercial use only, for example openSMILE in `audio.voice_features`. See [Concepts](concepts.html#licenses).
+non-commercial use only, for example openSMILE in `audio.voice_features`. A run refuses these until
+you allow them. See [Concepts](concepts.html#licenses).

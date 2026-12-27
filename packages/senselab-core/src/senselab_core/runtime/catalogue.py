@@ -46,6 +46,8 @@ INPUT_FORMAT = "catalogue@2.2"
 """The catalogue format that added an entry's `input`."""
 PRECISION_FORMAT = "catalogue@2.3"
 """The catalogue format that added an entry's `precision`."""
+UNCLEAR_FORMAT = "catalogue@2.4"
+"""The catalogue format that added an entry's `unclear`."""
 
 
 class UnknownModel(KeyError):
@@ -168,7 +170,8 @@ class CatalogueEntry(Frozen):
     """One model: its id, pinned identity, the tasks, backends and stacks that serve it, and its license.
 
     The `id` is a hub id, a URL or a file of a package (`ModelRef`). The `revision` of a hub id is a commit or a digest
-    of the weights; that of the others is the sha256 of the file.
+    of the weights; that of the others is the sha256 of the file. `unclear` says why the terms of a model are unclear
+    although its license is known.
     """
 
     id: NonEmptyStr
@@ -181,6 +184,7 @@ class CatalogueEntry(Frozen):
     max_input: MaxInput | None = None
     input: ModelInput | None = None
     precision: ModelPrecision | None = None
+    unclear: NonEmptyStr | None = None
     files: Annotated[Mapping[NonEmptyStr, str], AfterValidator(_digests)] = FrozenMapping({})
 
     @model_validator(mode="before")
@@ -254,6 +258,8 @@ class Catalogue(Formatted):
             raise ValueError(f"an entry's input is a {INPUT_FORMAT} field; declare that format")
         if any(e.precision for e in self.entries) and later_minor(self.format, PRECISION_FORMAT):
             raise ValueError(f"an entry's precision is a {PRECISION_FORMAT} field; declare that format")
+        if any(e.unclear for e in self.entries) and later_minor(self.format, UNCLEAR_FORMAT):
+            raise ValueError(f"an entry's unclear is a {UNCLEAR_FORMAT} field; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured
@@ -319,6 +325,11 @@ class Catalogue(Formatted):
             return self.default(backend.task)
         except UnknownModel:
             return None
+
+    def unclear(self, model: ResolvedModel) -> str | None:
+        """Return why the terms of `model` at its identity are unclear although its license is known, else None."""
+        found = (e.unclear for e in self.entries if (e.id, e.revision) == (model.ref.id, model.identity))
+        return next(found, None)
 
     def license_of(self, model: ResolvedModel) -> License | None:
         """Return the license record of `model` at its identity, None when no entry is of those weights."""

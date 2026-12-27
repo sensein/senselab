@@ -49,7 +49,7 @@ import os, sys
 from pathlib import Path
 from senselab_core.runtime.execution.portable import open_store
 from senselab_core.runtime.execution.run import results_root
-from senselab_core.runtime.planner import check_storage_roots
+from senselab_core.runtime.execution.warm import check_storage_roots
 from senselab_core.runtime.profiles import ExecutionProfile
 
 store = Path(sys.argv[1]) if sys.argv[1] else None

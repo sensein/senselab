@@ -42,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.runtime.call import TaskCall, packaged
+from senselab_core.runtime.call import RunConfig, TaskCall, packaged
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.execution.calls import call
@@ -50,12 +50,15 @@ from senselab_core.runtime.execution.events import read_events, run_dir_of
 from senselab_core.runtime.execution.portable import JOB
 from senselab_core.runtime.execution.run import results_root
 from senselab_core.runtime.execution.warm import calibration_root
+from senselab_core.runtime.licenses import ALL, LicensePolicy
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
 from senselab_core.testing.pools import Poller, noted_polls, served, worker_peaks
 from senselab_core.testing.synth import tone_set, write_wav
 
+ANY_LICENSE = RunConfig(licenses=LicensePolicy(accept=frozenset({ALL})))
+"""The run config of a measurement, which accepts every license."""
 ECHO = "fake.echo"
 """The fake task, whose record is a JSON payload."""
 TONE_S = 1.0
@@ -146,7 +149,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if len(values) < args.jobs:
         raise SystemExit(f"--vary gives {len(values)} values for {args.jobs} jobs")
     graph = graph_of(args.task, json.loads(args.params), name, values, args.jobs)
-    placed = plan(graph, from_records(records(args.task, args.items, args.data)), execution=profile)
+    rows = from_records(records(args.task, args.items, args.data))
+    placed = plan(graph, rows, config=ANY_LICENSE, execution=profile)
     began = time.time()
     started = placed.run()
     status = started.wait()
@@ -233,7 +237,8 @@ def calls(args: argparse.Namespace) -> dict[str, Any]:
         for record in records(args.task, args.items, args.data):
             document = {"task": args.task, "task_version": version, "inputs": record["inputs"], "params": params}
             began, previous = time.time(), stopped
-            result = call(TaskCall.model_validate(document), profile=profile, session=session)
+            given = TaskCall.model_validate(document)
+            result = call(given, config=ANY_LICENSE, profile=profile, session=session)
             ended = time.time()
             times = _call_times(session.store, result.checksum)
             if times is None:

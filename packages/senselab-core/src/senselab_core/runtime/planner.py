@@ -7,7 +7,6 @@ logical plan under an execution profile on this host (`runtime.placement`), givi
 
 import functools
 import logging
-import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -69,13 +68,13 @@ from senselab_core.runtime.explain import (
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
+from senselab_core.runtime.license_gate import Refusal, plan_refusals, refusal_text, refuse
 from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.manifests import accepting_inputs, bind_manifest
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import (
     check_backend_params,
     check_companion_sources,
-    check_licenses,
     companion_models,
     from_store,
     node_licenses,
@@ -640,6 +639,24 @@ class Plan:
         """Return the plan's graph with its pipelines inlined (`leaf_graph`): the task nodes it runs, by path."""
         return leaf_graph(self.logical.graph)
 
+    @property
+    def _run_config(self) -> RunConfig:
+        return self.config if self.config is not None else RunConfig()
+
+    @functools.cached_property
+    def refusals(self) -> tuple[Refusal, ...]:
+        """What the plan's license policy refuses, so that running it raises `LicenseRefused`; empty when nothing is."""
+        return plan_refusals(self._run_config.license_policy, self.logical, self.placement)
+
+    @property
+    def refusal_text(self) -> str:
+        """What the plan's license policy refuses, a line each, then the setting that allows it; else empty."""
+        return refusal_text(self._run_config, self.refusals)
+
+    def refuse_unlicensed(self) -> None:
+        """Raise `LicenseRefused` when the plan's license policy refuses a model or tool it uses."""
+        refuse(self._run_config, self.refusals)
+
     def model_refs(self) -> tuple["PlannedModel", ...]:
         """Return each pinned model each node runs, in graph order: its own, if any, then its backend's companions.
 
@@ -715,7 +732,14 @@ class Plan:
         """
         profile = self.execution
         if profile is None:
-            return explain(self.hash, self.logical, self.placement, absent=self.absent, ignored=self.ignored)
+            return explain(
+                self.hash,
+                self.logical,
+                self.placement,
+                absent=self.absent,
+                ignored=self.ignored,
+                refused=self.refusal_text,
+            )
         from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
@@ -753,6 +777,7 @@ class Plan:
             footer=[*counted, *waits(profile)],
             absent=self.absent,
             ignored=self.ignored,
+            refused=self.refusal_text,
         )
 
     def _reading(  # noqa: PLR0913 - what a plan is read against
@@ -944,7 +969,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
             `resolve`.
         PlacementAnswerRefused: `placement` names no class of the profile or holds a refused value.
         UnlistedSource: a model's organisation is not an allowed source.
-        BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused, LicenseConflict: as `place`.
+        BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseConflict: as `place`.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
         UnsupportedInput: a call's input is a clip and its placed backend does not read clips (`clips.refuse_unread`).
         StorageUnsupported, LeaseBoundError: the store's or the run directory's root is refused (`check_storage_roots`).
@@ -952,6 +977,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
     from senselab_core.runtime.execution.events import chosen_roots  # noqa: PLC0415 - execution imports the planner
+    from senselab_core.runtime.execution.warm import check_storage_roots  # noqa: PLC0415 - needs pydra
 
     store, root = chosen_roots(store, None, session)
     check_storage_roots(profile, store, root)
@@ -1004,39 +1030,6 @@ def _warn_too_short(profile: ExecutionProfile, session: Any) -> None:  # noqa: A
         logger.warning("%s; run it in a job with more time, or lower %s", short.why, short.setting)
 
 
-def check_storage_roots(profile: ExecutionProfile, store: Path | None = None, run_root: Path | None = None) -> None:
-    """Refuse the result store's root and the run directory root as a run's storage check would.
-
-    They are `store` and the runs under `run_root`, each the cache's when None. A check makes a folder in the root, and
-    a store is laid out in an empty one, so the store is laid out first;
-    runs kept in `store` are not checked again.
-
-    A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
-    cache still reads it; a run fails where it writes.
-
-    Raises:
-        StorageUnsupported, LeaseBoundError: as `warm.check_storage`.
-        StoreIdentityMismatch, StoreLayoutMismatch: as `portable.open_store`.
-    """
-    from senselab_core.runtime.execution.events import runs_root  # noqa: PLC0415 - execution imports the planner
-    from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415 - needs pydra
-    from senselab_core.runtime.execution.run import results_root  # noqa: PLC0415 - as above
-    from senselab_core.runtime.execution.warm import check_storage  # noqa: PLC0415 - needs pydra
-
-    results = results_root() if store is None else Path(store)
-    if _writable(results):
-        open_store(results, results)
-    roots = {results, results if store is not None and run_root == store else runs_root(run_root)}
-    check_storage(profile, *(root for root in sorted(roots) if _writable(root)))
-
-
-def _writable(root: Path) -> bool:
-    ancestor = root
-    while not ancestor.exists():
-        ancestor = ancestor.parent
-    return os.access(ancestor, os.W_OK | os.X_OK)
-
-
 def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the explicit values
     logical: LogicalPlan,
     profile: ExecutionProfile,
@@ -1049,15 +1042,14 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
     A node's partition is its class's under the explicit `overrides` (`current_values`) layered over the profile.
 
     Each node is placed (`place_nodes`) with its placed backend's params validated, gets its license set
-    (`node_licenses`), and the run config's license policy is checked on every record of it. The envs not yet built are
-    named.
+    (`node_licenses`). What the run config's license policy refuses is said by the plan (`Plan.refusals`), not refused
+    here. The envs not yet built are named.
 
     Raises:
         UnlistedSource: a model or a companion is not from an allowed source.
         BackendParamsMismatch: a node's backend params name an undeclared backend, or its placed backend rejects them.
         NoBackend, NoDevice: no backend or resource class runs a node; the error names the node.
         UnsupportedParams: a node's param value its placed backend does not support; names the node.
-        LicenseRefused: the run config's license policy refuses a record of a node's license set.
         LicenseConflict: one subject reaches a node with two license records.
         QosCapTooSmall: a placed resource class needs more CPUs than the substrate's QOS CPU cap.
         PlacementAnswerRefused: `overrides` names no class of the profile or holds a refused value.
@@ -1073,7 +1065,6 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
     backends = {n: p.backend for n, p in placed.items()}
     check_companion_sources(profile, catalogue, backends, companions)
     licenses = node_licenses(logical, backends, companions, env_license)
-    check_licenses(config.licenses, licenses, backends, companions)
     builds = sorted(
         {
             p.env()
@@ -1127,8 +1118,8 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         LaxerLicensePolicy: `config`'s license policy allows what the run's refuses.
         InputChanged: an input changed since the plan was made; it names every record, and nothing is written.
         InputsUnavailable: an input was held in memory by the process that planned the run.
-        UnlistedSource, BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused,
-            LicenseConflict: as `place`.
+        UnlistedSource, BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseConflict: as `place`.
+        LicenseRefused: as `run.start`.
     """
     from senselab_core.runtime.execution.events import (  # noqa: PLC0415 - execution imports the planner
         chosen_roots,

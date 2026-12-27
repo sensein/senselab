@@ -23,7 +23,7 @@ from senselab_worker.faults import InfrastructureFault, UnsupportedInput
 from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
-from senselab.item_faults import init_model, per_item
+from senselab.item_faults import absent, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.multimodal.vllm_engine import (
     EngineStartFailed,
@@ -37,6 +37,7 @@ from senselab.multimodal.vllm_engine import (
 from senselab.signal.tasks.windowing import intervals_wire
 from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, _seconds, schema
 from senselab.video.tasks.localize_events.vllm import (  # noqa: F401 - `state_bytes` is the worker's too
+    OUTPUTS,
     TOO_LONG,
     _events_wire,
     _fps,
@@ -56,7 +57,7 @@ CUT_SHORT: Final = ("length", "repetition")
 """The finish reasons of a reply that vLLM cut off."""
 OUTSIDE = "outside"
 """The validation count of the items with a time outside the window."""
-INVALID_REPLY: dict[str, Any] = {**TOO_LONG, "cause": "invalid-reply"}
+INVALID_REPLY = absent("invalid-reply")
 PICTURE_ORDER = "use_ij_pos_encoding"
 """The setting of the model's config that says in which order a picture's positions are counted."""
 EXAMPLE: Final = (Fraction(5, 28), Fraction(3, 7))  # invariant: 2.5 and 6 s of a 14 s window, the prompt's example
@@ -390,14 +391,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     def result(asked: _Asked, replies: Mapping[str, Generated]) -> dict[str, Any]:
         if asked.name is None:
-            rows, counts, absent = None, {**dict.fromkeys(COUNT_KEYS, 0), "refused": 1}, TOO_LONG
+            rows, counts, missing = None, {**dict.fromkeys(COUNT_KEYS, 0), "refused": 1}, TOO_LONG
         else:
             points, window = asked.question.points, asked.question.window_ns
             rows, counts = read(replies[asked.name], asked.question.labels, points, window)
-            absent = INVALID_REPLY
+            missing = INVALID_REPLY
         notes = [validation(BACKEND, counts | asked.counts, asked.spans_ns)]
         if rows is None:
-            return {"outputs": {"segments": absent, "points": absent}, "notes": notes}
+            return {"outputs": dict.fromkeys(OUTPUTS, missing), "notes": notes}
         rows = sorted(rows, key=lambda r: (r[1], r[2], r[0]))
         spans = [r for r in rows if r[0] not in asked.question.points]
         labels = [name for name, _, _ in spans]
@@ -409,12 +410,13 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         return {"outputs": {"segments": segments, "points": instants}, "notes": notes}
 
     def answered(some: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        queued = per_item(some, injected(params), ask)
+        queued = per_item(some, injected(params), ask, OUTPUTS)
         replies = engine.replies()
         results = list[dict[str, Any]]()
         for q in queued:
             try:
-                results.append(q if "error" in q else result(q["outputs"], replies))
+                asked = q.get("outputs")
+                results.append(result(asked, replies) if isinstance(asked, _Asked) else q)
             except InfrastructureFault as fault:
                 results.append({"error": fault})
         return results

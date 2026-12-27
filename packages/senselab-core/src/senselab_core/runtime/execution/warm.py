@@ -551,6 +551,35 @@ def check_storage(profile: ExecutionProfile, *roots: Path) -> float:
     return delay
 
 
+def check_storage_roots(profile: ExecutionProfile, store: Path | None = None, run_root: Path | None = None) -> None:
+    """Refuse the result store's root and the run directory root as a run's storage check would.
+
+    They are `store` and the runs under `run_root`, each the cache's when None. A check makes a folder in the root, and
+    a store is laid out in an empty one, so the store is laid out first. Runs kept in `store` are not checked again.
+
+    A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
+    cache still reads it; a run fails where it writes.
+
+    Raises:
+        StorageUnsupported, LeaseBoundError: as `check_storage`.
+        StoreIdentityMismatch, StoreLayoutMismatch: as `open_store`.
+    """
+    from senselab_core.runtime.execution.run import results_root  # noqa: PLC0415 - run imports this module
+
+    results = results_root() if store is None else Path(store)
+    if _writable(results):
+        open_store(results, results)
+    roots = {results, results if store is not None and run_root == store else runs_root(run_root)}
+    check_storage(profile, *(root for root in sorted(roots) if _writable(root)))
+
+
+def _writable(root: Path) -> bool:
+    ancestor = root
+    while not ancestor.exists():
+        ancestor = ancestor.parent
+    return os.access(ancestor, os.W_OK | os.X_OK)
+
+
 def recorded_delay(pool: Path, delay: float) -> float:
     """Return the attribute delay to open the pool at `pool` under: the one its header records, else `delay`.
 

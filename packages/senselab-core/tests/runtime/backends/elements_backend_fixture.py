@@ -58,6 +58,8 @@ VETO = "t:veto"
 """The member of `values` it refuses: the title of `veto`."""
 ABSENT_CAUSES = {"content": "no-speech", "environment": "resource-unavailable"}
 """The cause of the absence `maybe` gives for each class."""
+UNREADABLE = "unreadable"
+"""What `maybe`, `spans`, `right` and `about` give a content absence of this cause for."""
 
 
 def _absent(value: object) -> object:
@@ -68,6 +70,8 @@ def _absence_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
     """Return the outputs of the absence tasks' input sets (`maybe`, `some`, `kept`, `items`), None for another."""
     if "maybe" in inputs:
         held = inputs["maybe"]
+        if held == UNREADABLE:
+            return {"value": Absent(cause_class="content", cause=UNREADABLE)}
         cause = ABSENT_CAUSES.get(held)
         return {"value": f"m:{held}" if cause is None else Absent(cause_class=held, cause=cause)}
     if "some" in inputs:
@@ -107,6 +111,8 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
         return {"value": f"t:{inputs['title']}"}
     if "segment" in inputs:
         return {"value": f"{inputs['label']}/{_sum(inputs['segment'])}"}
+    if UNREADABLE in (inputs.get("right"), inputs.get("about")):
+        return {"value": Absent(cause_class="content", cause=UNREADABLE)}
     if "left" in inputs:
         return {"value": f"{inputs['left']}&{inputs['right']}"}
     if "values" in inputs:
@@ -140,6 +146,8 @@ def _list_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
         return {"answers": inputs["parts"].split(",")}
     if "counted" in inputs:
         found = _segments(str(inputs["counted"]))
+        if inputs["counted"] == UNREADABLE:
+            return {"segments": found, "value": found}
         return {"segments": found, "value": len(found) if isinstance(found, list) else 0}
     if "recording" in inputs:
         return {"segments": [inputs["recording"]] * COPIES}
@@ -150,6 +158,8 @@ def _segments(spans: str) -> object:
     """Return the recordings of `spans`, or an absence in place of the list (the module docstring)."""
     if spans == "content":
         return Absent(cause_class="content", cause=ABSENT_CAUSES["content"])
+    if spans == UNREADABLE:
+        return Absent(cause_class="content", cause=UNREADABLE)
     if spans.startswith(REVIEW):
         if not Path(spans.removeprefix(REVIEW)).exists():
             return Absent(cause_class="environment", cause="awaiting-review")

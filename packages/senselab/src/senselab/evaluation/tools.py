@@ -419,6 +419,8 @@ def _prepare_task(name: str, tool: Tool, task: ConfiguredTask, reading: Reading)
         planned, unread = plan_readable(
             functools.partial(plan_map, current, task, bind=bind), reading.dataset, reading.records
         )
+        if planned is not None:
+            planned.refuse_unlicensed()
     except REFUSALS as error:
         refusal = _message(error)
         return lambda: _refused(row, refusal, reading)

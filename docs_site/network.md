@@ -67,7 +67,8 @@ to reach another computer. Online, 95 tried none and 16 tried only the Hub. Four
 vLLM server, stopped there.
 
 The `pyfeat` backend on a CPU did not start in that run. It was repaired and run alone the same day, and tried to reach
-nothing. The `glimmer` backend of `video.localize_events` was added later and is not in these numbers.
+nothing. The `glimmer` backend of `video.localize_events` was added later and run alone the same day: offline it tried to
+reach nothing, and online only the Hub. It is not in these numbers.
 
 ## Limits
 

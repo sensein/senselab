@@ -476,9 +476,10 @@ are recorded here (R-200).
   compared under the run's thresholds before anything is stored. The comparison is recorded as
   `EquivalenceEvidence`; a disagreement splits the store's class and is logged by path, never by value, because the
   values may be participant data.
-- **Licenses.** Only the run's license policy refuses a license. A refused env or model license raises before any env
-  opens. A result from a refused env is never served, and a result whose context records no env license is recomputed
-  unless the policy allows unlicensed hits; a reuse so allowed records `senselab:unlicensedReuse`, on every hit path
+- **Licenses.** Only the run's license policy refuses a license; by default it refuses what is non-commercial and models
+  whose terms are unknown (#758). `Plan.refusals` says what it refuses. Starting the plan raises before anything is
+  written, and a call before any env opens; what was accepted is in the result's context (`accepted_licenses`). A result
+  from a refused env is never served, and a result whose context records no env license is recomputed unless the policy allows unlicensed hits; a reuse so allowed records `senselab:unlicensedReuse`, on every hit path
   including the lost race.
 - **The key is the request sent (R-187, P3-51, I-3).** A key holds the batch formation of the batch a job is sent
   in (`request_components(backend, formation)`) and the backend's chunk grid. `form_batches` groups one node's jobs:

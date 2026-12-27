@@ -716,6 +716,8 @@ class StubFrames:
     @staticmethod
     def read(data: bytes) -> tuple[Timeline, list[numpy.ndarray]]:
         """Return the timeline and the `(height, width, 3)` frames of the AVI in `data`."""
+        if b"avih" not in data:
+            raise container.UnreadableContainer("not the AVI of `synth_video`")
         main = data.index(b"avih") + 8
         (micros,) = struct.unpack_from("<I", data, main)
         width, height = struct.unpack_from("<II", data, main + 32)
@@ -961,7 +963,7 @@ def _video_stream(streams: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
     found = next((s for s in streams if s["kind"] == "video"), None)
     if found is None:
         raise ContentFault("the video has no video stream")
-    return found
+    return container.decodable(found)
 
 
 def _origin(streams: Sequence[Mapping[str, Any]]) -> int:

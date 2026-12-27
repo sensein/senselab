@@ -398,6 +398,15 @@ def get_cached_commit_hash(repo_id: str, revision: str = "main", *, cache_dir: O
     )
 
 
+_CARD_LICENSES: dict[tuple[str, str], str] = {}
+"""The license the card of a repo at a commit states, of those the Hub was asked for in this process."""
+
+
+def card_license(repo_id: str, commit: str) -> str | None:
+    """Return the license the card of `repo_id` at `commit` states, None unless the Hub has already said it."""
+    return _CARD_LICENSES.get((repo_id, commit))
+
+
 def hub_commit(repo_id: str, ref: str, token: Optional[str]) -> object:
     """Return the commit SHA the Hub reports for `repo_id@ref`, asked with `token`, else the user's.
 
@@ -416,7 +425,11 @@ def hub_commit(repo_id: str, ref: str, token: Optional[str]) -> object:
         headers={"authorization": f"Bearer {sent}"} if sent else {},
     )
     hf_raise_for_status(reply)
-    return reply.json().get("sha")
+    body = reply.json()
+    commit, stated = body.get("sha"), (body.get("cardData") or {}).get("license")
+    if isinstance(commit, str) and isinstance(stated, str):
+        _CARD_LICENSES[repo_id, commit] = stated
+    return commit
 
 
 @dataclass(frozen=True)

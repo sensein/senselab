@@ -21,8 +21,8 @@ from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases, probe_request
 from senselab_core.testing.synth_video import contract_outputs, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
-from senselab_worker.faults import ContentFault
-from senselab_worker.files import video_wire
+from senselab_worker.faults import ContentFault, ResourceFault
+from senselab_worker.files import OUTPUT_DIR_KEY, video_wire
 
 logic = pytest.mark.logic
 
@@ -98,7 +98,7 @@ def test_nvenc_refuses_archival_at_plan_time() -> None:
 
 
 @logic
-def test_the_ffmpeg_env_records_the_gpl_of_its_build_and_a_policy_refuses_it_at_plan_time() -> None:
+def test_the_ffmpeg_env_records_the_gpl_of_its_build_and_a_policy_refuses_it_before_it_runs() -> None:
     """The run-time record of the env is the conda-forge build's GPL, so a policy without it refuses both backends."""
     import senselab as sl  # noqa: PLC0415 - one use
 
@@ -108,8 +108,10 @@ def test_the_ffmpeg_env_records_the_gpl_of_its_build_and_a_policy_refuses_it_at_
     assert ffmpeg is not None and ffmpeg.expression == "GPL-2.0-or-later"
     dataset = sl.Dataset.from_records([{"id": "v", "inputs": {"video": Path(video.source)}}])
     assert sl.plan(sl.video.Standardize(profile="transient"), dataset, config=RunConfig()) is not None
+    with pytest.warns(UserWarning, match="GPL"):
+        planned = sl.plan(sl.video.Standardize(profile="transient"), dataset, config=refusing)
     with pytest.raises(LicenseRefused, match="GPL"):
-        sl.plan(sl.video.Standardize(profile="transient"), dataset, config=refusing)
+        planned.refuse_unlicensed()
 
 
 @logic
@@ -205,6 +207,46 @@ def test_a_request_with_no_output_directory_is_refused_per_item() -> None:
     del request["_output_dir"]
     [result] = worker.handle(state, [_item("a", _video())], request)
     assert isinstance(result["error"], ValueError) and "output directory" in str(result["error"])
+
+
+def _probed(tmp_path: Path, script: str, probe_s: float = 60.0, video: Video | None = None) -> dict[str, Any]:
+    """Return the result of a video whose `ffprobe` is the shell `script`."""
+    tool = tmp_path / "ffprobe"
+    tool.write_text(f"#!/bin/sh\n{script}\n")
+    tool.chmod(0o755)
+    settings = packaged_settings().model_dump()
+    settings["timeouts"]["probe_s"] = probe_s
+    request = {**probe_request(REGISTRY.spec(TASK)), "backend_params": {"settings": settings}}
+    engine = worker.FfmpegEngine(worker.Tools(str(tmp_path / "ffmpeg"), str(tool)), "libx264")
+    [result] = worker.handle(engine, [_item("a", video or _video())], {**request, OUTPUT_DIR_KEY: str(tmp_path)})
+    return result
+
+
+@logic
+@pytest.mark.parametrize(
+    ("code", "cause"), [(-1094995529, "unreadable"), (-5, None)], ids=["invalid data", "input/output error"]
+)
+def test_only_invalid_data_makes_a_file_unreadable(tmp_path: Path, code: int, cause: str | None) -> None:
+    """Ffprobe names what failed; a read that failed may succeed the next time."""
+    result = _probed(tmp_path, f"""echo '{{"error": {{"code": {code}, "string": "what failed"}}}}'; exit 1""")
+    if cause is None:
+        assert "what failed" in str(result["error"])
+    else:
+        assert result["outputs"]["video"]["cause"] == cause
+
+
+@logic
+def test_a_probe_that_does_not_end_in_time_is_a_failure(tmp_path: Path) -> None:
+    """It says nothing of the file."""
+    assert isinstance(_probed(tmp_path, "exec sleep 60", probe_s=0.01)["error"], ResourceFault)
+
+
+@logic
+def test_a_file_that_changed_while_it_was_probed_is_a_failure(tmp_path: Path) -> None:
+    """The bytes that ffprobe read are not the stamped ones."""
+    video = synth_video(tmp_path / "v.avi", frames=2)
+    script = f"""echo x >> '{video.source}'; echo '{{"error": {{"code": -1094995529}}}}'; exit 1"""
+    assert "changed" in str(_probed(tmp_path, script, video=video)["error"])
 
 
 @logic

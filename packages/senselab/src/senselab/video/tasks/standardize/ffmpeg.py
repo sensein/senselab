@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Any
 
 from senselab_worker.fake import injected
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault
 from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY, keep_fresh, output_dir, verify_file, video_wire
 
-from senselab.item_faults import per_item
+from senselab.item_faults import absent, per_item
 
 WORKER_MODULE = "senselab.video.tasks.standardize.ffmpeg"
 INIT_KEYS = frozenset({"stub", "device", "array_dir", "model", "encoder"})
@@ -32,7 +32,7 @@ REQUIRED_PROFILE = (
 STEREO = 2  # invariant: the channel count the stereo bitrate covers, and the one assumed for an unlabelled stream
 MIN_FPS_POINTS = 2  # invariant: two timestamps make one interval
 MIN_VFR_FRAMES = 3  # invariant: three frames make the two intervals a spacing is compared over
-_NO_ABSENT = {"format": "absent@1.0", "cause_class": "content", "source": None}
+INVALID_DATA = -1094995529  # invariant: FFmpeg's `AVERROR_INVALIDDATA`, the negative of the tag `INDA`
 _Frame = tuple[float | None, str, bool]
 
 
@@ -42,11 +42,6 @@ class EncodeFailed(ContentFault):
 
 class CheckFailed(ContentFault):
     """The output did not meet the contract; no output is kept."""
-
-
-def absent(cause: str) -> dict[str, Any]:
-    """Return the wire form of an output the file cannot have, for `cause`."""
-    return {**_NO_ABSENT, "cause": cause}
 
 
 @dataclass(frozen=True)
@@ -63,13 +58,47 @@ class Tools:
         return cls(str(here / "ffmpeg"), str(here / "ffprobe"))
 
 
-def _probe_json(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
-    argv = [tools.ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", path]
+class ProbeFailed(ContentFault):
+    """ffprobe exited non-zero on the file, for another cause than invalid data."""
+
+
+def _ffprobe(tools: Tools, args: Sequence[str], timeout_s: float) -> subprocess.CompletedProcess[bytes]:
+    """Return what `ffprobe` gives on `args`.
+
+    Raises:
+        ResourceFault: it did not end in `timeout_s`.
+        InfrastructureFault: it did not start.
+    """
     try:
-        done = subprocess.run(argv, capture_output=True, check=False, timeout=timeout_s)
-        return json.loads(done.stdout) if done.returncode == 0 else {}
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return {}
+        return subprocess.run(
+            [tools.ffprobe, "-v", "error", *args], capture_output=True, check=False, timeout=timeout_s
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ResourceFault(f"ffprobe {args[-1]} timed out after {exc.timeout} s") from exc
+    except OSError as exc:
+        raise InfrastructureFault(f"ffprobe did not start: {exc}") from exc
+
+
+def _probe_json(tools: Tools, path: str, timeout_s: float) -> dict[str, Any] | None:
+    """Return the streams and format of the file at `path`, or None when ffprobe finds invalid data in it.
+
+    Raises:
+        ProbeFailed: ffprobe failed for another cause.
+    """
+    done = _ffprobe(tools, ["-show_error", "-show_streams", "-show_format", "-of", "json", path], timeout_s)
+    found: dict[str, Any] = json.loads(done.stdout or b"{}")
+    if done.returncode == 0:
+        return found
+    if found.get("error", {}).get("code") == INVALID_DATA:
+        return None
+    raise ProbeFailed(f"ffprobe exited {done.returncode} on {path}: {found.get('error', {}).get('string')}")
+
+
+def decodes(tools: Tools, codec: str | None, timeout_s: float) -> bool:
+    """Return whether this build of FFmpeg has a decoder for `codec`, as its own list of codecs says."""
+    done = _ffprobe(tools, ["-codecs"], timeout_s)
+    listed = (line.split() for line in done.stdout.decode("utf-8", "replace").splitlines())
+    return any(fields[0].startswith("D") and fields[1] == codec for fields in listed if len(fields) > 1)
 
 
 def _float(*values: object) -> float | None:
@@ -97,18 +126,23 @@ def _rotation(stream: Mapping[str, Any]) -> int:
 def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
     """Return header-level facts about the first video and first audio stream (no decoding).
 
-    `error` is None, `unreadable` or `no-video`; when readable, `width`, `height`, `codec`, `pix_fmt`, `avg_frame_rate`,
-    `r_frame_rate`, `time_base`, `rotation`, `duration`, `n_audio` and `audio` (`codec`, `sample_rate`, `channels`,
-    `duration`, or None).
+    `error` is None, `unreadable` or `no-video`; when readable, `width`, `height`, `codec`, `tag`, `pix_fmt`,
+    `avg_frame_rate`, `r_frame_rate`, `time_base`, `rotation`, `duration`, `n_audio` and `audio` (`codec`, `tag`,
+    `sample_rate`, `channels`, `duration`, or None).
+
+    Raises:
+        ProbeFailed, ResourceFault, InfrastructureFault: ffprobe did not read the file, which says nothing of its data.
     """
     data = _probe_json(tools, path, timeout_s)
+    if data is None:
+        return {"error": "unreadable"}
     streams = data.get("streams") or []
     video = [
         s for s in streams if s.get("codec_type") == "video" and (s.get("disposition") or {}).get("attached_pic") != 1
     ]
     audio = [s for s in streams if s.get("codec_type") == "audio"]
     if not video:
-        return {"error": "no-video" if streams else "unreadable"}
+        return {"error": "no-video"}
     v, a = video[0], (audio[0] if audio else None)
     whole = (data.get("format") or {}).get("duration")
     return {
@@ -116,6 +150,7 @@ def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
         "width": v.get("width"),
         "height": v.get("height"),
         "codec": v.get("codec_name"),
+        "tag": v.get("codec_tag_string"),
         "profile": v.get("profile"),
         "pix_fmt": v.get("pix_fmt"),
         "avg_frame_rate": v.get("avg_frame_rate"),
@@ -128,6 +163,7 @@ def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
         if a is None
         else {
             "codec": a.get("codec_name"),
+            "tag": a.get("codec_tag_string"),
             "sample_rate": int(a["sample_rate"]) if a.get("sample_rate") else None,
             "channels": a.get("channels"),
             "duration": _float(a.get("duration"), whole),
@@ -135,20 +171,21 @@ def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
     }
 
 
+def _named(stream: Mapping[str, Any]) -> str:
+    """Return the codec of a stream of `probe_streams`, or the tag its file gives it when ffprobe knows no name."""
+    return f"codec {stream['codec']}" if stream["codec"] else f"codec tag {stream['tag']}"
+
+
 def frame_list(tools: Tools, path: str, timeout_s: float) -> list[_Frame]:
     """Return every decoded frame of the first video stream in presentation order: `(pts_s, pict_type, is_key)`.
 
     Raises:
         ContentFault: ffprobe reads no frame and exits non-zero.
+        ResourceFault, InfrastructureFault: it did not end in time, or did not start.
     """
-    argv = [
-        tools.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-        "frame=pts_time,best_effort_timestamp_time,pict_type,key_frame", "-of", "compact=p=0", path,
-    ]  # fmt: skip
-    try:
-        done = subprocess.run(argv, capture_output=True, check=False, timeout=timeout_s)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ContentFault(f"{path} frames cannot be listed: {exc}") from exc
+    entries = "frame=pts_time,best_effort_timestamp_time,pict_type,key_frame"
+    args = ["-select_streams", "v:0", "-show_entries", entries, "-of", "compact=p=0", path]
+    done = _ffprobe(tools, args, timeout_s)
     frames: list[_Frame] = []
     for line in done.stdout.decode("utf-8", "replace").splitlines():
         fields = dict(p.split("=", 1) for p in line.split("|") if "=" in p)
@@ -452,20 +489,22 @@ class FfmpegEngine:
         An absent form, when the file has no such value, has no mode.
 
         Raises:
-            ContentFault: the file differs from its stamp, is empty, or the encode or its check failed.
+            ContentFault: the file differs from its stamp, FFmpeg has no decoder for its video or sound, or the encode
+                or its check failed.
+            ResourceFault, InfrastructureFault: ffprobe did not end in time, or did not start.
         """
         settings = params["backend_params"]["settings"]
         timeouts = settings["timeouts"]
         src, stamp = video["source"], video["stamp"]
-        if stamp["size"] == 0:
-            raise ContentFault(f"{src} is empty")
+        probe_s = float(timeouts["probe_s"])
         verify_file(src, stamp)
-        info = probe_streams(self._tools, src, float(timeouts["probe_s"]))
-        if info["error"]:
-            return absent(info["error"]), None
-        frames = frame_list(self._tools, src, float(timeouts["probe_s"]))
+        info = probe_streams(self._tools, src, probe_s)
+        frames = [] if info["error"] else frame_list(self._tools, src, probe_s)
         if not frames:
-            return absent("no-frames"), None
+            if not info["error"] and not decodes(self._tools, info["codec"], probe_s):
+                raise ContentFault(f"this build of FFmpeg has no decoder for the video of {src}, {_named(info)}")
+            verify_file(src, stamp)
+            return absent(info["error"] or "no-frames"), None
         plan = plan_encode(info, frames, params, settings, self._encoder)
         out = output_dir(params) / (hashlib.sha256(item_id.encode()).hexdigest()[:16] + ".mp4")
         out.unlink(missing_ok=True)
@@ -477,6 +516,12 @@ class FfmpegEngine:
         if done.returncode != 0 or not out.exists() or out.stat().st_size == 0:
             out.unlink(missing_ok=True)
             tail = done.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
+            sound = info["audio"]
+            if sound and not decodes(self._tools, sound["codec"], probe_s):
+                raise ContentFault(
+                    f"this build of FFmpeg has no decoder for the first sound track of {src}, {_named(sound)}, and"
+                    f" ffmpeg exited {done.returncode}: {tail[0]}"
+                )
             raise EncodeFailed(f"ffmpeg exited {done.returncode} on {src}: {tail[0]}")
         expect = {
             "dims": plan["dims"], "fps": plan["fps"], "src_fps": plan["src_fps"],

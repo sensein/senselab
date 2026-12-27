@@ -151,7 +151,7 @@ def _plain(video_start: int = 0, audio_start: int = 0, audio_index: int = 1) -> 
 
 
 def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
-    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio))
+    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio, lambda _source: []))
 
 
 def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - the loaded state
@@ -324,7 +324,7 @@ def test_the_run_time_license_carries_the_bundled_gpl() -> None:
 
 
 @pytest.mark.logic
-def test_a_policy_without_the_gpl_refuses_the_backend_at_plan_time(tmp_path: Path) -> None:
+def test_a_policy_without_the_gpl_refuses_the_backend_before_it_runs(tmp_path: Path) -> None:
     """A run that refuses the GPL ids is refused `multimodal.demux/pyav` before anything runs."""
     import senselab as sl  # noqa: PLC0415 - one use
 
@@ -338,12 +338,14 @@ def test_a_policy_without_the_gpl_refuses_the_backend_at_plan_time(tmp_path: Pat
         )
         is not None
     )
-    with pytest.raises(LicenseRefused, match="GPL-2.0"):
-        sl.plan(
+    with pytest.warns(UserWarning, match="GPL-2.0"):
+        planned = sl.plan(
             sl.multimodal.Demux(),
             sl.Dataset.from_records([{"id": "v", "inputs": {"video": Path(video.source)}}]),
             config=refusing,
         )
+    with pytest.raises(LicenseRefused, match="GPL-2.0"):
+        planned.refuse_unlicensed()
 
 
 def _clip(video: Video, root: str, span: tuple[int, int]) -> Video:

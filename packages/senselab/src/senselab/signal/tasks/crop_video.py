@@ -14,13 +14,13 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 from senselab_worker.files import clip_wire
 
-from senselab.item_faults import per_item
+from senselab.item_faults import absent, per_item
 from senselab.multimodal.frames import PyAvFrames, Range, StubFrames, Timeline, load, require_grid, require_video
 from senselab.signal.tasks.windowing import intervals_wire, seconds_ns
 
 __all__ = ["WORKER_MODULE", "handle", "load", "plan_cut"]
 WORKER_MODULE = "senselab.signal.tasks.crop_video"
-ABSENT = {"format": "absent@1.0", "cause_class": "content", "cause": "no-frames", "source": None}
+ABSENT = absent("no-frames")
 """The clip of a span that holds no frame."""
 
 
@@ -99,4 +99,4 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
         )
         return {"clips": [ABSENT if r is None else next(clips) for r in ranges], "extents": extents}
 
-    return per_item(items, injected(params), crop)
+    return per_item(items, injected(params), crop, ("clips", "extents"))

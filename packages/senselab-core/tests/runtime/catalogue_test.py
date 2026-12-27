@@ -10,7 +10,6 @@ from senselab_core.runtime.catalogue import BatchEvidence, Catalogue, CatalogueF
 from senselab_core.runtime.fake_backend import FAKE
 from senselab_core.runtime.licenses import (
     LicensePolicy,
-    LicenseRefused,
     allows,
     backend_license,
     derive_flags,
@@ -174,8 +173,8 @@ def test_a_license_policy_is_the_users_allowed_and_refused_ids() -> None:
     assert refuse_gpl.refusal("x", either) is None and refuse_gpl.refusal("x", both) is None
     assert only_mit.refusal("x", either) is None
     assert "MIT AND MPL-2.0" in str(only_mit.refusal("x", both))
-    with pytest.raises(LicenseRefused, match="x is licensed 'MIT OR GPL-3.0-only'"):
-        LicensePolicy(refuse=frozenset({"MIT", "GPL-3.0-only"})).check("x", either)
+    neither = LicensePolicy(refuse=frozenset({"MIT", "GPL-3.0-only"}))
+    assert "x is licensed 'MIT OR GPL-3.0-only'" in str(neither.refusal("x", either))
     assert LicensePolicy().refusal("x", None) == "x has no license record"
 
 
@@ -211,7 +210,7 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 @pytest.mark.logic
 def test_catalogue1_refused_as_retired() -> None:
     """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.3"):
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.4"):
         Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
 
 
@@ -287,8 +286,8 @@ def test_an_input_is_a_catalogue_2_2_field() -> None:
 
 @pytest.mark.logic
 def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
-    """A catalogue is written as `catalogue@2.3`; a `catalogue@2.0` document carrying evidence is refused."""
-    assert Catalogue(entries=()).format == "catalogue@2.3"
+    """A catalogue is written as `catalogue@2.4`; a `catalogue@2.0` document carrying evidence is refused."""
+    assert Catalogue(entries=()).format == "catalogue@2.4"
     assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
     with pytest.raises(ValueError, match="catalogue@2.1"):
         Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")

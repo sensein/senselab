@@ -117,7 +117,7 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
     (
         LicenseRefused,
         "license_refused",
-        "the run config's license policy refuses this backend's licenses; change the policy or choose another backend",
+        "see the message for the setting that allows it and for the other backends of the task",
     ),
     (ValueError, "invalid_call", "see the message for the value to correct"),
 )
@@ -135,6 +135,7 @@ def api_error(error: Exception) -> ApiError | None:
 
     A `WorkerLoadFailed` is `worker_load_failed` with its cause's type and message, or the envelope of its cause
     when that is a server that did not start (`server_start_failed`) or attests another model (`attestation_mismatch`).
+    The message is one line, but for `license_refused`, which holds a line to copy.
     """
     if isinstance(error, WorkerLoadFailed):
         cause = error.__cause__
@@ -147,7 +148,8 @@ def api_error(error: Exception) -> ApiError | None:
         return ApiError(f"{fault.value}_fault", str(error), _FAULT_FIX[fault])
     for kind, code, fix in ERROR_CODES:
         if isinstance(error, kind):
-            return ApiError(code, " ".join(str(error).split()) or type(error).__name__, fix)
+            joined = str(error) if kind is LicenseRefused else " ".join(str(error).split())
+            return ApiError(code, joined or type(error).__name__, fix)
     return None
 
 

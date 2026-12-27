@@ -1,4 +1,4 @@
-format: catalogue@2.3
+format: catalogue@2.4
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
 # the model is the default of.
@@ -104,6 +104,7 @@ entries:
     source: superb/wav2vec2-base-superb-er README.md at 441a7599c3b22107314dcbd9166621c5c83f2cc5
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
+  unclear: its card names the training data IEMOCAP, whose release form allows internal research only and no commercial use (https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf)
 - id: cardiffnlp/twitter-roberta-base-sentiment-latest
   revision: 3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
   tasks: [text.classify]
@@ -153,6 +154,7 @@ entries:
     source: speechbrain/sepformer-wham16k-enhancement README.md at 90b3c5c3ffe3e04387b566715ab5fff36ec7b9d9
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
+  unclear: its card names the training data WHAM!, which has non-commercial terms (CC BY-NC 4.0, http://wham.whisper.ai/)
 - id: pyannote/brouhaha
   revision: c93c9b537732dd50c28c0366c73f560c3a7aeb02
   tasks: [audio.scene_quality]
