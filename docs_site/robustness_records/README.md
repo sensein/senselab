@@ -5,4 +5,5 @@ What became of each tool on each recording, one `<tool>.json` each, shown on the
 `--task`, `--backend` and `--model`. `scripts/data/robustness_records.yaml` says what the tools are tried on.
 
 A record has no output, no path and no host name, no message on a recording of a person, and only the status on the
-children's recordings. The page marks a record made with another version of the tool or of the recordings.
+children's recordings. The page marks a record made with another version of the tool, of one
+that makes its inputs, of the settings or of the recordings. A tool that could not run where it was tried leaves none.

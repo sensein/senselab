@@ -3,124 +3,123 @@
 `scripts/record_robustness.py` makes the records; `scripts/data/robustness_records.yaml` says on what.
 """
 
-import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Annotated, Any, Literal, NamedTuple, Self
+from typing import Annotated, Any, Literal, Self, get_args
 
-from pydantic import AfterValidator, Field, field_serializer, model_validator
+from pydantic import AfterValidator, Field, ValidationError, field_serializer, model_validator
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.declare import REGISTRY, BackendSpec
-from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
-from senselab_core.runtime.fetch import DataManifest
 
-from senselab._api.packaged import CATALOGUE, env_lock, packaged_registry
+from senselab._api.packaged import env_lock
 from senselab.evaluation.conditions import SETTINGS as GENERATED
-from senselab.evaluation.robustness import STATUSES, WORDS, Status
+from senselab.evaluation.robustness import WORDS
 from senselab.reference._render import table
+from senselab.reference._robustness_tools import (
+    Kind,
+    ToolId,
+    entry,
+    left_out,
+    manifest,
+    recordings_digest,
+    setting_digest,
+    settings,
+    spec,
+    tool_ids,
+)
 
 RECORDS = "docs_site/robustness_records"
 """The checkout directory of the records, one `<tool>.json` for each `ToolId`."""
-SETTINGS = "scripts/data/robustness_records.yaml"
-"""The checkout file saying what the tools are tried on and where their inputs come from."""
-MANIFESTS = "benchmarks/manifests"
-"""The checkout directory of the manifests of the recordings that are fetched."""
+Ended = Literal["ran", "empty", "refused", "absent", "failed", "stopped", "not_run"]
+"""What became of a tool on a recording: `CheckRow.status`, with `empty` for one that ran and gave nothing."""
+SAID: Mapping[Ended, str] = {
+    **{status: WORDS[status][0] for status in get_args(Ended) if status in WORDS},
+    "empty": "ran, but gave nothing",
+}
+"""The page's word for each."""
 
-Kind = Literal["audio", "video", "text", "made"]
-"""What a tool is tried on: sound files, video files, texts, or one set of small made-up values."""
-
-_PRIVATE = re.compile(r"(?<![\w.:/])(?:~|/[\w.~-]+)/|\b[A-Za-z]:\\|[\w.+-]+@[\w-]+\.\w|\b\d{1,3}(?:\.\d{1,3}){3}\b")
+_LINK = re.compile(r"https://[\w.-]+\.[a-z]{2,}(?=[/\s]|$)[\w./#%-]*")
+_PRIVATE = re.compile(
+    r"(?<![\w.])(?:~/|/(?=[\w.~-]*[A-Za-z])[\w.~-]+)|\b[A-Za-z]:\\|[\w.+-]+@[\w-]+\.\w|\b\d{1,3}(?:\.\d{1,3}){3}\b"
+    r"|\b[a-z]*node[-_]?\d[\w-]*|\b[\w-]+(?:\.[\w-]+)*\.(?:edu|local|internal|cluster)\b",
+    re.IGNORECASE,
+)
+"""A path from a root or a home, an e-mail, a network address, and the name of a machine."""
 
 
 def refuse_private(text: str) -> str:
     """Return `text`, which a public record holds.
 
     Raises:
-        ValueError: it has a path from a root or a home directory, an e-mail or a network address.
+        ValueError: it has a path from a root or a home directory, an e-mail, or the name or address of a machine.
     """
-    if _PRIVATE.search(text):
-        raise ValueError("a record holds no path, e-mail or network address")
+    if _PRIVATE.search(_LINK.sub("", text)):
+        raise ValueError("a record holds no path, e-mail, or name or address of a machine")
     return text
 
+
+OUTDATED = "Run with another version of the tool, of one that makes its inputs, of the settings or of the recordings."
 
 Public = Annotated[str, AfterValidator(refuse_private)]
 Shown = Annotated[Public, Field(pattern=r"^[\w .,()/@-]*$")]
 """Text the page shows, without a character that markdown or HTML reads."""
 
 
-class ToolId(NamedTuple):
-    """A task on one of its backends, with one of the models that run there, or None for a backend without one."""
-
-    task: str
-    backend: str
-    model: str | None = None
-
-    @property
-    def stem(self) -> str:
-        """The name of its record's file."""
-        return "--".join([self.task, self.backend, *([self.model.replace("/", "-")] if self.model else [])])
-
-    def declared(self) -> BackendSpec:
-        """Return its backend's declaration."""
-        return next(b for b in REGISTRY.backends(self.task) if b.name == self.backend)
-
-
-def tool_ids() -> list[ToolId]:
-    """Return every packaged task on every backend with every model of the catalogue that runs there."""
-    registry, found = packaged_registry(), []
-    for spec in registry.tasks():
-        models = [m for m in CATALOGUE.entries if spec.name in m.tasks]
-        for b in registry.backends(spec.name):
-            here: list[str | None] = [m.id for m in models if not m.backends or b.name in m.backends]
-            found += [ToolId(spec.name, b.name, model) for model in here or [None]]
-    return found
-
-
 class Versions(Frozen):
-    """What a record is of: the tool, its versions and the recordings it was tried on."""
+    """What a record is of: the tool, its versions, what it was tried on and how.
+
+    `recordings` and `setting` are digests; the second is of the params, the check's settings, and the tools and models
+    that make the inputs.
+    """
 
     task_version: Public
     backend_version: Public
     env_lock: Public
     model_revision: Public | None
     recordings: Public
+    setting: Public
 
 
 class Tried(Frozen):
-    """What became of a tool on one recording: `status` as in `CheckRow`, and the kinds of its flags.
+    """What became of a tool on one recording, the outputs and columns `missing` from what it gave, and its flags.
 
-    `reason` is of a generated recording or a made-up text only. With `status_only` nothing but the status is held.
+    `reason` is of a generated recording or a made-up text only. `without` is the task that gave no input for it. With
+    `status_only` nothing but the status is held.
     """
 
     recording: Shown
-    status: Status
+    status: Ended
     generated: bool = False
     status_only: bool = False
     fault_type: Public | None = None
     reason: Public = ""
     repeat: Literal["same", "differs"] | None = None
+    missing: tuple[Shown, ...] = ()
+    without: Shown | None = None
     flags: tuple[Shown, ...] = ()
 
     @model_validator(mode="after")
     def _public(self) -> Self:
         if self.reason and not self.generated:
             raise ValueError("the reason on a recording of somebody is not in a record")
-        if self.status_only and (self.fault_type or self.reason or self.repeat or self.flags):
+        more = (self.fault_type, self.reason, self.repeat, self.missing, self.without, self.flags)
+        if self.status_only and any(more):
             raise ValueError("a recording marked status_only has its status only")
         return self
 
 
 class Recorded(Frozen):
-    """The record of one tool: what became of it on each recording, or why it was `left_out`.
+    """The record of one tool: what became of it on each recording.
 
     `device` is the name of the GPU, or `cpu`. `inputs` says for each input that no recording gives which tool made it.
     `seconds` is the computing time of the first run over all recordings, `gpu_bytes` the most GPU memory held.
+    `last_failed` is the date of a later try that crashed, whose results are not here.
     """
 
-    format: Literal["robustness-record@1.0"]
+    format: Literal["robustness-record@2.0"]
     task: Shown
     backend: Shown
     model: Shown | None
@@ -128,7 +127,7 @@ class Recorded(Frozen):
     commit: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
     date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
     kind: Kind
-    left_out: Shown | None = None
+    last_failed: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
     device: Shown | None = None
     inputs: Mapping[Shown, Shown] = Field(default_factory=dict)
     seconds: float | None = None
@@ -141,9 +140,9 @@ class Recorded(Frozen):
         return dict(given)
 
     @model_validator(mode="after")
-    def _one_or_the_other(self) -> Self:
-        if bool(self.left_out) == bool(self.tried):
-            raise ValueError("a record says what a tool was tried on, or why it was left out")
+    def _of_something(self) -> Self:
+        if not self.tried:
+            raise ValueError("a record says what a tool was tried on")
         return self
 
     @property
@@ -152,67 +151,39 @@ class Recorded(Frozen):
         return ToolId(self.task, self.backend, self.model)
 
 
-def settings(root: Path) -> dict[str, Any]:
-    """Return `SETTINGS` of the checkout at `root`, a recording with `members` as one for each of them."""
-    held = load_yaml(root / SETTINGS, "robustness records")
-    for kind, recordings in held["recordings"].items():
-        held["recordings"][kind] = {
-            name if number is None else f"{name}_{number + 1}": {**what, "member": number}
-            for name, what in recordings.items()
-            for number in ([None] if what.get("members") is None else range(what["members"]))
-        }
-    return held
-
-
-def manifest(root: Path, name: str) -> DataManifest:
-    """Return the manifest `name` of the checkout at `root`."""
-    return DataManifest.model_validate(load_yaml(root / MANIFESTS / f"{name}.yaml", name))
-
-
-def recordings_digest(root: Path, kind: Kind) -> str:
-    """Return a digest of the recordings, texts or values tools of `kind` are tried on."""
-    fetched = settings(root)["recordings"].get(kind, {})
-    held: dict[str, Any] = {
-        "generated": {k: GENERATED.get(k) for k in (kind, "voice")} if kind in GENERATED else None,
-        "fetched": {
-            name: (_sha256(root, what), what["member"]) if "manifest" in what else (what["text"], what.get("times"))
-            for name, what in fetched.items()
-        },
-    }
-    return hashlib.sha256(json.dumps(held, sort_keys=True).encode()).hexdigest()
-
-
-def _sha256(root: Path, what: Mapping[str, Any]) -> str:
-    return next(f.sha256 for f in manifest(root, what["manifest"]).files if f.path == what["file"])
-
-
-def versions(root: Path, tool: ToolId, kind: Kind) -> Versions:
+def versions(root: Path, tool: ToolId) -> Versions:
     """Return what a record of `tool` made now would be of."""
-    spec = next(s for s in REGISTRY.tasks() if s.name == tool.task)
-    backend = tool.declared()
-    entry = next((m for m in CATALOGUE.entries if m.id == tool.model), None)
+    backend, model = tool.declared(), entry(tool) if tool.model else None
     return Versions(
-        task_version=spec.version,
+        task_version=spec(tool.task).version,
         backend_version=backend.version,
         env_lock=lock_file_sha(env_lock(backend)),
-        model_revision=None if entry is None else entry.revision,
-        recordings=recordings_digest(root, kind),
+        model_revision=None if model is None else model.revision,
+        recordings=recordings_digest(root, tool),
+        setting=setting_digest(root, tool),
     )
 
 
-def load_records(root: Path) -> dict[ToolId, Recorded]:
-    """Return the committed records by tool.
+class DamagedRecord(ValueError):
+    """A file that is no record, or not the one its name says."""
+
+
+def read_record(directory: Path, tool: ToolId) -> Recorded | None:
+    """Return the record of `tool` in `directory`, None when there is none.
 
     Raises:
-        ValueError: a file is no record, or not named after its tool.
+        DamagedRecord: the file is none, or of another tool.
     """
-    found = {}
-    for path in sorted((root / RECORDS).glob("*.json")):
-        record = Recorded.model_validate_json(path.read_bytes())
-        if path.stem != record.tool.stem:
-            raise ValueError(f"{path.name} is the record of {record.tool.stem}")
-        found[record.tool] = record
-    return found
+    path = directory / f"{tool.stem}.json"
+    try:
+        record = Recorded.model_validate(json.loads(path.read_bytes()))
+    except FileNotFoundError:
+        return None
+    except (ValidationError, ValueError) as error:
+        raise DamagedRecord(f"{path.name} is damaged: {type(error).__name__}") from error
+    if record.tool != tool:
+        raise DamagedRecord(f"{path.name} is the record of {record.tool.stem}")
+    return record
 
 
 def anchor(task: str) -> str:
@@ -222,15 +193,19 @@ def anchor(task: str) -> str:
 
 def runs_on(root: Path) -> str:
     """Return the tables of the page: the recordings, then for each task its tools and what became of each."""
-    records = load_records(root)
-    by_task: dict[str, list[ToolId]] = {}
+    by_task: dict[str, list[str]] = {}
+    counted: Counter[str] = Counter()
     for tool in tool_ids():
-        by_task.setdefault(tool.task, []).append(tool)
-    sections = [_task(root, task, tools, records) for task, tools in by_task.items()]
-    return "\n\n".join([_recordings(root, records), "## The tools", *sections])
+        said, state = _tool(root, tool)
+        by_task.setdefault(tool.task, []).append(said)
+        counted[state] += 1
+    top = (
+        f"**{counted['run']} of {counted.total()} tools have been run so far**, and {counted['left out']} are left out."
+    )
+    return "\n\n".join([top, _recordings(root), "## The tools", *(_task(t, said) for t, said in by_task.items())])
 
 
-def _recordings(root: Path, records: Mapping[ToolId, Recorded]) -> str:
+def _recordings(root: Path) -> str:
     """Return a table of the recordings of each kind, with where the fetched ones are from."""
     parts = []
     held = settings(root)["recordings"]
@@ -250,29 +225,43 @@ def _source(root: Path, what: Mapping[str, Any]) -> str:
     return f"[{held.name}]({held.license.source}), {held.license.expression.removeprefix('LicenseRef-')}"
 
 
-def _task(root: Path, task: str, tools: Sequence[ToolId], records: Mapping[ToolId, Recorded]) -> str:
-    parts = [f'<a id="{anchor(task)}"></a>\n\n### [`{task}`](tasks/{task}.html)']
-    parts += [_tool(root, tool, records.get(tool)) for tool in tools]
-    return "\n\n".join(parts)
+def _task(task: str, tools: Sequence[str]) -> str:
+    return "\n\n".join([f'<a id="{anchor(task)}"></a>\n\n### [`{task}`](tasks/{task}.html)', *tools])
 
 
-def _tool(root: Path, tool: ToolId, record: Recorded | None) -> str:
-    """Return what became of one tool: a line per status with the recordings by name, then what ran."""
+def _tool(root: Path, tool: ToolId) -> tuple[str, str]:
+    """Return what became of one tool, and whether it was `run`, `left out` or neither."""
     name = f"**`{tool.backend}`**" + (f" with `{tool.model}`" if tool.model else "")
+    if why := left_out(root, tool):
+        return f"{name}: left out, as {why}.", "left out"
+    try:
+        record = read_record(root / RECORDS, tool)
+    except DamagedRecord:
+        return f"{name}: **its record cannot be read.**", "damaged"
     if record is None:
-        return f"{name}: not run yet."
+        return f"{name}: not run yet.", "not run"
+    return _ran(name, record, versions(root, tool)), "run"
+
+
+def _ran(name: str, record: Recorded, now: Versions) -> str:
+    """Return the lines of a tool that ran: the recordings by what became of them, then what is particular."""
     ran = f"senselab {record.commit[:12]}, {record.date}"
-    older = record.versions != versions(root, tool, record.kind)
-    note = " **Run at an older version of the tool or of the recordings.**" if older else ""
-    if record.left_out:
-        return f"{name}: left out, as {record.left_out} ({ran}).{note}"
+    note = "" if record.versions == now else f" **{OUTDATED}**"
+    if record.last_failed:
+        note += f" **The last try, on {record.last_failed}, crashed; this is from before.**"
     where = "on the CPU" if record.device == "cpu" else f"on a GPU ({record.device})"
     lines = [f"{name}, {where}, {ran}.{note}\n"]
-    for status in STATUSES:
+    for status in get_args(Ended):
         if names := sorted(t.recording for t in record.tried if t.status == status):
             every = len(names) == len(record.tried) > 1
             said = f"every recording ({_names(names)})" if every else _names(names)
-            lines.append(f"- {WORDS[status][0]}: {said}")
+            lines.append(f"- {SAID[status]}: {said}")
+    for task in dict.fromkeys(t.without for t in record.tried if t.without):
+        named = sorted(t.recording for t in record.tried if t.without == task)
+        lines.append(f"- no input from [`{task}`](tasks/{task}.html): {_names(named)}")
+    for part in dict.fromkeys(p for t in record.tried for p in t.missing):
+        named = sorted(t.recording for t in record.tried if part in t.missing)
+        lines.append(f"- ran, without any value of `{part}`: {_names(named)}")
     if differ := sorted(t.recording for t in record.tried if t.repeat == "differs"):
         lines.append(f"- a second run gave something else: {_names(differ)}")
     for kind in dict.fromkeys(f for t in record.tried for f in t.flags):

@@ -1,14 +1,18 @@
 """The "Runs on" page: what a committed record may hold, and what the page says of each tool."""
 
+import copy
 import importlib
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
+from senselab.evaluation.conditions import SETTINGS as GENERATED
 from senselab.reference import _robustness as records
+from senselab.reference import _robustness_tools as tools
 from senselab.reference._catalog import catalogue
-from senselab.reference._robustness import Recorded, ToolId
+from senselab.reference._robustness import DamagedRecord, Recorded
+from senselab.reference._robustness_tools import ToolId, settings, tool_ids
 from senselab.reference._site import pages
 from senselab_core.kernel.declare import REGISTRY
 
@@ -20,9 +24,9 @@ QC = ToolId("signal.qc", "numpy")
 
 def _record(**changes: object) -> dict[str, Any]:
     made = {
-        "format": "robustness-record@1.0",
+        "format": "robustness-record@2.0",
         **QC._asdict(),
-        "versions": records.versions(ROOT, QC, "audio"),
+        "versions": records.versions(ROOT, QC),
         "commit": "a" * 40,
         "date": "2026-12-26",
         "kind": "audio",
@@ -34,7 +38,20 @@ def _record(**changes: object) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "text",
-    ["/scratch/somebody/x", "in ~" + "/data/x", "C:\\data\\x", "somebody@example.org", "node at 10.1.2.3"],
+    [
+        "/scratch/somebody/x",
+        "in ~" + "/data/x",
+        "C:\\data\\x",
+        "file:///scratch/somebody/x",
+        "failed:/scratch/somebody/x",
+        "no space on /scratch",
+        "somebody@example.org",
+        "node at 10.1.2.3",
+        "http://node1234:8000/v1",
+        "lost on gpunode-12",
+        "login.example.edu said no",
+        "https://10.1.2.3/v1",
+    ],
 )
 def test_a_record_with_a_path_or_an_address_is_refused(text: str) -> None:
     """Whichever field has it."""
@@ -45,7 +62,10 @@ def test_a_record_with_a_path_or_an_address_is_refused(text: str) -> None:
         Recorded.model_validate(_record(device=text))
 
 
-@pytest.mark.parametrize("text", ["a model such as openai/whisper-large-v3", "1/2 of it", "https://example.org/a/b"])
+@pytest.mark.parametrize(
+    "text",
+    ["a model such as openai/whisper-large-v3", "1/2 of it", "see https://example.org/a/b.", "and/or", "node call"],
+)
 def test_a_model_or_a_link_is_no_path(text: str) -> None:
     """They stay in a reason."""
     assert records.refuse_private(text) == text
@@ -57,7 +77,9 @@ def test_a_model_or_a_link_is_no_path(text: str) -> None:
         {"recording": "meeting", "status": "failed", "reason": "it said hello"},
         {"recording": "child_1", "status": "failed", "status_only": True, "fault_type": "ValueError"},
         {"recording": "child_1", "status": "ran", "status_only": True, "repeat": "same"},
+        {"recording": "child_1", "status": "ran", "status_only": True, "missing": ["f0"]},
         {"recording": "child_1", "status": "ran", "note": "x"},
+        {"recording": "clean", "status": "blocked"},
         {"recording": "<b>x</b>", "status": "ran"},
     ],
 )
@@ -68,13 +90,11 @@ def test_what_a_record_may_not_say_of_a_recording(tried: dict[str, Any]) -> None
 
 
 def test_the_committed_records_are_read_and_hold_only_the_status_of_a_child() -> None:
-    """Each is named after its tool, one of this build."""
-    held = records.settings(ROOT)["recordings"]
-    children = {name for name, what in held["audio"].items() if what.get("status_only")}
-    found = records.load_records(ROOT)
-    assert found and set(found) <= set(records.tool_ids())
-    for record in found.values():
-        assert all(t.status_only for t in record.tried if t.recording in children)
+    """Each file is the record of a tool of this build."""
+    children = {name for name, what in settings(ROOT)["recordings"]["audio"].items() if what.get("child")}
+    held = [r for t in tool_ids() if (r := records.read_record(ROOT / records.RECORDS, t))]
+    assert {r.tool.stem for r in held} == {p.stem for p in (ROOT / records.RECORDS).glob("*.json")}
+    assert all(t.status_only for record in held for t in record.tried if t.recording in children)
 
 
 def _said(tmp_path: Path, **changes: object) -> str:
@@ -88,31 +108,87 @@ def _said(tmp_path: Path, **changes: object) -> str:
     return records.runs_on(tmp_path)
 
 
+def _section(text: str, task: str) -> str:
+    return text.split(f'<a id="{records.anchor(task)}">')[1].split("<a id=", maxsplit=1)[0]
+
+
 def test_a_task_declared_outside_the_package_is_no_tool_of_the_page() -> None:
     """As a user's own task, or one of a test."""
     importlib.import_module("senselab_core.runtime.fake_backend")
-    assert REGISTRY.backends("fake.echo") and not [t for t in records.tool_ids() if t.task == "fake.echo"]
+    assert REGISTRY.backends("fake.echo") and not [t for t in tool_ids() if t.task == "fake.echo"]
 
 
 def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(tmp_path: Path) -> None:
-    """And says of a tool without a record that it was not run."""
-    text = _said(tmp_path)
-    section = text.split(records.anchor("signal.qc"))[1].split("<a id=")[0]
-    assert "- ran: `clean`" in section and "- refused: `silence`" in section and "older version" not in section
-    assert "not run yet" in text.split(records.anchor("signal.crop"))[1].split("<a id=")[0]
+    """And says at the top how many tools were run, and of one without a record that it was not."""
+    tried = [
+        {"recording": "clean", "status": "ran", "missing": ["noise_dB"]},
+        {"recording": "meeting", "status": "empty"},
+        {"recording": "silence", "status": "absent"},
+        {"recording": "noise", "status": "not_run", "without": "audio.diarize"},
+    ]
+    text = _said(tmp_path, tried=tried)
+    section = _section(text, "signal.qc")
+    for line in (
+        "- ran: `clean`",
+        "- ran, but gave nothing: `meeting`",
+        "- absent: `silence`",
+        "- not tried: `noise`",
+        "- no input from [`audio.diarize`](tasks/audio.diarize.html): `noise`",
+        "- ran, without any value of `noise_dB`: `clean`",
+    ):
+        assert line in section.splitlines()
+    assert records.OUTDATED not in section and "crashed" not in section
+    assert text.startswith(f"**1 of {len(tool_ids())} tools have been run so far**")
+    assert "not run yet" in _section(text, "signal.crop")
 
 
-@pytest.mark.parametrize("field", ["task_version", "backend_version", "env_lock", "recordings"])
-def test_a_record_of_another_version_says_so(tmp_path: Path, field: str) -> None:
-    """Of the tool, its env or the recordings."""
-    old = records.versions(ROOT, QC, "audio").model_copy(update={field: "other"})
-    assert "Run at an older version" in _said(tmp_path, versions=old)
+def test_the_legend_of_the_page_has_the_words_of_its_tables() -> None:
+    """One word for each end."""
+    legend = (ROOT / "docs_site" / "runs_on.md").read_text("utf-8")
+    assert all(f"- **{word}**" in legend for word in records.SAID.values())
+
+
+@pytest.mark.parametrize("field", ["task_version", "backend_version", "env_lock", "recordings", "setting"])
+def test_a_record_of_something_else_says_so(tmp_path: Path, field: str) -> None:
+    """Of another version, other recordings, or other tools and settings behind it."""
+    old = records.versions(ROOT, QC).model_copy(update={field: "other"})
+    assert records.OUTDATED in _said(tmp_path, versions=old)
+
+
+@pytest.mark.parametrize("changed", ["model", "params", "limit"])
+def test_what_a_tool_is_run_with_is_part_of_its_versions(changed: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model that makes an input, the params, and the settings of the check."""
+    wer = ToolId("metrics.wer", "numpy-wer")
+    before = tools.setting_digest(ROOT, wer)
+    if changed == "limit":
+        monkeypatch.setitem(GENERATED, "time_limit_s", 1)
+    else:
+        held = copy.deepcopy(tools.example("audio.speech_to_text" if changed == "model" else wer.task))
+        held |= {"model": "Qwen/Qwen3-ASR-1.7B"} if changed == "model" else {"params": {"other": 1}}
+        real = tools.example
+        monkeypatch.setattr(tools, "example", lambda task: held if held["task"] == task else real(task))
+    assert tools.setting_digest(ROOT, wer) != before
+
+
+def test_a_record_says_when_a_later_try_crashed(tmp_path: Path) -> None:
+    """Its results are those of before."""
+    assert "The last try, on 2026-12-27, crashed" in _said(tmp_path, last_failed="2026-12-27")
+
+
+def test_a_damaged_record_is_said_of_its_tool_alone(tmp_path: Path) -> None:
+    """The page of the others is built."""
+    _said(tmp_path)
+    path = tmp_path / records.RECORDS / f"{QC.stem}.json"
+    path.write_text(path.read_text("utf-8")[:90], encoding="utf-8")
+    with pytest.raises(DamagedRecord):
+        records.read_record(path.parent, QC)
+    text = records.runs_on(tmp_path)
+    assert "its record cannot be read" in _section(text, "signal.qc") and text.count("cannot be read") == 1
 
 
 def test_a_tool_left_out_has_its_reason(tmp_path: Path) -> None:
     """In place of the recordings."""
-    text = _said(tmp_path, tried=[], left_out="its authors state no license")
-    assert "left out, as its authors state no license" in text
+    assert "left out, as the authors of" in _section(_said(tmp_path), "audio.turn_taking")
 
 
 def test_the_page_measures_no_accuracy_and_each_task_page_links_to_its_section() -> None:
@@ -120,6 +196,6 @@ def test_the_page_measures_no_accuracy_and_each_task_page_links_to_its_section()
     found = {p.path: p.markdown for p in pages(ROOT, catalogue())}
     text = found["runs_on.html"]
     assert "It measures no accuracy" in text.split("## The recordings")[0]
-    for task in {t.task for t in records.tool_ids()}:
+    for task in {t.task for t in tool_ids()}:
         assert f"(../runs_on.html#{records.anchor(task)})" in found[f"tasks/{task}.html"]
         assert f'<a id="{records.anchor(task)}"></a>' in text

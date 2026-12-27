@@ -3277,13 +3277,17 @@ A run that is killed loses at most this much of its time from the count, and run
 
 A model whose authors state no license may not be used, so it is not run. A license for research alone, or with conditions, is stated and allows this test.
 
-### speaker_tasks
+### for_children
 
-The card of the children's recordings asks every user not to try to find out who a speaker is. Diarization and turn taking tell speakers apart without giving an embedding, so they are named; the tasks that take or give an embedding are found by `speaker_types`.
+The card of the children's recordings asks every user not to try to find out who a speaker is. A tool may therefore have them only when its task, and the task of every tool that makes one of its inputs, is named here: tasks about sounds, words and signals. The list is of what is allowed, so that a new task is given none by default.
 
-### speaker_types
+### not_for_children
 
-The kernel types that describe a voice or a face so that two can be compared.
+The other tasks tried on sound: those that tell speakers apart, take or give an embedding of a voice, or read the turns of a diarizer. It decides nothing. It is there so that a test fails for a new task until somebody has put it in one of the lists.
+
+### params
+
+nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`.
 
 ### recordings
 
@@ -3299,4 +3303,4 @@ What a pipeline would most often give: words of a transcript, turns of a diariza
 
 ### ports
 
-Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, and one result for each of several pieces of a recording.
+Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, events, and one result for each of several pieces of a recording.

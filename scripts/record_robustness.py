@@ -3,13 +3,14 @@
 A tool is a task on one backend with one model, with the params of the task's example. Each runs in a process of its own
 through `senselab.evaluation.check_robustness`, on the generated recordings and on those of
 ``scripts/data/robustness_records.yaml``, and leaves ``docs_site/robustness_records/<tool>.json``. An input no recording
-gives is made by another tool, once for all that need it. A tool that has a record of this commit is skipped, so
-the same command goes on where a run was stopped.
+gives is made by another tool, once for all runs that share ``--work``. A tool that has a record of this commit is
+skipped, so the same command goes on where a run was stopped. One that was not tried, as this machine, a license or a
+tool that makes an input kept it from that, leaves no record and exits with an error.
 
 Usage::
 
     uv run python scripts/record_robustness.py --work DIR --fetch            # download the recordings, about 200 MB
-    uv run python scripts/record_robustness.py --work DIR --produce          # make the inputs other tools make
+    uv run python scripts/record_robustness.py --work DIR --produce          # make the inputs other tools make, on a GPU
     uv run python scripts/record_robustness.py --work DIR [--task T] [--backend B] [--model M] [--device cpu|cuda]
     uv run python scripts/record_robustness.py --list [the same filters]     # the tools, one per line
 
@@ -18,166 +19,67 @@ there. Tools that can use a GPU are recorded on one. ``--profile`` gives the exe
 """
 
 import argparse
+import contextlib
 import datetime
 import functools
 import getpass
 import json
 import operator
 import os
+import pickle
 import platform
 import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import astuple, dataclass, field, replace
 from functools import cache
 from pathlib import Path
 from typing import Any, cast
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
-from senselab_core.kernel.declare import REGISTRY, TaskSpec
-from senselab_core.runtime.catalogue import CatalogueEntry
 from senselab_core.runtime.datasets import RecordSet, from_records
-from senselab_core.runtime.fetch import fetch
+from senselab_core.runtime.fetch import FetchError, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import contract_items
 
-from senselab._api.call import ConfiguredTask, callable_names
+from senselab._api.call import ApiError, ConfiguredTask, callable_names
 from senselab._api.facade import use
-from senselab._api.packaged import CATALOGUE
 from senselab.evaluation import CheckSettings, Condition, Tool, check_robustness, conditions
 from senselab.evaluation.conditions import recordings_of
 from senselab.evaluation.outputs import kernel_values
-from senselab.evaluation.robustness import RobustnessCheck, _session
+from senselab.evaluation.robustness import RobustnessCheck, _session, _status
 from senselab.evaluation.tools import Reading, prepare
 from senselab.reference import _robustness as records
-from senselab.reference._catalog import task_entry
-from senselab.reference._robustness import Kind, Recorded, ToolId, Tried
+from senselab.reference import _robustness_tools as tools
+from senselab.reference._robustness import Ended, Recorded, Tried
+from senselab.reference._robustness_tools import MADE, RECORDING, ToolId
 from senselab.reference._site import git
 
 import senselab
 
 ROOT = Path(__file__).resolve().parents[1]
-RECORDING, MADE = "recording", "made"
-"""The sources of an input that are no producer (``ports`` of the settings)."""
 MADE_UP = "made-up values"
+NOT_TRIED = 4
+"""The exit code of a tool that was not tried, as something but the tool kept it from that."""
 
 
-@cache
-def _settings() -> dict[str, Any]:
-    return records.settings(ROOT)
+class NotTried(Exception):  # noqa: N818 - it says what became of a tool
+    """The machine, a license or a tool that makes an input kept a tool from being tried."""
 
 
-@cache
-def _spec(task: str) -> TaskSpec:
-    return next(s for s in REGISTRY.tasks() if s.name == task)
-
-
-@cache
-def _example(task: str) -> dict[str, Any]:
-    return cast(dict[str, Any], task_entry(task, REGISTRY, None)["example"]["call"])
-
-
-def _made_with(name: str) -> ToolId:
-    """Return the tool of the producer `name`, on whichever backend a run chooses."""
-    held = _settings()["producers"][name]
-    return ToolId(held["task"], "", held.get("model"))
-
-
-def _entry(tool: ToolId) -> CatalogueEntry | None:
-    """Return the entry of the model of `tool`, or of the example of its task; None for a task without one."""
-    wanted = tool.model or _example(tool.task)["model"]
-    return next((m for m in CATALOGUE.entries if wanted and m.id == wanted.partition("@")[0]), None)
+ENDS = {0: "done", NOT_TRIED: "not tried"}
 
 
 def configured(tool: ToolId) -> ConfiguredTask:
-    """Return the task of `tool` with its model and the params of the task's example."""
-    found, entry = operator.attrgetter(callable_names(_spec(tool.task))[0])(senselab), _entry(tool)
-    model = None if entry is None else f"{entry.id}@{entry.revision}"
-    return cast(ConfiguredTask, found.from_mapping(model=model, params=_example(tool.task)["params"]))
-
-
-def _types(tool: ToolId) -> Mapping[str, str]:
-    """Return the type of each input of `tool`, as its backend reads it."""
-    spec = _spec(tool.task)
-    return tool.declared().inputs_for(spec) if tool.backend else spec.inputs
-
-
-def sources(tool: ToolId, given: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Return the source of each input of `tool`: `RECORDING`, `MADE` or the name of a producer.
-
-    Raises:
-        KeyError: neither the input nor its type has one in the settings.
-    """
-    held, given = _settings(), given or {}
-    return {
-        port: given.get(port) or held["ports"].get(f"{tool.task}.{port}") or held["types"][kind]
-        for port, kind in _types(tool).items()
-    }
-
-
-def _producer_sources(name: str) -> dict[str, str]:
-    return sources(_made_with(name), _settings()["producers"][name].get("inputs"))
-
-
-def needed(tool: ToolId) -> list[str]:
-    """Return the producers `tool` needs, each after those it needs itself."""
-    found: list[str] = []
-
-    def add(given: Iterable[str]) -> None:
-        for name in given:
-            if name not in (RECORDING, MADE, *found):
-                add(_producer_sources(name).values())
-                found.append(name)
-
-    add(sources(tool).values())
-    return found
-
-
-def kind_of(tool: ToolId) -> Kind:
-    """Return what `tool` is tried on: the kind of the recording that it or one of its producers reads."""
-    if MADE in sources(tool).values():
-        return "made"
-    read = [(tool, sources(tool))] + [(_made_with(name), _producer_sources(name)) for name in needed(tool)]
-    types = {_types(t)[port] for t, held in read for port, source in held.items() if source == RECORDING}
-    return "video" if "Video" in types else "text" if "Text" in types else "audio"
-
-
-def says_who_speaks(tool: ToolId) -> bool:
-    """Whether `tool`, or one that makes an input of it, tells speakers apart or describes one."""
-    held = _settings()
-    for name in [tool.task, *(_made_with(p).task for p in needed(tool))]:
-        types = {*_spec(name).inputs.values(), *_spec(name).outputs.values()}
-        if name in held["speaker_tasks"] or any(s in t for s in held["speaker_types"] for t in types):
-            return True
-    return False
-
-
-def recordings_for(tool: ToolId) -> dict[str, dict[str, Any]]:
-    """Return the recordings of the settings `tool` may be tried on, by name."""
-    held = _settings()["recordings"].get(kind_of(tool), {})
-    apart = says_who_speaks(tool)
-    return {name: what for name, what in held.items() if not (apart and what.get("not_for_speakers"))}
-
-
-def left_out(tool: ToolId, accepted: Callable[[str], bool]) -> str | None:
-    """Return why `tool` is not run, None when it is: the license of its model, or of one that makes an input.
-
-    `accepted` says whether the account that runs this has accepted the terms of a gated model.
-    """
-    for used in [tool, *map(_made_with, needed(tool))]:
-        entry = _entry(used)
-        whose = "" if used is tool else f"one of its inputs is made by {used.task}, and "
-        if entry is None:
-            continue
-        if any(x in entry.license.expression for x in _settings()["unstated_licenses"]):
-            return f"{whose}the authors of {entry.id} state no license for it"
-        if entry.license.gated and not accepted(entry.id):
-            return f"{whose}the terms of {entry.id} were not accepted for this run"
-    return None
+    """Return the task of `tool` with its model and params."""
+    found, held = operator.attrgetter(callable_names(tools.spec(tool.task))[0])(senselab), tools.entry(tool)
+    model = None if held is None else f"{held.id}@{held.revision}"
+    return cast(ConfiguredTask, found.from_mapping(model=model, params=tools.params_of(ROOT, tool)))
 
 
 @cache
@@ -193,9 +95,22 @@ def terms_accepted(model: str) -> bool:
     return True
 
 
+def fetch_all(work: Path) -> int:
+    """Download every recording that a manifest names, whatever becomes of the others; return 1 when one failed."""
+    failed = 0
+    given = [w for held in tools.settings(ROOT)["recordings"].values() for w in held.values() if "manifest" in w]
+    for name in dict.fromkeys(w["manifest"] for w in given):
+        try:
+            fetch(tools.manifest(ROOT, name), cache_root=work / "recordings")
+        except FetchError as error:
+            failed = 1
+            print(f"{name}: {error}", file=sys.stderr)
+    return failed
+
+
 def fetched(name: str, what: Mapping[str, Any], work: Path, directory: Path) -> Path:
     """Return the file of a recording of the settings, one of an archive written to `directory`."""
-    path = fetch(records.manifest(ROOT, what["manifest"]), cache_root=work / "recordings")[what["file"]]
+    path = fetch(tools.manifest(ROOT, what["manifest"]), cache_root=work / "recordings")[what["file"]]
     if what.get("member") is None:
         return path
     with tarfile.open(path) as archive:
@@ -209,18 +124,24 @@ def fetched(name: str, what: Mapping[str, Any], work: Path, directory: Path) -> 
 
 @dataclass(frozen=True)
 class Recordings:
-    """What a tool is tried on: the records by their id, and why some could not be made."""
+    """What a tool is tried on: the records by their id, why senselab could not make some, and which it made."""
 
     given: Mapping[str, Record]
     unmade: Mapping[str, str]
     generated: Collection[str]
+    without: Mapping[str, str] = field(default_factory=dict)
+    """For a recording that a tool making an input gave none for, the task of that tool."""
 
 
 def recordings(tool: ToolId, work: Path, directory: Path) -> Recordings:
-    """Return the recordings of `tool`, their files made in `directory` or fetched to `work`."""
-    kind, held = kind_of(tool), recordings_for(tool)
+    """Return the recordings of `tool`, their files made in `directory` or fetched to `work`.
+
+    Raises:
+        NotTried: one could not be fetched.
+    """
+    kind, held = tools.kind_of(ROOT, tool), tools.recordings_for(ROOT, tool)
     if kind == "made":
-        [item] = contract_items(_spec(tool.task), ids=("made_up",))
+        [item] = contract_items(tools.spec(tool.task), ids=("made_up",))
         return Recordings({"made_up": next(iter(from_records([item]).records()))}, {}, {"made_up"})
     if kind == "text":
         rows = [{"id": name, "inputs": {RECORDING: what["text"] * what.get("times", 1)}} for name, what in held.items()]
@@ -234,109 +155,189 @@ def recordings(tool: ToolId, work: Path, directory: Path) -> Recordings:
         ),
     ]
     dataset, unmade = recordings_of(asked, directory)
+    if lacking := sorted(set(unmade) & set(held)):
+        raise NotTried(f"{lacking[0]} could not be fetched: {unmade[lacking[0]].message}")
     given = {}
     for record in dataset.records():
         given[record.id] = record.model_copy(update={"inputs": {RECORDING: record.inputs[kind]}})
     return Recordings(given, {name: fault.type for name, fault in unmade.items()}, {c.name for c in made})
 
 
+@dataclass(frozen=True)
+class Made:
+    """What a producer gave for one recording, or None and what became of it instead."""
+
+    status: str
+    value: object = None
+    reason: str = ""
+
+
 def _bound(
-    record: Record, ports: Mapping[str, str], types: Mapping[str, str], made: Mapping[str, Mapping[str, object]]
+    record: Record, ports: Mapping[str, str], types: Mapping[str, str], made: Mapping[str, Mapping[str, Made]]
 ) -> Record | None:
     """Return `record` with a value for each of `ports`, None when a producer gave none for it."""
     values: dict[str, object] = {}
     for port, source in ports.items():
         if source == RECORDING:
             continue
-        value = made[source].get(record.id)
-        if value is None or isinstance(value, Absent):
+        given = made[source].get(record.id)
+        if given is None or given.value is None or isinstance(given.value, Absent):
             return None
+        value = given.value
         values[port] = [value] if types[port].startswith("list[") and not isinstance(value, list) else value
     [found] = from_records([{"id": record.id, "inputs": values, "sidecar": record.sidecar}]).records()
     read = {port: record.inputs[RECORDING] for port, source in ports.items() if source == RECORDING}
     return found.model_copy(update={"inputs": {**found.inputs, **read}})
 
 
-def produced(names: Sequence[str], given: Mapping[str, Record], work: Path) -> dict[str, dict[str, object]]:
-    """Return the output of each producer of `names` by recording, computed once for all runs that share `work`."""
-    made: dict[str, dict[str, object]] = {}
-    settings = CheckSettings()
+def _kept(name: str, recording: str, work: Path) -> Path:
+    return work / "producers" / git(ROOT, "rev-parse", "HEAD") / name / f"{recording}.pickle"
+
+
+def _read(path: Path) -> Made:
+    return Made(*pickle.loads(path.read_bytes()))  # noqa: S301 - this script wrote it
+
+
+def produced(names: Sequence[str], given: Mapping[str, Record], work: Path) -> dict[str, dict[str, Made]]:
+    """Return what each producer of `names` made of each recording.
+
+    All runs of a commit that share `work` read what one of them made, also that it failed.
+
+    Raises:
+        NotTried: a producer could not run, or broke on every recording.
+    """
+    made: dict[str, dict[str, Made]] = {}
     for name in names:
-        held = _settings()["producers"][name]
-        maker = _made_with(name)
-        ports, types = _producer_sources(name), _types(maker)
-        wanted = [given[held["of"]]] if held.get("of") in given else [] if "of" in held else list(given.values())
+        held = tools.settings(ROOT)["producers"][name]
+        ports, types = tools.producer_sources(ROOT, name), tools.types_of(tools.maker(ROOT, name))
+        wanted = [given[i] for i in ([held["of"]] if "of" in held else given) if i in given]
         rows = [r for record in wanted if (r := _bound(record, ports, types, made)) is not None]
-        made[name] = {}
-        if not rows:
-            continue
-        reading = Reading(
-            tuple(rows),
-            RecordSet(rows),
-            {},
-            None,
-            lambda _: True,
-            kernel_values,
-            every_port=True,
-            time_limit_s=settings.time_limit_s,
-            end_after=settings.end_after,
-            session=_session(settings, work / "producers" / "results"),
-            run_root=work / "producers" / "runs",
-        )
-        answers = prepare(name, Tool(configured(maker)), reading)()[1]
-        found = {i: cast(Mapping[str, object], a.value)[held["output"]] for i, a in answers.items() if a.none is None}
-        made[name] = dict.fromkeys(given, found.get(held["of"])) if "of" in held else found
+        found = {r.id: _read(path) for r in rows if (path := _kept(name, r.id, work)).is_file()}
+        if missing := [r for r in rows if r.id not in found]:
+            found |= _made(name, held["output"], missing, ports, work)
+        _refuse_unmade(name, found)
+        first = found.get(held.get("of", ""))
+        made[name] = dict.fromkeys(given, first) if first else found
     return made
 
 
+def _made(name: str, output: str, rows: Sequence[Record], ports: Mapping[str, str], work: Path) -> dict[str, Made]:
+    """Run the producer `name` on `rows`, keep what it gave and return it.
+
+    Raises:
+        NotTried: it cannot run here at all.
+    """
+    settings, maker = CheckSettings(), tools.maker(ROOT, name)
+    reading = Reading(
+        tuple(rows),
+        RecordSet(rows),
+        dict(zip(ports, ports, strict=True)),
+        None,
+        lambda _: True,
+        kernel_values,
+        every_port=True,
+        time_limit_s=settings.time_limit_s,
+        end_after=settings.end_after,
+        session=_session(settings, work / "producers" / "results"),
+        run_root=work / "producers" / "runs",
+    )
+    try:
+        ran, answers = prepare(name, Tool(configured(maker)), reading)()
+    except (ApiError, OSError) as error:
+        raise NotTried(f"{maker.task}, which makes {name}, could not start: {error}") from error
+    if ran.refusal:
+        raise NotTried(f"{maker.task}, which makes {name}, cannot run here: {ran.refusal}")
+    found = {}
+    for recording, answer in answers.items():
+        status, reason = _status(answer, settings)
+        value = cast(Mapping[str, object], answer.value)[output] if status == "ran" else None
+        found[recording] = Made(status, value, reason)
+        write(_kept(name, recording, work), pickle.dumps(astuple(found[recording])))
+    return found
+
+
+def _refuse_unmade(name: str, found: Mapping[str, Made]) -> None:
+    """Refuse a producer that broke on every recording, or that the machine kept from one.
+
+    Raises:
+        NotTried: it did; `--produce` tries the second kind again.
+    """
+    whose = f"{tools.maker(ROOT, name).task}, which makes {name},"
+    if blocked := [m for m in found.values() if m.status == "blocked"]:
+        raise NotTried(f"{whose} was kept from {len(blocked)} recordings: {blocked[0].reason}; see --produce")
+    if found and all(m.status in ("failed", "stopped", "not_run") for m in found.values()):
+        raise NotTried(f"{whose} failed on every recording: {next(iter(found.values())).reason}")
+
+
 def check(tool: ToolId, work: Path, settings: CheckSettings | None = None) -> tuple[RobustnessCheck, Recordings]:
-    """Run `tool` on its recordings, and return what became of it and what it was tried on."""
+    """Run `tool` on its recordings, and return what became of it and what it was tried on.
+
+    Raises:
+        NotTried: something but the tool kept it from a recording.
+    """
     directory = work / "checks" / tool.stem
     directory.mkdir(parents=True, exist_ok=True)
     tried = recordings(tool, work, directory)
-    ports, types = sources(tool), _types(tool)
+    ports, types = tools.sources(ROOT, tool), tools.types_of(tool)
     if MADE in ports.values():
         rows = list(tried.given.values())
     else:
-        made = produced(needed(tool), tried.given, work)
+        made = produced(tools.needed(ROOT, tool), tried.given, work)
         rows = [r for record in tried.given.values() if (r := _bound(record, ports, types, made)) is not None]
-    how = Tool(configured(tool), stack=tool.declared().stack, bind={port: port for port in ports})
+        tried = replace(tried, without=_without(ports, made, tried.given))
+    if not rows:
+        raise NotTried("the tools that make its inputs gave none for any recording")
+    how = Tool(configured(tool), stack=tool.backend, bind={port: port for port in ports})
     found = check_robustness({tool.stem: how}, RecordSet(rows), settings, directory)
     [row] = found.tools
     if row.backend is not None and row.backend.partition("@")[0] != tool.backend:
         raise RuntimeError(f"{tool.stem} ran on backend {row.backend}")
-    (directory / "check.json").write_text(json.dumps(found.to_dict(), indent=2), encoding="utf-8")
+    write(directory / "check.json", json.dumps(found.to_dict(), indent=2).encode())
+    if blocked := [i for i in found.items if i.status == "blocked"]:
+        raise NotTried(f"it was kept from {len(blocked)} recordings: {blocked[0].reason}")
     return found, tried
+
+
+def _without(ports: Mapping[str, str], made: Mapping[str, Mapping[str, Made]], given: Iterable[str]) -> dict[str, str]:
+    """Return, for each recording an input was not made for, the task that made none."""
+    found: dict[str, str] = {}
+    for name in dict.fromkeys(p for p in ports.values() if p != RECORDING):
+        for recording in given:
+            held = made[name].get(recording)
+            if held is None or held.value is None or isinstance(held.value, Absent):
+                found.setdefault(recording, tools.maker(ROOT, name).task)
+    return found
 
 
 def record(tool: ToolId, found: RobustnessCheck, tried: Recordings, device: str) -> Recorded:
     """Return the record of `tool`: what of its check may leave the machine it ran on."""
-    held = recordings_for(tool)
     items = {i.recording: i for i in found.items}
-    rows = []
+    kinds = {name: tuple(sorted({f.kind for f in found.flags if f.recording == name})) for name in items}
+    held, rows = tools.recordings_for(ROOT, tool), []
     for name in [*tried.given, *tried.unmade]:
         item, generated = items.get(name), name in tried.generated
-        only = bool(held.get(name, {}).get("status_only"))
         if item is None:
-            why = "its file could not be made" if name in tried.unmade else "no tool gave the input it needs"
-            row = Tried(recording=name, status="not_run", reason=why if generated else "", generated=generated)
-        elif only:
-            row = Tried(recording=name, status=item.status)
+            why = "its file could not be made" if name in tried.unmade else ""
+            row = Tried(
+                recording=name, status="not_run", reason=why, generated=generated, without=tried.without.get(name)
+            )
         else:
             row = Tried(
                 recording=name,
-                status=item.status,
+                status="empty" if item.empty else cast(Ended, item.status),
                 generated=generated,
                 fault_type=item.fault_type,
                 reason=_public(item.reason) if generated else "",
                 repeat=item.repeat,
-                flags=tuple(sorted({f.kind for f in found.flags if f.recording == name})),
+                missing=item.missing,
+                flags=kinds[name],
             )
-        rows.append(row.model_copy(update={"status_only": only}))
+        only = bool(held.get(name, {}).get("status_only"))
+        rows.append(Tried(recording=name, status=row.status, status_only=True) if only else row)
     [ran] = found.tools
     return replaced(
         blank(tool),
-        device=device if ran.device_peak_bytes else "cpu",
+        device=device if ran.device == "cuda" else "cpu",
         inputs=_made_by(tool),
         seconds=None if ran.compute_s is None else round(ran.compute_s, 1),
         gpu_bytes=ran.device_peak_bytes,
@@ -352,27 +353,26 @@ def replaced(given: Mapping[str, Any], **changes: object) -> Recorded:
 
 def blank(tool: ToolId) -> dict[str, Any]:
     """Return what a record of `tool` says before it is run."""
-    kind = kind_of(tool)
     return {
-        "format": "robustness-record@1.0",
+        "format": "robustness-record@2.0",
         **tool._asdict(),
-        "versions": records.versions(ROOT, tool, kind),
+        "versions": records.versions(ROOT, tool),
         "commit": git(ROOT, "rev-parse", "HEAD"),
         "date": datetime.datetime.now(datetime.UTC).date().isoformat(),
-        "kind": kind,
+        "kind": tools.kind_of(ROOT, tool),
     }
 
 
 def _made_by(tool: ToolId) -> dict[str, str]:
     """Return which tool makes each input of `tool` that no recording gives."""
     said = {}
-    for port, source in sources(tool).items():
+    for port, source in tools.sources(ROOT, tool).items():
         if source == MADE:
             said[port] = MADE_UP
         elif source != RECORDING:
-            maker = _made_with(source)
-            entry = _entry(maker)
-            said[port] = maker.task + (f" with {entry.id}" if entry else "")
+            maker = tools.maker(ROOT, source)
+            held = tools.entry(maker)
+            said[port] = maker.task + (f" with {held.id}" if held else "")
     return said
 
 
@@ -432,25 +432,42 @@ def bounded(
 
 
 def _note(path: Path, seconds: float) -> None:
-    part = path.with_suffix(".part")
-    part.write_text(f"{seconds:.1f}", encoding="utf-8")
-    part.replace(path)
+    write(path, f"{seconds:.1f}".encode())
+
+
+def write(path: Path, content: bytes) -> None:
+    """Write `path` as a whole or not at all, also beside another run that writes it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as part:
+        part.write(content)
+    os.chmod(part.name, 0o644)
+    Path(part.name).replace(path)
 
 
 def is_done(tool: ToolId, out: Path) -> bool:
-    """Whether `out` has a record of `tool` made at this commit on what it would be tried on now."""
-    path = out / f"{tool.stem}.json"
-    if not path.is_file():
+    """Whether `out` has a record of `tool` made at this commit of what it would be tried on now."""
+    try:
+        held = records.read_record(out, tool)
+    except records.DamagedRecord as error:
+        print(f"{tool.stem}: {error}; it is made again", file=sys.stderr)
         return False
-    held = Recorded.model_validate_json(path.read_bytes())
-    return held.commit == git(ROOT, "rev-parse", "HEAD") and held.versions == blank(tool)["versions"]
+    if held is None or held.last_failed:
+        return False
+    return held.commit == git(ROOT, "rev-parse", "HEAD") and held.versions == records.versions(ROOT, tool)
+
+
+def mark_failed(tool: ToolId, out: Path) -> None:
+    """Say in the record `out` has of `tool`, if any, that a later try crashed today."""
+    with contextlib.suppress(records.DamagedRecord):
+        if held := records.read_record(out, tool):
+            _write(held.model_copy(update={"last_failed": blank(tool)["date"]}), out)
 
 
 def chosen(args: argparse.Namespace) -> list[ToolId]:
     """Return the tools the filters of the command leave."""
     found = [
         t
-        for t in records.tool_ids()
+        for t in tools.tool_ids()
         if args.task in (None, t.task) and args.backend in (None, t.backend) and args.model in (None, t.model)
     ]
     return [t for t in found if args.device in (None, "cuda" if _on_gpu(t) else "cpu")]
@@ -461,29 +478,47 @@ def _on_gpu(tool: ToolId) -> bool:
 
 
 def _write(made: Recorded, out: Path) -> None:
-    out.mkdir(parents=True, exist_ok=True)
     text = json.dumps(made.model_dump(mode="json", exclude_defaults=True), indent=4)
-    (out / f"{made.tool.stem}.json").write_text(text + "\n", encoding="utf-8")
+    write(out / f"{made.tool.stem}.json", (text + "\n").encode())
 
 
 def _one(tool: ToolId, args: argparse.Namespace) -> None:
-    """Run and record `tool` in this process."""
-    if why := left_out(tool, terms_accepted):
-        _write(replaced(blank(tool), left_out=why), args.out)
-        return
+    """Run and record `tool` in this process.
+
+    Raises:
+        NotTried: something but the tool kept it from being tried, and there is no record.
+    """
+    if model := tools.gated(ROOT, tool, terms_accepted):
+        raise NotTried(f"the terms of {model} are not accepted for the account of this run")
     with use(execution=args.profile and ExecutionProfile.load(args.profile)):
         found, tried = check(tool, args.work.resolve())
     _write(record(tool, found, tried, gpu_name() or "cpu"), args.out)
 
 
-def _all_producers(work: Path) -> Iterator[str]:
-    """Make the inputs of every tool that may run, yielding its name when they are made."""
-    for tool in records.tool_ids():
-        if needed(tool) and left_out(tool, terms_accepted) is None:
-            directory = work / "checks" / f"producers-{kind_of(tool)}"
-            directory.mkdir(parents=True, exist_ok=True)
-            produced(needed(tool), recordings(tool, work, directory).given, work)
-            yield tool.stem
+def make_all(work: Path) -> int:
+    """Make the inputs of every tool that may run, whatever becomes of the others; return 1 when one lacks some.
+
+    What the machine kept from a producer in an earlier run is tried again.
+    """
+    lacking = 0
+    for path in _kept("*", "*", work).parent.parent.glob("*/*.pickle"):
+        if _read(path).status == "blocked":
+            path.unlink(missing_ok=True)
+    for tool in tools.tool_ids():
+        if not tools.needed(ROOT, tool) or tools.left_out(ROOT, tool):
+            continue
+        directory = work / "checks" / f"producers-{tools.kind_of(ROOT, tool)}"
+        directory.mkdir(parents=True, exist_ok=True)
+        try:
+            if model := tools.gated(ROOT, tool, terms_accepted):
+                raise NotTried(f"the terms of {model} are not accepted for the account of this run")
+            produced(tools.needed(ROOT, tool), recordings(tool, work, directory).given, work)
+        except NotTried as error:
+            lacking = 1
+            print(f"not made for {tool.stem}: {error}", file=sys.stderr, flush=True)
+        else:
+            print(f"made the inputs of {tool.stem}", flush=True)
+    return lacking
 
 
 def _dirty(out: Path) -> bool:
@@ -508,66 +543,75 @@ def main(argv: list[str] | None = None) -> int:
     given = sys.argv[1:] if argv is None else argv
     args = parser.parse_args(given)
     args.out = args.out.resolve()
-    tools = chosen(args)
+    asked = chosen(args)
     if args.list:
-        print("\n".join(t.stem for t in tools))
+        print("\n".join(t.stem for t in asked))
         return 0
     if args.work is None:
         parser.error("--work is required")
     if args.fetch:
-        for name in {
-            w["manifest"] for held in _settings()["recordings"].values() for w in held.values() if "manifest" in w
-        }:
-            fetch(records.manifest(ROOT, name), cache_root=args.work / "recordings")
-        return 0
+        return fetch_all(args.work)
     if args.child:
-        if args.produce:
-            with use(execution=args.profile and ExecutionProfile.load(args.profile)):
-                for made in _all_producers(args.work.resolve()):
-                    print(f"made the inputs of {made}", flush=True)
-            return 0
-        [tool] = tools
-        _one(tool, args)
-        return 0
-    if why := _refusal(tools, args):
+        return _child(asked, args)
+    if why := _refusal(asked, args):
         print(f"refused: {why}", file=sys.stderr)
         return 1
-    return _run_all(tools, args)
+    return _run_all(asked, args)
 
 
-def _refusal(tools: Sequence[ToolId], args: argparse.Namespace) -> str | None:
-    """Return why this checkout or this machine cannot record `tools`, None when it can."""
-    if gpu_name() is None and not args.produce and (needs := [t.stem for t in tools if _on_gpu(t)]):
+def _child(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
+    """Make the inputs of all tools, or record the one asked for, in this process, and return the exit code."""
+    if args.produce:
+        with use(execution=args.profile and ExecutionProfile.load(args.profile)):
+            return make_all(args.work.resolve())
+    [tool] = asked
+    try:
+        _one(tool, args)
+    except NotTried as error:
+        print(f"{tool.stem} was not tried: {error}", file=sys.stderr)
+        return NOT_TRIED
+    return 0
+
+
+def _refusal(asked: Sequence[ToolId], args: argparse.Namespace) -> str | None:
+    """Return why this checkout or this machine cannot record `asked`, None when it can."""
+    if gpu_name() is None and not args.produce and (needs := [t.stem for t in asked if _on_gpu(t)]):
         return f"this machine has no GPU, on which {needs[0]} is recorded; see --device"
     if _dirty(args.out):
         return "a record must come from a checkout without local modifications"
     return None
 
 
-def _run_all(tools: Sequence[ToolId], args: argparse.Namespace) -> int:
+def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
     """Run each tool in a process of its own, those on a GPU host within the GPU hours."""
-    held, on_gpu, failed = _settings(), gpu_name() is not None, []
+    held, on_gpu, failed = tools.settings(ROOT), gpu_name() is not None, []
     base = [sys.executable, __file__, "--child", "--work", str(args.work), "--out", str(args.out)]
     base += ["--profile", args.profile] if args.profile else []
     if args.produce:
-        jobs = {"the producers": [*base, "--produce"]}
+        jobs: dict[ToolId | None, list[str]] = {None: [*base, "--produce"]}
     else:
         jobs = {}
-        for tool in tools:
+        for tool in asked:
+            if why := tools.left_out(ROOT, tool):
+                print(f"{tool.stem}: left out, as {why}")
+                continue
             if is_done(tool, args.out):
                 print(f"{tool.stem}: has a record of this commit")
                 continue
             model = ["--model", tool.model] if tool.model else []
-            jobs[tool.stem] = [*base, "--task", tool.task, "--backend", tool.backend, *model]
+            jobs[tool] = [*base, "--task", tool.task, "--backend", tool.backend, *model]
     hours = held["gpu_hours"] if on_gpu else float("inf")
     ledger = args.work / ("gpu-hours" if on_gpu else "cpu-hours")
-    for name, command in jobs.items():
+    for job, command in jobs.items():
+        name = job.stem if job else "the producers"
         code = bounded(command, ledger, hours, held["heartbeat_s"])
         if code is None:
             print(f"{name}: stopped, as the {hours:g} GPU hours are used up", file=sys.stderr)
             return 3
-        print(f"{name}: {'done' if code == 0 else f'exit {code}'}", flush=True)
+        print(f"{name}: {ENDS.get(code, f'exit {code}')}", flush=True)
         failed += [name] if code else []
+        if job and code > 0 and code != NOT_TRIED:
+            mark_failed(job, args.out)
     return 1 if failed else 0
 
 
