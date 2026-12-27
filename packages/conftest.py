@@ -9,9 +9,11 @@ tier's budget from `senselab/tests/data/tier_budgets.json`, or the `--timeout` o
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -24,6 +26,7 @@ MODEL_TIERS = frozenset({"limits", "usecase", "env"})
 PACKAGES = Path(__file__).resolve().parent
 BUDGETS = PACKAGES / "senselab" / "tests" / "data" / "tier_budgets.json"
 LOCK = PACKAGES.parent / "uv.lock"
+_INSTALLED = "import pathlib, senselab_worker; print(pathlib.Path(senselab_worker.__file__).resolve().parent)"
 LOCK_DIGEST = "senselab-lock.sha"
 """Beside the venv's interpreter prefix: the digest of the uv.lock it was synced from (scripts/sync_local_venv.sh)."""
 
@@ -40,16 +43,61 @@ def venv_status(prefix: Path, lock: Path) -> str:
     return f"venv lock digest: {want[:12]}"
 
 
-def pytest_report_header() -> str:
-    """The venv's lock status, first line of every run."""
-    return venv_status(Path(sys.prefix), LOCK)
+def installed_worker(python: str) -> Path | None:
+    """Return the package directory of the `senselab_worker` that `python -I` imports, None when it has none."""
+    found = subprocess.run([python, "-I", "-c", _INSTALLED], capture_output=True, text=True, check=False)
+    return Path(found.stdout.strip()) if found.returncode == 0 else None
+
+
+OWN = ("senselab", "senselab_core", "senselab_worker")
+"""The packages of a checkout."""
+WHOLE_RUN = "ANOTHER TREE UNDER TEST"
+WORKERS_ONLY = "WORKERS OF ANOTHER TREE"
+
+
+def imported_packages() -> dict[str, Path]:
+    """Return the directory of each of `OWN` that this process imports, by name, without importing it."""
+    found = {name: importlib.util.find_spec(name) for name in OWN}
+    return {name: Path(spec.origin).resolve().parent for name, spec in found.items() if spec and spec.origin}
+
+
+def _of_another_checkout(package: Path, packages: Path) -> bool:
+    """Whether `package` is neither under `packages` nor a copy in a `site-packages`, which is of no checkout."""
+    return "site-packages" not in package.parts and not package.is_relative_to(packages)
+
+
+def tree_status(own: Mapping[str, Path], packages: Path) -> str:
+    """`ANOTHER TREE UNDER TEST ...` when a package of `own`, this process's, is another checkout's than `packages`."""
+    names = [name for name, package in own.items() if _of_another_checkout(package, packages)]
+    if not names:
+        return ""
+    return (
+        f"{WHOLE_RUN}: this run tests another checkout's {', '.join(names)}; it is not evidence for this tree. Set "
+        "PYTHONPATH to the `src` directory of each of this tree's packages"
+    )
+
+
+def workers_status(installed: Path | None, packages: Path) -> str:
+    """`WORKERS OF ANOTHER TREE ...` when the `installed` worker package is another checkout's than `packages`."""
+    if installed is None or not _of_another_checkout(installed, packages):
+        return ""
+    return (
+        f"{WORKERS_ONLY}: this venv holds another checkout's packages; a test that starts a worker without "
+        "`source_tree_python` runs that code, and its result is not evidence"
+    )
+
+
+def pytest_report_header() -> list[str]:
+    """The venv's lock status and whose code the run, or its workers alone, are of: the first lines of every run."""
+    tree = tree_status(imported_packages(), PACKAGES) or workers_status(installed_worker(sys.executable), PACKAGES)
+    return [line for line in (venv_status(Path(sys.prefix), LOCK), tree) if line]
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
-    """Repeat a stale venv at the end of the run, beside the result."""
-    status = venv_status(Path(sys.prefix), LOCK)
-    if status.startswith("STALE VENV"):
-        terminalreporter.write_line(status, red=True)
+    """Repeat a stale venv, or code of another checkout, at the end of the run, beside the result."""
+    for status in pytest_report_header():
+        if status.startswith(("STALE VENV", WHOLE_RUN, WORKERS_ONLY)):
+            terminalreporter.write_line(status, red=True)
 
 
 def tier_budgets() -> dict[str, float]:
