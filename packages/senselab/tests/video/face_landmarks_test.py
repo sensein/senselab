@@ -1,8 +1,12 @@
 """`video.face_landmarks` and its backend `mediapipe`: the measures of a face, and a row per tile and analyzed frame."""
 
 import importlib.metadata
+import sys
+import zipfile
 from collections.abc import Sequence
+from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -22,6 +26,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import PrecisionMismatch
 
 import senselab
 
@@ -351,7 +356,36 @@ def test_a_release_that_may_report_use_is_refused(installed: str | None, monkeyp
     monkeypatch.setattr(importlib.metadata, "version", version)
     model = {"source": "hf", "id": worker.MODEL_ID, "identity": "0" * 40}
     with pytest.raises(RuntimeError, match=r"0\.10\.33.*usage figures to Google.*Linux on aarch64"):
-        worker.load({"model": model, "device": "cpu"})
+        worker.load({"model": model, "device": "cpu", "dtype": "float32"})
+
+
+@logic
+def test_a_bundle_that_computes_in_another_dtype_is_refused(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The inputs and outputs of every network in the bundle are read, and the one in another dtype is named."""
+
+    def network(held: bytes, _: int) -> Any:  # noqa: ANN401 - the parts of a TFLite model that are read
+        graph = SimpleNamespace(
+            InputsAsNumpy=lambda: [0],
+            OutputsAsNumpy=lambda: [1],
+            Tensors=lambda at: SimpleNamespace(Type=lambda: held[at]),
+        )
+        return SimpleNamespace(Subgraphs=lambda _: graph)
+
+    kinds = SimpleNamespace(FLOAT32=0, FLOAT16=1)
+    schema = SimpleNamespace(TensorType=kinds, Model=SimpleNamespace(GetRootAs=network))
+    bundle = tmp_path / worker.MODEL_FILE
+    hub = SimpleNamespace(hf_hub_download=lambda *_, **__: str(bundle))
+    monkeypatch.setitem(sys.modules, "mediapipe.tasks.metadata", SimpleNamespace(schema_py_generated=schema))
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setattr(importlib.metadata, "version", lambda _: worker.RELEASE)
+    init = {"model": {"source": "hf", "id": worker.MODEL_ID, "identity": "0" * 40}, "device": "cpu", "dtype": "float32"}
+    for last in (0, 1):
+        with zipfile.ZipFile(bundle, "w") as held:
+            held.writestr("a.tflite", bytes([0, 0]))
+            held.writestr("b.tflite", bytes([0, last]))
+            held.writestr("c.binarypb", b"")
+        with pytest.raises(PrecisionMismatch, match="float16, float32") if last else nullcontext():
+            worker.load(init)
 
 
 @pytest.mark.contract

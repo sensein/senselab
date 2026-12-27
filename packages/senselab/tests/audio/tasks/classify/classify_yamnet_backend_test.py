@@ -211,7 +211,7 @@ def test_the_model_does_not_load_from_an_archive_that_is_not_the_pinned_one(
     archive = _archive(tmp_path / "other.tar", {"saved_model.pb": b"not yamnet"})
     monkeypatch.setattr("huggingface_hub.hf_hub_download", lambda *args, **kwargs: str(archive))
     with pytest.raises(ValueError, match="saved_model.pb|missing"):
-        ym.Yamnet({"id": ym.MODEL_ID, "identity": "a" * 40})
+        ym.Yamnet({"id": ym.MODEL_ID, "identity": "a" * 40}, "float32")
     assert loaded == []
 
 

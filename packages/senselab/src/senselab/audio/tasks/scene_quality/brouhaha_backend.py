@@ -25,7 +25,7 @@ _WORKER_SOURCES = {
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,
     min_input_ns=MIN_INPUT_NS,
-    **ISOLATED_CUDA_CPU,
+    **{**ISOLATED_CUDA_CPU, "precision": {"cuda": "float32", "cpu": "float32"}},
 )
 class Brouhaha:
     """Brouhaha over the pinned catalogue model it is called with: voice activity, SNR and C50 of each frame."""

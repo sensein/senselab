@@ -491,7 +491,7 @@ def real_state() -> Iterator[Any]:
 
     entry = CATALOGUE.default("audio.speech_to_text")
     model = {"source": "hf", "id": entry.id, "identity": entry.revision}
-    state = hf.load({"model": model, "device": "cuda"})
+    state = hf.load({"model": model, "device": "cuda", "dtype": "float16"})
     yield state
     del state
     gc.collect()

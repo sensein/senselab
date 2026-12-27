@@ -5,15 +5,14 @@ output, a pydra `Absent`). `to_pydra` and `from_pydra` map a kernel `Absent` to 
 `<class>:<cause>`. `absences_in` finds every absence in a job's outputs and `classes_in` their classes, which the
 job's recorded context notes so that an environment absence is not served. `check_accepted` refuses an absence inside a
 value read for a port that does not accept one, which pydra, reading references, does not see, and `absent_read`
-gives an accepted `Absent` as the value a job reads. `settled_absent` gives the `Absent` a job pydra settled absent
-completed with, and `refuse_absent_nodes` refuses a node pydra found absent as a whole.
+gives an accepted `Absent` as the value a job reads. `refuse_absent_nodes` refuses a node pydra found absent as a
+whole.
 """
 
 from collections.abc import Iterator, Mapping
 from functools import cache
 from typing import Any, Self, get_args
 
-import attrs
 from pydantic import model_validator
 from senselab_worker.faults import ContentFault
 
@@ -22,14 +21,14 @@ from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
-from senselab_core.kernel.identity import IdentityPolicy, OutputIdentity
+from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime.execution.executor import AbsentRead
+from senselab_core.runtime.execution.executor import AbsentRead, Producer
 from senselab_core.runtime.storage import load_policy_values
 from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.engine.absent import AbsentNotAccepted as PydraAbsentNotAccepted
-from senselab_core.vendor.pydra.engine.runner import Round, Settled
+from senselab_core.vendor.pydra.engine.runner import Round
 
 ABSENT_FORMAT = str(Absent.model_fields["format"].default)
 """The format tag of an `Absent`'s wire form."""
@@ -139,17 +138,22 @@ def absences_in(outputs: object) -> Iterator[Absent]:
             pending.extend(item)
 
 
-def absent_read(value: PydraAbsent, policy: IdentityPolicy, outputs: OutputIdentity | None = None) -> AbsentRead:
+def absent_read(value: PydraAbsent, producer: Producer | None, policy: IdentityPolicy) -> AbsentRead:
     """Return the read of the accepted pydra `Absent` `value`: its kernel `Absent` and content identity under `policy`.
 
-    `outputs` is the output identity of the upstream result that gave it, None when no job stored it.
+    The identity is of its class and cause alone, whichever job gave it.
+
+    `producer` is the output port that stored it, None when no job did. Every `Absent` in a graph names its source: the
+    job and port that gave it, the gate or merge that made it, or its node when absent at plan time. One that names none
+    is read as `unnamed`.
 
     Raises:
         UnknownCause: as `from_pydra`.
     """
     absent = from_pydra(value)
-    identity, hasher = content_identity(absent, policy)
-    return AbsentRead(absent=absent, port_identity=identity, port_hasher=hasher, outputs=outputs)
+    identity, hasher = content_identity(absent.model_copy(update={"source": None}), policy)
+    unnamed = producer is None and value.source is None
+    return AbsentRead(absent=absent, port_identity=identity, port_hasher=hasher, producer=producer, unnamed=unnamed)
 
 
 ABSENT_SETTLED = ("gated", "absent")
@@ -168,18 +172,6 @@ def refuse_absent_nodes(rnd: Round) -> None:
     """
     if rnd.absent_nodes:
         raise AbsentNodeFound(f"pydra found {[n.node for n in rnd.absent_nodes]} absent as a whole")
-
-
-def settled_absent(settled: Settled) -> PydraAbsent:
-    """Return the `Absent` a job pydra settled absent completed with: each of its outputs is it.
-
-    Raises:
-        RuntimeError: no output is an `Absent`.
-    """
-    found = [o for o in attrs.astuple(settled.result.outputs, recurse=False) if isinstance(o, PydraAbsent)]
-    if not found:
-        raise RuntimeError(f"pydra settled {settled.job.name} as {settled.how} with no Absent output")
-    return found[0]
 
 
 def check_accepted(spec: TaskSpec, port: str, value: object) -> None:

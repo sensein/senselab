@@ -21,6 +21,7 @@ from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.workers import fake_parameters
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, ResourceFault
 
@@ -261,6 +262,7 @@ class FakeClassifierModel:
     """Stands in for `AutoModelForAudioClassification`: records its load, answers `logits`."""
 
     seen: dict[str, Any] = {}
+    parameters = staticmethod(fake_parameters)
 
     def __init__(self) -> None:
         """Hold a config of three labels, given out of order."""
@@ -301,7 +303,7 @@ def test_the_classifier_loads_float32_at_the_commit_and_names_its_labels_by_id(m
         ),
     )
     commit = "a" * 40
-    classifier = tf.Classifier.pinned({"id": "org/m", "identity": commit}, "cpu")
+    classifier = tf.Classifier.pinned({"id": "org/m", "identity": commit}, "cpu", "float32")
     assert FakeClassifierModel.seen == {
         "name": "org/m",
         "revision": commit,
@@ -313,9 +315,10 @@ def test_the_classifier_loads_float32_at_the_commit_and_names_its_labels_by_id(m
     assert classifier.model.device == "cpu" and classifier.max_samples is None
     assert tf.state_bytes(tf.load({"stub": True})) == 0
     ast = CATALOGUE.entry(tf.AST_MODEL)
-    assert tf.Classifier.pinned({"id": tf.AST_MODEL, "identity": ast.revision}, "cpu").max_samples == 164_080
+    assert tf.Classifier.pinned({"id": tf.AST_MODEL, "identity": ast.revision}, "cpu", "float32").max_samples == 164_080
     emotion = CATALOGUE.entry(tf.EMOTION_MODEL)
-    assert tf.Classifier.pinned({"id": tf.EMOTION_MODEL, "identity": emotion.revision}, "cpu").max_samples is None
+    pinned = tf.Classifier.pinned({"id": tf.EMOTION_MODEL, "identity": emotion.revision}, "cpu", "float32")
+    assert pinned.max_samples is None
 
 
 @pytest.mark.logic

@@ -1,10 +1,10 @@
 """The runtime catalogue: the models a task can name, each pinned by identity and carrying its license (`catalogue@2`).
 
 An entry is `{id, revision, tasks, backends, stacks, license, default_for}`, and may hold `max_input` (the longest
-audio it takes) and `files` (the sha256 of files its revision holds, which a loader checks). `revision` is a 40-hex
-commit or a 64-hex weights digest, never a ref. `license.expression` is an SPDX expression; its flags are derived
-(`senselab_core.runtime.licenses`) and a flag written in the file must equal the derived one. `Catalogue.load` takes
-YAML text or a `Path`; the packaged catalogue belongs to `senselab`.
+audio it takes), `files` (the sha256 of files its revision holds, which a loader checks) and `precision` (that of a
+quantized checkpoint). `revision` is a 40-hex commit or a 64-hex weights digest, never a ref. `license.expression` is
+an SPDX expression; its flags are derived (`senselab_core.runtime.licenses`) and a flag written in the file must equal
+the derived one. `Catalogue.load` takes YAML text or a `Path`; the packaged catalogue belongs to `senselab`.
 """
 
 from collections.abc import Mapping
@@ -44,6 +44,8 @@ BATCH_INVARIANCE_FORMAT = "catalogue@2.1"
 """The catalogue format that added `batch_invariance`."""
 INPUT_FORMAT = "catalogue@2.2"
 """The catalogue format that added an entry's `input`."""
+PRECISION_FORMAT = "catalogue@2.3"
+"""The catalogue format that added an entry's `precision`."""
 
 
 class UnknownModel(KeyError):
@@ -94,8 +96,8 @@ class MaxInput(Frozen):
         return self.samples * NS_PER_S // self.sampling_rate
 
 
-class InputSource(Frozen):
-    """Where a target was read: `key` of the processor config `file` at the entry's pinned revision."""
+class ConfigSource(Frozen):
+    """Where a value was read: `key` of the config `file` at the entry's pinned revision."""
 
     file: NonEmptyStr
     key: NonEmptyStr
@@ -105,7 +107,7 @@ class InputTarget(Frozen):
     """One input target of a model: its `value` and the `source` it was read from."""
 
     value: int | float | tuple[int, int] | str
-    source: InputSource
+    source: ConfigSource
 
 
 INPUT_TARGETS: Mapping[str, tuple[type, ...]] = FrozenMapping(
@@ -124,7 +126,7 @@ INPUT_TARGETS: Mapping[str, tuple[type, ...]] = FrozenMapping(
 class ModelInput(Frozen):
     """What a model's processor takes as input, by target (`INPUT_TARGETS`); a target its config lacks is left out.
 
-    Each target is read from the processor config of the entry's revision (`InputSource`), never recalled or assumed.
+    Each target is read from the processor config of the entry's revision (`ConfigSource`), never recalled or assumed.
     """
 
     resolution: InputTarget | None = None
@@ -152,6 +154,16 @@ class ModelInput(Frozen):
         return {name: t.value for name, t in found.items() if t is not None}
 
 
+class ModelPrecision(Frozen):
+    """The precision a quantized checkpoint fixes: the `value` a run records, and the config keys it was read from.
+
+    `value` names the bits of the weights and of the activations, as `w4a16`.
+    """
+
+    value: str = Field(pattern=r"^w[0-9]+a[0-9]+$")
+    source: tuple[ConfigSource, ...] = Field(min_length=1)
+
+
 class CatalogueEntry(Frozen):
     """One model: its hub id, pinned identity, the tasks, backends and stacks that serve it, and its license."""
 
@@ -164,6 +176,7 @@ class CatalogueEntry(Frozen):
     default_for: tuple[NonEmptyStr, ...] = ()
     max_input: MaxInput | None = None
     input: ModelInput | None = None
+    precision: ModelPrecision | None = None
     files: Annotated[Mapping[NonEmptyStr, str], AfterValidator(_digests)] = FrozenMapping({})
 
     @model_validator(mode="before")
@@ -234,6 +247,8 @@ class Catalogue(Formatted):
             raise ValueError(f"batch_invariance is a {BATCH_INVARIANCE_FORMAT} field; declare that format")
         if any(e.input for e in self.entries) and later_minor(self.format, INPUT_FORMAT):
             raise ValueError(f"an entry's input is a {INPUT_FORMAT} field; declare that format")
+        if any(e.precision for e in self.entries) and later_minor(self.format, PRECISION_FORMAT):
+            raise ValueError(f"an entry's precision is a {PRECISION_FORMAT} field; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured
@@ -265,6 +280,11 @@ class Catalogue(Formatted):
             if e.id == model_id:
                 return e
         raise UnknownModel(f"{model_id} is not in the catalogue")
+
+    def recorded_precision(self, model_id: str, revision: str) -> str | None:
+        """Return the precision recorded for `model_id` at `revision`; None when there is no entry or it has none."""
+        held = (e.precision for e in self.entries if (e.id, e.revision) == (model_id, revision))
+        return next((p.value for p in held if p is not None), None)
 
     def input_targets(self, model_id: str) -> dict[str, Any]:
         """Return the input targets of model `model_id` by name, none when its entry states none.

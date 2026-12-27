@@ -1,4 +1,4 @@
-"""The code-version record (`code-versions@2`): each declaration's version and the digests of its implementation.
+"""The code-version record (`code-versions@3`): each declaration's version and the digests of its implementation.
 
 A task's implementation is the module that declared it and its declared `data_sources`; a backend's adds its worker
 modules. The modules are closed over their imports from their own top-level package and the kernel packages
@@ -25,7 +25,7 @@ from senselab_worker.digest import file_digest, identity_digest
 
 from senselab_core.kernel.declare import Registry
 
-FORMAT = "code-versions@2"
+FORMAT = "code-versions@3"
 SOURCE_TAG = "source@2"
 DATA_TAG = "file@1"
 VENDORED = "senselab_core.vendor"
@@ -363,38 +363,40 @@ def read_record(path: Path) -> dict[str, Entry]:
 
     Raises:
         FileNotFoundError: the file does not exist.
-        ValueError: if the file is not `code-versions@2`.
+        ValueError: if the file is not `code-versions@3`.
     """
     if not path.is_file():
         raise FileNotFoundError(f"{path.name}: the code-version record is missing; restore it from version control")
     data = json.loads(path.read_text("utf-8"))
     if data.get("format") != FORMAT:
         raise ValueError(f"{path.name} is not {FORMAT}")
-    digests = data.get("modules", {})
+    digests, shared = data["modules"], data["shared"]
     return {
         name: Entry(
             e["version"],
-            dict(e["sources"]) if isinstance(e["sources"], dict) else {s: digests[s] for s in e["sources"]},
+            dict(e["sources"]) if isinstance(e["sources"], dict) else {s: digests[s] for s in shared + e["sources"]},
         )
         for name, e in data["declarations"].items()
     }
 
 
 def write_record(path: Path, record: Mapping[str, Entry]) -> None:
-    """Write `record` to `path` as `code-versions@2`, sorted.
+    """Write `record` to `path` as `code-versions@3`, sorted.
 
-    Each source's digest is written once, the commonest of the entries that name it, and an entry lists the sources it
-    names; an entry whose digest of a source is another holds all its digests itself.
+    Each source's digest is written once, the commonest of the entries that name it, and so are the names of the
+    sources every entry has (`shared`); an entry lists its others. An entry whose digest of a source is another holds
+    all its digests itself.
     """
     counted: dict[str, Counter[str]] = {}
     for entry in record.values():
         for source, digest in entry.sources.items():
             counted.setdefault(source, Counter())[digest] += 1
     digests = {source: counts.most_common(1)[0][0] for source, counts in sorted(counted.items())}
+    shared = [source for source, counts in sorted(counted.items()) if counts.total() == len(record)]
     declarations: dict[str, dict[str, object]] = {}
     for name, entry in sorted(record.items()):
         agrees = all(digests[s] == d for s, d in entry.sources.items())
-        sources = sorted(entry.sources) if agrees else dict(sorted(entry.sources.items()))
+        sources = sorted(entry.sources.keys() - set(shared)) if agrees else dict(sorted(entry.sources.items()))
         declarations[name] = {"version": entry.version, "sources": sources}
-    document = {"format": FORMAT, "modules": digests, "declarations": declarations}
+    document = {"format": FORMAT, "modules": digests, "shared": shared, "declarations": declarations}
     path.write_text(json.dumps(document, indent=4) + "\n", "utf-8")

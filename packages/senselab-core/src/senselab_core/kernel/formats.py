@@ -18,9 +18,9 @@ _REPORTED: set[tuple[str, str]] = set()
 
 FORMAT_PATTERN = r"^[a-z0-9_.-]+@\d+\.\d+$"
 
-SENSELAB_VOCAB_FORMAT = "senselab-vocab@2.0"
+SENSELAB_VOCAB_FORMAT = "senselab-vocab@3.0"
 """The format of a `senselab:` vocabulary document, carried as its ontology node's `owl:versionInfo` (ADR-010)."""
-RETIRED_SENSELAB_VOCAB_FORMATS = frozenset({"senselab-vocab@1"})
+RETIRED_SENSELAB_VOCAB_FORMATS = frozenset({"senselab-vocab@1", "senselab-vocab@2"})
 """Vocabulary formats 2.x no longer reads, as `<name>@<major>`."""
 PROV_ACTIVITY_TAG = "prov-activity@1"
 """The identity tag of a PROV activity: its compact JSON-LD node without `@id`."""
@@ -82,10 +82,18 @@ PLACEMENT_FORMAT = "placement@4.0"
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2", "placement@3"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@11.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@12.0"
 """The format of a plan fragment: jobs of one node of a plan, their input identities and the placement."""
 RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
-    {"plan-fragment@5", "plan-fragment@6", "plan-fragment@7", "plan-fragment@8", "plan-fragment@9", "plan-fragment@10"}
+    {
+        "plan-fragment@5",
+        "plan-fragment@6",
+        "plan-fragment@7",
+        "plan-fragment@8",
+        "plan-fragment@9",
+        "plan-fragment@10",
+        "plan-fragment@11",
+    }
 )
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
@@ -126,7 +134,7 @@ RETIRED_EXECUTION_PROFILE_FORMATS = frozenset(
 )
 """Execution-profile formats 2.x no longer reads, as `<name>@<major>`."""
 
-CATALOGUE_FORMAT = "catalogue@2.2"
+CATALOGUE_FORMAT = "catalogue@2.3"
 """The format of a model catalogue."""
 RETIRED_CATALOGUE_FORMATS = frozenset({"catalogue@1"})
 """Catalogue formats 2.x no longer reads, as `<name>@<major>`."""

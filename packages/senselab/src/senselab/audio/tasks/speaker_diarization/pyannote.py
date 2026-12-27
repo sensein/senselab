@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speaker_diarization.turns import Turns, frame_step_ns, intervals
@@ -22,7 +23,7 @@ from senselab.item_faults import init_model, mono_samples
 WORKER_MODULE = "senselab.audio.tasks.speaker_diarization.pyannote"
 MODEL_ID = "pyannote/speaker-diarization-community-1"
 EXPECTED_RATE = 16_000
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 _HINTS = ("num_speakers", "min_speakers", "max_speakers")
 _BACKEND_PARAMS = ("exclusive",)
 SEGMENTATION_RECEPTIVE_FIELD_SAMPLES = 991
@@ -48,11 +49,12 @@ class StubModel:
 class Pipeline:
     """The pyannote.audio pipeline, loaded from the pinned commit of the model onto one device."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Build the pipeline; the token for a gated model is `HF_TOKEN`.
 
         Raises:
             ValueError: when the hub returns no pipeline for the model.
+            PrecisionMismatch: a network of the pipeline is not in `dtype`.
         """
         import torch  # noqa: PLC0415 - loads when the pipeline is built
         from pyannote.audio import Pipeline as Loaded  # noqa: PLC0415 - as above
@@ -63,6 +65,8 @@ class Pipeline:
         if pipeline is None:
             raise ValueError(f"no pipeline for model {model['id']}")
         self.pipeline = pipeline.to(torch.device(device))
+        for network in (pipeline._segmentation.model, pipeline._embedding.model_):  # noqa: SLF001 - its two networks
+            check_module(network, dtype, str(model["id"]))
         segmentation = pipeline._segmentation.model  # noqa: SLF001 - the pipeline's frames are its segmentation's
         step = segmentation.receptive_field_size(num_frames=2) - segmentation.receptive_field_size(num_frames=1)
         self.time_step_ns = frame_step_ns(step, int(segmentation.hparams.sample_rate))
@@ -87,7 +91,7 @@ class State:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -96,7 +100,7 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "pyannote")
     if model is None:
         return State(StubModel())
-    return State(Pipeline(model, str(init.get("device", "cpu"))))
+    return State(Pipeline(model, str(init.get("device", "cpu")), str(init["dtype"])))
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

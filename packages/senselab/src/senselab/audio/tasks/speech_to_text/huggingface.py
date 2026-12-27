@@ -20,6 +20,7 @@ from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import FakeFaults, injected, without_fault
 from senselab_worker.faults import FaultClass, InfrastructureFault, classify
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
@@ -42,7 +43,7 @@ from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
 EXPECTED_RATE = 16_000
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class TransformersParams(BackendParams):
@@ -59,7 +60,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="7",
+    version="8",
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -67,6 +68,7 @@ class TransformersParams(BackendParams):
     min_input_ns=MIN_INPUT_NS,
     output_affecting=("batch_formation",),
     devices=("cuda", "cpu"),
+    precision={"cuda": "float16", "cpu": "float32"},
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
     params=TransformersParams,
@@ -134,7 +136,7 @@ def state_bytes(state: State) -> int:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True` for the stub pipeline; it may hold `array_dir`.
 
     Raises:
@@ -151,7 +153,9 @@ def load(init: dict[str, Any]) -> State:
         model=str(model["id"]),
         revision=str(model["identity"]),
         device=init.get("device", "cpu"),
+        dtype=init["dtype"],
     )
+    check_module(pipe.model, str(init["dtype"]), str(model["id"]))
     extractor: Any = pipe.feature_extractor
     return State(pipe, int(extractor.sampling_rate), pipeline_time_step_ns(pipe))
 

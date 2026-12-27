@@ -25,6 +25,16 @@ Once the first 2.x pre-release is published, `pip install --pre "senselab[torch]
   `~/.cache/senselab/venvs`. senselab builds each one with uv from a lock committed in the package, on a Python that
   uv manages; it never uses your system Python. If uv has no Python of the version a lock names, the error tells you
   to run `uv python install <version>`.
+- **Old environments are not removed.** An update of senselab that changes a tool's environment builds a new one
+  beside the old, and so does each computer that shares the directory and cannot use the ones already there. One with
+  PyTorch takes gigabytes, so together they can take many. Each is a directory, `<name>-<id>`, with a file
+  `<name>-<id>.json` beside it, in `~/.cache/senselab/venvs` and `~/.cache/senselab/servers`, or where your profile's
+  `env_roots` says. A directory without that file is a build that was stopped or is still going on. While no senselab
+  run is going, on any computer that shares the directory, you can delete one with its file, or all of them: what is
+  needed is built again, which takes the network.
+- **Local and cluster runs need directories of their own.** On a cluster, senselab cannot try an environment on the
+  node that will use it, so it takes the newest. If a local run built that one for its own computer, the nodes may not
+  be able to run it. Give the two profiles different `env_roots`; senselab warns when it has to choose.
 - **Video encoding.** `video.standardize` runs ffmpeg in an environment built with [pixi](https://pixi.sh), which
   must be on your `PATH`.
 - **The cache root.** Models, stored results and run state live under `~/.cache/senselab/hf`. Set

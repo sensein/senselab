@@ -32,7 +32,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.models import WEIGHTS
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers
+from senselab_core.testing.workers import RealWorkers, fake_parameters
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, ResourceFault
 
@@ -131,7 +131,7 @@ class Streams:
 
 
 def _projector(vap: Streams, bc: Streams) -> worker.Projector:
-    models = worker.Models({}, "", "cpu")
+    models = worker.Models({}, "", "cpu", "float32")
     models.build = lambda mode, checkpoint: vap if mode == "vap" else bc  # type: ignore[method-assign]
     return worker.Projector(models, at_once=1)
 
@@ -355,7 +355,7 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
     def build(**kwargs: Any) -> object:  # noqa: ANN401
         assert constants.HF_HUB_OFFLINE
         built.append(kwargs)
-        return SimpleNamespace(**kwargs)
+        return SimpleNamespace(**kwargs, vap=SimpleNamespace(parameters=fake_parameters))
 
     modules: dict[str, dict[str, Any]] = {"maai": {}, "maai.input": {"Base": object}, "maai.model": {"Maai": build}}
     for name, held in modules.items():
@@ -370,7 +370,7 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
     encoder.write_bytes(BODY)
     digest = SimpleNamespace(hexdigest=lambda: worker.ENCODER["sha256"])
     monkeypatch.setattr(hashlib, "file_digest", lambda file, name: digest)
-    models = worker.Models(*worker.staged(MODEL), "cpu")
+    models = worker.Models(*worker.staged(MODEL), "cpu", "float32")
     first = models.build("vap", "multi-condition")
     assert models.build("vap", "multi-condition") is first
     models.build("vap", "standard")
@@ -383,7 +383,7 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
 
 
 FAKE_MAAI = """
-import os, pathlib, queue, threading, time
+import os, pathlib, queue, threading, time, types
 
 class Odd(Exception):
     "It is sent, and cannot be made again where it is received."
@@ -391,6 +391,9 @@ class Odd(Exception):
         super().__init__("odd")
 
 class Maai:
+    weight = types.SimpleNamespace(dtype="torch.float32", is_floating_point=lambda: True)
+    vap = types.SimpleNamespace(parameters=lambda: [Maai.weight])
+
     def __init__(self, mode, **kwargs):
         self.mode, self.result_dict_queue = mode, queue.Queue()
 
@@ -432,7 +435,7 @@ from multiprocessing import connection, context
 import numpy
 from senselab.audio.tasks.turn_taking import maai
 
-projector = maai.Projector(maai.Models({}, "", "cpu"), at_once=int(sys.argv[1]))
+projector = maai.Projector(maai.Models({}, "", "cpu", "float32"), at_once=int(sys.argv[1]))
 projector.warm()
 CALLS = {
     "send": (connection.Connection, "send"),
@@ -576,7 +579,7 @@ def test_a_process_that_cannot_be_started_leaves_no_pipe_open(monkeypatch: pytes
 
     monkeypatch.setattr(BaseContext, "Pipe", lambda context, *args, **kwargs: made(*args, **kwargs))
     monkeypatch.setattr(SpawnProcess, "start", start)
-    helper = worker.Helper(worker.Models({}, "", "cpu"))
+    helper = worker.Helper(worker.Models({}, "", "cpu", "float32"))
     with pytest.raises(InfrastructureFault):
         helper.send(worker.Pass("bc", "", numpy.zeros((2, 1))))
     assert [end.closed for end in ends] == [True, True]
@@ -590,7 +593,7 @@ def test_a_result_of_another_pass_is_a_fault(monkeypatch: pytest.MonkeyPatch) ->
     near, far = multiprocessing.get_context("spawn").Pipe()
     monkeypatch.setattr(BaseContext, "Pipe", lambda context: (near, far.__class__(os.dup(far.fileno()))))
     monkeypatch.setattr(SpawnProcess, "start", lambda process: None)
-    helper = worker.Helper(worker.Models({}, "", "cpu"))
+    helper = worker.Helper(worker.Models({}, "", "cpu", "float32"))
     given = worker.Pass("bc", "", numpy.zeros((2, 1)))
     helper.send(given)
     number, _ = far.recv()

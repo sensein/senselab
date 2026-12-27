@@ -6,8 +6,8 @@ from typing import Any
 
 import numpy
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.results import Events, Intervals, Metric, Transcript
-from senselab_core.kernel.signals import BlobStamp, IrregularGroup, RegularGroup
+from senselab_core.kernel.results import Events, Intervals, Metric, TextSpans, Transcript
+from senselab_core.kernel.signals import BlobStamp, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.runtime.audio_io import READER
 
 from senselab.evaluation.scoring import kernel_value
@@ -17,6 +17,9 @@ DERIVED = frozenset({"anchor", "blob", "clock_id", "identity", "source"})
 
 ABOUT_INPUT = frozenset({"extent", "length", "text", "time_step_ns"})
 """The other fields of a kernel value that say which recording it is of, not what the tool answered."""
+
+ROWS: Mapping[type[Frozen], tuple[str, ...]] = {IrregularGroup: ("timestamps_ns",), TextSpans: ("start",)}
+"""A field with a value for each row, of the types with rows that declare no clock field."""
 
 
 class NotComparable(TypeError):
@@ -129,12 +132,23 @@ def has_times(value: object) -> bool:
     return any(has_times(part) for part in (_parts(value) or {}).values())
 
 
+def _sizes(value: Frozen) -> Iterator[int]:
+    """Yield how much text, rows or samples `value` holds; nothing for a type that always holds something."""
+    if isinstance(value, Transcript | PlainText):
+        yield len(value.content.strip())
+    elif isinstance(value, Recording):
+        yield sum(size for group in value.groups.values() for size in _sizes(group))
+    elif isinstance(value, RegularGroup):
+        yield value.frames
+    else:
+        names = ROWS.get(type(value)) or getattr(value, "clock_fields", None) or ()
+        yield from (numpy.size(getattr(value, name)) for name in names)
+
+
 def is_empty(value: object) -> bool:
     """Whether `value` holds nothing: no text, row, sample or item, in none of its parts. 0 and False are something."""
-    if isinstance(value, Transcript):
-        return not value.content
     if isinstance(value, Frozen):
-        return any(numpy.size(getattr(value, name)) == 0 for name in getattr(value, "clock_fields", ()))
+        return 0 in _sizes(value)
     if isinstance(value, Mapping | list | tuple):
         return all(is_empty(part) for part in (_parts(value) or {}).values())
     return isinstance(value, str) and not value.strip() or (hasattr(value, "__array__") and numpy.size(value) == 0)

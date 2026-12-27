@@ -57,6 +57,7 @@ for _task in (SCORE, CHAIN, GATHER, PAIR):
             stack="dsp",
             env=Env.host(),
             devices=("cpu",),
+            precision={"cpu": "float32"},
             batch_invariant=True,
             worker="backends.sizes_backend_fixture",
             load_stub={},
@@ -427,6 +428,7 @@ def _released(placed: Plan, tmp_path: Path) -> list[tuple[str, str, object]]:
                         key_digest=job.checksum,
                         entry=EntryAddress(checksum=job.checksum, fingerprint="0" * 64),
                         output_identity="output:" + "0" * 64,
+                        lineage="9" * 64,
                         port_identities={"value": "content:" + "0" * 64},
                         port_hashers={"value": EXACT_SLICE},
                     )

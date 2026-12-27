@@ -51,6 +51,7 @@ def _built(tmp_path: Path, index: str) -> EnvHandle:
         lease=LEASE,
         uv=FAKE_UV,
         device="cuda",
+        try_s=None,
     )
 
 

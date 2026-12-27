@@ -36,6 +36,7 @@ def _backend(name: str, task: str = "t.embed", **fields: Any) -> BackendSpec:  #
         stack="fake",
         env=Env.host(),
         devices=("cpu",),
+        precision={"cpu": "float32"},
         batch_invariant=True,
         worker="senselab_worker.fake",
         load_stub={},

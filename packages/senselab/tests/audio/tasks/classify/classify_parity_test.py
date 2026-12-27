@@ -162,7 +162,9 @@ def _member(name: str) -> Any:  # noqa: ANN401 - an inventory member
 
 def _run_host(model: str, golden: Mapping[str, Any], device: str, params: Mapping[str, Any]) -> list[Intervals]:
     entry = CATALOGUE.entry(model)
-    state = tf.load({"model": {"source": "hf", "id": model, "identity": entry.revision}, "device": device})
+    state = tf.load(
+        {"model": {"source": "hf", "id": model, "identity": entry.revision}, "device": device, "dtype": "float32"}
+    )
     task: dict[str, Any] = {
         "win_length_s": params.get("win_length"),
         "hop_length_s": params.get("hop_length"),

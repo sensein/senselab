@@ -1,9 +1,13 @@
 format: identity-policies@2.0
 # Per policy and kernel type (`<name>@<major>`): `canonical` is `exact` (the default) or `quantised`, whose precision is
 # the type's close fields in comparison.yaml at the run config's thresholds. A type a policy does not list is hashed
-# exact. A policy's `environment` maps a backend name, or `*`, to `context` (the env lock is in the entry's slot) or
-# `keyed` (it is a keyed input); without one every backend is `context`. What a type is not made of (a recording's `identity` and `anchor.*`) is left out under every policy and is
-# declared by the type, not here.
+# exact. Embeddings, generic recordings, their groups and metrics are exact under every policy: their values have no
+# known scale, so no one precision is small for all of them. `audio@3` is quantised at 1e-6 because its full scale is 1,
+# where that is far below 16-bit resolution (3e-5).
+# A policy's `environment` maps a backend name, or `*`, to `context` (the env lock is in the entry's slot) or `keyed`
+# (it is a keyed input); without one every backend is `context`.
+# What a type is not made of (a recording's `identity` and `anchor.*`) is left out under every policy and is declared by
+# the type, not here.
 policies:
   bytes: {}
   close:
@@ -11,25 +15,13 @@ policies:
       canonical: quantised
     audio@3:
       canonical: quantised
-    embedding@1:
-      canonical: quantised
     events@2:
       canonical: quantised
     intervals@3:
-      canonical: quantised
-    layer-embeddings@1:
-      canonical: quantised
-    metric@2:
-      canonical: quantised
-    recording@3:
-      canonical: quantised
-    regular-group@3:
       canonical: quantised
     text-spans@1:
       canonical: quantised
     timemap@1:
       canonical: quantised
     transcript@3:
-      canonical: quantised
-    trials@1:
       canonical: quantised

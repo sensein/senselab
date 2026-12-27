@@ -11,7 +11,7 @@ import numpy
 
 from senselab.item_faults import init_model
 
-INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 HEAD_PREFIXES = ("classifier.", "head.", "score.", "out_proj.", "projector.")
 """The weight names of a classification head; one the checkpoint did not fill leaves it random."""
@@ -52,18 +52,18 @@ class State:
 
 
 def load_classifier(
-    init: Mapping[str, Any], stub: Callable[[], object], pinned: Callable[[Mapping[str, Any], str], object]
+    init: Mapping[str, Any], stub: Callable[[], object], pinned: Callable[[Mapping[str, Any], str, str], object]
 ) -> State:
-    """Return the state of `init`: `pinned(model, device)` of its hub model, or `stub()` under `"stub": True`.
+    """Return the state of `init`: `pinned(model, device, dtype)` of its hub model, or `stub()` under `"stub": True`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
     model = init_model(init, INIT_KEYS, "transformers")
-    return State(stub() if model is None else pinned(model, str(init.get("device", "cpu"))))
+    return State(stub() if model is None else pinned(model, str(init.get("device", "cpu")), str(init["dtype"])))
 
 
 def parameter_bytes(state: State) -> int:

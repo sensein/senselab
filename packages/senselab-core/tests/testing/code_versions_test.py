@@ -289,7 +289,7 @@ def test_attested_lists_entries_re_recorded_at_an_unchanged_version(plant: Calla
 def test_the_record_holds_each_digest_once_and_a_record_of_another_format_is_refused(
     plant: Callable[..., Registry], tmp_path: Path
 ) -> None:
-    """Entries name their sources; each digest is in a table of its own; a `code-versions@1` file is refused."""
+    """Entries name the sources not all of them have; each digest is in a table; a `code-versions@1` file is refused."""
     current = code_versions.declared(plant())
     path = tmp_path / "code_versions.json"
     code_versions.write_record(path, current)
@@ -302,7 +302,7 @@ def test_the_record_holds_each_digest_once_and_a_record_of_another_format_is_ref
         "declarations": {n: {"version": e.version, "sources": e.sources} for n, e in current.items()},
     }
     path.write_text(json.dumps(legacy))
-    with pytest.raises(ValueError, match="code-versions@2"):
+    with pytest.raises(ValueError, match="code-versions@3"):
         code_versions.read_record(path)
 
 
@@ -316,8 +316,10 @@ def test_an_entry_that_differs_in_a_digest_holds_its_own(tmp_path: Path) -> None
     }
     path = tmp_path / "record.json"
     code_versions.write_record(path, record)
-    declarations = json.loads(path.read_text())["declarations"]
-    assert declarations["a"]["sources"] == sorted(record["a"].sources)
+    document = json.loads(path.read_text())
+    declarations = document["declarations"]
+    assert document["shared"] == [KERNEL]
+    assert declarations["a"]["sources"] == ["x"] and declarations["b"]["sources"] == []
     assert declarations["c"]["sources"] == {KERNEL: other}
     assert code_versions.read_record(path) == record
 

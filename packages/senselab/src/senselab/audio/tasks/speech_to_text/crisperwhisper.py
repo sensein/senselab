@@ -24,6 +24,7 @@ from typing import Any, Literal, get_args
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.precision import check_module, check_precision
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
@@ -44,8 +45,7 @@ MAX_NEW_TOKENS = 256
 EXPECTED_RATE = 16_000
 LONGFORM_STRATEGY = "continuation"
 DEFAULT_LANGUAGE = "en"
-COMPUTE_TYPES = {"cuda": "float16", "mps": "float16", "cpu": "float32"}
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 DIAGNOSTICS_KEY = "_diagnostics"
 """The request param that adds the `diagnostics` output: windows, chunks, the worker's seconds per phase, and how
 many scored windows reused the decode's encoder pass."""
@@ -87,17 +87,18 @@ class StubModel:
 
 @dataclass
 class State:
-    """A loaded backend: the pinned model, the device and the engines built so far."""
+    """A loaded backend: the pinned model, the device, the dtype and the engines built so far."""
 
     model: Mapping[str, Any] | None
     device: str
+    dtype: str | None
     engines: dict[str, Any] = field(default_factory=dict)
 
 
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -106,8 +107,8 @@ def load(init: dict[str, Any]) -> State:
     device = str(init.get("device", "cpu"))
     model = init_model(init, _INIT_KEYS, "crisperwhisper")
     if model is None:
-        return State(None, device, {engine: StubModel() for engine in ENGINES})
-    return State(model, device)
+        return State(None, device, None, {engine: StubModel() for engine in ENGINES})
+    return State(model, device, str(init["dtype"]))
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -193,34 +194,39 @@ def _span(start_ns: int, end_ns: int, clock_id: str) -> dict[str, Any]:
 
 def _engine(state: State, name: str) -> Any:  # noqa: ANN401 - a StubModel or a Library
     if name not in state.engines:
-        assert state.model is not None  # noqa: S101 - a stubbed state holds every engine from `load`
-        state.engines[name] = Library(state.model, state.device, name)
+        assert state.model is not None and state.dtype is not None  # noqa: S101 - a stubbed state holds every engine from `load`
+        state.engines[name] = Library(state.model, state.device, state.dtype, name)
     return state.engines[name]
 
 
 class Library:
     """The CrisperWhisper library on one engine, loaded from the pinned snapshot of the model."""
 
-    def __init__(self, model: Mapping[str, Any], device: str, engine: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str, engine: str) -> None:
         """Build the library model; `ct2` converts the snapshot once per model commit and compute type.
 
         Raises:
             ValueError: for `ct2` on `mps`.
+            PrecisionMismatch: the engine does not run in `dtype`.
         """
         from crisperwhisper import CrisperWhisperModel  # noqa: PLC0415 - the library loads in the engine only
         from huggingface_hub import snapshot_download  # noqa: PLC0415 - as above
 
         if engine == "ct2" and device == "mps":
             raise ValueError("the ct2 engine runs on cuda or cpu, not mps")
-        compute = COMPUTE_TYPES[device]
         path = snapshot_download(str(model["id"]), revision=str(model["identity"]))
         self.time_step_ns = snapshot_time_step_ns(Path(path))
         if engine == "ct2":
-            path = _converted(path, str(model["identity"]), compute)
+            path = _converted(path, str(model["identity"]), dtype)
         if device == "mps":
             _disable_deferred_stop_check()
         self.engine = engine
-        self.model = CrisperWhisperModel(path, backend=engine, device=device, compute_type=compute)
+        self.model = CrisperWhisperModel(path, backend=engine, device=device, compute_type=dtype)
+        built = self.model._engine.model  # noqa: SLF001 - the library does not name the model it runs
+        if engine == "ct2":
+            check_precision([built.compute_type], dtype, str(model["id"]))
+        else:
+            check_module(built, dtype, str(model["id"]))
 
     def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
         """Return the decode of `samples`, with its mean and word confidences unless `confidence` is false.

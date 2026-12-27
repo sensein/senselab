@@ -17,7 +17,6 @@ import pytest
 from pydantic import BaseModel, Field, ValidationError, create_model
 from senselab_core.kernel._base import NonEmptyStr
 from senselab_core.kernel.declare import (
-    SCHEMA_DIALECT,
     WHOLE_KEY,
     BackendParams,
     BackendSpec,
@@ -40,13 +39,13 @@ from senselab_core.kernel.declare import (
     call_identity,
     check_canonical_params,
     declare_module,
-    json_schema,
     kernel_types,
     merged,
     task,
 )
 from senselab_core.kernel.identity import CallIdentity, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
 from senselab_core.kernel.results import Annotation, Embedding, Metric, TextSpans
+from senselab_core.kernel.schemas import SCHEMA_DIALECT, json_schema
 from senselab_core.kernel.signals import Audio, RegularSeries, Text
 
 COMMIT = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
@@ -576,7 +575,9 @@ def test_backend_decorator_declares_its_spec() -> None:
     """`@backend` registers the spec it builds and sets it on the class."""
     registry = Registry()
     registry.add_task(_task())
-    cls = _declare_backend(registry, models=["org/m"], tunables={"dtype": ["float16", "int8"]}, params=_Beam)
+    cls = _declare_backend(
+        registry, models=["org/m"], precision={"cpu": "float32"}, tunables={"dtype": ["float16", "int8"]}, params=_Beam
+    )
     assert registry.backends("t.measure") == [cls.spec]  # type: ignore[attr-defined]
     assert cls.spec.models == ("org/m",)  # type: ignore[attr-defined]
     assert dict(cls.spec.tunables) == {"dtype": ("float16", "int8")}  # type: ignore[attr-defined]

@@ -177,6 +177,7 @@ def _split(placed: Plan, row: int, letters: str) -> ResultRef:
         key_digest=checksum,
         entry=EntryAddress(checksum=checksum, fingerprint="4" * 64),
         output_identity="output:" + "2" * 64,
+        lineage="9" * 64,
         port_identities={"segments": "content:" + "3" * 64},
         port_hashers={"segments": EXACT_SLICE},
         element_identities={"segments": identities},
@@ -195,7 +196,8 @@ def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
     job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
     named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
     refs = {"own": own, "other": other}
-    found = reads.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, {}, RunConfig().identity_policy)
+    given = reads.Given()
+    found = reads.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, given, RunConfig().identity_policy)
     assert found == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
 
 

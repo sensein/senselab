@@ -152,10 +152,10 @@ class Vocabulary:
 
     @classmethod
     def from_document(cls, document: object, base: "Vocabulary | None" = None) -> "Vocabulary":
-        """Return `base` (or the PROV classes alone) extended by the terms of a `senselab-vocab@2` document.
+        """Return `base` (or the PROV classes alone) extended by the terms of a `senselab-vocab@3` document.
 
         The document is `{"@context": CONTEXT_URL, "@graph": [...]}`. One node is the ontology,
-        `{"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@2.<minor>"}`;
+        `{"@id": "senselab:", "@type": "owl:Ontology", "owl:versionInfo": "senselab-vocab@3.<minor>"}`;
         each other node defines one `senselab:` term, either a class
         (`"@type": "rdfs:Class"`, `"rdfs:subClassOf": {"@id": <known class>}`) or a property
         (`"@type": "rdf:Property"`, `"rdfs:domain"` a known class, `"rdfs:range"` one of `LITERAL_RANGES` or a

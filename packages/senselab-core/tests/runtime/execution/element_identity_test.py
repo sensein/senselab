@@ -28,7 +28,6 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import TERMINAL, EventLog, read_events, run_dir_of
 from senselab_core.runtime.execution.executor import (
-    ELEMENT_SPAN_FIELDS,
     ElementRef,
     EntryAddress,
     FaultRecord,
@@ -144,7 +143,7 @@ def test_equal_samples_at_two_spans_share_one_job(tmp_path: Path) -> None:
 
 @pytest.mark.contract
 def test_element_jobs_record_the_element_they_read(tmp_path: Path) -> None:
-    """Each execution and reuse of an element job records the `ElementRef` it read (`senselab:elementsRead`)."""
+    """Each execution and reuse of an element job records the element it read (`senselab:reads`)."""
     placed, values = _segments(["a,b,a"])
     outcome, _ = _run(placed, values, tmp_path)
     run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
@@ -152,16 +151,23 @@ def test_element_jobs_record_the_element_they_read(tmp_path: Path) -> None:
     add_plan_entity(provenance, placed.hash)
     provenance.write(run_dir)
     [split] = outcome.results["split"]
-    read = [
-        prov.literal_value(a.node()["senselab:elementsRead"])
-        for a in ProvStore.read(run_dir).activities()
-        if "senselab:elementsRead" in a.node()
-    ]
+    reads: list[Any] = [prov.literal_value(a.node()["senselab:reads"]) for a in ProvStore.read(run_dir).activities()]
+    heard = [r for [r] in reads if r["port"] == "audio"]
+    elements = [split.element(port="segments", index=i) for i in range(3)]
     expected = [
-        ["audio", split.element(port="segments", index=i).model_dump(mode="json", exclude=set(ELEMENT_SPAN_FIELDS))]
-        for i in range(3)
+        {
+            "entry": e.entry.model_dump(mode="json"),
+            "item": i,
+            "identity": e.element_identity,
+            "hasher": e.element_hasher,
+        }
+        for i, e in enumerate(elements)
     ]
-    assert sorted(map(canonical, read)) == sorted(canonical([e]) for e in expected)
+    found = [
+        {**{k: r["producer"][k] for k in ("entry", "item")}, "identity": r["port_identity"], "hasher": r["port_hasher"]}
+        for r in heard
+    ]
+    assert sorted(map(canonical, found)) == sorted(map(canonical, expected))
 
 
 @pytest.mark.contract

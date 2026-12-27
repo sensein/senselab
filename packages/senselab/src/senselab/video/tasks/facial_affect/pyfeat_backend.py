@@ -29,6 +29,7 @@ class PyfeatParams(BackendParams):
     env=Env.isolated("pyfeat"),
     models=(MODEL_ID,),
     devices=("cuda", "cpu"),
+    precision={"cuda": "float32/tf32-conv", "cpu": "float32"},
     params=PyfeatParams,
     device_memory_bytes=stated_bytes(resources.files("senselab").joinpath(MEMORY_FILE)),
 )

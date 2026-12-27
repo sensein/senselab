@@ -69,6 +69,7 @@ def _split_result(placed: Plan) -> ResultRef:
         key_digest=CHECKSUM,
         entry=ENTRY,
         output_identity="output:" + "2" * 64,
+        lineage="9" * 64,
         port_identities={"segments": "content:" + "3" * 64},
         port_hashers={"segments": EXACT_SLICE},
         element_identities={"segments": identities},

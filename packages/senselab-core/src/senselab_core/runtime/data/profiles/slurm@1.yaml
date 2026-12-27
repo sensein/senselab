@@ -9,7 +9,7 @@ name: slurm
 stack_preferences: {}
 # Device kinds best first; a node takes the first one its backend declares that a class offers.
 devices: [cuda, cpu]
-# Per env kind, the directory env trees are built under.
+# Per env kind, the directory env trees are built under; not one that local runs use too.
 env_roots:
   isolated: '<fill: a directory on storage every compute node reaches, not the home directory>'
   server: '<fill: a directory on that storage for server envs>'
@@ -159,8 +159,9 @@ vllm:
   request_s: 600
   stop_s: 60
   health_s: 5
-# How a worker client starts, watches and stops its worker: the wait for its hello, the period of the look for
-# its exit, the stop windows (stop line or SIGTERM to SIGKILL, after SIGKILL, readers), and the device settle.
+# How a worker client starts, watches and stops its worker: the wait for its hello (and for the interpreter of its env
+# when that is tried), the period of the look for its exit, the stop windows (stop line or SIGTERM to SIGKILL, after
+# SIGKILL, readers), and the device settle.
 worker:
   hello_s: 60
   exit_poll_s: 1

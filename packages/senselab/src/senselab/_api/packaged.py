@@ -68,6 +68,7 @@ def open_env(
             settings=profile.envs,
             lease=profile.lease,
             device=device,
+            try_s=_try_s(profile),
             requirements=backend.requirements,
             network=profile.network,
         )
@@ -79,9 +80,15 @@ def open_env(
         settings=profile.envs,
         lease=profile.lease,
         device=device,
+        try_s=_try_s(profile),
         workers=workers,
         network=profile.network,
     )
+
+
+def _try_s(profile: ExecutionProfile) -> float | None:
+    """Return the seconds an env's interpreter may take to start here; None when the workers run on other hosts."""
+    return profile.worker.hello_s if profile.substrate.kind == "local" else None
 
 
 def env_lock(backend: BackendSpec, *, grouping: EnvGrouping = GROUPING, registry: Registry | None = None) -> Path:
@@ -148,7 +155,9 @@ def is_built(
         return True
     group, env_lock, workers = _built_from(backend, grouping, registry)
     root = profile.env_root(backend.env.kind)
-    return env_built(group, env_lock, root, settings=profile.envs, device=device, workers=workers)
+    return env_built(
+        group, env_lock, root, settings=profile.envs, device=device, try_s=_try_s(profile), workers=workers
+    )
 
 
 def read_env(
@@ -171,7 +180,9 @@ def read_env(
             return open_env(backend, profile, device)
         group, env_lock, workers = _built_from(backend, grouping, registry)
         root = profile.env_root(backend.env.kind)
-        return current_env(group, env_lock, root, settings=profile.envs, device=device, workers=workers)
+        return current_env(
+            group, env_lock, root, settings=profile.envs, device=device, try_s=_try_s(profile), workers=workers
+        )
     except (EnvLockError, ManagedPythonMissing, CudaCompatibilityError, OSError, RuntimeError, LookupError) as err:
         raise EnvUnreadable(str(err)) from err
 

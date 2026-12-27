@@ -78,7 +78,7 @@ class SepformerParams(BackendParams):
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,
     min_input_ns=MIN_INPUT_NS,
-    **ISOLATED_CUDA_CPU,
+    **{**ISOLATED_CUDA_CPU, "precision": {"cuda": "float32/tf32", "cpu": "float32"}},
 )
 class Sepformer:
     """The SpeechBrain SepFormer over the pinned catalogue model it is called with, a long item in segments.

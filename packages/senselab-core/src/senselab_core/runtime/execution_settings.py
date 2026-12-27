@@ -378,7 +378,7 @@ class WorkerSettings(Frozen):
     """How a worker client starts its worker.
 
     Attributes:
-        hello_s: Seconds a started worker has to send its hello line.
+        hello_s: Seconds a started worker has to send its hello line, and an env's interpreter to run when tried.
         exit_poll_s: Seconds between two looks at whether the worker process has exited, and a look's bound.
         stop_s: Seconds a stopped worker has, from its stop line (or SIGTERM) to SIGKILL.
         kill_s: Seconds its process group has to be gone after SIGKILL.

@@ -190,7 +190,7 @@ def _context(classes: object) -> dict[str, Any]:
     section = {
         portable.ABSENT_SECTION: classes,
         "identity_policy": policy,
-        **dict.fromkeys(portable.RECORDED_PORTS, {}),
+        **dict.fromkeys(portable.REQUIRED, {}),
     }
     return {**HERE.model_dump(mode="json"), portable.JOB: section}
 
@@ -224,7 +224,6 @@ def _carry() -> Any:  # noqa: ANN401 - a JobCarry
         code_license=None,
         context=HERE,
         run=UNLICENSED_OK,
-        used=(),
         attempt="a",
         decoder=None,
         store=Path(),

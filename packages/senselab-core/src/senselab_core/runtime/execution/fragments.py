@@ -141,7 +141,7 @@ def upstream_ref(
     Raises:
         ValueError: the result failed, or records no such port or element.
     """
-    if ref.entry is None or ref.output_identity is None or port not in ref.port_identities:
+    if ref.entry is None or ref.output_identity is None or ref.lineage is None or port not in ref.port_identities:
         raise ValueError(f"result {ref.key_digest} records no output port {port!r}")
     if item is None:
         whole = ref.port(port)
@@ -152,6 +152,7 @@ def upstream_ref(
     return UpstreamRef(
         entry=ref.entry,
         outputs=ref.output_identity,
+        lineage=ref.lineage,
         port=port,
         item=item,
         port_identity=identity,

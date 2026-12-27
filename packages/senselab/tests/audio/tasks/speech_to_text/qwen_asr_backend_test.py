@@ -25,7 +25,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_core.testing.workers import RealWorkers, fake_parameters, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -223,6 +223,8 @@ class _Fakes:
         fakes = self
 
         class Module:
+            parameters = staticmethod(fake_parameters)
+
             device = "unset"
             dtype = None
 
@@ -296,7 +298,9 @@ def fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Fakes:
 @pytest.mark.logic
 def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(fakes: _Fakes) -> None:
     """The library gets the downloaded snapshot's path, never the repository id, at the pinned commit in float32."""
-    state = qa.load({"model": {"source": "hf", "id": PASKETTI_WORD, "identity": COMMIT}, "device": "cpu"})
+    state = qa.load(
+        {"model": {"source": "hf", "id": PASKETTI_WORD, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     assert fakes.calls[:2] == [
         ("download", PASKETTI_WORD, COMMIT),
         ("asr", str(fakes.tmp_path / "drivendata--pasketti-word"), "torch.float32", qa.BATCH_SIZE),
@@ -307,7 +311,9 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(fakes:
 @pytest.mark.logic
 def test_the_aligner_loads_at_its_pinned_commit_only_when_times_are_asked_for(fakes: _Fakes) -> None:
     """`none` builds no aligner; the first timed item builds it once, from the snapshot of the pinned commit."""
-    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = qa.load(
+        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     qa.handle(state, [_item("a", _tone())], {**PARAMS, "timestamps": "none"})
     assert not [c for c in fakes.calls if c[0] == "aligner"]
     qa.handle(state, [_item("a", _tone()), _item("b", _tone())], PARAMS)
@@ -322,7 +328,9 @@ def test_the_aligner_loads_at_its_pinned_commit_only_when_times_are_asked_for(fa
 @pytest.mark.logic
 def test_the_step_of_the_times_is_the_loaded_aligners(fakes: _Fakes) -> None:
     """The transcript's grid is the aligner's `timestamp_segment_time`, not a constant of the worker."""
-    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = qa.load(
+        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     state.model.aligner().timestamp_segment_time = 40.0
     [result] = qa.handle(state, [_item("a", _tone())], PARAMS)
     assert result["outputs"]["transcript"]["time_step_ns"] == 40_000_000
@@ -332,7 +340,9 @@ def test_the_step_of_the_times_is_the_loaded_aligners(fakes: _Fakes) -> None:
 @pytest.mark.logic
 def test_an_answer_that_reaches_the_token_limit_without_an_end_token_is_a_content_fault(fakes: _Fakes) -> None:
     """Generation to `max_new_tokens` with no end token cut the text off: a fault; one that ends is not."""
-    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = qa.load(
+        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
     fakes.answer = numpy.array([[0, 0, 1, 2]])
     [cut] = qa.handle(state, [_item("a", _tone())], params)
@@ -480,14 +490,16 @@ def test_declared_aligner_step_and_languages_are_the_pinned_models(real_worker: 
 @pytest.mark.logic
 def test_the_library_is_asked_for_one_chunk_at_a_time(fakes: _Fakes) -> None:
     """Chunks and aligned pieces of an item go through the library one by one, so memory is bounded by a chunk."""
-    qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"})
     assert [c for c in fakes.calls if c[0] == "asr"][0][3] == qa.BATCH_SIZE == 1
 
 
 @pytest.mark.logic
 def test_a_cut_off_row_of_a_batch_fails_the_item_whichever_row_it_is(fakes: _Fakes) -> None:
     """Rows 0 and 1 end (the pad is an end token, so row 1 is padded with it); row 2 reaches the limit: a fault."""
-    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = qa.load(
+        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
     fakes.answer = numpy.array([[0, 0, 1, 9], [0, 0, 9, 9], [0, 0, 1, 2]])
     [result] = qa.handle(state, [_item("a", _tone())], params)
@@ -503,7 +515,9 @@ def test_a_cut_off_row_of_a_batch_fails_the_item_whichever_row_it_is(fakes: _Fak
 @pytest.mark.logic
 def test_a_cut_off_in_an_earlier_call_is_not_forgotten_by_a_later_one(fakes: _Fakes) -> None:
     """An item generated in two calls (chunks), the first cut off and the second not, is cut off."""
-    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = qa.load(
+        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
     fakes.chunks = 2
     fakes.answers = [numpy.array([[0, 0, 1, 2]]), numpy.array([[0, 0, 1, 9]])]

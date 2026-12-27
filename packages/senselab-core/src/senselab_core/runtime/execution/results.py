@@ -4,8 +4,10 @@
 `over` key, or once.
 """
 
+import functools
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from senselab_core.kernel.dataset import Record
@@ -29,7 +31,10 @@ from senselab_core.runtime.execution.outputs import served_form
 from senselab_core.runtime.planner import Plan
 
 if TYPE_CHECKING:
+    from senselab_core.runtime.execution.ancestry import Lineage
+    from senselab_core.runtime.execution.portable import StoredContexts
     from senselab_core.runtime.execution.run import Run
+    from senselab_core.runtime.execution.run_lineage import RunLineage
 
 
 class MissingExtra(ImportError, Refused):
@@ -98,7 +103,7 @@ class ResultSet:
     is the `Run` they belong to, if any.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - what a run gave, by how it is scoped
         self,
         entries: Sequence[Entry],
         shared: Mapping[str, "Given | Callable[[], Given]"] | None = None,
@@ -106,14 +111,16 @@ class ResultSet:
         *,
         once_failed: Sequence[tuple[OnceJob, FaultRecord]] = (),
         run: "Run | None" = None,
+        traced: "Callable[[str, _Scope], Lineage] | None" = None,
     ) -> None:
-        """Hold `entries` in the order given."""
+        """Hold `entries` in the order given; `traced` gives the lineage of a graph output in a scope."""
         self._entries = list(entries)
         self._shared = dict(shared or {})
         self._groups = {key: list(held) for key, (_, held) in (groups or {}).items()}
         self._grouped = {name: key for key, (names, _) in (groups or {}).items() for name in names}
         self._once_failed = list(once_failed)
         self.run = run
+        self._traced = traced
 
     def _given(self, index: int) -> Item:
         record, held = self._entries[index]
@@ -171,6 +178,32 @@ class ResultSet:
         held = [(r.id, o) for r, o in self] if key is None else [(g.value, o) for g, o in self.groups[key]]
         return {name: o.outputs[port] if isinstance(o, Output) else o for name, o in held}
 
+    def lineage(self, output: str, of: str | None = None) -> "Lineage":
+        """Return what made graph output `output`, back to the run's inputs; print it to read.
+
+        `of` is the id of the record or, for an output of a grouped node, the value of the group; it is left out for
+        an output that is made once for the run (`shared`). Each value is followed to the job of this run that gave it,
+        whichever run stored its entry; where an entry was first made from something else of equal content, that is
+        given beside it (`EntryNode.first_inputs`). For an absent output it is the lineage of the entry that stored the
+        absence. It is read from the run's provenance and the recorded contexts of its store, with no output opened.
+
+        Raises:
+            LookupError: there is no such output or `of`, it gave nothing, or the results are not of a run on disk.
+            FileNotFoundError: the store is gone.
+            OSError, ValueError: an entry exists and its context cannot be read.
+        """
+        if self._traced is None:
+            raise LookupError("these results are not of a run on disk, which holds the lineage")
+        if output in self._shared:
+            if of is not None:
+                raise LookupError(f"output {output!r} is made once for the run; ask for it without {of!r}")
+            return self._traced(output, _Scope())
+        key = self._grouped.get(output)
+        names = [r.id for r, _ in self._entries] if key is None else [g.value for g, _ in self._groups[key]]
+        if of not in names:
+            raise LookupError(f"output {output!r} has no {key or 'record'} {of!r}; it has {names[:SHOWN]}")
+        return self._traced(output, _Scope(names.index(of), key))
+
     def to_frame(self) -> Any:  # noqa: ANN401 - a pandas DataFrame
         """Return a data frame of the records: an `id` column, a column per output, `fault` and `not_run` columns.
 
@@ -200,7 +233,7 @@ class ResultSet:
         return pandas.DataFrame(columns, index=index)
 
 
-_Pattern = tuple[int | None, ...]
+Pattern = tuple[int | None, ...]
 """A job's element, None for an index any job matches."""
 
 Reader = Callable[[EntryAddress, str], "Mapping[str, object] | None"]
@@ -227,12 +260,17 @@ def _parents(graph: LeafGraph) -> dict[str, set[str]]:
     return parents
 
 
-class _Reader:
+def _matches(pattern: Pattern, element: tuple[int, ...]) -> bool:
+    return all(want is None or want == at for want, at in zip(pattern, element, strict=False))
+
+
+class JobReader:
     """Reads the graph outputs of one record, one group or the run from the terminal event of each job."""
 
     def __init__(
         self, graph: LeafGraph, events: Sequence[Event], read: "Reader", groups: Mapping[str, Sequence[Sequence[int]]]
     ) -> None:
+        """Read what `events` says of the jobs of `graph`, grouped as `groups`, and stored outputs with `read`."""
         self.graph = graph
         self.axes = node_splits(graph)
         self.groups = groups
@@ -257,7 +295,7 @@ class _Reader:
             for (node, element), e in sorted(self.latest.items())
             if e.kind == "failed" and e.failure is not None
         ]
-        self.failed_at: dict[tuple[str, _Pattern], list[tuple[tuple[int, ...], FaultRecord]]] = {}
+        self.failed_at: dict[tuple[str, Pattern], list[tuple[tuple[int, ...], FaultRecord]]] = {}
         for node, element, failure in self.failed:
             leaf = round_of(graph, node)[0]
             for at in {(leaf, element[:1]), (leaf, ())}:
@@ -291,7 +329,7 @@ class _Reader:
             return [self.latest.get((node, element))]
         return self.rounds.get((node, element)) or [None]
 
-    def _reads(self, node: str, element: _Pattern) -> Iterator[tuple[str, _Pattern]]:
+    def reads(self, node: str, element: Pattern) -> Iterator[tuple[str, Pattern]]:
         """Return the jobs that job `element` of `node` reads, by edge, route gate or loop round, as patterns.
 
         A pattern holds a job's element with None for each index not fixed: a job run once reads every job of a node.
@@ -313,11 +351,41 @@ class _Reader:
                 heads = rows if over is None else sorted({self.group_of[over][r] for r in rows})
                 yield from ((parent, (h, *tail)) for h in heads)
 
-    def _failure(self, node: str, pattern: _Pattern) -> tuple[tuple[int, ...], FaultRecord] | None:
+    @functools.cached_property
+    def by_node(self) -> Mapping[str, Mapping[tuple[int, ...], Event]]:
+        """The terminal events of each node's jobs by element, in its order; a loop's leaf has each one's last round."""
+        found: dict[str, dict[tuple[int, ...], Event]] = {}
+        jobs = [(round_of(self.graph, node), node, element, e) for (node, element), e in self.latest.items()]
+        for (leaf, k), node, element, event in sorted(jobs, key=lambda j: (j[2], j[0][1] or 0)):
+            found.setdefault(node, {})[element] = event
+            if k is not None:
+                found.setdefault(leaf, {})[element] = event
+        return found
+
+    def matching(self, node: str, pattern: Pattern) -> Sequence[Event]:
+        """Return the terminal events of `node`'s jobs that `pattern` matches, by element.
+
+        `node` is a leaf or a round's; a leaf of a loop gives each element's last round.
+        """
+        held = self.by_node.get(node, {})
+        fixed = tuple(at for at in pattern if at is not None)
+        if len(fixed) == len(pattern):
+            return [held[fixed]] if fixed in held else []
+        return [event for element, event in held.items() if _matches(pattern, element)]
+
+    def records(self, node: str, element: tuple[int, ...]) -> Sequence[int] | None:
+        """Return the rows of the records job `element` of `node` runs for, None when it runs once for the run."""
+        axes = self._splits(node)
+        key = group_key(axes)
+        if key is not None:
+            return self.groups[key][element[0]]
+        return element[:1] if axes[:1] == (INPUT,) else None
+
+    def _failure(self, node: str, pattern: Pattern) -> tuple[tuple[int, ...], FaultRecord] | None:
         """Return the first failed job of `node`, by element, that `pattern` matches."""
         head = pattern[:1] if pattern[:1] != (None,) else ()
         for element, failure in self.failed_at.get((node, head), []):
-            if all(want is None or want == at for want, at in zip(pattern, element, strict=False)):
+            if _matches(pattern, element):
                 return element, failure
         return None
 
@@ -327,10 +395,10 @@ class _Reader:
         Upstream jobs are searched breadth first; among the failed ones at one distance, the first in graph order and
         then by element is named.
         """
-        level: list[tuple[str, _Pattern]] = [(round_of(self.graph, node)[0], element)]
+        level: list[tuple[str, Pattern]] = [(round_of(self.graph, node)[0], element)]
         seen = set(level)
         while level:
-            reached = (read for job in level for read in self._reads(*job))
+            reached = (read for job in level for read in self.reads(*job))
             level = [read for read in dict.fromkeys(reached) if read not in seen]
             seen.update(level)
             failed = [(self.position[n], *found) for n, pattern in level if (found := self._failure(n, pattern))]
@@ -348,6 +416,10 @@ class _Reader:
             return NotRun("blocked", None if event.job is None else self._because(event.job.node, event.job.element))
         return NotRun("cancelled") if event.kind == "cancelled" else None
 
+    def ended(self, name: str, scope: _Scope) -> Event | None:
+        """Return the terminal event of the job that gives graph output `name` of `scope`, None when it has none."""
+        return self.latest.get((split(self.graph.outputs[name])[0], () if scope.row is None else (scope.row,)))
+
     def gave(self, name: str, scope: _Scope) -> tuple[EntryAddress | None, str | None, object] | Given:
         """Return graph output `name` of `scope` as (entry, output identity, value), or why it is not.
 
@@ -355,14 +427,14 @@ class _Reader:
         the run and each list item on its own (the event's `port_frames` and `element_frames`), so twins that share an
         entry are each served on their own clocks.
         """
-        node, port = split(self.graph.outputs[name])
-        event = self.latest.get((node, () if scope.row is None else (scope.row,)))
+        port, event = split(self.graph.outputs[name])[1], self.ended(name, scope)
         stopped = self._stopped(event)
         if stopped is not None:
             return stopped
         if event is not None and event.kind == "absent" and event.absent is not None:
             return None, None, event.absent
-        assert event is not None and event.entry is not None and event.output is not None
+        assert event is not None and event.job is not None and event.entry is not None and event.output is not None
+        node = event.job.node
         wanted = (event.entry, event.output)
         if wanted not in self.held:
             self.held[wanted] = self.read(*wanted)
@@ -403,9 +475,36 @@ class _Reader:
         return Output(values, entries, identities, ended)
 
 
-def _later(reader: _Reader, names: Sequence[str], scope: _Scope) -> Callable[[], Given]:
+def _later(reader: JobReader, names: Sequence[str], scope: _Scope) -> Callable[[], Given]:
     """Return a read of graph outputs `names` of `scope`, to be made when the result is asked for."""
     return lambda: reader.collect(names, scope)
+
+
+SHOWN = 5
+"""The most record ids an error names."""
+
+
+def _tracer(placed: Plan, reader: JobReader, run: "Run") -> "Callable[[str, _Scope], Lineage]":
+    """Return what gives the lineage of an output of `run`, its provenance read once, when first asked."""
+
+    @functools.cache
+    def opened() -> "tuple[RunLineage, StoredContexts]":
+        from senselab_core.runtime.execution.portable import (  # noqa: PLC0415 - needs pydra
+            StoredContexts,
+            reading_store,
+        )
+        from senselab_core.runtime.execution.run_lineage import RunLineage  # noqa: PLC0415 - as above
+
+        return RunLineage(placed, reader, run.run_dir), StoredContexts(reading_store(Path(run.store().path)))
+
+    def traced(name: str, scope: _Scope) -> "Lineage":
+        event = reader.ended(name, scope)
+        if event is None or event.kind in ("failed", "blocked", "cancelled"):
+            raise LookupError(f"output {name!r} was not made: {'it did not run' if event is None else event.kind}")
+        lineage, contexts = opened()
+        return lineage.of(event, contexts)
+
+    return traced
 
 
 def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run | None" = None) -> ResultSet:
@@ -414,7 +513,7 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     A graph output is read per record, per group of its node's key or once, as its node runs.
     """
     graph, rows, grouping = placed.graph, placed.manifest.rows, placed.groups
-    reader = _Reader(graph, events, read, grouping)
+    reader = JobReader(graph, events, read, grouping)
     named: dict[_Scope, list[str]] = {}
     for name in sorted(graph.outputs):
         named.setdefault(reader.kind(split(graph.outputs[name])[0]), []).append(name)
@@ -437,4 +536,5 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
         for key, found in grouping.items()
     }
     once = [(OnceJob(node, element), fault) for node, element, fault in reader.failed if reader.kind(node) == _Scope()]
-    return ResultSet(entries, shared, groups, once_failed=once, run=run)
+    traced = None if run is None else _tracer(placed, reader, run)
+    return ResultSet(entries, shared, groups, once_failed=once, run=run, traced=traced)

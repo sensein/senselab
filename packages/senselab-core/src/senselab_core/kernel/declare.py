@@ -1,4 +1,4 @@
-"""Task and backend declarations, the registry that holds them, their JSON Schema, and the identity of a call.
+"""Task and backend declarations, the registry that holds them, and the identity of a call.
 
 Declarations only: no graph, planner or execution (ADR-001).
 """
@@ -24,12 +24,12 @@ from pydantic import (
     model_validator,
 )
 from pydantic.fields import FieldInfo
-from pydantic.json_schema import GenerateJsonSchema
 from senselab_worker.faults import ContentFault
 
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
 from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
+from senselab_core.kernel._precision import check_declared
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
 from senselab_core.kernel.embedding_purposes import EmbeddingPurpose, check_purpose
@@ -638,7 +638,12 @@ class BackendSpec(Frozen):
     must have for it to run (`None` where it declares none), unless its params need another
     (`BackendParams.needed_device_memory`): placement refuses a host none of whose cards has that much.
     `launch_variables` are environment variables its worker's process is started with, over the profile's
-    (`launch.worker_variables`), and so enter the worker's launch digest. `embedding_purpose`: see `embedding_purposes`.
+    (`launch.worker_variables`), and so enter the worker's launch digest. `precision` is the torch dtype it runs a
+    model in, by device kind, one for each of `devices` (empty for a backend without a model), and on CUDA where
+    float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
+    library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
+    records of the model, `precision` being the dtype they compute in.
+    `embedding_purpose`: see `embedding_purposes`.
     """
 
     task: NonEmptyStr
@@ -668,7 +673,14 @@ class BackendSpec(Frozen):
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
     device_memory_bytes: int | None = Field(default=None, gt=0)
+    precision: StrMap = FrozenMapping({})
+    recorded_precision: bool = False
     embedding_purpose: EmbeddingPurpose = "not-known"
+
+    @model_validator(mode="after")
+    def _check_precision(self) -> "BackendSpec":
+        check_declared(self.precision, self.devices, bool(self.models or self.recorded_precision))
+        return self
 
     @field_validator("launch_variables")
     @classmethod
@@ -1090,60 +1102,6 @@ def declare_module(registry: Registry, module: types.ModuleType) -> None:
     for spec in specs:
         if isinstance(spec, BackendSpec):
             registry.add_backend(spec, module.__name__)
-
-
-SCHEMA_DIALECT: str = GenerateJsonSchema.schema_dialect
-"""The JSON Schema dialect of every generated schema: 2020-12."""
-
-
-def json_schema(spec: TaskSpec, registry: Registry = REGISTRY) -> dict[str, Any]:
-    """Return the JSON Schemas of `spec`'s inputs, params, outputs and each of its backends' params in `registry`.
-
-    The result maps `inputs`, `params` and `outputs` to a schema each, and `backend_params` to a
-    mapping of backend name to schema. Every schema names `SCHEMA_DIALECT` in `$schema`. A port's
-    schema is titled by its kernel type name; its value's encoding is that type's format. A block's settings are
-    optional, as a call gives only those that change, except in a block given whole.
-
-    Raises:
-        UnknownTask: if `spec` is not declared in `registry`.
-    """
-    return {
-        "inputs": _ports_schema(f"{spec.name} inputs", spec.inputs),
-        "params": _model_schema(spec.params),
-        "backend_params": {b.name: _model_schema(b.params) for b in registry.backends(spec.name)},
-        "outputs": _ports_schema(f"{spec.name} outputs", spec.outputs),
-    }
-
-
-def _model_schema(model: type[BaseModel]) -> dict[str, Any]:
-    schema = model.model_json_schema()
-    for name in blocks(model):
-        schema["properties"][name] = _partial(schema["properties"][name], schema["$defs"])
-    return {"$schema": SCHEMA_DIALECT, **schema}
-
-
-def _partial(schema: Mapping[str, Any], defs: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the `schema` of a block with nothing required in it at any depth, but in a block given whole."""
-    if schema.get(WHOLE_KEY):
-        return dict(schema)
-    ref = schema.get("$ref", "").rpartition("/")[2]
-    out = {k: v for k, v in {**defs.get(ref, {}), **schema}.items() if k not in {"$ref", "required"}}
-    if "properties" in out:
-        out["properties"] = {n: _partial(p, defs) for n, p in out["properties"].items()}
-    if isinstance(out.get("additionalProperties"), Mapping):
-        out["additionalProperties"] = _partial(out["additionalProperties"], defs)
-    return out
-
-
-def _ports_schema(title: str, ports: Mapping[str, str]) -> dict[str, Any]:
-    return {
-        "$schema": SCHEMA_DIALECT,
-        "title": title,
-        "type": "object",
-        "properties": {port: {"title": t} for port, t in ports.items()},
-        "required": sorted(ports),
-        "additionalProperties": False,
-    }
 
 
 def call_identity(  # noqa: PLR0913 - keyword-only, one argument per identity component

@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
@@ -47,7 +48,7 @@ COLUMNS = {
     **dict.fromkeys((*(e.lower() for e in EMOTIONS), "valence", "arousal", *ACTION_UNITS), "1"),
 }
 """The columns of `affect` and their units."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 def check_names(emotions: Sequence[str], action_units: Sequence[str]) -> None:
@@ -99,11 +100,14 @@ class StubModel:
 class Detector:
     """py-feat's `Detectorv2`: RetinaFace and the multitask model at their pinned commits, with no identity model."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Fetch the weights of `model` (`id`, `identity` a 40-hex commit) and of `DETECTOR`, and load them.
 
         py-feat's own constructor fetches its weights by ref and loads an identity model, so its parts are put
         together here.
+
+        Raises:
+            PrecisionMismatch: either model is not in `dtype`.
         """
         import huggingface_hub  # noqa: PLC0415 - loads with the model
         import torch  # noqa: I001, PLC0415 - its OpenMP runtime loads before the one feat's xgboost brings
@@ -124,6 +128,8 @@ class Detector:
         built.face_detector.net.load_state_dict(load_file(faces), strict=True)
         built.face_detector.net.to(on).eval()
         built.multitask = MultitaskModel(device=on, weights_path=weights, amp=False)
+        check_module(built.face_detector.net, dtype, DETECTOR["id"])
+        check_module(built.multitask.model, dtype, str(model["id"]))
         built.identity_detector = None
         built._idx68 = _DLIB68_IDX.to(on)
         built.info = {"face_model": "retinaface", "multitask_model": "face_multitask_v2", "identity_model": None}
@@ -158,7 +164,7 @@ class State:
 
 
 def load(init: dict[str, Any]) -> State:
-    """Return the worker's state from `init`: `model`, a pinned hub model, and `device`, or `"stub": True`.
+    """Return the worker's state from `init`: `model`, a pinned hub model, `device` and `dtype`, or `"stub": True`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
@@ -166,7 +172,7 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "pyfeat")
     if model is None:
         return State(StubModel(), StubFrames())
-    return State(Detector(model, str(init["device"])), PyAvFrames())
+    return State(Detector(model, str(init["device"]), str(init["dtype"])), PyAvFrames())
 
 
 class _Batches:

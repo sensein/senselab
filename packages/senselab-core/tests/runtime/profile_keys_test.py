@@ -257,6 +257,7 @@ def test_the_vllm_keys_bound_startup_the_poll_the_health_read_the_stop_and_the_r
     settings = {
         "max_model_len": 4096,
         "max_num_seqs": 4,
+        "dtype": "bfloat16",
         "device_memory_bytes": 40 * 2**30,
         "unbudgeted_bytes": 2 * 2**30,
         "kv_cache_dtype": "auto",

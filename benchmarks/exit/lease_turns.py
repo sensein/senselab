@@ -52,6 +52,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         settings=profile.envs,
         lease=profile.lease,
         device="cpu",
+        try_s=None,
         uv=Uv((sys.executable, str(args.uv))),
         network=profile.network,
     )

@@ -85,6 +85,7 @@ def test_replaced_entry_mismatch_is_infrastructure() -> None:
         key_digest=ENTRY.checksum,
         entry=ENTRY,
         output_identity="output:" + "2" * 64,
+        lineage="9" * 64,
         port_identities={"segments": "content:" + "3" * 64},
         port_hashers={"segments": EXACT_SLICE},
         element_identities={"segments": identities},

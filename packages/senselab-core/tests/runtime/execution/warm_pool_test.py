@@ -226,6 +226,7 @@ def planted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("SENSELAB_TEST_LOADS", str(tmp_path / "loads"))
     monkeypatch.setenv("SENSELAB_TEST_OOM_LOADS", str(tmp_path / "oom"))
     monkeypatch.setenv("SENSELAB_TEST_BROKEN", str(tmp_path / "broken"))
+    monkeypatch.setenv("SENSELAB_TEST_REFUSED", str(tmp_path / "refused"))
     backends = str(Path(__file__).parents[1])
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([backends, *filter(None, [os.environ.get("PYTHONPATH")])]))
     return tmp_path
@@ -534,6 +535,24 @@ def test_a_license_refusal_fails_every_job_and_is_not_raised(tmp_path: Path, pla
     assert status.done
     assert [f.type for f in failed if f is not None] == ["LicenseRefused", "LicenseRefused"]
     assert _loads(tmp_path) == 0
+
+
+@pytest.mark.parametrize("step", ["load", "call"])
+def test_a_model_refused_for_its_precision_fails_each_job_and_is_neither_retried_nor_built_again(
+    tmp_path: Path, planted: Path, step: str
+) -> None:
+    """Every job fails with the refusal, a content fault, after one build and one refusal."""
+    (tmp_path / "refused").write_text(f"{step}\n")
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path) as (session, _):
+        placed, values = planned(TASK, PROFILE, ["a", "b", "c"])
+        run = start(placed, session, values=values)
+        assert run.wait(timeout=120).done
+    failed = [e.failure for e in read_events(run.run_dir) if e.kind == "failed" and e.failure is not None]
+    assert [(f.type, f.fault, f.message) for f in failed] == [
+        ("PrecisionMismatch", "content", "planted: use another model")
+    ] * 3
+    assert _loads(tmp_path) == 1
+    assert (tmp_path / "refused").read_text().split() == [step, "refused"]
 
 
 def test_a_cancelled_run_withdraws_its_unstarted_jobs(

@@ -178,7 +178,9 @@ def test_the_model_and_its_extractor_load_at_the_commit_in_float32(monkeypatch: 
 
     monkeypatch.setattr(transformers.AutoModel, "from_pretrained", model_from)
     monkeypatch.setattr(transformers.AutoFeatureExtractor, "from_pretrained", extractor_from)
-    state = tf.load({"model": {"source": "hf", "id": "org/model", "identity": commit}, "device": "cpu"})
+    state = tf.load(
+        {"model": {"source": "hf", "id": "org/model", "identity": commit}, "device": "cpu", "dtype": "float32"}
+    )
     assert seen["model"] == ("org/model", {"revision": commit, "dtype": torch.float32})
     assert seen["extractor"] == ("org/model", {"revision": commit})
     assert state.space == f"org/model@{commit}"
@@ -233,21 +235,19 @@ def test_the_forward_runs_without_tf32_whatever_the_process_holds(build: Any) ->
     """With TF32 on in the process, every forward of `states` sees it off, and the process is as it was after."""
     encoder, seen = build(), []
     backends = torch.backends
-    saved = (backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+
+    def flags() -> tuple[bool, bool]:
+        return backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32
+
+    saved = flags()
     backends.cudnn.allow_tf32 = backends.cuda.matmul.allow_tf32 = True
-    torch.set_float32_matmul_precision("high")
     try:
-        encoder.model.register_forward_pre_hook(
-            lambda *_: seen.append(
-                (backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
-            )
-        )
+        encoder.model.register_forward_pre_hook(lambda *_: seen.append(flags()))
         encoder.states(_samples(1.0))
-        after = (backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32, torch.get_float32_matmul_precision())
+        after = flags()
     finally:
-        backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32 = saved[0], saved[1]
-        torch.set_float32_matmul_precision(saved[2])
-    assert seen == [(False, False, "highest")] and after == (True, True, "high")
+        backends.cudnn.allow_tf32, backends.cuda.matmul.allow_tf32 = saved
+    assert seen == [(False, False)] and after == (True, True)
 
 
 @pytest.mark.logic
@@ -379,6 +379,7 @@ def _state(build: Any) -> State:  # noqa: ANN401 - a tiny-encoder factory
 
 
 def _one(state: State, audio: Audio, **params: Any) -> dict[str, Any]:  # noqa: ANN401 - a task param
+    result: dict[str, Any]
     [result] = tf.handle(state, [_item("a", audio)], {**PARAMS, **params})
     return result
 

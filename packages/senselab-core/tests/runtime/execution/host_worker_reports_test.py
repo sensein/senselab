@@ -92,7 +92,7 @@ class _Server:
 def _consume(server: _Server) -> list[tuple[int | None, bool]]:
     task = scoring("host_reports_test.served")
     spec = registry(task, worker="backends.served_backend_fixture").backends(task.name)[0]
-    init = {"device": "cpu", "dtype": "default", "model": {"source": "hf", "id": "org/m", "identity": "c" * 40}}
+    init = {"device": "cpu", "dtype": "float32", "model": {"source": "hf", "id": "org/m", "identity": "c" * 40}}
     return _asks(server_worker(spec, init, server))
 
 

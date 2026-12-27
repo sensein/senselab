@@ -16,6 +16,7 @@ pytestmark = [pytest.mark.limits, pytest.mark.gpu, pytest.mark.model, pytest.mar
 DATA = Path(__file__).parents[4] / "packages/senselab/src/senselab/data"
 SETTINGS = {
     "max_model_len": 4096,
+    "dtype": "bfloat16",
     "max_num_seqs": 2,
     "device_memory_bytes": 40 * 2**30,
     "unbudgeted_bytes": 2 * 2**30,
@@ -40,6 +41,7 @@ def test_vllm_server_attests_the_pii_model_and_a_restart_with_new_config_changes
         settings=profile.envs,
         lease=profile.lease,
         device="cuda",
+        try_s=profile.worker.hello_s,
     )
     entry = Catalogue.load(DATA / "catalogue.yaml").default("text.pii_spans")
     model = ResolvedModel(ref=ModelRef(source="hf", id=entry.id, ref=entry.revision), identity=entry.revision)

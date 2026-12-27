@@ -106,6 +106,7 @@ def test_a_lone_clip_on_a_port_is_keyed_by_its_recorded_span() -> None:
         key_digest=ENTRY.checksum,
         entry=ENTRY,
         output_identity="output:" + "5" * 64,
+        lineage="9" * 64,
         port_identities={"clip": FRAMES},
         port_hashers={"clip": EXACT_SLICE},
         port_spans_ns={"clip": (20, 30)},
@@ -122,6 +123,7 @@ def test_a_result_hands_each_element_its_span() -> None:
         "key_digest": ENTRY.checksum,
         "entry": ENTRY,
         "output_identity": "output:" + "5" * 64,
+        "lineage": "9" * 64,
         "element_identities": {"clips": (FRAMES, FRAMES)},
         "element_hashers": {"clips": (EXACT_SLICE, EXACT_SLICE)},
     }
@@ -157,12 +159,12 @@ def test_an_entry_recorded_without_spans_is_a_miss_that_runs_again(tmp_path: Pat
         portable.IDENTITY_POLICY: {"slice": policy_slice(run.identity_policy.types)},
         portable.ABSENT_SECTION: [],
     }
-    whole = {**current, **{k: {} for k in portable.RECORDED_PORTS}}
+    whole = {**current, **{k: {} for k in portable.REQUIRED}}
     stale = {k: v for k, v in whole.items() if k not in (portable.ELEMENT_SPANS, portable.PORT_SPANS)}
     assert not portable.unrecorded({portable.JOB: whole})
     assert hook.decide(_Candidate(store.path, {portable.JOB: stale}), run, "k", None) == _reuse.Verdict.REPLACE
     with pytest.raises(ValueError, match="span"):
-        portable.recorded_ports({portable.JOB: {k: {} for k in portable.RECORDED_PORTS if k != portable.ELEMENT_SPANS}})
+        portable.recorded_sections({portable.JOB: {k: {} for k in portable.REQUIRED if k != portable.ELEMENT_SPANS}})
 
 
 def test_only_a_video_input_is_keyed_by_its_span() -> None:

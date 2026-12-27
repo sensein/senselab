@@ -28,7 +28,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, mit_lock_records, run_alone
+from senselab_core.testing.workers import RealWorkers, fake_parameters, mit_lock_records, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -204,6 +204,7 @@ def test_the_model_and_each_adapter_load_from_the_snapshot_of_the_pinned_commit(
 
     class Module:
         config = types.SimpleNamespace(conv_stride=(5, 2, 2, 2, 2, 2, 4))
+        parameters = staticmethod(fake_parameters)
 
         def to(self, device: str) -> "Module":
             calls.append(("to", device))
@@ -243,7 +244,9 @@ def test_the_model_and_each_adapter_load_from_the_snapshot_of_the_pinned_commit(
     monkeypatch.setitem(
         sys.modules, "transformers", types.SimpleNamespace(Wav2Vec2ForCTC=Model, Wav2Vec2CTCTokenizer=Tokenizer)
     )
-    state = mms.load({"model": {"source": "hf", "id": mms.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = mms.load(
+        {"model": {"source": "hf", "id": mms.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     assert calls[:3] == [
         ("download", mms.MODEL_ID, COMMIT, ()),
         ("model", str(tmp_path), "torch.float32"),
