@@ -34,16 +34,13 @@ transcript = sl.audio.speech_to_text(audio, language="en").outputs["transcript"]
 
 ## Many recordings
 
-List the files of a folder as records and run a pipeline over them. It mixes each recording to mono and resamples it
+`sl.Dataset.files` takes the sound files of a folder at all levels, and a pipeline runs over them. It mixes each recording to mono and resamples it
 to 16 kHz before `audio.diarize`, so stereo and 44.1 kHz files work:
 
 ```python
-from pathlib import Path
-
 import senselab as sl
 
-files = sorted(Path("recordings").glob("*.wav"))
-dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"audio": str(p)}} for p in files])
+dataset = sl.Dataset.files("recordings")
 
 pipeline = sl.Pipeline("who_speaks")
 audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
@@ -54,10 +51,17 @@ pipeline.output(turns=turns.out.turns)
 results = sl.run(pipeline, dataset)
 ```
 
+It takes a pattern (`"recordings/**/*.wav"`) or a list of files too, and `kind="video"` takes videos. A file is known by
+its content, so a text file or a picture beside the recordings does no harm. A message says how many files were taken
+and left out, and `dataset.ignored` names the ones left out. If a sound file cannot be opened, the run is refused and
+names it; `sl.run(pipeline, dataset, allow_ignored=True)` goes on without it. Sound in M4A, as phones record it, is not
+read directly yet ([#1051](https://github.com/sensein/senselab/issues/1051)): take it with `kind="video"`, and
+`multimodal.demux` gives the sound.
+
 A tree laid out like [BIDS](https://bids.neuroimaging.io), such as `study/sub-01/audio/sub-01_task-read_audio.wav`,
-needs no list: `sl.Dataset.layout(Path("study"))` reads it, with each file's subject and task. It reads only that
+has its own reader: `sl.Dataset.layout(Path("study"))` gives each file its subject and task. It reads only that
 shape (`sub-<label>/`, an optional `ses-<label>/`, a datatype folder, then `key-value_suffix.ext`), so a plain folder
-gives no records. The file's suffix (`_audio`, `_video`) names the input, and only `.wav` and `.flac` are read unless
+is refused. The file's suffix (`_audio`, `_video`) names the input, and only `.wav` and `.flac` are read unless
 you pass `extensions=`, such as `extensions=(".mp4",)` for video.
 
 ## Reading the results
@@ -76,14 +80,12 @@ either: its record has an `Absent` output with the cause `unreadable`, and a gro
 ```python
 import csv
 from collections.abc import Mapping
-from pathlib import Path
 
 from senselab_core.kernel.wire import from_wire_form
 
 import senselab as sl
 
-files = sorted(Path("recordings").glob("*.wav"))
-dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"audio": str(p)}} for p in files])
+dataset = sl.Dataset.files("recordings")
 
 pipeline = sl.Pipeline("who_speaks")
 audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
