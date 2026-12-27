@@ -6,7 +6,7 @@
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal
 
-from senselab_core.kernel.results import Embedding, LayerEmbeddings
+from senselab_core.kernel.results import Embedding, EmbeddingRows, LayerEmbeddings
 
 if TYPE_CHECKING:
     from senselab_core.kernel.declare import BackendSpec, TaskSpec
@@ -16,9 +16,9 @@ EmbeddingPurpose = Literal["tells-people-apart", "other", "not-known"]
 
 
 def gives_embeddings(outputs: Mapping[str, str]) -> bool:
-    """Whether one of the port types `outputs` is of embeddings: one, a list of them or those of a model's layers."""
+    """Whether one of the port types `outputs` is of embeddings: one, a list or rows of them, or a model's layers."""
     kinds = {kind.removeprefix("list[").removesuffix("]") for kind in outputs.values()}
-    return not kinds.isdisjoint({Embedding.__name__, LayerEmbeddings.__name__})
+    return not kinds.isdisjoint({Embedding.__name__, EmbeddingRows.__name__, LayerEmbeddings.__name__})
 
 
 def check_purpose(backend: "BackendSpec", task: "TaskSpec") -> None:

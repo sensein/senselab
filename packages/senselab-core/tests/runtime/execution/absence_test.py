@@ -6,12 +6,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import numpy
 import pytest
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, TaskSpec
+from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.identity import NO_EQUIVALENCE, ExecutionContext, ReusePolicy
+from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import wire_form
-from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.call import InputMismatch, RunConfig, bind_input
 from senselab_core.runtime.execution import absence
 from senselab_core.runtime.execution.nodes import PORT
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch, as_stored, decoded, read_port
@@ -40,6 +43,8 @@ CONTENT = (
     "too-long",
     "invalid-reply",
     "not-stated",
+    "no-face",
+    "too-small",
 )
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]
@@ -49,7 +54,7 @@ SPEC = TaskSpec(
     version="1",
     kind="transform",
     inputs={"text": "json"},
-    outputs={"v": "Metric", "many": "list[Metric]", "j": "json"},
+    outputs={"v": "Metric", "many": "list[Metric]", "j": "json", "rows": "EmbeddingRows", "groups": "EmbeddingGroups"},
     params=TaskParams,
 )
 RECORD = {"scheme": "pydra-identity@2", "kind": "python", "inputs": {"text": "senselab_content@1:" + "0" * 64}}
@@ -117,6 +122,53 @@ def test_an_invalid_absence_anywhere_in_the_outputs_is_a_content_fault(outputs: 
     with pytest.raises(OutputTypeMismatch) as caught:
         decoded(SPEC, outputs)
     assert isinstance(caught.value, ContentFault)
+
+
+def _rows(cause: str) -> EmbeddingRows:
+    return EmbeddingRows(vectors=[[1.0, 0.0], [numpy.nan, numpy.nan]], missing=(None, cause), space="s")
+
+
+@pytest.mark.logic
+def test_a_row_without_an_embedding_has_a_content_cause_of_the_vocabulary() -> None:
+    """A row's cause is one an `Absent` may have, of the content alone: from a backend and from a caller."""
+    form = wire_form(_rows("too-small"))
+    assert decoded(SPEC, {"rows": form})["rows"] == _rows("too-small")
+    assert bind_input("rows", "EmbeddingRows", _rows("too-small"))[1] == _rows("too-small")
+    for cause in ("bogus", "resource-unavailable"):
+        with pytest.raises(OutputTypeMismatch, match=f"'{cause}' is not a content cause"):
+            decoded(SPEC, {"rows": wire_form(_rows(cause))})
+        with pytest.raises(InputMismatch, match=f"'{cause}' is not a content cause"):
+            bind_input("rows", "EmbeddingRows", _rows(cause))
+
+
+@pytest.mark.logic
+def test_the_groups_name_an_absent_value_by_a_content_cause_of_the_vocabulary() -> None:
+    """A value the environment could not give now is no value left out, so its cause is refused as a made-up one is."""
+    held = cast(EmbeddingGroups, samples_of(EmbeddingGroups)[0])
+    for cause in ("bogus", "resource-unavailable"):
+        named = held.model_copy(update={"absent_source": numpy.array([9]), "absent_cause": (cause,)})
+        with pytest.raises(OutputTypeMismatch, match=f"'{cause}' is not a content cause"):
+            decoded(SPEC, {"groups": wire_form(named)})
+
+
+@pytest.mark.logic
+def test_outputs_declared_of_the_same_rows_have_as_many() -> None:
+    """Three faces with two embeddings would give a later face another one's time; an absent output is not counted."""
+    spec = SPEC.model_copy(update={"outputs": {"faces": "Intervals", "rows": "EmbeddingRows"}})
+    paired = TaskSpec.model_validate(spec.model_copy(update={"same_rows": ("faces", "rows")}).model_dump())
+
+    def faces(count: int) -> dict[str, Any]:
+        at = numpy.arange(count)
+        found = Intervals(
+            start_ns=at, end_ns=at + 1, label=numpy.array(["face"] * count, dtype=str), clock_id="c", time_step_ns=1
+        )
+        return wire_form(found)
+
+    rows = wire_form(_rows("too-small"))
+    assert set(decoded(paired, {"faces": faces(2), "rows": rows})) == {"faces", "rows"}
+    decoded(paired, {"faces": faces(3), "rows": _form("content", "no-video")})
+    with pytest.raises(OutputTypeMismatch, match=r"faces.*3.*rows.*2"):
+        decoded(paired, {"faces": faces(3), "rows": rows})
 
 
 @pytest.mark.logic
