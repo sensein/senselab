@@ -12,7 +12,7 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     worker=WORKER_MODULE,
     min_input_ns=MIN_INPUT_NS,
     supports={"language": (None, "en")},
-    **{**TRANSFORMERS_HOST, "name": "pasketti-phonetic", "version": "3"},
+    **{**TRANSFORMERS_HOST, "name": "pasketti-phonetic", "version": "4"},
 )
 class PaskettiPhonetic:
     """The child-speech phone recogniser `drivendata/pasketti-phonetic`: IPA words and phones, not the given text.

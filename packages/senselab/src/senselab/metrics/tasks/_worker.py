@@ -33,6 +33,9 @@ HOST_BACKEND: dict[str, Any] = {
 Scorer = Callable[[Mapping[str, Any], Any], Metric]
 """A metric: the item's inputs by port and the validated params, to the `Metric`."""
 
+Notes = Callable[[Mapping[str, Any], Any], list[dict[str, Any]]]
+"""The item's inputs and the params, to the notes that stand beside its metric; it may refuse the item."""
+
 
 def load(init: dict[str, Any]) -> None:
     """Check `init`, which may hold `array_dir`, `device` and `model`; a metric backend holds no state.
@@ -45,10 +48,15 @@ def load(init: dict[str, Any]) -> None:
         raise ValueError(f"a metric backend's init takes only {sorted(_INIT_KEYS)}, got {unknown}")
 
 
-def serve(
-    state: None, items: list[dict[str, Any]], params: dict[str, Any], model: type[BaseModel], score: Scorer
+def serve(  # noqa: PLR0913 - the request, the metric's params model, its scorer and its notes
+    state: None,
+    items: list[dict[str, Any]],
+    params: dict[str, Any],
+    model: type[BaseModel],
+    score: Scorer,
+    notes: Notes = lambda _inputs, _params: [],
 ) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"metric": <metric@2.0 wire form>}}` per item, or its fault."""
+    """Return one `{"outputs": {"metric": <metric@2.0 wire form>}}` per item, with its `notes` if any, or its fault."""
     faults = injected(params)
     validated = model.model_validate({k: v for k, v in without_fault(params).items() if k != "backend_params"})
     results: list[dict[str, Any]] = []
@@ -56,7 +64,9 @@ def serve(
         try:
             raise_injected(item["id"], faults)
             inputs = {port: _kernel(value) for port, value in item["inputs"].items()}
-            results.append({"outputs": {"metric": wire_form(score(inputs, validated))}})
+            said = notes(inputs, validated)
+            outputs = {"metric": wire_form(score(inputs, validated))}
+            results.append({"outputs": outputs, **({"notes": said} if said else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

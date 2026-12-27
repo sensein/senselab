@@ -3937,6 +3937,57 @@ once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
 
+## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
+
+How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
+in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on each side. The pipeline detects a
+language in each; `crisperwhisper` detects in the same ones. A recording gets the label of its likeliest language, the one
+with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
+at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
+nothing, and one given `und` refuses the recording and says what to set.
+
+Squared, because one French window at 0.99 with three quiet ones heard as English at 0.35 is otherwise decoded in English,
+while five English windows at 0.7 still outweigh one Welsh at 0.81. On all recordings measured below, the plain sum gives the
+same label and the same likeliest language; 420 of them have more than one window.
+
+### min_language_probability
+
+0.8, chosen on 2026-12-27 on 63 public recordings (GPU jobs 34829081 and 34830591), and then tried on 3,960 others (GPU job
+34846187), with Whisper large-v3 turbo and CrisperWhisper 2.0 turbo.
+
+The 63 are FLEURS dev in ten languages (en fr ja de es hi zh pt nl ar), each as joined utterances, 20 and 40 dB quieter, with
+pauses of 2 to 50 s, and as pieces of 0.5 to 4 s every 30 s; four AMI headset recordings of 14 to 17 minutes; and nine of the
+examples. Loudness made no difference. Windows with little or no speech give a language at random, mostly English at 0.2 to
+0.5, and Whisper writes words such as "Thank you." in them, so words do not tell them apart; the probability does. None of
+the 63 got a wrong label. At 0.8 five are `und` with Whisper and four with CrisperWhisper: one without speech, Hindi heard as
+Urdu, and pieces under 4 s of Dutch and of Arabic.
+
+The others are FLEURS test in 29 languages, LibriSpeech dev-clean and dev-other, and speechocean762, English read by native
+speakers of Mandarin, 104 of them children of 6 to 12. No public set of children who are native speakers of English was found.
+"Before" is the rule without a least probability for a label: the likeliest language when no window counts.
+
+| Recordings | n | Whisper: wrong before | wrong | `und` | CrisperWhisper: wrong before | wrong | `und` |
+|---|---|---|---|---|---|---|---|
+| LibriSpeech and FLEURS English, one utterance | 936 | 1 | 0 | 1 | 1 | 1 | 0 |
+| the same, a speaker's utterances joined (1 to 10 min) | 74 | 0 | 0 | 0 | 0 | 0 | 0 |
+| speechocean762, up to 12 years, one utterance (2 to 10 s) | 832 | 69 | 21 | 219 | 14 | 0 | 192 |
+| speechocean762, 13 to 17 years, one utterance | 144 | 1 | 0 | 10 | 0 | 0 | 11 |
+| speechocean762, adults, one utterance | 1,024 | 31 | 3 | 151 | 5 | 0 | 104 |
+| speechocean762, a speaker's 20 utterances joined (1 to 5 min) | 250 | 0 | 0 | 1 | 0 | 0 | 0 |
+| FLEURS in 28 other languages, one utterance | 672 | 58 | 10 | 58 | 61 | 4 | 81 |
+| the same, joined (4 to 10 min) | 28 | 2 | 0 | 3 | 2 | 0 | 3 |
+
+So a recording of a minute or more is labeled rightly, and a single short utterance of a child is `und` about one time in four.
+Wrong labels of English are mostly Icelandic; of other languages, neighbors such as Urdu and Hindi, or Malayalam, Telugu and
+Tamil. Single utterances of children by the least probability, `und` / wrong:
+
+| Model | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|
+| Whisper | 55 / 44 | 87 / 35 | 146 / 25 | 219 / 21 | 357 / 12 |
+| CrisperWhisper | 41 / 3 | 69 / 2 | 105 / 2 | 192 / 0 | 382 / 0 |
+
+A lower value names more languages and more of them wrongly. Not tried: disordered speech, and people who change language.
+
 ## packages/senselab-core/src/senselab_core/runtime/folder.py (#811)
 
 **Content, not suffix.** Sound is what `open_audio`'s reader opens (libsndfile 1.2.2). On 3,480 files that are no sound

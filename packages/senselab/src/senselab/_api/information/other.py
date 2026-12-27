@@ -140,7 +140,10 @@ ABOUT: dict[str, About] = {
             "A fraction; 0 is perfect, and it can exceed 1.",
         ),
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
-        limits=('The default normalizer is English; use `normalise="none"` for other languages.',),
+        limits=(
+            "The default normalizer is English: a reference in another language is refused, and one that names no "
+            'language is read as English, which the run says. Use `normalise="none"` for other languages.',
+        ),
         backends={"numpy-wer": _METRIC_ONLY},
     ),
     "metrics.asr_agreement": About(
@@ -643,6 +646,12 @@ PIPELINES: dict[str, PipelineAbout] = {
         },
         steps="Takes the soundtrack of each video, transcribes it, places every word in time, finds the words "
         "that identify a person, and silences them. Needs a GPU for the identifier model.",
+        limits=(
+            "A recording whose language could not be told is refused. The language is a setting of the whole run, "
+            "`pipelines.speech_pii.language` in the run config: run the refused recordings alone, with that set. About "
+            "one in four single short sentences of children was refused when this was measured; set it from the start "
+            "when all recordings are in one language you know.",
+        ),
     ),
     "localize_events": PipelineAbout(
         questions=("events-in-video",),

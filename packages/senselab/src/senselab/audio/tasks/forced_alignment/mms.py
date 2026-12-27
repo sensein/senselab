@@ -1,7 +1,7 @@
 """Worker of backend `mms` of `audio.align`: MMS-1B-All with a per-language adapter, CTC forced alignment of words.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds the base model at
-once; `handle` loads the adapter of the call's language and answers one `transcript@3.0` wire form, or one typed fault,
+once; `handle` loads the adapter of each item's language and answers one `transcript@3` wire form, or one typed fault,
 per item, each item alone. `torch` and `transformers` load when the model is built.
 
 The model, its adapters and its vocabulary are for non-commercial use (CC-BY-NC-4.0).
@@ -19,7 +19,6 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment import ctc
 from senselab.audio.tasks.forced_alignment.common import (
-    DEFAULT_LANGUAGE,
     Region,
     State,
     TooLong,
@@ -152,30 +151,32 @@ def state_bytes(state: State) -> int:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`; none is English). A segment is placed in
-    its own span, or in all the audio when it has none. Each whitespace-separated word is placed from the first frame
-    of its first character the vocabulary holds to the last frame of its last; a word with none is left unplaced.
+    `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`; none is the transcript's). A segment is
+    placed in its own span, or in all the audio when it has none. Each whitespace-separated word is placed from the
+    first frame of its first character the vocabulary holds to the last frame of its last; a word with none is left
+    unplaced.
 
     Raises:
         ValueError: on a language outside `LANGUAGES` or an unknown backend param.
     """
     if params.get("backend_params"):
         raise ValueError(f"mms takes no backend params, got {sorted(params['backend_params'])}")
-    code = params.get("language") or DEFAULT_LANGUAGE
-    if code not in LANGUAGES:
-        raise ValueError(f"mms takes language {sorted(LANGUAGES)}, got {code!r}")
-    state.model.use(LANGUAGES[code])
+    given = params.get("language")
+    if given is not None and given not in LANGUAGES:
+        raise ValueError(f"mms takes language {sorted(LANGUAGES)}, got {given!r}")
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:
+        state.model.use(LANGUAGES[code])
         return region.text, _place(state.model, samples, region)
 
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_item_samples(item, faults, EXPECTED_RATE, "mms", MIN_INPUT_NS)
 
     step_ns = state.model.step_samples * NS_PER_S // EXPECTED_RATE
-    return serve(items, injected(params), read, place, "mms", "aligner", EXPECTED_RATE, step_ns)
+    faults = injected(params)
+    return serve(items, faults, read, place, "mms", "aligner", EXPECTED_RATE, step_ns, given, LANGUAGES)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library

@@ -543,3 +543,24 @@ def test_a_transcript_is_the_text_its_segments_make() -> None:
     assert accented.content == "café ok"
     assert Transcript(segments=()).content == ""
     assert "content" not in wire_form(transcript) and "identity" not in wire_form(transcript)
+
+
+@pytest.mark.logic
+def test_a_transcript_without_a_language_keeps_its_format_and_its_identity() -> None:
+    """The field is written only when there is one, so every transcript stored before it keeps its key."""
+    plain = Transcript(segments=(TranscriptNode(text="bonjour"),))
+    wire = plain.model_dump(mode="json")
+    assert wire["format"] == "transcript@3.0" and "language" not in wire
+    named = Transcript(segments=(TranscriptNode(text="bonjour"),), language="fr")
+    wire = named.model_dump(mode="json")
+    assert (wire["format"], wire["language"]) == ("transcript@3.1", "fr")
+    assert Transcript.model_validate(wire) == named and named != plain
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("language", ["", "FR", "french", "fr-CA"])
+def test_a_transcripts_language_is_an_iso_639_code(language: str) -> None:
+    """Two or three lower-case letters; `und` is one of them."""
+    with pytest.raises(ValueError, match="language"):
+        Transcript(segments=(), language=language)
+    assert Transcript(segments=(), language="und").language == "und"
