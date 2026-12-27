@@ -36,6 +36,8 @@ from senselab_core.vendor.pydra.engine.runner import Round
 ABSENT_FORMAT = str(Absent.model_fields["format"].default)
 """The format tag of an `Absent`'s wire form."""
 ENVIRONMENT: AbsentClass = "environment"
+UNREADABLE = "unreadable"
+"""The `content` cause of an input file that is not what its port reads: the file is at fault, not the recording."""
 
 
 class UnknownCause(ValueError):

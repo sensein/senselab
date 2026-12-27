@@ -133,7 +133,11 @@ with sl.use(config=config):
 `accept` takes the id of a model, the name of a backend whose tool is refused, `"non-commercial"`, `"unknown"` or
 `"all"`. `sl.use(config=config)` without `with` allows it for all the code that follows; `config=config` given to
 `sl.run` or `sl.plan` allows it for that run. Each result records what was allowed for it, and by which of these. A
-stored result made with a refused model is served only when the model is allowed now.
+stored result made with a refused model is served only when the model is allowed now. It keeps the record of what was
+allowed when it was made; the provenance of the run that is served it holds what that run allowed too.
+
+A run config is one setting. If you already use one, for example with `verify` or an identity policy, put `accept` into
+its `LicensePolicy` instead of setting a new config; the refusal then prints only that part.
 
 `LicensePolicy` also has `allow` and `refuse`, sets of license ids such as `"GPL-3.0-or-later"`. They apply to every
 model and environment, whatever `accept` holds.

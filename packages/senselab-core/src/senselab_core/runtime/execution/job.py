@@ -106,7 +106,7 @@ def licenses_of(run: RunConfig, placement: Placement, call: Call) -> tuple[Licen
         LicenseRefused: the policy refuses the env or its tool, the model or a companion the call runs.
     """
     judged = judge(run.license_policy, placement.backend, call.params, call.model, packaged().catalogue)
-    refuse(run.license_policy, judged.refused)
+    refuse(run, judged.refused)
     return env_license(placement.backend), judged.accepted
 
 

@@ -126,9 +126,9 @@ def _rotation(stream: Mapping[str, Any]) -> int:
 def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
     """Return header-level facts about the first video and first audio stream (no decoding).
 
-    `error` is None, `unreadable` or `no-video`; when readable, `width`, `height`, `codec`, `pix_fmt`, `avg_frame_rate`,
-    `r_frame_rate`, `time_base`, `rotation`, `duration`, `n_audio` and `audio` (`codec`, `sample_rate`, `channels`,
-    `duration`, or None).
+    `error` is None, `unreadable` or `no-video`; when readable, `width`, `height`, `codec`, `tag`, `pix_fmt`,
+    `avg_frame_rate`, `r_frame_rate`, `time_base`, `rotation`, `duration`, `n_audio` and `audio` (`codec`, `tag`,
+    `sample_rate`, `channels`, `duration`, or None).
 
     Raises:
         ProbeFailed, ResourceFault, InfrastructureFault: ffprobe did not read the file, which says nothing of its data.
@@ -150,6 +150,7 @@ def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
         "width": v.get("width"),
         "height": v.get("height"),
         "codec": v.get("codec_name"),
+        "tag": v.get("codec_tag_string"),
         "profile": v.get("profile"),
         "pix_fmt": v.get("pix_fmt"),
         "avg_frame_rate": v.get("avg_frame_rate"),
@@ -162,11 +163,17 @@ def probe_streams(tools: Tools, path: str, timeout_s: float) -> dict[str, Any]:
         if a is None
         else {
             "codec": a.get("codec_name"),
+            "tag": a.get("codec_tag_string"),
             "sample_rate": int(a["sample_rate"]) if a.get("sample_rate") else None,
             "channels": a.get("channels"),
             "duration": _float(a.get("duration"), whole),
         },
     }
+
+
+def _named(stream: Mapping[str, Any]) -> str:
+    """Return the codec of a stream of `probe_streams`, or the tag its file gives it when ffprobe knows no name."""
+    return f"codec {stream['codec']}" if stream["codec"] else f"codec tag {stream['tag']}"
 
 
 def frame_list(tools: Tools, path: str, timeout_s: float) -> list[_Frame]:
@@ -495,7 +502,7 @@ class FfmpegEngine:
         frames = [] if info["error"] else frame_list(self._tools, src, probe_s)
         if not frames:
             if not info["error"] and not decodes(self._tools, info["codec"], probe_s):
-                raise ContentFault(f"this build of FFmpeg has no decoder for the video of {src}: {info['codec']}")
+                raise ContentFault(f"this build of FFmpeg has no decoder for the video of {src}, {_named(info)}")
             verify_file(src, stamp)
             return absent(info["error"] or "no-frames"), None
         plan = plan_encode(info, frames, params, settings, self._encoder)
@@ -508,12 +515,13 @@ class FfmpegEngine:
             raise EncodeFailed(f"the encode of {src} timed out after {exc.timeout} s") from exc
         if done.returncode != 0 or not out.exists() or out.stat().st_size == 0:
             out.unlink(missing_ok=True)
+            tail = done.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
             sound = info["audio"]
             if sound and not decodes(self._tools, sound["codec"], probe_s):
                 raise ContentFault(
-                    f"this build of FFmpeg has no decoder for the first sound track of {src}: {sound['codec']}"
+                    f"this build of FFmpeg has no decoder for the first sound track of {src}, {_named(sound)}, and"
+                    f" ffmpeg exited {done.returncode}: {tail[0]}"
                 )
-            tail = done.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
             raise EncodeFailed(f"ffmpeg exited {done.returncode} on {src}: {tail[0]}")
         expect = {
             "dims": plan["dims"], "fps": plan["fps"], "src_fps": plan["src_fps"],

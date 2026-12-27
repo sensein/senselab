@@ -326,6 +326,10 @@ video.facial_affect: |
 
   import senselab as sl
 
+  # The two models are not for commercial use, or have unclear terms, so senselab asks you to allow them.
+  allowed = {"py-feat/face_multitask_v2", "py-feat/retinaface_r34"}
+  sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))
+
   # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
   video = open_video("interview.mp4")
   day_ns = 24 * 3600 * 1_000_000_000

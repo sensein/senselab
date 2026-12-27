@@ -6,6 +6,7 @@ limits, and faults and real values of a model.
 """
 
 import builtins
+import contextvars
 import inspect
 import re
 import shutil
@@ -428,6 +429,6 @@ def test_each_python_snippet_on_a_page_plans(name: str, scratch: Path) -> None:
     _tree(scratch, code)
     plans: list[Any] = []
     namespace = _namespace(_values(name.split("#", maxsplit=1)[0]), plans)
-    exec(compile(code, name, "exec"), namespace)  # noqa: S102 - the pages' own snippets
+    contextvars.copy_context().run(exec, compile(code, name, "exec"), namespace)
     assert plans, "the snippet plans nothing"
     shutil.rmtree(scratch / "cache", ignore_errors=True)

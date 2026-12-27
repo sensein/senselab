@@ -9,6 +9,7 @@ write and read it as the run's `licenses.json`, and `laxer_than` says in which f
 refuses.
 """
 
+import json
 import re
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
@@ -346,11 +347,10 @@ class LicensePolicy:
         return f"{subject} is licensed {record.expression!r}, which the run's license policy does not allow"
 
 
-def allow_line(policy: LicensePolicy, names: Collection[str]) -> str:
-    """Return the setting that accepts `names` beside what `policy` accepts, as one writes it."""
-    accept = ", ".join(repr(n).replace("'", '"') for n in sorted({*policy.accept, *names}))
-    beside = " (beside its allow and refuse)" if policy.names_ids else ""
-    return f"sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={{{accept}}}))){beside}"
+def allow_line(names: Collection[str], run_config: bool = True) -> str:
+    """Return the line that accepts `names`, as one writes it: a whole default run config, or `accept` alone."""
+    accept = f"accept={{{', '.join(json.dumps(n) for n in sorted(names))}}}"
+    return f"sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy({accept})))" if run_config else accept
 
 
 LICENSES_FORMAT = "run-licenses@1"

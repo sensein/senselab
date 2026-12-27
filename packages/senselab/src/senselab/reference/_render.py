@@ -11,7 +11,7 @@ from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.fetch import DataManifest
 from senselab_core.runtime.layers import packaged_file
 from senselab_core.runtime.license_gate import noncommercial_tools
-from senselab_core.runtime.licenses import NON_COMMERCIAL, LicensePolicy, allow_line, license_class
+from senselab_core.runtime.licenses import NON_COMMERCIAL, allow_line, license_class
 from senselab_core.runtime.profiles import packaged_profiles
 
 from senselab._api.packaged import CATALOGUE
@@ -90,11 +90,11 @@ def refused_table(entries: Sequence[CatalogueEntry], companion_of: Mapping[str, 
         if kind := license_class(e.license, e.unclear):
             used = [*(f"{t}/{b}" for t in e.tasks for b in e.backends), *companion_of.get(e.id, ())]
             why = f"{e.license.expression}; {e.unclear or e.license.source}"
-            rows.append((f"`{e.id}`", ", ".join(used), kind, why, f"`{allow_line(LicensePolicy(), {e.id})}`"))
+            rows.append((f"`{e.id}`", ", ".join(used), kind, why, f"`{allow_line({e.id})}`"))
     for backend in (b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)):
         tools = noncommercial_tools(backend)
         if tools:
-            line = f"`{allow_line(LicensePolicy(), {backend.name})}`"
+            line = f"`{allow_line({backend.name})}`"
             label = f"{backend.task}/{backend.name}"
             rows.append((f"`{backend.name}` (a tool)", label, NON_COMMERCIAL, "; ".join(tools), line))
     return table(["Model or tool", "Used by", "Class", "License", "To allow it"], rows)
