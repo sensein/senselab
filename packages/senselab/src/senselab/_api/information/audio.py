@@ -117,6 +117,9 @@ ABOUT: dict[str, About] = {
             "A vector describes the model's view of the recording, not a named acoustic property.",
             "Vectors from different models, or different layers, cannot be compared.",
             "Short recordings (under a few seconds) give unstable speaker vectors.",
+            "The default model's vectors are made to tell people apart, so they are identifying data, and so are their "
+            "mean, enrollment and centered vector. Whether another model's vectors identify a person is not known: "
+            "treat them the same way.",
         ),
         backends={
             "speechbrain": "ECAPA-TDNN trained to tell speakers apart, the default: use it for who-is-speaking work.",
@@ -178,7 +181,10 @@ ABOUT: dict[str, About] = {
         },
         use="Checking whether a recording matches a participant's enrolled voice, with a threshold you choose and "
         "validate on your data.",
-        limits=("The score is not a decision; what counts as the same speaker depends on the model and the data.",),
+        limits=(
+            "The score is not a decision; what counts as the same speaker depends on the model and the data.",
+            "A score identifies nobody by itself, but a table of scores can still link the recordings of one person.",
+        ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),
     "audio.embedding_mean": About(

@@ -364,6 +364,7 @@ ABOUT: dict[str, About] = {
         limits=(
             "Each clip must be the model's length; window and crop a longer video first.",
             "A clip with too few frames, as a gap in its frame times leaves, is absent.",
+            "Whether a vector can identify a person in the clip is not known: treat it as if it can.",
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
     ),

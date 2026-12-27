@@ -1,7 +1,7 @@
 """Result types: annotations, embeddings, intervals, agreement, events, transcripts, text spans, trials and metrics."""
 
 from collections.abc import Iterator
-from typing import Annotated, ClassVar, Protocol, runtime_checkable
+from typing import Annotated, ClassVar, Literal, Protocol, runtime_checkable
 
 import numpy
 from pydantic import BeforeValidator, Field, Strict, model_validator
@@ -93,6 +93,10 @@ class Annotation(Formatted):
         if self.label is None and self.value is None:
             raise ValueError("an annotation needs a label or a value")
         return self
+
+
+EmbeddingPurpose = Literal["tells-people-apart", "other", "not-known"]
+"""What a backend's embeddings are made for. One made for another purpose may still carry identity."""
 
 
 class Embedding(Formatted):

@@ -44,7 +44,7 @@ from senselab_core.kernel.identity import (
     ResolvedModel,
     SliceName,
 )
-from senselab_core.kernel.results import Timed
+from senselab_core.kernel.results import EmbeddingPurpose, Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 
 TaskKind = Literal["transform", "fit"]
@@ -629,7 +629,8 @@ class BackendSpec(Frozen):
     must have for it to run (`None` where it declares none), unless its params need another
     (`BackendParams.needed_device_memory`): placement refuses a host none of whose cards has that much.
     `launch_variables` are environment variables its worker's process is started with, over the profile's
-    (`launch.worker_variables`), and so enter the worker's launch digest.
+    (`launch.worker_variables`), and so enter the worker's launch digest. `embedding_purpose` is what the embeddings
+    of its `models` are made for, read back from their space by `embedding_space.embedding_purpose`.
     """
 
     task: NonEmptyStr
@@ -659,6 +660,7 @@ class BackendSpec(Frozen):
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
     device_memory_bytes: int | None = Field(default=None, gt=0)
+    embedding_purpose: EmbeddingPurpose = "not-known"
 
     @field_validator("launch_variables")
     @classmethod
@@ -737,6 +739,12 @@ class BackendSpec(Frozen):
             if taken & set(fix.names) and not any(_same(getattr(params, fix.param), v) for v in fix.values)
         ]
         return refused
+
+    @model_validator(mode="after")
+    def _check_embedding_purpose(self) -> "BackendSpec":
+        if self.embedding_purpose != "not-known" and not self.models:
+            raise ValueError("embedding_purpose is that of the backend's `models`, and it lists none")
+        return self
 
     @model_validator(mode="after")
     def _check_batching(self) -> "BackendSpec":
