@@ -126,7 +126,8 @@ def check_provenance(
     one graph node than the run has jobs with that key and node. Every entry an activity read must be one an execution
     made or a Reuse served, of that lineage digest, and given by a job its reader reads. With `reuses`, the run's
     `senselab:Reuse` activities must number `reuses`, the Reuse its resumes counted. Executions are never counted
-    against a key; a `senselab:LoopEnd` is neither.
+    against a key; a `senselab:LoopEnd` is neither. The order of the reads within one port is not checked: two records'
+    producers swapped in one gather are not found.
 
     Args:
         run_dir: The run directory.
