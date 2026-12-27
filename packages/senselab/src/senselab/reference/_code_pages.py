@@ -213,6 +213,7 @@ like speech and the videos show no person: a tool may well find nothing in them.
 dataset as for `compare`. To add one, such as a file to download or another language, give a list:
 `[*sl.evaluation.conditions("audio"), sl.evaluation.Condition("mine", "my microphone", "audio", make)]`, where `make` is
 called with a directory and returns the path of the file. One whose `make` fails is `not_run`, and the others are tried.
+A task whose input is a list needs a dataset whose records hold a list; on one value it is refused before any tool runs.
 
 {made}
 

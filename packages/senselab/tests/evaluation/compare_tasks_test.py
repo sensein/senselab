@@ -31,7 +31,7 @@ class NoParams(TaskParams):
     """No params."""
 
 
-TALK, GPU_TALK, LISTEN = (
+TALK, GPU_TALK, LISTEN, READ = (
     TaskSpec(
         name=name,
         version="1",
@@ -44,6 +44,7 @@ TALK, GPU_TALK, LISTEN = (
         ("comparison_test.talk", {"payload": "json"}),
         ("comparison_test.gpu_talk", {"payload": "json"}),
         ("comparison_test.listen", {"series": "Sequenced"}),
+        ("comparison_test.read", {"texts": "list[json]"}),
     )
 )
 
@@ -64,13 +65,14 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str) -> BackendSpe
 
 
 TOYS = Registry()
-for _spec in (TALK, GPU_TALK, LISTEN, *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der"))):
+for _spec in (TALK, GPU_TALK, LISTEN, READ, *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der"))):
     TOYS.add_task(_spec)
 for _backend_spec in (
     _backend(TALK, "one", "cpu", "talker_fixture"),
     _backend(TALK, "two", "cpu", "zwei_talker_fixture"),
     _backend(GPU_TALK, "one", "cuda", "talker_fixture"),
     _backend(LISTEN, "one", "cpu", "listener_fixture"),
+    _backend(READ, "one", "cpu", "reader_fixture"),
     *(b for name in ("metrics.wer", "metrics.der") for b in REGISTRY.backends(name)),
 ):
     TOYS.add_backend(_backend_spec)
@@ -97,6 +99,12 @@ class Listen(Talk):
     """`comparison_test.listen`."""
 
     name = LISTEN.name
+
+
+class Read(Talk):
+    """`comparison_test.read`, whose one input is a list."""
+
+    name = READ.name
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
@@ -205,6 +213,16 @@ def test_a_file_that_cannot_be_read_fails_alone(tmp_path: Path) -> None:
     assert (task.scored, task.failed, task.own.value, given.scored) == (2, 1, 0.5, 3)
     assert {i.fault_type for i in result.items if i.outcome == "failed"} == {"InputUnreadable"}
     assert str(tmp_path) not in str(result)
+
+
+def test_a_task_that_takes_a_list_is_run_on_lists_and_refused_on_one_value() -> None:
+    """A record can hold the list; one that holds a single text is refused before any tool runs."""
+    lists = sl.Dataset.from_mapping({i: {"texts": t.split()} for i, t in TEXTS.items()})
+    result = compare({"read": Read()}, lists, metric=sl.metrics.Wer(), references=TEXTS)
+    assert (result.scores[0].scored, result.scores[0].own.value) == (3, 0)
+    single = sl.Dataset.from_mapping({i: {"texts": t} for i, t in TEXTS.items()})
+    with pytest.raises(ApiError, match="'texts' takes a list of json, got one str"):
+        compare({"read": Read()}, single, metric=sl.metrics.Wer(), references=TEXTS)
 
 
 def test_an_untyped_error_fails_its_recording_alone_with_the_real_error() -> None:

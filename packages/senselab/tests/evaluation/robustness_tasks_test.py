@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from senselab._api.call import ConfiguredTask
+from senselab._api.call import ApiError, ConfiguredTask
 from senselab.evaluation import CheckSettings, check_robustness
 from senselab.evaluation.conditions import SETTINGS
 from senselab.evaluation.robustness import _session
@@ -39,8 +39,20 @@ FICKLE, GPU_FICKLE = (
     )
     for name in ("robustness_test.fickle", "robustness_test.gpu_fickle")
 )
+READ = TaskSpec(
+    name="robustness_test.read",
+    version="1",
+    kind="transform",
+    inputs={"texts": "list[json]"},
+    outputs={"transcript": "Transcript"},
+    params=NoParams,
+)
 TOYS = Registry()
-for _spec, _device in ((FICKLE, "cpu"), (GPU_FICKLE, "cuda")):
+for _spec, _device, _worker in (
+    (FICKLE, "cpu", "fickle_fixture"),
+    (GPU_FICKLE, "cuda", "fickle_fixture"),
+    (READ, "cpu", "reader_fixture"),
+):
     TOYS.add_task(_spec)
     TOYS.add_backend(
         BackendSpec(
@@ -51,7 +63,7 @@ for _spec, _device in ((FICKLE, "cpu"), (GPU_FICKLE, "cuda")):
             env=Env.host(),
             devices=(_device,),
             batch_invariant=True,
-            worker="fickle_fixture",
+            worker=_worker,
             load_stub={},
             requirements=("numpy",),
         )
@@ -73,6 +85,12 @@ class GpuFickle(Fickle):
     """`robustness_test.gpu_fickle`, whose one backend needs a GPU."""
 
     name = GPU_FICKLE.name
+
+
+class Read(Fickle):
+    """`robustness_test.read`, whose one input is a list."""
+
+    name = READ.name
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
@@ -246,6 +264,15 @@ def test_a_tool_this_host_cannot_run_is_refused_and_the_others_go_on() -> None:
     result = check_robustness({"gpu": GpuFickle(), "cpu": Fickle()}, given, CheckSettings(repeat=False))
     assert [i.status for i in result.items] == ["refused", "refused", "ran", "ran"]
     assert str(result).count("gpu cannot run here") == 1 and "cuda" in str(result)
+
+
+def test_a_task_that_takes_a_list_is_run_on_lists_and_refused_on_one_value() -> None:
+    """A record can hold the list; one that holds a single text is refused before any tool runs."""
+    given = sl.Dataset.from_mapping({"a": {"texts": ["oak", "elm"]}, "b": {"texts": ["ash"]}})
+    result = check_robustness({"read": Read()}, given)
+    assert [(i.status, i.repeat) for i in result.items] == [("ran", "same")] * 2
+    with pytest.raises(ApiError, match="'texts' takes a list of json, got one str"):
+        check_robustness({"read": Read()}, sl.Dataset.from_mapping({"a": {"texts": "oak"}}))
 
 
 def test_two_names_for_one_tool_are_both_computed() -> None:
