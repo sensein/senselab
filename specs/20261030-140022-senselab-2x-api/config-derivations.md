@@ -3330,3 +3330,9 @@ Differences from 1.x's `cluster_identities`:
   similarity that equals a value of `band` is not under it by a last digit.
 
 The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
+
+A pool worker in a process of its own had no registered digest for an accepted `Absent`, so the check of a job's inputs
+gave another digest than the submission and failed every such job. A load registers the digests now. The keys are made
+at submission and do not change. The tests before ran the pool in the submitting process, which had the digests.

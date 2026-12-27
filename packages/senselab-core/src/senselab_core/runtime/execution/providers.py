@@ -29,6 +29,7 @@ from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import Attestation, ResolvedModel
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.services import service_registry
 from senselab_core.runtime.execution.workers import (
     Server,
@@ -382,6 +383,7 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
             WorkerLoadFailed: the worker or server failed to start or load, as its cause.
             ValueError: the spec carries no loader.
         """
+        register_identity_digests()
         found = Loader.of(spec)
         init = worker_init(found.backend, found.model, found.device)
         if found.backend.env.kind == "server":
@@ -503,6 +505,7 @@ class SenselabHost(_Provider):
             WorkerLoadFailed: the backend failed to load, as its cause.
             ValueError: the spec names no host state.
         """
+        register_identity_digests()
         found = HostState.of(spec)
         return Model(
             loaded(
