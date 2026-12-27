@@ -20,7 +20,7 @@ def one_space(embeddings: Sequence[Embedding], what: str) -> str:
         ContentFault: there is no embedding, or they differ in space or in size.
     """
     if not embeddings:
-        raise ContentFault(f"no embedding in the {what}")
+        raise ContentFault(f"no {what}: the list is empty")
     first = embeddings[0]
     for i, e in enumerate(embeddings):
         where = f"embedding {i} of the {what}, counting from 0,"

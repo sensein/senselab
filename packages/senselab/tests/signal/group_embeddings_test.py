@@ -2,11 +2,13 @@
 
 import itertools
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
+from senselab._api.call import ApiError
 from senselab.signal.tasks import group_embeddings as ge
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
@@ -162,11 +164,129 @@ def test_another_order_gives_the_same_groups(most: int) -> None:
 
 
 @pytest.mark.logic
-def test_an_embedding_outside_the_sample_joins_the_group_it_is_like() -> None:
-    """Of more embeddings than are clustered, the rest join by the band, or are unsure or left out by it."""
-    held = _group(_at(0, 1, 2, 3, 4, 40, 90), band=[0.7, 0.8], max_clustered=2)
-    assert held.status.count("grouped") >= 5
-    assert {"not-close-enough", "no-group-near"} >= set(filter(None, held.reason))
+def test_the_sample_is_evenly_spaced_by_value_and_the_rest_joins_by_the_band() -> None:
+    """Of the sorted embeddings the ends are clustered; each other one joins, is unsure or left out by the band."""
+    held = _group(_at(140, 0, 1, 2, 3, 4, 40, 90), band=[0.7, 0.8], max_clustered=2)
+    assert held.label == (None, *["P0"] * 5, None, "P1")
+    assert (held.reason[0], held.reason[6]) == ("no-group-near", "not-close-enough")
+    assert held.similarity[6] == pytest.approx(numpy.cos(numpy.radians([36, 37, 38, 39, 40])).mean(), abs=1e-6)
+    assert held.clustered == 2 and "2 of the 8 were clustered" in str(held)
+    middle = _group(_at(0, 1, 2, 3, 45, 88, 89, 90), band=[0.7, 0.8], max_clustered=3)
+    assert middle.sizes == {"P0": 4, "P1": 1, "P2": 3}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("fraction", [0.0, 0.05])
+def test_the_reasons_of_a_sample_agree_with_the_similarities_given(fraction: float) -> None:
+    """After the others have joined, no row is said to be further from its closest group than its similarity is."""
+    vectors = _vectors(1, [60] * 6, 1.1)
+    held = _group(_embeddings(vectors), band=[0.3, 0.45], max_clustered=60, min_group_fraction=fraction)
+    rows = list(zip(held.reason, held.similarity, held.second_similarity, strict=True))
+    assert {"not-close-enough", "fits-two-groups"} <= {reason for reason, _, _ in rows}
+    assert all(best < 0.45 for reason, best, _ in rows if reason == "not-close-enough")
+    assert all(best < 0.3 for reason, best, _ in rows if reason == "no-group-near")
+    assert all(second >= 0.45 for reason, _, second in rows if reason == "fits-two-groups") or fraction
+
+
+X, Y, BETWEEN = (1, 0, 0), (0, 1, 0), (4, 3, 0)
+"""Two directions a right angle apart, and one with the cosines 0.8 and 0.6 to them."""
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("vectors", "at", "under", "on_value", "over_value"),
+    [
+        ([X, X, Y, Y, BETWEEN], {"band": (0.4, 0.6)}, {"band": (0.4, 0.61)}, "fits-two-groups", None),
+        ([X, BETWEEN, Y], {"band": (0.5, 0.8)}, {"band": (0.5, 0.81)}, None, "not-close-enough"),
+        ([X, BETWEEN, Y], {"band": (0.8, 0.9)}, {"band": (0.81, 0.9)}, "not-close-enough", "no-group-near"),
+    ],
+    ids=["as like a second group", "joining a group", "near a group"],
+)
+def test_a_similarity_at_a_value_of_the_band_is_not_under_it(
+    vectors: list[Any], at: dict[str, Any], under: dict[str, Any], on_value: str | None, over_value: str | None
+) -> None:
+    """At the value one reason holds, just under it the other; `BETWEEN` is not in the sample where there is one."""
+    row = vectors.index(BETWEEN)
+    most = 2 if len(vectors) == 3 else 2000
+    assert _group(_embeddings(vectors), **at, max_clustered=most).reason[row] == on_value
+    assert _group(_embeddings(vectors), **under, max_clustered=most).reason[row] == over_value
+
+
+@pytest.mark.logic
+def test_groups_as_alike_as_a_value_of_the_band_are_one_or_may_be_one() -> None:
+    """Two embeddings at the upper similarity are one group; two groups at the lower one are listed."""
+    two = _embeddings([(1, 0), (3, 4)])
+    assert _group(two, band=[0.4, 0.6]).label == ("P0", "P0")
+    assert _group(two, band=[0.4, 0.61]).label == ("P0", "P1")
+    assert [p.similarity for p in _group(two, band=[0.6, 0.9]).may_be_one] == [0.6]
+    assert _group(two, band=[0.61, 0.9]).may_be_one == ()
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("vectors", "value"),
+    [([(1, -1, 0), (4, 0, 4)], 0.5), ([(-1, 0, -3), (1, 0, -3)], 0.8)],
+    ids=["the mean rounds under it", "the distance rounds over it"],
+)
+def test_the_last_digit_of_a_similarity_decides_nothing(vectors: list[Any], value: float) -> None:
+    """The cosine of each pair is `value`, but float64 sums of float32 numbers miss it."""
+    assert _group(_embeddings(vectors), band=[value, value]).label == ("P0", "P0")
+
+
+@pytest.mark.logic
+def test_a_copy_of_a_clustered_embedding_is_in_its_cluster() -> None:
+    """One of the two at 165 is in the sample; the other goes with it before any other embedding joins a group."""
+    held = _group(_at(75, 115, 140, 165, 165), max_clustered=3)
+    assert held.label == ("P0", None, None, "P1", "P1")
+    assert held.reason[1:3] == ("fits-two-groups", "fits-two-groups")
+
+
+@pytest.mark.logic
+def test_the_only_one_of_a_group_is_unsure_when_it_is_as_like_another() -> None:
+    """At 165 one is alone in its group and like the other by the upper similarity, so nobody is surely in its group."""
+    held = _group(_at(110, 135, 165, 135), max_clustered=2)
+    assert (held.label, held.reason[2]) == (("P0", None, None, None), "no-sure-group")
+
+
+@pytest.mark.logic
+def test_only_the_closest_pairs_are_listed_and_all_are_counted() -> None:
+    """Of the three pairs at least as alike as the lower similarity, the two most alike are kept."""
+    held = _group(_at(0, 30, 50, 90), band=[0.6, 0.99], max_pairs=2)
+    assert [(p.first, p.second) for p in held.may_be_one] == [("P1", "P2"), ("P0", "P1")]
+    assert held.may_be_one_count == 4 and "2 more pairs may be one" in str(held)
+
+
+@pytest.mark.logic
+def test_ties_and_copies_do_not_depend_on_the_order() -> None:
+    """One direction as near to a second as to a third goes with the same one in any order, and so do its copies."""
+    tied = [(1, 0), (3, 4), (-7, 24), (3, 4)]  # the cosine of each to the next is 0.6
+    together = set()
+    for order in itertools.permutations(range(4)):
+        label = _group(_embeddings([tied[i] for i in order]), band=[0.5, 0.55]).label
+        of = {i: label[at] for at, i in enumerate(order)}
+        together.add(tuple(of[i] == of[1] for i in range(4)))
+    assert len(together) == 1 and together.pop()[3]
+
+
+@pytest.mark.logic
+def test_a_group_shows_its_two_least_alike_members() -> None:
+    """A chain of like embeddings is one group whose ends are less alike than the lower similarity; the text says so."""
+    held = _group(_at(20, 40, 45, 70, 70, 70, 75, 105))
+    assert held.label == ("P0",) * 8
+    assert held.lowest_similarity[0] == pytest.approx(numpy.cos(numpy.radians(85)), abs=1e-6)
+    assert "two members are less alike (0.09) than `different_below`" in str(held)
+    many = _group(_at(*numpy.linspace(0, 50, ge.BLOCK + 200)), band=[0.1, 0.5])
+    assert many.lowest_similarity.tolist() == [pytest.approx(numpy.cos(numpy.radians(50)), abs=1e-6)]
+
+
+@pytest.mark.logic
+def test_a_reason_counts_the_groups_that_are_left_out() -> None:
+    """An embedding nearer to a group that is too small has the same reason with and without that group's name."""
+    given = _at(*[0] * 12, *[24] * 12, 45, 77)
+    every, kept = _group(given), _group(given, min_group_fraction=0.05)
+    assert every.reason[:-1] == kept.reason[:-1]
+    assert (kept.reason[24], kept.nearest[24], every.nearest[24]) == ("nearer-another-group", "P0", "P1")
+    assert kept.reason[-1] == "small-group"
 
 
 @pytest.mark.logic
@@ -179,15 +299,30 @@ def test_what_does_not_fit_is_refused_with_its_position() -> None:
 
 
 @pytest.mark.logic
-def test_a_space_without_a_band_is_refused_by_the_name_of_the_setting() -> None:
-    """The caller's band wins over the packaged one of the space; without either the param is named."""
-    unset = ge.GroupEmbeddingsParams()
-    with pytest.raises(ContentFault, match="`band`"):
-        ge.group(_at(0, 1), unset)
+def test_an_empty_list_is_refused() -> None:
+    """There is nothing to group."""
+    with pytest.raises(ContentFault, match="no embeddings to group"):
+        _group([])
+
+
+@pytest.mark.logic
+def test_the_band_must_be_given_when_the_task_is_configured() -> None:
+    """The refusal names the param, its shape and the page, before any embedding is made."""
+    with pytest.raises(ApiError, match=r"set the param `band`, two .* band=\(0.4, 0.6\): the page") as info:
+        sl.signal.GroupEmbeddings()
+    assert "signal.group_embeddings" in str(info.value)
+    with pytest.raises(ValueError, match="smaller"):
+        ge.GroupEmbeddingsParams(band=(0.6, 0.4))
+
+
+@pytest.mark.logic
+def test_the_callers_band_wins_over_the_packaged_one_of_the_space() -> None:
+    """A space without a packaged band is refused by the name of the param."""
+    unset = ge.GroupEmbeddingsParams.model_construct(band=None)
     assert ge.band_of("s", unset, {"s": (0.1, 0.2)}) == (0.1, 0.2)
     assert ge.band_of("s", ge.GroupEmbeddingsParams(band=(0.4, 0.6)), {"s": (0.1, 0.2)}) == (0.4, 0.6)
-    with pytest.raises(ValueError, match="lower"):
-        ge.GroupEmbeddingsParams(band=(0.6, 0.4))
+    with pytest.raises(ContentFault, match="for the space 't'; set the param `band`"):
+        ge.band_of("t", unset, {"s": (0.1, 0.2)})
 
 
 def _same_pairs(reference: list[str], groups: EmbeddingGroups) -> float:
@@ -198,21 +333,39 @@ def _same_pairs(reference: list[str], groups: EmbeddingGroups) -> float:
     return sum(right) / len(right)
 
 
+@pytest.fixture
+def laptop(tmp_path: Path) -> Iterator[None]:
+    """Run on the CPU of this host, with a results root of its own."""
+    with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=tmp_path):
+        yield
+
+
+MIXED = [*_at(0), *_embeddings([[1, 0]], "t")]
+"""Embeddings of two spaces, which the task refuses."""
+
+
 @pytest.mark.contract
-def test_two_bands_are_compared_as_two_tools(tmp_path: Path) -> None:
-    """`compare` runs the task with each band and scores its groups against the known people."""
-    recordings = sl.Dataset.from_mapping({"a": {"embeddings": _at(0, 40, 90, 130)}, "b": {"embeddings": _at(0, 5)}})
+def test_two_bands_are_compared_as_two_tools(laptop: None) -> None:
+    """`compare` scores each band against the known people; a recording the task refuses fails alone."""
+    recordings = sl.Dataset.from_mapping(
+        {"a": {"embeddings": _at(0, 40, 90, 130)}, "b": {"embeddings": _at(0, 5)}, "mixed": {"embeddings": MIXED}}
+    )
     tools = {
         name: sl.signal.GroupEmbeddings(band=band, min_group_fraction=0.0)
         for name, band in {"wide": (0.4, 0.7), "narrow": (0.9, 0.95)}.items()
     }
-    known = {"a": ["x", "x", "y", "y"], "b": ["x", "x"]}
-    with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=tmp_path):
-        result = sl.evaluation.compare(tools, recordings, metric=_same_pairs, references=known)
-    assert {s.tool: (s.own.value, s.failed) for s in result.scores} == {
-        "wide": (1.0, 0),
-        "narrow": (pytest.approx((4 / 6 + 1) / 2), 0),
-    }
+    known = {"a": ["x", "x", "y", "y"], "b": ["x", "x"], "mixed": ["x", "x"]}
+    result = sl.evaluation.compare(tools, recordings, metric=_same_pairs, references=known)
+    assert {s.tool: s.own.value for s in result.scores} == {"wide": 1.0, "narrow": pytest.approx((4 / 6 + 1) / 2)}
+    assert {i.tool for i in result.items if i.outcome == "refused"} == set(tools)
+
+
+@pytest.mark.contract
+def test_the_robustness_check_runs_the_task_and_tells_its_refusal(laptop: None) -> None:
+    """Two runs agree, and embeddings of two spaces are refused, not broken on."""
+    recordings = sl.Dataset.from_mapping({"two": {"embeddings": _at(0, 90)}, "mixed": {"embeddings": MIXED}})
+    checked = sl.evaluation.check_robustness({"groups": sl.signal.GroupEmbeddings(band=(0.4, 0.6))}, recordings)
+    assert {i.recording: (i.status, i.repeat) for i in checked.items} == {"two": ("ran", "same"), "mixed": ("refused", "same")}
 
 
 @pytest.mark.contract
