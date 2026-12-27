@@ -199,6 +199,19 @@ def _feeds(placed: Plan, node: str) -> dict[str, tuple[tuple[str, str], ...]]:
     return {p: tuple(_source(e) for e in sorted(es, key=lambda e: e.position or 0)) for p, es in found.items()}
 
 
+def check_version(spec: TaskSpec, version: str) -> None:
+    """Refuse a call or a plan's node that names another `version` of its task than the declared `spec`'s.
+
+    Raises:
+        ValueError: it does; the message says how to go on.
+    """
+    if version != spec.version:
+        raise ValueError(
+            f"{spec.name!r} is declared at version {spec.version!r}, not {version!r}: plan the run again over the same"
+            " store; stored results that are still valid are reused"
+        )
+
+
 def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
     """Return the call node `node_id` (a loop round's too) of `placed` makes, its params parsed, before binding.
 
@@ -211,8 +224,7 @@ def node_call(placed: Plan, node_id: str, registry: Registry) -> Call:
         raise ValueError(f"plan {placed.hash} has no node {node_id!r}")
     node = nodes[node_id]
     spec = registry.spec(node.task)
-    if node.task_version != spec.version:
-        raise ValueError(f"{node.task!r} is declared at version {spec.version!r}, not {node.task_version!r}")
+    check_version(spec, node.task_version)
     params = TaskCall.parse_params(node.task, node.params, registry)
     return Call(
         spec,

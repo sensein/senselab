@@ -368,19 +368,19 @@ def test_a_lack_of_gpu_memory_has_a_word_of_its_own(device: str) -> None:
     assert {t.status for t in made.tried} == {"out_of_memory" if device == "cuda" else "failed"}
 
 
-FIVE = {r.id: r for r in from_records([{"id": i, "inputs": {"recording": i}} for i in "abcde"]).records()}
+FOUR = {r.id: r for r in from_records([{"id": i, "inputs": {"recording": i}} for i in "abcd"]).records()}
 
 
 @pytest.mark.parametrize(
     ("full", "answers", "flags"),
-    [("de", "xxxyz", []), ("cde", "xxxxx", ["same_answer"])],
+    [("d", "xxxy", []), ("cd", "xxxx", ["same_answer"])],
     ids=["same at first", "too few at first"],
 )
 def test_a_tool_the_machine_stopped_is_run_whole_again(  # noqa: PLR0913 - what a run is made of
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, full: str, answers: str, flags: list[str]
 ) -> None:
     """What is said of all recordings together is of all of them, not of those before the disk was full."""
-    said = dict(zip(FIVE, answers, strict=True))
+    said = dict(zip(FOUR, answers, strict=True))
     lacking = set(full)
 
     def answer(series: str) -> str:
@@ -388,13 +388,13 @@ def test_a_tool_the_machine_stopped_is_run_whole_again(  # noqa: PLR0913 - what 
             raise OSError(28, "No space left on device")
         return f"the answer {said[series]}"
 
-    monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(FIVE, {}, set()))
+    monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(FOUR, {}, set()))
     monkeypatch.setattr(script, "_tool", lambda *_: script.Tool(answer))
     with pytest.raises(script.NotTried, match=f"kept from {len(full)} recordings"):
         script.check(QC, tmp_path)
     lacking.clear()
     found, _ = script.check(QC, tmp_path)
-    assert [(i.recording, i.status) for i in found.items] == [(i, "ran") for i in FIVE]
+    assert [(i.recording, i.status) for i in found.items] == [(i, "ran") for i in FOUR]
     assert [f.kind for f in found.flags if f.recording is None] == flags
 
 

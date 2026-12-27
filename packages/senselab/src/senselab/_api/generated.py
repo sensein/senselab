@@ -3634,7 +3634,7 @@ class signal:
         )(elements, spans)
 
     class MergeWindows(ConfiguredTask):
-        """The configured, immutable task signal.merge_windows v1 (transform): elements, windows -> merged."""
+        """The configured, immutable task signal.merge_windows v2 (transform): elements, windows -> merged, absent."""
 
         name = "signal.merge_windows"
 
