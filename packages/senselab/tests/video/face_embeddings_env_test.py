@@ -7,6 +7,7 @@ face turned to the side.
 """
 
 import hashlib
+import json
 import os
 import urllib.request
 from collections.abc import Callable, Sequence
@@ -64,6 +65,10 @@ NEAR = tuple(range(440, 521, 10))
 """Heights on both sides of the packaged `close_height`."""
 ZOOM = tuple(range(400, 561, 8))
 """The heights of a face that comes closer from frame to frame."""
+VERY_CLOSE = tuple(range(1200, 1801, 50))
+"""The heights in an upright picture of faces that fill most of it or more."""
+FRONT = tuple((behind, front) for behind in (900, 1000, 1100, 1200) for front in (470, 480, 490, 500))
+"""The heights of a close face and of one in front of it, near the packaged `close_height`."""
 CUT = tuple((height, percent) for height in (80, 160, 400) for percent in (0, 25, 50, 75))
 """The height of a face, and how many percent of its width the left edge of the frame cuts off."""
 NARROW = 0.8
@@ -83,13 +88,15 @@ context = stream.codec_context
 context.width, context.height, context.pix_fmt, context.bit_rate = width, height, "yuv420p", 8_000_000
 for faces in frames:
     canvas = numpy.full((height, width, 3), 90, numpy.uint8)
-    for tall, x, y in (map(int, face.split(":")) for face in faces.split(",") if face):
+    for tall, x, y, *front in (map(int, face.split(":")) for face in faces.split(",") if face):
         scale = abs(tall) / 115
         size = {"width": round(portrait.width * scale), "height": round(portrait.height * scale)}
         large = portrait.reformat(**size, format="rgb24", interpolation="BICUBIC").to_ndarray()
-        head = large[round(5 * scale) : round(200 * scale), round(138 * scale) : round(308 * scale)]
+        over, under, aside = (65, 70, 55) if front else (120, 75, 85)
+        rows = slice(round((125 - over) * scale), round((125 + under) * scale))
+        head = large[rows, round((223 - aside) * scale) : round((223 + aside) * scale)]
         head = head[:, ::-1] if tall < 0 else head
-        top, left = y - round(120 * scale), x - head.shape[1] // 2
+        top, left = y - round(over * scale), x - head.shape[1] // 2
         shown = head[max(0, -top) : height - top, max(0, -left) : width - left]
         canvas[max(0, top) :, max(0, left) :][: shown.shape[0], : shown.shape[1]] = shown
     for packet in stream.encode(av.VideoFrame.from_ndarray(canvas, format="rgb24")):
@@ -101,11 +108,13 @@ out.close()
 """Encodes the head of the portrait on gray, one frame per argument: its faces by commas, each `height:x:y`.
 
 `height` is that of the face in pixels, about 115 in the portrait, and negative for the mirror image; `x` and `y` are
-the middle of the face.
+the middle of the face. With a fourth part, `:1`, it is the face with little of the hair, so that it covers less of one
+behind it.
 """
 
 
 SEARCHES = """
+import json
 import pickle
 import sys
 import time
@@ -147,12 +156,24 @@ def look(_, pixels):
     print(row)
 
 
+def boxes(_, pixels):
+    copy = [face.placed[:4] * times for face in state.model.detect(sface.reduced(pixels, times), settings)]
+    held = {
+        "tile": [face.placed[:4] for face in state.model.detect(pixels, settings)],
+        "copy": copy,
+        "kept": [face.placed[:4] for face in sface.find(state.model, pixels, settings)],
+    }
+    print(json.dumps({name: [box.round().tolist() for box in found] for name, found in held.items()}))
+
+
 sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
-each(state.frames, item["inputs"]["video"], item["inputs"]["tiles"], sampling, look)
+shown = boxes if sys.argv[2:] else look
+each(state.frames, item["inputs"]["video"], item["inputs"]["tiles"], sampling, shown)
 """
 """Prints for each frame the first face of each search, the overlap of the two and how alike their vectors are.
 
 `tile_by_copy` is cut from the tile by the points that the copy gave, `copy` and `tile` each from its own picture.
+With a second argument, prints as JSON the boxes `x, y, width, height` of each search, and of the faces kept.
 """
 
 
@@ -329,6 +350,48 @@ def test_a_small_face_beside_or_inside_a_close_one_is_found(
     print("heights:", (held["face_height"] * SIDE).round(1).tolist(), "seen:", held["face_height_px"].round(1).tolist())
     assert held["n_faces"].tolist() == [2] * 4
     assert held["face_height"] * SIDE == pytest.approx([560, 120, 800, 100], rel=0.2)
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("aside", [0, 150], ids=["in-the-middle", "to-a-side"])
+def test_a_face_that_fills_an_upright_picture_is_there_once(
+    aside: int, real_worker: RealWorkers, draw: Callable[..., Path]
+) -> None:
+    """The last one, larger than the picture, is printed only."""
+    (across, down), *_ = SIZES["upright"]
+    heights = (*VERY_CLOSE, 2200)
+    path = draw((across, down), [f"{height}:{across // 2 + aside}:{down // 2}" for height in heights])
+    faces, _ = _found(real_worker, path, len(heights), [(0, 0, across, down)])
+    held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
+    found = {
+        height: (int((held["face_present"][frame == i]).sum()), (held["face_height"][frame == i] * down).round())
+        for i, height in enumerate(heights)
+    }
+    print("drawn: faces, heights:", *found.items(), sep="\n")
+    assert [found[height][0] for height in VERY_CLOSE] == [1] * len(VERY_CLOSE)
+
+
+@pytest.mark.env
+def test_two_close_faces_side_by_side_are_two(real_worker: RealWorkers, draw: Callable[..., Path]) -> None:
+    """Both are 600 pixels high, the second the mirror image."""
+    path = draw((SIDE, SIDE), [f"600:240:{SIDE // 2}:1,-600:720:{SIDE // 2}:1"])
+    held = _columns(_found(real_worker, path, 1, [(0, 0, SIDE, SIDE)])[0])
+    print("heights:", (held["face_height"] * SIDE).round(1).tolist(), "from:", held["face_height_px"].round(1).tolist())
+    assert held["n_faces"].tolist() == [2, 2]
+
+
+@pytest.mark.env
+def test_a_face_in_front_of_a_close_one_stays_where_the_copy_shows_both(
+    real_worker: RealWorkers, draw: Callable[..., Path], tmp_path: Path
+) -> None:
+    """The boxes of both searches are printed; the detector itself may find one face only."""
+    size = (SIDE, 1600)
+    frames = [f"{behind}:560:800,{front}:236:1000:1" for behind, front in FRONT]
+    given = _given_to(real_worker, TASK, _inputs(draw(size, frames), len(frames), [(0, 0, *size)]), str(FPS), tmp_path)
+    rows = [json.loads(row) for row in _in_env(_python(real_worker, TASK), SEARCHES, given, "boxes").splitlines()]
+    print("(behind, in front): boxes x, y, width, height:", *zip(FRONT, rows, strict=True), sep="\n")
+    both = [row for row in rows if len(row["copy"]) == 2]
+    assert both and [len(row["kept"]) for row in both] == [2] * len(both)
 
 
 @pytest.mark.env

@@ -7,3 +7,4 @@ face_overlap: 0.3
 max_candidates: 50
 close_height: 480
 close_reduction: 3
+close_share: 0.5

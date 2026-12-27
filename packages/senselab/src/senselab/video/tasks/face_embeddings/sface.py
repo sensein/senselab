@@ -132,31 +132,52 @@ class YunetSface:
 
 def reduced(pixels: numpy.ndarray, times: int) -> numpy.ndarray:
     """Return the RGB `pixels` made `times` smaller each way, each pixel the mean of a square of them."""
-    height, width = (side // times for side in pixels.shape[:2])
-    squares = pixels[: height * times, : width * times].reshape(height, times, width, times, 3)
-    return squares.mean(axis=(1, 3)).round().astype(numpy.uint8)
+    height, width = (side // times * times for side in pixels.shape[:2])
+    whole, steps = pixels[:height, :width], range(times)
+    total = sum(whole[down::times, right::times].astype(numpy.uint32) for down in steps for right in steps)
+    return numpy.asarray(total / times**2).round().astype(numpy.uint8)
+
+
+def _areas(one: Face, other: Face) -> tuple[float, float, float]:
+    """Return the area that the two boxes share, and that of each."""
+    (ax, ay, aw, ah), (bx, by, bw, bh) = one.placed[:4].tolist(), other.placed[:4].tolist()
+    shared = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
+    return shared, aw * ah, bw * bh
 
 
 def overlap(one: Face, other: Face) -> float:
     """Return the intersection of the two boxes over their union."""
-    (ax, ay, aw, ah), (bx, by, bw, bh) = one.placed[:4].tolist(), other.placed[:4].tolist()
-    shared = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
-    return float(shared / (aw * ah + bw * bh - shared))
+    shared, first, second = _areas(one, other)
+    return shared / (first + second - shared)
+
+
+def _repeats(face: Face, close: Face, settings: Mapping[str, Any]) -> bool:
+    """Return whether `face`, found in the tile, is the face `close` of the copy, at times with too low a box."""
+    shared, area, _ = _areas(face, close)
+    low = face.placed[3] > settings["close_height"] and shared > settings["close_share"] * area
+    return bool(low or overlap(face, close) > settings["face_overlap"])
 
 
 def find(model: Model, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
     """Return the faces of a tile, the close ones from a smaller copy of it.
 
     A face is close when its box in the copy, back in the tile's pixels, is higher than `close_height`. A face of the
-    tile itself that overlaps such a one by more than `face_overlap` is the same face, and left out; any other stays,
-    whatever its size. A tile not higher than `close_height` has no second search.
+    tile that is the same as one of the copy that is not close stays. Any other is left out when it is a close one
+    again: it overlaps that by more than `face_overlap`, or is itself higher than `close_height` and has more than
+    `close_share` of its box in it. A tile not higher than `close_height` has no second search.
     """
     faces, times = model.detect(pixels, settings), settings["close_reduction"]
     if pixels.shape[0] <= settings["close_height"] or pixels.shape[1] < times:
         return faces
-    again = (Face(f.placed * times, f.score, times) for f in model.detect(reduced(pixels, times), settings))
+    again = [Face(f.placed * times, f.score, times) for f in model.detect(reduced(pixels, times), settings)]
     close = [f for f in again if f.placed[3] > settings["close_height"]]
-    return close + [f for f in faces if all(overlap(f, c) <= settings["face_overlap"] for c in close)]
+    others = [f for f in again if f.placed[3] <= settings["close_height"]]
+    return close + [
+        f
+        for f in faces
+        if any(overlap(f, o) > settings["face_overlap"] for o in others)
+        or not any(_repeats(f, c, settings) for c in close)
+    ]
 
 
 def unit(vector: numpy.ndarray) -> numpy.ndarray | None:

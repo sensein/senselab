@@ -186,6 +186,44 @@ def test_a_small_face_beside_or_inside_a_close_one_stays() -> None:
 
 
 @logic
+@pytest.mark.parametrize(
+    ("copy", "width", "tile", "overlap"),
+    [(773, 540, 567, 0.64), (880, 570, 638, 0.59), (1385, 705, 650, 0.30)],
+    ids=["800", "1000", "1500"],
+)
+def test_a_box_too_low_for_a_close_face_is_not_a_second_face(copy: int, width: int, tile: int, overlap: float) -> None:
+    """The boxes measured for faces of 800, 1000 and 1500 pixels; a small face in front of one stays."""
+    close, low = _face(0, 0, 0.8 * copy / 3, copy / 3), _face(20, 60, width, tile)
+    small = _face(200, 300, 100, 125)
+    tripled = worker.Face(close.placed * 3, close.score, 3)
+    assert worker.overlap(low, tripled) == pytest.approx(overlap, abs=0.03)
+    if copy == 1385:
+        assert worker.overlap(low, tripled) < SETTINGS["face_overlap"]
+    assert [reduction for *_, reduction in _joined([low], [close])] == [3]
+    in_copy = _face(200 / 3, 100, 100 / 3, 125 / 3)
+    assert [round(height) for _, height, _ in _joined([low, small], [close, in_copy])] == [copy, 125]
+
+
+@logic
+@pytest.mark.parametrize("parent", [900, 1000, 1100, 1200])
+@pytest.mark.parametrize("child", [470, 480, 490, 500])
+@pytest.mark.parametrize("left", [0, 200])
+def test_a_face_in_front_that_the_copy_puts_below_the_border_stays(parent: int, child: int, left: int) -> None:
+    """The copy sees both faces, that in front 20 pixels lower than the tile does and so not as a close one."""
+    behind, front = _face(200, 0, 0.8 * parent, parent), _face(left, 300, 0.85 * child, child)
+    in_copy = [_face(200 / 3, 0, 0.8 * parent / 3, parent / 3), _face(left / 3, 100, 0.8 * child / 3, (child - 20) / 3)]
+    assert [round(height) for _, height, _ in _joined([behind, front], in_copy)] == [parent, child]
+
+
+@logic
+def test_a_high_box_mostly_outside_a_close_face_stays() -> None:
+    """Two close faces side by side are two, also when the copy misses one of them."""
+    left, right = _face(0, 100, 480, 600), _face(300, 100, 480, 600)
+    assert len(_joined([left, right], [_face(0, 100 / 3, 160, 200)])) == 2
+    assert len(_joined([left, right], [_face(0, 100 / 3, 160, 200), _face(100, 100 / 3, 160, 200)])) == 2
+
+
+@logic
 def test_the_copy_has_the_mean_of_each_square() -> None:
     """What is left over at the right and the bottom is cut off."""
     pixels = numpy.arange(4 * 7 * 3, dtype=numpy.uint8).reshape(4, 7, 3)

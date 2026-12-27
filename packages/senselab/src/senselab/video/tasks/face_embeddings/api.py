@@ -53,7 +53,8 @@ class FaceEmbeddings:
     Limit: small faces are missed. The widest tile is read at the backend's `tile_width` (960). Of one portrait in
     pictures of that width, faces from 30 pixels high were found, or from 22 in an upright one, and none of 10 or 20. A
     close face, higher than the backend's `close_height` (480), is taken from the copy, as the detector misses such
-    faces or makes their box too low. These numbers rest on one person, seen from the front, whose picture was enlarged
+    faces or makes their box too low. When a face comes closer, its box and vector change a little more at that height
+    than elsewhere. These numbers rest on one person, seen from the front, whose picture was enlarged
     for all faces above 115 pixels.
 
     Limit: how often two people are taken for one, or one for two, was not tested here. Nothing is known for children,

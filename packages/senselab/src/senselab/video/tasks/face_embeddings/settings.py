@@ -34,6 +34,12 @@ class FaceEmbeddingsSettings(SampledSettings):
         "copy of its tile. A tile that is not higher is read once.",
     )
     close_reduction: int = Field(ge=2, description="How many times smaller that copy is, each way.")
+    close_share: float = Field(
+        ge=0,
+        le=1,
+        description="The share of a box above which it is taken for a close face it lies in, when it is itself higher "
+        "than `close_height` and the copy shows no other face there.",
+    )
 
 
 @cache

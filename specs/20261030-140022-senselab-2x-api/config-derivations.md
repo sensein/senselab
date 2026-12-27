@@ -2441,7 +2441,8 @@ close faces are searched for in a copy (`close_height`).
 
 0.3, 1.x's value and that of the demo.
 
-It also says whether a box of the tile and one of its smaller copy are one face: the same question, so the same number.
+It also says whether a box of the tile and one of its smaller copy are one face, close or not: the same question, so the
+same number.
 
 ### max_candidates
 
@@ -2454,10 +2455,35 @@ can be of one face, so in a tile with many people some can be missed.
 the box is right up to 640 in the square picture and 540 in the upright one. It rests on one portrait. A tile that is not
 higher cannot hold such a face, and is read once.
 
+When the face comes closer (job 34838448, heights of 400 to 560 in steps of 8 in the square picture), the step from the
+tile to the copy is the largest: from one height to the next the cosine is 0.923 across it and at least 0.955 elsewhere,
+and the height of the box moves by 3.7 % of the drawn one against at most 3.1 %.
+
 ### close_reduction
 
 3: a face at `close_height` is then 160 pixels high, where the score was 0.94, and one that fills an upright tile of
 960 x 1707 is below 570; faces seen 527 and 542 pixels high had a score of 0.90 and a right box.
+
+### close_share
+
+0.5, more than half of the box, as "lies mostly inside" says; not fitted. The detector can give a close face a second box
+that is too low, and `face_overlap` alone does not see that the two are one face. In the upright picture (job 34838448):
+
+| Drawn | Box in the tile | Box from the copy | Intersection over union |
+|---|---|---|---|
+| 800 | 615 | 675 | 0.81 |
+| 1000 | 638 | 880 | 0.59 |
+| 1200 | none | 1078 | |
+| 1500 | 650 | 1385 | 0.30 |
+
+At 1500 that is `face_overlap` itself: a little less, and the wrong box would be a second face, whose vector has a cosine
+of 0.40 with the right one. All such boxes were higher than `close_height`, so only those are judged by this share, and a
+small face in front of a close one stays.
+
+A box of the tile that matches a face of the copy that is not close, by `face_overlap`, stays before either rule is asked:
+a face in front, 490 high in the tile and 470 in the copy, would else be lost behind a closer one. A wrong box can match a
+face in front too, when that is higher than about 0.55 of it; the detector then leaves only one of the two in the tile, by
+the same `face_overlap`, so the number of faces is right and the box can be the wrong one.
 
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 
