@@ -84,10 +84,19 @@ ABOUT: dict[str, About] = {
                 "integer nanoseconds on the windows' clock.",
                 resolution="The elements' own time step, unchanged (for example the model's grid in the "
                 "`localize_events` pipeline).",
-            )
+            ),
+            "absent": Output(
+                measures="The windows without a result, each labeled with why; empty when every window has one.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the windows' clock.",
+                resolution="The windows as given.",
+            ),
         },
         use="Combining event detections made clip by clip on a long recording into one list.",
-        limits=("Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",),
+        limits=(
+            "Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",
+            "A window without a result adds nothing to `merged`; read `absent` to tell it from a window where nothing "
+            "was found.",
+        ),
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.merge_windows"],
     ),

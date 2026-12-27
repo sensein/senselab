@@ -95,6 +95,20 @@ orcd_setup() {
   cd "$WORK/checkout"
 }
 
+# orcd_pixi: download the pinned release of `pixi` (PIXI_VERSION, PIXI_SHA256) into the job's directory and put it on PATH.
+orcd_pixi() {
+  PIXI_VERSION="${PIXI_VERSION:-0.49.0}"
+  PIXI_SHA256="${PIXI_SHA256:-a9ca484f187a006f1ac850bea1ce465dd0941c73a8b9f0458787a5557e665a2c}"
+  PIXI_DIR="$WORK/pixi"
+  mkdir -p "$PIXI_DIR"
+  uv run --no-sync python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+    "https://github.com/prefix-dev/pixi/releases/download/v$PIXI_VERSION/pixi-x86_64-unknown-linux-musl.tar.gz" "$PIXI_DIR/pixi.tgz"
+  echo "$PIXI_SHA256  $PIXI_DIR/pixi.tgz" | sha256sum -c -
+  tar -xzf "$PIXI_DIR/pixi.tgz" -C "$PIXI_DIR"
+  export PATH="$PIXI_DIR:$PATH" PIXI_CACHE_DIR="$WORK_ROOT/pixi-cache"
+  pixi --version | tee "$OUT/pixi.txt"
+}
+
 # orcd_driver ARGS...: the driver, from the checkout.
 orcd_driver() {
   uv run --no-sync python "$WORK/checkout/benchmarks/exit/orcd_driver.py" "$@"

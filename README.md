@@ -60,6 +60,8 @@ environments.
   the declarations, the catalogue and `senselab._api.information` (what each output measures, its units and time
   resolution, research use, limits and backend choice); then the API and developer references.
   `scripts/build_docs.py <dir>` builds it (needs the `docs` group).
+- senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
+  downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
   list of rows; `classification_report` scores them beside chance (balanced accuracy, macro-F1, MCC, AUROC, PR-AUC,
   recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or

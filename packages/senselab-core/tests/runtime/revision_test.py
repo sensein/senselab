@@ -9,10 +9,12 @@ import sys
 import threading
 import uuid
 from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from huggingface_hub.errors import RepositoryNotFoundError
+from huggingface_hub import constants
+from huggingface_hub.errors import RepositoryNotFoundError, RevisionNotFoundError
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from lease_clock_fixture import ManualClock
@@ -28,6 +30,7 @@ from senselab_core.runtime.revision import (
     RevisionResolutionError,
     choose_attempt_id,
     get_cached_commit_hash,
+    hub_commit,
     manifest_key,
     manifest_path,
     read_manifest,
@@ -364,6 +367,42 @@ def test_a_newline_suffixed_hub_sha_is_refused(offline: Callable[[HubLookup], Re
     """A Hub answer carrying a trailing newline raises rather than leaving the resolver as a commit."""
     with pytest.raises(RevisionResolutionError, match="no usable commit SHA"):
         offline(_answers(SHA_A + "\n")).lookup("org/model", "main")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("given", [None, "given"])
+def test_the_hub_is_asked_for_the_commit_and_nothing_else(
+    given: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One request, with the token given or else the user's; the user's hub client keeps its own settings."""
+    asked: list[tuple[str, str | None]] = []
+
+    class Hub(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append((self.path, self.headers["authorization"]))
+            missing = "absent" in self.path
+            self.send_response(404 if missing else 200)
+            if missing:
+                self.send_header("X-Error-Code", "RevisionNotFound")
+            self.end_headers()
+            self.wfile.write(json.dumps({"id": "org/model", "sha": SHA_A}).encode())
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setenv("HF_TOKEN", "own")
+    monkeypatch.setattr(constants, "HF_HUB_DISABLE_TELEMETRY", False)
+    monkeypatch.setattr(constants, "AGENT_HARNESSES_PATH", str(tmp_path / "agents.json"), raising=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Hub) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(constants, "ENDPOINT", f"http://127.0.0.1:{server.server_port}")
+        assert hub_commit("org/model", "refs/pr/1", given) == SHA_A
+        with pytest.raises(RevisionNotFoundError):
+            hub_commit("org/model", "absent", given)
+        server.shutdown()
+    sent = f"Bearer {given or 'own'}"
+    assert asked == [(f"/api/models/org/model/revision/{ref}", sent) for ref in ("refs%2Fpr%2F1", "absent")]
+    assert constants.HF_HUB_DISABLE_TELEMETRY is False
 
 
 @pytest.mark.logic
