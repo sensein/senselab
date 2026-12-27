@@ -1150,3 +1150,14 @@ ADR-002 amendment of this date. **State: designed, not built,** except the corre
 `fixture-budget@3.0` replaces `@2.0`: `exempt_prefix` (one path prefix) becomes `exempt`, a list of paths. An entry that
 ends in `/` is a folder, any other is that one file; an empty list or entry is refused. The generated code-version record
 is exempt beside the env locks, since both grow with each backend and neither is a fixture.
+
+## Amendment 2026-12-26: `embedding-groups@1.0`
+
+**State: designed, not built.** The output of grouping embeddings of one space (`signal.group_embeddings`): one row per
+embedding in input order, with a `status` (`grouped`, `unsure`, `left_out`), a `label` exactly when it is grouped, a
+`reason` exactly when it is not, and its similarity to the best and second-best group.
+
+- `Intervals` does not fit: it needs a label on every row, so an unsure embedding would be counted as a person.
+- The value holds the space and the bands it was made with, since a similarity cannot be read without them, and the pairs
+  of groups that may be one. Counts are derived from the rows. It holds no vectors.
+- Labels are local to the call (ADR-007, amendment of this date).
