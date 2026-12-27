@@ -43,7 +43,16 @@ from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
 from senselab_core.kernel.results import TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.kernel.wire import from_wire_form
-from senselab_core.runtime.call import Packaged, Result, TaskCall, bind_input, input_binding, packaged, use_packaged
+from senselab_core.runtime.call import (
+    Packaged,
+    Result,
+    TaskCall,
+    bind_input,
+    input_binding,
+    packaged,
+    takes,
+    use_packaged,
+)
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.calls import CallFailed, call
@@ -521,8 +530,8 @@ def test_describe_of_every_task_is_enough_to_write_a_call() -> None:
         document = describe(spec.name)
         for port, port_type in spec.inputs.items():
             form = document["inputs"]["properties"][port]["description"]
-            expected = PORT_FORMS[input_binding(port_type)].format(type=port_type)
-            other = JSON_FORM if (item := list_item(port_type)) is None else LIST_FORM.format(item=item)
+            expected = PORT_FORMS[input_binding(port_type)].format(type=takes(port_type))
+            other = JSON_FORM if (item := list_item(port_type)) is None else LIST_FORM.format(item=takes(item))
             assert form == (expected if port_type in kernel_types() else other)
             if input_binding(port_type) == "path":
                 assert "a path to a local file" in form
@@ -917,6 +926,7 @@ def test_a_load_failure_has_its_own_envelope_naming_its_cause(cause: Exception, 
 _ACCEPT_PORTS = [
     (spec, port) for spec in packaged().registry.tasks() for port, m in spec.absent.items() if m == "accept"
 ]
+assert any(set(spec.inputs) - spec.accepting for spec, _ in _ACCEPT_PORTS)
 
 
 @pytest.mark.logic
@@ -933,9 +943,7 @@ def test_a_direct_call_takes_an_absent_on_an_accept_port_and_on_no_other(spec: T
     assert task.call(**given, **{port: absent}).inputs[port] == absent
     annotations = {p: str(inspect.signature(function).parameters[p].annotation) for p in spec.inputs}
     assert "Absent" in annotations[port]
-    others = [p for p in spec.inputs if spec.absent.get(p, "propagate") == "propagate"]
-    assert others
-    for other in others:
+    for other in (p for p in spec.inputs if p not in spec.accepting):
         assert "Absent" not in annotations[other]
         with pytest.raises(ApiError) as refused:
             task.call(**{**given, port: absent, other: absent})

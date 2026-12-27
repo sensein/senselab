@@ -21,6 +21,7 @@ CENTRE = "c" * 64
 OUTPUTS = {
     "t.embed": "Embedding",
     "t.layers": "LayerEmbeddings",
+    "t.rows": "EmbeddingRows",
     "t.each": "list[Embedding]",
     "t.transcribe": "Transcript",
 }
@@ -148,7 +149,7 @@ def test_a_purpose_is_declared_for_listed_models_of_a_task_that_gives_embeddings
         _registry(_backend("b", embedding_purpose=PEOPLE))
     with pytest.raises(ValueError, match=r"embedding_purpose.*t\.transcribe"):
         _registry(_backend("b", "t.transcribe", models=(VOICE,), embedding_purpose=PEOPLE))
-    for task in ("t.layers", "t.each"):
+    for task in ("t.layers", "t.each", "t.rows"):
         registry = _registry(_backend("b", task, models=(VOICE,), embedding_purpose=PEOPLE))
         assert embedding_purpose(f"{VOICE}@{REVISION}", registry) == PEOPLE
 

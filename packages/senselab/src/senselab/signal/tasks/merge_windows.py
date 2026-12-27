@@ -45,6 +45,7 @@ class MergeWindowsParams(TaskParams):
     kind="transform",
     absent={"elements": "accept"},
     like={"merged": "elements"},
+    by_position=("elements",),
 )
 class MergeWindows:
     """Join the intervals or the events found in overlapping windows into one result on the windows' clock.

@@ -412,7 +412,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-groups@1`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -3376,3 +3376,16 @@ models, and traces the weights files that are opened.
 A pool worker in a process of its own had no registered digest for an accepted `Absent`, so the check of a job's inputs
 gave another digest than the submission and failed every such job. A load registers the digests now. The keys are made
 at submission and do not change. The tests before ran the pool in the submitting process, which had the digests.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (rows of embeddings)
+
+A row of `EmbeddingRows` without an embedding has one of the `content` causes, so that a cause has one name whether a whole
+value or one row is missing. A cause of `environment` is refused there: the matrix is stored and reused, and such an absence
+never is. Two causes are new. `no-face`: the picture was read and holds no face. `too-small`: what was found has too few
+pixels for the model. A picture that could not be read is `unreadable`, and a turn under the model's shortest input
+`too-short`, which were there.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (rows of embeddings)
+
+`embedding-rows@1` compares its `vectors` within `embedding`, as the `vector` of `embedding@1`, and `missing` and `space`
+exactly. It holds content when a vector has a number. `source`, `row` and `absent_source` of `embedding-groups@2` are places and are exact, as is `absent_cause`.

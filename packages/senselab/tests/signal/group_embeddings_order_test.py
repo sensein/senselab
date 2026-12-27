@@ -8,17 +8,19 @@ from pathlib import Path
 import numpy
 import pytest
 import soundfile
+from level_rows_fixture import UNAVAILABLE, UNREADABLE
 from senselab._api.call import ConfiguredTask
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
-from senselab_core.kernel.pipeline import Gathered, Port
+from senselab_core.kernel.pipeline import Gathered, PipelineError, Port
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.results import ResultSet
+from senselab_core.runtime.execution.results import Group, ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.workers import mit_lock_records
 
@@ -30,29 +32,28 @@ TOYS = Registry()
 for _name in ("signal.windows", "signal.crop", "signal.group_embeddings"):
     TOYS.add_task(REGISTRY.spec(_name))
     TOYS.add_backend(next(b for b in REGISTRY.backends(_name) if b.name == "numpy"))
-TOYS.add_task(
-    TaskSpec(
-        name="order_test.embed",
-        version="1",
-        kind="transform",
-        inputs={"audio": "Audio"},
-        outputs={"embedding": "Embedding"},
-        params=TaskParams,
+for _task, _outputs, _worker in (
+    ("order_test.embed", {"embedding": "Embedding"}, "level_embedding_fixture"),
+    ("order_test.embed_rows", {"embeddings": "EmbeddingRows"}, "level_rows_fixture"),
+):
+    TOYS.add_task(
+        TaskSpec(
+            name=_task, version="1", kind="transform", inputs={"audio": "Audio"}, outputs=_outputs, params=TaskParams
+        )
     )
-)
-TOYS.add_backend(
-    BackendSpec(
-        task="order_test.embed",
-        name="level",
-        version="1",
-        stack="one",
-        env=Env.host(),
-        devices=("cpu",),
-        batch_invariant=True,
-        worker="level_embedding_fixture",
-        load_stub={},
+    TOYS.add_backend(
+        BackendSpec(
+            task=_task,
+            name="level",
+            version="1",
+            stack="one",
+            env=Env.host(),
+            devices=("cpu",),
+            batch_invariant=True,
+            worker=_worker,
+            load_stub={},
+        )
     )
-)
 LEVELS = {"rec10": (0.1, 1.0), "rec2": (1.0, 0.1), "rec1": (0.1, 0.1)}
 """The level of each half of each recording, in the order of the dataset, which is not the order of the ids."""
 BY_ID = sorted(LEVELS)
@@ -69,21 +70,32 @@ class Embed(ConfiguredTask):
         super().__init__(None, {}, None)
 
 
+class EmbedRows(Embed):
+    """`order_test.embed_rows`."""
+
+    name = "order_test.embed_rows"
+
+
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
     return EnvHandle(sys.executable, platform.python_version(), "1" * 64, "2" * 64, None)
+
+
+def _family(directory: Path, levels: Mapping[str, tuple[float, ...]]) -> Dataset:
+    """A recording for each of `levels`, half a second at each level, all of the family f1."""
+    for name, halves in levels.items():
+        soundfile.write(directory / f"{name}.wav", numpy.repeat(halves, 8000), 16000, subtype="FLOAT")
+    return sl.Dataset.from_records(
+        {"id": name, "entities": {"family": "f1"}, "inputs": {"audio": str(directory / f"{name}.wav")}}
+        for name in levels
+    )
 
 
 @pytest.fixture
 def recordings(tmp_path: Path) -> Iterator[Dataset]:
     """The recordings of one family, on an executor that reads the toy registry."""
-    for name, halves in LEVELS.items():
-        soundfile.write(tmp_path / f"{name}.wav", numpy.repeat(halves, 8000), 16000, subtype="FLOAT")
     previous = use_packaged(Packaged(Catalogue(entries=()), _this_interpreter, TOYS, mit_lock_records))
     with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=tmp_path / "store"):
-        yield sl.Dataset.from_records(
-            {"id": name, "entities": {"family": "f1"}, "inputs": {"audio": str(tmp_path / f"{name}.wav")}}
-            for name in LEVELS
-        )
+        yield _family(tmp_path, LEVELS)
     use_packaged(previous)
 
 
@@ -105,11 +117,17 @@ def _starts(value: object) -> list[int]:
     return [int(start) for start in held.start_ns]
 
 
-def _labels(results: ResultSet) -> tuple[str | None, ...]:
-    [(group, output)] = results.groups["family"]
-    assert list(group.records) == BY_ID
+def _found(results: ResultSet) -> tuple[Group, EmbeddingGroups]:
+    [(group, _)] = results.groups["family"]
     held = _held(results.outputs("groups")["f1"])
     assert isinstance(held, EmbeddingGroups)
+    return group, held
+
+
+def _labels(results: ResultSet) -> tuple[str | None, ...]:
+    group, held = _found(results)
+    assert list(group.records) == BY_ID
+    assert held.source.tolist() == list(range(len(held.label))) and not held.row.any()
     return held.label
 
 
@@ -137,3 +155,58 @@ def test_the_rows_of_several_embeddings_per_recording_are_in_the_order_of_the_cl
     level = [LEVELS[name][int(start > 0)] for name, start in turns]
     assert level == [0.1, 0.1, 0.1, 1.0, 1.0, 0.1]
     assert label == tuple("P0" if x == 0.1 else "P1" for x in level)
+
+
+def test_the_rows_of_each_recordings_matrix_name_their_recording_and_row(recordings: Dataset, tmp_path: Path) -> None:
+    """A row without an embedding, and a recording without any, move no other; the lineage has a step per recording."""
+    levels = {"rec10": (0.1, 0.0, 1.0), "rec2": (0.0, 1.0, 0.1), "rec1": (0.0, 0.0), "rec3": (1.0,)}
+    pipeline = sl.Pipeline("rows", registry=TOYS)
+    audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    _grouped(pipeline, pipeline.add(EmbedRows(), audio=audio).out.embeddings)
+    results = sl.run(pipeline, _family(tmp_path, levels))
+    family, held = _found(results)
+    named = [(family.records[source], row) for source, row in zip(held.source, held.row, strict=True)]
+    assert named == [("rec10", 0), ("rec10", 2), ("rec2", 1), ("rec2", 2), ("rec3", 0)]
+    level = [levels[name][row] for name, row in named]
+    assert held.label == tuple("P0" if x == 0.1 else "P1" for x in level)
+    assert len(results.lineage("groups", "f1").nodes) >= 1 + len(levels)
+
+
+def _rows_pipeline() -> sl.Pipeline:
+    pipeline = sl.Pipeline("family", registry=TOYS)
+    audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    _grouped(pipeline, pipeline.add(EmbedRows(), audio=audio).out.embeddings)
+    return pipeline
+
+
+def test_an_absent_recording_is_named_and_never_gives_its_name_to_the_next(recordings: Dataset, tmp_path: Path) -> None:
+    """The others are grouped, also when read back from the store. A `drop` would name v3's rows v2: not wired."""
+    family = _family(tmp_path, {"v1": (0.1, 0.0), "v2": (UNREADABLE,), "v3": (0.0, 1.0)})
+    for _ in range(2):
+        results = sl.run(_rows_pipeline(), family)
+        held_by, held = _found(results)
+        places = zip(held.source, held.row, held.label, strict=True)
+        assert [(held_by.records[source], row, label) for source, row, label in places] == [
+            ("v1", 0, "P0"),
+            ("v3", 1, "P1"),
+        ]
+        assert [held_by.records[source] for source in held.absent_source] == ["v2"]
+        assert held.absent_cause == ("unreadable",) and not results.failures
+    dropping = sl.Pipeline("dropped", registry=TOYS)
+    with pytest.raises(PipelineError, match="takes the absent value itself"):
+        dropping.add(
+            sl.signal.GroupEmbeddings(band=(0.8, 0.9)),
+            embeddings=dropping.input("recordings", "list[EmbeddingRows]", absent="drop"),
+        )
+
+
+def test_a_recording_the_run_could_not_embed_now_is_not_left_out(recordings: Dataset, tmp_path: Path) -> None:
+    """The group is that absence of the environment, which is made again and never served from the store."""
+    family = _family(tmp_path, {"v1": (0.1,), "v2": (UNAVAILABLE,), "v3": (1.0,)})
+    made = []
+    for _ in range(2):
+        results = sl.run(_rows_pipeline(), family)
+        held = _held(results.outputs("groups")["f1"])
+        assert isinstance(held, Absent) and (held.cause_class, held.cause) == ("environment", "resource-unavailable")
+        made.append(results.lineage("groups", "f1").nodes)
+    assert made[0] != made[1]

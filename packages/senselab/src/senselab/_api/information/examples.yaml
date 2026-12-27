@@ -68,7 +68,10 @@ packaged_pipeline: |
   results = sl.run(batch, dataset)
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
 signal.group_embeddings: |
+  import numpy
   import senselab as sl
+  from senselab_core.kernel.absent import Absent
+  from senselab_core.kernel.results import EmbeddingRows, Intervals
   from senselab_core.kernel.wire import from_wire_form
 
   task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
@@ -78,12 +81,21 @@ signal.group_embeddings: |
   )
 
 
+  def value_of(held):
+      """Return an output as its type; a result that is not there is an `Absent`."""
+      return held if isinstance(held, Absent) else from_wire_form(held)
+
+
   def grouped_families(results):
       """Print what failed, and return the families that were grouped; one failed recording stops its family."""
       for failed, fault in results.failures:
           print("failed:", getattr(failed, "id", failed), fault.message)
       ran = [(family, held.outputs) for family, held in results.groups["family"] if hasattr(held, "outputs")]
-      return [(family, from_wire_form(outputs["groups"])) for family, outputs in ran]
+      found = [(family, value_of(outputs["groups"])) for family, outputs in ran]
+      for family, groups in found:
+          if isinstance(groups, Absent):  # none of the family's recordings has an embedding
+              print("nothing to group:", family.value, groups.cause)
+      return [(family, groups) for family, groups in found if not isinstance(groups, Absent)]
 
 
   # Recordings of one speaker each: one embedding per recording, grouped within each family.
@@ -94,8 +106,10 @@ signal.group_embeddings: |
   pipeline.output(groups=grouped.out.groups)
   for family, groups in grouped_families(sl.run(pipeline, dataset)):
       print(family.value, groups)
-      for recording, label, reason in zip(family.records, groups.label, groups.reason, strict=True):
-          print(recording, label or reason)
+      for source, label, reason in zip(groups.source, groups.label, groups.reason, strict=True):
+          print(family.records[source], label or reason)
+      for source, cause in zip(groups.absent_source, groups.absent_cause, strict=True):
+          print(family.records[source], "has no embedding:", cause)
 
   # Recordings of several speakers: one embedding per turn.
   pipeline = sl.Pipeline("turns")
@@ -111,10 +125,49 @@ signal.group_embeddings: |
   pipeline.output(groups=grouped.out.groups, extents=clips.out.extents)
   results = sl.run(pipeline, dataset)
   for family, groups in grouped_families(results):
-      extents = {recording: from_wire_form(results.outputs("extents")[recording]) for recording in family.records}
-      starts = [(recording, start) for recording in family.records for start in extents[recording].start_ns]
-      for (recording, start), label, reason in zip(starts, groups.label, groups.reason, strict=True):
+      extents = {recording: value_of(results.outputs("extents")[recording]) for recording in family.records}
+      starts = []
+      for recording, turns in extents.items():
+          if isinstance(turns, Absent):  # it has no turns, so no place in `source`
+              print("nothing to embed:", recording, turns.cause)
+          else:
+              starts += [(recording, start) for start in turns.start_ns]
+      for source, label, reason in zip(groups.source, groups.label, groups.reason, strict=True):
+          recording, start = starts[source]
           print(recording, f"{start / 1e9:.1f} s", label or reason)
+
+  # Many embeddings per video as one value, here made up: one of each face, and when and where each face was.
+  # A row without an embedding says why, and keeps its place.
+  gone = [numpy.nan, numpy.nan]
+  embedded = {
+      "visit1": EmbeddingRows(vectors=[[1, 0], gone, [0, 1]], missing=(None, "too-small", None), space="mine"),
+      "visit2": EmbeddingRows(vectors=[[1, 0.1]], missing=(None,), space="mine"),
+  }
+
+
+  def faces_at(seconds, boxes):
+      """Return a row per face, in the order of the rows of its video's embeddings."""
+      start = numpy.array(seconds) * 1_000_000_000
+      return Intervals(
+          start_ns=start,
+          end_ns=start + 500_000_000,
+          label=numpy.array(["face"] * len(start)),
+          clock_id="video",
+          time_step_ns=500_000_000,
+          value_names=("x", "y", "width", "height"),
+          value_units=("pixels",) * 4,
+          values=numpy.array(boxes, dtype=float),
+      )
+
+
+  faces = {
+      "visit1": faces_at([0, 0, 7], [[40, 30, 90, 110], [300, 20, 12, 15], [280, 35, 95, 120]]),
+      "visit2": faces_at([3], [[60, 40, 88, 105]]),
+  }
+  groups = sl.signal.GroupEmbeddings(band=(0.4, 0.6))(list(embedded.values())).outputs["groups"]
+  for source, row, label in zip(groups.source, groups.row, groups.label, strict=True):
+      video = list(embedded)[source]
+      print(label, video, f"{faces[video].start_ns[row] / 1e9:.1f} s", "box", faces[video].values[row])
 
   # Embeddings you already have, here those of an earlier run by record id: one call per family.
   earlier = sl.run(sl.audio.Embeddings(), dataset)
