@@ -9,16 +9,17 @@ import contextlib
 import functools
 import logging
 import os
+import re
 import shlex
 import stat
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from senselab_worker.digest import file_digest
 
 from senselab_core.kernel._base import Frozen
@@ -31,7 +32,7 @@ from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.network import Offline
 from senselab_core.runtime.profiles import ExecutionProfile, packaged_profiles
 from senselab_core.runtime.retry import retry_on_transient_error
-from senselab_core.runtime.storage import write_atomically
+from senselab_core.runtime.storage import StorageDir, write_atomically
 
 if TYPE_CHECKING:
     from senselab_core.runtime.planner import Plan
@@ -42,6 +43,8 @@ KEPT_DIR = "senselab"
 """The folder of `HF_HOME` for the models at a URL, and of a repository in the hub cache for its record."""
 OWN_PROFILE = "YOUR_PROFILE.yaml"
 """What stands in a command for the file of a profile that is not a packaged one."""
+_URL_FILE = re.compile(r"[0-9a-f]{64}(\..+)?")
+"""The name of the file of a model at a URL: its sha256 and the suffix of the URL."""
 
 
 class NotOnThisComputer(Offline, Refused):
@@ -79,12 +82,12 @@ class Fetched:
         return "\n".join([f"fetched: {n}" for n in self.fetched] + [f"already there: {n}" for n in self.present])
 
 
-class _Record(Frozen):
+class FetchRecord(Frozen):
     """The state of a fetch of one commit: what it left out and, once complete, each file with its size."""
 
     state: Literal["started", "complete"]
     unused: tuple[str, ...] = ()
-    files: Mapping[str, int] = field(default_factory=dict)
+    files: Mapping[str, Annotated[int, Field(ge=0)]] = Field(default_factory=dict)
 
 
 def uses_of(planned: "Plan") -> tuple[Used, ...]:
@@ -324,17 +327,17 @@ def _record_file(ref: ModelRef) -> Path:
     return _repository(ref) / KEPT_DIR / f"{ref.ref}.json"
 
 
-def _read_record(ref: ModelRef) -> _Record | None:
+def _read_record(ref: ModelRef) -> FetchRecord | None:
     """Return the record of a fetch of `ref`, None when there was none; one that cannot be read is of a started one."""
     try:
-        return _Record.model_validate_json(_record_file(ref).read_bytes())
+        return FetchRecord.model_validate_json(_record_file(ref).read_bytes())
     except FileNotFoundError:
         return None
     except ValidationError:
-        return _Record(state="started")
+        return FetchRecord(state="started")
 
 
-def _write_record(ref: ModelRef, record: _Record) -> None:
+def _write_record(ref: ModelRef, record: FetchRecord) -> None:
     target = _record_file(ref)
     target.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(target, record.model_dump_json().encode())
@@ -352,12 +355,12 @@ def _download(ref: ModelRef, profile: ExecutionProfile) -> None:
     repository, unused = _repository(ref), _unused(ref)
     folders = [repository, hub / ".locks" / repository.name, Path(constants.HF_XET_CACHE)]
     with _shared_as(hub if hub.is_dir() else home, [hub, hub / ".locks", hub / "CACHEDIR.TAG"], folders):
-        _write_record(ref, _Record(state="started", unused=unused))
+        _write_record(ref, FetchRecord(state="started", unused=unused))
         retry_on_transient_error(
             lambda: snapshot_download(ref.id, revision=ref.ref, cache_dir=hub, ignore_patterns=list(unused)),
             profile.retry,
         )
-        _write_record(ref, _Record(state="complete", unused=unused, files=_files(_snapshot(ref)) or {}))
+        _write_record(ref, FetchRecord(state="complete", unused=unused, files=_files(_snapshot(ref)) or {}))
 
 
 def _download_url(ref: ModelRef) -> None:
@@ -373,9 +376,12 @@ def _download_url(ref: ModelRef) -> None:
             with part.open("wb") as file:
                 for block in reply.iter_bytes():
                     file.write(block)
+                file.flush()
+                os.fsync(file.fileno())
         if (digest := file_digest("file@1", part)) != ref.ref:
             raise ValueError(f"{ref.id} has sha256 {digest}, not the pinned {ref.ref}")
-        os.replace(part, target)
+        with StorageDir.open_root(part.parent) as source, StorageDir.open_root(target.parent) as kept:
+            source.rename(part.name, kept, target.name, grammar=_URL_FILE, replace=True)
 
 
 @contextlib.contextmanager
@@ -421,6 +427,7 @@ def _share(path: Path, shared: os.stat_result) -> None:
 
 __all__ = [
     "FetchFailed",
+    "FetchRecord",
     "Fetched",
     "NotOnThisComputer",
     "Used",

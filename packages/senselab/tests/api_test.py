@@ -483,6 +483,7 @@ def test_facade_exposes_discovery_and_the_generated_names() -> None:
         "RunConfig",
         "describe",
         "evaluation",
+        "fetch",
         "models",
         "packaged_pipelines",
         "plan",
