@@ -19,20 +19,24 @@ LEAST = SETTINGS["min_language_probability"]
         ([("fr", 0.99), ("en", 0.95), ("fr", 0.9)], Heard("und", (("fr", 0.99), ("en", 0.95)))),
         ([("cy", 0.25)], Heard("und", (("cy", 0.25),))),
         ([("nn", 0.30), ("en", 0.28)], Heard("und", (("nn", 0.30), ("en", 0.28)))),
+        ([("fr", 0.99), *[("en", 0.35)] * 3], Heard("fr", (("fr", 0.99),))),
         ([("en", 0.7)] * 5 + [("cy", 0.81)], Heard("und", (("en", 0.7), ("cy", 0.81)))),
     ],
-    ids=["one", "a-pause-does-not-count", "two-languages", "one-unsure", "two-unsure", "sure-against-the-sum"],
+    ids=[
+        "one",
+        "a-pause-does-not-count",
+        "two-languages",
+        "one-unsure",
+        "two-unsure",
+        "one-sure-among-pauses",
+        "sure-against-the-sum",
+    ],
 )
 def test_a_language_is_named_when_a_sure_window_has_the_likeliest_and_none_another(
     windows: list[Window], found: Heard
 ) -> None:
-    """Otherwise it could not be told, and all that was detected is kept; the likeliest has the greatest sum."""
-    result = heard(windows, LEAST)
-    assert result == found
-    assert (
-        found.likeliest
-        == max({code: sum(p for c, p in windows if c == code) for code, _ in windows}.items(), key=lambda x: x[1])[0]
-    )
+    """Otherwise it could not be told, and all that was detected is kept, the likeliest first: it is decoded in that."""
+    assert heard(windows, LEAST) == found
 
 
 @pytest.mark.logic

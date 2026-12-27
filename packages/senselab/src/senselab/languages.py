@@ -12,6 +12,7 @@ from senselab_worker.notes import language
 ENGLISH = "en"
 UNDETERMINED = "und"
 """The code of a transcript in more than one language, or in one that could not be told."""
+IN_A_PIPELINE = "a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run"
 WRONGLY_DETECTED = "give `language=` to the speech recognition if it was detected wrongly"
 ASSUMED = "assumed"
 DETECTED = "detected"
@@ -64,11 +65,12 @@ def spoken(backend: str, given: str | None, transcript: Any, takes: Collection[s
     if known == UNDETERMINED:
         raise ContentFault(
             f"{backend} aligns one language, and this recording's could not be told: the speech recognition was not "
-            "sure of one, or heard more than one; give `language=`, or cut the recording where the language changes"
+            f"sure of one, or heard more than one; give `language=` ({IN_A_PIPELINE}), or cut the recording where the "
+            "language changes"
         )
     if known is not None and known not in takes:
         raise ContentFault(
             f"{backend} takes language {sorted(takes)}, and the transcript is in {known!r}; use another aligner, or "
-            f"{WRONGLY_DETECTED}"
+            f"{WRONGLY_DETECTED} ({IN_A_PIPELINE})"
         )
     return known or ENGLISH, known

@@ -3779,9 +3779,13 @@ itself, and keeps the hook until its library no longer does or asks for the cros
 How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
 in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on each side. The pipeline detects a
 language in each; `crisperwhisper` detects in the same ones. A recording gets the label of its likeliest language, the one
-with the greatest sum of probabilities, when a window has it at `min_language_probability` or more and no window has another
+with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
 at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
 nothing, and one given `und` refuses the recording and says what to set.
+
+Squared, because one French window at 0.99 with three quiet ones heard as English at 0.35 is otherwise decoded in English,
+while five English windows at 0.7 still outweigh one Welsh at 0.81. On all recordings measured below, the plain sum gives the
+same label and the same likeliest language; 420 of them have more than one window.
 
 ### min_language_probability
 

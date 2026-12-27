@@ -31,7 +31,7 @@ class Heard:
 
     @property
     def likeliest(self) -> str:
-        """The language with the greatest sum of probabilities."""
+        """The language with the greatest sum of squared probabilities."""
         return self.found[0][0]
 
     def note(self, backend: str) -> dict[str, Any]:
@@ -51,7 +51,8 @@ def window_starts(total: int, window: int) -> range:
 def heard(windows: Sequence[Window], least: float) -> Heard | None:
     """Return the language of a recording from its `windows`, None when it has none.
 
-    The likeliest language is the one with the greatest sum of probabilities. The recording is said to be in it when
+    The likeliest language is the one with the greatest sum of squared probabilities, so that one sure window outweighs
+    several unsure ones. The recording is said to be in it when
     some window has it at the probability `least` or more and no window has another one at that: one with little or no
     speech gives a language at random, at a low probability. Otherwise the language could not be told (`und`).
     """
@@ -60,7 +61,7 @@ def heard(windows: Sequence[Window], least: float) -> Heard | None:
     sums: dict[str, float] = {}
     greatest: dict[str, float] = {}
     for code, probability in windows:
-        sums[code] = sums.get(code, 0.0) + probability
+        sums[code] = sums.get(code, 0.0) + probability**2
         greatest[code] = max(greatest.get(code, 0.0), probability)
     found = tuple((code, greatest[code]) for code in sorted(sums, key=lambda code: -sums[code]))
     if [code for code, probability in found if probability >= least] == [found[0][0]]:
