@@ -11,7 +11,7 @@
 
 #### 🐛 Bug Fix
 
-- A pipeline step that accepts a missing input (2.x), such as the sound of a silent video, no longer stops the run when its worker is a process of its own ([#988](https://github.com/sensein/senselab/issues/988)).
+- A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
 
 #### 💥 Breaking Change
 

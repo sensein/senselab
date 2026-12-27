@@ -147,7 +147,12 @@ def band_of(
     return lower, upper
 
 
-def _units(embeddings: Sequence[Embedding]) -> numpy.ndarray:
+def unit_vectors(embeddings: Sequence[Embedding]) -> numpy.ndarray:
+    """Return the direction of each embedding as a row of length 1.
+
+    Raises:
+        ContentFault: one is all zeros.
+    """
     raw = numpy.stack([numpy.asarray(e.vector, dtype=numpy.float64) for e in embeddings])
     norm = numpy.linalg.norm(raw, axis=1, keepdims=True)
     if not norm.all():
@@ -156,14 +161,15 @@ def _units(embeddings: Sequence[Embedding]) -> numpy.ndarray:
     return units
 
 
-def _sums(units: numpy.ndarray, group: numpy.ndarray, count: int) -> tuple[numpy.ndarray, numpy.ndarray]:
+def group_sums(units: numpy.ndarray, group: numpy.ndarray, count: int) -> tuple[numpy.ndarray, numpy.ndarray]:
     """Return the sum and the number of the unit vectors in each of `count` groups; a row of group -1 is in none."""
     [held] = numpy.nonzero(group >= 0)
     member = csr_array((numpy.ones(len(held)), (group[held], held)), shape=(count, len(units)))
     return member @ units, numpy.bincount(group[held], minlength=count)
 
 
-def _cosine(mean: numpy.ndarray) -> numpy.ndarray:
+def cosines(mean: numpy.ndarray) -> numpy.ndarray:
+    """Return cosines, or means of them, as they are held: to `DECIMALS` decimals, within -1 and 1."""
     found: numpy.ndarray = numpy.round(mean, DECIMALS).clip(-1.0, 1.0)
     return found
 
@@ -178,15 +184,21 @@ def _join(units: numpy.ndarray, group: numpy.ndarray, count: int, same_from: flo
     """Return `group` with each row of -1 in the group it is most like, from `same_from` on, until none is that like."""
     group = group.copy()
     while len(rest := numpy.flatnonzero(group < 0)):
-        total, size = _sums(units, group, count)
+        total, size = group_sums(units, group, count)
         for start in range(0, len(rest), BLOCK):
             rows = rest[start : start + BLOCK]
-            similarity = _cosine(units[rows] @ total.T / size)
+            similarity = cosines(units[rows] @ total.T / size)
             best = similarity.argmax(axis=1)
             group[rows] = numpy.where(similarity.max(axis=1) >= same_from, best, -1)
         if (group[rest] < 0).all():
             break
     return group
+
+
+def merges(units: numpy.ndarray) -> numpy.ndarray:
+    """Return the merges of the rows of `units`, at least two, as scipy's `linkage` gives them, by falling likeness."""
+    tree: numpy.ndarray = linkage(units, method="average", metric="cosine")
+    return tree
 
 
 def clusters(units: numpy.ndarray, same_from: float, max_clustered: int) -> numpy.ndarray:
@@ -197,8 +209,7 @@ def clusters(units: numpy.ndarray, same_from: float, max_clustered: int) -> nump
     sample = _sample(len(units), max_clustered)
     found = numpy.zeros(len(sample), dtype=int)
     if len(sample) > 1:
-        tree = linkage(units[sample], method="average", metric="cosine")
-        found = fcluster(tree, 1.0 - same_from + 0.5 * 10.0**-DECIMALS, "distance") - 1
+        found = fcluster(merges(units[sample]), 1.0 - same_from + 0.5 * 10.0**-DECIMALS, "distance") - 1
     copies = numpy.all(units[1:] == units[:-1], axis=1)
     run = numpy.concatenate([[0], numpy.cumsum(~copies)])
     of_run = numpy.full(run[-1] + 1, -1)
@@ -208,7 +219,7 @@ def clusters(units: numpy.ndarray, same_from: float, max_clustered: int) -> nump
 
 def _similarities(units: numpy.ndarray, group: numpy.ndarray) -> numpy.ndarray:
     """Return each row's mean cosine to the members of each group, itself left out; -inf where none is left."""
-    total, size = _sums(units, group, int(group.max()) + 1)
+    total, size = group_sums(units, group, int(group.max()) + 1)
     mean: numpy.ndarray = units @ total.T
     [inside] = numpy.nonzero(group >= 0)
     own = group[inside]
@@ -216,7 +227,7 @@ def _similarities(units: numpy.ndarray, group: numpy.ndarray) -> numpy.ndarray:
     mean /= size
     others = size[own] - 1
     mean[inside, own] = numpy.where(others > 0, left_out / numpy.maximum(others, 1), 0.0)
-    mean = _cosine(mean)
+    mean = cosines(mean)
     mean[inside[others == 0], own[others == 0]] = -numpy.inf
     return mean
 
@@ -273,7 +284,7 @@ def _lowest(units: numpy.ndarray) -> float:
     if len(units) == 1:
         return numpy.nan
     blocks = (units[start : start + BLOCK] @ units.T for start in range(0, len(units), BLOCK))
-    return float(_cosine(numpy.array(min(float(block.min()) for block in blocks))))
+    return float(cosines(numpy.array(min(float(block.min()) for block in blocks))))
 
 
 def _pairs(
@@ -282,11 +293,11 @@ def _pairs(
     """Return the `most` closest pairs of the groups in `names` at least `lower` alike on average, and how many are."""
     if not names:
         return (), 0
-    total, size = _sums(units, own, int(own.max()) + 1)
+    total, size = group_sums(units, own, int(own.max()) + 1)
     groups, labels = list(names), list(names.values())
     mean = total[groups] / size[groups, None]
     first, second = numpy.triu_indices(len(groups), 1)
-    similarity = _cosine(mean @ mean.T)[first, second]
+    similarity = cosines(mean @ mean.T)[first, second]
     [near] = numpy.nonzero(similarity >= lower)
     closest = near[numpy.argsort(-similarity[near], kind="stable")][:most]
     pairs = (GroupPair(first=labels[first[i]], second=labels[second[i]], similarity=similarity[i]) for i in closest)
@@ -301,8 +312,8 @@ def group(embeddings: Sequence[Embedding], params: GroupEmbeddingsParams) -> Emb
             is no band for their space.
     """
     space = one_space(embeddings, "embeddings to group")
-    lower, upper = _cosine(numpy.array(band_of(space, params))).tolist()
-    units = _units(embeddings)
+    lower, upper = cosines(numpy.array(band_of(space, params))).tolist()
+    units = unit_vectors(embeddings)
     order = numpy.lexsort(units.T)
     units = units[order]
     ordered = _rows(units, clusters(units, upper, params.max_clustered), (lower, upper), params.min_group_fraction)
