@@ -106,6 +106,11 @@ def port_input(port: str) -> str:
     return f"{PORT_INPUT}{port}"
 
 
+def output_port(field: str) -> str:
+    """Return the output port that output `field` of a compiled node is of."""
+    return next(field.removeprefix(p) for p in (PORT, SCALAR, ELEMENTS) if field.startswith(p))
+
+
 def run_node(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the node class's
     """Run a compiled node's job in its pool worker (`warm.call_node`); the graph runner never calls it."""
     from senselab_core.runtime.execution.warm import call_node  # noqa: PLC0415 - warm imports this module

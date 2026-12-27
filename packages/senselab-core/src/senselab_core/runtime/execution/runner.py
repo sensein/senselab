@@ -45,8 +45,8 @@ from senselab_core.runtime.execution.absence import (
     ABSENT_SETTLED,
     from_pydra,
     refuse_absent_nodes,
-    settled_absent,
 )
+from senselab_core.runtime.execution.absent_origins import propagated
 from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.compiler import (
     compile_plan,
@@ -98,7 +98,7 @@ from senselab_core.runtime.execution.portable import (
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
-from senselab_core.runtime.execution.reads import Given, dropped_reads, failed_read, upstream_reads
+from senselab_core.runtime.execution.reads import Given, dropped_reads, failed_read, given_by, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, read_held
@@ -610,7 +610,7 @@ class _Driver:
             if settled.how == "shared":
                 self._shared(graph, settled.job)
             elif settled.how in ABSENT_SETTLED:
-                held = from_pydra(settled_absent(settled))
+                held = from_pydra(given_by(propagated(graph, settled.job), self.refs)[0])
                 for leaf, element in settled_leaves(settled.job, self.placed.graph, self.hoisted):
                     if element not in self.absent.setdefault(leaf, {}):
                         self.absent[leaf][element] = held
@@ -769,7 +769,7 @@ class _Driver:
                 self.events.attempt,
                 list(batch.jobs.values()),
                 self.inputs,
-                [dropped_reads(task, graph, job, self.given) for job in batch.jobs.values()],
+                [dropped_reads(task, graph, job, self.refs) for job in batch.jobs.values()],
             )
         except Exception as error:  # noqa: BLE001 - the batch's refusal
             self._unsent(graph, batch, list(batch.jobs), error)

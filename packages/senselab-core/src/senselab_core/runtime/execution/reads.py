@@ -1,12 +1,13 @@
-"""What a job reads of upstream results, as pydra resolved each input: `upstream_reads`, `dropped_reads`."""
+"""What a job reads of upstream results, as pydra resolved each input: `upstream_reads`, `dropped_reads`, `given_by`."""
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.execution.absence import absent_read, from_pydra
+from senselab_core.runtime.execution.absent_origins import Origin, absents_read
 from senselab_core.runtime.execution.compiler import feeds
 from senselab_core.runtime.execution.executor import (
     ElementRef,
@@ -30,22 +31,15 @@ from senselab_core.vendor.pydra.engine.runner import GraphRunner
 
 @dataclass
 class Given:
-    """What a run's jobs gave: each result by its entry and job, and the output port that gave each absent port.
-
-    `absences` is by the source its pydra `Absent` names (`absent_source`), which pydra carries through every merge,
-    nested workflow and propagating job.
-    """
+    """What a run's jobs gave: each result by its entry and job."""
 
     entries: dict[EntryAddress, dict[JobRef, ResultRef]] = field(default_factory=dict)
-    absences: dict[str, Producer] = field(default_factory=dict)
 
     def add(self, ref: ResultRef) -> None:
         """Hold `ref`, unless it failed."""
         if ref.entry is None:
             return
         self.entries.setdefault(ref.entry, {})[ref.job] = ref
-        for port in ref.absent:
-            self.absences[absent_source(ref.job, port)] = upstream_ref(ref, port, None).producer
 
 
 def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs and the results they read
@@ -76,9 +70,10 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             resolved = getattr(job.task, field)
             held = resolved if isinstance(resolved, list) else [resolved]
             named = upstream.get(field) or []
+            absent = iter(_absents(graph, job, field, refs, [r.cause for r in held if isinstance(r, PydraAbsent)]))
             paired = len(named) == len(held) and all(j in refs for j, _ in named)
             read[port] = [
-                absent_read(r, policy, given.absences.get(r.source))
+                absent_read(*next(absent), policy)
                 if isinstance(r, PydraAbsent)
                 else upstream_ref(refs[named[i][0]], r.port, _item(r))
                 if paired
@@ -89,53 +84,52 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     return found
 
 
-def dropped_reads(spec: TaskSpec, graph: GraphRunner, job: Job, given: Given) -> tuple[DroppedRead, ...]:
+def dropped_reads(
+    spec: TaskSpec, graph: GraphRunner, job: Job, refs: Mapping[Job, ResultRef]
+) -> tuple[DroppedRead, ...]:
     """Return the absent members each port of `job`, of task `spec`, dropped from its list, by port and position.
 
-    It can be called while `GraphRunner.upstream` names the job's readers.
+    It can be called while `GraphRunner.upstream` names the job's readers, whose results `refs` holds.
     """
     found: list[DroppedRead] = []
     for port in sorted(p for p, mode in spec.absent.items() if mode == "drop"):
         field = port_input(port)
         dropped = [(index, cause) for name, index, cause in job._accepted_absent if name == field]
-        if dropped:
-            found += dropped_members(port, dropped, list(_absents(graph, job, field)), given.absences)
+        held = _absents(graph, job, field, refs, [cause for _, cause in dropped]) if dropped else []
+        for (index, _), (value, producer) in zip(dropped, held, strict=True):
+            absent = from_pydra(value)
+            found.append(
+                DroppedRead(
+                    port=port,
+                    position=None if index == WHOLE else index,
+                    cause_class=absent.cause_class,
+                    cause=absent.cause,
+                    producer=producer,
+                    unnamed=value.source is None,
+                )
+            )
     return tuple(found)
 
 
-def dropped_members(
-    port: str, dropped: Sequence[tuple[int, str]], held: Sequence[PydraAbsent], absences: Mapping[str, Producer]
-) -> Iterator[DroppedRead]:
-    """Yield the member of `port` at each position and with each cause of `dropped`, as pydra names them.
+def given_by(origin: Origin, refs: Mapping[Job, ResultRef]) -> tuple[PydraAbsent, Producer | None]:
+    """Return the `Absent` of `origin`, its source the job that gave it, and the output port that stored it, if any."""
+    if origin.job is None:
+        return origin.absent, None
+    ref = refs[origin.job]
+    named = PydraAbsent(cause=origin.absent.cause, source=absent_source(ref.job, origin.port))
+    return named, upstream_ref(ref, origin.port, None).producer
 
-    `held` is what the list held there before, whose sources `absences` gives the producers of. When it is not what
-    was dropped, the members are `unnamed`.
+
+def _absents(
+    graph: GraphRunner, job: Job, field: str, refs: Mapping[Job, ResultRef], causes: Sequence[str]
+) -> list[tuple[PydraAbsent, Producer | None]]:
+    """Return each `Absent` that `job` read on input `field`, of `causes` in order, as `given_by`.
+
+    When what is found upstream is not that, each is of no source.
     """
-    known = [a.cause for a in held] == [cause for _, cause in dropped]
-    for at, (index, cause) in enumerate(dropped):
-        source = held[at].source if known else None
-        absent = from_pydra(PydraAbsent(cause=cause, source=source))
-        yield DroppedRead(
-            port=port,
-            position=None if index == WHOLE else index,
-            cause_class=absent.cause_class,
-            cause=absent.cause,
-            producer=None if source is None else absences.get(source),
-            unnamed=source is None,
-        )
-
-
-def _absents(graph: GraphRunner, job: Job, field: str) -> Iterator[PydraAbsent]:
-    """Yield each `Absent` the lists `job`'s input `field` reads held before any was dropped, in order."""
-    frame = graph._frame_of.get(job) or (graph._child[job].parent if job in graph._child else graph._root)
-    node = frame.graph.node(job.name)
-    for name, lazy, index in node._lazy_reads(job.state_key if node.is_partial else job.state_index):
-        entry = node.node.entries.get(name)
-        if (name if entry is None else entry[0]) != field:
-            continue
-        value = lazy._get_value(workflow=node.workflow, graph=node.graph, state_index=index)
-        held = [value] if isinstance(value, PydraAbsent) else value if isinstance(value, list) else ()
-        yield from (v for v in held if isinstance(v, PydraAbsent))
+    found = [given_by(origin, refs) for origin in absents_read(graph, job, field)] if causes else []
+    known = [value.cause for value, _ in found] == list(causes)
+    return found if known else [(PydraAbsent(cause=cause, source=None), None) for cause in causes]
 
 
 def failed_read(

@@ -268,6 +268,20 @@ def test_an_absent_list_leads_to_its_first_absent_member(tmp_path: Path) -> None
         assert found.complete and _names(found) == ["input 'name' of record 'r1'"]
 
 
+def test_the_items_of_an_absent_list_lead_to_what_made_it_absent(tmp_path: Path) -> None:
+    """A gather of the items of a record's absent list dropped them all, by the record's own input."""
+    nodes = [task("t", MAYBE), task("s", SPLIT), task("h", HEAR), task("d", DROPPED)]
+    edges = [edge("input.name", "t.maybe", "map"), edge("t.value", "s.spans"), edge("s.segments", "h.audio", "map")]
+    edges = [*edges, edge("h.value", "d.items", "gather")]
+    names = ["content", "environment"]
+    [results] = _results(tmp_path, lineage_plan(nodes, edges, names, outputs={"value": "d.value"}))
+    for name in ("r0", "r1"):
+        found = results.lineage("value", name)
+        [(read, given)] = _read(found, found.nodes[0])
+        assert found.complete and read.dropped and _names(Lineage((given,))) == []
+        assert [_names(Lineage((s,))) for _, s in _read(found, given)] == [[f"input 'name' of record {name!r}"]]
+
+
 def test_a_skipped_pipeline_leads_to_what_another_node_of_it_reads(tmp_path: Path) -> None:
     """A node whose own input is there is absent with its pipeline, by the input that is not."""
     inner = {
@@ -312,27 +326,33 @@ def test_an_absent_gate_leads_to_the_records_own_answer(tmp_path: Path) -> None:
         assert found.complete and _names(found) == [f"input 'first' of record 'r{i}'"]
 
 
-def test_a_job_that_cannot_be_told_ends_an_incomplete_lineage(tmp_path: Path) -> None:
-    """Where two nodes of a loop's last round share the entry that ended it absent, neither is named as the giver."""
-    body = {**BODY, "nodes": [task("s", STEP), task("q", STEP)], "outputs": {"value": "q.value", "done": "s.done"}}
+def test_of_two_nodes_of_a_loop_that_share_an_entry_the_one_that_ended_it_is_named(tmp_path: Path) -> None:
+    """The absence that ended a loop is its `until` node's, though another node of the round was served its entry."""
+    body = {**BODY, "nodes": [task("s", STEP), task("q", STEP)], "outputs": {"value": "s.value", "done": "q.done"}}
     body["edges"] = [edge("input.step", "s.step"), edge("input.step", "q.step")]
     graph = looped()
-    graph["nodes"] = [{**graph["nodes"][0], "body": body}, task("u", TITLE), task("k", KEPT)]
-    graph["edges"] = [graph["edges"][0], edge("l.value", "u.title"), edge("u.value", "k.kept")]
-    graph["outputs"] = {"absent": "u.value", "value": "k.value"}
+    graph["nodes"] = [{**graph["nodes"][0], "body": body}, task("u", TITLE), task("k", KEPT), task("i", KEPT)]
+    graph["edges"] = [
+        graph["edges"][0],
+        edge("l.value", "u.title"),
+        edge("u.value", "k.kept"),
+        edge("l.value", "i.kept"),
+    ]
+    graph["outputs"] = {"absent": "u.value", "through": "k.value", "direct": "i.value"}
     [results] = _results(tmp_path, loop_plan(graph, ["0|a1"]))
     for output in graph["outputs"]:
         found = results.lineage(output, "r0")
-        last = found.nodes[-1]
-        assert not found.complete and isinstance(last, UnrecordedNode) and last.reason == "job-unknown"
-        assert "not recorded: job-unknown" in str(found)
+        assert found.complete and _names(found) == ["input 'start' of record 'r0'"]
+    assert results.run is not None
+    [absent] = [e.absent for e in results.run.events() if e.absent is not None]
+    assert absent.source == "l/r0/q[0].done"
 
 
-def test_equal_gates_that_are_both_absent_are_not_told_apart(tmp_path: Path) -> None:
-    """Two gates of a route that share one absence leave a lineage that ends there and is not complete."""
+def test_equal_gates_that_are_both_absent_are_told_apart(tmp_path: Path) -> None:
+    """Of two gates of a route that share one absence, the first is the one that made its reader absent."""
     [results] = _results(tmp_path, route_plan(TWO_CASES, [("maybe", "maybe")]))
-    [last] = results.lineage("value", "r0").nodes
-    assert isinstance(last, UnrecordedNode) and last.reason == "job-unknown"
+    found = results.lineage("value", "r0")
+    assert found.complete and _names(found) == ["input 'first' of record 'r0'"]
 
 
 def test_a_value_whose_job_the_events_do_not_name_is_not_complete(tmp_path: Path) -> None:

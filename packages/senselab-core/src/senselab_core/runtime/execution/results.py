@@ -32,6 +32,7 @@ from senselab_core.runtime.planner import Plan
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
+    from senselab_core.runtime.execution.portable import StoredContexts
     from senselab_core.runtime.execution.run import Run
     from senselab_core.runtime.execution.run_lineage import RunLineage
 
@@ -487,20 +488,21 @@ def _tracer(placed: Plan, reader: JobReader, run: "Run") -> "Callable[[str, _Sco
     """Return what gives the lineage of an output of `run`, its provenance read once, when first asked."""
 
     @functools.cache
-    def opened() -> "RunLineage":
+    def opened() -> "tuple[RunLineage, StoredContexts]":
         from senselab_core.runtime.execution.portable import (  # noqa: PLC0415 - needs pydra
             StoredContexts,
             reading_store,
         )
         from senselab_core.runtime.execution.run_lineage import RunLineage  # noqa: PLC0415 - as above
 
-        return RunLineage(placed, reader, run.run_dir, StoredContexts(reading_store(Path(run.store().path))))
+        return RunLineage(placed, reader, run.run_dir), StoredContexts(reading_store(Path(run.store().path)))
 
     def traced(name: str, scope: _Scope) -> "Lineage":
         event = reader.ended(name, scope)
         if event is None or event.kind in ("failed", "blocked", "cancelled"):
             raise LookupError(f"output {name!r} was not made: {'it did not run' if event is None else event.kind}")
-        return opened().of(event)
+        lineage, contexts = opened()
+        return lineage.of(event, contexts)
 
     return traced
 

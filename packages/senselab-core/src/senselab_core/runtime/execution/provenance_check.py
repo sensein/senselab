@@ -1,10 +1,11 @@
 """The provenance completeness check of a run: `check_provenance`, `committed_keys`, `activity_key`, `ProvenanceReport`.
 
-`check_provenance` checks three rules of ADR-010, reading the run directory alone:
+`check_provenance` checks four rules of ADR-010, reading the run directory alone:
 
 - Every committed item has at least one execution or one `senselab:Reuse`.
 - A writer records at most one `senselab:Reuse` per item per attempt: its document holds no more Reuse of one key at one
   graph node than the run has jobs with that key and node.
+- What a job of the run read, and what made one absent, is of a job it reads by the plan (`RunLineage.misnamed`).
 - Every entry an activity read, a dropped member's too, is one an execution of the run made or a Reuse of it served, by
   its address and lineage digest.
 
@@ -25,6 +26,9 @@ from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM, InputRead
 from senselab_core.runtime.execution.portable import LINEAGE_ATTRIBUTE
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE
+from senselab_core.runtime.execution.results import JobReader
+from senselab_core.runtime.execution.run import PLAN_FILE, load_plan
+from senselab_core.runtime.execution.run_lineage import RunLineage
 from senselab_core.runtime.provenance import PROV_DIR, ProvStore
 
 
@@ -104,16 +108,25 @@ def _read(record: kprov.Record) -> list[tuple[EntryAddress, str]]:
     ]
 
 
+def _misnamed(run_dir: Path) -> list[str]:
+    """Return `RunLineage.misnamed` of the run in `run_dir`; nothing for one with no written plan."""
+    if not (run_dir / PLAN_FILE).is_file():
+        return []
+    placed = load_plan(run_dir)
+    jobs = JobReader(placed.graph, read_events(run_dir), lambda *_: None, placed.groups)
+    return list(RunLineage(placed, jobs, run_dir).misnamed())
+
+
 def check_provenance(
     run_dir: Path, *, committed: Collection[str] | None = None, reuses: int | None = None
 ) -> ProvenanceReport:
-    """Compare what `run_dir` committed with the activities in its `prov/`, by the three rules of ADR-010.
+    """Compare what `run_dir` committed with the activities in its `prov/`, by the four rules of ADR-010.
 
     Every committed key must have an execution or a Reuse, and no writer's document may hold more Reuse of one key at
     one graph node than the run has jobs with that key and node. Every entry an activity read must be one an execution
-    made or a Reuse served, of that lineage digest. With `reuses`, the run's `senselab:Reuse` activities must number
-    `reuses`, the Reuse its resumes counted. Executions are never counted against a key; a
-    `senselab:LoopEnd` is neither.
+    made or a Reuse served, of that lineage digest, and given by a job its reader reads. With `reuses`, the run's
+    `senselab:Reuse` activities must number `reuses`, the Reuse its resumes counted. Executions are never counted
+    against a key; a `senselab:LoopEnd` is neither.
 
     Args:
         run_dir: The run directory.
@@ -140,6 +153,7 @@ def check_provenance(
         for e, lineage in _read(a)
         if (e, lineage) not in held
     ]
+    problems += _misnamed(run_dir)
     jobs = _jobs_per_item(run_dir)
     for name, data in documents.items():
         for (key, node), n in sorted(Counter(_reuse_items(data)).items()):

@@ -25,7 +25,7 @@ from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.pools import POOL_PROFILE
-from senselab_core.vendor.pydra.engine.absent import WHOLE
+from senselab_core.vendor.pydra.compose.select import select
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 
 WarmPool = pytest.importorskip("senselab_core.vendor.pydra.workers.pool.pool").WarmPool
@@ -258,36 +258,45 @@ def test_a_dropped_member_no_job_stored_has_a_cause_and_no_producer(tmp_path: Pa
     assert (read.position, read.cause, read.producer, read.unnamed) == (0, "unfitted", None, False)
 
 
-def test_a_list_that_was_one_absence_is_recorded_as_dropped_whole() -> None:
-    """One `Absent` pydra read for a port's whole list is one dropped member with no position."""
-    source, given, cause = "t[0].value", reads.Given(), "content:unfitted"
-    entry = EntryAddress(checksum="python-" + "1" * 64, fingerprint="2" * 64)
-    given.absences[source] = Producer(entry=entry, outputs="output:" + "3" * 64, lineage="4" * 64, port="value")
-    field, whole = port_input("items"), PydraAbsent(cause=cause, source=source)
-    lazy = SimpleNamespace(_get_value=lambda **_: whole)
+def test_a_list_that_was_one_absence_is_recorded_as_dropped_whole(tmp_path: Path) -> None:
+    """The items of a list that is absent are one dropped member with no position, of what made the list absent."""
+    nodes = [task("t", MAYBE), task("s", SPLIT), task("h", HEAR), task("d", DROPPED)]
+    edges = [
+        edge("input.name", "t.maybe", "map"),
+        edge("t.value", "s.spans"),
+        edge("s.segments", "h.audio", "map"),
+        edge("h.value", "d.items", "gather"),
+    ]
+    outcome, store = run_plan(lineage_plan(nodes, edges, ["content"]), tmp_path)
+    [given], [ref] = outcome.results["t"], outcome.results["d"]
+    [found] = _dropped(store, ref)
+    assert (found.position, found.producer, found.unnamed) == (None, _output(given), False)
+
+
+@pytest.mark.parametrize("found", [[], ["content:other"]], ids=["nothing", "another-cause"])
+def test_a_dropped_member_that_is_not_found_upstream_is_unnamed(found: list[str]) -> None:
+    """When what the job's edges hold is not what was dropped, the member says its producer is not known."""
+    absent = PydraAbsent(cause="".join(found), source="t[0].value")
+    merge = SimpleNamespace(
+        task=select(1)(when_0=False, value_0=None),
+        result=lambda: SimpleNamespace(get_output_field=lambda _: absent),
+        _propagated_absent=None,
+    )
+    items = port_input("items")
+    lazy = SimpleNamespace(_node=SimpleNamespace(name="r"), _field="out")
     node = SimpleNamespace(
         is_partial=False,
-        workflow=None,
-        graph=None,
         node=SimpleNamespace(entries={}),
-        _lazy_reads=lambda _: [(field, lazy, 0)],
+        _lazy_reads=lambda _: [(items, lazy, 0) for _ in found],
+        _read_indices=lambda at: at,
+        _read_elements=lambda at: [at],
+        job=lambda _: merge,
     )
-    job: Any = SimpleNamespace(name="d", state_index=None, _accepted_absent=[(field, WHOLE, cause)])
-    frame = SimpleNamespace(graph=SimpleNamespace(node=lambda _: node))
-    graph: Any = SimpleNamespace(_frame_of=SimpleNamespace(get=lambda _: frame))
-    [found] = reads.dropped_reads(DROPPED, graph, job, given)
-    producer = given.absences[source]
-    assert found == lineage.DroppedRead(
-        port="items", position=None, cause_class="content", cause="unfitted", producer=producer
-    )
-
-
-def test_a_dropped_member_that_cannot_be_paired_with_what_the_list_held_is_unnamed() -> None:
-    """When what the list held is not what was dropped, the member says its producer is not known."""
-    other = PydraAbsent(cause="content:unfitted", source="t[0].value")
-    for held in ([], [other], [other, other]):
-        [read] = reads.dropped_members("items", [(1, "content:no-speech")], held, {})
-        assert (read.position, read.cause, read.producer, read.unnamed) == (1, "no-speech", None, True)
+    job: Any = SimpleNamespace(name="d", state_index=None, _accepted_absent=[(items, 1, "content:unfitted")])
+    frame = SimpleNamespace(graph=SimpleNamespace(node=lambda _: node), job=None, loop=None)
+    graph: Any = SimpleNamespace(_frame_of=SimpleNamespace(get=lambda _: frame), _child=[])
+    [read] = reads.dropped_reads(DROPPED, graph, job, {})
+    assert (read.position, read.cause, read.producer, read.unnamed) == (1, "unfitted", None, True)
 
 
 def test_an_execution_and_a_reuse_carry_their_jobs_reads_and_the_entrys_lineage(tmp_path: Path) -> None:

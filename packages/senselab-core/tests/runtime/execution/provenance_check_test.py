@@ -10,11 +10,11 @@ from content_keys_fixture import run_dir
 from elements_fixture import DROPPED, JOIN, KEPT, MAYBE, TITLE, packaged_here
 from lineage_fixture import EQUAL, lineage_plan, run_plan
 from pool_stack_fixture import packaged, planned, registry, scoring
-from routes_fixture import edge, task
+from routes_fixture import ONE_CASE, edge, route_plan, task
 from senselab_core.cli import main as cli_main
 from senselab_core.kernel import prov
 from senselab_core.runtime.execution.provenance_check import ProvenanceIncomplete, check_provenance, committed_keys
-from senselab_core.runtime.execution.run import Run, start
+from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.provenance import PROV_DIR
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_worker.canonical import jcs_dumps
@@ -158,6 +158,31 @@ def test_a_stored_absence_no_activity_made_or_served_is_named(tmp_path: Path, re
     made.unlink()
     [problem] = check_provenance(found, committed=()).problems
     assert f"read entry {absent.key_digest}/" in problem
+
+
+def test_an_absence_of_another_record_is_named(tmp_path: Path) -> None:
+    """A producer or a source that the run has, but not among what its job reads by the plan, is a problem."""
+    document = dict(ONE_CASE)
+    document["nodes"] = [*ONE_CASE["nodes"], task("d", DROPPED)]
+    document["edges"] = [*ONE_CASE["edges"], edge("k.value", "d.items", "gather")]
+    with packaged_here(), served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        placed = route_plan(document, [("q1", "no"), ("q2", "no")])
+        run = start(placed, session, values=bind_sources(placed))
+        assert run.wait(timeout=120).done
+    assert check_provenance(run.run_dir).complete
+    [events] = (run.run_dir / "events").iterdir()
+    kept = events.read_text()
+    events.write_text(kept.replace('"source":"g[1].ok"', '"source":"g[0].ok"'))
+    problems = check_provenance(run.run_dir).problems
+    events.write_text(kept)
+    gates = [e for e in run.events() if e.job is not None and (e.job.node, e.job.element) == ("g", (1,))]
+    [other] = [e.entry for e in gates if e.entry is not None]
+    read = f"read entry {other.checksum}/{other.fingerprint} on"
+    assert sorted(problems) == [
+        f"d[] {read} 'items', which no job it reads gave",
+        f"q[1] {read} 'kept', which no job it reads gave",
+        "r/yes/a[1] is absent by g[0].ok, which it does not read",
+    ]
 
 
 def test_an_entry_an_activity_made_with_another_history_is_not_the_one_read(tmp_path: Path) -> None:
