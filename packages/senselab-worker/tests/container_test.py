@@ -9,7 +9,7 @@ import numpy
 import pytest
 from senselab_worker import container, fake_av
 from senselab_worker.fake_av import BLOCK, RATE, Container, Frame, Picture, Resampler, Stream, install
-from senselab_worker.faults import ContentFault, InfrastructureFault
+from senselab_worker.faults import ContentFault
 
 pytestmark = pytest.mark.logic
 
@@ -174,19 +174,22 @@ def test_only_data_that_is_no_container_is_unreadable(monkeypatch: pytest.Monkey
 
 
 @pytest.mark.parametrize("kind", ["video", "audio"])
-def test_a_stream_without_a_decoder_is_a_fault_of_the_env(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
-    """PyAV gives such a stream no codec context; the video itself may be fine."""
+def test_a_stream_without_a_decoder_is_refused_where_it_is_read(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """PyAV gives it no codec context: it is listed without one, and it faults its own file alone, not the env."""
     install(monkeypatch, Container([Stream(0, kind, codec=None)], []))
+    [found] = container.probe(io.BytesIO())
+    assert (found["kind"], found["codec"]) == (kind, None)
     with pytest.raises(container.MissingDecoder, match="stream 0") as raised:
-        container.streams(io.BytesIO())
-    assert isinstance(raised.value, InfrastructureFault)
+        container.decodable(found)
+    assert isinstance(raised.value, ContentFault)
 
 
 def test_a_track_of_other_data_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A camera's timecode track has no codec context either, and is no stream of a video."""
-    streams = [Stream(0, "audio", sample_rate=RATE), Stream(1, "data", codec=None)]
+    """A camera's timecode track has no codec context either, and is no stream of a video; one of no kind is told."""
+    streams = [Stream(0, "audio", sample_rate=RATE), Stream(1, "data", codec=None), Stream(2, "unknown", codec=None)]
     install(monkeypatch, Container(streams, []))
     assert [s["index"] for s in container.streams(io.BytesIO())] == [0]
+    assert container.unknown_streams(io.BytesIO()) == [2]
 
 
 def test_decoding_joins_the_frames_as_float32_in_the_streams_rate(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -73,23 +73,24 @@ NO_AUDIO = absent("no-audio")
 
 
 def choose_audio(streams: Sequence[Mapping[str, Any]], stream: int | None) -> Mapping[str, Any]:
-    """Return the audio stream `stream` names, or the first when None.
+    """Return the audio stream `stream` names, or when None the first that has a decoder.
 
     Raises:
         NoAudioStream: if there is no audio stream and `stream` names none.
+        MissingDecoder: if this build of FFmpeg decodes none, or not the one `stream` names.
         ContentFault: if `stream` is not the index of an audio stream.
     """
     audio = [s for s in streams if s["kind"] == "audio"]
     if not audio and stream is None:
         raise NoAudioStream("the video has no audio stream")
     if stream is None:
-        return audio[0]
+        return container.decodable(next((s for s in audio if s["codec"] is not None), audio[0]))
     found = [s for s in audio if s["index"] == stream]
     if not found:
         raise ContentFault(
             f"stream {stream} is not an audio stream; the audio streams are {[s['index'] for s in audio]}"
         )
-    return found[0]
+    return container.decodable(found[0])
 
 
 class StubEngine:
@@ -111,18 +112,27 @@ class PyAvEngine:
         self,
         probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.streams,
         decode: Callable[[BinaryIO, int], container.Decoded] = container.decode_audio,
+        unknown: Callable[[BinaryIO], list[int]] = container.unknown_streams,
     ) -> None:
-        """Read streams with `probe` and samples with `decode`, PyAV's by default."""
-        self._probe, self._decode = probe, decode
+        """Read streams with `probe`, samples with `decode` and those of no known kind with `unknown`, PyAV's."""
+        self._probe, self._decode, self._unknown = probe, decode, unknown
 
     def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:
         """Return the audio stream of the checked file `video` names.
 
         Raises:
             ContentFault: if the file differs from its stamp, has no such audio stream, or does not decode.
+            MissingDecoder: if its sound has no decoder, or its only sound may be a stream of no known kind.
         """
         streams = through_checked(video, self._probe)
-        chosen = choose_audio(streams, stream)
+        try:
+            chosen = choose_audio(streams, stream)
+        except NoAudioStream:
+            if unknown := through_checked(video, self._unknown):
+                raise container.MissingDecoder(
+                    f"FFmpeg does not know the kind of streams {unknown}, and the video has no other sound"
+                ) from None
+            raise
         start = int(chosen["start_ns"])
         decoded = through_checked(video, lambda file: self._decode(file, chosen["index"]))
         first = start if decoded.first_ns is None else decoded.first_ns

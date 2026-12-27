@@ -482,8 +482,9 @@ class FfmpegEngine:
         An absent form, when the file has no such value, has no mode.
 
         Raises:
-            ContentFault: the file differs from its stamp, or the encode or its check failed.
-            ResourceFault, InfrastructureFault: ffprobe did not end in time, did not start or cannot decode the video.
+            ContentFault: the file differs from its stamp, FFmpeg has no decoder for its video, or the encode or its
+                check failed.
+            ResourceFault, InfrastructureFault: ffprobe did not end in time, or did not start.
         """
         settings = params["backend_params"]["settings"]
         timeouts = settings["timeouts"]
@@ -494,9 +495,7 @@ class FfmpegEngine:
         frames = [] if info["error"] else frame_list(self._tools, src, probe_s)
         if not frames:
             if not info["error"] and not decodes(self._tools, info["codec"], probe_s):
-                raise InfrastructureFault(
-                    f"this build of FFmpeg has no decoder for the video of {src}: {info['codec']}"
-                )
+                raise ContentFault(f"this build of FFmpeg has no decoder for the video of {src}: {info['codec']}")
             verify_file(src, stamp)
             return absent(info["error"] or "no-frames"), None
         plan = plan_encode(info, frames, params, settings, self._encoder)

@@ -20,7 +20,7 @@ from senselab.video.tasks.standardize.settings import packaged_settings
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
-from senselab_worker.faults import ContentFault, InfrastructureFault
+from senselab_worker.faults import ContentFault
 from senselab_worker.files import OUTPUT_DIR_KEY
 
 BIN = os.environ.get("SENSELAB_FFMPEG_BIN")
@@ -319,11 +319,11 @@ def test_a_file_that_is_no_video_is_absent(tmp_path: Path) -> None:
     assert causes == {"a.wav": "no-video", "g.mp4": "unreadable", "e.mp4": "unreadable", "c.mp4": "unreadable"}
 
 
-def test_a_codec_this_build_cannot_decode_is_a_fault_of_the_env(tmp_path: Path) -> None:
+def test_a_codec_this_build_cannot_decode_is_a_fault_of_the_file(tmp_path: Path) -> None:
     """The frames are there, so the file is neither unreadable nor without frames."""
     src = _make(tmp_path / "src.mp4")
     src.write_bytes(src.read_bytes().replace(b"avc1", b"zzz1"))
-    with pytest.raises(InfrastructureFault, match="no decoder"):
+    with pytest.raises(ContentFault, match="no decoder"):
         _standardize(tmp_path, src)
     assert worker.decodes(TOOLS, "h264", 60.0) and not worker.decodes(TOOLS, None, 60.0)
 

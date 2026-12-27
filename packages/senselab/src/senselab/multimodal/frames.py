@@ -963,7 +963,7 @@ def _video_stream(streams: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
     found = next((s for s in streams if s["kind"] == "video"), None)
     if found is None:
         raise ContentFault("the video has no video stream")
-    return found
+    return container.decodable(found)
 
 
 def _origin(streams: Sequence[Mapping[str, Any]]) -> int:

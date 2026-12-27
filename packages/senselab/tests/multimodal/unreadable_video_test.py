@@ -82,6 +82,56 @@ def _opening(monkeypatch: pytest.MonkeyPatch, open_: Callable[[BinaryIO], Any]) 
     monkeypatch.setitem(sys.modules, "av", types.SimpleNamespace(open=open_, error=error))
 
 
+UNDECODED = {"codec": None}
+SIZE = {"width": 2, "height": 2}
+SOUND = {"sample_rate": 8000, "start_time": 0}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("tracks", "read"),
+    [
+        ([("video", SIZE), ("audio", SOUND), ("audio", UNDECODED)], 1),
+        ([("video", SIZE), ("audio", UNDECODED), ("audio", SOUND)], 2),
+        ([("video", UNDECODED), ("audio", SOUND), ("unknown", UNDECODED)], 1),
+        ([("video", SIZE), ("audio", UNDECODED)], "stream 1, of kind audio"),
+        ([("video", SIZE), ("unknown", UNDECODED)], "does not know the kind of streams [1]"),
+        ([("video", SIZE), ("data", UNDECODED)], None),
+    ],
+)
+def test_only_the_sound_that_is_read_needs_a_decoder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tracks: list[Any], read: object
+) -> None:
+    """A phone's second track of spatial sound does not matter; with no other sound it is a fault, not `no-audio`."""
+    decoded: list[int] = []
+
+    class Held(fake_av.Container):
+        def decode(self, stream: fake_av.Stream) -> Any:  # noqa: ANN401 - the frames
+            decoded.append(stream.index)
+            return super().decode(stream)
+
+    fake_av.install(
+        monkeypatch, Held([fake_av.Stream(i, k, **f) for i, (k, f) in enumerate(tracks)], [fake_av.Frame(0)])
+    )
+    found = _demuxed(_text(tmp_path))
+    if isinstance(read, int):
+        assert decoded == [read] and "outputs" in found, found
+    elif read is None:
+        assert found == {"outputs": {"audio": demux.NO_AUDIO}}
+    else:
+        assert isinstance(found["error"], container.MissingDecoder) and str(read) in str(found["error"])
+
+
+@pytest.mark.logic
+def test_only_the_pictures_that_are_read_need_a_decoder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sound track without a decoder does not stop a read of the frames; the pictures' own does."""
+    for video, refusal in ((SIZE, "no frame"), (UNDECODED, "stream 0, of kind video")):
+        tracks = [fake_av.Stream(0, "video", **video), fake_av.Stream(1, "audio", **UNDECODED)]
+        fake_av.install(monkeypatch, fake_av.Container(tracks, []))
+        with pytest.raises(ContentFault, match=refusal):
+            PyAvFrames().timeline(_text(tmp_path))
+
+
 @pytest.mark.logic
 def test_a_file_that_changes_during_the_read_is_a_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """What the decoder says of bytes that are not the stamped ones is not about the file that was given."""
