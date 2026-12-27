@@ -114,11 +114,11 @@ def _recordings(**payloads: dict[str, Any]) -> Any:  # noqa: ANN401 - a Dataset
     )
 
 
-def test_a_tool_that_a_short_job_kept_from_running_is_not_broken(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_tool_that_a_short_job_kept_from_running_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
     """In a Slurm job with less left than the time limit nothing is tried; the reason says so and what to do."""
     monkeypatch.setenv("SLURM_JOB_END_TIME", str(time.time() + 600))
     result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}, b={"do": "say"}))
-    assert [(i.status, i.repeat, i.fault_type) for i in result.items] == [("not_run", None, None)] * 2
+    assert [(i.status, i.repeat, i.fault_type) for i in result.items] == [("blocked", None, None)] * 2
     said = result.items[0].reason
     assert all(part in said for part in ("900 s", "time_limit_s", "longer job")) and "resume" not in said
     assert "it broke with an error" not in str(result) and "same on 2nd run: 0 of 2" not in str(result)

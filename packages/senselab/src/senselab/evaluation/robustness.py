@@ -44,10 +44,10 @@ Status = Literal["ran", "refused", "absent", "failed", "stopped", "not_run", "bl
 
 `ran`: it gave an output, which may be `empty`. `refused`: it said it does not take this recording, or senselab could
 not read the file. `absent`: it gave an absent result, or None. `stopped`: the time limit ended it. `not_run`: it was
-not tried, as it was ended before, the Slurm job had too little time left, or the condition's file could not be made.
-`blocked`: the machine kept it from being tried, and another one may not: it has no device for the tool, its disk or
-memory is full, the tool did not start, or the license policy forbids it. `failed`: anything else, such as an error that
-does not say it is a refusal.
+not tried, as it was ended before or the condition's file could not be made. `blocked`: the machine kept it from being
+tried, and another one may not: it has no device for the tool, its disk or memory is full, the Slurm job has too little
+time left, the tool did not start, or the license policy forbids it. `failed`: anything else, such as an error that does
+not say it is a refusal.
 """
 
 STATUSES: tuple[Status, ...] = get_args(Status)
@@ -57,7 +57,7 @@ WORDS: Mapping[Status, tuple[str, str]] = {
     "absent": ("absent", "it says that there is no result"),
     "failed": ("failed", "it broke with an error"),
     "stopped": ("too slow", "the time limit of {time_limit_s:g} s passed"),
-    "not_run": ("not tried", "it was given up before, there was no time for it, or the file could not be made"),
+    "not_run": ("not tried", "it was given up before, or the file could not be made"),
     "blocked": ("cannot run here", "the machine or its settings kept it from being tried"),
 }
 """The word a print has for each status, and its meaning."""
@@ -345,7 +345,7 @@ def _status(answer: Answer, settings: CheckSettings) -> tuple[Status, str]:
     if none in ("absent", "missing"):
         return "absent", answer.reason or "it gave None"
     if none != "failed" or fault is None:
-        return "blocked" if none == "refused" else cast(Status, none), answer.reason
+        return "blocked" if none == "refused" or answer.unasked else cast(Status, none), answer.reason
     if answer.stopped:
         return "stopped", f"stopped after the time limit of {settings.time_limit_s:g} s"
     if answer.unasked or of_machine(fault):

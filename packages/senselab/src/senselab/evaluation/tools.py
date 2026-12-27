@@ -129,8 +129,8 @@ class Answer:
     `seconds` is the time of the call that gave it, shared by the `batch` recordings of that call. It is None where
     nothing was computed, or the run keeps no time, as for a task that failed. `note` says what is particular about an
     output there is; one that could not be copied is `unread`, and its `value` None. `stopped` marks a call the time
-    limit ended, `held` an error of a call that ended the pool's work for the tool, and `unasked` an error before the
-    tool was given the record.
+    limit ended, `held` an error of a call that ended the pool's work for the tool, and `unasked` an error, or
+    a job too short, that kept the tool from being given the record.
     """
 
     value: object = None
@@ -616,7 +616,9 @@ def _read(row: ToolRow, tried: _Tried, port: str | None, reading: Reading) -> Ra
             asks = error.setting
             if asks == "timeouts.request_s" and reading.time_limit_s is not None:
                 asks = "time_limit_s"
-            answers[name] = Answer(none="not_run", reason=f"{error.why}: use a longer job, or lower {asks}")
+            answers[name] = Answer(
+                none="not_run", reason=f"{error.why}: use a longer job, or lower {asks}", unasked=True
+            )
         elif answer.none == "not_run" and error is not None:
             answers[name] = Answer(none="failed", fault=FaultRecord.from_exception(error), unasked=True)
         elif answer.fault is not None and answer.fault.type in STOPPED_TYPES:

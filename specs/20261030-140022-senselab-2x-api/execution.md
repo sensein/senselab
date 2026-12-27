@@ -1086,7 +1086,8 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
 - **Not counted: a server's start.** The time a worker's model server needs to start is not part of the time needed, so
   a worker may be cut off while its large model loads. Leave room for it in the job.
 - **`check_robustness`** sets `request_s` from its `time_limit_s` and stores in a new place, so there is nothing to
-  resume. Recordings it could not try are `not_run`, with a longer job or a lower `time_limit_s` as the way on.
+  resume. Recordings it could not try are `blocked`, with a longer job or a lower `time_limit_s` as the way on. So
+  `scripts/record_robustness.py` keeps no record of such a tool and tries it again.
 - **Slurm workers.** Each has a job of its own of the class's `time_s`, which pydra asks for in whole minutes, rounded
   up. A class that the plan places work on and whose minutes are not above the time needed could never take work, so
   the run is refused before anything is submitted (`ClassTimeTooShort`). Classes the plan does not use, and profiles
