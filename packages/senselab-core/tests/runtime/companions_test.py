@@ -19,7 +19,7 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.ancestry import EntryNode, Lineage
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.executor import EntryAddress, Stored
-from senselab_core.runtime.execution.job import code_license, job_context
+from senselab_core.runtime.execution.job import job_context, licenses_of
 from senselab_core.runtime.execution.workers import worker_init
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Call, Placement
@@ -81,12 +81,12 @@ def _entry(name: str, revision: str, expression: str, tasks: str = "[]") -> str:
 
 
 CATALOGUE = Catalogue.load(
-    "format: catalogue@2.3\nentries:\n"
+    "format: catalogue@2.4\nentries:\n"
     + _entry("org/main", COMMIT, "MIT", f"[{TASK.name}]")
     + _entry("org/aligner", COMMIT, RESTRICTED)
     + _entry(ADDRESS, DIGEST, "MIT")
 )
-NON_COMMERCIAL = RunConfig(licenses=LicensePolicy(refuse=frozenset({RESTRICTED})))
+ALIGNER_ALLOWED = RunConfig(licenses=LicensePolicy(accept=frozenset({"org/aligner"})))
 OTHERS = {"encoder": ENCODER}
 
 
@@ -170,7 +170,7 @@ def test_a_plan_made_before_a_companion_was_declared_is_refused(
     recorded: dict[str, str] | None, tmp_path: Path
 ) -> None:
     """Its results would name a companion that the plan's own record does not."""
-    made = _plan()
+    made = _plan(ALIGNER_ALLOWED)
     nodes = {n: p.model_copy(update={"companions": recorded}) for n, p in made.placement.nodes.items()}
     older = dataclasses.replace(made, placement=made.placement.model_copy(update={"nodes": nodes}))
     with pytest.raises(
@@ -221,17 +221,21 @@ def test_a_file_of_a_package_is_from_no_source_to_list() -> None:
     assert _plan(profile=ExecutionProfile.load().model_copy(update={"model_sources": ("org",)}))
 
 
-def test_a_companions_license_is_refused_as_the_models_is() -> None:
-    """A policy refuses the plan and the call that would run the companion, and neither that does not."""
-    refused = f"{NAMED} {ALIGNER} is licensed '{RESTRICTED}'"
+def test_a_companions_license_is_refused_as_the_models_is(tmp_path: Path) -> None:
+    """The plan names the refused companion, and running it or its call is refused; one without it runs."""
+    refused = f"{NAMED} {ALIGNER} has non-commercial terms: license {RESTRICTED}"
+    planned = _plan()
+    assert [r.name for r in planned.refusals] == ["org/aligner"] and refused.split("model ")[1] in planned.explain()
     with pytest.raises(LicenseRefused, match=f"node '{CALL_NODE}': {refused}"):
-        _plan(NON_COMMERCIAL)
+        planned.run(store=tmp_path / "store")
+    assert not (tmp_path / "store").exists()
     with pytest.raises(LicenseRefused, match=refused):
-        call(_task_call(), config=NON_COMMERCIAL)
+        call(_task_call())
     with pytest.raises(LicenseRefused, match=refused):
-        code_license(NON_COMMERCIAL, PLACED, _call())
-    assert _plan(NON_COMMERCIAL, times=False)
-    assert code_license(NON_COMMERCIAL, PLACED, _call(times=False)) is not None
+        licenses_of(RunConfig(), PLACED, _call())
+    assert not _plan(times=False).refusals and not _plan(ALIGNER_ALLOWED).refusals
+    assert not licenses_of(RunConfig(), PLACED, _call(times=False))[1]
+    assert licenses_of(ALIGNER_ALLOWED, PLACED, _call())[1] == {"org/aligner": "org/aligner"}
 
 
 def test_a_companion_the_catalogue_lacks_has_an_unknown_license() -> None:

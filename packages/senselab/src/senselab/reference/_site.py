@@ -198,7 +198,7 @@ def _choosing(entry: Mapping[str, Any]) -> str:
             (
                 f"`{m['id']}@{m['revision']}`",
                 ", ".join(m["backends"]),
-                m["license"]["expression"],
+                "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
                 m["license"]["commercial_use"],
                 "yes" if m["license"]["gated"] else "no",
                 "-" if m["max_input_s"] is None else f"{m['max_input_s']:g} s",
@@ -225,7 +225,14 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         *([pick, backends, f"Models:\n\n{models}"] if entry["models"] else [backends]),
         *([f"{beside}\n\n{companions}"] if any(b["companions"] for b in entry["backends"]) else []),
     ]
-    return "\n\n".join(parts if len(parts) > 1 else [backends, "This task loads no model."])
+    parts = parts if len(parts) > 1 else [backends, "This task loads no model."]
+    if names := entry["refused_by_default"]:
+        listed = ", ".join(f"`{n}`" for n in names)
+        parts.append(
+            f"Refused until you allow it, for its license: {listed}. "
+            "[Licenses](../concepts.html#licenses) says why and how."
+        )
+    return "\n\n".join(parts)
 
 
 def _api_details(entry: Mapping[str, Any]) -> str:

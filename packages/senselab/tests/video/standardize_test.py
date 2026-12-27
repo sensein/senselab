@@ -98,7 +98,7 @@ def test_nvenc_refuses_archival_at_plan_time() -> None:
 
 
 @logic
-def test_the_ffmpeg_env_records_the_gpl_of_its_build_and_a_policy_refuses_it_at_plan_time() -> None:
+def test_the_ffmpeg_env_records_the_gpl_of_its_build_and_a_policy_refuses_it_before_it_runs() -> None:
     """The run-time record of the env is the conda-forge build's GPL, so a policy without it refuses both backends."""
     import senselab as sl  # noqa: PLC0415 - one use
 
@@ -108,8 +108,10 @@ def test_the_ffmpeg_env_records_the_gpl_of_its_build_and_a_policy_refuses_it_at_
     assert ffmpeg is not None and ffmpeg.expression == "GPL-2.0-or-later"
     dataset = sl.Dataset.from_records([{"id": "v", "inputs": {"video": Path(video.source)}}])
     assert sl.plan(sl.video.Standardize(profile="transient"), dataset, config=RunConfig()) is not None
+    with pytest.warns(UserWarning, match="GPL"):
+        planned = sl.plan(sl.video.Standardize(profile="transient"), dataset, config=refusing)
     with pytest.raises(LicenseRefused, match="GPL"):
-        sl.plan(sl.video.Standardize(profile="transient"), dataset, config=refusing)
+        planned.refuse_unlicensed()
 
 
 @logic

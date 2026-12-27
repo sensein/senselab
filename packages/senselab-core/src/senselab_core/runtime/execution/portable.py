@@ -281,7 +281,16 @@ class CarriedJob:
             KeyedLockMismatch: the job is keyed by an env lock, and the env here has another.
         """
         c = self.carry
-        here = job_context(c.placement, c.env, c.expected, c.profile, self.job.call, c.decoder, c.code_license)
+        here = job_context(
+            c.placement,
+            c.env,
+            c.expected,
+            c.profile,
+            self.job.call,
+            c.decoder,
+            c.code_license,
+            accepted=c.context.accepted_licenses,
+        )
         keyed = self.environment
         if keyed is not None and here.env_lock != keyed:
             raise KeyedLockMismatch(keyed_mismatch(self.ref, keyed, here.env_lock))

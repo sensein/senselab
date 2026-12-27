@@ -432,8 +432,10 @@ account or dataset.
   permissive licences.
 - **Guarantees:**
   1. The answer covers every model, package and dataset the plan uses, without running anything.
-  2. A plan that violates the policy, or uses something with an unknown licence, is refused before
-     running unless the user relaxed the policy, and the relaxation is recorded.
+  2. The plan says what the policy will refuse and why. By default this is a non-commercial model or
+     tool, and a model whose terms are unknown. Running it is refused before any environment is
+     built, model fetched or job started, unless the user allowed it, and what was allowed is recorded
+     (amended 2026-12-27, owner, #758).
 - **Never:** a licence is discovered only after results exist.
 - **Relates to:** P-23.
 

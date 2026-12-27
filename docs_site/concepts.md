@@ -102,26 +102,40 @@ Some backends load a second model beside the one you choose: a tokenizer, a face
 lists these **companions** with the params that need them, a plan lists the ones it will run with their licenses, and a
 result records the ones it ran. A license policy treats them as it does the main model.
 
-Some are for non-commercial use only, such as the openSMILE backend of `audio.voice_features`, the CrisperWhisper
-model, the MMS alignment model and the Sortformer diarization model. A run's **license policy** refuses the licenses
-you name, at plan time, before anything runs:
+senselab ships all of them, and a run refuses some until you allow them. The rule is about the terms of the weights or
+the tool:
+
+- **It runs** when a license is stated that allows commercial use. If the training data is not named, that is no reason
+  to refuse.
+- **It is refused as `"non-commercial"`** when the license forbids commercial use. This holds for a tool too, such as
+  openSMILE.
+- **It is refused as `"unknown"`** when there is no license, when statements contradict each other, or when the terms
+  cannot be found. The same holds when a license is stated, but the publisher itself names training data with
+  non-commercial terms. A model of your own that senselab has no record of is unknown too.
+
+The models and tools refused today, with the reason and the line that allows each, are listed in the
+[model reference](senselab/reference/models.html#refused-by-default). This shows you the terms; whether your use meets
+them is for you to decide.
+
+`sl.plan` warns of what will be refused, and `plan.explain()` lists it. Running the plan stops before any environment is
+built, model fetched or job started. The message gives the license, where the terms are, what else is allowed for the
+task, and the line to copy:
 
 ```python
 import senselab as sl
-from senselab_core.runtime.call import RunConfig
-from senselab_core.runtime.licenses import LicensePolicy
 
-refused = frozenset({"LicenseRef-audEERING-Research", "CC-BY-NC-4.0"})
-config = RunConfig(licenses=LicensePolicy(refuse=refused))
-dataset = sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}])
-plan = sl.plan(sl.audio.VoiceFeatures(), dataset, config=config)
+config = sl.RunConfig(licenses=sl.LicensePolicy(accept={"pyannote/brouhaha"}))
+with sl.use(config=config):
+    frames = sl.audio.scene_quality("rec.wav").outputs["frames"]
 ```
 
-It refuses those licenses and no others: this one lets CrisperWhisper's
-`LicenseRef-nyra-health-non-commercial-research` through. Read the license of each model and backend you use; a single
-setting that refuses every non-commercial one is not there yet
-([#758](https://github.com/sensein/senselab/issues/758)). With no policy, every license is allowed and recorded with
-the run's provenance.
+`accept` takes the id of a model, the name of a backend whose tool is refused, `"non-commercial"`, `"unknown"` or
+`"all"`. `sl.use(config=config)` without `with` allows it for all the code that follows; `config=config` given to
+`sl.run` or `sl.plan` allows it for that run. Each result records what was allowed for it, and by which of these. A
+stored result made with a refused model is served only when the model is allowed now.
+
+`LicensePolicy` also has `allow` and `refuse`, sets of license ids such as `"GPL-3.0-or-later"`. They apply to every
+model and environment, whatever `accept` holds.
 
 ## Datasets
 

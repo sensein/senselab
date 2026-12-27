@@ -26,7 +26,7 @@ from senselab_core.runtime.execution.executor import TIMED_OUT, FaultRecord, NoP
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import Run, prepare, start
 from senselab_core.runtime.execution.warm import PoolSession, claim_leases
-from senselab_core.runtime.licenses import LicensePolicy
+from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest, PlacementValues, load_overrides
 from senselab_core.runtime.storage import FileOps, using_file_ops
@@ -536,16 +536,15 @@ def test_a_residency_broken_past_its_budget_holds_its_jobs_and_the_run(tmp_path:
     assert not run.status().done
 
 
-def test_a_license_refusal_fails_every_job_and_is_not_raised(tmp_path: Path, planted: Path) -> None:
-    """A run whose policy refuses the backend env's license fails each job with `LicenseRefused`; nothing is sent."""
+def test_a_license_refusal_is_raised_before_anything_is_written_or_loaded(tmp_path: Path, planted: Path) -> None:
+    """A run whose policy refuses the license of the backend's env does not start."""
     refusing = RunConfig(licenses=LicensePolicy(refuse=frozenset({"MIT"})))
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path) as (session, _):
         placed, values = planned(TASK, PROFILE, ["a", "b"])
-        run = start(replace(placed, config=refusing), session, values=values)
-        status = run.wait(timeout=120)
-    failed = [e.failure for e in read_events(run.run_dir) if e.kind == "failed"]
-    assert status.done
-    assert [f.type for f in failed if f is not None] == ["LicenseRefused", "LicenseRefused"]
+        before = sorted(session.store.rglob("*"))
+        with pytest.raises(LicenseRefused, match="is licensed 'MIT'"):
+            start(replace(placed, config=refusing), session, values=values)
+        assert sorted(session.store.rglob("*")) == before
     assert _loads(tmp_path) == 0
 
 

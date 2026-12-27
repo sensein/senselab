@@ -117,7 +117,7 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
     (
         LicenseRefused,
         "license_refused",
-        "the run config's license policy refuses this backend's licenses; change the policy or choose another backend",
+        "see the message for the setting that allows it and for the other backends of the task",
     ),
     (ValueError, "invalid_call", "see the message for the value to correct"),
 )

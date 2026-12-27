@@ -51,8 +51,8 @@ from senselab_core.runtime.execution.outputs import (
 from senselab_core.runtime.hardware import host_token, numerics_class
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.launch import launch, worker_variables
+from senselab_core.runtime.license_gate import judge, refuse
 from senselab_core.runtime.network import network_variables
-from senselab_core.runtime.placement import companion_models, companion_subject
 from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
@@ -97,21 +97,17 @@ class Job:
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
 
 
-def code_license(run: RunConfig, placement: Placement, call: Call) -> License | None:
-    """Return the code license of the backend's env, once `run.licenses`, when given, accepts it and its models'.
+def licenses_of(run: RunConfig, placement: Placement, call: Call) -> tuple[License | None, Mapping[str, str]]:
+    """Return the code license of the backend's env and what the run's license policy was set to accept of the call.
+
+    The second is `ExecutionContext.accepted_licenses`.
 
     Raises:
-        LicenseRefused: the policy refuses the license of the env, the model or a companion the call runs.
+        LicenseRefused: the policy refuses the env or its tool, the model or a companion the call runs.
     """
-    backend = placement.backend
-    code = env_license(backend)
-    if run.licenses is not None:
-        run.licenses.check(f"the env of backend {backend.name!r}", code)
-        if call.model is not None:
-            run.licenses.check(f"model {call.model.ref}", call.model.license)
-        for role, model in companion_models(backend, call.params, packaged().catalogue).items():
-            run.licenses.check(f"{companion_subject(backend, role)} model {model.ref}", model.license)
-    return code
+    judged = judge(run.license_policy, placement.backend, call.params, call.model, packaged().catalogue)
+    refuse(run.license_policy, judged.refused)
+    return env_license(placement.backend), judged.accepted
 
 
 def stale(job: Job) -> FaultRecord | None:
@@ -285,14 +281,15 @@ def job_context(  # noqa: PLR0913 - every input a context records
     call: Call,
     decoder: str | None,
     code_license: License | None,
+    accepted: Mapping[str, str] | None = None,
     *,
     declared: bool = False,
 ) -> ExecutionContext:
     """Return the context a job runs in: its env, attestation, network, host token, decoder, models, license.
 
     `decoder` reads the job's file-backed inputs (`job_decoder`). The numerics are this host's for the placement's
-    device; `declared` gives the device kind and precision alone, for a context built where the job is submitted
-    rather than run.
+    device; `accepted` is what the run accepted (`licenses_of`); `declared` gives the device kind and precision
+    alone, for a context built where the job is submitted rather than run.
 
     Raises:
         PrecisionUnknown: as `precision_of`.
@@ -313,6 +310,7 @@ def job_context(  # noqa: PLR0913 - every input a context records
         model_source=None if call.model is None else call.model.ref.source,
         env_license=code_license,
         companions={c.role: str(c.model) for c in placement.backend.companions_for(call.params)},
+        accepted_licenses=accepted,
     )
 
 

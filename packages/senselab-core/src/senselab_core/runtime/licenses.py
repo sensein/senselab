@@ -2,14 +2,15 @@
 
 `parse_expression`, `ids_of` and `allows` read an expression; `derive_flags` reads its flags from the packaged
 table `data/spdx_licenses.yaml`; `license_record` builds a `License` whose flags are those; `check_license` refuses
-a record whose flags contradict its expression; `backend_license` derives a backend's code license from its env
-lock's package records, which `lock_records_from` reads from an `env-licenses` document. `LicensePolicy` is a
-run's own allowed and refused license ids; `policy_document` and `policy_of` write and read it as the run's
-`licenses.json`, and `laxer_than` says in which field one policy allows what another refuses.
+a record whose flags contradict its expression; `backend_license` derives a backend's code license from its env lock's
+package records, which `lock_records_from` reads from an `env-licenses` document. `LicensePolicy` is a run's own
+settings: the models and tools it accepts and the license ids it allows and refuses; `policy_document` and `policy_of`
+write and read it as the run's `licenses.json`, and `laxer_than` says in which field one policy allows what another
+refuses.
 """
 
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
@@ -283,9 +284,31 @@ class LicenseRefused(ValueError, Refused):
     """A run's license policy refuses the license of a backend's env or of a model."""
 
 
+NON_COMMERCIAL = "non-commercial"
+"""The class of what a license lets nobody use commercially."""
+UNKNOWN = "unknown"
+"""The class of a model with no license record, or whose terms are unclear."""
+ALL = "all"
+"""The entry of `LicensePolicy.accept` that accepts both classes."""
+
+
+def license_class(record: License | None, unclear: str | None = None) -> str | None:
+    """Return the class a model of license `record` is refused under by default, None when it is not refused.
+
+    `unclear` is why its terms are unclear although its license is known (`CatalogueEntry.unclear`).
+    """
+    if record is not None and record.commercial_use == "no":
+        return NON_COMMERCIAL
+    return UNKNOWN if record is None or unclear or record.commercial_use == "unknown" else None
+
+
 @dataclass(frozen=True)
 class LicensePolicy:
-    """A run's license policy: the SPDX ids it allows and those it refuses, matched ignoring case.
+    """A run's license policy: the models and tools it accepts, and the SPDX ids it allows and refuses.
+
+    A model that is `non-commercial` or `unknown` (`license_class`) and a backend whose tool is `non-commercial` are
+    refused unless `accept` holds the model's id, the backend's name, the class or `"all"`. `allow` and `refuse` apply
+    to every license beside that, matched ignoring case.
 
     `allow` None allows every id `refuse` does not name. A license is accepted when its expression is satisfied by
     the allowed ids that are not refused (`allows`); a subject with no license record is refused. A stored result
@@ -295,9 +318,25 @@ class LicensePolicy:
     allow: frozenset[str] | None = None
     refuse: frozenset[str] = frozenset()
     allow_unlicensed_hits: bool = False
+    accept: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        """Hold `accept` as a set of names; refuse a text, whose letters would be taken for names."""
+        if isinstance(self.accept, str):
+            raise TypeError(f"accept is a set of names, as {{{self.accept!r}}}, not a text")
+        object.__setattr__(self, "accept", frozenset(self.accept))
+
+    @property
+    def names_ids(self) -> bool:
+        """Whether the policy allows or refuses license ids."""
+        return self.allow is not None or bool(self.refuse)
+
+    def accepted_by(self, name: str, kind: str) -> str | None:
+        """Return the entry of `accept` that accepts `name`, a model id or a backend, of class `kind`, else None."""
+        return next((entry for entry in (name, kind, ALL) if entry in self.accept), None)
 
     def refusal(self, subject: str, record: License | None) -> str | None:
-        """Return why the policy refuses `record`, the license of `subject`, or None when it accepts it."""
+        """Return why `allow` and `refuse` refuse `record`, the license of `subject`, or None when they do not."""
         if record is None:
             return f"{subject} has no license record"
         tree = parse_expression(record.expression)
@@ -306,10 +345,12 @@ class LicensePolicy:
             return None
         return f"{subject} is licensed {record.expression!r}, which the run's license policy does not allow"
 
-    def check(self, subject: str, record: License | None) -> None:
-        """Raise `LicenseRefused` when the policy refuses `record`, the license of `subject`."""
-        if (reason := self.refusal(subject, record)) is not None:
-            raise LicenseRefused(reason)
+
+def allow_line(policy: LicensePolicy, names: Collection[str]) -> str:
+    """Return the setting that accepts `names` beside what `policy` accepts, as one writes it."""
+    accept = ", ".join(repr(n).replace("'", '"') for n in sorted({*policy.accept, *names}))
+    beside = " (beside its allow and refuse)" if policy.names_ids else ""
+    return f"sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={{{accept}}}))){beside}"
 
 
 LICENSES_FORMAT = "run-licenses@1"
@@ -344,6 +385,8 @@ def policy_document(policy: LicensePolicy | None) -> dict[str, Any]:
             "refuse": sorted({i.lower() for i in policy.refuse}),
             "allow_unlicensed_hits": policy.allow_unlicensed_hits,
         }
+        if policy.accept:
+            body["accept"] = sorted(policy.accept)
     return {"format": LICENSES_FORMAT, "policy": body}
 
 
@@ -371,6 +414,7 @@ def policy_of(document: object) -> LicensePolicy | None:
         allow=None if allow is None else frozenset(allow),
         refuse=frozenset(refuse),
         allow_unlicensed_hits=bool(hits),
+        accept=frozenset(found.get("accept", ())),
     )
 
 
@@ -387,8 +431,8 @@ def laxer_than(given: LicensePolicy | None, stored: LicensePolicy | None) -> Lax
 
     A policy accepts the ids it allows (every id when `allow` is None) that it does not refuse, and serves an
     unlicensed stored result only with `allow_unlicensed_hits`; the absent policy is `(every id, none refused, no
-    unlicensed hit)`. `given` is at least as strict when it accepts no id `stored` does not and serves no hit
-    `stored` does not.
+    unlicensed hit)`. `accept` is not compared: each result records what was accepted for it. `given` is at least as
+    strict when it accepts no id `stored` does not and serves no hit `stored` does not.
     """
     q, p = _normal(given), _normal(stored)
     if (found := _loosened(q[0], q[1], p[0], p[1])) is not None:

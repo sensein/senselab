@@ -646,7 +646,7 @@ def test_env_builds_announced() -> None:
 @pytest.mark.logic
 def test_taint_unions_upstream_licenses() -> None:
     """A node's license set holds its own env and model and every upstream node's; a policy refuses the taint."""
-    by_backend = {"alpha": _license("CC-BY-NC-4.0"), "gamma": _license("MIT")}
+    by_backend = {"alpha": _license("CC-BY-NC-4.0"), "beta": _license("MIT"), "gamma": _license("MIT")}
     _use(lock_records=lambda backend: {"pkg": by_backend[backend.name]})
     sets = _plan(_chain(), _records("x")).placement.licenses
     own_a = {f"env of backend {SCORE.name}/alpha": "CC-BY-NC-4.0", f"model {TOY}@{PIN}": "MIT"}
@@ -655,10 +655,14 @@ def test_taint_unions_upstream_licenses() -> None:
         **own_a,
         f"env of backend {TAIL.name}/gamma": "MIT",
     }
-    permissive = RunConfig(licenses=LicensePolicy(refuse=frozenset({"CC-BY-NC-4.0"})))
+    refused = _plan(_chain(), _records("x"))
     with pytest.raises(LicenseRefused, match="node 'a'.*CC-BY-NC-4.0"):
-        _plan(_chain(), _records("x"), config=permissive)
-    _plan(_chain(), _records("x"), config=RunConfig(licenses=LicensePolicy(allow=frozenset({"MIT", "CC-BY-NC-4.0"}))))
+        refused.refuse_unlicensed()
+    assert [r.name for r in refused.refusals] == ["alpha"] and "CC-BY-NC-4.0" in refused.explain()
+    named = LicensePolicy(refuse=frozenset({"CC-BY-NC-4.0"}), accept=frozenset({"alpha"}))
+    assert [r.name for r in _plan(_chain(), _records("x"), config=RunConfig(licenses=named)).refusals] == [None]
+    accepting = RunConfig(licenses=LicensePolicy(accept=frozenset({"alpha"})))
+    assert not _plan(_chain(), _records("x"), config=accepting).refusals
 
 
 @pytest.mark.logic

@@ -50,13 +50,16 @@ def _sample_cli(args: argparse.Namespace) -> None:
     from senselab_core.runtime.execution.portable import open_store, stored_evidence  # noqa: PLC0415
     from senselab_core.runtime.execution.warm import PoolSession  # noqa: PLC0415
     from senselab_core.runtime.compare import RunConfigFile  # noqa: PLC0415
+    from senselab_core.runtime.licenses import ALL, LicensePolicy  # noqa: PLC0415
     from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415
 
     bench, items = _parity_script().load_items(args.suite, args.benchmark, args.data_cache, args.work, HELDOUT)
     store = open_store(args.store, args.work / "store-work")
     before = len(stored_evidence(store))
     profile = ExecutionProfile.load(args.execution)
-    run = RunConfig(reuse=ReusePolicy(args.reuse), verify=args.verify, config=RunConfigFile.load(args.config))
+    documents = RunConfigFile.load(args.config)
+    accepting = LicensePolicy(accept=frozenset({ALL}))
+    run = RunConfig(reuse=ReusePolicy(args.reuse), verify=args.verify, config=documents, licenses=accepting)
     executed = reused = 0
     with PoolSession(profile, args.work / "session", args.store) as session:
         for item in items:
