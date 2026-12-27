@@ -195,8 +195,9 @@ class LocalizeEvents:
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
-    With the default model many events are missed, some answers are made up and most starts are more than a second off;
-    a result does not show it. The task's page has the measured limits, and when to reduce a video first.
+    With the default model about one event in three is found within a second of its start; many are missed and some
+    answers are made up. A result does not show it. The task's page has the measured limits, and when to reduce a video
+    first.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
     mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.

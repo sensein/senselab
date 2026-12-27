@@ -10,9 +10,9 @@ the model's rate (`signal.resample`), `signal.windows` of its frames, `signal.cr
 `length_s`, `hop_s`, `gap_s` and `min_duration_s`; the windows and the gap default to
 `video/data/localize_events.yaml`'s.
 
-With the default model many events are missed and most starts are more than a second off; the pipeline's page has the
-measured limits. The pipeline does not reduce the frames: reduce a larger video first (`video.standardize` with
-`resolution=640`).
+With the default model about one event in three is found within a second of its start; many are missed and some answers
+are made up. The pipeline's page has the measured limits. The pipeline does not reduce the frames: reduce a larger video
+first (`video.standardize` with `resolution=640`).
 """
 
 from typing import Any
