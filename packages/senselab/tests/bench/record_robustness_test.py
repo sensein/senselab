@@ -265,8 +265,7 @@ def test_a_producer_the_machine_stopped_is_tried_again_by_produce_alone(
         with pytest.raises(script.NotTried, match="kept from 1 recordings"):
             script.produced(["windows"], GIVEN, tmp_path)
     assert producer.runs == 1
-    monkeypatch.setattr(tools, "tool_ids", lambda: [])
-    assert script.make_all(tmp_path) == 0
+    assert script.make_all([], tmp_path) == 0
     producer.answers = (Answer({"windows": 8}),)
     assert script.produced(["windows"], GIVEN, tmp_path)["windows"]["b"].value == 8 and producer.runs == 2
 
@@ -289,10 +288,9 @@ def test_making_all_inputs_goes_on_after_a_tool_and_says_which_lack_some(
 ) -> None:
     """And returns an error."""
     asked = [t for t in TOOLS if t.task in ("signal.spans", "signal.summarize", "signal.detect_peaks")]
-    monkeypatch.setattr(tools, "tool_ids", lambda: asked)
     monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(GIVEN, {}, set()))
     monkeypatch.setattr(script, "produced", lambda names, *_: _raise("no disk") if "windows" in names else {})
-    assert script.make_all(tmp_path) == 1
+    assert script.make_all(asked, tmp_path) == 1
     said = capsys.readouterr()
     assert said.out == "made the inputs of signal.summarize--numpy\n"
     assert said.err == "not made for signal.spans--numpy: no disk\n"

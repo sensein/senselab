@@ -1,13 +1,14 @@
 """The "Runs on" page: what a committed record may hold, and what the page says of each tool."""
 
 import copy
+import functools
 import importlib
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import ValidationError
-from senselab.evaluation.conditions import SETTINGS as GENERATED
 from senselab.reference import _robustness as records
 from senselab.reference import _robustness_tools as tools
 from senselab.reference._catalog import catalogue
@@ -155,19 +156,31 @@ def test_a_record_of_something_else_says_so(tmp_path: Path, field: str) -> None:
     assert records.OUTDATED in _said(tmp_path, versions=old)
 
 
-@pytest.mark.parametrize("changed", ["model", "params", "limit"])
-def test_what_a_tool_is_run_with_is_part_of_its_versions(changed: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The model that makes an input, the params, and the settings of the check."""
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("producers", "other_transcript", "model"),
+        ("producers", "other_transcript", "params"),
+        ("params", "metrics.wer"),
+        ("ports", "metrics.wer.hypothesis"),
+    ],
+    ids=".".join,
+)
+def test_what_a_tool_is_run_with_is_part_of_its_versions(tmp_path: Path, path: tuple[str, ...]) -> None:
+    """The model and the params of the tool that makes an input, its own params, and where the input is from."""
     wer = ToolId("metrics.wer", "numpy-wer")
-    before = tools.setting_digest(ROOT, wer)
-    if changed == "limit":
-        monkeypatch.setitem(GENERATED, "time_limit_s", 1)
-    else:
-        held = copy.deepcopy(tools.example("audio.speech_to_text" if changed == "model" else wer.task))
-        held |= {"model": "Qwen/Qwen3-ASR-1.7B"} if changed == "model" else {"params": {"other": 1}}
-        real = tools.example
-        monkeypatch.setattr(tools, "example", lambda task: held if held["task"] == task else real(task))
-    assert tools.setting_digest(ROOT, wer) != before
+    held = copy.deepcopy(dict(settings(ROOT)))
+    into = functools.reduce(lambda inner, key: inner[key], path[:-1], held)
+    into[path[-1]] = {
+        "model": "openai/whisper-large-v3-turbo",
+        "params": {"other": 1},
+        "metrics.wer": {"numpy-wer": {"other": 1}},
+        "metrics.wer.hypothesis": "transcript",
+    }[path[-1]]
+    file = tmp_path / tools.SETTINGS
+    file.parent.mkdir(parents=True)
+    file.write_text(yaml.safe_dump(held), encoding="utf-8")
+    assert tools.setting_digest(tmp_path, wer) != tools.setting_digest(ROOT, wer)
 
 
 def test_a_record_says_when_a_later_try_crashed(tmp_path: Path) -> None:

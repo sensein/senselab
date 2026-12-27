@@ -9,8 +9,8 @@ heartbeat_s: 30
 unstated_licenses: [LicenseRef-none-stated]
 # The tasks that may be given a recording marked `child`, as they neither tell speakers apart nor describe one. A tool is
 # kept from it when it, or one that makes an input of it, is of another task. Every task tried on sound is in one list.
-for_children: [audio.align, audio.classify, audio.enhance, audio.redact, audio.scene_quality, audio.speech_to_text, audio.voice_features, labels.membership, metrics.resample_error, metrics.wer, signal.activity, signal.changes, signal.channels, signal.crop, signal.detect_peaks, signal.envelope, signal.filter, signal.impute, signal.mask_by_label, signal.qc, signal.regularize, signal.resample, signal.rescale, signal.spans, signal.spectrum, signal.summarize, signal.synchronize, signal.windows, text.pii_spans]
-not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, audio.embedding_mean, audio.embeddings, audio.speaker_enrollment, audio.speaker_similarity, audio.turn_taking, audio.turn_taking_events, labels.entrainment, labels.floor_transfers, labels.overlaps, metrics.asr_agreement, metrics.der, metrics.interval_detection, signal.group_embeddings, text.dialogue_acts, text.disfluencies, text.turn_markers, text.turns]
+for_children: [audio.align, audio.classify, audio.enhance, audio.redact, audio.scene_quality, audio.speech_to_text, audio.voice_features, labels.membership, metrics.resample_error, metrics.wer, signal.activity, signal.changes, signal.channels, signal.crop, signal.detect_peaks, signal.envelope, signal.filter, signal.impute, signal.qc, signal.regularize, signal.resample, signal.rescale, signal.spans, signal.spectrum, signal.summarize, signal.synchronize, signal.windows, text.pii_spans]
+not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, audio.embedding_mean, audio.embeddings, audio.speaker_enrollment, audio.speaker_similarity, audio.turn_taking, audio.turn_taking_events, labels.entrainment, labels.floor_transfers, labels.overlaps, metrics.asr_agreement, metrics.der, metrics.interval_detection, signal.group_embeddings, signal.mask_by_label, text.dialogue_acts, text.disfluencies, text.turn_markers, text.turns]
 
 # The params of a backend that does not take those of its task's example.
 params:
@@ -87,7 +87,7 @@ ports:
   audio.turn_taking_events.frames: turn_taking
   audio.turn_taking_events.backchannels: backchannels
   labels.membership.scores: sound_scores
-  signal.mask_by_label.spans: windows
+  signal.mask_by_label.spans: turns
   signal.crop.spans: windows
   signal.spectrum.spans: windows
   signal.spans.spans: windows

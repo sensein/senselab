@@ -495,8 +495,8 @@ def _one(tool: ToolId, args: argparse.Namespace) -> None:
     _write(record(tool, found, tried, gpu_name() or "cpu"), args.out)
 
 
-def make_all(work: Path) -> int:
-    """Make the inputs of every tool that may run, whatever becomes of the others; return 1 when one lacks some.
+def make_all(asked: Iterable[ToolId], work: Path) -> int:
+    """Make the inputs of each of `asked` that may run, whatever becomes of the others; return 1 when one lacks some.
 
     What the machine kept from a producer in an earlier run is tried again.
     """
@@ -504,7 +504,7 @@ def make_all(work: Path) -> int:
     for path in _kept("*", "*", work).parent.parent.glob("*/*.pickle"):
         if _read(path).status == "blocked":
             path.unlink(missing_ok=True)
-    for tool in tools.tool_ids():
+    for tool in asked:
         if not tools.needed(ROOT, tool) or tools.left_out(ROOT, tool):
             continue
         directory = work / "checks" / f"producers-{tools.kind_of(ROOT, tool)}"
@@ -560,10 +560,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _child(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
-    """Make the inputs of all tools, or record the one asked for, in this process, and return the exit code."""
+    """Make the inputs of `asked`, or record the one there is, in this process, and return the exit code."""
     if args.produce:
         with use(execution=args.profile and ExecutionProfile.load(args.profile)):
-            return make_all(args.work.resolve())
+            return make_all(asked, args.work.resolve())
     [tool] = asked
     try:
         _one(tool, args)
@@ -588,7 +588,8 @@ def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
     base = [sys.executable, __file__, "--child", "--work", str(args.work), "--out", str(args.out)]
     base += ["--profile", args.profile] if args.profile else []
     if args.produce:
-        jobs: dict[ToolId | None, list[str]] = {None: [*base, "--produce"]}
+        filters = [f"--{k}={v}" for k in ("task", "backend", "model", "device") if (v := getattr(args, k))]
+        jobs: dict[ToolId | None, list[str]] = {None: [*base, "--produce", *filters]}
     else:
         jobs = {}
         for tool in asked:
