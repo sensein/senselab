@@ -306,7 +306,12 @@ def _directory(given: Path | None) -> Iterator[Path]:
         yield Path(tempfile.mkdtemp(prefix="check-", dir=given)).absolute()
         return
     with tempfile.TemporaryDirectory(prefix="senselab-check-", ignore_cleanup_errors=True) as made:
-        yield Path(made)
+        try:
+            yield Path(made)
+        finally:
+            from senselab_core.runtime.execution.warm import close_default_session_in  # noqa: PLC0415 - needs pydra
+
+            close_default_session_in(Path(made))
 
 
 def _session(settings: CheckSettings, store: Path) -> Session:

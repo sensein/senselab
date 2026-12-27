@@ -3813,7 +3813,7 @@ any step that of its samples, so a mono 16 kHz file that has gone through both s
 sample is the same. If none needs a change the plan is the one without `convert=True`. Steps for some recordings only
 would keep the results of the others, and needs a choice per recording at a graph input, which the planner lacks.
 
-**`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `audio_form_test.py` gives each
+**`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `backend_audio_form_test.py` gives each
 worker mono and stereo at two rates. Where the model's publisher states the same:
 
 | Model | Rate | Where |

@@ -11,6 +11,7 @@ from api_test import _this_interpreter
 from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
+from senselab_core.kernel.signals import RegularSeries
 from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.results import Output, ResultSet
@@ -126,7 +127,9 @@ def test_convert_adds_nothing_when_every_recording_has_the_form(folder: Path, ca
 def test_the_steps_change_no_sample_of_a_recording_in_the_form(folder: Path) -> None:
     """Averaging one channel and resampling to the rate it has give the samples of the file."""
     mono = sl.signal.channels(folder / "a.wav", op="mean").outputs["channels"]
+    assert isinstance(mono, RegularSeries)
     rated = sl.signal.resample(mono, target_rate=16000).outputs["series"]
+    assert isinstance(rated, RegularSeries)
     samples, _ = soundfile.read(folder / "a.wav", dtype="float32", always_2d=True)
     numpy.testing.assert_array_equal(rated.read(), samples.T)
 

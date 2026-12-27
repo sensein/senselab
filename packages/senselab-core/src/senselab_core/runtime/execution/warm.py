@@ -551,6 +551,35 @@ def check_storage(profile: ExecutionProfile, *roots: Path) -> float:
     return delay
 
 
+def check_storage_roots(profile: ExecutionProfile, store: Path | None = None, run_root: Path | None = None) -> None:
+    """Refuse the result store's root and the run directory root as a run's storage check would.
+
+    They are `store` and the runs under `run_root`, each the cache's when None. A check makes a folder in the root, and
+    a store is laid out in an empty one, so the store is laid out first. Runs kept in `store` are not checked again.
+
+    A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
+    cache still reads it; a run fails where it writes.
+
+    Raises:
+        StorageUnsupported, LeaseBoundError: as `check_storage`.
+        StoreIdentityMismatch, StoreLayoutMismatch: as `open_store`.
+    """
+    from senselab_core.runtime.execution.run import results_root  # noqa: PLC0415 - run imports this module
+
+    results = results_root() if store is None else Path(store)
+    if _writable(results):
+        open_store(results, results)
+    roots = {results, results if store is not None and run_root == store else runs_root(run_root)}
+    check_storage(profile, *(root for root in sorted(roots) if _writable(root)))
+
+
+def _writable(root: Path) -> bool:
+    ancestor = root
+    while not ancestor.exists():
+        ancestor = ancestor.parent
+    return os.access(ancestor, os.W_OK | os.X_OK)
+
+
 def recorded_delay(pool: Path, delay: float) -> float:
     """Return the attribute delay to open the pool at `pool` under: the one its header records, else `delay`.
 
@@ -761,9 +790,9 @@ class PoolSession:
         self.root = Path(root).absolute()
         self.run_root = Path(run_root).absolute() if run_root is not None else self.root
         self.work = work = self.root / "private" / "work"
+        open_store(Path(store), work)  # laid out before its root is probed or holds the pool, else it is refused
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.root / "private").chmod(0o700)
-        open_store(Path(store), work)  # laid out before its root is probed
         probed = check_storage(profile, self.root, Path(store), runs_root(self.run_root))
         delay = recorded_delay(self.root / "pool", probed)
         self.store = open_store(Path(store), work, locks.settings(profile.lease, delay), self.run_root)
@@ -943,13 +972,13 @@ def default_session(
     """Return this process's default session for `profile` over `store`, its classes placed by `placements`.
 
     It counts one more live run on it; the run hands it back with `release_default`. Its root is a directory of its own
-    under `<cache root>/2x/pools`, and its runs' directories are under `run_root`, by default the cache root; it is
+    in `2x/pools` under `run_root`, by default the cache root, and its runs' directories are under `run_root`; it is
     closed at exit by the process that opened it, and a forked child opens its own. Every run started without a session,
     and every call, uses it, so a model stays resident from one to the next for the profile's idle window. A process
     holds one current session: a run of another profile, store, run root or worker classes retires it (no new run goes
-    to it), as does a run that ends held (`QueueHeld`), so that the next run is a fresh attempt. A retired session is
-    closed, and its directory deleted, once its last live run ends. Callers that ask at once for a key with no session
-    wait for the one that opens it.
+    to it), as does a run that ends held (`QueueHeld`), so that the next run is a fresh attempt, and as does the
+    deletion of its directory. A retired session is closed, and its directory deleted, once its last live run ends.
+    Callers that ask at once for a key with no session wait for the one that opens it.
     """
     runs = Path(run_root).absolute() if run_root is not None else cache_root()
     key = (
@@ -962,11 +991,11 @@ def default_session(
     try:
         with _DEFAULTS_LOCK:
             found = _DEFAULTS.get(key)
-            if found is None:
+            if found is None or not found.root.is_dir():
                 for held in _DEFAULTS.values():
                     (_RETIRED if _LIVE.get(id(held), 0) else idle).append(held)
                 _DEFAULTS.clear()
-                root = cache_root() / POOLS_DIR / f"{os.getpid()}-{secrets.token_hex(4)}"
+                root = runs / POOLS_DIR / f"{os.getpid()}-{secrets.token_hex(4)}"
                 found = PoolSession(profile, root, Path(store), placements=placements, run_root=runs)
                 if not _OPENER:
                     atexit.unregister(close_default_sessions)
@@ -1022,6 +1051,16 @@ def _remove(found: PoolSession) -> None:
         shutil.rmtree(found.root, ignore_errors=True)
         if found.root.exists():
             logger.warning("the directory of the closed pool session at %s could not be deleted", found.root)
+
+
+def close_default_session_in(folder: Path) -> None:
+    """Close the current default session if its directory is in `folder` and no run is live on it, and delete it."""
+    with _DEFAULTS_LOCK:
+        found = [s for s in _DEFAULTS.values() if s.root.is_relative_to(folder) and not _LIVE.get(id(s), 0)]
+        if found:
+            _DEFAULTS.clear()
+    for held in found:
+        _remove(held)
 
 
 def close_default_sessions() -> None:

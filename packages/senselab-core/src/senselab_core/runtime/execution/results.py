@@ -305,7 +305,8 @@ class ResultSet:
             TypeError: the output is of a type without rows, such as sound or an embedding.
         """
         held, key = self.outputs(port), self._grouped.get(port, "record")
-        gone, rows, columns = 0, [], {key: None}
+        gone, columns = 0, {key: None}
+        rows: list[dict[str, Any]] = []
         for name, output in held.items():
             kind = output.get("format") if isinstance(output, Mapping) else None
             if isinstance(output, FaultRecord | NotRun | Absent) or readable(ABSENT_FORMAT, kind):

@@ -90,8 +90,10 @@ def rows_of(output: object, first: Mapping[str, object]) -> Table:
         TypeError: it is of a type that has no rows, which the message is.
     """
     listed = isinstance(output, list | tuple)
-    names, rows = dict.fromkeys([*first, *(["item"] if listed else [])]), []
-    for i, held in enumerate(output if listed else [output]):  # type: ignore[arg-type]
+    items: Iterable[object] = output if isinstance(output, list | tuple) else [output]
+    names = dict.fromkeys([*first, *(["item"] if listed else [])])
+    rows: list[dict[str, Any]] = []
+    for i, held in enumerate(items):
         value = from_wire_form(held) if isinstance(held, Mapping) and "format" in held else held
         if isinstance(value, Absent):
             continue
