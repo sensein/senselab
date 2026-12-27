@@ -462,6 +462,17 @@ def test_a_failed_fetch_leaves_a_model_that_a_worker_uses(site: Site, hub: Path)
     assert _fetch(planned).fetched == (f"model {MAIN}",)
 
 
+def test_a_model_that_a_run_downloaded_after_a_failed_fetch_is_there(site: Site, hub: Path) -> None:
+    """The record of the failed fetch names no file; the Hub's kept list shows whether all of them are there now."""
+    site.broken.add("model.safetensors")
+    with pytest.raises(FetchFailed):
+        _fetch(_plan(times=False))
+    assert (hub / "models--org--main" / "trees").is_dir() and not is_there(ModelRef.parse(MAIN))
+    site.broken.clear()
+    huggingface_hub.snapshot_download("org/main", revision=COMMIT, ignore_patterns=[LEFT_OUT])
+    assert is_there(ModelRef.parse(MAIN))
+
+
 def _fetch_main(url: str) -> None:
     use_packaged(Packaged(_catalogue(Site(url=url)), lambda *_: None, Registry(), lock_records=lambda _: {}))  # type: ignore[arg-type]
     backend = BackendSpec(

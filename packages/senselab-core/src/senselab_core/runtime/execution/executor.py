@@ -239,7 +239,7 @@ class FaultRecord(Frozen):
         return cls.of(
             {
                 "type": TIMED_OUT if fault.get("reason") == "timeout" else fault.get("type") or name,
-                "message": str(fault.get("message", "")),
+                "message": wire_text(str(fault.get("message", ""))),
                 "fault": kind or FaultClass.INFRASTRUCTURE.value,
                 "gap": gap,
                 "load": fault.get("phase") == "load",

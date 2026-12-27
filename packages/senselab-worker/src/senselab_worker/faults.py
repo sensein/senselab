@@ -4,12 +4,15 @@ A backend states a fault's class by raising `ContentFault`, `ResourceFault` or `
 Any other exception is classified by the fallback table, and its record is marked as a gap.
 """
 
+import re
 import traceback
 from enum import Enum
 from typing import Any
 
 TRACEBACK_FRAMES = 8
 MAX_TEXT_CHARS = 2**16
+_QUERY = re.compile(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*")
+"""A web address and its query, which can hold a signature."""
 
 
 class FaultClass(str, Enum):
@@ -135,9 +138,14 @@ def wire_escape(text: str) -> str:
     return str.encode(text, "utf-8", "backslashreplace").decode("utf-8")
 
 
+def without_queries(text: str) -> str:
+    """Return `text` with each web address cut before its query, for a message a person or a log is given."""
+    return _QUERY.sub(r"\1", text)
+
+
 def wire_text(text: str) -> str:
-    """Return `wire_escape(text)` cut to `MAX_TEXT_CHARS`."""
-    return wire_escape(text)[:MAX_TEXT_CHARS]
+    """Return `wire_escape(text)` cut to `MAX_TEXT_CHARS`, less the queries of its web addresses."""
+    return without_queries(wire_escape(text)[:MAX_TEXT_CHARS])
 
 
 def _safe_text(exc: BaseException) -> str:

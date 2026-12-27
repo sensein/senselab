@@ -2,22 +2,18 @@
 
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from senselab_worker.digest import file_digest
 
-__all__ = ["download", "kept_at", "stage_url"]
+__all__ = ["kept_at", "stage_url", "write_blocks"]
 
 
-def download(url: str, target: Path) -> None:
-    """Write what `url` serves to `target` with the hub's HTTP client: its trust roots, proxy and download timeout."""
-    from huggingface_hub import constants, get_session  # noqa: PLC0415 - loads when a file is fetched
-
-    timeout = constants.HF_HUB_DOWNLOAD_TIMEOUT
-    with get_session().stream("GET", url, timeout=timeout) as reply, target.open("wb") as file:
-        reply.raise_for_status()
-        for block in reply.iter_bytes():
+def write_blocks(blocks: Iterable[bytes], target: Path) -> None:
+    """Write `blocks` to the file `target` and to the disk."""
+    with target.open("wb") as file:
+        for block in blocks:
             file.write(block)
         file.flush()
         os.fsync(file.fileno())
@@ -29,7 +25,7 @@ def kept_at(url: str, sha256: str, cache: Path) -> Path:
 
 
 def stage_url(url: str, sha256: str, cache: Path, get: Callable[[str, Path], None], offline: bool) -> Path:
-    """Return the file of digest `sha256` kept in `cache`, fetched from `url` with `get` unless it is there.
+    """Return the file of digest `sha256` kept in `cache`, fetched with `get(url, target)` unless it is there.
 
     A file appears in `cache` whole and verified, so processes staging it at once each find a good one.
 

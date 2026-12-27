@@ -3810,6 +3810,7 @@ person's name.
 - **Complete is judged by the Hub's file list**, names and sizes, not by the end of `snapshot_download`: when the Hub cannot
   be asked, that returns the folder of the commit as it is. Nor does it replace a file that has another size than listed.
 - **A failed or killed fetch hides no model that worked.** The `started` record keeps the files that were there before.
+  One that names no file is overruled by the kept list, as an online run may have downloaded the model since.
 - **A part of a file (`*.incomplete`)** lies in a folder shared by all commits. It hides a model only if the library's kept
   file list (`trees/<commit>.json`) has the file and its whole is missing. Files of the list without a part are warned of and
   not refused: the workers of `mms`, `canary-qwen` and `pasketti-phonetic` download by name, and leave a list with most of its
@@ -3835,4 +3836,5 @@ person's name.
   folder, read-only.
 - **The command** names the device beside each backend, as one plan may use several, and never a path: a profile that is not a
   packaged one is `YOUR_PROFILE.yaml`. An item without a model is an environment alone, as for a model that is a folder.
-- **Errors of the Hub** are shown without the query of an address, as a signed one is a key to the file.
+- **Errors** lose the query of an address in a fetch's message, the log of a retry and every fault record, as a signed one is a
+  key to the file.

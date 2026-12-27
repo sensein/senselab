@@ -36,7 +36,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers, fake_parameters
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, ResourceFault
-from senselab_worker.stage import download, stage_url
+from senselab_worker.stage import stage_url
 
 RATE = 16_000
 FRAME = 1_600
@@ -299,10 +299,10 @@ def test_the_encoder_is_downloaded_by_the_hub_s_client_and_an_http_error_raises(
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{server.server_port}"
-            download(f"{url}/f.pt", tmp_path / "f.pt")
+            worker.download(f"{url}/f.pt", tmp_path / "f.pt")
             assert (tmp_path / "f.pt").read_bytes() == BODY
             with pytest.raises(Exception, match="404"):
-                download(f"{url}/other.pt", tmp_path / "other.pt")
+                worker.download(f"{url}/other.pt", tmp_path / "other.pt")
         finally:
             server.shutdown()
             huggingface_hub.set_client_factory(default_client_factory)

@@ -10,7 +10,6 @@ import errno
 import functools
 import logging
 import os
-import re
 import shlex
 import stat
 import sys
@@ -22,7 +21,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field, ValidationError
-from senselab_worker.stage import download, kept_at, stage_url
+from senselab_worker.faults import without_queries
+from senselab_worker.stage import kept_at, stage_url, write_blocks
 
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import BackendSpec
@@ -49,8 +49,6 @@ OWN_PROFILE = "YOUR_PROFILE.yaml"
 """What stands in a command for the file of a profile that is not a packaged one."""
 _NAMED = 3
 """How many files a message names."""
-_QUERY = re.compile(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*")
-"""A web address and its query, which can carry a signature."""
 
 
 class NotOnThisComputer(Offline, Refused):
@@ -281,7 +279,7 @@ def fetch(uses: Iterable[Used], profile: ExecutionProfile) -> Fetched:
             get()
             fetched.append(name)
         except Exception as error:  # noqa: BLE001 - each cause is named, and the others are fetched
-            said = _QUERY.sub(r"\1", str(error))
+            said = without_queries(str(error))
             failed.append(f"- {name}: {type(error).__name__}: {said}")
     if failed:
         done = f"\n{len(fetched)} fetched and {len(present)} already there; run it again for the rest"
@@ -296,8 +294,9 @@ def _built(used: Used, profile: ExecutionProfile) -> bool:
 def is_there(ref: ModelRef) -> bool:
     """Return whether the model `ref` is on this computer, asking no one.
 
-    A hub model is when the files its record names are there. With no record, as when a worker downloaded it, it is when
-    the folder of its commit holds files, unless one is lost or the Hub's kept list shows that one was cut off.
+    A hub model is when the files its record names are there; the record of a started fetch may name none, and then
+    all of the Hub's kept list are. With no record, as when a worker downloaded it, it is when the folder of its commit
+    holds files, unless one is lost or the Hub's kept list shows that one was cut off.
     A model at a URL is when its file is.
 
     Raises:
@@ -308,9 +307,11 @@ def is_there(ref: ModelRef) -> bool:
     held, record = _files(_snapshot(ref)), _read_record(ref)
     if record is None:
         return bool(held) and None not in held.values() and not _cut_off(ref)
+    if record.state == "started" and not record.files:
+        return (listed := _kept_list(ref)) is not None and not _lacking(ref, listed)
     if not set(record.unused) <= set(_unused(ref)):
         return False
-    return bool(record.files) and all(held.get(name) == size for name, size in record.files.items())
+    return all(held.get(name) == size for name, size in record.files.items())
 
 
 def _settled(ref: ModelRef) -> bool:
@@ -449,7 +450,9 @@ def _download(ref: ModelRef, profile: ExecutionProfile) -> None:
     if ref.source == "url":
         kept = home / KEPT_DIR
         with _shared_as(home, [], [kept]):
-            retry_on_transient_error(lambda: stage_url(ref.id, ref.ref, kept, download, offline=False), profile.retry)
+            retry_on_transient_error(
+                lambda: stage_url(ref.id, ref.ref, kept, _download_url, offline=False), profile.retry
+            )
         return
     repository = _repository(ref)
     folders = [repository, hub / ".locks" / repository.name, Path(constants.HF_XET_CACHE)]
@@ -458,6 +461,15 @@ def _download(ref: ModelRef, profile: ExecutionProfile) -> None:
         _write_record(ref, FetchRecord(state="started", files=_sizes(before)))
         retry_on_transient_error(lambda: _download_listed(ref), profile.retry)
         _write_record(ref, FetchRecord(state="complete", unused=_unused(ref), files=_sizes(_files(_snapshot(ref)))))
+
+
+def _download_url(url: str, target: Path) -> None:
+    """Write what `url` serves to `target` with the hub's HTTP client: its trust roots, proxy and download timeout."""
+    from huggingface_hub import constants, get_session  # noqa: PLC0415 - as above
+
+    with get_session().stream("GET", url, timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT) as reply:
+        reply.raise_for_status()
+        write_blocks(reply.iter_bytes(), target)
 
 
 def _sizes(files: Mapping[str, int | None]) -> dict[str, int]:
