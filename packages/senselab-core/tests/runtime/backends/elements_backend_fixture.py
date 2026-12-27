@@ -109,6 +109,8 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
     if "values" in inputs:
         joined = "+".join(inputs["values"])
         return {"value": f"{inputs['label']}:{joined}" if "label" in inputs else joined}
+    if "admitted" in inputs:
+        return {"value": "+".join(str(_absent(v)) for v in inputs["admitted"])}
     if "flags" in inputs:
         return {"value": "+".join(str(_absent(f)) for f in inputs["flags"])}
     if "audio" in inputs or "clip" in inputs:

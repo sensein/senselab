@@ -29,6 +29,7 @@ from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
+from senselab_core.runtime.execution.nodes import joined_ports
 from senselab_core.runtime.execution.outputs import served_form
 from senselab_core.runtime.planner import Plan
 
@@ -434,8 +435,10 @@ class JobReader:
     def left_out(self, node: str, element: tuple[int, ...]) -> Iterator[LeftOut]:
         """Yield each record of the group `node`'s job `element` runs for whose list has no element, by port and record.
 
-        A `gather` into such a node is of one list per record, which its source is split over.
+        A `gather` into such a node is of one list per record, which its source is split over. An absent one on a port
+        that accepts it is a member of what the job read (`joined_ports`), so it is not named.
         """
+        joined = joined_ports(self.graph, node)
         key = group_key(self._splits(node))
         for edge in [] if key is None else edges_into(self.graph, node):
             source = split(edge.source)[0]
@@ -447,6 +450,8 @@ class JobReader:
                 if event is None or event.job is None or self._ended(source, _Scope(row)):
                     continue
                 absent = event.absent or self._absent_port(event, port)
+                if absent is not None and split(edge.target)[1] in joined:
+                    continue
                 made = f"{maker}{list(event.job.element)}.{port}"
                 found = (made,) if absent is None else (absent.source or made, absent.cause_class, absent.cause)
                 yield LeftOut(self.ids[row], split(edge.target)[1], *found)

@@ -4,7 +4,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
-from elements_fixture import COUNTED, HEAR, JOIN, SPLIT, packaged_here
+from elements_fixture import ADMITTED, COUNTED, HEAR, JOIN, SPLIT, packaged_here
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
 from senselab_core.kernel.declare import TaskSpec
@@ -133,3 +133,59 @@ def test_the_order_of_the_runs_does_not_matter(tmp_path: Path) -> None:
     """A result made of a whole group and served to one with a record left out has the note there."""
     whole, without = _results(tmp_path, _plan(["b", "c"]), _plan(["b", "content", "c"]))
     assert _given(whole)[1].left_out == () and _given(without)[1].left_out == (_absent("r1", 1),)
+
+
+def _accepting(spans: Sequence[str]) -> Plan:
+    """Join what was heard of all records by a task that accepts an absent member of its list."""
+    nodes = [task("s", SPLIT), task("h", HEAR), {**task("j", ADMITTED), "over": "site"}]
+    edges = [
+        edge("input.name", "s.spans", "map"),
+        edge("s.segments", "h.audio", "map"),
+        edge("h.value", "j.admitted", "gather"),
+    ]
+    return lineage_plan(nodes, edges, spans, outputs=OUTPUTS, groups=["p"] * len(spans))
+
+
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_a_task_that_accepts_an_absent_member_gets_it_at_the_records_place(tmp_path: Path, at: int) -> None:
+    """The list has the elements of each record in order, and one `Absent` for a record whose list is absent."""
+    spans = ["b,c", "d"]
+    spans.insert(at, "content")
+    [plain, results] = _results(tmp_path, _accepting(["b,c", "d"]), _accepting(spans))
+    parts = str(_given(plain)[1].outputs["joined"]).split("+")
+    parts.insert([0, 2, 3][at], "absent:no-speech")
+    held = _given(results)[1]
+    assert str(held.outputs["joined"]).split("+") == parts
+    assert held.left_out == () and "computed without" not in str(results.lineage("joined", "p"))
+    assert f"s[{at}]" in str(results.lineage("joined", "p"))
+
+
+def test_a_task_that_accepts_gets_every_absent_list_and_no_place_for_an_empty_one(tmp_path: Path) -> None:
+    """A group without any element is still computed; an empty list adds nothing to it."""
+    [absent, empty] = _results(tmp_path, _accepting(["content", "content"]), _accepting(["b", "", "content"]))
+    assert _given(absent)[1].outputs["joined"] == "absent:no-speech+absent:no-speech"
+    assert str(_given(empty)[1].outputs["joined"]).endswith("+absent:no-speech")
+    assert str(_given(empty)[1].outputs["joined"]).count("+") == 1
+
+
+def test_an_accepted_environment_absence_is_replaced_by_the_records_elements_in_the_next_run(tmp_path: Path) -> None:
+    """The first run's result has the `Absent` in it, and is not served to the second, which reads the element."""
+    ready = tmp_path / "ready"
+    placed = _accepting(["b", f"review:{ready}", "c"])
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        found = []
+        for _ in range(2):
+            run = start(placed, session, values=bind_sources(placed))
+            run.wait(timeout=120)
+            found.append(str(_given(run.results())[1].outputs["joined"]).split("+"))
+            ready.touch()
+    assert found[0][1] == "absent:awaiting-review" and not found[1][1].startswith("absent")
+    assert [found[0][i] for i in (0, 2)] == [found[1][i] for i in (0, 2)]
+
+
+def test_the_lineage_leads_from_each_member_to_its_record(tmp_path: Path) -> None:
+    """Also of records of equal content, which share their entries, and of the one whose list is absent."""
+    [results] = _results(tmp_path, _accepting(["b", "b", "content"]))
+    shown = str(results.lineage("joined", "p"))
+    assert "admitted: absent (content: no-speech): segments of" in shown
+    assert all(f"input 'name' of record 'r{i}'" in shown for i in range(3))

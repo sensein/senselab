@@ -50,6 +50,7 @@ from senselab_core.runtime.execution.nodes import (
     KeyedLockUnreadable,
     NodeInputs,
     NodeOutputs,
+    joined_ports,
     node_class,
     node_inputs,
     pipeline_class,
@@ -79,6 +80,8 @@ HELD_OUTPUT = "held"
 """The output of a pipeline whose outputs all come from hoisted nodes: its last own node's first, read by none."""
 MERGED = "m_"
 """The prefix of the pydra `select(n)` node of a route's output (`merged_name`)."""
+LISTED = "l_"
+"""The prefix of the pydra `select(1)` node of a source's lists, one per record (`listed_name`)."""
 
 
 @dataclass(frozen=True)
@@ -215,8 +218,13 @@ def merged_name(route: str, port: str) -> str:
     return f"{MERGED}{route}{HOISTED}{port}"
 
 
+def listed_name(node: str, port: str, key: str, keys: Sequence[str]) -> str:
+    """Return the pydra node of `node`'s lists on output `port`, one per record, grouped by `key` of `keys`."""
+    return f"{LISTED}{list(keys).index(key)}{HOISTED}{node}{HOISTED}{port}"
+
+
 def is_merge(task: object) -> bool:
-    """Whether `task` is a pydra `select(n)` task: a route output's merge."""
+    """Whether `task` is a pydra `select(n)` task: a route output's merge, or a record's list (`listed_name`)."""
     cases = sum(f.name.startswith("when_") for f in get_fields(task))
     return cases > 0 and type(task) is select(cases)
 
@@ -405,13 +413,14 @@ class _Level:
             f.source
             for n, fed in wiring.items()
             for f in fed
-            if f.edge.kind == "gather" and not (n in grouped and self._reads_grouped(f))
+            if f.edge.kind == "gather" and not (n in grouped and self._reads_grouped(n, f))
         }
         makers = {node: self._maker(node, held) for node, held in nodes.items() if not isinstance(held, RouteNode)}
         for node, held in nodes.items():
             if isinstance(held, RouteNode):
                 self._merge(held)
                 continue
+            self._listed(node, wiring[node])
             for source in self._grouped(node, wiring[node]):
                 name = grouped_name(source, str(held.over), list(self.compiled.positions))
                 if name not in self.added:
@@ -446,15 +455,36 @@ class _Level:
         """Return the sources an `over` node `node` reads through a grouped copy: per record plainly, or per element.
 
         A per-element source, which a gather reads, is combined over its element field and its records alike; a
-        gather of a per-record source reads every record (`gathered_name`).
+        gather of a per-record source reads every record (`gathered_name`), and a port that accepts an `Absent` one list
+        per record (`_listed`).
         """
         held = next((n for n in self.graph.nodes if n.id == node), None)
         if held is None or held.over is None:
             return []
-        return [f.source for f in fed if self._reads_grouped(f)]
+        return [f.source for f in fed if self._reads_grouped(node, f)]
 
-    def _reads_grouped(self, feed: Feed) -> bool:
-        """Whether `feed`, into an `over` node, reads its source's grouped copy (`_grouped`)."""
+    def _listed(self, node: str, fed: Sequence[Feed]) -> None:
+        """Add, per source an `over` node `node` reads as one list per record (`joined_ports`), those lists grouped.
+
+        Each is the source's gathered copy, or its `Absent`, through a `select(1)`, which passes both on.
+        """
+        for feed in (f for f in fed if self._joins(node, f)):
+            key = str(next(n.over for n in self.graph.nodes if n.id == node))
+            name = listed_name(feed.source, feed.source_port, key, list(self.compiled.positions))
+            if name not in self.added:
+                value, _ = self._node_read(feed)
+                by = {f"{RECORDS}.{RECORD_FIELD}": self.compiled.positions[key]}
+                lists = select(1)(when_0=True, value_0=value).combine([f"{RECORDS}.{RECORD_FIELD}"], by=by)
+                self.added[name] = workflow.add(lists, name=name)
+
+    def _joins(self, node: str, feed: Feed) -> bool:
+        """Whether `feed` is read as one list per record (`_listed`)."""
+        return feed.edge.kind == "gather" and feed.port in joined_ports(self.compiled.placed.graph, self.prefix + node)
+
+    def _reads_grouped(self, node: str, feed: Feed) -> bool:
+        """Whether `feed`, into `over` node `node`, reads its source's grouped copy (`_grouped`)."""
+        if self._joins(node, feed):
+            return False
         axes = self.axes.get(feed.source, ()) if feed.source != INPUT else ()
         if not axes or group_key(axes) is not None:
             return False
@@ -568,8 +598,12 @@ class _Level:
             if feed.edge.kind == "map" and feed.source != INPUT and self._held(feed) is None:
                 items[name] = getattr(self.added[node_name(feed.source)], f"{ELEMENTS}{feed.source_port}")
                 continue
-            key = str(held.over) if held is not None and held.over is not None and self._reads_grouped(feed) else None
-            value, pair = self._read(feed, key)
+            over = None if held is None else held.over
+            if over is not None and self._joins(node, feed):
+                pair = listed_name(feed.source, feed.source_port, str(over), list(self.compiled.positions))
+                value = self.added[pair].out
+            else:
+                value, pair = self._read(feed, over if over is not None and self._reads_grouped(node, feed) else None)
             if pair is not None:
                 paired.add(pair)
             if feed.edge.kind == "collect":

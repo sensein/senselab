@@ -5,9 +5,10 @@ one recording, and `HEAR_BUCKETED` too on a backend whose job's length picks its
 `OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool`.
 `TITLE`, `TAG`, `BOTH`, `JOIN` and `LISTED` combine what they read into a string; `NESTED` takes a list of lists and
 `FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding an
-absence; `KEPT` accepts an absent input, `DROPPED` drops the absent members of its list and `FILLED` fills one. `STEP`
-is a loop round: the next value and whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
-`packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
+absence; `KEPT` accepts an absent input and `ADMITTED` absent members of its list, `DROPPED` drops the absent members of
+its list and `FILLED` fills one. `STEP` is a loop round: the next value and whether it is the last. `THRESHOLDED` reads
+the fitted value `threshold`. `packaged_here()` makes the runtime read this registry and open and read every env as this
+interpreter, MIT-locked.
 """
 
 import contextlib
@@ -65,6 +66,7 @@ NESTED = _spec("nested", {"lists": "list[list[json]]"}, {"value": "json"})
 FLAGS = _spec("flags", {"flags": "list[bool]"}, {"value": "json"}, {"flags": "accept"})
 MAYBE = _spec("maybe", {"maybe": "json"}, {"value": "json"})
 SOME = _spec("some", {"some": "json"}, {"values": "list[json]"})
+ADMITTED = _spec("admitted", {"admitted": "list[json]"}, {"value": "json"}, {"admitted": "accept"})
 KEPT = _spec("kept", {"kept": "json"}, {"value": "json"}, {"kept": "accept"})
 DROPPED = _spec("dropped", {"items": "list[json]"}, {"value": "json"}, {"items": "drop"})
 FILLED = _spec("filled", {"filled": "json"}, {"value": "json"}, {"filled": "fill"})
@@ -74,7 +76,7 @@ THRESHOLDED = TaskSpec.model_validate({**dict(_spec("thresholded", {"level": "js
 OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
 TASKS = (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS)
-for _task in (*TASKS, COUNTED, MAYBE, SOME, KEPT, DROPPED, FILLED, STEP, THRESHOLDED):
+for _task in (*TASKS, ADMITTED, COUNTED, MAYBE, SOME, KEPT, DROPPED, FILLED, STEP, THRESHOLDED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
