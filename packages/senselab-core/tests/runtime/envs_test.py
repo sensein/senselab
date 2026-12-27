@@ -416,6 +416,7 @@ def test_a_choice_between_builds_that_is_not_tried_is_said_once(
     older = _swap_interpreter(_ensure(tmp_path, lock).python, None).parents[1]
     newer = Path(_ensure(tmp_path, lock).python).parents[1]
     os.utime(older.with_suffix(".json"), (0, 1000))
+    _swap_interpreter(str(older / "bin" / "python"), Path(sys.executable))
     caplog.clear()
     assert _built(tmp_path, lock, TRY_S) == str(newer / "bin" / "python") and not caplog.records
     for _ in range(2):
