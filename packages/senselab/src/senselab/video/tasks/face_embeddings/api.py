@@ -19,7 +19,7 @@ class FaceEmbeddings:
 
     The model is made so that two vectors of one person's face are more alike, by the cosine of their angle, than those
     of two different people. So the result can show which faces in a recording, or in several, are the same person's,
-    though whether it does was not tested here. It can also find a person again who did not agree to it: treat
+    as far as the limits below say. It can also find a person again who did not agree to it: treat
     `embeddings` as you treat the video, not as anonymous numbers. This task compares and names nobody.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
@@ -62,8 +62,16 @@ class FaceEmbeddings:
     that is higher than `close_height` and found in the large picture only is left out, without a sign. A row whose
     `face_height_px` is well above 480 is normally a box of the large picture that the copy did not confirm: look at it.
 
-    Limit: how often two people are taken for one, or one for two, was not tested here. Nothing is known for children,
-    or for relatives, whose faces are alike: do not take two vectors close to each other for proof of one person.
+    Limit: nothing was measured on children, whose faces change quickly, or on relatives, whose faces are alike. Do not
+    take two vectors close to each other for proof of one person.
+
+    Limit: the comparison of people was tested on 30 photographs of ten adults only, mostly posed and well lit. The
+    median cosine was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people.
+    The two overlap: from 0.23 to 0.86 for one person, and from -0.16 to 0.36 for different people. The smallest face,
+    70 pixels high, was in the two lowest pairs of one person. This does not say how often two people are taken for one,
+    or one for two, and gives no value to use as a limit. The people were chosen to differ, and to include pairs alike by
+    sex, age and appearance, but ten people show no difference between groups. They were photographs, not frames of a
+    moving, compressed video, and of people in public life, whom the model may have seen in its training.
 
     Limit: the cards of both models point to training data with non-commercial terms, so both are refused until you
     allow them. Which data trained this file of SFace is not stated; the authors' repository names CASIA-WebFace,

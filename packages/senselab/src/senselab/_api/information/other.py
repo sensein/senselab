@@ -534,7 +534,8 @@ ABOUT: dict[str, About] = {
             ),
             "embeddings": Output(
                 measures="A vector for each row of `faces`, in the same order, made to tell people apart: those of one "
-                "person's face should be more alike than those of two. Whether they are was not tested here.",
+                "person's face should be more alike than those of two. On photographs of ten adults they were, with "
+                "some overlap.",
                 units="128 numbers of length 1, without a unit; compare two by their cosine.",
                 resolution="The rows of `faces`. A row without a face (`no-face`), with one too small to be read "
                 "(`too-small`), or for which the model gave no usable numbers (`invalid-vector`) has none.",
@@ -544,8 +545,16 @@ ABOUT: dict[str, About] = {
         "in view. The task compares nobody itself: `signal.group_embeddings` does.",
         limits=(
             "The vectors identify people, also ones who did not agree to it. Keep and share them as you do the video.",
-            "How often two people are taken for one, or one for two, was not tested here, on adults or on children. "
-            "Relatives look alike: they can end in one group, and nothing says so.",
+            "Nothing was measured on children, whose faces change quickly, or on relatives, who look alike: they can "
+            "end in one group, and nothing says so.",
+            "People were compared on 30 photographs of ten adults only, mostly posed and well lit. The median cosine "
+            "was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people. The two "
+            "overlap: 0.23 to 0.86 for one person, -0.16 to 0.36 for different people. The smallest face, 70 pixels "
+            "high, was in the two lowest pairs of one person. This does not say how often two people are taken for "
+            "one, or one for two, and gives no value to use as a limit or as a `band`.",
+            "The ten people were chosen to differ, and to include pairs alike by sex, age and appearance, but so few "
+            "show no difference between groups. The pictures were photographs, not frames of a moving, compressed "
+            "video, and of people in public life, whom the model may have seen in its training.",
             "Every face found is embedded, whatever its size and turn. Vectors of small, cut, turned or blurred faces "
             "can look like another person's. One portrait against itself at 160 pixels high had a cosine of 0.94 at 80 "
             "pixels, 0.78 at 40 and 0.62 at 30, and of 0.57 to 0.65 with half of the face cut off: an example, not a "

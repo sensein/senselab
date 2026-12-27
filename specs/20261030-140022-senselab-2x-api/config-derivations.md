@@ -2777,6 +2777,23 @@ The test fails if a picture gives no face, if the median cosine of the pairs of 
 pairs of different people, or if it is not above that of the pairs chosen as alike. These conditions were written before
 the first run. Pairs that overlap are printed and are no fault. No threshold and no accuracy is taken from the result.
 
+The first run passed. Cosines of all pairs:
+
+| Pairs | Number | Lowest | 5 % | 25 % | Median | 75 % | 95 % | Highest |
+|---|---|---|---|---|---|---|---|---|
+| One person | 31 | 0.226 | 0.333 | 0.536 | 0.656 | 0.740 | 0.818 | 0.862 |
+| Different people | 404 | -0.157 | -0.041 | 0.049 | 0.112 | 0.154 | 0.247 | 0.357 |
+| Different people chosen as alike | 33 | -0.030 | -0.021 | 0.073 | 0.123 | 0.170 | 0.235 | 0.298 |
+
+Two pairs of one person are no higher than the highest of different people: 0.226 and 0.235, both with the picture
+`p02/2`, whose counted face was the smallest, 70 pixels high. 28 pairs of different people are no lower than 0.226. The
+pairs of one person that are 18 to 23 years apart have 0.51 to 0.80, and no fall with the years is seen in the 31 pairs.
+That is no finding on ageing, and says nothing about children, whose faces change quickly.
+
+Diagnosis after the numbers: in `p02/2` and `p10/1` the detector found two faces. The test prints since then the box, the
+score, the height and the likeness of each face of such a picture. This changes nothing in what counts: the table above
+is the result, with `p02/2` in it.
+
 ### source
 
 NASA, which its terms ask to be named. The pictures are fetched for the test and deleted after it.

@@ -316,7 +316,8 @@ video.face_embeddings: |
       vectors=every.vectors[kept], missing=tuple(every.missing[k] for k in kept), space=every.space
   )
 
-  # Which faces are one person's. No `band` is known for this model: `signal.group_embeddings` says how to choose one.
+  # Which faces are one person's. No `band` is known for this model, and the numbers here come from no test on faces:
+  # `signal.group_embeddings` says how to choose them.
   groups = sl.signal.GroupEmbeddings(band=(0.4, 0.6))([chosen]).outputs["groups"]
   rows = {}
   for row, person in zip(groups.row, groups.label, strict=True):

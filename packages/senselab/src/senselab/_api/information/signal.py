@@ -270,8 +270,7 @@ ABOUT: dict[str, About] = {
             "Faces that are small, cut by the edge, turned or blurred can end in another person's group. Leave out the "
             "small and the cut ones first, by the `face_height_px` and the box that `video.face_embeddings` gives, as "
             "its example does.",
-            "The task was tested on made-up vectors only. Nothing was measured on real voices or faces, of adults or "
-            "of children.",
+            "The grouping was tested on made-up vectors only, never on real voices or faces, of adults or of children.",
             "People who look or sound alike, such as parents, children and siblings, can end in one group, and no line "
             "says so. A `lowest_similarity` under the first number of `band` says that two members are unlike. That "
             "there is none does not mean one person: on made-up vectors, with a band around the threshold, it missed "
