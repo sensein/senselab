@@ -200,6 +200,29 @@ def test_a_worker_that_died_in_a_call_is_named_when_the_time_is_short(
 
 
 @pytest.mark.usefixtures("found_by_workers")
+def test_an_outcome_a_worker_left_is_waited_for(tmp_path: Path) -> None:
+    """The last worker stored an outcome the run does not have yet: the run waits for it, then ends."""
+    profile, end = _profile(), time.time() + 10 * REQUEST_S
+    late: list[bool] = []
+    workers = HostWorkers(profile, job=_ending(end), clock=lambda: end - 600 if late else end - 5 * REQUEST_S)
+    with (
+        packaged(registry(TASK), tmp_path / "cache"),
+        PoolSession(profile, tmp_path / "session", tmp_path / "store", substrate=workers) as session,
+    ):
+        placed, values = planned(TASK, profile, ["a"])
+        run = start(placed, session, values=values)
+        assert run.wait(timeout=HANG_S).done
+        [key] = {e.key for e in run.events() if e.kind == "finished"}
+        late.append(True)
+        for handle in workers.live():
+            handle.process.kill()
+        until(lambda: not workers.live(), "the worker did not end", poll_s=0.05)
+        assert session.stalled(HANG_S, HANG_S, {key: "cpu"}, ())
+        with pytest.raises(AllocationTooShort):
+            session.stalled(HANG_S, HANG_S, {"another": "cpu"}, ())
+
+
+@pytest.mark.usefixtures("found_by_workers")
 def test_a_job_whose_time_was_extended_goes_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Before a run is refused the job's end is read again, once; its workers get the new end."""
     asked: list[list[str]] = []

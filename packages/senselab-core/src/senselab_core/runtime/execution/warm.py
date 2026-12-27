@@ -813,8 +813,10 @@ class PoolSession:
         substrate = self.pool.substrate
         return frozenset(substrate.gone()) if isinstance(substrate, HostWorkers) else frozenset()
 
-    def stalled(self, quiet_s: float, no_progress_s: float, classes: tuple[str, ...], before: Iterable[str]) -> bool:
-        """Whether a run quiet for `quiet_s` reached its bound, with the pool at work for its `classes` or able to be.
+    def stalled(self, quiet_s: float, no_progress_s: float, waiting: Mapping[str, str], before: Iterable[str]) -> bool:
+        """Whether a run quiet for `quiet_s` reached its bound, with the pool at work for its jobs or able to be.
+
+        `waiting` names the resource class of each of its open jobs by the job's key.
 
         The bound is `no_progress_s`, or one poll when no worker can be started for want of time in the Slurm job.
         `before` are the workers that ended before the run (`gone`).
@@ -826,12 +828,27 @@ class PoolSession:
         short = self.too_short()
         if quiet_s < (no_progress_s if short is None else self.profile.pool.poll_s):
             return False
+        classes = tuple(sorted(set(waiting.values())))
         if not self.working(classes):
             if short is None:
                 raise NoProgress(no_progress_s, classes)
-            if (short := self.too_short(again=True, before=before)) is not None:
+            if not self._arriving(waiting, before) and (short := self.too_short(again=True, before=before)) is not None:
                 raise short
         return True
+
+    def _arriving(self, waiting: Mapping[str, str], before: Iterable[str]) -> bool:
+        """Whether a worker that ended, not one of `before`, left the outcome of a job still `waiting`."""
+        pool = self.pool.pool
+        for token in self.gone().difference(before):
+            for _, call, _ in reversed(pool.calls(token)):
+                jobs = [(j["checksum"], j["fingerprint"]) for j in call["jobs"] if j["checksum"] in waiting]
+                if not jobs:
+                    break
+                for job in jobs:
+                    newest = pool.newest(*job)
+                    if newest and pool.read_outcome(call["queue"], newest[1]["ticket"], job, newest[1]["attempt"]):
+                        return True
+        return False
 
     def working(self, classes: Iterable[str]) -> bool:
         """Whether the pool is at work for `classes` since this was last asked.

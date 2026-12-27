@@ -600,9 +600,9 @@ class _Driver:
             ):
                 self.moved = time.monotonic()
 
-    def _waiting(self) -> tuple[str, ...]:
-        """The resource classes the run's open pool jobs were placed on."""
-        return tuple(sorted({s.carry.placement.resource_class for s in self.sent.values()}))
+    def _waiting(self) -> dict[str, str]:
+        """The resource class each of the run's open pool jobs was placed on, by the job's key."""
+        return {s.carry.key_digest: s.carry.placement.resource_class for s in self.sent.values()}
 
     def _check_cancel(self) -> None:
         """Once `cancel` is set, record the run's cancellation and withdraw its jobs still open in the pool."""
