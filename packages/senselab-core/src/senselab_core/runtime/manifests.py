@@ -8,7 +8,16 @@ from senselab_core.kernel.dataset import Dataset, InputManifest, ManifestRow
 from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.graph import INPUT, Graph, LeafGraph, split
 from senselab_core.kernel.identity import InputIdentity
-from senselab_core.runtime.call import ITEM_ID, TaskCall, bind_input, bind_shared, is_json, refuse_absent
+from senselab_core.runtime.call import (
+    ITEM_ID,
+    ClocksGiven,
+    TaskCall,
+    bind_input,
+    bind_shared,
+    is_json,
+    refuse_absent,
+    refuse_two_clocks,
+)
 from senselab_core.runtime.datasets import record_bind, sourced_manifest
 
 
@@ -78,7 +87,8 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
         refuse_absent({port: value for port, (_, value, _) in bound.items()}, accepting)
         shared = {port: identity for port, (identity, _, _) in bound.items()}
         bind = record_bind(dataset, record, bind)
-        built, rows, live = sourced_manifest(dataset, record, bind=bind, accepting=accepting)
+        clocks = _clocks_given(bound)
+        built, rows, live = sourced_manifest(dataset, record, bind=bind, accepting=accepting, clocks=clocks)
         manifest = InputManifest(
             rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)
         )
@@ -101,11 +111,20 @@ def _call_manifest(
         raise ValueError(f"{call.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(call.inputs)}")
     bound = {port: bind_input(port, spec.inputs[port], value) for port, value in call.inputs.items()}
     refuse_absent({port: value for port, (_, value, _) in bound.items()}, spec.accepting)
+    _clocks_given(bound)
     live: dict[InputIdentity, object] = {}
     identities = {port: identity for port, (identity, _, _) in bound.items()}
     manifest = InputManifest(rows=(ManifestRow(id=ITEM_ID, entities={}, inputs=identities),))
     row = {port: _source(call.inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
     return manifest, {"rows": [row], "shared": {}}, live, {}
+
+
+def _clocks_given(bound: Mapping[str, tuple[InputIdentity, object, str | None]]) -> ClocksGiven:
+    """Return the clocks of the inputs `bound` by port (`refuse_two_clocks`)."""
+    given: ClocksGiven = {}
+    for port, (identity, value, _) in bound.items():
+        refuse_two_clocks(given, f"input {port!r}", identity, value)
+    return given
 
 
 def accepting_inputs(leaves: LeafGraph, specs: Mapping[str, TaskSpec]) -> set[str]:
