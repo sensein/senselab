@@ -1,11 +1,13 @@
 """A run of an events pipeline on a silent video, its video steps done by a canned host worker in a pool."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
 from api_test import _this_interpreter
 from senselab._api.packaged import CATALOGUE
+from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.wire import from_wire_form
@@ -18,10 +20,11 @@ from senselab_core.testing.workers import mit_lock_records
 import senselab as sl
 
 
-def run_silent(
+@contextmanager
+def silent_recording(
     built: Pipeline, ports: tuple[str, ...], folder: Path, worker: str, canned: Mapping[str, dict[str, Any]]
-) -> dict[str, Any]:
-    """Run `built` on a silent video of two seconds in a pool; return its outputs `ports`.
+) -> Iterator[tuple[Pipeline, Dataset]]:
+    """Give `built` over records, with its outputs `ports`, and a record `a` of a silent video of two seconds.
 
     `worker` is the module that does the steps `canned`, each with what its backend declares; the others keep theirs.
     """
@@ -43,11 +46,19 @@ def run_silent(
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
     try:
         with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=folder / "store"):
-            ran = sl.plan(pipeline, records).run()
-            assert ran.wait(60).done
-            results = ran.results()
+            yield pipeline, records
     finally:
         use_packaged(previous)
+
+
+def run_silent(
+    built: Pipeline, ports: tuple[str, ...], folder: Path, worker: str, canned: Mapping[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """Run `built` as `silent_recording` gives it; return its outputs `ports`."""
+    with silent_recording(built, ports, folder, worker, canned) as (pipeline, records):
+        ran = sl.plan(pipeline, records).run()
+        assert ran.wait(60).done
+        results = ran.results()
     assert not results.failures, results.failures
     [(_, output)] = results
     assert isinstance(output, Output)

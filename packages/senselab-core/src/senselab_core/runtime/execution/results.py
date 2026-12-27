@@ -603,7 +603,12 @@ class JobReader:
             return stopped
         if event is not None and event.kind == "absent" and event.absent is not None:
             return None, None, event.absent
-        assert event is not None and event.job is not None and event.entry is not None and event.output is not None
+        assert event is not None
+        return self.value(port, event)
+
+    def value(self, port: str, event: Event) -> tuple[EntryAddress, str, object] | FaultRecord:
+        """Return output `port` of the job that ended as `event` with a stored result, as `gave` returns one."""
+        assert event.job is not None and event.entry is not None and event.output is not None
         node = event.job.node
         found = self._stored(event.entry, event.output)
         if found is None or port not in found:
