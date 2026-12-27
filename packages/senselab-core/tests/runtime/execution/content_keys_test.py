@@ -147,8 +147,8 @@ def test_policy_recorded_in_provenance(tmp_path: Path) -> None:
     activities = ProvStore.read(_run_dir(placed, tmp_path)).activities()
     recorded = [prov.literal_value(a.node()["senselab:identityPolicy"]) for a in activities]
     assert len(activities) == 4 and sum("senselab:Reuse" in a.types() for a in activities) == 1
-    assert recorded == [policy_record(FAKE_CLOSE, "stem")] * 4
-    assert policy_record(FAKE_CLOSE, "stem")["name"] == FAKE_CLOSE.name
+    expected = policy_record(FAKE_CLOSE, "stem", ["absent@1"])
+    assert recorded == [expected] * 4 and expected["name"] == FAKE_CLOSE.name
 
 
 def _wav(path: Path, frequency: float) -> str:

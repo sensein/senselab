@@ -24,6 +24,7 @@ _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "maai.py"),
     "senselab.audio.tasks.classify.common": str(_HERE.parent / "classify" / "common.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
+    "senselab.stand_ins": str(_HERE.parents[2] / "stand_ins.py"),
 }
 
 

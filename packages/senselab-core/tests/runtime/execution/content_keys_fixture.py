@@ -164,10 +164,14 @@ def ran(
     values: Mapping[str, object],
     root: Path,
     results: Path | None = None,
+    here: bool = True,
     **kw: Any,  # noqa: ANN401
 ) -> tuple[Any, Any, list[Any]]:
-    """Run `placed` on a pool served here, results in the store at `results`; return its outcome, store and events."""
-    with served(root / "pool", store=results) as (session, _):
+    """Run `placed` on a pool served here, results in the store at `results`; return its outcome, store and events.
+
+    With `here` False the coordinator leaves the lookup of each stored result to the pool workers.
+    """
+    with served(root / "pool", store=results, here=here) as (session, _):
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
             placed, session, values=values, events=EventLog(root / "run", "a1", 1), **kw
         )

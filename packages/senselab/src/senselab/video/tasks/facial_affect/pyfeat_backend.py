@@ -25,6 +25,7 @@ class PyfeatParams(BackendParams):
     WORKER_MODULE,
     SETTINGS_SOURCE,
     MEMORY_FILE,
+    imported=("senselab.stand_ins",),
     name="pyfeat",
     stack="pyfeat",
     env=Env.isolated("pyfeat"),

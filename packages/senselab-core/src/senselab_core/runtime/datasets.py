@@ -317,7 +317,7 @@ def from_mapping(
     outermost first. An input given as a `Path`, or as a not-decoded audio cell, is a file used as given; any other
     value is a JSON value, a kernel value or a list of kernel values, which the port it binds reads as one input.
     Kernel values stay in memory, so a run over them cannot be resumed by another process; a path, or a value's
-    `wire_form` with its arrays as lists, can.
+    `json_form`, can.
 
     Raises:
         ValueError: if a row lacks a column the profile reads, or `profile` and `entities` are both given.

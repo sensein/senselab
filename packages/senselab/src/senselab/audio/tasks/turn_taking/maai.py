@@ -10,9 +10,7 @@ import contextlib
 import hashlib
 import multiprocessing
 import os
-import sys
 import tempfile
-import types
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
@@ -28,6 +26,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
 from senselab.item_faults import init_companion, init_model, raise_injected, wire_audio
+from senselab.stand_ins import stand_in
 
 WORKER_MODULE = "senselab.audio.tasks.turn_taking.maai"
 MODEL_ID = "maai-kyoto/vap_en_kyoto"
@@ -164,7 +163,7 @@ class Models:
         """
         if checkpoint not in self._built:
             for name in _UNUSED_IMPORTS:
-                sys.modules.setdefault(name, types.ModuleType(name))
+                stand_in(name)
             from maai.input import Base  # noqa: PLC0415 - loads when the model is built
             from maai.model import Maai  # noqa: PLC0415 - as above
 

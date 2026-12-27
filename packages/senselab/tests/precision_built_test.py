@@ -26,6 +26,7 @@ class _Libraries:
         self.asked: list[str] = []
         self.built: str | None = None
         self.config: dict[str, Any] = {}
+        self.encoder_hooks: list[Callable[..., Any]] = []
 
     def module(self, dtype: object) -> Any:  # noqa: ANN401 - what a torch module is read by
         self.asked.append(str(dtype).removeprefix("torch."))
@@ -36,6 +37,9 @@ class _Libraries:
             compute_type=built,
             train=lambda _: None,
             generate=None,
+        )
+        module.get_encoder = lambda: SimpleNamespace(
+            register_forward_pre_hook=lambda hook, with_kwargs: self.encoder_hooks.append(hook)
         )
         module.to = lambda _: module
         module.eval = lambda: module
@@ -117,6 +121,15 @@ def test_a_worker_builds_in_the_dtype_of_its_init_and_refuses_another(name: str,
     libraries.built = "float16"
     with pytest.raises(PrecisionMismatch, match="built in float16"):
         BUILDS[name]("float32")
+
+
+@pytest.mark.parametrize("name", ["whisper", "crisperwhisper transformers"])
+def test_a_whisper_worker_asks_its_encoder_for_no_attentions(name: str, libraries: _Libraries) -> None:
+    """The loaded model's encoder is asked for no attentions, whatever its caller asks; the other arguments stay."""
+    BUILDS[name]("float32")
+    [hook] = libraries.encoder_hooks
+    asked = {"output_attentions": True, "attention_mask": None}
+    assert hook(None, (1,), asked) == ((1,), {"output_attentions": False, "attention_mask": None})
 
 
 def test_the_pii_worker_takes_a_quantized_model_only_where_the_catalogue_records_its_precision(
