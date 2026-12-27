@@ -3,8 +3,10 @@
 An isolated env is a uv venv on a uv-managed interpreter (`--python-preference only-managed`, the lock's named
 version, `t` for free-threaded), installed from its lock: a lock with `torch:` pins installs them from the PyTorch
 wheel index the target device selects (`pick_torch_index`), then the lock body with `--no-deps`. Under `root`, env
-`<name>` lives in `<name>[-<tag>]-<uuid>/`, and `<name>[-<tag>].json` (`env-record@1.0`) names the current build;
-both are written under a lease on `<name>[-<tag>]` (`locks.lease`), renewed while the build runs. A builder whose
+`<name>` lives in `<name>[-<tag>]-<uuid>/`, and the record beside it, `<name>[-<tag>]-<uuid>.json`
+(`env-record@1.0`), publishes that build; both are written under a lease on `<name>[-<tag>]` (`locks.lease`), renewed
+while the build runs. A host uses the newest build of its lock whose interpreter runs there, and builds only when there
+is none, so hosts that share a root and differ in their interpreters each keep their own build. A builder whose
 lease cannot be proven right before publishing (`DirectoryLease.prove`) does not publish its record. A build is
 never moved or removed here, so a broken lease costs a duplicate build, never a mixed env, and a superseded build
 stays until an explicit clean-up. The worker runtime, and the worker modules a backend declares, are copied into
@@ -12,6 +14,7 @@ every env as an overlay that leaves its wheel set unchanged.
 """
 
 import errno
+import functools
 import importlib.metadata
 import logging
 import os
@@ -105,6 +108,10 @@ class ManagedPythonMissing(RuntimeError):
         """Record `version`; `detail` says what was tried."""
         super().__init__(f"{detail}; install one with `uv python install {version}`")
         self.version = version
+
+
+class EnvRootNotWritable(RuntimeError):
+    """An env must be built and its root cannot be written."""
 
 
 class CudaCompatibilityError(RuntimeError):
@@ -216,7 +223,7 @@ class EnvHandle:
 
 
 class EnvRecord(Formatted):
-    """The current build of one env under a root, at `<root>/<name>[-<tag>].json`."""
+    """One build of an env under a root, at `<root>/<directory>.json`."""
 
     format: FormatTag = ENV_RECORD_FORMAT
     directory: str
@@ -326,8 +333,8 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
 
     The torch build is the one `device` needs (`pick_torch_index`), whichever host builds it, so a worker on another
     node runs an env built for its own device. A published env is never changed: an env of another lock, torch
-    index, worker runtime or worker module source is a separate build, named by its overlay digest, and the build
-    it replaces stays for the workers running in it.
+    index, worker runtime or worker module source is a separate build, named by its overlay digest, as is one for a
+    host on which no build's interpreter runs, and the builds before it stay for the workers running in them.
 
     For `Env.host()`, `lock` is the senselab lock, or None when none ships with the install, in which case the installed
     distributions are checked against `requirements`; the env is this interpreter's, which must be uv-managed.
@@ -357,6 +364,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         RuntimeError: another `uv` step failed; the message carries uv's stderr.
         LeaseTimeout: as `locks.lease`.
         Offline: the env is not built and `network` is `offline`.
+        EnvRootNotWritable: the env is not built for this host and `root` cannot be written.
     """
     if env.kind != "host" and lock is not None and is_pixi_lock(lock):
         return _ensure_pixi(env, lock, Path(root), lease, workers or {}, pixi or Pixi.find(), network, clock)
@@ -430,28 +438,40 @@ def _ensure_built(  # noqa: PLR0913 - the env, its lock and root and name, the b
     network: Network,
     clock: Clock,
 ) -> EnvHandle:
-    """Return the handle of the build named `stem`: the recorded one when it is of this lock, else `build(lock_sha)`."""
-    root.mkdir(parents=True, exist_ok=True)
+    """Return the handle of the build of `stem` this host can use, else of `build(lock_sha)`."""
     lock_sha = lock_file_sha(lock)
     wanted = (lock_sha, torch_url)
-    current = _read_record(root, stem)
-    if current is not None and (current.lock_sha, current.torch_index) == wanted:
+    current, _ = _find(root, stem, wanted)
+    if current is not None:
         return _handle(root, current, lock, env.name)
-    with locks.lease(
-        root / stem,
-        settings=locks.settings_on(lease, root),
-        mode=lease.mode,
-        max_wait=lease.stale_after_s + lease.wait_s,
-        clock=clock,
-    ) as held:
-        current = _read_record(root, stem)
-        if current is None or (current.lock_sha, current.torch_index) != wanted:
-            require_online(network, f"building env {stem}")
-            current = build(lock_sha)
-            if not held.prove():
-                logger.warning("env %s: its build lease was lost; the build is used here and not published", stem)
-            else:
-                write_atomically(root / f"{stem}.json", current.model_dump_json().encode())
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        with locks.lease(
+            root / stem,
+            settings=locks.settings_on(lease, root),
+            mode=lease.mode,
+            max_wait=lease.stale_after_s + lease.wait_s,
+            clock=clock,
+        ) as held:
+            current, unfit = _find(root, stem, wanted)
+            if current is None:
+                require_online(network, f"building env {stem}")
+                if unfit:
+                    logger.warning("env %s is built again: %s", stem, "; ".join(unfit))
+                current = build(lock_sha)
+                if not held.prove():
+                    logger.warning("env %s: its build lease was lost; the build is used here and not published", stem)
+                else:
+                    write_atomically(root / f"{current.directory}.json", current.model_dump_json().encode())
+    except OSError as err:
+        if err.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
+            raise
+        _, unfit = _find(root, stem, wanted)
+        raise EnvRootNotWritable(
+            f"env {stem} must be built and {root} cannot be written ({err.strerror}): "
+            f"{'; '.join(unfit) or 'it holds no build of it'}. Build it from a host that can write there, or set the "
+            "execution profile's `env_roots` to a directory of your own"
+        ) from err
     return _handle(root, current, lock, env.name)
 
 
@@ -489,10 +509,8 @@ def current_env(  # noqa: PLR0913 - the env, its lock, root, profile settings, d
         parsed = EnvLock.read(lock)
         stem, index = _stem(env, parsed, settings, workers, device)
         path, torch_url = parsed.path, without_userinfo(index.url) if index else None
-    current = _read_record(Path(root), stem) if Path(root).is_dir() else None
-    if current is None or (current.lock_sha, current.torch_index) != (lock_file_sha(path), torch_url):
-        return None
-    return _handle(Path(root), current, path, env.name)
+    current, _ = _find(Path(root), stem, (lock_file_sha(path), torch_url))
+    return None if current is None else _handle(Path(root), current, path, env.name)
 
 
 def env_built(  # noqa: PLR0913 - as `current_env`
@@ -524,18 +542,42 @@ def _handle(root: Path, record: EnvRecord, lock: Path, group: str | None) -> Env
     )
 
 
-def _read_record(root: Path, stem: str) -> EnvRecord | None:
+def _find(root: Path, stem: str, wanted: tuple[str, str | None]) -> tuple[EnvRecord | None, list[str]]:
+    """Return the newest build of `stem` for the lock and torch index `wanted` that runs here, and why others do not.
+
+    The builds of another lock are not among the others.
+    """
+    named = re.compile(rf"{re.escape(stem)}-[0-9a-f]{{32}}\.json")
     try:
-        record = EnvRecord.model_validate_json((root / f"{stem}.json").read_bytes())
+        paths = [path for path in root.iterdir() if named.fullmatch(path.name)]
     except FileNotFoundError:
-        return None
-    except (OSError, ValidationError) as err:
-        logger.warning("env record %s.json is unreadable and is rebuilt: %s", stem, err)
-        return None
-    if not re.fullmatch(rf"{re.escape(stem)}-[0-9a-f]{{32}}", record.directory):
-        logger.warning("env record %s.json names %r, not a build of %s; it is rebuilt", stem, record.directory, stem)
-        return None
-    return record if (root / record.directory).is_dir() else None
+        return None, []
+    unfit = []
+    for path in sorted(paths, key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True):
+        try:
+            record = EnvRecord.model_validate_json(path.read_bytes())
+        except (OSError, ValidationError) as err:
+            unfit.append(f"the record {path.name} is unreadable ({err})")
+            continue
+        if (record.lock_sha, record.torch_index) != wanted:
+            continue
+        if record.directory != path.stem:
+            unfit.append(f"the record {path.name} names {record.directory!r}, not its own build")
+        elif (reason := _not_running(_python(root / record.directory))) is not None:
+            unfit.append(f"the interpreter of the build {record.directory} does not run on this host ({reason})")
+        else:
+            return record, unfit
+    return None, unfit
+
+
+@functools.cache
+def _not_running(python: Path) -> str | None:
+    """Return why `python` does not run on this host, None when it does; tried once per process."""
+    try:
+        done = subprocess.run([str(python), "-I", "-c", ""], capture_output=True, text=True, check=False)
+    except OSError as err:
+        return f"{python}: {err.strerror}"
+    return f"{python}: exit {done.returncode}, {done.stderr.strip()}" if done.returncode else None
 
 
 def lock_file_sha(lock: Path) -> str:

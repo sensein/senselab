@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -24,6 +24,7 @@ from senselab_core.runtime.envs import (
     CudaCompatibilityError,
     EnvHandle,
     EnvLockError,
+    EnvRootNotWritable,
     HostLockLacksBackend,
     LockInputs,
     ManagedPythonMissing,
@@ -188,16 +189,22 @@ print(handle.python)
 """
 
 
-def test_concurrent_build_one_install(tmp_path: Path, uv_log: Path) -> None:
-    """Two processes ensuring one env build it once and get the same interpreter."""
-    lock = _lock(tmp_path)
-    env = {**os.environ, "FAKE_UV_DELAY": "1", "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+def _processes(tmp_path: Path, lock: Path, count: int, **fake_uv: str) -> list[str]:
+    """Return the interpreter each of `count` processes gets that ensure the env of `lock` at once."""
+    env = {**os.environ, **fake_uv, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
     argv = [sys.executable, "-c", _DRIVER, str(tmp_path / "envs"), str(lock), FAKE_UV.command[1]]
-    procs = [subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in "ab"]
+    procs = [
+        subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(count)
+    ]
     outs = [p.communicate(timeout=45) for p in procs]
     assert all(p.returncode == 0 for p in procs), [err for _, err in outs]
+    return [out.strip() for out, _ in outs]
+
+
+def test_concurrent_build_one_install(tmp_path: Path, uv_log: Path) -> None:
+    """Two processes ensuring one env build it once and get the same interpreter."""
+    assert len(set(_processes(tmp_path, _lock(tmp_path), 2, FAKE_UV_DELAY="1"))) == 1
     assert [c[0] for c in _calls(uv_log)].count("venv") == 1
-    assert len({out.strip() for out, _ in outs}) == 1
 
 
 def test_build_refuses_without_managed_interpreter(
@@ -219,6 +226,85 @@ def test_recorded_env_names_managed_version(tmp_path: Path, uv_log: Path) -> Non
     assert handle.python_version == "3.14.4t"
     venv = _calls(uv_log)[0]
     assert venv[:5] == ["venv", "--python", "3.14t", "--python-preference", "only-managed"]
+
+
+def _swap_interpreter(python: str, target: Path | None) -> Path:
+    """Link the interpreter `python` of a build to `target`, or to nothing; return the link."""
+    link = Path(python)
+    link.unlink()
+    link.symlink_to(target or link.parent / "gone")
+    return link
+
+
+def _venvs(log: Path) -> int:
+    return [c[0] for c in _calls(log)].count("venv")
+
+
+@pytest.mark.parametrize("broken", [None, Path("/usr/bin/false")], ids=["gone", "does not run"])
+def test_an_env_whose_interpreter_does_not_run_here_is_built_again(
+    broken: Path | None, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A restored env links to an interpreter this host may lack; one warning names the build and the interpreter."""
+    first = _swap_interpreter(_ensure(tmp_path, _lock(tmp_path)).python, broken)
+    second = _ensure(tmp_path, _lock(tmp_path)).python
+    assert second != str(first)
+    [warning] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert str(first) in warning and "built again" in warning
+    assert _ensure(tmp_path, _lock(tmp_path)).python == second and _venvs(uv_log) == 2
+
+
+def test_hosts_that_share_a_root_do_not_rebuild_for_each_other(tmp_path: Path, uv_log: Path) -> None:
+    """Each host uses a build whose interpreter it has, whichever was built last."""
+    lock = _lock(tmp_path)
+
+    def on(host: str) -> str:
+        """Return the interpreter a process of `host` gets; only that host's own interpreter is there meanwhile."""
+        own = tmp_path / host
+        own.symlink_to(sys.executable)
+        [python] = _processes(tmp_path, lock, 1, FAKE_UV_INTERPRETER=str(own))
+        own.unlink()
+        return python
+
+    first, second = on("a"), on("b")
+    assert first != second
+    assert [on("a"), on("b"), on("a")] == [first, second, first] and _venvs(uv_log) == 2
+
+
+def test_two_processes_that_find_an_interpreter_gone_build_once(tmp_path: Path, uv_log: Path) -> None:
+    """The second waits for the first's build and uses it."""
+    gone = _swap_interpreter(_ensure(tmp_path, _lock(tmp_path)).python, None)
+    outs = _processes(tmp_path, _lock(tmp_path), 2, FAKE_UV_DELAY="1")
+    assert len(set(outs)) == 1 and outs[0] != str(gone) and _venvs(uv_log) == 2
+
+
+@pytest.fixture
+def read_only(tmp_path: Path) -> Iterator[Callable[[], None]]:
+    """Make the root of the envs read-only when called, and writable again at the end."""
+    root = tmp_path / "envs"
+    if os.geteuid() == 0:
+        pytest.skip("root writes whatever the mode")
+    yield lambda: root.chmod(0o555)
+    root.chmod(0o755)
+
+
+def test_a_root_that_cannot_be_written_serves_its_builds(
+    tmp_path: Path, uv_log: Path, read_only: Callable[[], None]
+) -> None:
+    """Using a build writes nothing."""
+    built = _ensure(tmp_path, _lock(tmp_path))
+    read_only()
+    assert _ensure(tmp_path, _lock(tmp_path)) == built
+
+
+def test_a_build_into_a_root_that_cannot_be_written_is_refused(
+    tmp_path: Path, uv_log: Path, read_only: Callable[[], None]
+) -> None:
+    """The refusal names the root, why its build does not serve, and the setting to change."""
+    gone = _swap_interpreter(_ensure(tmp_path, _lock(tmp_path)).python, None)
+    read_only()
+    with pytest.raises(EnvRootNotWritable, match="env_roots") as info:
+        _ensure(tmp_path, _lock(tmp_path))
+    assert str(tmp_path / "envs") in str(info.value) and str(gone) in str(info.value)
 
 
 def test_reuse_and_rebuild_on_changed_lock(tmp_path: Path, uv_log: Path) -> None:
