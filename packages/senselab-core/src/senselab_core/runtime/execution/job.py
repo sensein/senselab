@@ -52,7 +52,7 @@ from senselab_core.runtime.hardware import host_token, numerics_class
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.network import network_variables
-from senselab_core.runtime.placement import companion_models
+from senselab_core.runtime.placement import companion_models, companion_subject
 from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
@@ -109,8 +109,8 @@ def code_license(run: RunConfig, placement: Placement, call: Call) -> License | 
         run.licenses.check(f"the env of backend {backend.name!r}", code)
         if call.model is not None:
             run.licenses.check(f"model {call.model.ref}", call.model.license)
-        for model in companion_models(backend, call.params, packaged().catalogue).values():
-            run.licenses.check(f"model {model.ref}", model.license)
+        for role, model in companion_models(backend, call.params, packaged().catalogue).items():
+            run.licenses.check(f"{companion_subject(backend, role)} model {model.ref}", model.license)
     return code
 
 

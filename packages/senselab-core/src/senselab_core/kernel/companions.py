@@ -22,19 +22,24 @@ PinnedRef = Annotated[
     BeforeValidator(lambda v: ModelRef.parse(v) if isinstance(v, str) else v),
     AfterValidator(_pinned),
 ]
-"""A reference, given as its text or itself, whose `ref` pins the weights: a commit, or a URL's sha256."""
+"""A reference, given as its text or itself, whose `ref` pins the weights: a commit, or the sha256 of a file."""
 
 
 class Companion(Frozen):
-    """A model a backend loads beside the call's: its `role` in the worker, its pinned `model` and when it runs.
+    """A model a backend loads that a call does not name: its `role` in the worker, its pinned `model` and when it runs.
 
-    `when` maps task params to the values the companion runs for, all of which must hold; without it, every call runs
-    it. A worker reads the companion from `init["companions"][role]`, and names no commit or URL itself.
+    `when` maps task params to the values the worker loads the companion for, all of which must hold; a companion loaded
+    whatever the params has none. A worker reads it from `init["companions"][role]`, and names no commit or URL itself.
     """
 
     role: NonEmptyStr
     model: PinnedRef
     when: ParamValues = FrozenMapping({})
+
+    @property
+    def resolved(self) -> ResolvedModel:
+        """The model as a call's is held: its reference and the identity of its weights."""
+        return ResolvedModel(ref=self.model, identity=self.model.ref)
 
     def runs(self, params: BaseModel) -> bool:
         """Whether a call with `params` runs it."""
@@ -42,9 +47,7 @@ class Companion(Frozen):
 
 
 def check_companions(backend: "BackendSpec", task: "TaskSpec") -> None:
-    """Refuse a role declared twice, a `when` that is not of `task`'s params, or companions of a backend of no model."""
-    if backend.companions and not backend.models:
-        raise ValueError(f"backend {backend.name!r} lists no model for its companions to stand beside")
+    """Refuse a role declared twice or a `when` that is not of `task`'s params."""
     seen: set[str] = set()
     for companion in backend.companions:
         if companion.role in seen:

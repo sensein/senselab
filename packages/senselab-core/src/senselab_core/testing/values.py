@@ -725,6 +725,7 @@ def _register_kernel_samples() -> None:
             ModelRef.parse("org/m@main"),
             ModelRef.parse("local:/models/m"),
             ModelRef.parse(f"url:https://x.org/w#sha256={_SHA}"),
+            ModelRef.parse(f"package:p==1.0/p/w.pt#sha256={_SHA}"),
         ],
         invalid_updates=[{"id": ""}, {"source": "s3"}],
     )

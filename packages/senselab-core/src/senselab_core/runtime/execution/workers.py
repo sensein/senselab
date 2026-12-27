@@ -124,19 +124,19 @@ def service_of(backend: BackendSpec, model: ResolvedModel | None) -> Attestation
 def worker_init(backend: BackendSpec, model: ResolvedModel | None, device: str) -> dict[str, Any]:
     """Return a worker's init: the device and, with a model, that model and as `dtype` its `declared_precision`.
 
-    The model is its source, id and identity, and its `precision` when the catalogue records one. The
-    companions the backend declares are beside it (`companions_init`).
+    The model is its source, id and identity, and its `precision` when the catalogue records one. The companions the
+    backend declares are beside them (`companions_init`).
 
     Raises:
         PrecisionUnknown: as `declared_precision`.
     """
+    companions = companions_init(backend)
     if model is None:
-        return {"device": device}
+        return {"device": device, **companions}
     named = {"source": model.ref.source, "id": model.ref.id, "identity": model.identity}
     recorded = packaged().catalogue.recorded_precision(model.ref.id, model.identity)
     if recorded is not None:
         named["precision"] = recorded
-    companions = companions_init(backend)
     return {"device": device, "dtype": declared_precision(backend, device), "model": named, **companions}
 
 

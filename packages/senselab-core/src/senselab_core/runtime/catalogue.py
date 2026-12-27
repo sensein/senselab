@@ -26,7 +26,7 @@ from senselab_core.kernel.formats import (
     check,
     later_minor,
 )
-from senselab_core.kernel.identity import ModelRef
+from senselab_core.kernel.identity import ModelRef, ModelSource, ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import load_yaml
@@ -165,9 +165,10 @@ class ModelPrecision(Frozen):
 
 
 class CatalogueEntry(Frozen):
-    """One model: its hub id or URL, pinned identity, the tasks, backends and stacks that serve it, and its license.
+    """One model: its id, pinned identity, the tasks, backends and stacks that serve it, and its license.
 
-    The `revision` of a hub id is a commit or a digest of the weights; that of a URL is the sha256 of what it serves.
+    The `id` is a hub id, a URL or a file of a package (`ModelRef`). The `revision` of a hub id is a commit or a digest
+    of the weights; that of the others is the sha256 of the file.
     """
 
     id: NonEmptyStr
@@ -198,13 +199,9 @@ class CatalogueEntry(Frozen):
 
     @property
     def ref(self) -> ModelRef:
-        """The pinned reference of this entry: `<id>@<revision>`, or `url:<id>#sha256=<revision>` of a URL."""
-        return ModelRef(source="url" if self.at_url else "hf", id=self.id, ref=self.revision)
-
-    @property
-    def at_url(self) -> bool:
-        """Whether the model is at a URL, not on the hub."""
-        return "://" in self.id
+        """The pinned reference of this entry: `<id>@<revision>`, or `<source>:<id>#sha256=<revision>` off the hub."""
+        source: ModelSource = "url" if "://" in self.id else "package" if "==" in self.id else "hf"
+        return ModelRef(source=source, id=self.id, ref=self.revision)
 
     @model_validator(mode="after")
     def _check_entry(self) -> "CatalogueEntry":
@@ -323,6 +320,11 @@ class Catalogue(Formatted):
         except UnknownModel:
             return None
 
+    def license_of(self, model: ResolvedModel) -> License | None:
+        """Return the license record of `model` at its identity, None when no entry is of those weights."""
+        found = (e.license for e in self.entries if (e.id, e.revision) == (model.ref.id, model.identity))
+        return next(found, None)
+
     def sources(self) -> tuple[str, ...]:
-        """Return the sorted hub organisations of the entries."""
-        return tuple(sorted({e.id.split("/")[0] for e in self.entries if "/" in e.id and not e.at_url}))
+        """Return the sorted hub organisations and URL hosts of the entries (`ModelRef.origin`)."""
+        return tuple(sorted({origin for e in self.entries if (origin := e.ref.origin)}))

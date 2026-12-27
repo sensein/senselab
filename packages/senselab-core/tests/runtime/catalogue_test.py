@@ -321,4 +321,6 @@ def test_an_entry_of_a_url_is_pinned_by_the_digest_of_what_it_serves() -> None:
     """Its reference is a URL reference, and it adds no hub organisation."""
     address, digest = "https://example.org/w.pt", "d" * 64
     catalogue = Catalogue.load(_text(_entry(address, digest)))
-    assert str(catalogue.entry(address).ref) == f"url:{address}#sha256={digest}" and catalogue.sources() == ()
+    assert str(catalogue.entry(address).ref) == f"url:{address}#sha256={digest}" and catalogue.sources() == (
+        "example.org",
+    )

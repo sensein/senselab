@@ -628,7 +628,8 @@ class BackendSpec(Frozen):
     float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
     library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
     records of the model, `precision` being the dtype they compute in.
-    `embedding_purpose`: see `embedding_purposes`. `companions` are the models it loads beside the call's (`Companion`).
+    `embedding_purpose`: see `embedding_purposes`. `companions` are the models it loads that a call does not name
+    (`Companion`).
     """
 
     task: NonEmptyStr
@@ -1093,10 +1094,11 @@ def call_identity(  # noqa: PLR0913 - keyword-only, one argument per identity co
     """Return the identity of calling `backend` for `task`, apart from its inputs (ADR-002).
 
     `params` is an instance of the task's params model and `backend_params` of the backend's; `model` is the resolved
-    model, which enters as its `key_identity()`; `profile_slices` maps each profile slice the call reads to its
-    `profile:` identity. `batch_formation` (a formation class) and `chunk_grid` are given exactly when the backend
-    declares them output-affecting. `service` is the attestation of the service answering the call, given exactly
-    when the backend is a server backend. The runtime builds it with `senselab_core.runtime.keys.call_identity_of`.
+    model, which enters as its `key_identity()`, as does each companion the call runs (`companions_for`);
+    `profile_slices` maps each profile slice the call reads to its `profile:` identity. `batch_formation` (a formation
+    class) and `chunk_grid` are given exactly when the backend declares them output-affecting. `service` is the
+    attestation of the service answering the call, given exactly when the backend is a server backend. The runtime
+    builds it with `senselab_core.runtime.keys.call_identity_of`.
 
     Raises:
         ValueError: if the backend implements another task, params or backend params do not match the declarations,
@@ -1128,5 +1130,6 @@ def call_identity(  # noqa: PLR0913 - keyword-only, one argument per identity co
         backend_params=backend_params.model_dump(mode="json"),
         profile_slices=profile_slices or {},
         service=service,
+        companion_models={c.role: c.resolved.key_identity() for c in backend.companions_for(params)},
         **components,
     )

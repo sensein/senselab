@@ -9,12 +9,13 @@ import pytest
 import senselab_core.runtime.fake_backend as fake
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.identity import CallIdentity, ModelRef, ResolvedModel
+from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.ancestry import EntryNode, Lineage
+from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.job import code_license, job_context
 from senselab_core.runtime.execution.workers import worker_init
@@ -22,7 +23,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, license_record
 from senselab_core.runtime.planner import CALL_NODE, Plan, plan
-from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.profiles import ExecutionProfile, UnlistedSource
 from senselab_core.runtime.store import context_record
 from senselab_core.testing.interpreter import source_tree_python
 
@@ -106,10 +107,14 @@ def _packaged() -> Iterator[None]:
 HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, platform="linux-x86_64")
 
 
-def _plan(config: RunConfig | None = None, **params: object) -> Plan:
-    call = TaskCall.model_validate({"task": TASK.name, "inputs": {}, "params": params}, context={"registry": REGISTRY})
+def _task_call(inputs: dict[str, object] | None = None, **params: object) -> TaskCall:
+    given = {"task": TASK.name, "inputs": {"text": "x"} if inputs is None else inputs, "params": params}
+    return TaskCall.model_validate(given, context={"registry": REGISTRY})
+
+
+def _plan(config: RunConfig | None = None, *, profile: ExecutionProfile | None = None, **params: object) -> Plan:
     records = from_records([{"id": "r", "inputs": {"text": "x"}}])
-    return plan(call, records, config=config, hardware=HOST)
+    return plan(_task_call({}, **params), records, config=config, execution=profile, hardware=HOST)
 
 
 def _call(**params: object) -> Call:
@@ -123,6 +128,8 @@ def test_a_worker_is_given_each_companion_at_its_pin() -> None:
         "encoder": {"source": "url", "id": ADDRESS, "identity": DIGEST},
         "aligner": {"source": "hf", "id": "org/aligner", "identity": COMMIT},
     }
+    unnamed = BACKEND.model_copy(update={"models": (), "precision": {}})
+    assert set(worker_init(unnamed, None, "cpu")["companions"]) == {"encoder", "aligner"}
     alone = BACKEND.model_copy(update={"companions": ()})
     assert "companions" not in worker_init(alone, _call().model, "cpu")
 
@@ -138,15 +145,65 @@ def test_a_plan_names_the_companions_its_calls_run_with_their_licenses() -> None
         f"model {ALIGNER}": RESTRICTED,
     }
     assert ALIGNER in timed.explain() and ALIGNER not in plain.explain()
-    assert [str(r) for r in timed.model_refs()] == sorted([MAIN, ALIGNER, ENCODER])
-    assert [str(r) for r in plain.model_refs()] == sorted([MAIN, ENCODER])
+    assert [(m.role, str(m.ref)) for m in timed.model_refs()] == [
+        (None, MAIN),
+        ("encoder", ENCODER),
+        ("aligner", ALIGNER),
+    ]
+    assert [m.role for m in plain.model_refs()] == [None, "encoder"]
+    assert {(m.node, m.task, m.backend) for m in timed.model_refs()} == {(CALL_NODE, TASK.name, "b")}
+
+
+def _with(*companions: Companion) -> None:
+    registry = Registry()
+    registry.add_task(TASK)
+    registry.add_backend(BACKEND.model_copy(update={"companions": companions}))
+    _use(registry)
+
+
+def test_a_plans_models_are_those_it_was_made_with() -> None:
+    """A plan made before a backend moved its companion still lists the companion it was planned and licensed with."""
+    made = _plan()
+    _with(Companion(role="aligner", model=f"org/aligner@{'c' * 40}"))
+    assert ALIGNER in {str(m.ref) for m in made.model_refs()}
+    assert {str(m.ref) for m in _plan().model_refs()} == {MAIN, f"org/aligner@{'c' * 40}"}
+
+
+NAMED = rf"'aligner', a companion model backend 'b' of '{TASK.name}' loads by itself: model"
+
+
+def test_a_companion_from_a_source_the_profile_does_not_list_is_refused() -> None:
+    """The allowlist is asked of each companion the call runs, a URL by its host; the default lists the catalogue's."""
+    default = ExecutionProfile.load()
+    assert _plan(profile=default)
+
+    def listing(*sources: str) -> ExecutionProfile:
+        return default.model_copy(update={"model_sources": sources})
+
+    assert _plan(profile=listing("org", "example.org"))
+    with pytest.raises(UnlistedSource, match=r"'encoder', a companion model .*w\.pt' is from 'example\.org'"):
+        _plan(profile=listing("org"))
+    _with(Companion(role="aligner", model=f"other/aligner@{COMMIT}"))
+    with pytest.raises(UnlistedSource, match=f"{NAMED} 'other/aligner' is from 'other'"):
+        _plan(profile=listing("org"))
+    with pytest.raises(UnlistedSource, match=NAMED):
+        call(_task_call(), profile=listing("org"))
+
+
+def test_a_file_of_a_package_is_from_no_source_to_list() -> None:
+    """It comes with the backend's env, so the allowlist says nothing of it."""
+    _with(Companion(role="pitch", model=f"package:torchx==1.0/torchx/w.pt#sha256={DIGEST}"))
+    assert _plan(profile=ExecutionProfile.load().model_copy(update={"model_sources": ("org",)}))
 
 
 def test_a_companions_license_is_refused_as_the_models_is() -> None:
     """A policy refuses the plan and the call that would run the companion, and neither that does not."""
-    with pytest.raises(LicenseRefused, match=f"{ALIGNER}.*{RESTRICTED}"):
+    refused = f"{NAMED} {ALIGNER} is licensed '{RESTRICTED}'"
+    with pytest.raises(LicenseRefused, match=f"node '{CALL_NODE}': {refused}"):
         _plan(NON_COMMERCIAL)
-    with pytest.raises(LicenseRefused, match=f"{ALIGNER}.*{RESTRICTED}"):
+    with pytest.raises(LicenseRefused, match=refused):
+        call(_task_call(), config=NON_COMMERCIAL)
+    with pytest.raises(LicenseRefused, match=refused):
         code_license(NON_COMMERCIAL, PLACED, _call())
     assert _plan(NON_COMMERCIAL, times=False)
     assert code_license(NON_COMMERCIAL, PLACED, _call(times=False)) is not None
@@ -154,11 +211,7 @@ def test_a_companions_license_is_refused_as_the_models_is() -> None:
 
 def test_a_companion_the_catalogue_lacks_has_an_unknown_license() -> None:
     """At another commit than the catalogue's, the record is None, never another commit's license."""
-    moved = BACKEND.model_copy(update={"companions": (Companion(role="aligner", model=f"org/aligner@{'c' * 40}"),)})
-    registry = Registry()
-    registry.add_task(TASK)
-    registry.add_backend(moved)
-    _use(registry)
+    _with(Companion(role="aligner", model=f"org/aligner@{'c' * 40}"))
     assert _plan().placement.licenses[CALL_NODE].records[f"model org/aligner@{'c' * 40}"] is None
 
 
@@ -172,12 +225,14 @@ def test_a_result_records_the_companions_its_call_ran() -> None:
     assert dict(timed.companions) == {**OTHERS, "aligner": ALIGNER} and dict(plain.companions) == OTHERS
     assert timed.fingerprint() == plain.fingerprint()
     assert context_record(timed)["companions"] == {**OTHERS, "aligner": ALIGNER}
+    stored = {k: v for k, v in timed.model_dump(mode="json").items() if k != "companions"}
+    assert ExecutionContext.model_validate(stored).companions is None
 
 
 def test_a_lineage_names_the_companions_of_each_result() -> None:
-    """The line of an entry gives the model, then each companion."""
+    """The line of an entry gives the model, then each companion, and says so of a record made before they were held."""
     context = job_context(PLACED, ENV, None, ExecutionProfile.load(), _call(), None, None)
-    call = CallIdentity(
+    made_of = CallIdentity(
         task=TASK.name,
         task_version="1",
         backend="b",
@@ -188,7 +243,12 @@ def test_a_lineage_names_the_companions_of_each_result() -> None:
     )
     now = datetime.now(timezone.utc)
     stored = Stored(EntryAddress(checksum="n-" + "1" * 64, fingerprint="2" * 64), "output:3", "4")
-    node = EntryNode(stored, call, context, "plan:" + "0" * 64, "a", "n", (), now, now)
-    assert f"with org/main@{COMMIT[:12]}, encoder {ADDRESS}@{DIGEST[:12]}, aligner org/aligner@{COMMIT[:12]}" in str(
-        Lineage((node,))
-    )
+
+    def told(companions: object) -> str:
+        made = context.model_copy(update={"companions": companions})
+        return str(Lineage((EntryNode(stored, made_of, made, "plan:" + "0" * 64, "a", "n", (), now, now),)))
+
+    main = f"with org/main@{COMMIT[:12]}"
+    companions = f"{main}, encoder {ADDRESS}@{DIGEST[:12]}, aligner org/aligner@{COMMIT[:12]}, node"
+    assert companions in told(context.companions)
+    assert f"{main}, companion models not recorded, node" in told(None) and f"{main}, node" in told({})

@@ -452,7 +452,7 @@ def _resolve_model(
         ref,
         catalogue,
         resolver=replace(PROCESS_RESOLVER, network=profile.network),
-        admit=lambda model_id: profile.check_source(model_id, catalogue),
+        admit=lambda ref: profile.check_source(ref, catalogue),
     )
 
 
@@ -462,13 +462,13 @@ def pin_model(
     catalogue: Catalogue,
     *,
     resolver: Resolver = PROCESS_RESOLVER,
-    admit: Callable[[str], None] | None = None,
+    admit: Callable[[ModelRef], None] | None = None,
 ) -> tuple[ResolvedModel | None, CatalogueEntry | None]:
     """Return the model `ref` resolves to and the catalogue entry of that `(id, revision)`, None off every pin.
 
     A catalogue model at its catalogue revision is the catalogue's pin, with no lookup; any other is `resolve()`d
-    through `resolver`, and a hub model's id is first given to `admit`, which raises to refuse it. With `ref` None the
-    task's catalogue default is used, and a task without one has no model.
+    through `resolver`, and a hub model's reference is first given to `admit`, which raises to refuse it. With `ref`
+    None the task's catalogue default is used, and a task without one has no model.
     """
     if ref is None:
         try:
@@ -480,7 +480,7 @@ def pin_model(
     if entry is not None and ref.ref == entry.revision:
         return ResolvedModel(ref=ref, identity=entry.revision, license=entry.license), entry
     if ref.source == "hf" and admit is not None:
-        admit(ref.id)
+        admit(ref)
     resolved = resolve(ref, resolver=resolver)
     if entry is None or resolved.identity != entry.revision:
         return resolved, None

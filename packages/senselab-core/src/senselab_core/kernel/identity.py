@@ -40,6 +40,11 @@ from senselab_core.kernel.license import License
 _HF_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?")
 _HF_REF = re.compile(r"(?!.*\.\.)[^\s@/\\.][^\s@/\\]*(/[^\s@/\\.][^\s@/\\]*)*")
 _URL_HASH = "#sha256="
+ModelSource = Literal["hf", "url", "package", "local"]
+"""Where a model's weights are: a hub repo, a URL, a file of an installed Python package or a local path."""
+_HASHED: Final[tuple[ModelSource, ...]] = ("url", "package")
+"""The sources whose text form ends in the sha256 of the weights."""
+_PACKAGE_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*==[^\s/#]+(/(?!\.\.?(/|$))[^\s/\\#]+)+")
 
 ContentIdentity = Annotated[str, StringConstraints(pattern=r"^content:[0-9a-f]{64}$")]
 """The identity of source bytes: `content:` and a 64-hex digest."""
@@ -114,13 +119,14 @@ def _pinned_identity_error(source: str, identity: str) -> str | None:
     return f"a pinned {source} model's identity is {form}, got {identity!r}"
 
 
-def _text_fields(text: str) -> tuple[Literal["hf", "url", "local"], str, str]:
+def _text_fields(text: str) -> tuple[ModelSource, str, str]:
     """Return the `(source, id, ref)` a reference's text form names; raise `ValueError` if it names none."""
     if text.startswith("local:"):
         return "local", text[len("local:") :], ""
-    if text.startswith("url:"):
-        url, sep, digest = text[len("url:") :].partition(_URL_HASH)
-        return "url", url, digest if sep else ""
+    for source in _HASHED:
+        if text.startswith(f"{source}:"):
+            where, sep, digest = text[len(source) + 1 :].partition(_URL_HASH)
+            return source, where, digest if sep else ""
     model_id, sep, ref = text.partition("@")
     if not sep:
         raise ValueError(f"{text!r} needs an explicit revision: '{text}@<ref>', or a 'url:' or 'local:' prefix")
@@ -128,7 +134,7 @@ def _text_fields(text: str) -> tuple[Literal["hf", "url", "local"], str, str]:
 
 
 class ModelRef(Frozen):
-    """A model reference: hub id and revision, a URL, or a local path.
+    """A model reference: hub id and revision, a URL, a file of a package, or a local path.
 
     Text forms, read by `parse` and written by `str`:
     - `<id>@<ref>`: source `hf`. `<id>` is `name` or `org/name` (letters, digits, `.`, `_`, `-`);
@@ -138,13 +144,16 @@ class ModelRef(Frozen):
       scheme and a host; `ref` holds the declared weight hash (pip-style), which `resolve` requires and
       which is checked against the downloaded bytes at load. `ref` is empty only for a url with no
       declared hash, which `resolve` refuses.
+    - `package:<name>==<version>/<path>#sha256=<64 hex>`: source `package`. The id is a file of an installed Python
+      package, `<path>` from the folder packages are installed in; `ref` is the file's sha256. Only a backend's
+      companion is one (`Companion`).
     - `local:<path>`: source `local`. The rest of the string is the id verbatim, any non-empty path;
       `ref` is empty.
 
     Every reference has a text form: one whose `str` does not parse back to it is refused.
     """
 
-    source: Literal["hf", "url", "local"]
+    source: ModelSource
     id: NonEmptyStr
     ref: str
 
@@ -167,12 +176,25 @@ class ModelRef(Frozen):
             return
         if self.source == "local" and self.ref:
             raise ValueError(f"local references carry no revision, got {self.ref!r}")
+        if self.source == "package":
+            if not _PACKAGE_FILE.fullmatch(self.id) or not SHA256_HEX.fullmatch(self.ref):
+                raise ValueError(f"a package file is '<name>==<version>/<path>#sha256=<64 hex>', got {str(self)!r}")
         if self.source == "url":
             if self.ref and not SHA256_HEX.fullmatch(self.ref):
                 raise ValueError(f"a url reference's declared hash is 64 lowercase hex, got {self.ref!r}")
             parts = urlsplit(self.id)
             if not parts.scheme or not parts.netloc or re.search(r"\s", self.id):
                 raise ValueError(f"url reference must be an absolute URL with a host, got {self.id!r}")
+
+    @property
+    def origin(self) -> str | None:
+        """Who the weights are fetched from: the hub organisation ('' for an id without one) or the URL's host.
+
+        None for a path and for a file of a package, which comes with its env.
+        """
+        if self.source == "hf":
+            return self.id.split("/")[0] if "/" in self.id else ""
+        return urlsplit(self.id).hostname or "" if self.source == "url" else None
 
     @classmethod
     def parse(cls, text: str) -> "ModelRef":
@@ -184,9 +206,7 @@ class ModelRef(Frozen):
         """Return the text form that `parse` reads."""
         if self.source == "hf":
             return f"{self.id}@{self.ref}"
-        return (
-            f"url:{self.id}{_URL_HASH}{self.ref}" if self.source == "url" and self.ref else f"{self.source}:{self.id}"
-        )
+        return f"{self.source}:{self.id}" + (f"{_URL_HASH}{self.ref}" if self.ref else "")
 
 
 class ResolvedModel(Frozen):
@@ -315,14 +335,19 @@ def _formation_class(formation: str) -> str:
     return formation
 
 
+def _dumped(models: Mapping[str, ModelIdentity]) -> dict[str, dict[str, Any]]:
+    return {role: m.model_dump() for role, m in models.items()}
+
+
 class CallIdentity(Frozen):
     """What a task call computes, apart from its inputs: the call input of every compiled node (ADR-002).
 
     `model` is a pinned model's identity; `params` and `backend_params` are canonicalised (NFC strings, JCS numbers)
     at construction and refused if they are not JSON; `profile_slices` maps slice names to `profile:` identities;
     `batch_formation` is the formation class (`single`, `mixed` or `bucket:<grid id>`), never a bucket's index;
-    `service` is the attestation of the service a server backend's call is answered by, None for any other backend.
-    No input, execution context, code or environment is part of it.
+    `service` is the attestation of the service a server backend's call is answered by, None for any other backend;
+    `companion_models` are the identities of the companion models the call runs, by role, in the digest when it runs
+    any. No input, execution context, code or environment is part of it.
     """
 
     schema_version: Annotated[int, Strict(), Field(ge=1)] = 1
@@ -337,9 +362,13 @@ class CallIdentity(Frozen):
     batch_formation: Annotated[str, StringConstraints(pattern=r"^\S+$"), AfterValidator(_formation_class)] | None = None
     chunk_grid: NonEmptyStr | None = None
     service: Attestation | None = None
+    companion_models: Annotated[
+        Mapping[str, ModelIdentity], AfterValidator(FrozenMapping), PlainSerializer(_dumped)
+    ] = FrozenMapping({})
 
     def _derived(self) -> Mapping[str, object]:
-        return {**super()._derived(), "_digest": identity_digest(CALL_TAG, self.model_dump())}
+        fields = self.model_dump(exclude=None if self.companion_models else {"companion_models"})
+        return {**super()._derived(), "_digest": identity_digest(CALL_TAG, fields)}
 
     def digest(self) -> str:
         """Return `identity_digest("senselab_call@1", fields)`, computed at construction."""
@@ -380,11 +409,12 @@ class EnvLock(Frozen):
 class ExecutionContext(Frozen):
     """Where and how a result was computed; recorded with each result, never keyed (ADR-002).
 
-    `protocol` is recorded but checked only at the worker handshake; `model_source` is how the model's
-    weights were reached (`hf`, `url`, `local`, or None for a call without a model); `env_license` is the code
-    license of the env, derived from its lock's license records (None when no records were handed to the runtime).
-    `companions` are the companion models the call ran, by role, each as its reference's text. `host` is the writer's
-    `host_token()`, never a name. None of these, nor `host`, is fingerprinted; whether `env_license` is recorded is.
+    `protocol` is recorded but checked only at the worker handshake; `model_source` is how the model's weights were
+    reached (a `ModelSource`, or None for a call without a model); `env_license` is the code license of the env, derived
+    from its lock's license records (None when no records were handed to the runtime). `companions` are the companion
+    models the call ran, by role, each as its reference's text, or None in a record that does not say. `host` is the
+    writer's `host_token()`, never a name. None of these, nor `host`, is fingerprinted; whether `env_license` is
+    recorded is.
     """
 
     env_lock: NonEmptyStr
@@ -395,9 +425,9 @@ class ExecutionContext(Frozen):
     driver: StrMap
     host: NonEmptyStr
     protocol: NonEmptyStr
-    model_source: Literal["hf", "url", "local"] | None
+    model_source: ModelSource | None
     env_license: License | None
-    companions: StrMap = FrozenMapping({})
+    companions: StrMap | None = None
 
     def fingerprint(self) -> str:
         """Return `identity_digest("context@5", fields)`: every field but the five not fingerprinted, and `licensed`.

@@ -171,8 +171,11 @@ class Lineage:
 def _made(node: EntryNode) -> str:
     call = node.call
     models = [] if call.model is None else [f"{call.model.id}@{call.model.identity[:SHOWN]}"]
-    companions = {role: ModelRef.parse(text) for role, text in node.context.companions.items()}
-    models += [f"{role} {ref.id}@{ref.ref[:SHOWN]}" for role, ref in companions.items()]
+    if node.context.companions is None:
+        models.append("companion models not recorded")
+    else:
+        companions = {role: ModelRef.parse(text) for role, text in node.context.companions.items()}
+        models += [f"{role} {ref.id}@{ref.ref[:SHOWN]}" for role, ref in companions.items()]
     model = f" with {', '.join(models)}" if models else ""
     at = "" if not node.element else str(list(node.element))
     digest = node.stored.entry.checksum.rpartition("-")[2][:SHOWN]
