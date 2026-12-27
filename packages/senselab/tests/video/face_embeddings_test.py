@@ -45,8 +45,11 @@ class _Model:
     def __init__(self, *found: Sequence[worker.Face], vector: numpy.ndarray | None = None) -> None:
         self.found, self.vector = list(found), vector
 
+        self.sizes: list[tuple[int, ...]] = []
+
     def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[worker.Face]:
         assert pixels.dtype == numpy.uint8 and settings == SETTINGS
+        self.sizes.append(pixels.shape[:2])
         return list(self.found.pop(0))
 
     def embed(self, pixels: numpy.ndarray, face: worker.Face) -> numpy.ndarray:  # noqa: ARG002 - a Model
@@ -135,6 +138,60 @@ def test_the_points_are_named_in_the_detectors_order() -> None:
     assert [held[n] for n in points] == pytest.approx([v / (100 if v % 2 == 0 else 10) for v in range(4, 14)])
 
 
+LARGE = numpy.zeros((900, 600, 3), numpy.uint8)
+"""A tile in which a face can be close."""
+
+
+def _joined(in_tile: Sequence[worker.Face], in_copy: Sequence[worker.Face]) -> list[tuple[float, float, int]]:
+    """The left, the height and the reduction of each face `find` gives for what each search found."""
+    found = worker.find(_Model(in_tile, in_copy), LARGE, SETTINGS)
+    return [(float(f.placed[0]), float(f.placed[3]), f.reduction) for f in found]
+
+
+@logic
+def test_only_a_tile_higher_than_a_close_face_is_searched_twice() -> None:
+    """The second search is of a third of the picture."""
+    low, high = _Model([]), _Model([], [])
+    worker.find(low, LARGE[: SETTINGS["close_height"]], SETTINGS)
+    worker.find(high, LARGE, SETTINGS)
+    assert low.sizes == [(480, 600)] and high.sizes == [(900, 600), (300, 200)]
+
+
+@logic
+def test_a_close_face_comes_from_the_copy_in_the_tiles_pixels() -> None:
+    """Its box and points are three times those of the copy, its height the one it had there."""
+    [face] = worker.find(_Model([_face(90, 60, 390, 400)], [_face(30, 20, 130, 200)]), LARGE, SETTINGS)
+    assert face.placed.tolist() == [90, 60, 390, 600, *[285, 360] * 5]
+    [row], _ = worker.rows_of([face], LARGE.shape, "all")
+    assert row[NAMES.index("face_height")] == pytest.approx(600 / 900) and row[NAMES.index("face_height_px")] == 200
+
+
+@logic
+@pytest.mark.parametrize(
+    ("in_tile", "in_copy", "taken"),
+    [(462, 161, (483, 3)), (462, 159, (462, 1)), (500, 159, (500, 1)), (500, 161, (483, 3))],
+)
+def test_a_face_near_the_border_is_there_once(in_tile: int, in_copy: int, taken: tuple[float, int]) -> None:
+    """The copy's height decides; the tile's own face stays when the copy says that it is not close."""
+    [found] = _joined([_face(90, 60, 350, in_tile)], [_face(30, 20, 117, in_copy)])
+    assert found[1:] == taken
+
+
+@logic
+def test_a_small_face_beside_or_inside_a_close_one_stays() -> None:
+    """So does a face that the copy missed, however large; the close one is there once."""
+    close, beside, inside = _face(30, 20, 130, 200), _face(500, 100, 60, 80), _face(150, 400, 160, 200)
+    assert _joined([_face(95, 70, 380, 590), beside, inside], [close]) == [(90, 600, 3), (500, 80, 1), (150, 200, 1)]
+    assert _joined([_face(90, 60, 390, 600)], []) == [(90, 600, 1)]
+
+
+@logic
+def test_the_copy_has_the_mean_of_each_square() -> None:
+    """What is left over at the right and the bottom is cut off."""
+    pixels = numpy.arange(4 * 7 * 3, dtype=numpy.uint8).reshape(4, 7, 3)
+    assert worker.reduced(pixels, 3).tolist() == [[[24, 25, 26], [33, 34, 35]]]
+
+
 @logic
 def test_the_largest_alone_is_noted_where_there_were_more() -> None:
     """With `largest`, a frame with two faces gives one row and is counted in the result's notes; `all` has no note."""
@@ -216,10 +273,10 @@ def test_a_call_is_refused_until_both_models_are_accepted() -> None:
 
 @logic
 def test_the_task_states_the_packaged_settings_it_names() -> None:
-    """The rate and the tile width in the description are the settings'."""
+    """The rate, the tile width and the height of a close face in the description are the settings'."""
     said = " ".join(str(FaceEmbeddings.__doc__).split())
     assert f"{SETTINGS['max_fps']:g} frames a second when none is given" in said
-    assert f"`tile_width` ({SETTINGS['tile_width']})" in said
+    assert all(f"`{name}` ({SETTINGS[name]})" in said for name in ("tile_width", "close_height"))
 
 
 @pytest.mark.contract

@@ -32,7 +32,7 @@ _BOX = ("face_x", "face_y", "face_width", "face_height")
 _POINTS = ("right_eye", "left_eye", "nose", "mouth_right", "mouth_left")
 """The detector's five points in its order, right and left being the person's."""
 SEEN = "face_height_px"
-"""The column with the height of the face in the picture the model saw."""
+"""The column with the height of the face in the picture it was found in."""
 COLUMNS = {
     **dict.fromkeys(("face_present", "n_faces", "face", "face_score", *_BOX), "1"),
     SEEN: "px",
@@ -46,11 +46,13 @@ _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array
 
 
 class Face(NamedTuple):
-    """One face the detector found: its box and five points in pixels, as it gives them, and its score."""
+    """One face the detector found: its box and five points in pixels of the tile, as it gives them, and its score."""
 
     placed: numpy.ndarray
     """The box `(x, y, width, height)`, then `x, y` of each of `_POINTS`."""
     score: float
+    reduction: int = 1
+    """How many times smaller than the tile the picture was that it was found in."""
 
 
 class Model(Protocol):
@@ -128,6 +130,35 @@ class YunetSface:
         return numpy.ascontiguousarray(pixels[..., ::-1])
 
 
+def reduced(pixels: numpy.ndarray, times: int) -> numpy.ndarray:
+    """Return the RGB `pixels` made `times` smaller each way, each pixel the mean of a square of them."""
+    height, width = (side // times for side in pixels.shape[:2])
+    squares = pixels[: height * times, : width * times].reshape(height, times, width, times, 3)
+    return squares.mean(axis=(1, 3)).round().astype(numpy.uint8)
+
+
+def overlap(one: Face, other: Face) -> float:
+    """Return the intersection of the two boxes over their union."""
+    (ax, ay, aw, ah), (bx, by, bw, bh) = one.placed[:4].tolist(), other.placed[:4].tolist()
+    shared = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
+    return float(shared / (aw * ah + bw * bh - shared))
+
+
+def find(model: Model, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
+    """Return the faces of a tile, the close ones from a smaller copy of it.
+
+    A face is close when its box in the copy, back in the tile's pixels, is higher than `close_height`. A face of the
+    tile itself that overlaps such a one by more than `face_overlap` is the same face, and left out; any other stays,
+    whatever its size. A tile not higher than `close_height` has no second search.
+    """
+    faces, times = model.detect(pixels, settings), settings["close_reduction"]
+    if pixels.shape[0] <= settings["close_height"] or pixels.shape[1] < times:
+        return faces
+    again = (Face(f.placed * times, f.score, times) for f in model.detect(reduced(pixels, times), settings))
+    close = [f for f in again if f.placed[3] > settings["close_height"]]
+    return close + [f for f in faces if all(overlap(f, c) <= settings["face_overlap"] for c in close)]
+
+
 def unit(vector: numpy.ndarray) -> numpy.ndarray | None:
     """Return `vector` at length 1; None for one of no length, or with a component that is no number."""
     length = float(numpy.linalg.norm(vector.astype(numpy.float64)))
@@ -149,7 +180,9 @@ def rows_of(faces: Sequence[Face], shape: Sequence[int], face: str) -> tuple[lis
     for rank, found in enumerate(taken):
         shares = (found.placed.astype(numpy.float64) / sides).tolist()
         box, points = shares[: len(_BOX)], shares[len(_BOX) :]
-        rows.append([1.0, float(len(faces)), float(rank), found.score, *box, float(found.placed[3]), *points])
+        rows.append(
+            [1.0, float(len(faces)), float(rank), found.score, *box, float(found.placed[3]) / found.reduction, *points]
+        )
     return rows, taken
 
 
@@ -189,7 +222,7 @@ class _Found:
 
     def visit(self, _: Sample, pixels: numpy.ndarray) -> None:
         """Find and embed the faces of one tile in one frame."""
-        rows, faces = rows_of(self._model.detect(pixels, self._settings), pixels.shape, self._face)
+        rows, faces = rows_of(find(self._model, pixels, self._settings), pixels.shape, self._face)
         self.rows.add(*rows)
         if not faces:
             self._add(None, NO_FACE)

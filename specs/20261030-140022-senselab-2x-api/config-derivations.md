@@ -2391,8 +2391,47 @@ Inherited from 1.x's face identity pass and unfitted.
 ### tile_width
 
 960. 1.x read the whole frame at 960 pixels, not each tile; here the widest tile has that width, so that one tile over the
-whole frame is read as in 1.x. By its card YuNet finds faces of about 10 to 300 pixels, so a face of a third of a tile
-this wide or more can be missed. That was not measured yet.
+whole frame is read as in 1.x. Measured on a CPU node (jobs 34834438 and 34836531) on NASA's portrait `astronaut.png`:
+one person, from the front, whose face is about 115 pixels high and was enlarged or reduced to the height drawn. Each
+cell has the detector's score, the height of the box as a share of the drawn one, and the cosine with the same face at
+160 (square) or 200 (upright) pixels and `tile_width` 960; one search, without `close_height`.
+
+A picture of 960 x 960, by `tile_width`:
+
+| Drawn | 960 | 640 | 540 | 480 | 320 | 240 |
+|---|---|---|---|---|---|---|
+| 10 | none | none | none | none | none | none |
+| 20 | none | none | none | none | none | none |
+| 30 | 0.89, 0.87, 0.62 | none | none | none | none | none |
+| 40 | 0.91, 0.97, 0.78 | 0.85, 0.83, 0.47 | 0.61, 0.83, 0.31 | none | none | none |
+| 80 | 0.93, 1.00, 0.94 | 0.93, 0.94, 0.88 | 0.92, 1.00, 0.81 | 0.91, 0.93, 0.75 | 0.86, 0.83, 0.47 | none |
+| 160 | 0.94, 0.97, 1.00 | 0.94, 0.94, 0.95 | 0.94, 0.96, 0.95 | 0.94, 0.98, 0.93 | 0.94, 0.95, 0.90 | 0.91, 0.94, 0.83 |
+| 240 | 0.95, 0.96, 0.95 | 0.94, 0.97, 0.99 | 0.94, 1.00, 0.94 | 0.94, 0.96, 0.95 | 0.94, 1.00, 0.93 | 0.93, 0.93, 0.88 |
+| 320 | 0.96, 1.00, 0.94 | 0.95, 1.00, 0.93 | 0.94, 1.00, 0.96 | 0.94, 1.02, 0.96 | 0.94, 0.96, 0.96 | 0.94, 0.99, 0.93 |
+| 400 | 0.94, 0.99, 0.95 | 0.95, 0.98, 0.95 | 0.95, 0.99, 0.93 | 0.94, 0.97, 0.94 | 0.94, 0.97, 0.94 | 0.93, 0.93, 0.96 |
+| 480 | 0.92, 0.96, 0.97 | 0.96, 1.00, 0.94 | 0.95, 1.02, 0.93 | 0.95, 1.03, 0.94 | 0.94, 0.96, 0.98 | 0.93, 0.92, 0.98 |
+| 640 | 0.79, 1.00, 0.91 | 0.93, 1.02, 0.95 | 0.95, 1.02, 0.94 | 0.95, 1.00, 0.95 | 0.95, 1.00, 0.94 | 0.94, 0.97, 0.98 |
+| 800 | 0.68, 0.71, 0.96 | 0.90, 0.99, 0.94 | 0.93, 0.99, 0.94 | 0.94, 1.01, 0.95 | 0.96, 0.97, 0.96 | 0.95, 0.98, 0.96 |
+
+An upright picture of 1080 x 1920, with heights in its own pixels; at 540 its longer side is 960:
+
+| Drawn | 960 | 640 | 540 | 480 | 320 | 240 |
+|---|---|---|---|---|---|---|
+| 30 | 0.81, 0.82, 0.49 | none | none | 0.63, 0.98, 0.32 | none | none |
+| 45 | 0.92, 0.90, 0.74 | 0.86, 0.83, 0.47 | 0.71, 0.77, 0.29 | 0.68, 0.90, 0.41 | none | none |
+| 60 | 0.94, 0.91, 0.88 | 0.90, 0.97, 0.69 | 0.90, 0.89, 0.57 | 0.83, 0.84, 0.19 | none | none |
+| 80 | 0.94, 0.95, 0.94 | 0.91, 0.94, 0.85 | 0.91, 0.95, 0.77 | 0.90, 0.96, 0.78 | 0.80, 0.88, 0.29 | none |
+| 120 | 0.94, 0.98, 0.93 | 0.94, 0.95, 0.95 | 0.93, 0.93, 0.91 | 0.94, 0.90, 0.89 | 0.91, 0.98, 0.76 | 0.84, 0.96, 0.64 |
+| 200 | 0.94, 1.03, 1.00 | 0.93, 0.93, 0.94 | 0.94, 0.96, 0.97 | 0.94, 0.97, 0.95 | 0.93, 0.93, 0.93 | 0.93, 0.93, 0.86 |
+| 400 | 0.95, 0.98, 0.97 | 0.95, 0.98, 0.97 | 0.94, 1.00, 0.97 | 0.94, 0.99, 0.97 | 0.93, 1.00, 0.96 | 0.93, 0.96, 0.94 |
+| 600 | 0.90, 1.02, 0.94 | 0.95, 1.01, 0.96 | 0.96, 0.98, 0.96 | 0.95, 1.00, 0.95 | 0.94, 1.01, 0.97 | 0.94, 0.95, 0.97 |
+| 800 | 0.74, 0.86, 0.98 | 0.92, 0.98, 0.96 | 0.94, 1.00, 0.96 | 0.95, 1.00, 0.98 | 0.95, 0.95, 0.97 | 0.93, 1.04, 0.96 |
+| 1000 | 0.66, 0.66, 0.94 | 0.86, 0.99, 0.94 | 0.91, 0.95, 0.96 | 0.93, 1.02, 0.95 | 0.96, 0.99, 0.95 | 0.95, 0.96, 0.97 |
+| 1200 | none | 0.73, 0.91, 0.94 | 0.84, 1.00, 0.91 | 0.90, 1.00, 0.94 | 0.95, 1.01, 0.95 | 0.96, 0.99, 0.94 |
+| 1500 | none | 0.66, 0.65, 0.89 | 0.71, 0.81, 0.93 | 0.79, 0.97, 0.90 | 0.93, 1.04, 0.91 | 0.95, 1.00, 0.93 |
+
+At 960 small faces are found best, and close ones are missed or have a box that is too low. No one width has both, so
+close faces are searched for in a copy (`close_height`).
 
 ### score_threshold
 
@@ -2402,10 +2441,23 @@ this wide or more can be missed. That was not measured yet.
 
 0.3, 1.x's value and that of the demo.
 
+It also says whether a box of the tile and one of its smaller copy are one face: the same question, so the same number.
+
 ### max_candidates
 
 50, 1.x's value, with no reason given. The demo has 5000. It bounds the boxes that are joined into faces, several of which
 can be of one face, so in a tile with many people some can be missed.
+
+### close_height
+
+480 pixels of the tile as it is read. In the tables above the score at `tile_width` 960 falls from about 500 pixels on, and
+the box is right up to 640 in the square picture and 540 in the upright one. It rests on one portrait. A tile that is not
+higher cannot hold such a face, and is read once.
+
+### close_reduction
+
+3: a face at `close_height` is then 160 pixels high, where the score was 0.94, and one that fills an upright tile of
+960 x 1707 is below 570; faces seen 527 and 542 pixels high had a score of 0.90 and a right box.
 
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 

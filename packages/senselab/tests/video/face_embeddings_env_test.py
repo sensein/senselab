@@ -11,11 +11,12 @@ import os
 import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import numpy
 import pytest
 import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401 - declares the backend
-from facial_analysis_env_test import MARK_1X, ONE_X_MODULE, ROOT, VARIABLE, _in_env, _params, _python
+from facial_analysis_env_test import MARK_1X, ONE_X_MODULE, ROOT, VARIABLE, _given_to, _in_env, _params, _python
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.results import EmbeddingRows, Intervals
@@ -59,9 +60,10 @@ SIZES: dict[str, tuple[tuple[int, int], tuple[int, ...], int]] = {
 }
 """The width and height of a picture, the heights in its pixels of the face in each frame, and that of the face the
 others are compared with. The portrait's own is about 115, so the larger ones are enlarged."""
-WIDTHS = (960, 640, 540, 480, 320, 240)
-"""The values of `tile_width` they are looked at with: the packaged one, and smaller ones. An upright picture has the
-longer side 960 at 540."""
+NEAR = tuple(range(440, 521, 10))
+"""Heights on both sides of the packaged `close_height`."""
+ZOOM = tuple(range(400, 561, 8))
+"""The heights of a face that comes closer from frame to frame."""
 CUT = tuple((height, percent) for height in (80, 160, 400) for percent in (0, 25, 50, 75))
 """The height of a face, and how many percent of its width the left edge of the frame cuts off."""
 NARROW = 0.8
@@ -100,6 +102,57 @@ out.close()
 
 `height` is that of the face in pixels, about 115 in the portrait, and negative for the mirror image; `x` and `y` are
 the middle of the face.
+"""
+
+
+SEARCHES = """
+import pickle
+import sys
+import time
+from pathlib import Path
+
+from senselab.video.tasks.face_embeddings import sface
+from senselab.video.tile_frames import Sampling, each
+
+init, item, params = pickle.loads(Path(sys.argv[1]).read_bytes())
+state = sface.load(init)
+settings = params["backend_params"]["settings"]
+times = settings["close_reduction"]
+
+
+def look(_, pixels):
+    began = time.monotonic()
+    ours = state.model.detect(pixels, settings)
+    between = time.monotonic()
+    copy = sface.reduced(pixels, times)
+    small = state.model.detect(copy, settings)
+    row = {"tile_s": round(between - began, 4), "copy_s": round(time.monotonic() - between, 4)}
+    row |= {"in_tile": len(ours), "in_copy": len(small)}
+    vectors = {}
+    if small:
+        close = sface.Face(small[0].placed * times, small[0].score, times)
+        vectors["copy"] = state.model.embed(copy, small[0])
+        vectors["tile_by_copy"] = state.model.embed(pixels, close)
+        row["copy_height"] = round(float(close.placed[3]), 1)
+    if ours:
+        vectors["tile"] = state.model.embed(pixels, ours[0])
+        row["tile_height"] = round(float(ours[0].placed[3]), 1)
+    if ours and small:
+        row["overlap"] = round(sface.overlap(ours[0], close), 3)
+        row["points_apart"] = round(float(abs(ours[0].placed[4:] - close.placed[4:]).max()), 1)
+    units = {name: sface.unit(vector) for name, vector in vectors.items()}
+    for one, other in (("copy", "tile_by_copy"), ("copy", "tile"), ("tile_by_copy", "tile")):
+        if one in units and other in units:
+            row[one + " . " + other] = round(float(units[one] @ units[other]), 3)
+    print(row)
+
+
+sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
+each(state.frames, item["inputs"]["video"], item["inputs"]["tiles"], sampling, look)
+"""
+"""Prints for each frame the first face of each search, the overlap of the two and how alike their vectors are.
+
+`tile_by_copy` is cut from the tile by the points that the copy gave, `copy` and `tile` each from its own picture.
 """
 
 
@@ -145,19 +198,23 @@ def _pair() -> list[str]:
     ]
 
 
-def _found(
-    real_worker: RealWorkers, path: Path, frames: int, boxes: list[tuple[int, int, int, int]], **settings: int
-) -> tuple[Intervals, EmbeddingRows]:
-    """The faces in `boxes` of each frame of `path`; the item's twin in the same request has the same.
-
-    `settings` stand in place of packaged ones.
-    """
+def _inputs(path: Path, frames: int, boxes: list[tuple[int, int, int, int]]) -> dict[str, Any]:
+    """The task's inputs: the video at `path`, and `boxes` over all its `frames` as tiles."""
     video = wire_form(video_io.open_video(path))
     labels, spans = [f"T{i}" for i in range(len(boxes))], [(0, frames * NS_PER_S // FPS)] * len(boxes)
-    tiles = rows_wire(labels, spans, dict.fromkeys(BOX, "px"), boxes, video["anchor"]["clock_id"], 1)
-    items = [{"id": i, "inputs": {"video": video, "tiles": tiles}} for i in ("a", "b")]
-    used = packaged_settings().model_dump(mode="json") | settings
-    given = {**_params(TASK), "fps": str(FPS), "backend_params": {"settings": used}}
+    return {
+        "video": video,
+        "tiles": rows_wire(labels, spans, dict.fromkeys(BOX, "px"), boxes, video["anchor"]["clock_id"], 1),
+    }
+
+
+def _found(
+    real_worker: RealWorkers, path: Path, frames: int, boxes: list[tuple[int, int, int, int]]
+) -> tuple[Intervals, EmbeddingRows]:
+    """The faces in `boxes` of each frame of `path`; the item's twin in the same request has the same."""
+    items = [{"id": i, "inputs": _inputs(path, frames, boxes)} for i in ("a", "b")]
+    given = {**_params(TASK), "fps": str(FPS)}
+    given["backend_params"] = {"settings": packaged_settings().model_dump(mode="json")}
     results = real_worker(TASK, "sface").run(items, given)
     assert all("outputs" in r for r in results), [r.get("error") for r in results]
     (faces, embeddings), (other, twin) = (
@@ -204,33 +261,89 @@ def test_faces_from_far_to_close(
     draw: Callable[..., Path],
     record_property: Callable[[str, object], None],
 ) -> None:
-    """What is found at each height and `tile_width`, and how alike it is to one face, is printed.
+    """What is found at each height, and how alike it is to one face, is printed.
 
-    Faces that are neither small nor close, 80 to 400 pixels, are found at the packaged width.
+    From 80 pixels on every face is there once, however close, with a box within a tenth of the drawn height.
     """
     (across, down), heights, like = SIZES[shape]
     path = draw((across, down), [f"{height}:{across // 2}:{down // 2}" for height in heights])
-    table: dict[int, list[dict[str, float]]] = {}
-    for width in WIDTHS:
-        faces, embeddings = _found(real_worker, path, len(heights), [(0, 0, across, down)], tile_width=width)
-        held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
-        first = [int(numpy.flatnonzero(frame == i)[0]) for i in range(len(heights))]
-        if width == packaged_settings().tile_width:
-            usual = embeddings.vectors[first[heights.index(like)]]
-        table[width] = [
-            {
-                "drawn": height,
-                "seen": round(float(held["face_height_px"][row]), 1),
-                "of_drawn": round(float(held["face_height"][row] * down / height), 2),
-                "faces": int(held["n_faces"][row]),
-                "score": round(float(held["face_score"][row]), 3),
-                "cosine": round(float(embeddings.vectors[row] @ usual), 3),
-            }
-            for height, row in zip(heights, first, strict=True)
-        ]
-        print(f"{shape}, tile_width {width}:", *table[width], sep="\n")
-    record_property(f"faces_by_width_and_height_{shape}", str(table))
-    assert all(row["faces"] == 1 for row in table[WIDTHS[0]] if 80 <= row["drawn"] <= 400)
+    faces, embeddings = _found(real_worker, path, len(heights), [(0, 0, across, down)])
+    held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
+    first = [int(numpy.flatnonzero(frame == i)[0]) for i in range(len(heights))]
+    usual = embeddings.vectors[first[heights.index(like)]]
+    table = [
+        {
+            "drawn": height,
+            "seen": round(float(held["face_height_px"][row]), 1),
+            "of_drawn": round(float(held["face_height"][row] * down / height), 2),
+            "faces": int(held["n_faces"][row]),
+            "score": round(float(held["face_score"][row]), 3),
+            "cosine": round(float(embeddings.vectors[row] @ usual), 3),
+        }
+        for height, row in zip(heights, first, strict=True)
+    ]
+    record_property(f"faces_by_height_{shape}", str(table))
+    print(f"{shape}:", *table, sep="\n")
+    assert all(row["faces"] == 1 and abs(row["of_drawn"] - 1) <= 0.1 for row in table if row["drawn"] >= 80)
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("heights", [NEAR, ZOOM], ids=["near-the-border", "coming-closer"])
+def test_a_face_is_there_once_on_both_sides_of_the_border(
+    heights: tuple[int, ...],
+    real_worker: RealWorkers,
+    draw: Callable[..., Path],
+    record_property: Callable[[str, object], None],
+) -> None:
+    """Both searches are used; how far the box and the vector move from frame to frame is printed."""
+    path = draw((SIDE, SIDE), [f"{height}:{SIDE // 2}:{SIDE // 2}" for height in heights])
+    faces, embeddings = _found(real_worker, path, len(heights), [(0, 0, SIDE, SIDE)])
+    held = _columns(faces)
+    assert held["n_faces"].tolist() == [1] * len(heights)
+    copied = held["face_height_px"] < 0.5 * held["face_height"] * SIDE
+    assert copied.any() and not copied.all()
+    of_drawn = held["face_height"] * SIDE / heights
+    alike = (embeddings.vectors[1:] * embeddings.vectors[:-1]).sum(axis=1)
+    steps = [
+        {"drawn": h, "copy": bool(c), "of_drawn": round(float(o), 3), "cosine_with_the_last": round(float(a), 3)}
+        for h, c, o, a in zip(heights, copied, of_drawn, [1.0, *alike], strict=True)
+    ]
+    crossing = copied[1:] != copied[:-1]
+    moved = numpy.abs(numpy.diff(of_drawn))
+    largest = {
+        name: {"box": round(float(moved[at].max()), 3), "cosine": round(float(alike[at].min()), 3)}
+        for name, at in (("across the border", crossing), ("elsewhere", ~crossing))
+    }
+    record_property("steps", str((largest, steps)))
+    print(*steps, "largest steps:", largest, sep="\n")
+
+
+@pytest.mark.env
+def test_a_small_face_beside_or_inside_a_close_one_is_found(
+    real_worker: RealWorkers, draw: Callable[..., Path]
+) -> None:
+    """Two faces in each frame, the close one from the copy: one of 120 beside one of 560, and of 100 inside 800."""
+    path = draw((SIDE, SIDE), ["560:300:480,120:860:480", "800:480:480,100:250:760"])
+    faces, _ = _found(real_worker, path, 2, [(0, 0, SIDE, SIDE)])
+    held = _columns(faces)
+    print("heights:", (held["face_height"] * SIDE).round(1).tolist(), "seen:", held["face_height_px"].round(1).tolist())
+    assert held["n_faces"].tolist() == [2] * 4
+    assert held["face_height"] * SIDE == pytest.approx([560, 120, 800, 100], rel=0.2)
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("shape", SIZES)
+def test_what_the_two_searches_give_for_one_face_is_printed(
+    shape: str, real_worker: RealWorkers, draw: Callable[..., Path], tmp_path: Path
+) -> None:
+    """The overlap of the two boxes, and how alike the vectors are when cut from the tile and from the copy."""
+    (across, down), heights, _ = SIZES[shape]
+    drawn = [h for h in heights if h >= 320] + list(NEAR if shape == "square" else (520, 540, 560))
+    path = draw((across, down), [f"{height}:{across // 2}:{down // 2}" for height in drawn])
+    inputs = _inputs(path, len(drawn), [(0, 0, across, down)])
+    given = _given_to(real_worker, TASK, inputs, str(FPS), tmp_path)
+    rows = _in_env(_python(real_worker, TASK), SEARCHES, given).splitlines()
+    print(f"{shape}:", *(f"{height}: {row}" for height, row in zip(drawn, rows, strict=True)), sep="\n")
 
 
 @pytest.mark.env

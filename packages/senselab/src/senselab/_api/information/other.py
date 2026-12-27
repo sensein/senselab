@@ -527,7 +527,7 @@ ABOUT: dict[str, About] = {
                 measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
                 "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
                 units=f"{_NS} on the video's clock; shares of the tile's sides and scores without a unit; "
-                "`face_height_px` in pixels of the picture the model saw.",
+                "`face_height_px` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
                 columns={"sface": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
@@ -549,11 +549,11 @@ ABOUT: dict[str, About] = {
             "Every face found is embedded, whatever its size and turn. Vectors of small, cut, turned or blurred faces "
             "can look like another person's. One portrait against itself at 160 pixels high had a cosine of 0.94 at 80 "
             "pixels, 0.78 at 40 and 0.62 at 30, and of 0.57 to 0.65 with half of the face cut off: an example, not a "
-            "limit to use. `face_height_px` has the height the model saw; a box that reaches past the tile, below 0 or "
-            "above 1, is that of a cut face.",
-            "Very small and very large faces are missed or placed badly. In a square picture of 960 pixels, faces of "
-            "one portrait were found from 30 to 800 pixels high, none at 10 or 20; at 800 the box was 30 % too low. A "
-            "smaller `tile_width` is better for large faces, and misses more small ones.",
+            "limit to use. `face_height_px` has the height the model saw; a box within about 1 % of the "
+            "tile's edge may be that of a cut face.",
+            "Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960 wide, from "
+            "22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are found in a smaller copy "
+            "of the tile. The numbers rest on one person, from the front, enlarged for all faces above 115 pixels.",
             "A face on a poster, a screen or a photograph in the room is a face.",
             "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
             "go by the longer side, so theirs can be another face.",

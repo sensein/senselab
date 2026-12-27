@@ -28,6 +28,12 @@ class FaceEmbeddingsSettings(SampledSettings):
         ge=1,
         description="The most boxes of a tile, by score, that the detector joins into faces: no more faces are found.",
     )
+    close_height: int = Field(
+        ge=1,
+        description="The height in pixels above which a face counts as close: it is looked for once more in a smaller "
+        "copy of its tile. A tile that is not higher is read once.",
+    )
+    close_reduction: int = Field(ge=2, description="How many times smaller that copy is, each way.")
 
 
 @cache
