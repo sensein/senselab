@@ -96,7 +96,7 @@ from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.compare import Difference, IdentitySection, RunConfigFile, Threshold, Thresholds
-from senselab_core.runtime.envs import EnvRecord
+from senselab_core.runtime.env_builds import EnvRecord
 from senselab_core.runtime.equivalence import EquivalenceEvidence, EvidenceSide
 from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.fetch import DataFile, DataManifest

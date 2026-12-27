@@ -52,7 +52,7 @@ FRESH_BUILD = textwrap.dedent(
     profile = ExecutionProfile.packaged()
     try:
         ensure_env(Env.isolated("demo"), Path(sys.argv[2]), Path(sys.argv[1]), settings=profile.envs,
-                   lease=profile.lease, device="cpu", uv=Uv(("false",)))
+                   lease=profile.lease, device="cpu", try_s=None, uv=Uv(("false",)))
     except LeaseBoundError:
         print("LeaseBoundError")
     """
@@ -78,6 +78,7 @@ def _build_env(root: Path) -> None:
         settings=ExecutionProfile.packaged().envs,
         lease=LEASE,
         device="cpu",
+        try_s=None,
         uv=Uv((sys.executable, str(FAKE_UV))),
     )
 

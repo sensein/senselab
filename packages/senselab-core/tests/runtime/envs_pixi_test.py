@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime.envs import EnvLockError, Pixi, ensure_env, lock_file_sha
-from senselab_core.runtime.profiles import Envs
+from senselab_core.runtime.profiles import Envs, ExecutionProfile
 from senselab_core.testing.leases import packaged_lease
 
 pytestmark = pytest.mark.logic
 
 FAKE_PIXI = Pixi((sys.executable, str(Path(__file__).with_name("fake_pixi_fixture.py"))))
+TRY_S = ExecutionProfile.packaged().worker.hello_s
 SETTINGS = Envs(server_start_margin_s=1.0)
 LEASE = packaged_lease(30.0, 0.01, 0)
 LOCK_BODY = "version: 6\npackages:\n- conda: https://conda.example/linux-64/ffmpeg-9.1.0-gpl_h1_902.conda\n"
@@ -47,6 +48,7 @@ def _ensure(tmp_path: Path, lock: Path, workers: dict[str, Path] | None = None) 
         settings=SETTINGS,
         lease=LEASE,
         device="cpu",
+        try_s=TRY_S,
         workers=workers,
         pixi=FAKE_PIXI,
     )

@@ -3,11 +3,14 @@
 import itertools
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 import senselab_worker
@@ -17,6 +20,7 @@ from senselab_core.kernel.declare import Env
 from senselab_core.kernel.identity import ExecutionContext
 from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
+from senselab_core.runtime.env_builds import EnvDoesNotRun, EnvRootNotWritable
 from senselab_core.runtime.envs import (
     CPU_INDEX,
     LOCK_DIGEST_TAG,
@@ -24,13 +28,13 @@ from senselab_core.runtime.envs import (
     CudaCompatibilityError,
     EnvHandle,
     EnvLockError,
-    EnvRootNotWritable,
     HostLockLacksBackend,
     LockInputs,
     ManagedPythonMissing,
     TorchIndex,
     Uv,
     compile_lock,
+    current_env,
     ensure_env,
     installed_gaps,
     lock_digest,
@@ -39,7 +43,8 @@ from senselab_core.runtime.envs import (
     read_lock_inputs,
 )
 from senselab_core.runtime.execution_settings import JobLease
-from senselab_core.runtime.profiles import Envs
+from senselab_core.runtime.network import Offline
+from senselab_core.runtime.profiles import Envs, ExecutionProfile
 from senselab_core.testing.leases import packaged_lease
 from senselab_worker.digest import identity_digest
 from syscall_faults_fixture import displace_before_proof
@@ -50,6 +55,7 @@ FAKE_UV = Uv((sys.executable, str(Path(__file__).with_name("fake_uv_fixture.py")
 PROFILE_INDEX = "https://mirror.example/whl/cu126"
 MIRROR = "https://user:secret@mirror.internal/whl/cu128"
 SETTINGS = Envs(server_start_margin_s=1.0)
+TRY_S = ExecutionProfile.packaged().worker.hello_s
 LEASE = packaged_lease(30.0, 0.01, 0)
 
 
@@ -85,6 +91,7 @@ def _ensure(  # noqa: PLR0913 - the lock and the settings, lease, clock and devi
     lease: JobLease = LEASE,
     clock: Clock = SystemClock(),  # noqa: B008
     device: str = "cuda",
+    **given: Any,  # noqa: ANN401 - any other argument of `ensure_env`
 ) -> EnvHandle:
     return ensure_env(
         Env.isolated("demo"),
@@ -93,9 +100,15 @@ def _ensure(  # noqa: PLR0913 - the lock and the settings, lease, clock and devi
         settings=settings,
         lease=lease,
         device=device,
-        uv=FAKE_UV,
         clock=clock,
+        **{"try_s": TRY_S, "uv": FAKE_UV, **given},
     )
+
+
+def _built(tmp_path: Path, lock: Path, try_s: float | None) -> str | None:
+    """Return the interpreter of the build that is used without building one."""
+    handle = current_env(Env.isolated("demo"), lock, tmp_path / "envs", settings=SETTINGS, device="cuda", try_s=try_s)
+    return None if handle is None else handle.python
 
 
 @pytest.mark.parametrize(
@@ -169,6 +182,7 @@ def test_torch_index_recorded_in_context(tmp_path: Path, uv_log: Path) -> None:
         settings=SETTINGS,
         lease=LEASE,
         device="cuda",
+        try_s=None,
         uv=FAKE_UV,
     )
     assert torch_free.torch_index is None
@@ -184,6 +198,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 root, lock, fake = sys.argv[1:]
 handle = ensure_env(Env.isolated("demo"), Path(lock), Path(root), settings=ExecutionProfile.load().envs,
                     lease=ExecutionProfile.load().lease, device="cuda",
+                    try_s=ExecutionProfile.load().worker.hello_s,
                     uv=Uv((sys.executable, fake)))
 print(handle.python)
 """
@@ -240,17 +255,130 @@ def _venvs(log: Path) -> int:
     return [c[0] for c in _calls(log)].count("venv")
 
 
-@pytest.mark.parametrize("broken", [None, Path("/usr/bin/false")], ids=["gone", "does not run"])
+def _interpreter(path: Path, script: str) -> Path:
+    """Write a stand-in interpreter that runs the shell `script`."""
+    path.write_text(f"#!/bin/sh\n{script}\n")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.mark.parametrize("broken", ["gone", "does not run"])
 def test_an_env_whose_interpreter_does_not_run_here_is_built_again(
-    broken: Path | None, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
+    broken: str, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A restored env links to an interpreter this host may lack; one warning names the build and the interpreter."""
-    first = _swap_interpreter(_ensure(tmp_path, _lock(tmp_path)).python, broken)
-    second = _ensure(tmp_path, _lock(tmp_path)).python
+    """A restored env links to an interpreter this host may lack; one warning says which build and why, in a line."""
+    says = _interpreter(tmp_path / "bad", "printf 'no GLIBC\\nand more' >&2; exit 1")
+    lock = _lock(tmp_path)
+    first = _swap_interpreter(_ensure(tmp_path, lock, try_s=None).python, says if broken == "does not run" else None)
+    assert _built(tmp_path, lock, TRY_S) is None
+    second = _ensure(tmp_path, lock).python
     assert second != str(first)
     [warning] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert str(first) in warning and "built again" in warning
-    assert _ensure(tmp_path, _lock(tmp_path)).python == second and _venvs(uv_log) == 2
+    why = "no GLIBC" if broken == "does not run" else f"{first.parent / 'gone'}: No such file or directory"
+    assert (
+        warning.endswith(f"the build {first.parents[1]} does not run on this host: {why}") and "built again" in warning
+    )
+    assert _ensure(tmp_path, lock).python == second == _built(tmp_path, lock, TRY_S) and _venvs(uv_log) == 2
+
+
+@pytest.mark.parametrize("broken", [None, Path("/usr/bin/false")], ids=["gone", "does not run"])
+def test_a_build_for_workers_on_other_hosts_is_used_untried(broken: Path | None, tmp_path: Path, uv_log: Path) -> None:
+    """The coordinator does not build an env again because its own host cannot run it."""
+    lock = _lock(tmp_path)
+    built = _swap_interpreter(_ensure(tmp_path, lock, try_s=None).python, broken)
+    assert _ensure(tmp_path, lock, try_s=None).python == str(built) == _built(tmp_path, lock, None)
+    assert _venvs(uv_log) == 1
+
+
+@pytest.mark.parametrize("try_s", [TRY_S, None], ids=["workers here", "workers elsewhere"])
+def test_a_deleted_build_is_built_again_in_the_process_that_used_it(
+    try_s: float | None, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """That its interpreter ran before does not stand for the build; the warning says that the build is gone."""
+    lock = _lock(tmp_path)
+    first = Path(_ensure(tmp_path, lock, try_s=try_s).python).parents[1]
+    shutil.rmtree(first)
+    second = _ensure(tmp_path, lock, try_s=try_s)
+    assert Path(second.python).exists()
+    [warning] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warning.endswith(f"the build {first} is gone")
+
+
+@pytest.mark.parametrize("newest", [0, 1])
+def test_the_build_whose_record_was_written_last_is_used(newest: int, tmp_path: Path, uv_log: Path) -> None:
+    """Of two builds that both run, whatever their names are."""
+    lock = _lock(tmp_path)
+    away = tmp_path / "away"
+    builds = [Path(_ensure(tmp_path, lock).python).parents[1]]
+    builds[0].rename(away)
+    builds.append(Path(_ensure(tmp_path, lock).python).parents[1])
+    away.rename(builds[0])
+    builds.sort()
+    for i, build in enumerate(builds):
+        os.utime(build.with_suffix(".json"), (0, 1000 + (i == newest)))
+    assert Path(_ensure(tmp_path, lock).python).parents[1] == builds[newest] and _venvs(uv_log) == 2
+
+
+def test_a_record_that_names_another_directory_is_not_used(tmp_path: Path, uv_log: Path) -> None:
+    """A newer record that points out of the root does not win over the build beside it."""
+    lock = _lock(tmp_path)
+    build = Path(_ensure(tmp_path, lock).python).parents[1]
+    shutil.copytree(build, tmp_path / "outside", symlinks=True)
+    record = json.loads(build.with_suffix(".json").read_text())
+    other = build.with_name(f"{build.name[:-32]}{'0' * 32}.json")
+    other.write_text(json.dumps({**record, "directory": "../outside"}))
+    os.utime(build.with_suffix(".json"), (0, 1000))
+    assert Path(_ensure(tmp_path, lock).python).parents[1] == build and _venvs(uv_log) == 1
+
+
+def test_a_record_that_goes_away_meanwhile_is_passed_over(tmp_path: Path, uv_log: Path) -> None:
+    """A listed name with no file behind it, as after a clean-up by another process."""
+    lock = _lock(tmp_path)
+    build = Path(_ensure(tmp_path, lock).python).parents[1]
+    build.with_name(f"{build.name[:-32]}{'0' * 32}.json").symlink_to(tmp_path / "gone")
+    assert Path(_ensure(tmp_path, lock).python).parents[1] == build and _venvs(uv_log) == 1
+
+
+def test_an_interpreter_is_tried_until_it_ran_once(tmp_path: Path, uv_log: Path) -> None:
+    """A failure is not held against a build, and a success is not tried again in the process."""
+    tries, lock = tmp_path / "tries", _lock(tmp_path)
+    built = _swap_interpreter(_ensure(tmp_path, lock, try_s=None).python, None)
+    assert _built(tmp_path, lock, TRY_S) is None
+    _swap_interpreter(str(built), _interpreter(tmp_path / "counts", f"echo >> '{tries}'"))
+    assert [_built(tmp_path, lock, TRY_S) for _ in "abc"] == [str(built)] * 3
+    assert len(tries.read_text().splitlines()) == 1
+
+
+def test_an_interpreter_that_does_not_answer_is_used(
+    tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """No answer is not a failure: a slow file system causes no build, and a new build is published."""
+    monkeypatch.setenv("FAKE_UV_INTERPRETER", str(_interpreter(tmp_path / "waits", "exec sleep 600")))
+    lock = _lock(tmp_path)
+    first = _ensure(tmp_path, lock, try_s=0.01)
+    assert _ensure(tmp_path, lock, try_s=0.01) == first and _venvs(uv_log) == 1
+    assert "did not answer within 0.01 s" in caplog.text and "built again" not in caplog.text
+
+
+def test_a_new_build_that_does_not_run_here_is_refused_and_not_published(
+    tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error holds the interpreter's own message; for workers on another host the build is published."""
+    bad = _interpreter(tmp_path / "bad", "echo 'no GLIBC_2.38 found' >&2; exit 1")
+    monkeypatch.setenv("FAKE_UV_INTERPRETER", str(bad))
+    with pytest.raises(EnvDoesNotRun, match="no GLIBC_2.38 found"):
+        _ensure(tmp_path, _lock(tmp_path))
+    assert not list((tmp_path / "envs").glob("demo-*"))
+    assert Path(_ensure(tmp_path, _lock(tmp_path), try_s=None).python).exists()
+
+
+def test_offline_says_that_a_build_is_there_and_why_it_does_not_serve(tmp_path: Path, uv_log: Path) -> None:
+    """Not only that a build needs the network."""
+    lock = _lock(tmp_path)
+    gone = _swap_interpreter(_ensure(tmp_path, lock).python, None)
+    with pytest.raises(Offline, match="does not run on this host") as info:
+        _ensure(tmp_path, lock, network="offline")
+    assert str(gone.parents[1]) in str(info.value) and "needs the network" in str(info.value)
 
 
 def test_hosts_that_share_a_root_do_not_rebuild_for_each_other(tmp_path: Path, uv_log: Path) -> None:
@@ -304,7 +432,24 @@ def test_a_build_into_a_root_that_cannot_be_written_is_refused(
     read_only()
     with pytest.raises(EnvRootNotWritable, match="env_roots") as info:
         _ensure(tmp_path, _lock(tmp_path))
-    assert str(tmp_path / "envs") in str(info.value) and str(gone) in str(info.value)
+    assert str(tmp_path / "envs") in str(info.value) and str(gone.parents[1]) in str(info.value)
+
+
+def test_a_root_that_cannot_be_read_holds_no_build(tmp_path: Path, uv_log: Path, read_only: Callable[[], None]) -> None:
+    """Planning reads none, and the refusal to build says why none was found."""
+    _ensure(tmp_path, _lock(tmp_path))
+    (tmp_path / "envs").chmod(0)
+    assert _built(tmp_path, _lock(tmp_path), TRY_S) is None
+    with pytest.raises(EnvRootNotWritable, match="cannot be read"):
+        _ensure(tmp_path, _lock(tmp_path))
+
+
+def test_a_permission_the_build_lacks_elsewhere_is_not_blamed_on_the_root(tmp_path: Path) -> None:
+    """Such as a `uv` that is not executable."""
+    tool = tmp_path / "uv"
+    tool.write_text("")
+    with pytest.raises(PermissionError, match=re.escape(str(tool))):
+        _ensure(tmp_path, _lock(tmp_path), uv=Uv((str(tool),)))
 
 
 def test_reuse_and_rebuild_on_changed_lock(tmp_path: Path, uv_log: Path) -> None:
@@ -377,6 +522,7 @@ def test_worker_modules_are_placed_where_the_worker_imports_them(tmp_path: Path,
             settings=SETTINGS,
             lease=LEASE,
             device="cuda",
+            try_s=None,
             uv=FAKE_UV,
             workers=workers,
         )
@@ -405,14 +551,30 @@ def test_host_env_requires_a_managed_interpreter(tmp_path: Path, monkeypatch: py
     lock.write_text('version = 1\n[[package]]\nname = "numpy"\nversion = "2.1.0"\n')
     monkeypatch.setenv("FAKE_UV_PYTHON_DIR", str(Path(sys.base_prefix).resolve().parent))
     handle = ensure_env(
-        Env.host(), lock, tmp_path, settings=SETTINGS, lease=LEASE, device="cpu", uv=FAKE_UV, requirements=["numpy"]
+        Env.host(),
+        lock,
+        tmp_path,
+        settings=SETTINGS,
+        lease=LEASE,
+        device="cpu",
+        try_s=None,
+        uv=FAKE_UV,
+        requirements=["numpy"],
     )
     assert handle.python == sys.executable
     assert handle.torch_index is None
     monkeypatch.setenv("FAKE_UV_PYTHON_DIR", str(tmp_path / "elsewhere"))
     with pytest.raises(ManagedPythonMissing, match="uv python install"):
         ensure_env(
-            Env.host(), lock, tmp_path, settings=SETTINGS, lease=LEASE, device="cpu", uv=FAKE_UV, requirements=["numpy"]
+            Env.host(),
+            lock,
+            tmp_path,
+            settings=SETTINGS,
+            lease=LEASE,
+            device="cpu",
+            try_s=None,
+            uv=FAKE_UV,
+            requirements=["numpy"],
         )
 
 
@@ -511,7 +673,15 @@ def _uv_lock(tmp_path: Path, *packages: tuple[str, str], extras: dict[str, dict[
 
 def _host(tmp_path: Path, lock: Path, requirements: list[str]) -> EnvHandle:
     return ensure_env(
-        Env.host(), lock, tmp_path, settings=SETTINGS, lease=LEASE, device="cpu", uv=FAKE_UV, requirements=requirements
+        Env.host(),
+        lock,
+        tmp_path,
+        settings=SETTINGS,
+        lease=LEASE,
+        device="cpu",
+        try_s=None,
+        uv=FAKE_UV,
+        requirements=requirements,
     )
 
 
@@ -525,6 +695,7 @@ def test_host_without_a_lock_checks_the_installed_packages(tmp_path: Path, monke
         settings=SETTINGS,
         lease=LEASE,
         device="cpu",
+        try_s=None,
         uv=FAKE_UV,
         requirements=["numpy", "pytest>=1"],
     )
@@ -545,6 +716,7 @@ def test_host_without_a_lock_refuses_a_real_gap(tmp_path: Path) -> None:
             settings=SETTINGS,
             lease=LEASE,
             device="cpu",
+            try_s=None,
             uv=FAKE_UV,
             requirements=["numpy", "no-such-dist-xyz"],
         )

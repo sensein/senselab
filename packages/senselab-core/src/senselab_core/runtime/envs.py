@@ -5,16 +5,17 @@ version, `t` for free-threaded), installed from its lock: a lock with `torch:` p
 wheel index the target device selects (`pick_torch_index`), then the lock body with `--no-deps`. Under `root`, env
 `<name>` lives in `<name>[-<tag>]-<uuid>/`, and the record beside it, `<name>[-<tag>]-<uuid>.json`
 (`env-record@1.0`), publishes that build; both are written under a lease on `<name>[-<tag>]` (`locks.lease`), renewed
-while the build runs. A host uses the newest build of its lock whose interpreter runs there, and builds only when there
-is none, so hosts that share a root and differ in their interpreters each keep their own build. A builder whose
-lease cannot be proven right before publishing (`DirectoryLease.prove`) does not publish its record. A build is
-never moved or removed here, so a broken lease costs a duplicate build, never a mixed env, and a superseded build
-stays until an explicit clean-up. The worker runtime, and the worker modules a backend declares, are copied into
-every env as an overlay that leaves its wheel set unchanged.
+while the build runs. The newest build of a lock is used. Where the workers run on this host, that is the newest whose
+interpreter runs here, and an env is built only when there is none, so hosts that share a root and differ in their
+interpreters each keep their own build. Workers on other hosts get the newest build, its interpreter not tried. A
+builder whose lease cannot be proven right before publishing (`DirectoryLease.prove`) does not publish its record. A
+published build is never moved or removed here, so a broken lease costs a duplicate build, never a mixed env, and a
+superseded build stays until an explicit clean-up. The worker runtime, and the worker modules a backend declares, are
+copied into every env as an overlay that leaves its wheel set unchanged.
 """
 
+import contextlib
 import errno
-import functools
 import importlib.metadata
 import logging
 import os
@@ -37,14 +38,21 @@ from urllib.parse import urlsplit
 
 import senselab_worker
 from packaging.requirements import InvalidRequirement, Requirement
-from pydantic import ValidationError
 from senselab_worker.digest import file_digest, identity_digest
 
 from senselab_core.kernel.declare import Env
-from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.config import load_yaml
+from senselab_core.runtime.env_builds import (
+    PIXI_PREFIX,
+    EnvRecord,
+    check_runs,
+    find_build,
+    prefix_of,
+    python_of,
+    writing,
+)
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.network import Network, require_online
 from senselab_core.runtime.profiles import Envs
@@ -65,7 +73,6 @@ CUDA_INDEXES: dict[str, tuple[int, int]] = {
 DEFAULT_MAX_CUDA = CUDA_INDEXES["cu128"]
 """The CUDA ceiling of a lock that names no `torch-index:`."""
 PYTHON_PREFERENCE = "only-managed"
-ENV_RECORD_FORMAT = "env-record@1.0"
 WHEEL_SET_TAG = "wheel-set@1"
 _ENV_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _PYTHON_VERSION = re.compile(r"^\d+\.\d+t?$")
@@ -108,10 +115,6 @@ class ManagedPythonMissing(RuntimeError):
         """Record `version`; `detail` says what was tried."""
         super().__init__(f"{detail}; install one with `uv python install {version}`")
         self.version = version
-
-
-class EnvRootNotWritable(RuntimeError):
-    """An env must be built and its root cannot be written."""
 
 
 class CudaCompatibilityError(RuntimeError):
@@ -222,17 +225,6 @@ class EnvHandle:
         return {"env_lock": self.lock_sha, "wheel_set": self.wheel_set, "driver": driver}
 
 
-class EnvRecord(Formatted):
-    """One build of an env under a root, at `<root>/<directory>.json`."""
-
-    format: FormatTag = ENV_RECORD_FORMAT
-    directory: str
-    lock_sha: str
-    torch_index: str | None
-    python_version: str
-    wheel_set: str
-
-
 @dataclass(frozen=True)
 class Uv:
     """The `uv` command line every build runs through."""
@@ -259,7 +251,6 @@ class Uv:
 
 PIXI_LOCK_SUFFIX = ".pixi.lock"
 """The suffix of the lock of a pixi env; its manifest sits beside it as `<name>.pixi.toml`."""
-PIXI_PREFIX = Path(".pixi") / "envs" / "default"
 CONDA_SET_TAG = "conda-set@1"
 """The `identity_digest` tag of the conda packages a pixi env holds."""
 
@@ -319,6 +310,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     settings: Envs,
     lease: JobLease,
     device: str,
+    try_s: float | None,
     requirements: Sequence[str] = (),
     workers: Mapping[str, Path] | None = None,
     uv: Uv | None = None,
@@ -334,7 +326,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
     The torch build is the one `device` needs (`pick_torch_index`), whichever host builds it, so a worker on another
     node runs an env built for its own device. A published env is never changed: an env of another lock, torch
     index, worker runtime or worker module source is a separate build, named by its overlay digest, as is one for a
-    host on which no build's interpreter runs, and the builds before it stay for the workers running in them.
+    host on which no build's interpreter runs (`try_s`), and the builds before it stay for the workers running in them.
 
     For `Env.host()`, `lock` is the senselab lock, or None when none ships with the install, in which case the installed
     distributions are checked against `requirements`; the env is this interpreter's, which must be uv-managed.
@@ -345,6 +337,9 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         root: The directory the profile's `env_roots` gives for `env.kind`; unused for a host env.
         settings: The profile's `envs`: `torch_index` replaces the device's index when set.
         device: The device the env's workers run on (`cuda`, `mps`, `cpu`); it selects the torch build.
+        try_s: Where the workers run on this host, the seconds an interpreter may take to start (the profile's
+            `worker.hello_s`): a build whose interpreter does not run is not used, one that has not answered by then is.
+            None where they run on other hosts, whose interpreters cannot be tried from here.
         lease: The profile's `lease`: the build's lease is taken under it at the delay measured on `root`, and a
             waiter gives up after `stale_after_s + wait_s`.
         requirements: The backend's requirements; required for a host env, which is refused unless `lock` covers each.
@@ -365,9 +360,10 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         LeaseTimeout: as `locks.lease`.
         Offline: the env is not built and `network` is `offline`.
         EnvRootNotWritable: the env is not built for this host and `root` cannot be written.
+        EnvDoesNotRun: the interpreter of the new build does not run on this host.
     """
     if env.kind != "host" and lock is not None and is_pixi_lock(lock):
-        return _ensure_pixi(env, lock, Path(root), lease, workers or {}, pixi or Pixi.find(), network, clock)
+        return _ensure_pixi(env, lock, Path(root), lease, try_s, workers or {}, pixi or Pixi.find(), network, clock)
     uv = uv or Uv.find()
     if env.kind == "host":
         if not requirements:
@@ -394,6 +390,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         without_userinfo(index.url) if index else None,
         lambda lock_sha: _build(root, stem, parsed, lock_sha, index, uv, device, workers or {}),
         lease,
+        try_s,
         network,
         clock,
     )
@@ -404,6 +401,7 @@ def _ensure_pixi(  # noqa: PLR0913 - the env, its lock and root, the lease, the 
     lock: Path,
     root: Path,
     lease: JobLease,
+    try_s: float | None,
     workers: Mapping[str, Path],
     pixi: Pixi,
     network: Network,
@@ -422,6 +420,7 @@ def _ensure_pixi(  # noqa: PLR0913 - the env, its lock and root, the lease, the 
         None,
         lambda sha: _build_pixi(root, stem, lock, manifest, sha, pixi, workers),
         lease,
+        try_s,
         network,
         clock,
     )
@@ -435,43 +434,41 @@ def _ensure_built(  # noqa: PLR0913 - the env, its lock and root and name, the b
     torch_url: str | None,
     build: Callable[[str], "EnvRecord"],
     lease: JobLease,
+    try_s: float | None,
     network: Network,
     clock: Clock,
 ) -> EnvHandle:
-    """Return the handle of the build of `stem` this host can use, else of `build(lock_sha)`."""
+    """Return the handle of the build of `stem` to use (`find_build`), else of `build(lock_sha)`."""
     lock_sha = lock_file_sha(lock)
     wanted = (lock_sha, torch_url)
-    current, _ = _find(root, stem, wanted)
+    current, unfit = find_build(root, stem, wanted, try_s)
     if current is not None:
         return _handle(root, current, lock, env.name)
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        with locks.lease(
-            root / stem,
-            settings=locks.settings_on(lease, root),
-            mode=lease.mode,
-            max_wait=lease.stale_after_s + lease.wait_s,
-            clock=clock,
-        ) as held:
-            current, unfit = _find(root, stem, wanted)
-            if current is None:
-                require_online(network, f"building env {stem}")
-                if unfit:
-                    logger.warning("env %s is built again: %s", stem, "; ".join(unfit))
-                current = build(lock_sha)
-                if not held.prove():
-                    logger.warning("env %s: its build lease was lost; the build is used here and not published", stem)
-                else:
+    with contextlib.ExitStack() as building:
+        with writing(root, stem, unfit):
+            root.mkdir(parents=True, exist_ok=True)
+            held = building.enter_context(
+                locks.lease(
+                    root / stem,
+                    settings=locks.settings_on(lease, root),
+                    mode=lease.mode,
+                    max_wait=lease.stale_after_s + lease.wait_s,
+                    clock=clock,
+                )
+            )
+        current, unfit = find_build(root, stem, wanted, try_s)
+        if current is None:
+            why = "; ".join(unfit)
+            require_online(network, f"building env {stem}" + (f" again ({why})" if why else ""))
+            if why:
+                logger.warning("env %s is built again: %s", stem, why)
+            current = build(lock_sha)
+            check_runs(root / current.directory, stem, try_s)
+            if not held.prove():
+                logger.warning("env %s: its build lease was lost; the build is used here and not published", stem)
+            else:
+                with writing(root, stem, unfit):
                     write_atomically(root / f"{current.directory}.json", current.model_dump_json().encode())
-    except OSError as err:
-        if err.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
-            raise
-        _, unfit = _find(root, stem, wanted)
-        raise EnvRootNotWritable(
-            f"env {stem} must be built and {root} cannot be written ({err.strerror}): "
-            f"{'; '.join(unfit) or 'it holds no build of it'}. Build it from a host that can write there, or set the "
-            "execution profile's `env_roots` to a directory of your own"
-        ) from err
     return _handle(root, current, lock, env.name)
 
 
@@ -494,11 +491,12 @@ def current_env(  # noqa: PLR0913 - the env, its lock, root, profile settings, d
     *,
     settings: Envs,
     device: str,
+    try_s: float | None,
     workers: Mapping[str, Path] | None = None,
 ) -> EnvHandle | None:
     """Return the handle `ensure_env` would return for `env` built from `lock` for `device`, or None if not built.
 
-    Nothing is built, locked or created.
+    Nothing is built, locked or created. `try_s` is as for `ensure_env`.
 
     Raises:
         EnvLockError: the lock's header lacks what a build needs.
@@ -509,7 +507,7 @@ def current_env(  # noqa: PLR0913 - the env, its lock, root, profile settings, d
         parsed = EnvLock.read(lock)
         stem, index = _stem(env, parsed, settings, workers, device)
         path, torch_url = parsed.path, without_userinfo(index.url) if index else None
-    current, _ = _find(Path(root), stem, (lock_file_sha(path), torch_url))
+    current, _ = find_build(Path(root), stem, (lock_file_sha(path), torch_url), try_s)
     return None if current is None else _handle(Path(root), current, path, env.name)
 
 
@@ -520,6 +518,7 @@ def env_built(  # noqa: PLR0913 - as `current_env`
     *,
     settings: Envs,
     device: str,
+    try_s: float | None,
     workers: Mapping[str, Path] | None = None,
 ) -> bool:
     """Return whether `ensure_env` would find `env` built from `lock` for `device`, building and creating nothing.
@@ -527,12 +526,12 @@ def env_built(  # noqa: PLR0913 - as `current_env`
     Raises:
         EnvLockError: the lock's header lacks what a build needs.
     """
-    return current_env(env, lock, root, settings=settings, device=device, workers=workers) is not None
+    return current_env(env, lock, root, settings=settings, device=device, try_s=try_s, workers=workers) is not None
 
 
 def _handle(root: Path, record: EnvRecord, lock: Path, group: str | None) -> EnvHandle:
     return EnvHandle(
-        python=str(_python(root / record.directory)),
+        python=str(python_of(root / record.directory)),
         python_version=record.python_version,
         lock_sha=record.lock_sha,
         wheel_set=record.wheel_set,
@@ -540,44 +539,6 @@ def _handle(root: Path, record: EnvRecord, lock: Path, group: str | None) -> Env
         lock=lock,
         group=group,
     )
-
-
-def _find(root: Path, stem: str, wanted: tuple[str, str | None]) -> tuple[EnvRecord | None, list[str]]:
-    """Return the newest build of `stem` for the lock and torch index `wanted` that runs here, and why others do not.
-
-    The builds of another lock are not among the others.
-    """
-    named = re.compile(rf"{re.escape(stem)}-[0-9a-f]{{32}}\.json")
-    try:
-        paths = [path for path in root.iterdir() if named.fullmatch(path.name)]
-    except FileNotFoundError:
-        return None, []
-    unfit = []
-    for path in sorted(paths, key=lambda path: (path.stat().st_mtime_ns, path.name), reverse=True):
-        try:
-            record = EnvRecord.model_validate_json(path.read_bytes())
-        except (OSError, ValidationError) as err:
-            unfit.append(f"the record {path.name} is unreadable ({err})")
-            continue
-        if (record.lock_sha, record.torch_index) != wanted:
-            continue
-        if record.directory != path.stem:
-            unfit.append(f"the record {path.name} names {record.directory!r}, not its own build")
-        elif (reason := _not_running(_python(root / record.directory))) is not None:
-            unfit.append(f"the interpreter of the build {record.directory} does not run on this host ({reason})")
-        else:
-            return record, unfit
-    return None, unfit
-
-
-@functools.cache
-def _not_running(python: Path) -> str | None:
-    """Return why `python` does not run on this host, None when it does; tried once per process."""
-    try:
-        done = subprocess.run([str(python), "-I", "-c", ""], capture_output=True, text=True, check=False)
-    except OSError as err:
-        return f"{python}: {err.strerror}"
-    return f"{python}: exit {done.returncode}, {done.stderr.strip()}" if done.returncode else None
 
 
 def lock_file_sha(lock: Path) -> str:
@@ -627,7 +588,7 @@ def _build(  # noqa: PLR0913 - one build's inputs
                 f"(--python-preference {PYTHON_PREFERENCE}): {created.stderr.strip()}",
             )
         _check(created, f"create a venv on Python {lock.python}")
-        python = str(_python(directory))
+        python = str(python_of(directory))
         if index is not None:
             torch = uv("pip", "install", "--index-url", index.url, "--python", python, *lock.torch_pins)
             missing = _NO_WHEEL.findall(torch.stderr)
@@ -691,18 +652,8 @@ def _check(result: subprocess.CompletedProcess[str], what: str, tool: str = "uv"
     return result
 
 
-def _prefix(directory: Path) -> Path:
-    """Return the prefix of a build: the pixi prefix it holds, else the venv it is."""
-    pixi = directory / PIXI_PREFIX
-    return pixi if pixi.is_dir() else directory
-
-
-def _python(directory: Path) -> Path:
-    return _prefix(directory) / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-
-
 def _site(directory: Path) -> Path:
-    directory = _prefix(directory)
+    directory = prefix_of(directory)
     found = (
         [directory / "Lib" / "site-packages"]
         if sys.platform == "win32"
@@ -1166,7 +1117,6 @@ __all__ = [
     "CUDA_INDEXES",
     "DEFAULT_MAX_CUDA",
     "ENV_GROUPING_FORMAT",
-    "ENV_RECORD_FORMAT",
     "LOCK_DIGEST_TAG",
     "LOCK_INPUTS_FORMAT",
     "PYTHON_PREFERENCE",
@@ -1175,7 +1125,6 @@ __all__ = [
     "EnvHandle",
     "EnvLock",
     "EnvLockError",
-    "EnvRecord",
     "HostLockLacksBackend",
     "LockInputs",
     "ManagedPythonMissing",
