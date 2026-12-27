@@ -139,7 +139,7 @@ def test_a_tool_that_can_use_a_gpu_is_not_recorded_without_one(
     assert "has no GPU" in capsys.readouterr().err
 
 
-def test_a_tool_with_a_record_of_this_commit_is_done(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_tool_with_a_record_of_this_commit_is_done(tmp_path: Path) -> None:
     """One of another commit, or of other recordings, is made again."""
     tool = next(t for t in TOOLS if t.task == "signal.qc")
     assert not script.is_done(tool, tmp_path)

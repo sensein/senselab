@@ -12,12 +12,12 @@ from typing import Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import AfterValidator, Field, field_serializer, model_validator
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry
+from senselab_core.kernel.declare import REGISTRY, BackendSpec
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
 from senselab_core.runtime.fetch import DataManifest
 
-from senselab._api.packaged import CATALOGUE, env_lock
+from senselab._api.packaged import CATALOGUE, env_lock, packaged_registry
 from senselab.evaluation.conditions import SETTINGS as GENERATED
 from senselab.evaluation.robustness import STATUSES, WORDS, Status
 from senselab.reference._render import table
@@ -63,14 +63,14 @@ class ToolId(NamedTuple):
         """The name of its record's file."""
         return "--".join([self.task, self.backend, *([self.model.replace("/", "-")] if self.model else [])])
 
-    def declared(self, registry: Registry = REGISTRY) -> BackendSpec:
+    def declared(self) -> BackendSpec:
         """Return its backend's declaration."""
-        return next(b for b in registry.backends(self.task) if b.name == self.backend)
+        return next(b for b in REGISTRY.backends(self.task) if b.name == self.backend)
 
 
-def tool_ids(registry: Registry = REGISTRY) -> list[ToolId]:
-    """Return every task on every backend with every model of the catalogue that runs there."""
-    found = []
+def tool_ids() -> list[ToolId]:
+    """Return every packaged task on every backend with every model of the catalogue that runs there."""
+    registry, found = packaged_registry(), []
     for spec in registry.tasks():
         models = [m for m in CATALOGUE.entries if spec.name in m.tasks]
         for b in registry.backends(spec.name):

@@ -1,5 +1,6 @@
 """The "Runs on" page: what a committed record may hold, and what the page says of each tool."""
 
+import importlib
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +10,7 @@ from senselab.reference import _robustness as records
 from senselab.reference._catalog import catalogue
 from senselab.reference._robustness import Recorded, ToolId
 from senselab.reference._site import pages
+from senselab_core.kernel.declare import REGISTRY
 
 pytestmark = pytest.mark.logic
 
@@ -75,29 +77,41 @@ def test_the_committed_records_are_read_and_hold_only_the_status_of_a_child() ->
         assert all(t.status_only for t in record.tried if t.recording in children)
 
 
-def _said(monkeypatch: pytest.MonkeyPatch, *held: Recorded) -> str:
-    monkeypatch.setattr(records, "load_records", lambda _: {r.tool: r for r in held})
-    return records.runs_on(ROOT)
+def _said(tmp_path: Path, **changes: object) -> str:
+    """Return the page of a checkout whose one record is `_record(**changes)`."""
+    for name in ("scripts", "benchmarks"):
+        (tmp_path / name).symlink_to(ROOT / name)
+    record = Recorded.model_validate(_record(**changes))
+    path = tmp_path / records.RECORDS / f"{record.tool.stem}.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(record.model_dump_json(), encoding="utf-8")
+    return records.runs_on(tmp_path)
 
 
-def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_task_declared_outside_the_package_is_no_tool_of_the_page() -> None:
+    """As a user's own task, or one of a test."""
+    importlib.import_module("senselab_core.runtime.fake_backend")
+    assert REGISTRY.backends("fake.echo") and not [t for t in records.tool_ids() if t.task == "fake.echo"]
+
+
+def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(tmp_path: Path) -> None:
     """And says of a tool without a record that it was not run."""
-    text = _said(monkeypatch, Recorded.model_validate(_record()))
+    text = _said(tmp_path)
     section = text.split(records.anchor("signal.qc"))[1].split("<a id=")[0]
     assert "- ran: `clean`" in section and "- refused: `silence`" in section and "older version" not in section
     assert "not run yet" in text.split(records.anchor("signal.crop"))[1].split("<a id=")[0]
 
 
 @pytest.mark.parametrize("field", ["task_version", "backend_version", "env_lock", "recordings"])
-def test_a_record_of_another_version_says_so(monkeypatch: pytest.MonkeyPatch, field: str) -> None:
+def test_a_record_of_another_version_says_so(tmp_path: Path, field: str) -> None:
     """Of the tool, its env or the recordings."""
     old = records.versions(ROOT, QC, "audio").model_copy(update={field: "other"})
-    assert "Run at an older version" in _said(monkeypatch, Recorded.model_validate(_record(versions=old)))
+    assert "Run at an older version" in _said(tmp_path, versions=old)
 
 
-def test_a_tool_left_out_has_its_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_tool_left_out_has_its_reason(tmp_path: Path) -> None:
     """In place of the recordings."""
-    text = _said(monkeypatch, Recorded.model_validate(_record(tried=[], left_out="its authors state no license")))
+    text = _said(tmp_path, tried=[], left_out="its authors state no license")
     assert "left out, as its authors state no license" in text
 
 
