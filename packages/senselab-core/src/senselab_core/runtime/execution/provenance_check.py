@@ -132,6 +132,9 @@ def check_provenance(
         run_dir: The run directory.
         committed: The key digests to account for; by default `committed_keys(run_dir)`.
         reuses: The number of Reuse activities the run's resumes reported, or None to leave the count unchecked.
+
+    Raises:
+        RunFileUnreadable: its `plan.json` is not a plan.
     """
     wanted = committed_keys(run_dir) if committed is None else set(committed)
     problems: list[str] = []
