@@ -76,13 +76,13 @@ LOGICAL_PLAN_FORMAT = "logical-plan@2.0"
 RETIRED_LOGICAL_PLAN_FORMATS = frozenset({"logical-plan@1"})
 """Logical-plan formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLACEMENT_FORMAT = "placement@4.0"
+PLACEMENT_FORMAT = "placement@4.1"
 """The format of a plan's placement: each node's backend, env, device, batch, resource class and licenses."""
 
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2", "placement@3"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@12.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@12.1"
 """The format of a plan fragment: jobs of one node of a plan, their input identities and the placement."""
 RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
     {

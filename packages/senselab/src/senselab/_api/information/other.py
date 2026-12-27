@@ -546,7 +546,7 @@ ABOUT: dict[str, About] = {
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",
-            "The license of the face detector, RetinaFace, is unclear, and a license policy does not check it yet.",
+            "The license of the face detector, RetinaFace, is unclear. A plan lists it.",
         ),
         backends={"pyfeat": "The only backend: py-feat's model, on a GPU of at least 2.2 GB, else on the CPU."},
         example=CODE_EXAMPLES["video.facial_affect"],

@@ -696,7 +696,8 @@ def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_gives_up_after_stale
 
     def renew(_: float) -> None:
         stamp = time.time() + next(renewals)
-        os.utime(locks.lockfile(resource), (stamp, stamp))
+        [holder] = locks.lockfile(resource).iterdir()
+        os.utime(holder, (stamp, stamp))
 
     clock = lease_clock(on_sleep=renew)
     with locks.lease(resource, settings=locks.settings(LEASE)):

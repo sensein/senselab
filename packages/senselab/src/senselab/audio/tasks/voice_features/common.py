@@ -13,7 +13,7 @@ import numpy
 from senselab_worker.faults import UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
-INIT_KEYS = frozenset({"stub", "device", "array_dir", "model"})
+INIT_KEYS = frozenset({"stub", "device", "array_dir", "model", "companions"})
 PITCH_PERIODS = 3
 SEARCH_FLOOR_HZ = 50.0
 MIN_INPUT_NS = round(PITCH_PERIODS * NS_PER_S / SEARCH_FLOOR_HZ)
@@ -34,13 +34,13 @@ def check_init(init: Mapping[str, Any], who: str) -> bool:
     """Return whether `init` asks for the stub engine.
 
     Raises:
-        ValueError: on a key `INIT_KEYS` lacks, or a `model` (these backends load none).
+        ValueError: on a key `INIT_KEYS` lacks, or a `model` (a call of these backends names none).
     """
     unknown = sorted(init.keys() - INIT_KEYS)
     if unknown:
         raise ValueError(f"{who} init takes only {sorted(INIT_KEYS)}, got {unknown}")
     if init.get("model") is not None:
-        raise ValueError(f"{who} loads no model, got {init['model']!r}")
+        raise ValueError(f"{who} takes no model, got {init['model']!r}")
     return bool(init.get("stub"))
 
 

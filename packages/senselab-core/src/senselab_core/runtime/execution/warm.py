@@ -819,8 +819,8 @@ def default_session(
 def release_default(found: PoolSession, *, held: bool = False, keep: bool = False) -> None:
     """Hand back one live run of the default session `found`; a retired session is closed when its last run ends.
 
-    With `held`, its pool held jobs of the run: the session is retired, for a hold ends with its pool. With `keep`, the
-    directory of the session is not deleted when it is closed.
+    With `held`, its pool held jobs of the run: the session is retired, so that the next run gets new worker processes.
+    With `keep`, the directory of the session is not deleted when it is closed.
     """
     with _DEFAULTS_LOCK:
         found.kept |= keep

@@ -258,8 +258,8 @@ class JobLease(Frozen):
         stale_after_s: Seconds on the storage clock after which another process breaks the lease. A pool job's claim is
             broken sooner when the coordinator started its worker on this host and knows that it has ended; that of a
             Slurm worker, or of one killed by closing the pool, is not.
-        renew_fraction: The share of `stale_after_s` between two beats, and between two looks of a pool worker at a
-            claim another holds.
+        renew_fraction: The share of `stale_after_s` between two beats, and between two looks of a pool worker at the
+            age of a claim another holds; whether its worker is known to have ended is read at every poll.
         attribute_delay_s: The floor of the seconds a client of the storage may show a directory's stale mtime; a run's
             leases take the larger of it and the delay measured on its storage (`locks.measured_delay`). A claim is kept
             this long after its worker is known to have ended.

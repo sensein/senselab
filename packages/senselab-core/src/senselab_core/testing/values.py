@@ -55,6 +55,7 @@ from senselab_worker.canonical import canonical_npy_bytes
 import senselab_core.kernel
 import senselab_core.runtime
 from senselab_core.kernel._base import Frozen, FrozenMapping, digest_of
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import (
     BackendSpec,
     Env,
@@ -724,6 +725,7 @@ def _register_kernel_samples() -> None:
             ModelRef.parse("org/m@main"),
             ModelRef.parse("local:/models/m"),
             ModelRef.parse(f"url:https://x.org/w#sha256={_SHA}"),
+            ModelRef.parse(f"package:p==1.0/p/w.pt#sha256={_SHA}"),
         ],
         invalid_updates=[{"id": ""}, {"source": "s3"}],
     )
@@ -802,6 +804,14 @@ def _register_kernel_samples() -> None:
             ServerConfig(settings={}),
         ],
         invalid_updates=[{"settings": 1}],
+    )
+    register_samples(
+        Companion,
+        lambda: [
+            Companion(role="aligner", model=f"org/m@{'a' * 40}", when={"timestamps": ("word", None)}),
+            Companion(role="encoder", model=f"url:https://example.org/w.pt#sha256={'b' * 64}"),
+        ],
+        invalid_updates=[{"role": ""}, {"model": "org/m@main"}, {"when": {"timestamps": ()}}],
     )
     backend = {"task": "t", "version": "1", "stack": "fake", "worker": "w", "load_stub": {}}
     register_samples(

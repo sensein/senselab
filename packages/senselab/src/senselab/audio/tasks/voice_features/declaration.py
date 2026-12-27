@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from typing import Literal
 
 from pydantic import Field, model_validator
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env, Fixed, Offers, TaskParams, backend, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, Recording
@@ -74,6 +75,7 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
     params: type[BackendParams] = BackendParams,
     supports: Mapping[str, tuple[object, ...]] | None = None,
     fixed: tuple[Fixed, ...] = (),
+    companions: tuple[Companion, ...] = (),
 ) -> Callable[[type], type]:
     """Return the decorator that declares backend `name` of `audio.voice_features`: isolated, CPU, batch invariant.
 
@@ -95,4 +97,5 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
         batch_invariant=True,
         supports=supports or {},
         offers=Offers(param="features", by="output", values=offers, fixed=fixed),
+        companions=companions,
     )

@@ -21,6 +21,7 @@ from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
+from senselab_core.runtime.execution.workers import companions_init
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
@@ -35,7 +36,13 @@ HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, p
 PARAMS: dict[str, Any] = {"language": None, "timestamps": "word", "backend_params": {}}
 QWEN = next(b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "qwen-asr")
 COMMIT = "ab" * 20
+[ALIGNER] = QWEN.companions
 STEP = 80_000_000
+
+
+def _init(model: str = qa.MODEL_ID) -> dict[str, Any]:
+    named = {"source": "hf", "id": model, "identity": COMMIT}
+    return {"model": named, "device": "cpu", "dtype": "float32", **companions_init(QWEN)}
 
 
 def _tone(seconds: float = 1.0, rate: int = 16000, channels: int = 1, gain: float = 0.3) -> Audio:
@@ -298,9 +305,7 @@ def fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Fakes:
 @pytest.mark.logic
 def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(fakes: _Fakes) -> None:
     """The library gets the downloaded snapshot's path, never the repository id, at the pinned commit in float32."""
-    state = qa.load(
-        {"model": {"source": "hf", "id": PASKETTI_WORD, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
+    state = qa.load(_init(PASKETTI_WORD))
     assert fakes.calls[:2] == [
         ("download", PASKETTI_WORD, COMMIT),
         ("asr", str(fakes.tmp_path / "drivendata--pasketti-word"), "torch.float32", qa.BATCH_SIZE),
@@ -311,15 +316,13 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(fakes:
 @pytest.mark.logic
 def test_the_aligner_loads_at_its_pinned_commit_only_when_times_are_asked_for(fakes: _Fakes) -> None:
     """`none` builds no aligner; the first timed item builds it once, from the snapshot of the pinned commit."""
-    state = qa.load(
-        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
+    state = qa.load(_init())
     qa.handle(state, [_item("a", _tone())], {**PARAMS, "timestamps": "none"})
     assert not [c for c in fakes.calls if c[0] == "aligner"]
     qa.handle(state, [_item("a", _tone()), _item("b", _tone())], PARAMS)
     built = [c for c in fakes.calls if c[0] in ("aligner", "download")]
     assert built[-2:] == [
-        ("download", qa.ALIGNER["id"], qa.ALIGNER["identity"]),
+        ("download", ALIGNER.model.id, ALIGNER.model.ref),
         ("aligner", str(fakes.tmp_path / "Qwen--Qwen3-ForcedAligner-0.6B"), "torch.float32"),
     ]
     assert len([c for c in fakes.calls if c[0] == "aligner"]) == 1
@@ -328,9 +331,7 @@ def test_the_aligner_loads_at_its_pinned_commit_only_when_times_are_asked_for(fa
 @pytest.mark.logic
 def test_the_step_of_the_times_is_the_loaded_aligners(fakes: _Fakes) -> None:
     """The transcript's grid is the aligner's `timestamp_segment_time`, not a constant of the worker."""
-    state = qa.load(
-        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
+    state = qa.load(_init())
     state.model.aligner().timestamp_segment_time = 40.0
     [result] = qa.handle(state, [_item("a", _tone())], PARAMS)
     assert result["outputs"]["transcript"]["time_step_ns"] == 40_000_000
@@ -340,9 +341,7 @@ def test_the_step_of_the_times_is_the_loaded_aligners(fakes: _Fakes) -> None:
 @pytest.mark.logic
 def test_an_answer_that_reaches_the_token_limit_without_an_end_token_is_a_content_fault(fakes: _Fakes) -> None:
     """Generation to `max_new_tokens` with no end token cut the text off: a fault; one that ends is not."""
-    state = qa.load(
-        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
+    state = qa.load(_init())
     params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
     fakes.answer = numpy.array([[0, 0, 1, 2]])
     [cut] = qa.handle(state, [_item("a", _tone())], params)
@@ -372,15 +371,15 @@ def test_backend_serves_both_models_and_declares_its_isolated_env() -> None:
 
 
 @pytest.mark.contract
-def test_the_licence_records_are_the_cards_and_the_pins_are_catalogued() -> None:
-    """Each model's record names the card it was read from, dated; the aligner companion is the catalogue's commit."""
+def test_the_licence_records_are_the_cards() -> None:
+    """Each model's record names the card it was read from, dated."""
     base, word = CATALOGUE.entry(qa.MODEL_ID), CATALOGUE.entry(PASKETTI_WORD)
     assert base.license.expression == "Apache-2.0" and base.license.verified == {"date": "2026-12-16", "how": "hf-card"}
     assert word.license.expression == "LicenseRef-bigcode-openrail-m" and word.license.commercial_use == "unknown"
     assert word.license.source.startswith(f"{PASKETTI_WORD} README.md at {word.revision}")
     assert "ships no license file" in word.license.source and not word.license.gated
-    aligner = CATALOGUE.entry(qa.ALIGNER["id"])
-    assert aligner.revision == qa.ALIGNER["identity"] and aligner.license.expression == "Apache-2.0"
+    aligner = CATALOGUE.entry(ALIGNER.model.id)
+    assert aligner.license.expression == "Apache-2.0"
 
 
 @pytest.mark.contract
@@ -466,7 +465,7 @@ def test_declared_minimum_is_the_shortest_audio_the_models_features_take(real_wo
 @pytest.mark.model
 def test_declared_aligner_step_and_languages_are_the_pinned_models(real_worker: RealWorkers) -> None:
     """The pinned aligner's config gives the 80 ms step and the languages `qwen_aligner.LANGUAGES` names."""
-    entry = CATALOGUE.entry(qa.ALIGNER["id"])
+    entry = CATALOGUE.entry(ALIGNER.model.id)
     code = (
         "import json, sys\n"
         "from huggingface_hub import hf_hub_download\n"
@@ -490,16 +489,14 @@ def test_declared_aligner_step_and_languages_are_the_pinned_models(real_worker: 
 @pytest.mark.logic
 def test_the_library_is_asked_for_one_chunk_at_a_time(fakes: _Fakes) -> None:
     """Chunks and aligned pieces of an item go through the library one by one, so memory is bounded by a chunk."""
-    qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"})
+    qa.load(_init())
     assert [c for c in fakes.calls if c[0] == "asr"][0][3] == qa.BATCH_SIZE == 1
 
 
 @pytest.mark.logic
 def test_a_cut_off_row_of_a_batch_fails_the_item_whichever_row_it_is(fakes: _Fakes) -> None:
     """Rows 0 and 1 end (the pad is an end token, so row 1 is padded with it); row 2 reaches the limit: a fault."""
-    state = qa.load(
-        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
+    state = qa.load(_init())
     params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
     fakes.answer = numpy.array([[0, 0, 1, 9], [0, 0, 9, 9], [0, 0, 1, 2]])
     [result] = qa.handle(state, [_item("a", _tone())], params)
@@ -515,9 +512,7 @@ def test_a_cut_off_row_of_a_batch_fails_the_item_whichever_row_it_is(fakes: _Fak
 @pytest.mark.logic
 def test_a_cut_off_in_an_earlier_call_is_not_forgotten_by_a_later_one(fakes: _Fakes) -> None:
     """An item generated in two calls (chunks), the first cut off and the second not, is cut off."""
-    state = qa.load(
-        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
+    state = qa.load(_init())
     params = {**PARAMS, "timestamps": "none", "backend_params": {"max_new_tokens": 2}}
     fakes.chunks = 2
     fakes.answers = [numpy.array([[0, 0, 1, 2]]), numpy.array([[0, 0, 1, 9]])]

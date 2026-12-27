@@ -68,8 +68,8 @@ class FacialAffect:
     hundredths away in rare frames. On one test video such a jump would be at most about 0.07. 1.x does the same.
 
     Limit: `pyfeat` runs a second model, RetinaFace, to find the faces. Its license is unclear: its card says MIT, and
-    its notice says that this does not settle every permission. A plan does not list it, nor does the record of a
-    result, so a license policy cannot block it yet: check it yourself if the use matters.
+    its notice says that this does not settle every permission. A plan and the record of a result list it, and a license
+    policy checks it.
 
     Limit: the env of `pyfeat` has no build for Macs with an Intel processor. A plan for one is accepted all the same,
     and fails when the env is built.

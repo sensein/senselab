@@ -4,7 +4,6 @@ import errno
 import json
 import os
 import shutil
-import signal
 import tempfile
 import threading
 import time
@@ -34,6 +33,7 @@ from senselab_core.runtime.storage import FileOps, using_file_ops
 from senselab_core.testing.pools import NEVER_IDLE, entry_contexts, served
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
 from senselab_core.testing.waits import until
+from senselab_core.vendor.pydra.workers.pool.beater import expiry_payload, pool_expire
 from senselab_core.vendor.pydra.workers.pool.substrate import WorkerHandle
 
 pytestmark = pytest.mark.contract
@@ -43,6 +43,8 @@ BACKEND = "backends.pool_backend_fixture"
 
 QUANTUM = 8
 """The most jobs of a ticket under the profiles here."""
+LARGE = 128
+"""The jobs of a ticket that a worker takes many polls to give back."""
 HANG_S = 300
 """A run not ended by then hangs."""
 ROUNDS = 2
@@ -62,6 +64,11 @@ TWO_CLASSES = ExecutionProfile.load(
     },
 )
 """A small and a big CPU class, the small one first in the ladder."""
+
+ONE_FAULT = TWO_CLASSES.model_copy(
+    update={"faults": TWO_CLASSES.faults.model_copy(update={"infrastructure_replacements": 1})}
+)
+"""As `TWO_CLASSES`, but the first broken call holds its model."""
 
 RESIDENT = ExecutionProfile.load(
     "laptop",
@@ -113,19 +120,10 @@ DEADLINE = ExecutionProfile.load(
 )
 """One CPU class whose refused starts break it after two failures over 0.2 s, well inside its no-progress bound."""
 
-HUNG = ExecutionProfile.load(
-    "laptop",
-    {
-        "devices": ["cpu"],
-        "timeouts": {"request_s": 10},
-        "pool": {"timeout_grace_s": 5},
-        "lease": {"renew_fraction": 0.01},
-    },
-)
-"""The packaged laptop profile and its worker processes, with a time limit a hung call soon passes.
+HUNG = ExecutionProfile.load("laptop", {"devices": ["cpu"], "lease": {"attribute_delay_s": 15}})
+"""The packaged laptop profile and its worker processes.
 
-An answered call has 15 s, far more than it takes. Its claims go stale after the packaged `stale_after_s`; a worker that
-saw one held looks again after 3 s.
+A worker that ended is marked only after the delay, so the next one has looked at its claim before.
 """
 
 CLUSTER = (
@@ -230,6 +228,20 @@ def planted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     backends = str(Path(__file__).parents[1])
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([backends, *filter(None, [os.environ.get("PYTHONPATH")])]))
     return tmp_path
+
+
+@pytest.fixture
+def calls_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The file that every call waits for the end of."""
+    hold = tmp_path / "hold"
+    hold.touch()
+    monkeypatch.setenv("SENSELAB_TEST_HOLD", str(hold))
+    return hold
+
+
+def _sent(run: Run) -> None:
+    """Wait until a job of `run` is in the pool."""
+    until(lambda: any(e.kind == "queued" for e in run.events()), "no job was sent", poll_s=PROFILE.pool.poll_s)
 
 
 def _loads(tmp_path: Path) -> int:
@@ -674,13 +686,10 @@ def test_a_slurm_session_refuses_a_pool_root_on_node_local_storage(tmp_path: Pat
 
 
 def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
-    tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, planted: Path, calls_wait: Path
 ) -> None:
     """While a held job runs, `claim_leases` finds its ticket's claim in pydra's pool layout and its mark moves."""
     newest_mark = pytest.importorskip("senselab_core.vendor.pydra.engine.lease").newest_mark
-    hold = tmp_path / "hold"
-    hold.touch()
-    monkeypatch.setenv("SENSELAB_TEST_HOLD", str(hold))
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path) as (session, _):
         placed, values = planned(TASK, PROFILE, ["a"])
         run = start(placed, session, values=values)
@@ -699,7 +708,7 @@ def test_a_running_jobs_claim_lease_is_where_the_pool_layout_puts_it_and_beats(
             )
             assert claim_leases(pool, ["cpu:other"]) == []
         finally:
-            hold.unlink()
+            calls_wait.unlink()
         assert run.wait(timeout=60).done
 
 
@@ -764,6 +773,26 @@ def test_a_run_after_a_held_one_is_not_kept_waiting_by_the_jobs_it_left(tmp_path
     assert _kinds(run.run_dir) == ["finished", "finished"]
 
 
+def test_a_run_after_a_held_one_on_the_same_session_is_a_fresh_attempt(tmp_path: Path, planted: Path) -> None:
+    """The jobs that run 1 left in the pool are withdrawn and its hold ends: run 2 of the same model ends.
+
+    Run 2 starts while the worker still gives back the large ticket it was held on.
+    """
+    pool = TWO_CLASSES.pool.model_copy(update={"quantum_items": LARGE})
+    profile = TWO_CLASSES.model_copy(update={"pool": pool, "lease": ExecutionProfile.load("laptop").lease})
+    with (
+        packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"),
+        PoolSession(profile, tmp_path / "session", tmp_path / "store") as session,
+    ):
+        placed, values = planned(TASK, profile, [f"{BROKEN_CALL}-{i}" for i in range(LARGE + 1)])
+        with pytest.raises(QueueHeld, match="the call is broken"):
+            start(placed, session, values=values).wait(timeout=HANG_S)
+        placed, values = planned(TASK, profile, ["a", "b"])
+        run = start(placed, session, values=values)
+        assert run.wait(timeout=HANG_S).done
+    assert _kinds(run.run_dir) == ["finished", "finished"]
+
+
 def test_a_run_reads_its_own_attempt_and_keeps_its_directory_where_it_is_told(tmp_path: Path, planted: Path) -> None:
     """A plan run into one store, then held over another: by itself the second run gave nothing, not the first's."""
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
@@ -778,19 +807,25 @@ def test_a_run_reads_its_own_attempt_and_keeps_its_directory_where_it_is_told(tm
     assert isinstance(given, NotRun) and given.kind == "pending"
 
 
-def test_a_run_held_for_the_error_of_another_says_so_without_its_text(tmp_path: Path, planted: Path) -> None:
+def test_a_run_held_for_the_error_of_another_says_so_without_its_text(
+    tmp_path: Path, planted: Path, calls_wait: Path
+) -> None:
     """A good run of the same model beside a broken one: its hold names no input of the other run."""
     with (
         packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"),
-        PoolSession(TWO_CLASSES, tmp_path / "session", tmp_path / "store") as session,
+        PoolSession(ONE_FAULT, tmp_path / "session", tmp_path / "store") as session,
     ):
-        broken, given = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-a"])
+        placed, values = planned(TASK, ONE_FAULT, [f"{BROKEN_CALL}-a"])
+        broken = start(placed, session, values=values)
+        until(lambda: _loads(tmp_path) == 1, "the broken job never ran", poll_s=PROFILE.pool.poll_s)
+        placed, values = planned(TASK, ONE_FAULT, ["fine"])
+        good = start(placed, session, values=values)
+        _sent(good)
+        calls_wait.unlink()
         with pytest.raises(QueueHeld) as first:
-            start(broken, session, values=given).wait(timeout=HANG_S)
-        good, values = planned(TASK, TWO_CLASSES, ["fine"])
-        run = start(good, session, values=values)
+            broken.wait(timeout=HANG_S)
         with pytest.raises(QueueHeld) as second:
-            run.wait(timeout=HANG_S)
+            good.wait(timeout=HANG_S)
     assert first.value.own and "the call is broken" in str(first.value)
     assert second.value.of_call and not second.value.own
     assert "RuntimeError, may come from another run" in str(second.value) and "by itself" in str(second.value)
@@ -799,19 +834,24 @@ def test_a_run_held_for_the_error_of_another_says_so_without_its_text(tmp_path: 
     assert second.value.cause.type == "RuntimeError"
 
 
-def test_a_call_with_the_jobs_of_two_runs_is_not_a_runs_own(tmp_path: Path, planted: Path) -> None:
+def test_a_call_with_the_jobs_of_two_runs_is_not_a_runs_own(tmp_path: Path, planted: Path, calls_wait: Path) -> None:
     """The second run has one of the two jobs of the ticket that broke."""
     with (
         packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"),
-        PoolSession(TWO_CLASSES, tmp_path / "session", tmp_path / "store") as session,
+        PoolSession(ONE_FAULT, tmp_path / "session", tmp_path / "store") as session,
     ):
-        both, given = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-a", f"{BROKEN_CALL}-b"])
+        placed, values = planned(TASK, ONE_FAULT, [f"{BROKEN_CALL}-a", f"{BROKEN_CALL}-b"])
+        both = start(placed, session, values=values)
+        until(lambda: _loads(tmp_path) == 1, "the broken jobs never ran", poll_s=PROFILE.pool.poll_s)
+        placed, values = planned(TASK, ONE_FAULT, [f"{BROKEN_CALL}-a"])
+        one = start(placed, session, values=values)
+        _sent(one)
+        calls_wait.unlink()
         with pytest.raises(QueueHeld) as first:
-            start(both, session, values=given).wait(timeout=HANG_S)
-        assert len(warm.fault_jobs(session.root / "pool", first.value.reason)) == 2 and first.value.own
-        one, values = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-a"])
+            both.wait(timeout=HANG_S)
         with pytest.raises(QueueHeld) as second:
-            start(one, session, values=values).wait(timeout=HANG_S)
+            one.wait(timeout=HANG_S)
+        assert len(warm.fault_jobs(session.root / "pool", first.value.reason)) == 2 and first.value.own
     assert second.value.of_call and not second.value.own and "the call is broken" not in str(second.value)
 
 
@@ -1049,26 +1089,31 @@ def test_a_plan_whose_placement_hook_is_a_variable_runs_where_the_variable_names
 def test_a_worker_stopped_with_a_hung_job_does_not_hold_the_queue(
     tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The killed worker is marked ended and the next one takes over its claim: the job timed out, the other runs.
+    """The next worker takes over the claim of the stopped one: the hung job timed out, the other is answered.
 
-    The pool's record of the takeover gives the claim's age: it was not old enough to be taken over for its age.
+    The hung call is ended here as a worker's beater ends one past its time limit, so that no limit is set which a good
+    call on a busy host could pass too. The pool's record of the takeover gives the claim's age: below one renewal, so
+    the next worker did not wait for its second look at that age.
     """
     monkeypatch.setenv("SENSELAB_TEST_HANG", "hang")
-    hang_cap = 2 * HUNG.lease.stale_after_s  # past a takeover by age, so that one is seen as such
+    lease = HUNG.lease
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
         with PoolSession(HUNG, tmp_path / "session", tmp_path / "store") as session:
             placed, values = planned(TASK, HUNG, ["hang", "a"])
             run = start(placed, session, values=values)
-            assert run.wait(timeout=hang_cap).done
-            first, second = session.pool.substrate.handles
-            root = session.pool.pool
-            hung_call = root.in_flight(first.token)
-            [loss] = root.losses(hung_call["queue"], hung_call["ticket"])
-            assert loss["broke"][0]["age"] < HUNG.lease.stale_after_s
-            marked = [root.worker_ended(h.token) for h in (first, second)]
-            [hung, after] = [g for _, g in run.results()]
-    assert isinstance(hung, FaultRecord) and isinstance(after, Output)
-    assert (hung.type, hung.fault) == (TIMED_OUT, "resource") and after.outputs["value"] == "a"
-    assert first.process.returncode == -signal.SIGKILL and marked == [True, False]
-    ends = [(e.kind, e.job.element) for e in run.events() if e.job and e.kind in TERMINAL]
-    assert ends == [("failed", (0,)), ("finished", (1,))]
+            root, handles = session.pool.pool, session.pool.substrate.handles
+            until(lambda: any(root.in_flight(h.token) for h in handles), "no call began", poll_s=0.05, hang_s=HANG_S)
+            [hanging] = [h for h in handles if root.in_flight(h.token)]
+            held = root.in_flight(hanging.token)
+            expiry = expiry_payload(root.path, session.pool.settings.lease, held["queue"], held["ticket"], held["jobs"])
+            pool_expire(tmp_path, expiry)
+            hanging.process.kill()
+            assert run.wait(timeout=2 * lease.stale_after_s).done
+            [loss] = root.losses(held["queue"], held["ticket"])
+            assert loss["broke"][0]["age"] < lease.renew_fraction * lease.stale_after_s
+            assert root.worker_ended(hanging.token)
+            [timed_out, answered] = [g for _, g in run.results()]
+    assert isinstance(timed_out, FaultRecord) and (timed_out.type, timed_out.fault) == (TIMED_OUT, "resource")
+    assert isinstance(answered, Output) and answered.outputs["value"] == "a"
+    ends = {e.job.element: e.kind for e in run.events() if e.job and e.kind in TERMINAL}
+    assert ends == {(0,): "failed", (1,): "finished"} and run.status().holds == ()

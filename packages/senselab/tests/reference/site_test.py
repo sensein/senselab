@@ -628,6 +628,9 @@ def test_each_backend_row_says_whether_its_code_and_its_models_allow_commercial_
         assert "| Code: commercial use | Models: commercial use |" in page
         for backend in entry["backends"]:
             uses = {m["license"]["commercial_use"] for m in entry["models"] if backend["name"] in m["backends"]}
+            uses |= {
+                "unknown" if (c["license"] is None) else c["license"]["commercial_use"] for c in backend["companions"]
+            }
             row = _row(page, f"`{backend['name']}`")
             assert row[-1] == (", ".join(sorted(uses)) or "-"), (entry["name"], backend["name"])
 

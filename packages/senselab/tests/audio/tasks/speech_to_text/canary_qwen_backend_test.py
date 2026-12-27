@@ -18,6 +18,7 @@ from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
+from senselab_core.runtime.execution.workers import companions_init
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
@@ -32,6 +33,8 @@ HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, p
 PARAMS: dict[str, Any] = {"language": None, "timestamps": "word", "backend_params": {}}
 CANARY = next(b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "canary-qwen")
 COMMIT = "cd" * 20
+COMPANIONS = companions_init(CANARY)
+[TOKENIZER] = (c.model for c in CANARY.companions)
 
 
 def _tone(seconds: float = 1.0, rate: int = 16000, channels: int = 1, gain: float = 0.3) -> Audio:
@@ -180,7 +183,7 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 def test_staging_lays_both_pinned_snapshots_beside_each_other(tmp_path: Path) -> None:
     """The checkpoint and the tokenizer are each downloaded at their commit, and NeMo finds them in one directory."""
     snapshots = {}
-    for repo in (cq.MODEL_ID, cq.TOKENIZER["id"]):
+    for repo in (cq.MODEL_ID, TOKENIZER.id):
         directory = tmp_path / repo.replace("/", "--")
         directory.mkdir()
         for name in (*cq.CHECKPOINT_FILES, *cq.TOKENIZER_FILES):
@@ -195,12 +198,12 @@ def test_staging_lays_both_pinned_snapshots_beside_each_other(tmp_path: Path) ->
     target = tmp_path / "staged"
     target.mkdir()
     model = {"source": "hf", "id": cq.MODEL_ID, "identity": COMMIT}
-    assert cq.stage(model, cq.TOKENIZER, target, download) == target
-    assert [(r, v) for r, v, _ in calls] == [(cq.MODEL_ID, COMMIT), (cq.TOKENIZER["id"], cq.TOKENIZER["identity"])]
+    assert cq.stage(model, COMPANIONS["companions"][cq.TOKENIZER], target, download) == target
+    assert [(r, v) for r, v, _ in calls] == [(cq.MODEL_ID, COMMIT), (TOKENIZER.id, TOKENIZER.ref)]
     assert (target / "model.safetensors").read_text() == f"{cq.MODEL_ID}:model.safetensors"
     assert (target / "config.json").read_text() == f"{cq.MODEL_ID}:config.json"
-    assert (target / "tokenizer.json").read_text() == f"{cq.TOKENIZER['id']}:tokenizer.json"
-    assert (target / cq.BACKBONE_DIR / "config.json").read_text() == f"{cq.TOKENIZER['id']}:config.json"
+    assert (target / "tokenizer.json").read_text() == f"{TOKENIZER.id}:tokenizer.json"
+    assert (target / cq.BACKBONE_DIR / "config.json").read_text() == f"{TOKENIZER.id}:config.json"
     assert not (target / "generation_config.json").exists()
 
 
@@ -252,11 +255,16 @@ def test_the_model_loads_only_from_the_staged_directory(monkeypatch: pytest.Monk
             monkeypatch.setitem(sys.modules, name, module)
         pytest.importorskip("torch")
         state = cq.load(
-            {"model": {"source": "hf", "id": cq.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+            {
+                "model": {"source": "hf", "id": cq.MODEL_ID, "identity": COMMIT},
+                "device": "cpu",
+                "dtype": "float32",
+                **COMPANIONS,
+            }
         )
     assert order == [
         f"download {cq.MODEL_ID}@{COMMIT}",
-        f"download {cq.TOKENIZER['id']}@{cq.TOKENIZER['identity']}",
+        f"download {TOKENIZER.id}@{TOKENIZER.ref}",
         "from_pretrained offline=True",
         "eval",
     ]
@@ -278,10 +286,10 @@ def test_backend_serves_the_canary_qwen_model_and_declares_its_isolated_env() ->
     assert entry.license.expression == "CC-BY-4.0 AND Apache-2.0" and entry.license.commercial_use == "yes"
     assert entry.license.source.startswith(f"{cq.MODEL_ID} LICENSES at {entry.revision}")
     assert entry.license.verified["how"] == "manual" and not entry.license.gated
-    tokenizer = CATALOGUE.entry(cq.TOKENIZER["id"])
-    assert tokenizer.revision == cq.TOKENIZER["identity"] and tokenizer.tasks == () and tokenizer.backends == ()
+    tokenizer = CATALOGUE.entry(TOKENIZER.id)
+    assert tokenizer.tasks == () and tokenizer.backends == ()
     assert tokenizer.license.expression == "Apache-2.0" and tokenizer.license.source.startswith(
-        f"{cq.TOKENIZER['id']} LICENSE at {tokenizer.revision}"
+        f"{TOKENIZER.id} LICENSE at {tokenizer.revision}"
     )
     placed = resolve_execution(
         REGISTRY.spec("audio.speech_to_text"), entry, ExecutionProfile.load(), HOST, REGISTRY, CATALOGUE
