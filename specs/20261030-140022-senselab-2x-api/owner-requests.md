@@ -142,3 +142,7 @@ be a future enhancement. the voice dataset is bids-like."
 - On calls that switch between cameras: "for my zoom use case it's side by side, but any pipeline should consider
   switches including switches that are not because of speaker's voice but microphone picking up something", though call
   systems do this less than they did. So side by side comes first, and a switch is never taken as proof of who speaks.
+- On `video.localize_events` after its test (#883): "keep the tool as it is the baseline comparison" for a study of home
+  videos, and "also we need to do that with qwen-omni in harnessed mode with tools. that hasn't been implemented". So the
+  task ships, marked experimental and not for event times, and stays unchanged as the baseline; the harnessed mode, in
+  which the model moves through the video with tools, is built and compared with it on the same videos (#964, #966).
