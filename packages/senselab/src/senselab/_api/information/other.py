@@ -30,19 +30,19 @@ def _agreed(over: str, resolution: str) -> Output:
 _UNFIT = (
     "**With the default model the answers are not fit for event times.** An answer can show that something of the kind "
     "occurs, but many events are missed, repeats above all. In 54 public landscape clips, 31 % of 140 starts were "
-    "within 1 s (12 to 14 % by chance), about two events in five were missed and one answer in eight was made up; 44 "
-    "of the 54 clips got fewer answers than events. In 14 public upright clips, 23 of 42 starts were within 1 s (10 "
-    "to 12 by chance) and no answer was made up; in made-up upright clips most times were wrong by more than a second "
-    "at every size measured. In two public videos of 300 s, 4 of 16 starts were within 1 s. The model may have been "
-    "trained on the public clips ([#883](https://github.com/sensein/senselab/issues/883))."
+    "within a second (12 to 14 % by chance), about two events in five were missed and one answer in eight was made "
+    "up; 44 of the 54 clips got fewer answers than events. In 14 public upright clips, 23 of 42 starts were within a "
+    "second (10 to 12 by chance) and no answer was made up; in made-up upright clips most times were wrong by more "
+    "than a second at every size measured. In two public videos of five minutes, 4 of 16 starts were within a second. "
+    "The model may have been trained on the public clips ([#883](https://github.com/sensein/senselab/issues/883))."
 )
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
     "few seconds; the packaged rate and window length were not measured for this."
 )
 _REDUCE = (
-    "In made-up landscape clips of 7 and 14 s, far fewer starts were right at 960x540 than at 640x360; real clips "
-    "showed no difference. Reducing a larger video first avoids the former and sends fewer tokens: "
+    "In made-up landscape clips of 7 and 14 seconds, far fewer starts were right at 960x540 than at 640x360; real "
+    "clips showed no difference. Reducing a larger video first avoids the former and sends fewer tokens: "
     '`sl.video.standardize(video, profile="transient", resolution=640)`.'
 )
 
