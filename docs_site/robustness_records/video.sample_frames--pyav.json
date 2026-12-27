@@ -1,0 +1,100 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.sample_frames",
+    "backend": "pyav",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "3",
+        "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
+        "model_revision": null,
+        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "setting": "daf0e1a9bd4312669eeb03d32424638d4bb423b523053c7289dd14d43d73626d"
+    },
+    "commit": "dbfbda4f8ca0ee8f108da7c6c237bc6c702184d3",
+    "date": "2026-12-27",
+    "kind": "video",
+    "device": "cpu",
+    "inputs": {},
+    "seconds": 8.0,
+    "tried": [
+        {
+            "recording": "large_frames",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of histogram_distance",
+            "repeat": "same",
+            "missing": [
+                "histogram_distance"
+            ]
+        },
+        {
+            "recording": "meeting_room",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of histogram_distance",
+            "repeat": "same",
+            "missing": [
+                "histogram_distance"
+            ]
+        },
+        {
+            "recording": "no_sound",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of histogram_distance",
+            "repeat": "same",
+            "missing": [
+                "histogram_distance"
+            ]
+        },
+        {
+            "recording": "nobody",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of histogram_distance",
+            "repeat": "same",
+            "missing": [
+                "histogram_distance"
+            ]
+        },
+        {
+            "recording": "one_person",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "histogram_distance"
+            ]
+        },
+        {
+            "recording": "small_frames",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of histogram_distance",
+            "repeat": "same",
+            "missing": [
+                "histogram_distance"
+            ]
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of histogram_distance",
+            "repeat": "same",
+            "missing": [
+                "histogram_distance"
+            ]
+        }
+    ]
+}

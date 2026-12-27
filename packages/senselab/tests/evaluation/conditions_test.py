@@ -66,6 +66,31 @@ def test_a_long_sound_repeats_a_stretch_and_the_files_are_the_same_each_time(tmp
     assert long.make(tmp_path).read_bytes() == first
 
 
+def test_every_sound_file_has_the_same_bytes_whenever_it_is_made(tmp_path: Path) -> None:
+    """Whatever the format writes beside the sound, a time or a number for the stream; it is still read as before."""
+    for made in (
+        c for c in conditions("audio", SHORT) if c.name in ("clean", "wav_24_bit", "wav_float", "flac", "mp3", "ogg")
+    ):
+        first = made.make(tmp_path)
+        held, sound = first.read_bytes(), soundfile.read(first)[0]
+        again = made.make(tmp_path)
+        assert again.read_bytes() == held, made.name
+        assert sound.size == 32000 or made.name in ("mp3", "ogg")
+
+
+@pytest.mark.parametrize("name", ["wav_float", "ogg"])
+def test_what_changes_with_time_is_taken_out_of_a_file_without_touching_its_sound(tmp_path: Path, name: str) -> None:
+    """The time a float WAV was written and the serial number of an Ogg stream are 0."""
+    [made] = [c for c in conditions("audio", SHORT) if c.name == name]
+    data = made.make(tmp_path).read_bytes()
+    if name == "ogg":
+        pages = [i for i in range(len(data)) if data.startswith(b"OggS\0", i)]
+        assert len(pages) > 2 and all(data[i + 14 : i + 18] == bytes(4) for i in pages)
+    else:
+        assert data[data.index(b"PEAK") + 12 :][:4] == bytes(4)
+    assert numpy.abs(soundfile.read(tmp_path / f"{name}.{'ogg' if name == 'ogg' else 'wav'}")[0]).max() > 0.4
+
+
 def test_two_speakers_take_turns_and_overlap(tmp_path: Path) -> None:
     """The second voice is silent until just before the first one's turn ends."""
     changes = {"two_speakers": {"snr_db": None, "turn_s": 1, "overlap_s": 0.5, "duration_s": 2}}

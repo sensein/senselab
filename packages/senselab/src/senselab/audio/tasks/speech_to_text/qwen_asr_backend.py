@@ -6,7 +6,7 @@ from pydantic import Field
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, backend
 
-from senselab.audio.tasks.qwen_env import QWEN_ENV
+from senselab.audio.tasks.qwen_env import NAGISA, QWEN_ENV
 from senselab.audio.tasks.speech_to_text.qwen_asr import ALIGNER, LANGUAGES, MAX_NEW_TOKENS, MODEL_ID, WORKER_MODULE
 
 PASKETTI_WORD = "drivendata/pasketti-word"
@@ -38,6 +38,7 @@ class QwenAsrParams(BackendParams):
             model="Qwen/Qwen3-ForcedAligner-0.6B@c7cbfc2048c462b0d63a45797104fc9db3ad62b7",
             when={"timestamps": ("word", "segment")},
         ),
+        NAGISA,
     ),
     params=QwenAsrParams,
     worker=WORKER_MODULE,

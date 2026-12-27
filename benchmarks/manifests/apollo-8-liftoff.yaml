@@ -1,0 +1,22 @@
+format: data-manifest@2.0
+name: apollo-8-liftoff
+version: wikimedia-commons-2026-12
+license:
+  expression: LicenseRef-public-domain
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: false
+  gated: false
+  source: https://commons.wikimedia.org/wiki/File:Apollo_8_liftoff.ogg
+  verified: {date: '2026-12-27', how: manual}
+terms: >-
+  "This file is in the public domain in the United States because it was solely created by NASA. NASA copyright policy
+  states that 'NASA material is not protected by copyright unless noted'." (PD-USGov-NASA, on the page at `source`,
+  revision 1305204956). The page describes it as "The launch of Apollo 8 from T-0:15 to T+3:00", 1968: a man counting
+  down, and the crew and the ground talking over the noise of the rocket and of the radio, as 132 seconds of 16 kHz mono
+  Ogg Vorbis. NASA's logos and insignia are restricted (14 CFR 1221) and are not part of it.
+files:
+- path: Apollo_8_liftoff.ogg
+  url: https://upload.wikimedia.org/wikipedia/commons/5/55/Apollo_8_liftoff.ogg
+  sha256: 57794d8ccfc82eae193e0473ea20a9ef98582773ee18147fa161326db2463139
+  size: 743512

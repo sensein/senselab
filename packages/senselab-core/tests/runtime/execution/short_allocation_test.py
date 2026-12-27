@@ -201,7 +201,7 @@ def test_a_worker_that_died_in_a_call_is_named_when_the_time_is_short(
 
 @pytest.mark.usefixtures("found_by_workers")
 def test_an_outcome_a_worker_left_is_waited_for(tmp_path: Path) -> None:
-    """The last worker stored an outcome the run does not have yet: the run waits for it, then ends."""
+    """The last worker stored an outcome that the run does not have: the run waits for it, but not without an end."""
     profile, end = _profile(), time.time() + 10 * REQUEST_S
     late: list[bool] = []
     workers = HostWorkers(profile, job=_ending(end), clock=lambda: end - 600 if late else end - 5 * REQUEST_S)
@@ -217,9 +217,14 @@ def test_an_outcome_a_worker_left_is_waited_for(tmp_path: Path) -> None:
         for handle in workers.live():
             handle.process.kill()
         until(lambda: not workers.live(), "the worker did not end", poll_s=0.05)
-        assert session.stalled(HANG_S, HANG_S, {key: "cpu"}, ())
-        with pytest.raises(AllocationTooShort):
-            session.stalled(HANG_S, HANG_S, {"another": "cpu"}, ())
+        quiet_s = profile.pool.poll_s
+        session.stalled(quiet_s, HANG_S, {key: "cpu"}, ())
+        assert not session.stalled(quiet_s, HANG_S, {key: "cpu"}, ())
+        with pytest.raises(AllocationTooShort, match="1 outcome.* did not reach this run"):
+            session.stalled(profile.lease.stale_after_s, HANG_S, {key: "cpu"}, ())
+        with pytest.raises(AllocationTooShort) as caught:
+            session.stalled(quiet_s, HANG_S, {"another": "cpu"}, ())
+        assert "outcome" not in str(caught.value)
 
 
 @pytest.mark.usefixtures("found_by_workers")

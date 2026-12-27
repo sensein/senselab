@@ -1,0 +1,20 @@
+format: data-manifest@2.0
+name: hurricane-erin-from-orbit
+version: jsc2025m000148
+license:
+  expression: LicenseRef-public-domain
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: false
+  gated: false
+  source: https://www.nasa.gov/nasa-brand-center/images-and-media/
+  verified: {date: '2026-12-26', how: manual}
+terms: >-
+  "Hurricane Erin Seen From International Space Station", NASA, jsc2025m000148, not subject to copyright in the United
+  States under NASA's media guidelines: three minutes of clouds and sea from orbit with parts of the station
+  (320x180, 15 frames a second), nobody in view, with a sound track that is silent.
+files:
+- path: hurricane-erin.mp4
+  url: https://images-assets.nasa.gov/video/jsc2025m000148-Hurricane_Erin_Seen_From_International_Space_Station/jsc2025m000148-Hurricane_Erin_Seen_From_International_Space_Station~mobile.mp4
+  sha256: e2b6f61fdd5289c305a502f2c1d1e750ca6b7d2aa4c0bb2057e5ac3fe64bc92b
+  size: 8141611
