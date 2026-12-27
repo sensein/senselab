@@ -85,6 +85,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.face_landmarks.api",
     "senselab.video.tasks.face_landmarks.mediapipe_backend",
     "senselab.video.tasks.gaze",
+    "senselab.video.tasks.face_embeddings.api",
+    "senselab.video.tasks.face_embeddings.sface_backend",
     "senselab.video.tasks.facial_affect.api",
     "senselab.video.tasks.facial_affect.pyfeat_backend",
     "senselab.labels.tasks.membership",

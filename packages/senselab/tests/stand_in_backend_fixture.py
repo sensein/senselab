@@ -1,15 +1,17 @@
 """A model-free host backend of every task: each output is a sample of its declared type, and what it read is kept.
 
 A backend's `StandIn` params name the task it stands in for, so one module serves every task of the registry the
-runtime reads. A `like` output is the input it is like.
+runtime reads. A `like` output is the input it is like. Outputs of the same rows (`TaskSpec.same_rows`) have as many.
 """
 
 from pathlib import Path
 from typing import Any
 
+import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import BackendParams, TaskSpec, kernel_types, list_item
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import EmbeddingRows, Intervals
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
 from senselab_core.testing.contracts import WIRE_INPUTS
 from senselab_core.testing.values import samples_of
@@ -48,10 +50,23 @@ def _sample(kind: str, port: str, params: dict[str, Any]) -> object:
     return samples_of(cls)[-1]
 
 
+def _length(value: Any) -> int:  # noqa: ANN401 - the wire form of an `Intervals`
+    held = from_wire_form(value)
+    assert isinstance(held, Intervals)
+    return len(held.start_ns)
+
+
 def outputs_of(spec: TaskSpec, inputs: dict[str, Any], params: dict[str, Any]) -> dict[str, object]:
     """Return a value of each declared output port of `spec`."""
     like = {o: inputs[p] for o, p in spec.like.items() if spec.outputs[o] == spec.inputs[p] != "Video"}
-    return {p: like[p] if p in like else _sample(kind, p, params) for p, kind in spec.outputs.items()}
+    made = {p: like[p] if p in like else _sample(kind, p, params) for p, kind in spec.outputs.items()}
+    counts = [_length(made[p]) for p in spec.same_rows or () if spec.outputs[p] == "Intervals"]
+    for port in spec.same_rows or ():
+        value = made[port]
+        if counts and isinstance(value, EmbeddingRows):
+            vectors = numpy.repeat(value.vectors[:1], counts[0], axis=0)
+            made[port] = EmbeddingRows(vectors=vectors, missing=value.missing[:1] * counts[0], space=value.space)
+    return made
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG001 - a worker handle

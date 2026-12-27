@@ -23,11 +23,9 @@ from senselab_core.kernel.declare import (
     DeclaredParams,
     DuplicateDeclaration,
     Env,
-    Fixed,
     InconsistentInputs,
     InputsAgree,
     NonCanonicalParams,
-    Offers,
     ParamsOrdered,
     Registry,
     RetiredTask,
@@ -44,6 +42,7 @@ from senselab_core.kernel.declare import (
     task,
 )
 from senselab_core.kernel.identity import CallIdentity, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
+from senselab_core.kernel.offers import Fixed, Offers
 from senselab_core.kernel.results import Annotation, Embedding, Metric, TextSpans
 from senselab_core.kernel.schemas import SCHEMA_DIALECT, json_schema
 from senselab_core.kernel.signals import Audio, RegularSeries, Text
@@ -130,6 +129,16 @@ def test_ports_of_the_same_rows_are_two_or_more_outputs_with_rows() -> None:
     for wrong in (("faces",), ("faces", "note"), ("faces", "other")):
         with pytest.raises(ValidationError, match="same_rows"):
             _task(outputs=outputs, same_rows=wrong)
+
+
+@pytest.mark.logic
+def test_a_task_that_gives_rows_and_embeddings_says_whether_they_are_of_the_same_things() -> None:
+    """Left out, it is refused with what to write; a task of only one of the two need not say."""
+    outputs = {"faces": "Intervals", "embeddings": "EmbeddingRows"}
+    with pytest.raises(ValidationError, match=r"t\.measure: .*'faces', 'embeddings'.*same_rows=\(\)"):
+        _task(outputs=outputs)
+    assert _task(outputs=outputs, same_rows=()).same_rows == ()
+    assert [_task(outputs={p: k}).same_rows for p, k in outputs.items()] == [None, None]
 
 
 @pytest.mark.logic
