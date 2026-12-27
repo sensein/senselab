@@ -9,19 +9,17 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import numpy
 import pytest
 import stand_in_backend_fixture as stand_in
 from pydantic import create_model
 from senselab._api.call import ApiError, callable_names
 from senselab._api.facade import plan_map
 from senselab._api.packaged import register
-from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec, list_item
 from senselab_core.kernel.signals import PlainText
-from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime.call import Packaged, bind_input, takes, use_packaged
+from senselab_core.kernel.wire import from_wire_form, json_form
+from senselab_core.runtime.call import Packaged, takes, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.results import Output, ResultSet
@@ -145,17 +143,6 @@ def _inputs(task: TaskSpec, item: str) -> dict[str, Any]:
     return {port: held(value) for port, value in made["inputs"].items()}
 
 
-def _listed(value: Any) -> Any:  # noqa: ANN401 - a kernel value, or part of its wire form
-    """Return the JSON of a value's wire form: its arrays as lists."""
-    if isinstance(value, Frozen):
-        return _listed(wire_form(value))
-    if isinstance(value, numpy.ndarray):
-        return value.tolist()
-    if isinstance(value, Mapping):
-        return {k: _listed(v) for k, v in value.items()}
-    return [_listed(v) for v in value] if isinstance(value, list | tuple) else value
-
-
 @pytest.mark.contract
 @by_task
 def test_every_declared_task_is_called_directly_with_inputs_of_its_declared_types(task: TaskSpec) -> None:
@@ -244,8 +231,8 @@ def test_a_list_with_an_absent_member_runs_and_is_reused_every_time(task: TaskSp
 
 @pytest.mark.contract
 @by_listed_task
-def test_a_run_over_wire_forms_is_resumed_and_one_over_kernel_values_is_not(task: TaskSpec) -> None:
-    """A run over JSON wire forms has the results of a call on the values they hold, and is read again from disk."""
+def test_a_run_over_json_forms_is_resumed_and_one_over_kernel_values_is_not(task: TaskSpec) -> None:
+    """A run over the JSON forms of values has the results of a call on those values, and is read again from disk."""
     configured, current = _configured(task), sl._api.facade.session()  # noqa: SLF001
 
     def ran(item: str, form: Callable[[Any], Any]) -> tuple[str, Any]:
@@ -255,12 +242,10 @@ def test_a_run_over_wire_forms_is_resumed_and_one_over_kernel_values_is_not(task
         run.wait()
         return placed.hash, [output.entries for _, output in run.results() if isinstance(output, Output)]
 
-    wired, entries = ran("wired", _listed)
-    forms = {port: _listed(value) for port, value in _inputs(task, "wired").items()}
-    given = {port: bind_input(port, task.inputs[port], form)[1] for port, form in forms.items()}
-    assert [configured(**given).entry] == [e for held in entries for e in set(held.values())]
+    wired, entries = ran("wired", json_form)
+    assert [configured(**_inputs(task, "wired")).entry] == [e for held in entries for e in set(held.values())]
     assert [o.entries for _, o in sl.resume(wired) if isinstance(o, Output)] == entries
-    with pytest.raises(InputsUnavailable, match="`wire_form` with its arrays as lists"):
+    with pytest.raises(InputsUnavailable, match="`json_form` of each value"):
         sl.resume(ran("held", lambda value: value)[0])
 
 

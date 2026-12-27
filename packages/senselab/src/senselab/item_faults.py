@@ -1,6 +1,9 @@
 """Injected per-item faults and audio checks shared by the isolated backends; imports numpy and `senselab_worker`."""
 
+import hashlib
+import importlib.util
 from collections.abc import Callable, Collection, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy
@@ -136,6 +139,23 @@ def init_companion(init: Mapping[str, Any], role: str, who: str) -> Mapping[str,
     if not found or pin is None or not pin.fullmatch(str(found.get("identity"))):
         raise ValueError(f"{who} loads its {role} from the pinned companion init names, got {found!r}")
     return {"id": str(found["id"]), "identity": str(found["identity"])}
+
+
+def check_packaged(companion: Mapping[str, str]) -> None:
+    """Raise unless the installed file that `companion` (`init_companion`) names is the pinned one, importing nothing.
+
+    Raises:
+        ValueError: no installed package holds the file, or its sha256 is another; the message names both digests.
+    """
+    package, _, inside = companion["id"].partition("/")[2].partition("/")
+    spec = importlib.util.find_spec(package)
+    folders = [] if spec is None else spec.submodule_search_locations or []
+    path = next((path for folder in folders if (path := Path(folder, inside)).is_file()), None)
+    if path is None:
+        raise ValueError(f"no installed package holds {companion['id']}")
+    found = hashlib.sha256(path.read_bytes()).hexdigest()
+    if found != companion["identity"]:
+        raise ValueError(f"{path.name} has sha256 {found}, not the pinned {companion['identity']}")
 
 
 def max_new_tokens_params(given: Mapping[str, Any], default: int) -> dict[str, Any]:

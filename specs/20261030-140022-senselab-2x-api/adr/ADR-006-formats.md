@@ -874,3 +874,27 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `execution-context@4.1`, `placement@4.1` and `plan-fragment@12.1` add `companions`, the models a backend loads by itself, by
   role. It is null when the document does not say, as in one written before, and empty when there were none.
 - A model reference has a fourth source, `package:<name>==<version>/<path>#sha256=<64 hex>`, a file of an installed package.
+
+## Amendment 2026-12-27: the JSON form of a value keeps each array's number type (#978)
+
+- `kernel.wire.json_form` writes a value, its wire form or a list of them as JSON: the wire form with each array as
+  `{"dtype", "shape", "values"}`. `dtype` is numpy's notation, always little-endian (`<f4`); `values` is flat, in C
+  order; NaN and the infinities, which JSON lacks, are the texts `NaN`, `Infinity` and `-Infinity`. It reads back as a
+  value of the same content identity, so a stored result given to a run as a value or as JSON is one input.
+- Every field that holds an array reads this form, checked: a value that is not of the dtype, does not fit it or does
+  not fill the shape is refused. The JSON Schema of an array field admits it beside the nested list.
+- A bare list is still read as numpy reads it (64-bit) and keyed as that value. senselab writes none.
+- A signal's form is read by its tag at a port that names its type, which used to refuse the tag.
+- A list broadcast into a pipeline as JSON is bound as its values when it holds an array in this form. Any other JSON
+  list there keeps its key as one JSON value (#936), so a list of forms without arrays, such as transcripts, does not
+  have the key of the values.
+- Cost, measured on float32: 5.2 bytes of compact JSON per byte of the array, 6.7 in a run directory's indented
+  `inputs` file; about 0.35 s to write and 0.3 s to read per million numbers. Above about a million numbers a signal or
+  a video is better given as its file, and any other value by a pipeline that also holds the task that makes it.
+- A form is refused when its shape is not a list of non-negative integers, when an integer is not exact in its float
+  dtype, when a finite number is beyond the dtype's range, or when
+  a text ends in a NUL, which numpy drops. A decimal fraction is read as the nearest number.
+- No wire format or content digest changes, nor the key of a value, a path or a bare list. Two kinds of input get new
+  keys: the evaluation scores of `Trials` whose arrays are not 64-bit, which the scorer gave as bare lists; and a JSON
+  list given to a `list[json]` port that holds a mapping of exactly the keys `dtype`, `shape` and `values`, which is
+  now bound as its values.

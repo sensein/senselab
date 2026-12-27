@@ -26,6 +26,7 @@ from senselab_core.runtime.execution.portable import (
     records,
     stored_context,
 )
+from senselab_core.runtime.execution.results import LeftOut
 
 SHOWN = 12
 """The characters of a digest a lineage prints."""
@@ -64,7 +65,8 @@ class EntryNode:
     `run` is the `plan:<hash>` address of the run whose execution made it and `attempt` its attempt; `node` and
     `element` are its job's in that plan. `inputs` is what was read for the result asked about, by port, in position
     order, what a port dropped after what it kept. `first_inputs` is None, or, where the entry was served to a job that
-    read something else of equal content, what the execution that made it read.
+    read something else of equal content, what the execution that made it read. `left_out` is each list the job it was
+    given to read nothing of, when that job runs for a group.
     """
 
     stored: Stored
@@ -78,6 +80,7 @@ class EntryNode:
     ended: datetime
     inputs: tuple[Edge, ...] = ()
     first_inputs: tuple[Edge, ...] | None = None
+    left_out: tuple[LeftOut, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -143,6 +146,7 @@ class Lineage:
             if isinstance(node, EntryNode):
                 lines.append(f"{numbers[index]}. {_made(node)}")
                 lines += [f"   {self._edge(e, numbers)}" for e in node.inputs]
+                lines += [f"   {gone.port}: {gone}" for gone in node.left_out]
                 if node.first_inputs is not None:
                     lines.append("   the same content was first made from:")
                     lines += [f"     {self._edge(e, numbers)}" for e in node.first_inputs]
@@ -209,6 +213,9 @@ class Step(Protocol):
     def reads(self) -> Sequence[Followed]:
         """Return each value the job read, in the order an entry records them."""
 
+    def left_out(self) -> Sequence[LeftOut]:
+        """Return each list of the job's group it read nothing of."""
+
 
 @dataclass(frozen=True)
 class GivenToCall:
@@ -219,6 +226,10 @@ class GivenToCall:
     def reads(self) -> Sequence[Followed]:
         """Return each input, none of which a job of the call gave."""
         return [(read, None, "a value given to the call") for read in self.given]
+
+    def left_out(self) -> Sequence[LeftOut]:
+        """Return nothing: a call has no group."""
+        return ()
 
 
 def ancestry(context: ReadContext, result: Stored, step: Step | None = None) -> Lineage:
@@ -284,6 +295,8 @@ class _Walk:
         if found not in self.entries:
             self.entries[found] = _entry(self.context, found)
         node, recorded = self.entries[found]
+        if isinstance(node, EntryNode) and step is not None:
+            node = replace(node, left_out=tuple(step.left_out()))
         self.nodes.append(node)
         if isinstance(node, EntryNode):
             first: list[Followed] = [(read, None, None) for read in recorded]

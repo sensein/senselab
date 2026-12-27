@@ -1,0 +1,21 @@
+format: data-manifest@2.0
+name: samromur-children
+version: hf-6bb44ee982da
+license:
+  expression: CC-BY-4.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://huggingface.co/datasets/language-and-voice-lab/samromur_children
+  verified: {date: '2026-12-26', how: manual}
+terms: >-
+  The development recordings of "Samrómur Children Icelandic Speech 1.0", Language and Voice Laboratory, Reykjavík
+  University, CC BY 4.0 with attribution: children of 4 to 17 years reading Icelandic sentences aloud (16 kHz FLAC).
+  Its card asks every user not to try to find out who a speaker is, so nothing that compares or groups speakers
+  runs on it.
+files:
+- path: dev.tar.gz
+  url: https://huggingface.co/datasets/language-and-voice-lab/samromur_children/resolve/6bb44ee982da842051e42e1bbe8f81c3ffd04daf/corpus/speech/dev.tar.gz
+  sha256: 6ac2f303f13865b83c575ad30dc7478119791e53a5c1229451edef697bd65273
+  size: 97904092

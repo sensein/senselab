@@ -2452,16 +2452,23 @@ gaze and head angles do not read the action units. Two runs of one env on one H1
   - No opt-out was found in the package.
   - 0.10.33 has no wheel for Linux on aarch64. The requirement leaves it out there, and the worker refuses to load, as it
     does with any other release.
-- `pyfeat` takes `torchcodec` 0.17.0 in PyTorch's CPU build, by URL on Linux. `py-feat` imports `torchcodec` when it is
-  imported, and the worker never decodes with it. The wheels were read on 2026-12-26 (cp312, Linux):
-  - PyPI's x86_64 wheels from 0.14.0, 1.0.0 included, link CUDA 13 (`libcudart.so.13`, `libnvrtc.so.13`); so do its aarch64
-    wheels of 0.11.1 to 0.13.0. The lock's `torch` 2.11.0 comes from the `cu128` index. With 1.0.0, `import feat` failed on
-    a cluster node.
-  - PyPI's x86_64 wheels of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's shared libraries when it is imported
-    and raises without them. The `cu128` index has nothing after 0.11.1.
-  - The CPU build of 0.17.0 links no CUDA on x86_64 or aarch64, and imports without FFmpeg. The macOS wheel, whose Python
-    files are the same version, was imported with FFmpeg's libraries refused.
-  - TorchCodec's compatibility table gives 0.17 for `torch` 2.11 and later.
+- `pyfeat` leaves out `torchcodec`. `py-feat` 2.1.5 imports `VideoDecoder` from it at the top of `feat/data.py` and
+  `feat/utils/io.py`, which `feat.detector_v2` loads, and uses it only to open a video file. The worker reads videos with
+  `av`, so it puts an empty module in its place (`senselab.stand_ins`, as `maai` does). The module has a `__spec__`: without one,
+  `importlib.util.find_spec("torchcodec")` raises `ValueError`.
+  - No wheel read on 2026-12-26 and 2026-12-27 fits every computer. PyPI's x86_64 wheels from 0.14.0 link CUDA 13, and the lock's
+    `torch` 2.11.0 comes from the `cu128` index. Those of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's libraries
+    when it is imported and raises without them.
+  - The CPU build of 0.17.0, used before, links no CUDA and imports without FFmpeg. Its `libtorchcodec_image.so` needs
+    `std::stringbuf::str() &&`, which libstdc++ has since GCC 11. Rocky Linux 8.10 has the one of GCC 8, so `import feat` failed on its
+    CPU nodes. On a GPU it loaded, since `libtorch.so` of the `cu128` build exports the symbol; that of the CPU build does not.
+  - The other envs with a `torchcodec`, tried on Rocky Linux 8.10: `pyannote`'s (0.17.0 from PyPI) does not load there either, for CPU or
+    `cu128`. `pyannote.audio` catches that, warns, and only cannot open files; the worker gives it the samples. Those of `vllm-server` and
+    `vllm-video` load beside the CUDA build of `torch` that they run on.
+  - The values were compared on ORCD (jobs 34804472 and 34804473) over 70 rows of the drawn call and a repository video. With and without
+    `torchcodec` they were equal, on a CPU and on an H100. Between the CPU and the H100, with the same faces found, the largest
+    differences were 0.657 degrees in gaze (`gaze_yaw`; median 0.01), 0.024 degrees in head pose, 0.021 in an action unit (`AU10`; the next was
+    0.0022), 0.0019 in `valence`, 0.0010 in an emotion, 0.0017 in the face's score and 3e-5 of the tile in a box.
 
 ## packages/senselab/tests/video/facial_rotated_env_test.py
 
@@ -2500,7 +2507,7 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
 - Run on ORCD at `8976c6d5` (jobs 34784865 to 34784869): 111 offline runs answered and were held, with no contact; online, 95 with none
   and 16 with `huggingface.co` alone, of which the four vLLM servers stopped. The kept traces were read again with the parser that
   settles a second connect, with the same result. `pyfeat` on the CPU did not load: the `torchcodec` wheel of its environment needs a
-  newer libstdc++ than Rocky Linux 8 has.
+  newer libstdc++ than Rocky Linux 8 has. Without `torchcodec` it was run alone on a CPU (job 34806318): no contact, offline or online.
 - MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
   `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.
 - `HOLD_S`, 130 s: two periods of OpenTelemetry's 60 s, and some more. Offline only, since no known timer depends on the Hub being
@@ -2662,13 +2669,24 @@ A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames gi
 1.2 times the size of the values is the room a growing `array` may take: CPython adds a sixteenth when it grows, and the rest is
 spare. A list of floats for each row takes 4.1 times.
 
+## benchmarks/exit/orcd/lib.sh
+
+`orcd_ffmpeg_links` links FFmpeg's libraries of `FFMPEG_LIB` and what they need, not the folder itself. A conda folder also has a
+libstdc++ newer than the system's. First in `LD_LIBRARY_PATH`, it hid that `pyfeat` did not start on a CPU node: on Rocky Linux 8.10 the
+old env's `torchcodec` loaded with the whole folder, and failed without it and with the links. 1.x's `torchcodec` 0.11.1 reads an audio
+file with the links and fails without them; the samples are the same with the links and with the folder. `step-parity.sh`
+passed with the links on a CPU (job 34809535: embeddings, and 16 to 8 kHz). A library that `ldd` does not
+find ends the step at once, since 1.x would only fail later. Folders below `FFMPEG_LIB` are not read: conda's Python has other FFmpeg
+copies there, in the wheels of `av` and others.
+
 ## benchmarks/exit/orcd/step-facial-analysis.sh
 
 1.x runs with certifi's root certificates in `SSL_CERT_FILE`, for its process alone: it downloads the landmarker with
 `urllib`, and uv's CPython found no roots on a cluster node (`CERTIFICATE_VERIFY_FAILED`). The workers of this package
 download through `huggingface_hub`, which brings its own. 1.x's `pyfeat` lock holds `torchcodec` 0.17.0 from PyPI, which
-links CUDA 13 beside a `cu128` torch, so the step replaces it in 1.x's env with the CPU build of the same version. 1.x
-does not decode with it either. 1.x's installer takes `torch` 2.11.0 from the index of the host's CUDA and `torchvision`
+links CUDA 13 beside a `cu128` torch. Its CPU build, used before, needs a newer libstdc++ than Rocky Linux 8 has, which the whole
+`FFMPEG_LIB` folder gave. 1.x does not decode with it either, so the step puts an empty package in its place.
+1.x's installer takes `torch` 2.11.0 from the index of the host's CUDA and `torchvision`
 0.26.0 from PyPI, which is the `cu130` build: on a CPU node `import feat` failed with "operator torchvision::nms does
 not exist". The step replaces it with the same version built for the installed `torch`, whose local version names the
 index (`cpu`, `cu126`, `cu128` and `cu130` all hold both). Before the tests it imports what 1.x's affect worker imports
@@ -2710,13 +2728,13 @@ libraries only, as `env-lock/av` does: the three envs hold the same `av` 19.1.0 
 
 ### permissive-other
 
-`MIT-open-group`, `HPND`, `HPND-sell-variant`, `IJG`, `libpng-2.0` and `libtiff` join it for libraries that the OpenCV,
-Pillow and torchcodec wheels bundle. They are notice-only licenses. The three published distributions do not allow this set.
+`MIT-open-group`, `HPND`, `HPND-sell-variant`, `IJG`, `libpng-2.0` and `libtiff` join it for libraries that the OpenCV
+and Pillow wheels bundle. They are notice-only licenses. The three published distributions do not allow this set.
 
 ### bundled_libraries
 
 The records of 2026-12-26 cover every library that `check_licenses.py --site` found in the three envs on Linux x86_64.
-torchcodec's are those of its CPU wheel.
+`pyfeat` has no `torchcodec` since #1021, so those of its CPU wheel are gone.
 
 - Each names the text that was read: the license file in the wheel, or the library's own repository when the wheel has none
   for it. The repository was read at its main branch unless the URL names a tag, so it may differ from the bundled version.
@@ -3524,6 +3542,69 @@ Differences from 1.x's `cluster_identities`:
 
 The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.
 
+## scripts/data/robustness_records.yaml
+
+What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on" page (#914).
+
+### gpu_hours
+
+A hard stop, not a budget to use. The estimate for all 29 tools that use a GPU is about 3.5 h, and 7 h if every tool that was not measured takes twice as long; it stops there. The minutes per tool, with both passes over the recordings, loading and starting included, on an H100 on 2026-12-27:
+
+- Measured with the script: `audio.speech_to_text` with Whisper turbo 8.0, `text.pii_spans` on vLLM 5.2.
+- From one pass as the maker of another tool's input, times 3.3 (the two tools above took 3.5 and 3.1 times their one pass): Qwen3-ASR 4.3, the pyannote diarizer 3.4, Sortformer 3.8, the ECAPA embeddings 2.5, the AST classifier 1.9, the sentiment classifier 1.
+- From one earlier call on 4 to 6 short items, times 12 for a model in the worker and 5 for a server or a large model that is mostly loading (Whisper turbo took 12 times such a call, `text.pii_spans` 2 times): Canary-Qwen 22, `video.describe_scene` 12 and 9, `video.facial_affect` 11, `video.localize_events` on vLLM 9, `text.dialogue_acts` 8, brouhaha 8, CrisperWhisper 6.5, the three aligners 2 to 3 each, the emotion classifier, the wav2vec2 embeddings and the smaller V-JEPA 2 each, SepFormer 1.5.
+- From the 49 s a window in the derivation of its settings: `video.localize_events` on `glimmer` 25.
+- Without a measurement, by likeness: `text.pii_spans` in the worker 10, the Pasketti recognizer 4.5, the Whisper embeddings and the larger V-JEPA 4 each, `video.standardize` on `nvenc` 3.
+- Beside the tools: making the inputs 15, and building the envs that are not there yet about 15.
+
+### tool_s
+
+A worker takes no work when its Slurm job has less time left than one call may take, 900 s. Nothing that is answered then is kept, and no tool is started that could run into it: one is started only when this many seconds are left before that. The slowest tool is estimated at 25 minutes and making all inputs took 11; 45 minutes is nearly twice the first.
+
+### heartbeat_s
+
+A run that is killed loses at most this much of its time from the count, and runs beside each other pass the stop by at most this much each. 30 s of a run that takes minutes is under a tenth, and one small file per 30 s is nothing to a shared disk.
+
+### unstated_licenses
+
+A model whose authors state no license may not be used, so it is not run. A license for research alone, or with conditions, is stated and allows this test.
+
+### for_children
+
+The card of the children's recordings asks every user not to try to find out who a speaker is. A tool may therefore have them only when its task, and the task of every tool that makes one of its inputs, is named here: tasks about sounds, words and signals. The list is of what is allowed, so that a new task is given none by default.
+
+### not_for_children
+
+The other tasks tried on sound: those that tell speakers apart, take or give an embedding of a voice, or read the turns of a diarizer. It decides nothing. It is there so that a test fails for a new task until somebody has put it in one of the lists.
+
+### params
+
+nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
+
+### memory_faults
+
+The names the pool, PyTorch and vLLM give a lack of memory. A tool on a GPU that ends with one was too large for that GPU, which is no error in it.
+
+### notes
+
+A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it.
+
+### recordings
+
+Beside the generated ones, one real recording for each condition that a recipe imitates worst: a far microphone in a room with several people (AMI), speech in loud noise and on a radio channel (Apollo 8), children, people seen from afar and from the side (AMI's corner camera), a face near the camera with sound, and a scene with nobody in it. The frames of each video were looked at before it was described. All licenses allow the use and are in the manifests. Children's recordings are kept more strictly than their license asks: only the status leaves the machine that ran them (`status_only`). Three clips are enough to see whether a tool runs. The texts are written for this: the lengths (0, 1, 9 and 20 000 words) go from nothing to more than any model here reads at once, and the invented person holds each kind of identifier once.
+
+### producers
+
+The default backend and model of a task makes the inputs of the others, as it would in a pipeline; a video is cut into windows by a backend of its own. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one; a tool that takes a list of embeddings gets both.
+
+### types
+
+What a pipeline would most often give: words of a transcript, turns of a diarization, sentiment of a text.
+
+### ports
+
+Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. A key can name one backend of the task, as `signal.crop--pyav.spans`. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, events, turns with a measurement of each, a series in units that can be converted, a recording of one irregular group, measurements with more than one row, and one result for each of several pieces of a recording. A run of all tools on a CPU showed which of them refuse every recording, or give nothing, for want of these. `signal.synchronize` is given one series twice, as a filtered one hardly correlates with it; it still refuses most recordings, since a voice is too periodic for one best lag.
+
 ## packages/senselab/src/senselab/data/catalogue.yaml (#868)
 
 The Libri-light CPC encoder has an entry of its own. Until now its missing license was joined to the records of both MaAI
@@ -3543,12 +3624,22 @@ model which released earlier", and names no training data. The weights of the pa
 https://huggingface.co/ChiTu/FCPE, CC BY-NC-SA 4.0) are a later model, trained on speech and singing made again from M4Singer
 (CC BY-NC-SA 4.0) and VCTK (CC BY 4.0). Whether the bundled model saw the same sets is not known.
 
+nagisa's model is in the `nagisa` wheel that the `qwen-asr` env installs, and has the same kind of id. The wheel and the
+repository (https://github.com/taishi-i/nagisa, read 2026-12-27) are MIT. The README tells how to train a model of one's own
+and names no training data for this one.
+
 ## Companion models of a backend (#868)
 
 `companions` of a backend is the one place that holds a companion's commit. The worker got it from a constant of its own
 before, and only a test held that constant to the catalogue, so nothing outside the worker knew of the model.
 
-A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE is of the last kind: a backend of a task
+nagisa's model splits Japanese text into words, so another one gives other words to place. The `qwen_asr` library imports the
+package at its start, and the package loads the model then, for every language. So it is a companion of `qwen-aligner` and of
+`qwen-asr` with no `when`, and all keys of the two backends moved (2026-12-27). The two workers check the file's sha256 before
+that import. The dictionary beside it, `nagisa_v001.dict`, and the library's Korean word list, `korean_dict_jieba.dict`, are
+data of the packages, whose versions the env's lock fixes.
+
+A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE and nagisa are of the last kind. A backend of a task
 with no model may have companions too. A test holds the version in the reference to the env's lock.
 
 `when` names params because a result must not name a model that did not run: Qwen's aligner is not run with
@@ -3565,6 +3656,10 @@ The companions are also in the execution context of a result (`execution-context
 (`placement@4.1`), and not in the context's fingerprint. A record made before holds None there, which the lineage says as
 "companion models not recorded"; an empty one says that there were none.
 
+A plan whose placement names other companions than its backend now loads does not run (`placement_of_record`). The backend's
+version need not have changed, and the results would name a model that the plan's own record and its licenses lack. Planned
+again over the same store, it computes only what moved.
+
 `packages/senselab/tests/companion_models_test.py` refuses a commit, a digest or a URL of weights written in a worker's
 source, and a repo or revision given to a library's loader other than from init. It reads the sources each env gets and what
 a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.
@@ -3575,7 +3670,8 @@ file and go on without it: offline that leaves nothing behind. The home itself i
 an earlier run had already put the file.
 
 A weights file that the offline run makes too is no fetch: it was unpacked or converted from a declared model, as NeMo does
-with its `.nemo` archives. Such files are matched by name, so an online fetch of the same name would pass.
+with its `.nemo` archives. Such files are matched by name, so an online fetch of the same name would pass; the report says
+so.
 
 Weights are not always known by their suffix: spaCy keeps them in files named `model`. So the check also lists each other
 file of `LARGE_BYTES` (100 kB) or more that is no code, library, font, certificate or package metadata. The smallest file of
@@ -3607,3 +3703,33 @@ pixels for the model. A picture that could not be read is `unreadable`, and a tu
 
 `embedding-rows@1` compares its `vectors` within `embedding`, as the `vector` of `embedding@1`, and `missing` and `space`
 exactly. It holds content when a vector has a number. `source`, `row` and `absent_source` of `embedding-groups@2` are places and are exact, as is `absent_cause`.
+
+## packages/senselab/src/senselab/audio/tasks/speech_to_text/token_confidence.py (#1028)
+
+`drop_encoder_attentions`: transformers has one flag, `output_attentions`, for the decoder's cross-attentions, from which
+word times are read, and for the encoder's own, which nothing reads. `generate` forces it on for word times and keeps the
+encoder's of each pass: 32 layers of 20 heads over 1500 x 1500 positions, 5.36 GiB in float32 and half that in float16 for
+one recording. A forward pre-hook, torch's public API, asks the encoder for none.
+
+Peak memory with the encoder's attentions and without: of the worker on a CPU in float32, and as torch allocated it on an
+L40S in float16:
+
+| Device | Backend | Input | with | without |
+|---|---|---|---|---|
+| CPU | `transformers` | one recording of speech, 32 to 103 s | 14.8 to 15.1 GiB | 4.2 to 4.3 GiB |
+| CPU | `transformers` | three recordings in one call | 32.2 GiB | 5.3 GiB |
+| CPU | `crisperwhisper`, `transformers` engine | one recording of 32 to 52 s | 14.7 to 14.8 GiB | 4.2 GiB |
+| GPU | `transformers` | one recording of 24 to 103 s | 4.3 to 4.4 GiB | 1.7 GiB |
+| GPU | `transformers` | three recordings in one call | 10.0 GiB | 2.1 GiB |
+| GPU | `crisperwhisper`, `transformers` engine | one recording of 24 to 103 s | 4.3 to 4.5 GiB | 1.7 to 1.8 GiB |
+
+The wire forms (text, words, times, confidences) were identical in every pair. On the CPU:
+eight inputs for `transformers`, among them French, Japanese, silence and the call of three, and four for
+`crisperwhisper`. On the GPU: ten and nine. transformers was
+5.22.1 for `transformers` and 5.18.0 for `crisperwhisper` on the CPU, and 5.16.1 for both on the GPU.
+
+This is a workaround for transformers. huggingface/transformers#51058, open on 2026-12-27, drops the encoder's attentions
+only when the caller did not ask for `output_attentions`. So it replaces the hook for the `transformers` backend alone,
+once the oldest supported release has it: the `transformers` case of
+`test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
+itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.

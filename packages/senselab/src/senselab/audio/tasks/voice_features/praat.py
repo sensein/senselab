@@ -10,7 +10,6 @@ import hashlib
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import numpy
@@ -27,7 +26,7 @@ from senselab.audio.tasks.voice_features.common import (
     intervals_wire,
     recording_wire,
 )
-from senselab.item_faults import NOT_REQUESTED, init_companion, mono_samples
+from senselab.item_faults import NOT_REQUESTED, check_packaged, init_companion, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.praat"
 EXPECTED_RATE = 16_000
@@ -210,17 +209,6 @@ def stitched(  # noqa: PLR0913 - the model pass, the audio and the chunking
     return f0, confidence
 
 
-def verify_weights(path: Path, expected: str) -> None:
-    """Raise unless the sha256 of the file at `path` is `expected`.
-
-    Raises:
-        ValueError: naming the file and both digests.
-    """
-    found = hashlib.sha256(path.read_bytes()).hexdigest()
-    if found != expected:
-        raise ValueError(f"{path.name} has sha256 {found}, not the pinned {expected}")
-
-
 class TorchFcpe:
     """FCPE through torchfcpe on the CPU, its bundled weights checked against the companion's sha256."""
 
@@ -233,8 +221,7 @@ class TorchFcpe:
         import torch  # noqa: PLC0415 - loads when the engine is built
         import torchfcpe  # noqa: PLC0415
 
-        installed = Path(torchfcpe.__file__).parents[1]
-        verify_weights(installed / companion["id"].partition("/")[2], companion["identity"])
+        check_packaged(companion)
         self.torch = torch
         self.model = torchfcpe.spawn_bundled_infer_model(device="cpu")
         mel = self.model.get_mel_config()

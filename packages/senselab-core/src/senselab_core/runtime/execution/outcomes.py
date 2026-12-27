@@ -1,5 +1,6 @@
 """A pool job's outcome as the `ResultRef` the coordinator holds: `ref_of`, `stored_ref`, and its failures."""
 
+import logging
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -24,8 +25,10 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
+    JOB,
     LENGTHS,
     LINEAGE,
+    OTHER_RULES,
     PORT_CLOCKS,
     PORT_SPANS,
     JobCarry,
@@ -38,6 +41,37 @@ from senselab_core.vendor.pydra.engine.portable.store import Committed, Portable
 from senselab_core.vendor.pydra.engine.result import Result
 from senselab_core.vendor.pydra.engine.runner import Failed, result_error
 from senselab_core.vendor.pydra.workers.pool.pool import UnplaceableJob
+
+logger = logging.getLogger("senselab")
+
+RULED_OUT = "the identity rules of a type they use changed, or they were stored without the types they use"
+"""Why a stored result that would be served is not, by the identity rules alone (`portable.ruled_out`)."""
+
+
+class RuledOutTally:
+    """The jobs of a run whose stored results the identity rules alone kept out, by key; leaving it logs how many."""
+
+    def __init__(self) -> None:
+        """Hold none."""
+        self.nodes: set[str] = set()
+        self.keys: set[str] = set()
+
+    def add(self, node: str, key: str, out: bool) -> None:
+        """Hold the job of `node` at `key` if it is `out`, and log the first of each node."""
+        if not out:
+            return
+        if node not in self.nodes:
+            logger.warning("node %s: stored results are not reused and are computed again: %s", node, RULED_OUT)
+        self.nodes.add(node)
+        self.keys.add(key)
+
+    def __enter__(self) -> None:
+        """Start."""
+
+    def __exit__(self, *_: object) -> None:
+        """Log how many there are; nothing for none."""
+        if self.keys:
+            logger.warning("%d stored results were not reused and are computed again: %s", len(self.keys), RULED_OUT)
 
 
 def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore) -> ResultRef:  # noqa: PLR0911
@@ -106,6 +140,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         output_identity=output,
         lineage=recorded[LINEAGE],
         served=served,
+        other_rules=served is None and result.context[JOB].get(OTHER_RULES) is True,
         port_identities={p: k["identity"] for p, k in recorded[PORTS].items()},
         port_hashers={p: k["hasher"] for p, k in recorded[PORTS].items()},
         element_identities={p: tuple(k["identity"] for k in items) for p, items in elements.items()},

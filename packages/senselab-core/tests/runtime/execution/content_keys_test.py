@@ -15,12 +15,15 @@ from content_keys_fixture import (
     EMBED,
     EMBEDDED,
     EMBEDDED_EDGES,
+    EVERY,
+    EVERY_ADMITTED,
     FAKE_CLOSE,
     HEAR,
     JOIN,
     LIKE,
     READ,
     SPAN,
+    SPLIT,
     STEM,
     TAGGED,
     TWIN,
@@ -38,6 +41,7 @@ from senselab_core.kernel import prov
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import EXACT, EXACT_SLICE, Grid, IdentityPolicy, TypeHasher, content_digest
 from senselab_core.kernel.results import Embedding, Intervals
 from senselab_core.kernel.signals import Audio
@@ -147,8 +151,8 @@ def test_policy_recorded_in_provenance(tmp_path: Path) -> None:
     activities = ProvStore.read(_run_dir(placed, tmp_path)).activities()
     recorded = [prov.literal_value(a.node()["senselab:identityPolicy"]) for a in activities]
     assert len(activities) == 4 and sum("senselab:Reuse" in a.types() for a in activities) == 1
-    assert recorded == [policy_record(FAKE_CLOSE, "stem")] * 4
-    assert policy_record(FAKE_CLOSE, "stem")["name"] == FAKE_CLOSE.name
+    expected = policy_record(FAKE_CLOSE, "stem", ["absent@1"])
+    assert recorded == [expected] * 4 and expected["name"] == FAKE_CLOSE.name
 
 
 def _wav(path: Path, frequency: float) -> str:
@@ -395,3 +399,34 @@ def test_the_coordinator_hashes_no_port(tmp_path: Path) -> None:
     finally:
         for policy in (one, other):
             unregister_identity_policy(policy.name)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("reader", [EVERY, EVERY_ADMITTED], ids=["propagates", "accepts"])
+@pytest.mark.parametrize(("policy", "served"), [(FAKE_CLOSE.name, True), ("bytes", False)])
+def test_a_group_reads_its_members_under_the_identity_policy(
+    tmp_path: Path, reader: TaskSpec, policy: str, served: bool
+) -> None:
+    """Two runs whose members differ by less than a step share the group's key under `policy`, and not when exact."""
+    nodes = [("s", SPLIT, None), ("e", EMBED, None), ("j", reader, "site")]
+    graph = Graph(
+        inputs={"list": "list[json]"},
+        nodes=tuple(TaskNode(id=n, task=t.name, task_version="1", over=over) for n, t, over in nodes),
+        edges=(
+            Edge(source="input.list", target="s.list", kind="map"),
+            Edge(source="s.numbers", target="e.number", kind="map"),
+            Edge(source="e.vector", target="j.vectors", kind="gather"),
+        ),
+    )
+    keys, ended = [], []
+    for name, lists in (("first", ["2.1,3.1", "4.1"]), ("second", ["2.2,3.2", "4.2"])):
+        records = [
+            Record(id=f"r{i}", inputs={"list": ValueInput(value=v)}, entities={"site": "p"})
+            for i, v in enumerate(lists)
+        ]
+        placed = plan(graph, RecordSet(records), config=_config(policy), execution=POOL_PROFILE)
+        outcome, _, events = _run(placed, bind_sources(placed), tmp_path / name, tmp_path / "store")
+        keys += _keys(outcome, "j")
+        ended += [kind for kind, _ in _terminal(events, "j")]
+    assert (keys[0] == keys[1]) == served
+    assert ended == ["finished", "cache_hit" if served else "finished"]

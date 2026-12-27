@@ -23,7 +23,7 @@ Each task is available three ways:
 
 The model picks the backend: `model=` takes an id and commit as a task page's model table writes them, and runs on a
 backend that serves it. Where several serve one model, the first listed runs, unless the execution profile's
-`stack_preferences` name another by its stack:
+`stack_preferences` name another by its stack, or by its own name:
 
 ```python
 import senselab as sl
@@ -45,6 +45,14 @@ A run keeps its state in `2x/runs/<plan hash>/` under the [cache root](install.h
 and its results in the result store beside it. If it stops, for example
 when a job fails or the machine restarts, `sl.resume(plan_hash)` continues it: finished jobs are read from the
 store and only the rest run.
+
+Another process can resume a run only if its inputs can be read again. Files can. A value held in memory, such as an
+earlier run's output, cannot, so give it as JSON: `json_form(value)`, from `senselab_core.kernel.wire`, writes a value or
+a run's output so that it reads back as the same value and finds the same stored results. Each array is written with
+its number type. A list of numbers typed by hand is accepted too, but is read as 64-bit numbers, which is another value
+than the 32-bit one most models give. JSON takes about seven times the bytes of the array in the run's directory. Above
+about a million numbers (seconds to write and read, and tens of megabytes per copy), give a recording or a video as its
+file, and other values by putting the task that makes them in the same pipeline.
 
 **Execution profiles** say where jobs run. The packaged `laptop` profile starts workers on this machine; the `slurm`
 profile submits them as Slurm jobs. `sl.use(execution="slurm")` sets the profile for the code that follows. Results

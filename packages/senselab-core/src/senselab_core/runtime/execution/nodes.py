@@ -27,7 +27,7 @@ import attrs
 from senselab_core.kernel.absent import Absent, AbsentMode
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import BackendSpec, TaskSpec, list_item
-from senselab_core.kernel.graph import INPUT, order, split
+from senselab_core.kernel.graph import INPUT, LeafGraph, element_axis, node_splits, order, split
 from senselab_core.kernel.identity import (
     CallIdentity,
     EnvLock,
@@ -37,6 +37,7 @@ from senselab_core.kernel.identity import (
     is_gather,
 )
 from senselab_core.kernel.refused import Refused
+from senselab_core.kernel.rounds import edges_into
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.envs import lock_file_sha
 from senselab_core.runtime.execution.absence import to_pydra
@@ -293,7 +294,7 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
     registry = packaged().registry
     call = node_call(placed, node, registry)
     record = placed.placement.nodes[node]
-    placement = placement_of_record(record, call.task, registry)
+    placement = placement_of_record(record, call, registry)
     backend = placement.backend
     formation = formation_class_of(backend, call.task)
     keyed = replace(placement, **request_components(backend, call.task, formation))
@@ -340,6 +341,30 @@ def span_keyed(value: object) -> object:
     return value
 
 
+def joined_ports(graph: LeafGraph, node: str) -> frozenset[str]:
+    """Return the ports of `node`, one run per group, that gather a per-element source and accept an `Absent`.
+
+    Such a port is given one list per record, or that record's `Absent`, and reads them as one list (`joined_lists`).
+    """
+    held = next((n for n in graph.nodes if n.id == node), None)
+    if held is None or held.over is None:
+        return frozenset()
+    axes, accepting = node_splits(graph), packaged().registry.spec(held.task).accepting
+    return frozenset(
+        port
+        for e in edges_into(graph, node)
+        for port in accepting & {split(e.target)[1]}
+        if e.kind == "gather" and any(map(element_axis, axes.get(split(e.source)[0], ())))
+    )
+
+
+def joined_lists(lists: object) -> object:
+    """Return the members of `lists`, one list per record, as one list, a record's `Absent` as one member."""
+    if not isinstance(lists, list):
+        return lists
+    return [member for held in lists for member in (held if isinstance(held, list) else [held])]
+
+
 def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN401 - a pydra task class
     """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are.
 
@@ -351,14 +376,14 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
     register_identity_digests()
     spec = packaged().registry.spec({n.id: n for n in placed.graph.nodes}[node].task)
     ports = {split(e.target)[1] for e in placed.graph.edges if split(e.target)[0] == node}
+    converters: dict[str, Callable[[object], object]] = dict.fromkeys(spec.span_keyed, span_keyed)
+    converters |= dict.fromkeys(joined_ports(placed.graph, node), joined_lists)
     inputs: dict[str, Any] = {
         "worker": Annotated[WorkerSpec | dict, ProvidedBy(given.provider, keyed=False)],
         "call": CallIdentity,
         "carried": python.arg(type=Any, keyed=False),
         **{
-            port_input(p): python.arg(
-                type=Any, absent=spec.absent.get(p), converter=span_keyed if p in spec.span_keyed else None
-            )
+            port_input(p): python.arg(type=Any, absent=spec.absent.get(p), converter=converters.get(p))
             for p in sorted(ports)
         },
     }

@@ -8,6 +8,7 @@ from typing import Any
 import align_fixture as fx
 import numpy
 import pytest
+from packaged_splitter_fixture import install_splitter, splitter_pinned
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment import (
     qwen_aligner,
@@ -197,9 +198,16 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
 
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download))
     monkeypatch.setitem(sys.modules, "qwen_asr", types.SimpleNamespace(Qwen3ForcedAligner=Aligner))
-    state = qa.load(
-        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
+    named = {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    with pytest.raises(ValueError, match="qwen-aligner loads its japanese_splitter from the pinned companion"):
+        qa.load(named)
+    init = named | {"companions": splitter_pinned({})}
+    install_splitter(tmp_path / "installed", monkeypatch, b"another model")
+    with pytest.raises(ValueError, match="nagisa_v001.model has sha256"):
+        qa.load(init)
+    assert calls == []
+    install_splitter(tmp_path / "installed", monkeypatch)
+    state = qa.load(init)
     assert calls[:3] == [("download", qa.MODEL_ID, COMMIT), ("load", str(tmp_path), "torch.float32"), ("to", "cpu")]
     assert state.model.step_ns == 40_000_000
     [result] = qa.handle(state, [fx.item("a", fx.tone(), fx.segment("x"))], {**fx.PARAMS, "language": "de"})

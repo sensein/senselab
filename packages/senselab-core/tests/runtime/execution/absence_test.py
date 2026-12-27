@@ -238,7 +238,7 @@ def test_a_pydra_cause_outside_the_vocabulary_is_refused(cause: str) -> None:
 def _context(classes: object) -> dict[str, Any]:
     from senselab_core.runtime.execution import portable
 
-    policy = policy_record(UNLICENSED_OK.identity_policy, "b")
+    policy = policy_record(UNLICENSED_OK.identity_policy, "b", [])
     section = {
         portable.ABSENT_SECTION: classes,
         "identity_policy": policy,
@@ -381,6 +381,26 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
     )
     assert committed.stored and _serves(store)
     assert portable.held_outputs(store.read(committed.entry, None)) == {"v": 1}
+
+
+@pytest.mark.logic
+def test_a_second_lookup_of_a_job_forgets_what_the_first_noted(tmp_path: Path) -> None:
+    """A result of other identity rules is noted; once it is replaced, a lookup of the same job notes none."""
+    from senselab_core.runtime.execution import portable
+
+    store, task = _store(tmp_path, "s"), _task()
+    job = SimpleNamespace(checksum=CHECKSUM, context=_context([]), task=task)
+    old = _context([])
+    old[portable.JOB] = {
+        **old[portable.JOB],
+        portable.IDENTITY_POLICY: {**old[portable.JOB][portable.IDENTITY_POLICY], "slice": "another"},
+    }
+    store.publish(CHECKSUM, RECORD, old, {f"{PORT}v": 0}, None, None)
+    store.verdict(job)
+    assert portable.ruled_out(task)
+    found = store.find(job)
+    store.publish(CHECKSUM, RECORD, _context([]), {f"{PORT}v": 1}, None, None, replace=True, expected=found.replaces)
+    assert _serves(store) and not portable.ruled_out(task)
 
 
 @pytest.mark.logic

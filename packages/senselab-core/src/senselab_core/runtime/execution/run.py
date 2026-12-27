@@ -59,6 +59,7 @@ from senselab_core.runtime.site_placement import PlacementRequest, Placer
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir, publish, write_atomically
 
 if TYPE_CHECKING:
+    from senselab_core.runtime.execution.absence import Absences
     from senselab_core.runtime.execution.portable import HeldEntry
 
 PLAN_FILE = "plan.json"
@@ -160,7 +161,7 @@ class InputsUnavailable(ValueError, Refused):
         records = sorted({record for record, _ in self.missing})
         super().__init__(
             f"inputs {ports} of records {records[:5]} were held in memory by the process that planned the run; run the"
-            " plan in that process, or give them as paths or JSON values (a `wire_form` with its arrays as lists)"
+            " plan in that process, or give them as paths or JSON values (`json_form` of each value)"
         )
 
 
@@ -598,6 +599,12 @@ class Run:
         """Return the stored outputs of `entry` when it records output identity `identity`, or None."""
         found = self.entry(entry, identity)
         return None if found is None else found.outputs
+
+    def absences(self, entry: EntryAddress, identity: str) -> "Absences | None":
+        """Return what `entry` records of its absences when it records output identity `identity`, or None."""
+        from senselab_core.runtime.execution.portable import read_absences  # noqa: PLC0415 - needs pydra
+
+        return read_absences(self.store(), entry, identity)
 
     def entry(self, entry: EntryAddress, identity: str) -> "HeldEntry | None":
         """Return `entry` as the store holds it when it records output identity `identity`, or None."""

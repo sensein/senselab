@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, TaskSpec
-from senselab_core.kernel.identity import EXACT_SLICE, policy_slice
+from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.media import Video
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import portable
@@ -21,6 +21,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.nodes import SpanUnrecorded, span_keyed
+from senselab_core.runtime.execution.records import policy_record
 from senselab_core.runtime.execution.warm import recorded_spans
 from senselab_core.testing.synth_video import scratch_directory, synth_video
 
@@ -156,7 +157,7 @@ def test_an_entry_recorded_without_spans_is_a_miss_that_runs_again(tmp_path: Pat
     hook = store.reuse
     run = RunConfig()
     current = {
-        portable.IDENTITY_POLICY: {"slice": policy_slice(run.identity_policy.types)},
+        portable.IDENTITY_POLICY: policy_record(run.identity_policy, "b", []),
         portable.ABSENT_SECTION: [],
     }
     whole = {**current, **{k: {} for k in portable.REQUIRED}}

@@ -128,13 +128,15 @@ signal.group_embeddings: |
       extents = {recording: value_of(results.outputs("extents")[recording]) for recording in family.records}
       starts = []
       for recording, turns in extents.items():
-          if isinstance(turns, Absent):  # it has no turns, so no place in `source`
-              print("nothing to embed:", recording, turns.cause)
+          if isinstance(turns, Absent):  # it has no turns, and one place in the list, named by `absent_source`
+              starts.append((recording, None))
           else:
               starts += [(recording, start) for start in turns.start_ns]
       for source, label, reason in zip(groups.source, groups.label, groups.reason, strict=True):
           recording, start = starts[source]
           print(recording, f"{start / 1e9:.1f} s", label or reason)
+      for source, cause in zip(groups.absent_source, groups.absent_cause, strict=True):
+          print("nothing to embed:", starts[source][0], cause)
 
   # Many embeddings per video as one value, here made up: one of each face, and when and where each face was.
   # A row without an embedding says why, and keeps its place.

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from packaged_splitter_fixture import install_splitter, splitter_pinned
 from senselab.audio.tasks.speech_to_text import crisperwhisper, huggingface, qwen_asr
 from senselab.text.tasks.pii_spans import transformers as pii
 from senselab_core.testing.workers import fake_parameters
@@ -25,6 +26,7 @@ class _Libraries:
         self.asked: list[str] = []
         self.built: str | None = None
         self.config: dict[str, Any] = {}
+        self.encoder_hooks: list[Callable[..., Any]] = []
 
     def module(self, dtype: object) -> Any:  # noqa: ANN401 - what a torch module is read by
         self.asked.append(str(dtype).removeprefix("torch."))
@@ -35,6 +37,9 @@ class _Libraries:
             compute_type=built,
             train=lambda _: None,
             generate=None,
+        )
+        module.get_encoder = lambda: SimpleNamespace(
+            register_forward_pre_hook=lambda hook, with_kwargs: self.encoder_hooks.append(hook)
         )
         module.to = lambda _: module
         module.eval = lambda: module
@@ -75,6 +80,7 @@ def libraries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Libraries:
         "crisperwhisper": {"CrisperWhisperModel": made.crisper},
         "crisperwhisper.converter": {"ensure_ct2_model": None},
     }
+    install_splitter(tmp_path / "installed", monkeypatch)
     for name, attributes in named.items():
         monkeypatch.setitem(sys.modules, name, SimpleNamespace(**attributes))
     (tmp_path / "preprocessor_config.json").write_text('{"chunk_length": 30}')
@@ -88,7 +94,7 @@ def _init(dtype: str) -> dict[str, Any]:
 
 
 def _qwen(dtype: str) -> None:
-    qwen_asr.load(_init(dtype) | {"companions": {qwen_asr.ALIGNER: MODEL}})
+    qwen_asr.load(_init(dtype) | {"companions": splitter_pinned({qwen_asr.ALIGNER: MODEL})})
 
 
 def _aligner(dtype: str) -> None:
@@ -115,6 +121,15 @@ def test_a_worker_builds_in_the_dtype_of_its_init_and_refuses_another(name: str,
     libraries.built = "float16"
     with pytest.raises(PrecisionMismatch, match="built in float16"):
         BUILDS[name]("float32")
+
+
+@pytest.mark.parametrize("name", ["whisper", "crisperwhisper transformers"])
+def test_a_whisper_worker_asks_its_encoder_for_no_attentions(name: str, libraries: _Libraries) -> None:
+    """The loaded model's encoder is asked for no attentions, whatever its caller asks; the other arguments stay."""
+    BUILDS[name]("float32")
+    [hook] = libraries.encoder_hooks
+    asked = {"output_attentions": True, "attention_mask": None}
+    assert hook(None, (1,), asked) == ((1,), {"output_attentions": False, "attention_mask": None})
 
 
 def test_the_pii_worker_takes_a_quantized_model_only_where_the_catalogue_records_its_precision(

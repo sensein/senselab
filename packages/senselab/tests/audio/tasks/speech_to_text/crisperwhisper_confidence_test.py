@@ -18,6 +18,7 @@ from senselab.audio.tasks.speech_to_text.window_confidence import (
     spliced_block,
     window_confidence,
 )
+from tiny_whisper_fixture import tiny_whisper
 
 VOCAB = 6
 EOT = 5
@@ -661,34 +662,6 @@ def test_a_captured_row_that_is_not_the_prefill_or_one_step_leaves_the_decode_un
     assert _decode_of((), {"decoder_input_ids": torch.tensor([PROMPT])}, sequences, steps) is None
 
 
-def _tiny_whisper(language: str | None) -> Any:  # noqa: ANN401 - a randomly initialised transformers Whisper
-    """A random-init Whisper with CrisperWhisper's multilingual generation config; no `language` detects one."""
-    transformers = pytest.importorskip("transformers")
-    torch = importlib.import_module("torch")
-    torch.manual_seed(0)
-    config = transformers.WhisperConfig(
-        d_model=16,
-        encoder_layers=1,
-        decoder_layers=1,
-        encoder_attention_heads=2,
-        decoder_attention_heads=2,
-        encoder_ffn_dim=32,
-        decoder_ffn_dim=32,
-        max_source_positions=8,
-        max_target_positions=64,
-        num_mel_bins=80,
-    )
-    model = transformers.WhisperForConditionalGeneration(config).eval()
-    generation = model.generation_config
-    generation.lang_to_id = {"<|en|>": 50259, "<|de|>": 50261}
-    generation.task_to_id = {"transcribe": 50360, "translate": 50359}
-    generation.is_multilingual = True
-    generation.no_timestamps_token_id = 50364
-    generation.forced_decoder_ids = None
-    generation.language = language
-    return model
-
-
 @pytest.mark.env
 @pytest.mark.parametrize("language", [None, "en"])
 @pytest.mark.parametrize("as_dict", [False, True])
@@ -701,7 +674,7 @@ def test_a_real_whisper_generate_returns_the_same_and_its_steps_are_recorded(
     language, `generate` first detects one, and that forward is not a step.
     """
     torch = pytest.importorskip("torch")
-    model = _tiny_whisper(language)
+    model = tiny_whisper(language)
     transformers = importlib.import_module("transformers")
     eos = model.generation_config.eos_token_id
 
