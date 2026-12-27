@@ -39,6 +39,8 @@ from pathlib import Path
 from types import TracebackType
 from typing import IO, Any, Mapping, Optional, Sequence, Union
 
+from senselab.utils.network_guard import NO_USAGE_REPORTS_ENV
+
 HOST = "127.0.0.1"
 """The only address a server listens on."""
 
@@ -316,7 +318,7 @@ class VllmServer:
     def _launch(self) -> None:
         port = _free_port()
         command = [self.executable, "serve", str(self.model_dir), "--host", HOST, "--port", str(port)]
-        env = dict(os.environ)
+        env = {**os.environ, **NO_USAGE_REPORTS_ENV}
         if self.devices is not None:
             env["CUDA_VISIBLE_DEVICES"] = ",".join(self.devices)
         sink: Union[int, IO[bytes]] = 2

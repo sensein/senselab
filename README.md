@@ -254,6 +254,23 @@ There is no `articulatory` extra — it was documented here and in `CONTRIBUTING
 so `uv sync --extra articulatory` fails outright and `pip install 'senselab[articulatory]'` warns and
 installs base only.
 
+### Usage reports
+
+Some libraries that senselab runs send usage reports to their makers. senselab turns off, by default, the ones we know
+of: `pyannote.audio` (audio duration and requested number of speakers, and a request about once a minute), requests to
+convert a model's weights to safetensors, vLLM, Ultralytics YOLO, and MediaPipe in the face geometry worker, which is
+pinned to a release that sends none. Earlier versions of senselab did not do this. Downloading a model still contacts
+the Hugging Face Hub. What those requests say about your setup is reduced, not removed: they still carry a session id
+and the versions of Python, torch and the Hugging Face libraries. Ultralytics still looks up `one.one.one.one` to see
+whether it is online.
+
+In your own process, a value you set yourself for `PYANNOTE_METRICS_ENABLED`, `HF_HUB_DISABLE_TELEMETRY`,
+`VLLM_NO_USAGE_STATS` or `DISABLE_SAFETENSORS_CONVERSION` before you import senselab is kept. For pyannote, also import
+senselab before pyannote. Its `set_telemetry_metrics(True)` turns the reports on only if you call it before importing a
+senselab module that uses pyannote. If you import pyannote after senselab and use no such module, pyannote still sends
+its request without content about once a minute. The separate worker processes that senselab starts always have the
+reports off.
+
 ### Released vs pre-release
 
 Merging a PR into `alpha` publishes an **alpha pre-release** automatically (`release.yaml` →

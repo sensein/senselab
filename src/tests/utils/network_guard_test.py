@@ -95,6 +95,99 @@ def test_unset_flag_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.stdout.strip() == "False"
 
 
+def _fresh(code: str, **env: str) -> dict:
+    """Run ``code`` in an interpreter whose environment holds only the given usage-report variables."""
+    base = {k: v for k, v in os.environ.items() if k not in network_guard.OFFLINE_ENV}
+    base.pop(network_guard.BLOCK_NETWORK_ENV, None)
+    result = subprocess.run(
+        [sys.executable, "-c", code], env={**base, **env}, capture_output=True, text=True, timeout=600
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+_REPORT = """
+import json, os, threading
+from huggingface_hub import constants
+from pyannote.audio.telemetry import metrics as telemetry
+print(json.dumps({
+    "pyannote": telemetry.is_metrics_enabled(),
+    "exporter_closed": telemetry.exporter._shutdown,
+    "exporter_thread": any("PeriodicExportingMetricReader" in t.name for t in threading.enumerate()),
+    "exports": globals().get("exports", []),
+    "hub_reports_off": constants.HF_HUB_DISABLE_TELEMETRY,
+    "hub_offline": constants.HF_HUB_OFFLINE,
+    "connects": connects,
+    "env": dict(os.environ),
+}))
+"""
+
+_RECORD_USE = """
+from pyannote.audio.telemetry import metrics as telemetry
+exports = []
+telemetry.exporter._export = lambda data, *args: exports.append(len(data))
+telemetry.model_init_counter.add(1)
+"""
+
+_RECORD_CONNECTS = """
+import socket
+connects = []
+socket.socket.connect = lambda self, address: connects.append(str(address))
+"""
+
+
+def test_worker_env_turns_usage_reports_off_and_stays_online(monkeypatch: pytest.MonkeyPatch) -> None:
+    """By default a worker reports no usage, whatever the parent's values, and can still download."""
+    for name in (network_guard.BLOCK_NETWORK_ENV, *network_guard.OFFLINE_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PYANNOTE_METRICS_ENABLED", "true")
+    monkeypatch.setattr("senselab.utils.dependencies.resolve_model", _unavailable)
+    for env in (_clean_subprocess_env(), hf_subprocess_env("org/model", base_env={})):
+        assert {k: env.get(k) for k in network_guard.NO_USAGE_REPORTS_ENV} == {
+            "HF_HUB_DISABLE_TELEMETRY": "1",
+            "PYANNOTE_METRICS_ENABLED": "false",
+            "VLLM_NO_USAGE_STATS": "1",
+            "DISABLE_SAFETENSORS_CONVERSION": "true",
+        }
+        assert not {"HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE"} & env.keys()
+
+
+def _unavailable(*args: object, **kwargs: object) -> None:
+    raise OSError("not cached")
+
+
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "import senselab.audio.tasks.speaker_diarization\n",
+        "import huggingface_hub\n" + _RECORD_USE + "import senselab\n",
+    ],
+    ids=["senselab_first", "libraries_first"],
+)
+def test_senselab_turns_usage_reports_off(imports: str) -> None:
+    """Reports are off and pyannote's exporter is stopped, unsent data included; the Hub stays online."""
+    out = _fresh(_RECORD_CONNECTS + imports + _REPORT)
+    assert out["pyannote"] is False
+    assert out["exporter_closed"] is True
+    assert out["exporter_thread"] is False
+    assert out["exports"] == []
+    assert out["hub_reports_off"] is True
+    assert out["hub_offline"] is False
+    assert out["connects"] == []
+    assert network_guard.NO_USAGE_REPORTS_ENV.items() <= out["env"].items()
+
+
+def test_explicit_user_values_stay_in_the_users_process() -> None:
+    """A value the user set before importing senselab is kept."""
+    code = _RECORD_CONNECTS + "import huggingface_hub, senselab.audio.tasks.speaker_diarization\n" + _REPORT
+    out = _fresh(code, PYANNOTE_METRICS_ENABLED="true", HF_HUB_DISABLE_TELEMETRY="0")
+    assert out["pyannote"] is True
+    assert out["exporter_closed"] is False
+    assert out["exporter_thread"] is True
+    assert out["hub_reports_off"] is False
+    assert out["env"]["HF_HUB_DISABLE_TELEMETRY"] == "0"
+
+
 def test_guard_dir_is_prepended_once() -> None:
     """Applying the guard twice leaves one PYTHONPATH entry."""
     env = {network_guard.BLOCK_NETWORK_ENV: "true", "PYTHONPATH": "/elsewhere"}

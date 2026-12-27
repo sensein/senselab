@@ -694,8 +694,7 @@ def _clean_subprocess_env() -> dict:
     """Return a copy of os.environ fit for a subprocess venv.
 
     Strips MPLBACKEND (matplotlib_inline's backend is not available in subprocesses), applies
-    :func:`senselab.utils.network_guard.apply_network_guard` (a no-op unless
-    ``SENSELAB_BLOCK_NETWORK`` is set) and points TLS verification at a CA bundle that exists.
+    :func:`senselab.utils.network_guard.apply_network_guard` and points TLS verification at a CA bundle that exists.
 
     **Why the CA bundle needs saying explicitly.** These venvs run on the uv-managed interpreter, which
     is python-build-standalone: statically linked, and with no usable system CA path compiled in. So

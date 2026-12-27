@@ -73,7 +73,7 @@ Decoding is never the bottleneck, including the 4K 30 fps file.
   sampled on a uniform grid; only selected frames are converted and scaled (swscale), which is
   where the per-frame cost is. Memory is bounded by the per-tile scalar arrays (about 70 floats per
   tile-frame; 98 min at 16 fps and 2 tiles is under 60 MB).
-- **D-2 MediaPipe in a subprocess venv (`mediapipe-face`).** `mediapipe==1.1.1` requires
+- **D-2 MediaPipe in a subprocess venv (`mediapipe-face`).** `mediapipe==0.10.33` requires
   `opencv-contrib-python`, which installs the same `cv2` module as senselab's
   `opencv-python-headless`; installed together one overwrites the other. It also ships a second
   copy of FFmpeg's libavdevice (an ObjC class clash with PyAV's on macOS).
@@ -244,7 +244,7 @@ comparable; `face_present_fraction` is per shown time.
 
 | Component | Licence |
 |---|---|
-| MediaPipe 1.1.1, `face_landmarker.task` float16 v1 | Apache-2.0 |
+| MediaPipe 0.10.33, `face_landmarker.task` float16 v1 | Apache-2.0 |
 | py-feat 2.1.5 (code) | MIT |
 | `py-feat/face_multitask_v2` weights | research-only (non-commercial), see the repo LICENSE |
 | `py-feat/retinaface_r34` weights | see the repo LICENSE-NOTICE |

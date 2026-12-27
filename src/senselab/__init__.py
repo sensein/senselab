@@ -6,6 +6,10 @@ from multiprocessing import set_start_method
 
 import nest_asyncio
 
+from senselab.utils.network_guard import disable_usage_reports
+
+disable_usage_reports()
+
 # Raise error on incompatible macOS architecture
 if platform.system() == "Darwin" and platform.machine() != "arm64":
     raise RuntimeError(

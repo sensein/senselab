@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 from senselab.utils import venv_lock
 from senselab.utils.venv_lock import (
@@ -150,6 +151,14 @@ def test_torch_comes_from_the_header_never_the_body(path: Path) -> None:
         assert re.fullmatch(r"torch(audio)?==[0-9][0-9.]*", pin), pin
     if lock.torch_pins:
         assert not any(name.startswith("triton") for name in names)
+
+
+def test_the_locked_mediapipe_has_no_logging_client() -> None:
+    """MediaPipe's wheels hold a client that posts to Google from 0.10.35 on, and none from 0.10.21 to 0.10.33."""
+    body = venv_lock.lock_path("mediapipe-face").read_text()
+    locked = re.search(r"^mediapipe==(\S+)", body, re.MULTILINE)
+    assert locked is not None
+    assert Version("0.10.21") <= Version(locked.group(1)) <= Version("0.10.33")
 
 
 def test_requirements_digest_ignores_order_and_tracks_every_input() -> None:
