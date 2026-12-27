@@ -255,10 +255,14 @@ class JobLease(Frozen):
     """How every lease is kept and taken: pydra's `LeaseSettings` (`locks.settings`), its mode and its retakes.
 
     Attributes:
-        stale_after_s: Seconds on the storage clock after which another process breaks the lease.
-        renew_fraction: The share of `stale_after_s` between two beats.
+        stale_after_s: Seconds on the storage clock after which another process breaks the lease. A pool job's claim is
+            broken sooner when the coordinator started its worker on this host and knows that it has ended; a Slurm
+            worker's is not.
+        renew_fraction: The share of `stale_after_s` between two beats, and between two looks of a pool worker at a
+            claim another holds.
         attribute_delay_s: The floor of the seconds a client of the storage may show a directory's stale mtime; a run's
-            leases take the larger of it and the delay measured on its storage (`locks.measured_delay`).
+            leases take the larger of it and the delay measured on its storage (`locks.measured_delay`). A claim is kept
+            this long after its worker is known to have ended.
         missed_beats: Beats a live holder may miss without its lease being broken, at least 1; pydra's lease bound
             (`LeaseSettings`) allows `1 + missed_beats` renewal intervals between two beats.
         wait_s: Seconds a wait for a lease lasts with no renewal seen and no takeover possible (pydra's `timeout`);

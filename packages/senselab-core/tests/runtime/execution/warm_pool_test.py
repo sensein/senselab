@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import tempfile
 import threading
 import time
@@ -19,9 +20,9 @@ from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.calls import call
-from senselab_core.runtime.execution.events import read_events
-from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
-from senselab_core.runtime.execution.results import NotRun
+from senselab_core.runtime.execution.events import TERMINAL, read_events
+from senselab_core.runtime.execution.executor import TIMED_OUT, FaultRecord, NoProgress, QueueHeld
+from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
@@ -107,6 +108,20 @@ DEADLINE = ExecutionProfile.load(
     },
 )
 """One CPU class whose refused starts break it after two failures over 0.2 s, well inside its no-progress bound."""
+
+HUNG = ExecutionProfile.load(
+    "laptop",
+    {
+        "devices": ["cpu"],
+        "timeouts": {"request_s": 1},
+        "pool": {"timeout_grace_s": 1},
+        "lease": {"renew_fraction": 0.01},
+    },
+)
+"""The packaged laptop profile and its worker processes, with a time limit a hung call passes at once.
+
+Its claims go stale after the packaged `stale_after_s`; a worker that saw one held looks again after 3 s.
+"""
 
 CLUSTER = (
     next(p for p in Path(__file__).resolve().parents if p.name == "packages")
@@ -842,3 +857,28 @@ def test_a_plan_whose_placement_hook_is_a_variable_runs_where_the_variable_names
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path, second) as (session, _):
         placed, values = planned(TASK, first, ["a"])
         assert start(placed, session, values=values).wait(timeout=100).done
+
+
+def test_a_worker_stopped_with_a_hung_job_does_not_hold_the_queue(
+    tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The killed worker is marked ended and the next one takes over its claim: the job timed out, the other runs.
+
+    The run ends within `lease.stale_after_s` of its start, so its claim was never old enough to be taken over.
+    """
+    monkeypatch.setenv("SENSELAB_TEST_HANG", "hang")
+    bound = 120
+    assert bound < HUNG.lease.stale_after_s
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        with PoolSession(HUNG, tmp_path / "session", tmp_path / "store") as session:
+            placed, values = planned(TASK, HUNG, ["hang", "a"])
+            run = start(placed, session, values=values)
+            assert run.wait(timeout=bound).done
+            first, second = session.pool.substrate.handles
+            marked = [session.pool.pool.worker_ended(h.token) for h in (first, second)]
+            [hung, after] = [g for _, g in run.results()]
+    assert isinstance(hung, FaultRecord) and isinstance(after, Output)
+    assert (hung.type, hung.fault) == (TIMED_OUT, "resource") and after.outputs["value"] == "a"
+    assert first.process.returncode == -signal.SIGKILL and marked == [True, False]
+    ends = [(e.kind, e.job.element) for e in run.events() if e.job and e.kind in TERMINAL]
+    assert ends == [("failed", (0,)), ("finished", (1,))]
