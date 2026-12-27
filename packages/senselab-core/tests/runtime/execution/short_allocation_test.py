@@ -14,7 +14,7 @@ from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.events import TERMINAL, read_events
 from senselab_core.runtime.execution.executor import AllocationTooShort, RunCancelled
-from senselab_core.runtime.execution.run import start
+from senselab_core.runtime.execution.run import Run, start
 from senselab_core.runtime.execution.warm import ClassTimeTooShort, HostWorkers, JobEnd, PoolSession
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.waits import until
@@ -23,6 +23,8 @@ from senselab_core.vendor.pydra.workers.pool.substrate import LocalSubstrate, Wo
 pytestmark = pytest.mark.contract
 
 TASK = scoring("short_allocation_test.score")
+HOLDING = "backends.pool_backend_fixture"
+"""The backend whose calls wait while the file `SENSELAB_TEST_HOLD` names exists; the default one's do not."""
 QUANTUM_S, REQUEST_S = 60, 900
 NO_PROGRESS_S = 250.0
 """Longer than a run here may take: a run that ends earlier did not end for want of progress."""
@@ -174,6 +176,21 @@ def found_by_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([backends, *filter(None, [os.environ.get("PYTHONPATH")])]))
 
 
+def _wait_for_a_call(run: Run, session: PoolSession, workers: HostWorkers) -> None:
+    """Return once a worker is in a call; else fail with the run's events and the workers' logs."""
+
+    def seen() -> bool:
+        ended = any(e.kind in TERMINAL for e in run.events())
+        return ended or any(session.pool.pool.in_flight(h.token) for h in workers.handles)
+
+    with contextlib.suppress(AssertionError):
+        until(seen, "no call began", poll_s=0.05)
+    logs = [h.log.read_text()[-2000:] for h in workers.handles if h.log is not None and h.log.exists()]
+    assert any(session.pool.pool.in_flight(h.token) for h in workers.handles), (
+        f"no worker is in a call; events: {[e.kind for e in run.events()]}; worker logs: {logs}"
+    )
+
+
 @pytest.mark.usefixtures("found_by_workers")
 def test_a_worker_that_died_in_a_call_is_named_when_the_time_is_short(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -186,12 +203,12 @@ def test_a_worker_that_died_in_a_call_is_named_when_the_time_is_short(
     late: list[bool] = []
     workers = HostWorkers(profile, job=_ending(end), clock=lambda: end - 600 if late else end - 5 * REQUEST_S)
     with (
-        packaged(registry(TASK), tmp_path / "cache"),
+        packaged(registry(TASK, worker=HOLDING), tmp_path / "cache"),
         PoolSession(profile, tmp_path / "session", tmp_path / "store", substrate=workers) as session,
     ):
         placed, values = planned(TASK, profile, ["a"])
         run = start(placed, session, values=values)
-        until(lambda: any(session.pool.pool.in_flight(h.token) for h in workers.handles), "no call began", poll_s=0.05)
+        _wait_for_a_call(run, session, workers)
         late.append(True)
         for handle in workers.live():
             handle.process.kill()
