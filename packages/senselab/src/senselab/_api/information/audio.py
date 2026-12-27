@@ -50,6 +50,10 @@ ABOUT: dict[str, About] = {
             "more than one was heard. Give `language` for recordings of a few words, for children and for disordered "
             "speech, and when a recording is cut into short pieces: one piece heard in another language makes the "
             "joined transcript `und`. `canary-qwen` cannot detect: the run says it took English.",
+            "Measured with Whisper on English sentences of 2 to 10 seconds read by children, native speakers of "
+            "Mandarin: the language was left open in 219 of 832 and wrong in 21; with a child's sentences joined to 1 "
+            "to 2 minutes it was left open in 1 of 104 and never wrong. Disordered speech and children who are native "
+            "speakers of English were not tried, so give `language` when you know it.",
         ),
         backends={
             "transformers": "Whisper large-v3 turbo, the default: many languages, runs in your own Python.",
