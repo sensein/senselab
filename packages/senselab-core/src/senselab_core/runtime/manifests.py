@@ -63,6 +63,7 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     bind: Mapping[str, str],
     inputs: Mapping[str, object],
     accepting: Collection[str],
+    placed: Collection[str] = (),
 ) -> tuple[InputManifest, dict[str, Any], dict[InputIdentity, object], dict[str, str]]:
     """Return the records' manifest, the sources its inputs are read from, the live values and the resolved bind.
 
@@ -70,7 +71,8 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     inputs once (`_source`); the live values are those of the `{"memory": <identity>}` sources, by identity. Over a
     dataset each row holds its record's identity for every record-bound input and the broadcast identity of every
     other input. The resolved bind is `bind` with any automatic binding added (`record_bind`). `accepting` names the
-    graph inputs that may be an `Absent` (`accepting_inputs`).
+    graph inputs that may be an `Absent` (`accepting_inputs`), `placed` those read by a task that keys a clip's place
+    (`placed_inputs`).
     """
     live: dict[InputIdentity, object] = {}
     if dataset is not None:
@@ -87,8 +89,10 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
         refuse_absent({port: value for port, (_, value, _) in bound.items()}, accepting)
         shared = {port: identity for port, (identity, _, _) in bound.items()}
         bind = record_bind(dataset, record, bind)
-        clocks = _clocks_given(bound)
-        built, rows, live = sourced_manifest(dataset, record, bind=bind, accepting=accepting, clocks=clocks)
+        clocks = _clocks_given(bound, placed)
+        built, rows, live = sourced_manifest(
+            dataset, record, bind=bind, accepting=accepting, clocks=clocks, placed=placed
+        )
         manifest = InputManifest(
             rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)
         )
@@ -111,7 +115,7 @@ def _call_manifest(
         raise ValueError(f"{call.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(call.inputs)}")
     bound = {port: bind_input(port, spec.inputs[port], value) for port, value in call.inputs.items()}
     refuse_absent({port: value for port, (_, value, _) in bound.items()}, spec.accepting)
-    _clocks_given(bound)
+    _clocks_given(bound, {*spec.span_keyed, *spec.source_keyed})
     live: dict[InputIdentity, object] = {}
     identities = {port: identity for port, (identity, _, _) in bound.items()}
     manifest = InputManifest(rows=(ManifestRow(id=ITEM_ID, entities={}, inputs=identities),))
@@ -119,11 +123,13 @@ def _call_manifest(
     return manifest, {"rows": [row], "shared": {}}, live, {}
 
 
-def _clocks_given(bound: Mapping[str, tuple[InputIdentity, object, str | None]]) -> ClocksGiven:
-    """Return the clocks of the inputs `bound` by port (`refuse_two_clocks`)."""
+def _clocks_given(
+    bound: Mapping[str, tuple[InputIdentity, object, str | None]], placed: Collection[str]
+) -> ClocksGiven:
+    """Return the clocks of the inputs `bound` by port, those in `placed` keyed by place (`refuse_two_clocks`)."""
     given: ClocksGiven = {}
     for port, (identity, value, _) in bound.items():
-        refuse_two_clocks(given, f"input {port!r}", identity, value)
+        refuse_two_clocks(given, f"input {port!r}", identity, value, placed=port in placed)
     return given
 
 
@@ -136,6 +142,16 @@ def accepting_inputs(leaves: LeafGraph, specs: Mapping[str, TaskSpec]) -> set[st
         if source == INPUT and node in specs and port not in specs[node].accepting
     }
     return set(leaves.inputs) - refused
+
+
+def placed_inputs(leaves: LeafGraph, specs: Mapping[str, TaskSpec]) -> set[str]:
+    """Return the inputs of `leaves` that a task in `specs` reads by a port that keys a clip's place."""
+    read = [(split(e.source), split(e.target)) for e in leaves.edges]
+    return {
+        name
+        for (source, name), (node, port) in read
+        if source == INPUT and node in specs and port in (*specs[node].span_keyed, *specs[node].source_keyed)
+    }
 
 
 def _source(given: object, identity: InputIdentity, value: object, live: dict[InputIdentity, object]) -> object:

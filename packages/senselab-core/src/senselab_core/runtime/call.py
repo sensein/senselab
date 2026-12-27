@@ -582,28 +582,39 @@ def naming(where: str) -> Iterator[None]:
         raise type(err)(f"{where}: {err}") from err
 
 
-ClocksGiven = dict[InputIdentity, tuple[str, list[tuple[TimeAnchor, tuple[int, int, str] | None] | None]]]
-"""The first input of each content, as a message names it, with the anchor and `clip_span` of each recording it is."""
+ClocksGiven = dict[InputIdentity, tuple[str, list[TimeAnchor | None], list[tuple[int, int, str] | None], bool]]
+"""The first input of each content, as a message names it, with the anchor and `clip_span` of each recording it is, and
+whether a task it is given to keys the latter (`refuse_two_clocks`)."""
 
 
-def refuse_two_clocks(given: ClocksGiven, where: str, identity: InputIdentity, value: object) -> None:
+def refuse_two_clocks(
+    given: ClocksGiven, where: str, identity: InputIdentity, value: object, *, placed: bool = False
+) -> None:
     """Add the input `where`, of content `identity`, to `given`, the inputs of one run.
 
-    A run holds one value per content, so inputs of equal content would all get one start and clock, and clips of equal
-    frames one file and span.
+    A run holds one value per content, so inputs of equal content would all get one start and clock. `placed` is whether
+    a task that keys a clip's place (`TaskSpec.span_keyed`, `source_keyed`) reads it: clips of equal frames would all
+    get one file and span. To any other task they are the same.
 
     Raises:
-        InputMismatch: an input of the same content is on another start or clock, or is a clip of another file or span.
+        InputMismatch: an input of the same content is on another start or clock, or, where one is `placed`, is a clip
+            of another file or span.
     """
     held = value if isinstance(value, list) else [value]
-    anchors = [(v.anchor, clip_span(v)) if isinstance(v, Recording | Video) else None for v in held]
-    first, others = given.setdefault(identity, (where, anchors))
+    anchors = [v.anchor if isinstance(v, Recording | Video) else None for v in held]
+    spans = [clip_span(v) for v in held]
+    first, others, places, before = given.setdefault(identity, (where, anchors, spans, placed))
     if others != anchors:
         raise InputMismatch(
-            f"{first} and {where} hold the same content with different start times or clock names, or are clips of"
-            " equal frames from two places, which one run cannot keep apart; run them separately, or leave the starts"
-            " and clock names out"
+            f"{first} and {where} hold the same content with different start times or clock names, which one run cannot"
+            " keep apart; run them separately, or leave the starts and clock names out"
         )
+    if places != spans and (placed or before):
+        raise InputMismatch(
+            f"{first} and {where} are clips of equal frames from two files or two spans, which one run cannot keep"
+            " apart for a task that reads their place; run them separately"
+        )
+    given[identity] = (first, others, places, placed or before)
 
 
 def refuse_absent(values: Mapping[str, object], accepting: Collection[str]) -> None:

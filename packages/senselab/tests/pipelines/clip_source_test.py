@@ -91,9 +91,11 @@ def test_a_clip_cut_again_in_a_graph_is_computed_for_each_file(given: list[Video
     assert kinds == ["finished", "finished", "cache_hit"]
 
 
-def test_clips_of_equal_frames_from_two_files_are_not_inputs_of_one_run(given: list[Video]) -> None:
-    """A run holds one value per content, so both records would get the clip of the first file."""
+def test_clips_of_equal_frames_are_apart_in_one_run_only_for_a_task_that_reads_their_place(given: list[Video]) -> None:
+    """A run holds one value per content: cut again, both would be of the first file; their pictures are the same."""
     clips = [_cut(video)[0] for video in given]
     rows = {str(i): {"series": clip, "spans": _span(clip)} for i, clip in enumerate(clips)}
-    with pytest.raises(ApiError, match="run them separately"):
+    with pytest.raises(ApiError, match="equal frames from two files or two spans.*run them separately"):
         sl.signal.Crop().map(sl.Dataset.from_mapping(rows))
+    pictures = sl.Dataset.from_mapping({str(i): {"video": clip} for i, clip in enumerate(clips)})
+    assert len(sl.plan(sl.video.FrameMetrics(), pictures).manifest.rows) == 2

@@ -3915,5 +3915,7 @@ source file's content and the span. Of the tasks that take a clip it is the only
 whole video and sound have no span, and their keys stay.
 
 An entry records the span of each clip it holds, and now the source's content with it. One recorded before lacks it, so
-`signal.crop` of a video runs once more. Its clips have the same content, so nothing that reads them does. Clips of equal
-frames from two places are refused as inputs of one run, which holds one value per content.
+`signal.crop` of a video runs once more. Its clips have the same content, so nothing that reads them does. A run
+holds one value per content, so clips of equal frames from two places cannot both be its inputs for a task that keys their
+place, and are refused there. For tasks that read pictures only they are one value, as a black screen or a camera that is
+off gives many of them.

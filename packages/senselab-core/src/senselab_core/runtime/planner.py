@@ -70,7 +70,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.license_gate import Refusal, plan_refusals, refusal_text, refuse
 from senselab_core.runtime.licenses import laxer_than
-from senselab_core.runtime.manifests import accepting_inputs, bind_manifest
+from senselab_core.runtime.manifests import accepting_inputs, bind_manifest, placed_inputs
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import (
     check_backend_params,
@@ -533,7 +533,9 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     values = {n.id: declared_slices(specs[n.id], config.settings, dataset_profile, n.node.params) for n in nodes}
     slices = {node: slice_identities(cut) for node, cut in values.items()}
     manifest, sources, live, bound = bind_manifest(
-        graph, dataset, call, spec, bind or {}, inputs or {}, accepting_inputs(leaves, specs)
+        *(graph, dataset, call, spec, bind or {}, inputs or {}),
+        accepting=accepting_inputs(leaves, specs),
+        placed=placed_inputs(leaves, specs),
     )
     record_groups(graph, manifest)
     plan = LogicalPlan(
