@@ -93,9 +93,7 @@ class DialogueActs:
     content fault. The whole transcript is held in memory, so memory use grows with its length. The packaged word lists,
     the rules and the sentence-final marks are for English. A transcript carries no language, so one in another language
     is labeled with them without a warning; the param `lexicon` replaces the lists, not the rules. `vllm` runs on Linux
-    only, and a plan for another system is accepted and fails later. An offline plan is accepted although the
-    environment or the weights of `vllm` are missing; the run then fails when it prepares the environment or starts the
-    server.
+    only, and a plan for another system is accepted and fails later.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}

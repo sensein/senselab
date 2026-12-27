@@ -1,4 +1,4 @@
-"""The ``senselab`` command line: ``data fetch``, ``status`` and ``explain`` from core, and ``bench run``."""
+"""The ``senselab`` command line: ``data fetch``, ``fetch``, ``status`` and ``explain`` from core, and ``bench run``."""
 
 import argparse
 import importlib.util

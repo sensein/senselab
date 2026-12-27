@@ -1,4 +1,4 @@
-"""The facade: `plan`, `run`, `resume`, `use`, `Dataset` and the `.map` of a configured task, over the runtime."""
+"""The facade over the runtime: `plan`, `fetch`, `run`, `resume`, `use`, `Dataset` and a configured task's `.map`."""
 
 import contextvars
 import logging
@@ -17,6 +17,8 @@ from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
+from senselab_core.runtime.downloads import Fetched, uses_of
+from senselab_core.runtime.downloads import fetch as fetch_uses
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.hardware import HardwareInfo
@@ -36,6 +38,7 @@ __all__ = [
     "Dataset",
     "PlanKwargs",
     "Session",
+    "fetch",
     "map_over",
     "plan",
     "register_identity_policy",
@@ -200,13 +203,33 @@ def plan(
     override the session's. A configured task is planned as its call, over the dataset's records, and a pipeline as
     its checked graph. A session's pool supplies the store and run root the plan's storage is checked on. It warns of
     the models and tools the run config's license policy refuses (`Plan.refusals`): running the plan raises
-    `LicenseRefused`.
+    `LicenseRefused`. When the plan will run offline, it also warns of the models and environments that are not on
+    this computer (`Plan.missing_text`), which `fetch` gets.
     """
     planned = plan_on(session(), target, dataset, **plan_kwargs)
     if planned.refusals:
         text = f"running this plan will be refused by its license policy:\n{planned.refusal_text}"
         warnings.warn(text, UserWarning, stacklevel=2)
+    if lacking := planned.missing_text:
+        text = f"this plan will be refused when run: it is offline, and this is not on this computer:\n{lacking}"
+        warnings.warn(text, UserWarning, stacklevel=2)
     return planned
+
+
+def fetch(planned: Plan) -> Fetched:
+    """Download the models and build the environments `planned` needs that are not on this computer, and say which.
+
+    It uses the network also when the plan's execution profile is offline, so that a run needs none later. Models are
+    downloaded at the commits the plan names. A second fetch of the same plan downloads nothing and asks no one.
+
+    Raises:
+        LicenseRefused: the plan's license policy refuses a model or tool; nothing is fetched.
+        FetchFailed: some could not be fetched; the message names each, with the reason.
+        Offline: `HF_HUB_OFFLINE` is set.
+    """
+    planned.refuse_unlicensed()
+    profile = planned.execution if planned.execution is not None else ExecutionProfile.load()
+    return fetch_uses(uses_of(planned), profile)
 
 
 def plan_on(
@@ -254,6 +277,7 @@ def run(
 
     Raises:
         LicenseRefused: the run config's license policy refuses a model or tool, before anything runs.
+        NotOnThisComputer: the run is offline and lacks a model or environment (`fetch`), before anything runs.
     """
     current = session()
     return results_on(current, plan_on(current, target, dataset, **plan_kwargs))

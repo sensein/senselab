@@ -293,12 +293,14 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
     absent: Mapping[str, Absent] | None = None,
     ignored: Mapping[IgnoredReason, Sequence[str]] | None = None,
     refused: str = "",
+    missing: str = "",
 ) -> str:
     """Return the plan hash and envs to build, then per node in graph order its placement, licenses and sizing.
 
     A node in `absent` (`Plan.absent`) is named absent at plan time, with its cause, after its own line. `sizing`
     gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`). `ignored` (`Plan.ignored`)
-    is listed after the envs, and then `refused` (`Plan.refusal_text`).
+    is listed after the envs, then `refused` (`Plan.refusal_text`) and `missing`
+    (`Plan.missing_text`).
     """
     builds = ", ".join(placement.env_builds) or "none"
     lines = [
@@ -306,6 +308,7 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
         f"envs to build: {builds}",
         *ignored_lines(ignored or {}),
         *(["will be refused when run, by its license policy:", refused] if refused else []),
+        *(["will be refused when run: it is offline, and this is not on this computer:", missing] if missing else []),
     ]
     for n in leaf_graph(logical.graph).nodes:
         if n.id in placement.nodes:

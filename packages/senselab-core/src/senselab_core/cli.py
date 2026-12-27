@@ -1,8 +1,9 @@
-"""The ``data`` group and the ``status``, ``plan``, ``explain`` and ``run`` commands."""
+"""The ``data`` group and the ``fetch``, ``status``, ``plan``, ``explain`` and ``run`` commands."""
 
 import argparse
 import functools
 import json
+import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -11,11 +12,13 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from senselab_core.kernel.graph import leaf_graph
-from senselab_core.kernel.identity import ReusePolicy
+from senselab_core.kernel.identity import ModelRef, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.refused import Refused
-from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.config import ConfigError, invalid
+from senselab_core.runtime.downloads import Used, backend_of, models_of
+from senselab_core.runtime.downloads import fetch as fetch_uses
 from senselab_core.runtime.execution.events import UNPLACEABLE, Event, placements, runs_root
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.provenance_check import check_provenance
@@ -29,8 +32,11 @@ from senselab_core.runtime.execution.run import (
 )
 from senselab_core.runtime.explain import absent_line, node_line
 from senselab_core.runtime.fetch import DataManifest, FetchError, ManifestError, default_cache_root, fetch
+from senselab_core.runtime.license_gate import judge_models
+from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused
 from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.revision import Resolver
 from senselab_core.runtime.site_placement import load_overrides
 
 
@@ -81,6 +87,73 @@ def run_data(args: argparse.Namespace) -> int:
     for name, path in paths.items():
         print(f"{name}\t{path}")
     return 0
+
+
+_ITEM = re.compile(r"(?P<task>[^/=\s]+)/(?P<backend>[^/:=\s]+):(?P<device>cuda|mps|cpu)(=(?P<model>\S+))?")
+"""What `senselab fetch` takes: `<task>/<backend>:<device>`, and the model."""
+
+
+def _used(item: str, profile: ExecutionProfile) -> Used:
+    """Return what `item` of `senselab fetch` names, its model pinned: a branch or tag is resolved on the Hub.
+
+    Raises:
+        ValueError: `item` has another form, or names no model where the backend takes one.
+        UnlistedSource: the model is not from an allowed source.
+        RevisionResolutionError: the Hub gives no commit for the model.
+    """
+    parts, catalogue = _ITEM.fullmatch(item), packaged().catalogue
+    if parts is None:
+        raise ValueError(f"{item!r} is not TASK/BACKEND:DEVICE or TASK/BACKEND:DEVICE=MODEL@COMMIT")
+    backend = backend_of(parts["task"], parts["backend"])
+    if parts["model"] is None:
+        served = [e.ref for e in catalogue.entries if backend.task in e.tasks and backend.name in e.backends]
+        if served:
+            raise ValueError(f"{item} takes a model; name it, for example {item}={served[0]}")
+        return Used(backend, parts["device"])
+    ref = ModelRef.parse(parts["model"])
+    if ref.source not in ("hf", "url") or not ref.ref:
+        raise ValueError(f"{ref} cannot be fetched: name a model as MODEL@COMMIT, or url:URL#sha256=HASH")
+    profile.check_source(ref, catalogue)
+    if ref.source == "hf":
+        commit = Resolver(retry=profile.retry, lease=profile.lease).lookup(ref.id, ref.ref)
+        ref = ModelRef(source="hf", id=ref.id, ref=commit)
+    return Used(backend, parts["device"], (ref,))
+
+
+def run_fetch(args: argparse.Namespace) -> int:
+    """Run a parsed ``fetch``: check the licenses, then get the models and envs named that are not there."""
+    try:
+        profile = _profile(args.profile)
+        uses = [_used(item, profile) for item in args.items]
+        policy, catalogue = LicensePolicy(accept=frozenset(args.accept)), packaged().catalogue
+        refused = [r for u in uses for r in judge_models(policy, u.backend, models_of(u), catalogue).refused]
+        if refused:
+            names = " ".join(f"--accept {name}" for name in dict.fromkeys(r.name for r in refused if r.name))
+            why = "\n".join(dict.fromkeys(f"- {r.why}" for r in refused))
+            raise LicenseRefused(
+                f"nothing is fetched, because of these licenses:\n{why}\nIf your use meets the terms, add: {names}"
+            )
+        print(fetch_uses(uses, profile))
+    except (Refused, RuntimeError, ValueError, OSError) as err:
+        print(f"senselab: error: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _mount_fetch(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """Add the ``fetch`` command to a parser's subparsers."""
+    getting = groups.add_parser("fetch", help="download models and build environments, for runs without internet")
+    getting.add_argument(
+        "items",
+        nargs="+",
+        metavar="TASK/BACKEND:DEVICE[=MODEL@COMMIT]",
+        help="a backend's environment for a device, and a model of it; a refused offline run prints the whole command",
+    )
+    getting.add_argument("--profile", default=None, help="the execution profile that says where environments are kept")
+    getting.add_argument(
+        "--accept", action="append", default=[], help="a model, backend or class of license to accept; repeatable"
+    )
+    getting.set_defaults(run=run_fetch)
 
 
 def _run_directory(name: str) -> Path:
@@ -320,7 +393,8 @@ def _placement_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def mount_runs(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    """Add the ``status``, ``explain``, ``coordinate`` and ``execute`` commands to a parser's subparsers."""
+    """Add the ``fetch``, ``status``, ``plan``, ``explain`` and ``run`` commands to a parser's subparsers."""
+    _mount_fetch(groups)
     status = groups.add_parser("status", help="the jobs, faults and pool holds of a run")
     status.add_argument(
         "run_ref",
@@ -354,7 +428,7 @@ def mount_runs(groups: "argparse._SubParsersAction[argparse.ArgumentParser]") ->
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the ``data`` group and the ``status``, ``plan``, ``explain`` and ``run`` commands."""
+    """Run the ``data`` group and the ``fetch``, ``status``, ``plan``, ``explain`` and ``run`` commands."""
     parser = argparse.ArgumentParser(prog="senselab")
     groups = parser.add_subparsers(dest="group", required=True)
     mount_data(groups)

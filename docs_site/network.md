@@ -26,7 +26,53 @@ read there. Other versions and systems may differ. The last row was read in the 
 model from the Hub.
 
 Some backends also ask the Hub whether a file they already have is complete. With `network: offline` in the
-[execution profile](concepts.html), nothing is downloaded, and a call that needs a download fails.
+[execution profile](concepts.html), nothing is downloaded, and a run or call that lacks something is refused at its start.
+
+## Run without internet, as on many clusters
+
+Computers that run the jobs of a cluster often have no internet access. Fetch what a plan needs once, on a computer that
+has access and sees the same disk, such as a login node or a node for downloads:
+
+1. Set `network: offline` in your execution profile. senselab cannot tell by itself that the computers of the jobs are cut
+   off.
+2. Plan as usual. `sl.plan` warns when a model or environment is missing.
+3. Fetch it with `sl.fetch(plan)`, or with the command at the end of the warning.
+4. Run, now or later. Nothing is downloaded any more.
+
+```python
+from pathlib import Path
+
+import senselab as sl
+from senselab_core.runtime.profiles import ExecutionProfile
+
+sl.use(execution=ExecutionProfile.load("laptop", {"network": "offline"}))  # or the path of your own profile
+dataset = sl.Dataset.layout(Path("study"))
+plan = sl.plan(sl.audio.SpeechToText(), dataset)
+print(sl.fetch(plan))  # downloads although the profile is offline
+results = sl.run(sl.audio.SpeechToText(), dataset)
+```
+
+The command needs neither your recordings nor the plan. It holds the names of tasks, backends and models only, so you can
+paste it elsewhere:
+
+```bash
+senselab fetch audio.speech_to_text/transformers:cuda=openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9 --profile YOUR_PROFILE.yaml
+```
+
+- **A second fetch does nothing** and asks no site. One that was cut off goes on where it stopped.
+- **Licenses come first.** What your run config does not accept is not fetched; the command takes `--accept NAME`.
+- **Files.** A model is its whole repository at the commit, less the files known not to be read. `facebook/mms-1b-all`
+  comes with the files of all its languages.
+- **A cache shared by a group.** When the folder of the Hub cache gives its group rights, new files and folders get the
+  same ones. Files that were there are left as they are.
+- **Environments cannot be moved.** They work only in the folder they were built in, so fetch where the cluster sees them
+  under the same path.
+- **A model you named by a branch or tag** needs the Hub to find its commit. Name it by its commit in an offline plan. The
+  command takes a branch and prints the commit.
+- **A result in the result store** needs no model, so a run that computes nothing new is not refused for a missing model.
+  On Slurm this cannot be told before the jobs start, and the model is needed.
+- **Limit:** a model that a run downloaded earlier, without `fetch`, counts as there when its folder holds files and shows
+  no download that was cut off. If a file is missing all the same, the job fails when the model is loaded.
 
 ## How reports are turned off
 

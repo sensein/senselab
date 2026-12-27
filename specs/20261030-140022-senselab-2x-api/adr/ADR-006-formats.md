@@ -880,6 +880,7 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `execution-context@4.2` adds `accepted_licenses`: the models and tools that are refused by default and that the run's
   policy accepted, each with the entry of the policy that accepts it. It is null when the document does not say.
 - `catalogue@2.4` adds an entry's `unclear`, why the terms of a model are unclear although its license is known.
+- `catalogue@2.5` adds an entry's `unused`, patterns of the files of its revision that no backend reads.
 - `run-licenses@1` may hold `accept`, written only when it is not empty, so older documents keep their digest.
 
 ## Amendment 2026-12-27: the JSON form of a value keeps each array's number type (#978)

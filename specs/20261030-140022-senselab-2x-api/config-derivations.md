@@ -3773,3 +3773,32 @@ only when the caller did not ask for `output_attentions`. So it replaces the hoo
 once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
+
+## Fetching ahead of an offline run (#875)
+
+- **Refused at the start, warned at plan time**, as for licenses: a plan may be made before the fetch, and the fetch takes it.
+- **Offline** is `network: offline` or `HF_HUB_OFFLINE=1`; the second closes only the hub, so an environment can still be built.
+- **What is there.** The hub's cache does not say whether a repository is whole: a worker downloads only the files it reads,
+  and the folder of a commit exists from the first file on. `fetch` keeps its own record beside the files, `started` and then
+  `complete` with each file and its size. Without a record, a model counts as there, so that offline runs that worked before
+  the record existed go on; a part of a file whose whole is missing, or a link to nowhere, shows a download that was cut off.
+- **A record holds what was left out.** A pattern taken out of `unused` later makes the model missing until it is fetched again.
+- **Stored results.** Models are looked for before the store is read; the store is read only when one is missing. A shared
+  store can then be read by someone without the models. An environment is always needed, as a result's context names it.
+- **`unused`** is set for the repositories with the same weights in several formats, where it saves most. Sizes from the
+  hub's file lists of 2026-12-27:
+
+| Model | Whole repository | Fetched | Left out |
+|---|---|---|---|
+| `openai/whisper-large-v3` | 24.7 GB | 3.1 GB | the Flax and PyTorch files, the 32-bit copy |
+| `facebook/mms-1b-all` | 29.2 GB | 14.6 GB | the PyTorch files; the adapters of all languages stay |
+| `facebook/vjepa2-vitl-fpc64-256` | 6.4 GB | 1.3 GB | `original/` |
+| `facebook/vjepa2-vitg-fpc64-256` | 20.6 GB | 4.1 GB | `original/` |
+
+  A file list cannot prove that a worker does not read a file. The workers of these rows name their files or load
+  `model.safetensors` through `transformers`; WORKER_TRIAL
+- **Rights in a shared cache.** The hub's library makes files by the umask of whoever downloads, so the next user of a group
+  cannot take its locks. New entries get the group and the group's rights of the cache's top folder; entries of before, or of
+  others, are never changed.
+- **The command** names the device beside each backend, as one plan may use several, and never a path: a profile that is not a
+  packaged one is `YOUR_PROFILE.yaml`.
