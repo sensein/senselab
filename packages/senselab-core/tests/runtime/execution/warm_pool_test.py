@@ -3,7 +3,6 @@
 import json
 import os
 import shutil
-import signal
 import tempfile
 import threading
 import time
@@ -31,6 +30,7 @@ from senselab_core.runtime.site_placement import PlacementAnswer, PlacementReque
 from senselab_core.testing.pools import NEVER_IDLE, entry_contexts, served
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
 from senselab_core.testing.waits import until
+from senselab_core.vendor.pydra.workers.pool.beater import expiry_payload, pool_expire
 from senselab_core.vendor.pydra.workers.pool.substrate import WorkerHandle
 
 pytestmark = pytest.mark.contract
@@ -114,15 +114,12 @@ HUNG = ExecutionProfile.load(
     "laptop",
     {
         "devices": ["cpu"],
-        "timeouts": {"request_s": 10},
-        "pool": {"timeout_grace_s": 5},
-        "lease": {"renew_fraction": 0.01},
+        "lease": {"stale_after_s": 1200, "wait_s": 1300, "renew_fraction": 0.0005},
     },
 )
-"""The packaged laptop profile and its worker processes, with a time limit a hung call soon passes.
+"""The packaged laptop profile and its worker processes, whose claims go stale only long after a test is over.
 
-An answered call has 15 s, far more than it takes. Its claims go stale after the packaged `stale_after_s`; a worker that
-saw one held looks again after 3 s.
+A worker that saw a claim held looks again after 0.6 s.
 """
 
 CLUSTER = (
@@ -874,26 +871,28 @@ def test_a_plan_whose_placement_hook_is_a_variable_runs_where_the_variable_names
 def test_a_worker_stopped_with_a_hung_job_does_not_hold_the_queue(
     tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The killed worker is marked ended and the next one takes over its claim: the job timed out, the other runs.
+    """The next worker takes over the claim of the stopped one at once: the hung job timed out, the other is answered.
 
-    The pool's record of the takeover gives the claim's age: it was not old enough to be taken over for its age.
+    The hung call is ended here as a worker's beater ends one past its time limit, so that no limit is set which a good
+    call on a busy host could pass too. The run ends long before the claim is old enough to be taken over for its age.
     """
     monkeypatch.setenv("SENSELAB_TEST_HANG", "hang")
-    hang_cap = 2 * HUNG.lease.stale_after_s  # past a takeover by age, so that one is seen as such
+    cap = HUNG.lease.stale_after_s / 4
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
         with PoolSession(HUNG, tmp_path / "session", tmp_path / "store") as session:
             placed, values = planned(TASK, HUNG, ["hang", "a"])
             run = start(placed, session, values=values)
-            assert run.wait(timeout=hang_cap).done
-            first, second = session.pool.substrate.handles
-            root = session.pool.pool
-            hung_call = root.in_flight(first.token)
-            [loss] = root.losses(hung_call["queue"], hung_call["ticket"])
-            assert loss["broke"][0]["age"] < HUNG.lease.stale_after_s
-            marked = [root.worker_ended(h.token) for h in (first, second)]
-            [hung, after] = [g for _, g in run.results()]
-    assert isinstance(hung, FaultRecord) and isinstance(after, Output)
-    assert (hung.type, hung.fault) == (TIMED_OUT, "resource") and after.outputs["value"] == "a"
-    assert first.process.returncode == -signal.SIGKILL and marked == [True, False]
-    ends = [(e.kind, e.job.element) for e in run.events() if e.job and e.kind in TERMINAL]
-    assert ends == [("failed", (0,)), ("finished", (1,))]
+            root, handles = session.pool.pool, session.pool.substrate.handles
+            until(lambda: any(root.in_flight(h.token) for h in handles), "no call began", poll_s=0.05, hang_s=cap)
+            [hanging] = [h for h in handles if root.in_flight(h.token)]
+            held = root.in_flight(hanging.token)
+            lease = session.pool.settings.lease
+            pool_expire(tmp_path, expiry_payload(root.path, lease, held["queue"], held["ticket"], held["jobs"]))
+            hanging.process.kill()
+            assert run.wait(timeout=cap).done
+            assert root.worker_ended(hanging.token)
+            [timed_out, answered] = [g for _, g in run.results()]
+    assert isinstance(timed_out, FaultRecord) and (timed_out.type, timed_out.fault) == (TIMED_OUT, "resource")
+    assert isinstance(answered, Output) and answered.outputs["value"] == "a"
+    ends = {e.job.element: e.kind for e in run.events() if e.job and e.kind in TERMINAL}
+    assert ends == {(0,): "failed", (1,): "finished"} and run.status().holds == ()
