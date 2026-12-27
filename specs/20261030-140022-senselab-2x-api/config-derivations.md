@@ -2851,13 +2851,6 @@ one. Chosen, not measured.
 pydra waits a minute after the limit for a call to end by itself. A tool in this check that is past 15 minutes is not about to end, so 5 s
 is enough to hand back a result that is just late.
 
-### lease_stale_s
-
-A worker killed with a call that never returned leaves its claim. The pool marks it ended, but a worker that saw the claim just before
-that looks again one renewal later: 99 s with the packaged laptop lease of 300 s (ADR-003, amendment on #962). With 30 s it is 10 s. That
-is enough on one host with local storage: the holder renews every 10 s and may miss one renewal. Only a local pool gets it, and a
-shorter value of the profile stays.
-
 ### replacements
 
 An error of an unknown kind can be the machine's, so its call is tried again on a new worker. The check tries it twice, not the six times
