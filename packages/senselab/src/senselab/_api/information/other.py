@@ -57,9 +57,9 @@ _GLIMMER_RUNS = (
     "that both runs give can still be made up."
 )
 _GLIMMER_NEEDS = (
-    "The `glimmer` backend took 75 GB of GPU memory, so it needs a card of 80 GB, and an NVIDIA driver for CUDA 13 "
-    "(580 or later; tested with 620 only). It uses a development build of vLLM; if its environment can no longer be "
-    "built, see [#995](https://github.com/sensein/senselab/issues/995)."
+    "The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA driver for CUDA 13 "
+    "(580 or later; tested with 620 only). A smaller GPU is refused. It uses a development build of vLLM; if its "
+    "environment can no longer be built, see [#995](https://github.com/sensein/senselab/issues/995)."
 )
 _GLIMMER_POLICY = (
     "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."

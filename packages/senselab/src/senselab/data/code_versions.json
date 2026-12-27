@@ -173,7 +173,7 @@
         "senselab.video.tasks.gaze": "5ac74a07d0125ece6792408e9e5cef760eff9bfd42eaa7d3955a3c31cacd5360",
         "senselab.video.tasks.localize_events.api": "96eb5161aa38ade37920ad3c41ade2f735f5e413c00fe48bafced898faf2c49d",
         "senselab.video.tasks.localize_events.glimmer": "43fa67e26e8d99abfb7352a8aaf4d88156129f489ef6fbe3104fe74705721c21",
-        "senselab.video.tasks.localize_events.glimmer_backend": "f5ac6be627d75478e99eb4f94b7c7f2e7e166b9a7bb314dad709c3f773752c8e",
+        "senselab.video.tasks.localize_events.glimmer_backend": "04076fe80baed447e3eeed08b7e2bd0da671a612d6b0d972f134d204f1d19f96",
         "senselab.video.tasks.localize_events.reply": "8aa88d7202543ec579c1f52502bf873f18dfe58156258143281a1be15fda4c11",
         "senselab.video.tasks.localize_events.vllm": "74b65233a4051fccaca8ae56e5e01225682aab618db1d4e9ed7877321a7561ce",
         "senselab.video.tasks.localize_events.vllm_backend": "e006ed0202792936dbc01046e830cbb40996cb2cb96ca3ba319229d987338c6b",
@@ -200,6 +200,7 @@
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",
         "senselab/data/device_memory/describe_scene_transformers_not_deterministic.yaml": "c420b1dd91f632616707131eeeb3108fe7de48e6d156b5eb2e1625a0f4de5bdf",
         "senselab/data/device_memory/facial_affect_pyfeat.yaml": "450ef45e8a0d19ad4b2354b91de0b28c894665cef62aafe56ea094e697153b93",
+        "senselab/data/device_memory/localize_events_glimmer.yaml": "47da8484bec6125ba589e9dcaf53a866296fb9cb6c3f0dc412576eeb62dfeaac",
         "senselab/data/device_memory/pii_spans_transformers.yaml": "904eeeb4b115d740dcfd90bdd5e80bf80a472f8c2429792191b24913bc033c20",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
         "senselab/data/embedding_memory.yaml": "1eea75a96113ddb7cefd8ecdbbe37ec98d2fa6baeca9d690cab8140474d6b6bd",
@@ -3240,6 +3241,7 @@
         "video.localize_events/glimmer": {
             "version": "1",
             "sources": [
+                "senselab.device_memory",
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
                 "senselab.multimodal.frames",
@@ -3253,6 +3255,7 @@
                 "senselab.video.tasks.localize_events.vllm",
                 "senselab.video.tasks.packaged",
                 "senselab.video.tasks.rate",
+                "senselab/data/device_memory/localize_events_glimmer.yaml",
                 "senselab/data/server_settings/localize_events_glimmer.yaml",
                 "senselab/video/data/localize_events.yaml",
                 "senselab/video/data/localize_events_glimmer.yaml",

@@ -7,6 +7,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import DeclaredParams, Env, backend
 
+from senselab.device_memory import stated_bytes
 from senselab.multimodal.backend import FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
 from senselab.multimodal.vllm_settings import LAUNCH_VARIABLES, EngineParams, EngineSettings, engine_settings
 from senselab.video.tasks.localize_events.api import SETTINGS_SOURCE as TASK_SOURCE
@@ -16,6 +17,7 @@ from senselab.video.tasks.packaged import video_settings
 from senselab.video.tasks.rate import ExactRate
 
 ENGINE_SOURCE = "data/server_settings/localize_events_glimmer.yaml"
+MEMORY_SOURCE = "data/device_memory/localize_events_glimmer.yaml"
 SETTINGS_SOURCE = "video/data/localize_events_glimmer.yaml"
 UNUSED = ("min_window_s", "max_new_tokens", "audio_tolerance_s")
 """The task's params that do nothing here and are refused unless left at their defaults."""
@@ -122,6 +124,7 @@ class GlimmerParams(EngineParams):
     reads_clips=True,
     supports={name: (getattr(packaged_settings(), name),) for name in UNUSED},
     launch_variables=LAUNCH_VARIABLES,
+    device_memory_bytes=stated_bytes(resources.files("senselab").joinpath(MEMORY_SOURCE)),
     worker=WORKER_MODULE,
     worker_sources=worker_sources(
         WORKER_MODULE,
@@ -131,7 +134,7 @@ class GlimmerParams(EngineParams):
         "senselab.video.tasks.localize_events.reply",
         "senselab.video.tasks.localize_events.vllm",
     ),
-    data_sources=(ENGINE_SOURCE, SETTINGS_SOURCE, TASK_SOURCE),
+    data_sources=(ENGINE_SOURCE, SETTINGS_SOURCE, TASK_SOURCE, MEMORY_SOURCE),
 )
 class Glimmer:
     """Experimental: Muse Glimmer 1.5 30B in vLLM's offline engine, sampled, on pictures alone, without the sound.

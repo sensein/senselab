@@ -3341,7 +3341,7 @@ made up, so what the model adds is precision more than starts.
 made-up answers lie at 25 places (starts within 1 s): 9 came in all four runs, 3 in three, 3 in two and 10 in one. 12 of
 the 24 videos got the same number of answers with starts within 1 s in all runs.
 
-**Memory and the runtime.** The GPU held 75 GB of 80: 56 for the weights and 12 for the cache of tokens. The worker's host
+**Memory and the runtime.** The GPU memory is under `data/device_memory/localize_events_glimmer.yaml`. The worker's host
 memory grew from 2.0 to 5.8 GB with 50 windows queued. `sweep_events` ran on one of the videos through the runtime on the
 same card: 213 s with the model's load, both windows answered.
 
@@ -3361,6 +3361,14 @@ same card: 213 s with the model's load, both windows answered.
 
 The trial's windows of 14 s that tile, the last one ending at the video's end, at 4 pictures a second. `gap_s` 0: only answers
 that touch or overlap are joined, as the trial did, since some events lie less than a second apart.
+
+## packages/senselab/src/senselab/data/device_memory/localize_events_glimmer.yaml
+
+### device_memory_bytes
+
+75 139 MiB, 78 788 952 064 bytes: the card's used memory at its peak in the second test (75 137 MiB in the first), on an H100 of 81 559 MiB. The weights take
+56.05 GiB and the KV cache 12.14 GiB. The engine takes a share of the card (`gpu_memory_utilization`), so less may be enough
+for fewer requests at once; no smaller card was tried.
 
 ## packages/senselab/src/senselab/data/server_settings/localize_events_glimmer.yaml
 
