@@ -185,7 +185,7 @@ def test_profile_6x_refused_naming_new_keys() -> None:
     for tag in ("execution-profile@6.2", "execution-profile@6.0"):
         with pytest.raises(ProfileFormatRetired, match=r"extends.*workers_per_device") as caught:
             ExecutionProfile.load("laptop", {"format": tag})
-        assert "execution-profile@9.0" in str(caught.value)
+        assert "execution-profile@9.1" in str(caught.value)
 
 
 @pytest.mark.logic

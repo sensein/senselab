@@ -298,6 +298,9 @@ A worker in an isolated env is given inputs as wire forms and answers wire forms
 - `gap: true` marks a classification gap; the host logs it. A gap is not a verdict on the item: a
   `KeyError` from a backend bug is `content` by the table, but its gap says the class was guessed
   (R-83; the executor's rule that a gap fault is never cached is Phase 3).
+- **`refusal`** is `true`, and otherwise left out, when a backend itself gave an item a `ContentFault` as its `error`
+  (`item_error_record`): it says that it does not take this item. No fault of the worker loop, of the wire, of an
+  output or of the pool has it. A host that does not know the key ignores it.
 - **The record is total** (`error_record`). `type` is the class name; `message` is `str(exc)`,
   else `repr(exc)`, else `<unprintable TypeName>`; `traceback` holds the 8 most recent frames in total
   across the cause chain (`TRACEBACK_FRAMES`), formatted under the same guard: the frames are spent

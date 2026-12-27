@@ -153,7 +153,9 @@ class PoolSettings(Frozen):
     jobs in the pool fails with `NoProgress` once no outcome has come back, no job was sent and no worker of theirs was
     ready, starting or beating its claim for `no_progress_s`. A worker class whose starts have failed in a row
     `start_deadline_failures` times, with `start_deadline_s` passed since the first and no worker of it live, is
-    broken by the pool and its jobs are held with the latest start error.
+    broken by the pool and its jobs are held with the latest start error. A call past `timeouts.request_s` has
+    `timeout_grace_s` more to end before the pool expires it, and its worker as long again before it is killed; None is
+    the pool's own.
     """
 
     quantum_items: PositiveInt
@@ -168,6 +170,7 @@ class PoolSettings(Frozen):
     no_progress_s: PositiveSeconds
     start_deadline_s: PositiveSeconds
     start_deadline_failures: PositiveInt
+    timeout_grace_s: PositiveSeconds | None = None
 
     @model_validator(mode="after")
     def _check_first_poll(self) -> "PoolSettings":

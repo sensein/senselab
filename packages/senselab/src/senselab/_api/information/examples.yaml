@@ -1,4 +1,4 @@
-# The multi-line code examples the docs pages show, by task name, a comparison of tools, and the packaged pipeline's template.
+# The multi-line code examples the docs pages show, by task name, a comparison and a check of tools, and the packaged pipeline's template.
 audio.embedding_mean: |
   import senselab as sl
 
@@ -40,6 +40,19 @@ evaluation.compare: |
       references={"rec-01": "good morning", "rec-02": "how are you today"},
       group="speaker",  # the person in each recording, for the intervals
   )
+  print(result)
+evaluation.check_robustness: |
+  import soundfile
+
+  import senselab as sl
+
+
+  def loudest(audio):  # a tool of your own
+      samples, rate = soundfile.read(audio)
+      return {"peak": float(abs(samples).max())}
+
+
+  result = sl.evaluation.check_robustness({"qc": sl.signal.Qc(), "loudest": loudest}, "audio")
   print(result)
 packaged_pipeline: |
   from pathlib import Path

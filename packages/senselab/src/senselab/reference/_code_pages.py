@@ -7,7 +7,7 @@ profiles, the example's dataset terms from the benchmark manifest and its model 
 import re
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset import InputManifest, Record
@@ -28,8 +28,11 @@ import senselab
 from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
+from senselab.evaluation.conditions import Kind
+from senselab.evaluation.plausibility import FlagRow
 from senselab.evaluation.resampling import rare_failures
 from senselab.evaluation.results import AGREEMENT_CAVEAT, DisagreementRow, Estimate, ItemRow, PairRow, ScoreRow
+from senselab.evaluation.robustness import RUNS_CAVEAT, CheckRow
 from senselab.evaluation.tools import ToolRow
 from senselab.reference import _api
 from senselab.reference._render import BADGES, _require_root, exit_checks, table
@@ -182,6 +185,93 @@ Given as `group`: every recording is of a different person.
 """
 
 
+def _robustness_text() -> str:
+    """Return the reference of `check_robustness`, its recordings, its settings and its result."""
+    rows = "\n".join(
+        f"### `{row.__name__}`\n\n{_api.doc(row)}\n\nFields: {_api.field_names(row)}.\n" for row in (CheckRow, FlagRow)
+    )
+    made = "\n\n".join(
+        table(["condition", "what it is"], [(f"`{c.name}`", c.about) for c in evaluation.conditions(kind)])
+        for kind in get_args(Kind)
+    )
+    defaults = ", ".join(f"`{n}` {v}" for n, v in evaluation.CheckSettings() if not isinstance(v, Mapping))
+    return f"""## Checking that tools run
+
+`senselab.evaluation.check_robustness` runs each tool on recordings of many kinds and says on which it ran, refused,
+gave an absent result, failed, or did not end in time. {RUNS_CAVEAT} For that, use `compare`.
+
+```python
+import senselab as sl
+
+result = sl.evaluation.check_robustness({{"qc": sl.signal.Qc(), "mine": my_function}}, "audio")
+print(result)
+result.to_frame("items")  # one row per tool and recording, with the reason in full
+```
+
+`"audio"` and `"video"` stand for the recordings below, which are generated when the check runs. The voices are only
+like speech and the videos show no person: a tool may well find nothing in them. To try your own recordings, give a
+dataset as for `compare`. To add one, such as a file to download or another language, give a list:
+`[*sl.evaluation.conditions("audio"), sl.evaluation.Condition("mine", "my microphone", "audio", make)]`, where `make` is
+called with a directory and returns the path of the file. One whose `make` fails is `not_run`, and the others are tried.
+A task whose input is a list needs a dataset whose records hold a list; on one value it is refused before any tool runs.
+
+{made}
+
+`stereo` and `six_channels` hold copies of one channel. The Ogg file holds the same sound each time, but not the same
+bytes, as the format numbers each stream at random.
+
+A tool refuses a recording when its error says so: a function does it by raising
+`senselab_worker.faults.ContentFault("why")`. Any other error is `failed`. When one recording breaks a task for the
+others, they are run again without it, on a new worker, so they keep their results. Errors never end a tool early; one
+that runs into the time limit, or whose worker dies, `end_after` times is given up. The print says `too slow` for the
+status `stopped` and `not tried` for `not_run`.
+
+Every tool runs twice, and the second run computes everything again, but for recordings that were stopped or broke the
+worker. `differs` is no fault in a tool that draws random numbers. Two outputs whose numbers are within `same_rel` of
+the largest are the `same`.
+
+A flag is a hint to look at an output, and does not say it is wrong. It comes from the type of the output: a time
+outside the recording, a value outside the range of its unit or of `ranges`, a number that is missing without a reason,
+no reason for no result, or the same answer for every recording. Finding nothing in all of them, or one label for all,
+such as a language, is not flagged. A tool without flags can still be wrong.
+
+A task's call that never returns is ended by stopping its worker, about a minute after the time limit on this host.
+A function is stopped in this process, on the main thread and not on Windows; one that waits inside compiled code is
+stopped when that returns, and one that catches every error and starts over is never stopped.
+
+On recordings of your own, a `Condition` you made among them, the print shows the types of errors, not their messages,
+which can hold paths or text; those are in `items`. The outputs and the records of the runs are not kept unless you give
+a `directory`.
+
+{_api.entry("senselab.evaluation.check_robustness", evaluation.check_robustness)}
+{_api.entry("senselab.evaluation.conditions", evaluation.conditions)}
+### `Condition`
+
+{_api.doc(evaluation.Condition)}
+
+### `SoundRecipe`
+
+{_api.doc(evaluation.SoundRecipe)}
+
+### `PictureRecipe`
+
+{_api.doc(evaluation.PictureRecipe)}
+
+### `CheckSettings`
+
+{_api.doc(evaluation.CheckSettings)}
+
+Defaults: {defaults}.
+
+### `RobustnessCheck`
+
+{_api.doc(evaluation.RobustnessCheck)}
+
+{_api.members(evaluation.RobustnessCheck, ("to_dict", "to_frame"))}
+{rows}
+"""
+
+
 def _predictions_text() -> str:
     """Return the reference of the table, the split check and the classification report."""
     return f"""## The table
@@ -225,13 +315,14 @@ def _predictions_text() -> str:
 
 
 def evaluation_page() -> str:
-    """Return the evaluation reference: comparing tools, then tables of predictions."""
+    """Return the evaluation reference: comparing tools, checking that they run, then tables of predictions."""
     return f"""{BADGES["2x"]}
 
-`senselab.evaluation.compare` compares tools on your own recordings. `Table`, `Splits` and `classification_report` judge
-predictions made anywhere.
+`senselab.evaluation.compare` compares tools on your own recordings, and `check_robustness` says whether they run at
+all on recordings of many kinds. `Table`, `Splits` and `classification_report` judge predictions made anywhere.
 
 {_comparison_text()}
+{_robustness_text()}
 {_predictions_text()}"""
 
 

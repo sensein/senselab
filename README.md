@@ -68,6 +68,9 @@ environments.
 - `sl.evaluation.compare` runs several tools on your own recordings (packaged tasks, Python functions, or
   outputs you already have), scores them by a `metrics.*` task or a function, and reports each tool's value with an
   interval over people, the differences between tools, the recordings they disagree on, and every failure.
+- `sl.evaluation.check_robustness` runs tools on generated recordings of many kinds (noise, echo, clipping, silence,
+  rates, channels, formats; frame sizes, uneven rates, no sound) or on your own, and says where each ran, refused,
+  failed or did not end, and whether a second run gave the same. It does not measure accuracy.
 - Environments are built with uv-managed Python interpreters only.
 - 1.x is developed on the `alpha` branch and released on PyPI as `senselab` 1.x. On this branch
   `src/` is the frozen 1.x source pool that use cases are ported from, one at a time; triage's
