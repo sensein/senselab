@@ -24,6 +24,7 @@ from senselab_core.runtime.execution.run import Run, results_root
 from senselab_core.runtime.execution.warm import PoolSession, close_default_sessions
 from senselab_core.runtime.planner import NoRun
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.waits import until
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
@@ -82,6 +83,16 @@ def _holding(folder: Path) -> set[str]:
     """Return the names of the folders in `folder` that hold a file with the marked text."""
     files = (f for f in folder.rglob("*") if f.is_file() and not f.is_symlink())
     return {f.relative_to(folder).parts[0] for f in files if MARK.encode() in f.read_bytes()}
+
+
+def _delete(folder: Path) -> None:
+    """Delete `folder`, in which the idle workers of this process may still write."""
+
+    def gone() -> bool:
+        shutil.rmtree(folder, ignore_errors=True)
+        return not folder.exists()
+
+    until(gone, f"{folder} stays", poll_s=0.05)
 
 
 def _ended(run: Run) -> list[str]:
@@ -185,9 +196,9 @@ def test_a_store_deleted_between_two_calls_is_made_anew(chosen: Path) -> None:
     with sl.use(store=chosen):
         planned = sl.plan(echo, _records())
         first = echo({"v": MARK})
-        shutil.rmtree(chosen)
+        _delete(chosen)
         assert echo({"v": MARK}).outputs == first.outputs
-        shutil.rmtree(chosen)
+        _delete(chosen)
         assert planned.run().wait(60).done
         assert not echo.map(_records()).failures
 
