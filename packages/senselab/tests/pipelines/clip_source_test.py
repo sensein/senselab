@@ -8,9 +8,12 @@ import pytest
 from api_test import _this_interpreter
 from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
+from senselab.video.tasks.localize_events.api import Label
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
+from senselab_core.runtime import clips
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.events import terminal_events
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -58,19 +61,19 @@ def _span(video: Video, end_ns: int = EQUAL_NS) -> Intervals:
 def _cut(video: Video) -> tuple[Video, bool]:
     """Return the first clip of `video`, of 0.4 s, and whether it came from the store."""
     result = sl.signal.crop(video, _span(video))
-    clips = result.outputs["clips"]
-    assert isinstance(clips, list) and isinstance(clip := clips[0], Video)
+    found = result.outputs["clips"]
+    assert isinstance(found, list) and isinstance(clip := found[0], Video)
     return clip, bool(result.reused)
 
 
 def test_a_clip_cut_again_is_of_its_own_file(given: list[Video]) -> None:
     """The second is computed, not the stored result of the first; asked again, each comes from the store."""
-    clips = [_cut(video)[0] for video in given]
-    assert clips[0].identity == clips[1].identity
-    again = [_cut(clip) for clip in clips]
+    pair = [_cut(video)[0] for video in given]
+    assert pair[0].identity == pair[1].identity
+    again = [_cut(clip) for clip in pair]
     assert [(c.source, c.stamp.content) for c, _ in again] == [(v.source, v.stamp.content) for v in given]
     assert [reused for _, reused in again] == [False, False]
-    assert [_cut(clip) for clip in clips] == [(clip, True) for clip, _ in again]
+    assert [_cut(clip) for clip in pair] == [(clip, True) for clip, _ in again]
 
 
 def test_a_clip_cut_again_in_a_graph_is_computed_for_each_file(given: list[Video]) -> None:
@@ -91,11 +94,36 @@ def test_a_clip_cut_again_in_a_graph_is_computed_for_each_file(given: list[Video
     assert kinds == ["finished", "finished", "cache_hit"]
 
 
-def test_clips_of_equal_frames_are_apart_in_one_run_only_for_a_task_that_reads_their_place(given: list[Video]) -> None:
-    """A run holds one value per content: cut again, both would be of the first file; their pictures are the same."""
-    clips = [_cut(video)[0] for video in given]
-    rows = {str(i): {"series": clip, "spans": _span(clip)} for i, clip in enumerate(clips)}
-    with pytest.raises(ApiError, match="equal frames from two files or two spans.*run them separately"):
+def _still_windows(video: Video) -> list[Video]:
+    """Return two windows of `video` as if every picture of it were the same."""
+    windows = []
+    for start in (0, 200_000_000):
+        span = (start, start + 200_000_000)
+        clips.record(video.stamp.content, span, "ab" * 32)
+        form = video.model_dump(exclude={"identity", "anchor"}) | {"frames_root": "ab" * 32}
+        clock = {"clock_id": Video.identity_of("", "ab" * 32), "absolute_start_ns": None}
+        windows.append(
+            Video.model_validate({**form, "span": {"start_ns": span[0], "end_ns": span[1]}, "anchor": clock})
+        )
+    return windows
+
+
+def test_equal_windows_of_a_still_video_are_records_of_one_run_for_a_task_on_pictures(given: list[Video]) -> None:
+    """A black screen gives many of them; each record has the one result."""
+    rows = {str(i): {"video": clip} for i, clip in enumerate(_still_windows(given[0]))}
+    manifest = sl.plan(sl.video.FrameMetrics(), sl.Dataset.from_mapping(rows)).manifest
+    assert len(manifest.rows) == 2 and manifest.rows[0].inputs == manifest.rows[1].inputs
+
+
+def test_clips_of_equal_frames_are_refused_as_records_for_a_task_that_reads_their_place(given: list[Video]) -> None:
+    """A run holds one value per content: both records would be cut from, or heard at, the place of one of them."""
+    pair = [_cut(video)[0] for video in given]
+    rows = {str(i): {"series": clip, "spans": _span(clip)} for i, clip in enumerate(pair)}
+    with pytest.raises(ApiError, match="equal frames from two files or two spans.*in one graph"):
         sl.signal.Crop().map(sl.Dataset.from_mapping(rows))
-    pictures = sl.Dataset.from_mapping({str(i): {"video": clip} for i, clip in enumerate(clips)})
-    assert len(sl.plan(sl.video.FrameMetrics(), pictures).manifest.rows) == 2
+    noise = numpy.random.default_rng(0).random((1, 16_000), numpy.float32)
+    sound = Audio.from_array(noise, 16_000).model_copy(update={"anchor": given[0].anchor})
+    heard = {str(i): {"video": clip, "audio": sound} for i, clip in enumerate(_still_windows(given[0]))}
+    task = sl.video.LocalizeEvents(instruction="List each x.", labels=(Label(name="x", definition="a sound"),))
+    with pytest.raises(ApiError, match="equal frames from two files or two spans"):
+        task.map(sl.Dataset.from_mapping(heard))

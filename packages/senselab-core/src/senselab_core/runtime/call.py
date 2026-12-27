@@ -612,7 +612,8 @@ def refuse_two_clocks(
     if places != spans and (placed or before):
         raise InputMismatch(
             f"{first} and {where} are clips of equal frames from two files or two spans, which one run cannot keep"
-            " apart for a task that reads their place; run them separately"
+            " apart as its inputs for a task that reads their place; cut them in the run itself, with signal.windows,"
+            " signal.crop and the task in one graph over the whole videos"
         )
     given[identity] = (first, others, places, placed or before)
 
