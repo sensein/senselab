@@ -3,12 +3,13 @@
 import json
 import os
 import shutil
+import signal
 import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,9 +20,9 @@ from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.calls import call
-from senselab_core.runtime.execution.events import read_events
-from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
-from senselab_core.runtime.execution.results import NotRun
+from senselab_core.runtime.execution.events import TERMINAL, read_events
+from senselab_core.runtime.execution.executor import TIMED_OUT, FaultRecord, NoProgress, QueueHeld
+from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
@@ -30,6 +31,7 @@ from senselab_core.runtime.site_placement import PlacementAnswer, PlacementReque
 from senselab_core.testing.pools import NEVER_IDLE, entry_contexts, served
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
 from senselab_core.testing.waits import until
+from senselab_core.vendor.pydra.workers.pool.substrate import WorkerHandle
 
 pytestmark = pytest.mark.contract
 
@@ -108,19 +110,25 @@ DEADLINE = ExecutionProfile.load(
 )
 """One CPU class whose refused starts break it after two failures over 0.2 s, well inside its no-progress bound."""
 
+HUNG = ExecutionProfile.load(
+    "laptop",
+    {
+        "devices": ["cpu"],
+        "timeouts": {"request_s": 10},
+        "pool": {"timeout_grace_s": 5},
+        "lease": {"renew_fraction": 0.01},
+    },
+)
+"""The packaged laptop profile and its worker processes, with a time limit a hung call soon passes.
+
+An answered call has 15 s, far more than it takes. Its claims go stale after the packaged `stale_after_s`; a worker that
+saw one held looks again after 3 s.
+"""
+
 CLUSTER = (
     next(p for p in Path(__file__).resolve().parents if p.name == "packages")
     / "senselab-core/tests/data/profiles/cluster.yaml"
 )
-
-
-@dataclass(frozen=True)
-class _Pending:
-    """A worker handle of a submitted job that stays queued: listed live, never ready."""
-
-    token: str
-    worker_class: str
-    cause: str | None = None
 
 
 class _Queued:
@@ -128,7 +136,7 @@ class _Queued:
 
     def __init__(self) -> None:
         """No job submitted yet."""
-        self.handles: list[_Pending] = []
+        self.handles: list[WorkerHandle] = []
 
     def check_root(self, root: object) -> None:
         """Every root is reachable."""
@@ -136,12 +144,12 @@ class _Queued:
     def attach(self, attachment: object) -> None:
         """Nothing to keep."""
 
-    def start(self, cls: Any, n: int) -> list[_Pending]:  # noqa: ANN401 - a pydra worker class
-        made = [_Pending(f"{len(self.handles) + i:032x}", cls.name) for i in range(n)]
+    def start(self, cls: Any, n: int) -> list[WorkerHandle]:  # noqa: ANN401 - a pydra worker class
+        made = [WorkerHandle(f"{len(self.handles) + i:032x}", cls.name) for i in range(n)]
         self.handles += made
         return made
 
-    def live(self) -> list[_Pending]:
+    def live(self) -> list[WorkerHandle]:
         return list(self.handles)
 
     def stop(self, workers: object) -> None:
@@ -842,3 +850,31 @@ def test_a_plan_whose_placement_hook_is_a_variable_runs_where_the_variable_names
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path, second) as (session, _):
         placed, values = planned(TASK, first, ["a"])
         assert start(placed, session, values=values).wait(timeout=100).done
+
+
+def test_a_worker_stopped_with_a_hung_job_does_not_hold_the_queue(
+    tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The killed worker is marked ended and the next one takes over its claim: the job timed out, the other runs.
+
+    The pool's record of the takeover gives the claim's age: it was not old enough to be taken over for its age.
+    """
+    monkeypatch.setenv("SENSELAB_TEST_HANG", "hang")
+    hang_cap = 2 * HUNG.lease.stale_after_s  # past a takeover by age, so that one is seen as such
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        with PoolSession(HUNG, tmp_path / "session", tmp_path / "store") as session:
+            placed, values = planned(TASK, HUNG, ["hang", "a"])
+            run = start(placed, session, values=values)
+            assert run.wait(timeout=hang_cap).done
+            first, second = session.pool.substrate.handles
+            root = session.pool.pool
+            hung_call = root.in_flight(first.token)
+            [loss] = root.losses(hung_call["queue"], hung_call["ticket"])
+            assert loss["broke"][0]["age"] < HUNG.lease.stale_after_s
+            marked = [root.worker_ended(h.token) for h in (first, second)]
+            [hung, after] = [g for _, g in run.results()]
+    assert isinstance(hung, FaultRecord) and isinstance(after, Output)
+    assert (hung.type, hung.fault) == (TIMED_OUT, "resource") and after.outputs["value"] == "a"
+    assert first.process.returncode == -signal.SIGKILL and marked == [True, False]
+    ends = [(e.kind, e.job.element) for e in run.events() if e.job and e.kind in TERMINAL]
+    assert ends == [("failed", (0,)), ("finished", (1,))]

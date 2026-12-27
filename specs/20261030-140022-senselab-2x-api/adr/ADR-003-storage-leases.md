@@ -520,3 +520,22 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   `stale_after`; the earlier lease set it aside at once. Taking a lease in a directory that refuses writes fails with
   the storage's `PermissionError` from pydra's storage probe, which names no remedy. `locks.live` reads a lease by path
   (pydra's `newest_mark`), not through the directory's descriptor.
+
+## Amendment 2026-12-26: the claim of a worker known to have ended (#962)
+
+- **Local pools.** The coordinator marks a worker process it started on this host as ended once the process, its group and
+  its providers' groups are gone, and `attribute_delay` has passed since. A claim whose worker is marked is taken over by
+  the usual rename, whatever its age. The delay is 0 on the laptop profile, or the one measured on its storage. The
+  measurement is made on one host, so a pool root shared by several computers needs `attribute_delay_s` 60.
+- **A closed pool marks nothing.** The claim of a worker that is killed because its pool closes is held until it is
+  `stale_after_s` old, so a pool reopened at the same root waits for it.
+- **Slurm pools keep the old rule.** Their workers are not the coordinator's processes: a claim is held until it is
+  `stale_after_s` old, 300 s on the packaged profile, also when its job was killed. So is that of any worker on
+  another host.
+- **From the time limit to the takeover.** A call past `timeouts.request_s` has `pool.timeout_grace_s` to end, and its
+  worker as long again before it is killed: up to 120 s with pydra's 60 s. The next worker starts within a poll or two. If
+  it looks at the claim before the mark is written, it looks again one renewal later, `renew_fraction × stale_after_s`:
+  99 s on the laptop profile. Seen on a laptop with a limit and a grace of 1 s: the mark came 1 s after the kill was
+  noticed, the takeover 99 s after the mark.
+- **Not seen.** A process in a session of its own may outlive the worker beside the next one. senselab's one such process is a
+  vLLM server, which its supervisor's keeper kills when the worker dies, and whose start and service leases still go by age.

@@ -118,6 +118,7 @@ calibration:
 # the beats a live holder may miss (1), the default wait, the poll between takes, the attempts to re-take it
 # after a displacement, and the octal directory mode; pydra's lease settings refuse
 # (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s >= stale_after_s.
+# The claim of a Slurm worker that died is held until it is stale_after_s old, also when its job was killed.
 lease:
   stale_after_s: 300
   renew_fraction: 0.33
