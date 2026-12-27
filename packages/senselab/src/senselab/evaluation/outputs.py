@@ -134,7 +134,7 @@ def is_empty(value: object) -> bool:
     if isinstance(value, Transcript):
         return not value.content
     if isinstance(value, Frozen):
-        return any(numpy.size(getattr(value, name)) == 0 for name in getattr(value, "clock_fields", ()))
+        return any(numpy.size(getattr(value, name)) == 0 for name in getattr(value, "clock_fields", None) or ())
     if isinstance(value, Mapping | list | tuple):
         return all(is_empty(part) for part in (_parts(value) or {}).values())
     return isinstance(value, str) and not value.strip() or (hasattr(value, "__array__") and numpy.size(value) == 0)

@@ -74,7 +74,9 @@ def test_an_empty_output_holds_nothing(value: object) -> None:
     assert is_empty(value)
 
 
-@pytest.mark.parametrize("value", [0, False, "a", {"a": 0}, numpy.zeros(1), _turns()])
+@pytest.mark.parametrize(
+    "value", [0, False, "a", {"a": 0}, numpy.zeros(1), _turns(), Embedding(vector=[1, 2], space="s")]
+)
 def test_zero_and_no_are_an_output(value: object) -> None:
     """A count of none is an answer."""
     assert not is_empty(value)
