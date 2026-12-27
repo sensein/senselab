@@ -254,6 +254,10 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
                 "devices": list(b.devices),
                 "license": None if (code := env_license(b)) is None else code.model_dump(mode="json"),
                 "supports": {name: list(values) for name, values in b.supports.items()},
+                "companions": [
+                    {"role": c.role, "model": str(c.model), "when": {n: list(v) for n, v in c.when.items()}}
+                    for c in b.companions
+                ],
                 "offers": None if b.offers is None else b.offers.model_dump(mode="json"),
             }
             for b in backends

@@ -3,13 +3,16 @@
 from pathlib import Path
 
 from pydantic import Field
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env, TaskParams, backend, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
 from senselab.audio.tasks.turn_taking.maai import (
+    BACKCHANNEL_MODEL,
     DEFAULT_CHECKPOINT,
+    ENCODER,
     MIN_INPUT_NS,
     MODEL_ID,
     WORKER_MODULE,
@@ -72,6 +75,18 @@ class MaaiParams(BackendParams):
     stack="maai",
     env=Env.isolated("maai"),
     models=(MODEL_ID,),
+    companions=(
+        Companion(
+            role=BACKCHANNEL_MODEL,
+            model="maai-kyoto/vap_bc_en@3ff203ce14de279045eb1b145a1dd24caa8f1c9d",
+            when={"backchannel": (True,)},
+        ),
+        Companion(
+            role=ENCODER,
+            model="url:https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
+            "#sha256=d0f474de968c7243c20f43dee1626681618f2f150d3e638e82b79e22563b17f1",
+        ),
+    ),
     params=MaaiParams,
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,

@@ -4,7 +4,7 @@ from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
 import numpy
-from senselab_worker.digest import COMMIT_HEX
+from senselab_worker.digest import COMMIT_HEX, SHA256_HEX
 from senselab_worker.fake import FakeFaults
 from senselab_worker.faults import ContentFault, ResourceFault
 from senselab_worker.units import NS_PER_S
@@ -110,6 +110,19 @@ def init_model(init: Mapping[str, Any], keys: Collection[str], who: str) -> Mapp
     if not isinstance(init.get("dtype"), str):
         raise ValueError(f"{who} runs a model in the dtype its backend declares, and init names none")
     return model
+
+
+def init_companion(init: Mapping[str, Any], role: str, who: str) -> Mapping[str, str]:
+    """Return the companion model a worker's `init` names for `role`: its `id` and its `identity`, a commit or a sha256.
+
+    Raises:
+        ValueError: it names none for `role`, or one that is not pinned.
+    """
+    found = init.get("companions", {}).get(role)
+    pin = {"hf": COMMIT_HEX, "url": SHA256_HEX}.get(found["source"]) if found else None
+    if not found or pin is None or not pin.fullmatch(str(found.get("identity"))):
+        raise ValueError(f"{who} loads its {role} from the pinned companion init names, got {found!r}")
+    return {"id": str(found["id"]), "identity": str(found["identity"])}
 
 
 def max_new_tokens_params(given: Mapping[str, Any], default: int) -> dict[str, Any]:

@@ -58,9 +58,10 @@ def models_page(catalogue: Catalogue | None = None) -> str:
     header = ["Model", "Revision", "Tasks", "Backends", "Default for", "License", "Commercial use", "Copyleft", "Gated"]
     return f"""{BADGES["2x"]}
 
-The packaged catalogue. A model is a catalogue entry, data and not code: a hub id, the commit its weights are
-loaded at, the tasks and backends that serve it, and its license record. Every load passes the commit. Check a
-model's terms before using it on clinical or commercial work; a gated model needs its terms accepted on the hub.
+The packaged catalogue. A model is a catalogue entry, data and not code: a hub id or a URL, the commit or
+sha256 its weights are loaded at, the tasks and backends that serve it, and its license record. Every load passes the
+commit or checks the sha256. Check a model's terms before using it on clinical or commercial work; a gated model needs
+its terms accepted on the hub.
 
 {table(header, rows)}
 """

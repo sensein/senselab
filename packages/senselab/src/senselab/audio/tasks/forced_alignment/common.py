@@ -3,7 +3,7 @@
 Imports are the standard library, numpy and `senselab_worker`, so an isolated backend's env needs nothing else.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -253,16 +253,17 @@ def loaded(
     who: str,
     stub: Callable[[], Any],
     build: Callable[[Mapping[str, Any], str, str], Any],
+    keys: Collection[str] = INIT_KEYS,
 ) -> State:
     """Return the worker `who`'s state from `init`: `stub()` under `"stub": True`, else `build(model, device, dtype)`.
 
     `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
-    `"stub": True`; it may hold `array_dir`.
+    `"stub": True`; it may hold `array_dir`, and any other of `keys`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
-    model = init_model(init, INIT_KEYS, who)
+    model = init_model(init, keys, who)
     if model is None:
         return State(stub())
     return State(build(model, str(init.get("device", "cpu")), str(init["dtype"])))

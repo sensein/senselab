@@ -31,6 +31,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
+from senselab_core.runtime.execution.workers import companions_init
 from senselab_core.runtime.network import OFFLINE_VARIABLES
 from senselab_core.testing.golden import reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
@@ -382,6 +383,7 @@ def _given_to(  # noqa: PLR0913 - the parts of what a worker gets
         "model": {"source": "hf", "id": entry.id, "identity": entry.revision},
         "device": device,
         "dtype": weights_dtype(backend.precision[device]),
+        **companions_init(backend),
     }
     held = backend.params().model_dump(mode="json")
     params = {**_params(task), "fps": fps, "backend_params": {"settings": held["settings"] | (settings or {})}}

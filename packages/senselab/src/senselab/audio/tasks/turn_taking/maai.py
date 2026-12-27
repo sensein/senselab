@@ -27,7 +27,7 @@ from senselab_worker.precision import PrecisionMismatch, check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
-from senselab.item_faults import init_model, raise_injected, wire_audio
+from senselab.item_faults import init_companion, init_model, raise_injected, wire_audio
 
 WORKER_MODULE = "senselab.audio.tasks.turn_taking.maai"
 MODEL_ID = "maai-kyoto/vap_en_kyoto"
@@ -38,13 +38,11 @@ VAP_FILES: dict[Checkpoint, str] = {
     "standard": "vap_state_dict_en_kyoto_10hz_20000msec.pt",
 }
 """The files of `MODEL_ID`: `multi-condition` was trained with noise and gain changes added, `standard` without."""
-BACKCHANNEL_MODEL = {"id": "maai-kyoto/vap_bc_en", "identity": "3ff203ce14de279045eb1b145a1dd24caa8f1c9d"}
+BACKCHANNEL_MODEL = "backchannel"
+"""The companion that predicts the backchannels."""
 BACKCHANNEL_FILE = "vap-bc_state_dict_en_10hz_20000msec.pt"
-ENCODER = {
-    "url": "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt",
-    "sha256": "d0f474de968c7243c20f43dee1626681618f2f150d3e638e82b79e22563b17f1",
-}
-"""The Libri-light CPC audio encoder under every checkpoint, pinned by its content."""
+ENCODER = "encoder"
+"""The companion under every checkpoint: the Libri-light CPC audio encoder, a file at a URL."""
 EXPECTED_RATE = 16_000
 FRAME_RATE = 10
 """The frames per second the checkpoints were trained at."""
@@ -60,7 +58,7 @@ VAP_MODE, BACKCHANNEL_MODE = "vap", "bc"
 """MaAI's names of the two models' modes."""
 PASSES = 1 + SPEAKERS
 """The passes over a recording: the projection, and the backchannels of each speaker."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
 _UNUSED_IMPORTS = ("pyaudio", "pygame")
 """What `maai.input` imports for microphones and playback; the env leaves them out."""
 
@@ -117,7 +115,9 @@ class StubModel:
         return both if backchannel else both[:, : SPEAKERS * len(VAP_MEASURES)]
 
 
-def staged(model: Mapping[str, Any]) -> tuple[dict[str, str], str]:
+def staged(
+    model: Mapping[str, Any], backchannel: Mapping[str, str], encoder: Mapping[str, str]
+) -> tuple[dict[str, str], str]:
     """Stage every checkpoint at its pinned commit and the encoder by its digest, then close the hub.
 
     Returns:
@@ -129,13 +129,11 @@ def staged(model: Mapping[str, Any]) -> tuple[dict[str, str], str]:
         name: hf_hub_download(str(model["id"]), file, revision=str(model["identity"]))
         for name, file in VAP_FILES.items()
     }
-    files[BACKCHANNEL_FILE] = hf_hub_download(
-        BACKCHANNEL_MODEL["id"], BACKCHANNEL_FILE, revision=BACKCHANNEL_MODEL["identity"]
-    )
+    files[BACKCHANNEL_FILE] = hf_hub_download(backchannel["id"], BACKCHANNEL_FILE, revision=backchannel["identity"])
     cache = Path(constants.HF_HOME) / "senselab"
-    encoder = stage_url(ENCODER["url"], ENCODER["sha256"], cache, download, offline=constants.HF_HUB_OFFLINE)
+    kept = stage_url(encoder["id"], encoder["identity"], cache, download, offline=constants.HF_HUB_OFFLINE)
     constants.HF_HUB_OFFLINE = True
-    return files, str(encoder)
+    return files, str(kept)
 
 
 class Pass(NamedTuple):
@@ -383,17 +381,18 @@ def _at_once(device: str) -> int:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
-    `"stub": True`; it may hold `array_dir`.
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), the companions
+    `BACKCHANNEL_MODEL` and `ENCODER`, `device` and `dtype`, or `"stub": True`; it may hold `array_dir`.
 
     Raises:
-        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        ValueError: on an unknown key, a model or companion that is not pinned, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, "maai")
     if model is None:
         return State(StubModel())
     device = str(init.get("device", "cpu"))
-    projector = Projector(Models(*staged(model), device, str(init["dtype"])), _at_once(device))
+    companions = [init_companion(init, role, "maai") for role in (BACKCHANNEL_MODEL, ENCODER)]
+    projector = Projector(Models(*staged(model, *companions), device, str(init["dtype"])), _at_once(device))
     projector.warm()
     return State(projector)
 

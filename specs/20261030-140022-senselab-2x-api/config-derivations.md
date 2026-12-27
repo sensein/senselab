@@ -3260,3 +3260,33 @@ Differences from 1.x's `cluster_identities`:
   similarity that equals a value of `band` is not under it by a last digit.
 
 The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (#868)
+
+The Libri-light CPC encoder has an entry of its own. Until now its missing license was joined to the records of both MaAI
+models as `MIT AND LicenseRef-none-stated`, because no other record told of the encoder. A backend now declares its
+companions, so each license stands with the weights it is of: the two MaAI models are MIT by their cards, and the encoder is
+`LicenseRef-none-stated`. The libri-light README says "The Libri-light code is released under the MIT license" and says
+nothing of the weights (read 2026-12-27).
+
+The encoder is a file on a web server, not on the hub, so its id is the URL and its revision the sha256 of the file. A URL
+adds no organisation to those the profile's default `model_sources` allows.
+
+## Companion models of a backend (#868)
+
+`companions` of a backend is the one place that holds a companion's commit. The worker got it from a constant of its own
+before, and only a test held that constant to the catalogue, so nothing outside the worker knew of the model.
+
+`when` names params because a result must not name a model that did not run: Qwen's aligner is not loaded with
+`timestamps: none`, and MaAI's backchannel model is not run with `backchannel: false`. The worker still gets every companion,
+because one loaded worker serves calls with different params. MaAI's worker fetches the backchannel file even when no call
+runs it.
+
+The companions are in the execution context of a result (`execution-context@4.1`), and not in its fingerprint, nor in the key
+of a call. So every key and fingerprint is as it was, and a result stored before this change is still served; its record
+names no companions. A new commit of a companion changes the results, so it needs a new version of the backend. The record of
+code versions (`code_versions.json`) asks for one, because the declaration is part of what it digests.
+
+`packages/senselab/tests/companion_models_test.py` refuses a commit or a URL written in a worker's source. It does not see a
+name built at run time, or a file a library fetches by itself. A run without a network on a cache that holds only what
+is declared would show both.
