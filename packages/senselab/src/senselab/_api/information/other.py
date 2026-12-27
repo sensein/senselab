@@ -238,6 +238,9 @@ ABOUT: dict[str, About] = {
             _missed(starts="49", chance="23 to 24", made_up="24 of 98", first="27", later="22"),
             "In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no answer was "
             "made up. In made-up upright clips most times were wrong by more than a second at every size measured.",
+            "The default model is hardly better than a guess made without looking, such as one every four seconds. "
+            "Its share of starts found, less chance, was 6 points above the better of two such guesses in the 54 "
+            "landscape clips (95 % interval -4 to 17), and 10 points above it in all 70 videos (0.3 to 19).",
             _REDUCE,
             _DRIFT,
         ),
@@ -378,6 +381,7 @@ ABOUT: dict[str, About] = {
         limits=(
             "Each clip must be the model's length; window and crop a longer video first.",
             "A clip with too few frames, as a gap in its frame times leaves, is absent.",
+            "Whether a vector can identify a person in the clip is not known: treat it as if it can.",
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
     ),

@@ -30,6 +30,7 @@ _WORKER_SOURCES = {
     batch_invariant=True,
     min_input_ns=MIN_INPUT_NS,
     supports={"layers": ("output",), "pool": ("mean",)},
+    embedding_purpose="tells-people-apart",
 )
 class SpeechBrain:
     """The SpeechBrain speaker encoder over the pinned catalogue model it is called with; each item is encoded alone."""

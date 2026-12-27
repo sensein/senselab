@@ -26,13 +26,13 @@ from pydantic import (
 from pydantic.fields import FieldInfo
 from senselab_worker.faults import ContentFault
 
-import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
 from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
 from senselab_core.kernel._precision import check_declared
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
+from senselab_core.kernel.embedding_purposes import EmbeddingPurpose, check_purpose
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
     SLICE_PART,
@@ -643,6 +643,7 @@ class BackendSpec(Frozen):
     float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
     library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
     records of the model, `precision` being the dtype they compute in.
+    `embedding_purpose`: see `embedding_purposes`.
     """
 
     task: NonEmptyStr
@@ -674,6 +675,7 @@ class BackendSpec(Frozen):
     device_memory_bytes: int | None = Field(default=None, gt=0)
     precision: StrMap = FrozenMapping({})
     recorded_precision: bool = False
+    embedding_purpose: EmbeddingPurpose = "not-known"
 
     @model_validator(mode="after")
     def _check_precision(self) -> "BackendSpec":
@@ -820,9 +822,8 @@ class Registry:
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
-        _check_supports(spec, self._tasks[spec.task])
-        _check_offers(spec, self._tasks[spec.task])
-        _check_input_types(spec, self._tasks[spec.task])
+        for check in (_check_supports, _check_offers, _check_input_types, check_purpose):
+            check(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
