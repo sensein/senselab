@@ -2,7 +2,7 @@
 
 #### Known Limits
 
-- `video.localize_events` and the `localize_events` pipeline (2.x): with the default model the answers are not fit for event times. An answer can show that something of the kind occurs, but many events are missed, repeats above all. In 54 public landscape clips, 31 % of the starts were within 1 s, about two events in five were missed and one answer in eight was made up ([#883](https://github.com/sensein/senselab/issues/883))
+- `video.localize_events` and the `localize_events` pipeline (2.x) are experimental, not for event times. With the default model an answer can show that something of the kind occurs, but many events are missed, repeats above all. In 54 public landscape clips, 31 % of the starts were within 1 s, about two events in five were missed and one answer in eight was made up ([#883](https://github.com/sensein/senselab/issues/883))
 
 #### 💥 Breaking Change
 

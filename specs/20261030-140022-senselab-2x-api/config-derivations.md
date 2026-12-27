@@ -2400,7 +2400,9 @@ the same in both, and so was the result:
 | 1152x672 | 1 of 12 | 1 of 12 |
 | 1280x720 | 2 of 12 | 2 of 12 |
 
-From 960x544 up, 86 of the 96 replies started at 3.6 to 3.8 s. Sizes between 640x360 and 960x544 are not measured.
+From 960x544 up, 86 of the 96 replies started at 3.6 to 3.8 s. Job 34708084 then asked 48 made-up clips of one event, of 7 and 14 s, for each size:
+48 starts were within 1 s at 640x360, 20 at 960x540 and 15 at 960x544. Real landscape clips of 12 to 30 s showed no such loss: 43 of 140
+starts at 640x360 and 47 at 960x540, so no size limit is set.
 
 Job 34688372 measured the halves of three candidates at 640x360, each half as a whole video in one window with the test's own events, on one H100:
 

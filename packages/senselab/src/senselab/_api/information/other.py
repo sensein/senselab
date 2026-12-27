@@ -28,7 +28,7 @@ def _agreed(over: str, resolution: str) -> Output:
 
 
 _UNFIT = (
-    "**With the default model the answers are not fit for event times.** An answer can show that something of the kind "
+    "**Experimental, not for event times.** With the default model an answer can show that something of the kind "
     "occurs, but many events are missed, repeats above all. In 54 public landscape clips, 31 % of 140 starts were "
     "within a second (12 to 14 % by chance), about two events in five were missed and one answer in eight was made "
     "up; 44 of the 54 clips got fewer answers than events. In 14 public upright clips, 23 of 42 starts were within a "

@@ -216,8 +216,8 @@ class LocalizeEvents:
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
-    **With the default model the answers are not fit for event times.** An answer can show that something of the kind
-    occurs; the list is incomplete and its times are rough, so check both against the video. In 54 public landscape
+    **Experimental, not for event times.** With the default model an answer can show that something of the kind occurs;
+    the list is incomplete and its times are rough, so check both against the video. In 54 public landscape
     clips of one kind of event each, at 640x360, 31 % of 140 starts were within 1 s (12 to 14 % by chance), about two
     events in five were missed and one answer in eight was made up. Repeats of an event are often left out, or taken
     as one: 44 of the 54 clips got fewer answers than events. In 14 public upright clips, 23 of 42 starts were within
