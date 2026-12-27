@@ -1,10 +1,11 @@
 #!/bin/bash
 # Step contacts: whom each packaged backend tries to reach once its model is cached, offline and online
 # (`packages/senselab/tests/contacts_test.py`), after the control that a contact from any code is seen.
-# TIER=cpu, on a CPU node: every backend that runs on the CPU, there. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the
-# orcd-remote allocation guard, run first): every backend, on cuda where it can.
-# SELECT (pytest -k, default all) splits the backends over jobs: "vllm", and "not vllm and not numpy", whose rest runs on the
-# CPU anyway. Each backend is watched for `HOLD_S` more. Submit after step-prepare.sh (placeholders, P-28):
+# TIER=cpu, on a CPU node: every backend that runs on the CPU, there. TIER=gpu, on a node with a GPU of GPU_MODEL (default
+# H100; ALLOC_GUARD, the orcd-remote allocation guard, run first): every backend, on cuda where it can. An H100 has no
+# video encoder, so `nvenc` needs its own job on another type, such as GPU_MODEL=L40S with SELECT=nvenc.
+# SELECT (pytest -k, default all) splits the backends over jobs: "vllm", and "not vllm and not numpy and not nvenc",
+# whose rest runs on the CPU anyway. Each backend is watched for `HOLD_S` more. Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --partition="$CPU_PARTITION" --cpus-per-task=16 --mem=96G --time=06:00:00 --job-name=orcd-contacts-cpu \
 #          --output="$WORK_ROOT/orcd-contacts-cpu-%j.out" \
 #          --export=ALL,TIER=cpu,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC"[,HF_TOKEN,SELECT] \
@@ -23,12 +24,13 @@ case "$TIER" in
   gpu)
     orcd_need ALLOC_GUARD
     "$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
-    nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }
+    nvidia-smi -L | grep -q "${GPU_MODEL:=H100}" || { echo "this allocation has no $GPU_MODEL" >&2; exit 2; }
     orcd_setup contacts-gpu "gpu:h100,svc:h100" local
     ;;
   *) echo "TIER is cpu or gpu" >&2; exit 2 ;;
 esac
 export SENSELAB_CACHE="$WORK/cache"
+orcd_pixi
 TESTS=packages/senselab/tests/contacts_test.py
 set +e
 uv run --no-sync pytest "$TESTS" -m "logic or env" \
