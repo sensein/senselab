@@ -62,6 +62,13 @@ Online, it may try only the Hub. The check runs on a cluster when we start it, n
 It covers one short item for each backend, with its default settings and the first of its models. It does not cover what
 runs only on request, such as the aligner that Qwen's speech recognition loads for the times of words.
 
+It last ran on December 27, 2026, on Linux, on CPUs and NVIDIA GPUs: 111 runs, some backends on both. Offline, none tried
+to reach another computer. Online, 95 tried none and 16 tried only the Hub. Four of these 16, the backends that start a
+vLLM server, stopped there. Two things are not in these numbers:
+
+- the `glimmer` backend of `video.localize_events`, which was added later
+- the `pyfeat` backend on a CPU, which did not start on that system; on a GPU it ran, and tried to reach nothing
+
 ## Limits
 
 - This is a check of the libraries as they are now. senselab does not block the network, so a worker could reach it.
