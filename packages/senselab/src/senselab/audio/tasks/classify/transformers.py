@@ -17,6 +17,7 @@ from senselab_core.kernel.declare import BackendParams
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_worker.fake import injected, without_fault
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab._api.declarations import ClassifyParams
@@ -113,8 +114,8 @@ class Classifier:
         self.max_samples = max_samples
 
     @classmethod
-    def pinned(cls, model: Mapping[str, Any], device: str) -> "Classifier":
-        """Return the classifier of the hub model `model` (`id`, `identity` a 40-hex commit) as float32 on `device`.
+    def pinned(cls, model: Mapping[str, Any], device: str, dtype: str) -> "Classifier":
+        """Return the classifier of the hub model `model` (`id`, `identity` a 40-hex commit) in `dtype` on `device`.
 
         Raises:
             ValueError: the checkpoint leaves the head random (`check_head`), or as `__init__`.
@@ -124,9 +125,10 @@ class Classifier:
 
         name, commit = str(model["id"]), str(model["identity"])
         loaded, info = AutoModelForAudioClassification.from_pretrained(
-            name, revision=commit, dtype=torch.float32, output_loading_info=True
+            name, revision=commit, dtype=getattr(torch, dtype), output_loading_info=True
         )
         check_head(info, name)
+        check_module(loaded, dtype, name)
         extractor = AutoFeatureExtractor.from_pretrained(name, revision=commit)  # type: ignore[no-untyped-call]
         return cls(loaded, extractor, device, catalogued_max_samples(name, commit))
 

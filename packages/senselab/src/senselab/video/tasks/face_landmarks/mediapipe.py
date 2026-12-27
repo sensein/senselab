@@ -11,12 +11,13 @@ import contextlib
 import hashlib
 import importlib.metadata
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple, Protocol
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.precision import check_precision
 from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import init_model, per_item
@@ -57,7 +58,7 @@ MEASURES = {
 """The columns measured on a face, and their units."""
 COLUMNS = {**dict.fromkeys(("face_present", "n_faces", "face", "motion_energy"), "1"), **MEASURES}
 """The columns of `faces` and their units."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 Pair = tuple[float, float]
 
 
@@ -229,20 +230,34 @@ def check_release() -> None:
         )
 
 
+def computed(path: str) -> Iterator[str]:
+    """Yield the dtype of each input and output of each network in the bundle at `path`."""
+    from mediapipe.tasks.metadata import schema_py_generated as schema  # noqa: PLC0415 - loads with the model
+
+    names = {value: name.lower() for name, value in vars(schema.TensorType).items() if isinstance(value, int)}
+    with zipfile.ZipFile(path) as bundle:
+        for name in (n for n in bundle.namelist() if n.endswith(".tflite")):
+            graph = schema.Model.GetRootAs(bundle.read(name), 0).Subgraphs(0)
+            for tensor in (*graph.InputsAsNumpy(), *graph.OutputsAsNumpy()):
+                yield names[graph.Tensors(tensor).Type()]
+
+
 class Landmarker:
     """The Face Landmarker bundle at its pinned commit, from which trackers are made."""
 
-    def __init__(self, model: Mapping[str, Any]) -> None:
+    def __init__(self, model: Mapping[str, Any], dtype: str) -> None:
         """Fetch the bundle of the hub model `model` (`id`, `identity` a 40-hex commit).
 
         Raises:
             RuntimeError: as `check_release`.
+            PrecisionMismatch: a network of the bundle does not compute in `dtype`.
         """
         import huggingface_hub  # noqa: PLC0415 - loads with the model
 
         check_release()
 
         self._path = huggingface_hub.hf_hub_download(model["id"], MODEL_FILE, revision=model["identity"])
+        check_precision(computed(self._path), dtype, str(model["id"]))
 
     def tracker(self, settings: Mapping[str, Any]) -> Tracker:
         """Return a new landmarker in video mode under `settings`; it smooths its values only for `num_faces` 1."""
@@ -281,14 +296,19 @@ class State:
 
 
 def load(init: dict[str, Any]) -> State:
-    """Return the worker's state from `init`: `model`, a pinned hub model, and `device`, or `"stub": True`.
+    """Return the worker's state from `init`: `model`, a pinned hub model, `device` and `dtype`, or `"stub": True`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
         RuntimeError: `mediapipe` is not the release `RELEASE`.
+        PrecisionMismatch: as `Landmarker`.
     """
     model = init_model(init, _INIT_KEYS, "mediapipe")
-    return State(StubModel(), StubFrames()) if model is None else State(Landmarker(model), PyAvFrames())
+    return (
+        State(StubModel(), StubFrames())
+        if model is None
+        else State(Landmarker(model, str(init["dtype"])), PyAvFrames())
+    )
 
 
 class _Tracks:

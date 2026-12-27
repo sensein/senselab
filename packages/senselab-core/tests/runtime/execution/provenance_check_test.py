@@ -1,14 +1,20 @@
 """`check_provenance`: a run's committed keys each have an execution or a Reuse, and none has two executions."""
 
 import json
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from content_keys_fixture import run_dir
+from elements_fixture import DROPPED, JOIN, KEPT, MAYBE, TITLE, packaged_here
+from lineage_fixture import EQUAL, lineage_plan, run_plan
 from pool_stack_fixture import packaged, planned, registry, scoring
+from routes_fixture import ONE_CASE, edge, route_plan, task
 from senselab_core.cli import main as cli_main
+from senselab_core.kernel import prov
 from senselab_core.runtime.execution.provenance_check import ProvenanceIncomplete, check_provenance, committed_keys
-from senselab_core.runtime.execution.run import Run, start
+from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.provenance import PROV_DIR
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_worker.canonical import jcs_dumps
@@ -113,3 +119,101 @@ def test_status_check_provenance_exits_zero_for_a_complete_run_and_one_otherwise
     assert cli_main(["status", str(run.run_dir), "--check-provenance"]) == 1
     out = capsys.readouterr().out
     assert "INCOMPLETE" in out and "has no execution and no Reuse" in out
+
+
+def test_a_read_entry_no_activity_made_or_served_is_named(tmp_path: Path) -> None:
+    """Each entry in `senselab:reads` is one an execution made or a Reuse served in the run; another is a problem."""
+    with packaged_here():
+        placed = lineage_plan(*EQUAL, ["x"])
+        for name in ("first", "again"):
+            outcome, _ = run_plan(placed, tmp_path / name, tmp_path / "store")
+            found = run_dir(placed, tmp_path / name)
+            assert check_provenance(found).complete
+            [title] = outcome.results["t"]
+            [made] = [d for d in (found / PROV_DIR).iterdir() if title.key_digest in _made(d)]
+            made.unlink()
+            problems = check_provenance(found, committed=()).problems
+            readers = [outcome.results[n][0].key_digest[:12] for n in "jb"]
+            address = f"{title.key_digest}/{title.entry.fingerprint}"
+            assert sorted(problems) == sorted(
+                f"key {k} read entry {address}, which has no execution and no Reuse" for k in readers
+            )
+
+
+@pytest.mark.parametrize("reader", ["accept", "drop"])
+def test_a_stored_absence_no_activity_made_or_served_is_named(tmp_path: Path, reader: str) -> None:
+    """The entry of an `Absent` a job accepted or dropped needs an activity as a value's does."""
+    tail = {
+        "accept": ([task("k", KEPT)], [edge("t.value", "k.kept")]),
+        "drop": ([task("k", DROPPED)], [edge("t.value", "k.items", "gather")]),
+    }
+    nodes, edges = tail[reader]
+    with packaged_here():
+        placed = lineage_plan([task("t", MAYBE), *nodes], [edge("input.name", "t.maybe", "map"), *edges], ["content"])
+        outcome, _ = run_plan(placed, tmp_path)
+    found = run_dir(placed, tmp_path)
+    assert check_provenance(found).complete
+    [absent] = outcome.results["t"]
+    [made] = [d for d in (found / PROV_DIR).iterdir() if absent.key_digest in _made(d)]
+    made.unlink()
+    [problem] = check_provenance(found, committed=()).problems
+    assert f"read entry {absent.key_digest}/" in problem
+
+
+def test_an_absence_of_another_record_is_named(tmp_path: Path) -> None:
+    """A producer or a source that the run has, but not among what its job reads by the plan, is a problem."""
+    document = dict(ONE_CASE)
+    document["nodes"] = [*ONE_CASE["nodes"], task("d", DROPPED)]
+    document["edges"] = [*ONE_CASE["edges"], edge("k.value", "d.items", "gather")]
+    with packaged_here(), served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        placed = route_plan(document, [("q1", "no"), ("q2", "no")])
+        run = start(placed, session, values=bind_sources(placed))
+        assert run.wait(timeout=120).done
+    assert check_provenance(run.run_dir).complete
+    [events] = (run.run_dir / "events").iterdir()
+    kept = events.read_text()
+    events.write_text(kept.replace('"source":"g[1].ok"', '"source":"g[0].ok"'))
+    problems = check_provenance(run.run_dir).problems
+    events.write_text(kept)
+    gates = [e for e in run.events() if e.job is not None and (e.job.node, e.job.element) == ("g", (1,))]
+    [other] = [e.entry for e in gates if e.entry is not None]
+    read = f"read entry {other.checksum}/{other.fingerprint} on"
+    assert sorted(problems) == [
+        f"d[] {read} 'items', which no job it reads gave",
+        f"q[1] {read} 'kept', which no job it reads gave",
+        "r/yes/a[1] is absent by g[0].ok, which it does not read",
+    ]
+
+
+def test_an_entry_an_activity_made_with_another_history_is_not_the_one_read(tmp_path: Path) -> None:
+    """A read names its entry's lineage: an activity of an equal entry made from other reads does not answer it."""
+    ends = [task("t", TITLE), task("u", TITLE), task("z", TITLE)]
+    given, last = edge("input.name", "t.title", "map"), edge("u.value", "z.title")
+    joined = [{**edge("t.value", "j.values", "collect"), "position": 0}, edge("j.value", "u.title")]
+    graphs = {
+        "through": ([*ends, task("j", JOIN)], [given, *joined, last]),
+        "direct": (ends, [given, edge("t.value", "u.title"), last]),
+    }
+    made: dict[str, Path] = {}
+    entries = set()
+    with packaged_here():
+        for name, (nodes, edges) in graphs.items():
+            placed = lineage_plan(nodes, edges, ["x"])
+            outcome, _ = run_plan(placed, tmp_path / name)
+            [ref] = outcome.results["u"]
+            entries.add((ref.key_digest, ref.entry.fingerprint))
+            found = run_dir(placed, tmp_path / name)
+            [made[name]] = [d for d in (found / PROV_DIR).iterdir() if ref.key_digest in _made(d)]
+    [(checksum, fingerprint)] = entries
+    kept = made["direct"].rename(tmp_path / "kept")
+    other = Path(shutil.copy(made["through"], made["direct"].parent))
+    named = f"read entry {checksum}/{fingerprint}, which has no execution and no Reuse of lineage "
+    assert sum(named in problem for problem in check_provenance(found, committed=()).problems) == 1
+    other.unlink()
+    kept.rename(made["direct"])
+
+
+def _made(document: Path) -> set[str]:
+    """Return the checksum of each activity of `document`."""
+    nodes = json.loads(document.read_text())["@graph"]
+    return {str(prov.literal_value(n["senselab:checksum"])) for n in nodes if "senselab:checksum" in n}

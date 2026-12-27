@@ -45,13 +45,13 @@ def _doc(backends: str, fmt: str = "equivalence@4.0") -> str:
     return f"format: {fmt}\nbackends:\n{backends}"
 
 
-CPU, CUDA, MPS = ({"device_kind": d, "precision": "default"} for d in ("cpu", "cuda", "mps"))
+CPU, CUDA, MPS = ({"device_kind": d, "precision": "float32"} for d in ("cpu", "cuda", "mps"))
 L1, L2 = "lock-1", "lock-2"
 ONE_CLASS = """  b:
     c:
       members:
-      - {numerics: {device_kind: cpu, precision: default}, env_lock: lock-1}
-      - {numerics: {device_kind: cuda, precision: default}, env_lock: lock-1}
+      - {numerics: {device_kind: cpu, precision: float32}, env_lock: lock-1}
+      - {numerics: {device_kind: cuda, precision: float32}, env_lock: lock-1}
 """
 
 
@@ -91,7 +91,7 @@ def test_a_member_without_an_env_lock_refused(member: str) -> None:
     [
         ONE_CLASS + "  b: {}\n",
         ONE_CLASS + ONE_CLASS.split("\n", 1)[1],
-        ONE_CLASS + "    d:\n      members: [{numerics: {device_kind: cuda, precision: default}, env_lock: lock-1},"
+        ONE_CLASS + "    d:\n      members: [{numerics: {device_kind: cuda, precision: float32}, env_lock: lock-1},"
         " {numerics: {device_kind: mps}, env_lock: lock-1}]\n",
         "  b:\n    c:\n      members: [{numerics: {device_kind: cpu}, env_lock: l}, {numerics: {device_kind: cpu},"
         " env_lock: l}, {numerics: {device_kind: mps}, env_lock: l}]\n",

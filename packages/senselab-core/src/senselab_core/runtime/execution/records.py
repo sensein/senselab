@@ -31,6 +31,10 @@ def add_plan_entity(provenance: ProvStore, plan_hash: str) -> None:
     provenance.add(kprov.plan(plan_hash, core_vocabulary()))
 
 
+ELEMENT_ATTRIBUTE = "senselab:element"
+"""The attribute of an activity holding the element of the node its job ran for, a list of indices."""
+
+
 def plan_link(agent: kprov.Record, job: JobRef) -> kprov.Association:
     """Return the association of `job`'s activity with `agent`: its role the job's node, its plan `plan:<hash>`."""
     return kprov.Association(agent.id, node_id=job.node, plan=f"plan:{job.plan_hash}")
@@ -43,7 +47,7 @@ def record_loop_end(job: JobRef, end: LoopEnd, run_dir: Path) -> None:
         core_vocabulary(),
         types=["senselab:LoopEnd"],
         attributes={
-            "senselab:element": list(job.element),
+            ELEMENT_ATTRIBUTE: list(job.element),
             "senselab:rounds": end.rounds,
             "senselab:stopped": end.stopped,
         },
@@ -123,9 +127,9 @@ def execution_records(  # noqa: PLR0913 - one execution's records
 ) -> tuple[kprov.Record, kprov.Record]:
     """Return the execution's agent and its activity, which used each `(port, entity)` and generated the output.
 
-    `attributes` are recorded on the activity beside the job's `checksum`, the context and the execution profile's
-    digest; `model` is the job's model identity, which its agent records. The activity's association names `job`'s
-    node and its plan (`plan_link`).
+    `attributes` are recorded on the activity beside the job's `checksum` and element, the context and the execution
+    profile's digest; `model` is the job's model identity, which its agent records. The activity's association
+    names `job`'s node and its plan (`plan_link`).
     """
     agent = agent_record(model, context)
     activity = kprov.activity(
@@ -133,6 +137,7 @@ def execution_records(  # noqa: PLR0913 - one execution's records
         attributes={
             **attributes,
             CHECKSUM_ATTRIBUTE: checksum,
+            ELEMENT_ATTRIBUTE: list(job.element),
             "senselab:context": context_record(context),
             "senselab:executionProfile": profile_digest,
         },

@@ -31,8 +31,10 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
+from senselab_core.runtime.network import OFFLINE_VARIABLES
 from senselab_core.testing.golden import reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
+from senselab_worker.precision import weights_dtype
 from senselab_worker.units import NS_PER_S
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -320,13 +322,13 @@ class Program(ctypes.Structure):
 
 init, item, params = pickle.loads(Path(sys.argv[1]).read_bytes())
 hold_s, attempt = float(sys.argv[2]), sys.argv[3] == "attempt"
-state = worker.load(init)
-assert "mediapipe" not in sys.modules
+assert not {"huggingface_hub", "mediapipe"} & set(sys.modules)
 libc = ctypes.CDLL(None, use_errno=True)
 code = b"".join(struct.pack("HBBI", *line) for line in FILTER)
 assert libc.prctl(38, 1, 0, 0, 0) == 0  # PR_SET_NO_NEW_PRIVS
 assert libc.syscall(317, 1, 1, ctypes.byref(Program(len(FILTER), code))) == 0, ctypes.get_errno()  # on every thread
 
+state = worker.load(init)
 [result] = worker.handle(state, [item], params)
 assert "outputs" in result, result
 tracker = state.model.tracker(params["backend_params"]["settings"])
@@ -341,14 +343,14 @@ if attempt:
     libc.connect(libc.socket(2, 1, 0), address, len(address))
 print("finished", flush=True)
 """
-"""Runs the landmark worker's functions on one item, then holds a tracker open; the kernel kills the process at
-the first internet socket any of its code opens. With `attempt`, C code then opens one."""
+"""Loads the landmark worker's model, which must be in the hub cache, runs it on one item and holds a tracker open; the
+kernel kills the process at the first internet socket any of its code opens. With `attempt`, C code then opens one."""
 Measured = dict[str, dict[str, numpy.ndarray]]
 
 
 def _python(real_worker: RealWorkers, task: str) -> str:
     [backend] = REGISTRY.backends(task)
-    return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
+    return str(packaged().open_env(backend, real_worker.profile, real_worker.device_of(backend)).python)
 
 
 def _in_env(python: str, code: str, *args: object, timeout: float = 1800) -> str:
@@ -375,7 +377,12 @@ def _given_to(  # noqa: PLR0913 - the parts of what a worker gets
     [backend] = REGISTRY.backends(task)
     entry = packaged().catalogue.backend_entry(backend)
     assert entry is not None
-    init = {"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": real_worker.device}
+    device = real_worker.device_of(backend)
+    init = {
+        "model": {"source": "hf", "id": entry.id, "identity": entry.revision},
+        "device": device,
+        "dtype": weights_dtype(backend.precision[device]),
+    }
     held = backend.params().model_dump(mode="json")
     params = {**_params(task), "fps": fps, "backend_params": {"settings": held["settings"] | (settings or {})}}
     given = directory / "given.pickle"
@@ -707,10 +714,15 @@ def test_no_file_of_mediapipe_holds_its_reporting_client(real_worker: RealWorker
 @pytest.mark.skipif((sys.platform, platform.machine()) != ("linux", "x86_64"), reason="the filter is Linux x86_64's")
 @pytest.mark.parametrize(("hold_s", "ends"), [("40", "finished"), ("0", "attempt")])
 def test_the_landmark_worker_opens_no_connection(hold_s: str, ends: str, runs: Runs, tmp_path: Path) -> None:
-    """Past the times MediaPipe 1.1.1 reports at, no internet socket was opened; one that is opened is caught."""
+    """From before the model loads to past the times MediaPipe 1.1.1 reports at, no internet socket was opened.
+
+    One that is opened is caught.
+    """
+    runs.outputs("video.face_landmarks")  # the bundle is in the hub cache
     given = _given(runs, "video.face_landmarks", tmp_path)
     command = [_python(runs.real_worker, "video.face_landmarks"), "-I", "-c", OFFLINE, str(given), hold_s, ends]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False)
+    env = os.environ | OFFLINE_VARIABLES  # the hub client asks for no list of agents
+    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False, env=env)
     printed, status = (["closed"], -signal.SIGSYS) if ends == "attempt" else (["closed", "finished"], 0)
     assert (done.returncode, done.stdout.split()) == (status, printed), done.stderr[-2000:]
 

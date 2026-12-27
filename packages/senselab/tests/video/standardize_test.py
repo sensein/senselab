@@ -11,8 +11,9 @@ from senselab.video.tasks.standardize import ffmpeg as worker
 from senselab.video.tasks.standardize import ffmpeg_backend  # noqa: F401 - declares the backends
 from senselab.video.tasks.standardize.api import StandardizeParams
 from senselab.video.tasks.standardize.settings import StandardizeSettings, packaged_settings
-from senselab_core.kernel.declare import REGISTRY, json_schema
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.media import Video
+from senselab_core.kernel.schemas import json_schema
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records

@@ -37,10 +37,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.compare import compare
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution.warm import settings
+from senselab_core.runtime.execution.workers import worker_init
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.pools import DeviceFit, device_fit, memory_bound, probe_size
 from senselab_core.testing.synth import tone_set
@@ -293,7 +295,8 @@ def loaded(task: str, backend_name: str) -> Loaded:
     if entry is None:
         raise SystemExit(f"backend {backend_name!r} has no catalogue model")
     module = importlib.import_module(backend.worker)
-    state = module.load({"model": {"source": "hf", "id": entry.id, "identity": entry.revision}, "device": "cuda"})
+    model = ResolvedModel(ref=ModelRef.parse(f"{entry.id}@{entry.revision}"), identity=entry.revision)
+    state = module.load(worker_init(backend, model, "cuda"))
     params = {**registry.spec(task).params().model_dump(mode="json"), "backend_params": {}}
 
     def handle(items: list[dict[str, Any]]) -> list[dict[str, Any]]:

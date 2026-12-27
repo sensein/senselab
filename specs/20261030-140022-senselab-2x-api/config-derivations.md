@@ -412,7 +412,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms. `layer-embeddings@1` is quantised at the `embedding` grid like `embedding@1`; its layers × frames × hidden components each risk a bucket edge, so, as for `embedding@1`, a recomputation on other hardware is expected to miss and never to hit wrongly. Its reuse is not measured.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -2431,8 +2431,13 @@ as scaling the upright one does. An ordinary phone video has both, shared chroma
 
 A tracker is held open for 40 s and the process stays 5 s after it closes. MediaPipe 1.1.1 sends when it closes, and its
 captured report had entries near 30 s and 40 s. The kernel kills the process at the first IPv4 or IPv6 socket any of its
-code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. Sockets that were open
-before the filter are not covered. A second run opens one from C code toward 192.0.2.1, an address reserved for
+code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. The filter is in place
+before the model loads, because the check of the bundle's dtypes already imports MediaPipe. The bundle is in the hub cache by
+then, and the hub client returns a cached file of a full commit without asking for it. It does ask the Hub once a day for a
+list of agents to name in its user agent, also when the file is cached (huggingface_hub 2.7.0), unless it is offline or its
+telemetry is off, so the test sets senselab's offline variables. MediaPipe does not read them. Sockets that were open before
+the filter are not covered: by then the worker's own module, numpy and the standard library are imported, and neither
+MediaPipe nor the hub client. A second run opens one from C code toward 192.0.2.1, an address reserved for
 documentation, and must be killed: that shows the filter catches one.
 
 ### The call

@@ -292,6 +292,7 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode | LoopNode, outer: i
     Its constructor adds the pipeline's nodes but the hoisted ones (`_Level`); its outputs are named as a task node's,
     per pipeline output from a node it holds, or are `HELD_OUTPUT` alone when it holds none. A loop's class is pydra's
     `workflow.loop` over its body's class: `until` its `scalar_` output, each carried `in_<port>` fed by `port_<out>`.
+    The class whose constructor adds nodes holds, as `senselab_passed`, which of its inputs each reads (`_passed`).
     """
     graph = branches(node)[0]
     prefix = node.id + PATH_SEPARATOR
@@ -322,10 +323,31 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode | LoopNode, outer: i
     inputs = {port_input(p): modes.get((INPUT, p)) for p in ported}
     inputs |= {name: modes.get((s, o.removeprefix(PORT))) for (s, o), name in zip(reads, hoisted_inputs, strict=True)}
     cls = pipeline_class(construct, inputs, [name for name, _ in declared])
+    cls.senselab_passed = _passed(graph, held, reads)
     if isinstance(node, PipelineNode):
         return cls
     carry = {port_input(p): f"{PORT}{output}" for p, output in node.carry.items()}
     return workflow.loop(cls, until=f"{SCALAR}{node.until}", carry=carry, max_rounds=node.max_rounds)
+
+
+def _passed(
+    graph: Graph, held: Sequence[str], reads: Sequence[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[str | None, ...]]:
+    """Return the pipeline's input that each source of each input of the `held` nodes of nested `graph` is.
+
+    It is by the pydra node and its input, in position order, None for a source that is another held node. `reads` are
+    the hoisted nodes' outputs the pipeline is given, in the order of its `HOISTED_READ` inputs.
+    """
+    hoisted = {read: f"{HOISTED_READ}{i}" for i, read in enumerate(reads)}
+    found: dict[tuple[str, str], tuple[str | None, ...]] = {}
+    for node in held:
+        for feed in sorted(_feeds(graph, node), key=lambda f: f.edge.position or 0):
+            port = feed.source_port
+            name = port_input(port) if feed.source == INPUT else hoisted.get((feed.source, f"{PORT}{port}"))
+            for copy in (node_name(node), gathered_name(node)):
+                field = port_input(feed.port)
+                found[copy, field] = (*found.get((copy, field), ()), name)
+    return found
 
 
 def _input_modes(graph: Graph, held: Sequence[str]) -> dict[tuple[str, str], AbsentMode]:

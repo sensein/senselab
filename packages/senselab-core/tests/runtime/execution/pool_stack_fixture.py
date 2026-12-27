@@ -68,6 +68,7 @@ def registry(*tasks: TaskSpec, worker: str = BACKEND, name: str = "dsp", env: En
                 stack="dsp",
                 env=env if env is not None else Env.host(),
                 devices=("cpu",),
+                precision={"cpu": "float32"},
                 batch_invariant=True,
                 worker=worker,
                 load_stub={},

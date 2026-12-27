@@ -22,7 +22,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_core.testing.workers import RealWorkers, fake_parameters, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -167,6 +167,8 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
     calls: list[Any] = []
 
     class Module:
+        parameters = staticmethod(fake_parameters)
+
         def to(self, device: str) -> "Module":
             calls.append(("to", device))
             return self
@@ -195,7 +197,9 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
 
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download))
     monkeypatch.setitem(sys.modules, "qwen_asr", types.SimpleNamespace(Qwen3ForcedAligner=Aligner))
-    state = qa.load({"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+    state = qa.load(
+        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    )
     assert calls[:3] == [("download", qa.MODEL_ID, COMMIT), ("load", str(tmp_path), "torch.float32"), ("to", "cpu")]
     assert state.model.step_ns == 40_000_000
     [result] = qa.handle(state, [fx.item("a", fx.tone(), fx.segment("x"))], {**fx.PARAMS, "language": "de"})

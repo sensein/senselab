@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from os import PathLike
 from pathlib import Path
-from typing import Annotated, Any, Literal, get_type_hints
+from typing import TYPE_CHECKING, Annotated, Any, Literal, get_type_hints
 
 from pydantic import (
     AfterValidator,
@@ -73,6 +73,10 @@ from senselab_core.runtime.licenses import LicensePolicy, LockRecords, backend_l
 from senselab_core.runtime.models import resolve
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
+
+if TYPE_CHECKING:
+    from senselab_core.runtime.execution.ancestry import Lineage
+    from senselab_core.runtime.execution.lineage import ReadRecord
 
 ITEM_ID = "call"
 
@@ -205,18 +209,52 @@ class RunConfig:
 
 @dataclass(frozen=True)
 class Result:
-    """One call's result: its outputs and their identity, its job's checksum and entry, its context and placement.
+    """One call's result: its outputs and their identity, its entry, its context and placement.
 
-    `reused` is the policy that admitted a stored result, or None when the call executed.
+    `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
+    result store that holds it, `lineage_digest` its entry's lineage digest and `given` what the call read of the
+    values it was given.
     """
 
     outputs: dict[str, object]
     output_identity: OutputIdentity
-    checksum: str
     entry: EntryAddress
     context: ExecutionContext
     placement: Placement
     reused: ReusePolicy | None
+    store: Path = field(repr=False, compare=False)
+    lineage_digest: str = field(repr=False, compare=False)
+    given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
+
+    @property
+    def checksum(self) -> str:
+        """The checksum of the job that made the result, which its entry is stored under."""
+        return self.entry.checksum
+
+    def lineage(self) -> "Lineage":
+        """Return what made the result, back to its sources: each entry's call, context, times and run.
+
+        `print` it to read it. A value given to the call is a source. When the result was served from an earlier run
+        that made it from something else of equal content, that history is given beside the call's own values
+        (`EntryNode.first_inputs`). It is read from the recorded contexts of the store that holds the result, with no
+        output opened.
+
+        Raises:
+            FileNotFoundError: the store is gone.
+            OSError, ValueError, LookupError: an entry exists and its context cannot be read.
+        """
+        from senselab_core.runtime.execution.ancestry import (  # noqa: PLC0415 - needs pydra
+            GivenToCall,
+            ancestry,
+        )
+        from senselab_core.runtime.execution.executor import Stored  # noqa: PLC0415 - as above
+        from senselab_core.runtime.execution.portable import (  # noqa: PLC0415 - as above
+            StoredContexts,
+            reading_store,
+        )
+
+        result = Stored(self.entry, self.output_identity, self.lineage_digest)
+        return ancestry(StoredContexts(reading_store(self.store)), result, GivenToCall(self.given))
 
 
 EnvOpener = Callable[[BackendSpec, ExecutionProfile, str], EnvHandle]

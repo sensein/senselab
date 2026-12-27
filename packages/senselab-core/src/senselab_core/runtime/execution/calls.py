@@ -1,11 +1,13 @@
 """One task call, run as a one-node plan on a warm pool: `call`."""
 
+from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged, refuse_absent
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.lineage import given_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
@@ -70,9 +72,8 @@ def call(
         model=task.model,
         backend_params=task.backend_params,
     )
-    placed = plan(
-        bound_call, config=config or RunConfig(), execution=profile or ExecutionProfile.load(), session=session
-    )
+    run_config = config or RunConfig()
+    placed = plan(bound_call, config=run_config, execution=profile or ExecutionProfile.load(), session=session)
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
@@ -89,5 +90,16 @@ def call(
     if found is None:
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
     [event] = [e for e in run.events() if e.entry == entry and e.kind in ("finished", "cache_hit")][-1:]
-    outputs = served(spec, found[0], event.port_frames, event.element_frames)
-    return Result(outputs, identity, entry.checksum, entry, found[1], placement, run.reused(entry.checksum))
+    outputs = served(spec, found.outputs, event.port_frames, event.element_frames)
+    reused = run.reused(entry.checksum)
+    return Result(
+        outputs=outputs,
+        output_identity=identity,
+        entry=entry,
+        context=found.context,
+        placement=placement,
+        reused=reused,
+        store=Path(run.store().path),
+        lineage_digest=found.lineage,
+        given=given_records(bound, run_config.identity_policy),
+    )

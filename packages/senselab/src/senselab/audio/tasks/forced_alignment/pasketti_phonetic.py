@@ -18,6 +18,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment import ctc
@@ -42,8 +43,6 @@ RECEPTIVE_FIELD_SAMPLES = 400
 MIN_INPUT_NS = RECEPTIVE_FIELD_SAMPLES * NS_PER_S // EXPECTED_RATE
 MAX_INPUT_SAMPLES = 30 * EXPECTED_RATE
 """The longest span of one segment: 30 s, its training length."""
-DTYPE = "float32"
-"""The only precision the model runs in: its relative position bias gives NaNs in half precision."""
 BLANK = "<blank>"
 FILES = ("config.json", "model.safetensors", "preprocessor_config.json", "vocab.json")
 STUB_STEP_SAMPLES = 320
@@ -72,9 +71,9 @@ class StubModel:
 
 
 class Library:
-    """The pinned WavLM CTC model on one device in float32."""
+    """The pinned WavLM CTC model on one device and in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the model at its commit and load it from that local snapshot.
 
         Raises:
@@ -90,8 +89,8 @@ class Library:
             )
         )
         self.device = device
-        self.model = WavLMForCTC.from_pretrained(path, dtype=torch.float32).to(device).eval()  # type: ignore[arg-type]
-        check_float32(str(self.model.dtype))
+        self.model = WavLMForCTC.from_pretrained(path, dtype=getattr(torch, dtype)).to(device).eval()  # type: ignore[arg-type]
+        check_module(self.model, dtype, str(model["id"]))
         self.extractor = Wav2Vec2FeatureExtractor.from_pretrained(path)
         self.step_samples = step_samples(tuple(self.model.config.conv_stride))
         by_symbol = json.loads((path / "vocab.json").read_text("utf-8"))
@@ -108,22 +107,12 @@ class Library:
             return self.model(inputs["input_values"].to(self.device)).logits[0].float().cpu().numpy()  # type: ignore[no-any-return]
 
 
-def check_float32(dtype: str) -> None:
-    """Check `dtype`, as torch prints it, is float32.
-
-    Raises:
-        ValueError: it is another precision.
-    """
-    if dtype != f"torch.{DTYPE}":
-        raise ValueError(f"pasketti-phonetic runs in {DTYPE} only, the model loaded as {dtype}")
-
-
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
     Raises:
-        ValueError: on an unknown key, a model that is not a pinned hub commit, both `stub` and `model`, or a model
-            that does not load as float32.
+        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        PrecisionMismatch: the model is not in the declared dtype.
     """
     return loaded(init, "pasketti-phonetic", StubModel, Library)
 
@@ -136,13 +125,13 @@ def state_bytes(state: State) -> int:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `language` (English or none) and `backend_params` (`dtype`, `float32` only). Each segment
-    is recognised in its own span, or in all the audio when it has none, among `MARGIN_SAMPLES` of the audio around it
-    (noise where the recording ends). A word that reaches into that context has no span and one that lies only in it is
-    dropped (`confine`); a segment that holds no phone has no words.
+    `params` holds the task's `language` (English or none) and no `backend_params`. Each segment is recognised in
+    its own span, or in all the audio when it has none, among `MARGIN_SAMPLES` of the audio around it (noise where the
+    recording ends). A word that reaches into that context has no span and one that lies only in it is dropped
+    (`confine`); a segment that holds no phone has no words.
 
     Raises:
-        ValueError: on a language other than English, a `dtype` other than `float32`, or an unknown backend param.
+        ValueError: on a language other than English, or any backend param.
     """
     _check_params(params)
 
@@ -160,12 +149,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 def _check_params(params: Mapping[str, Any]) -> None:
     if params.get("language") not in (None, "en"):
         raise ValueError(f"pasketti-phonetic takes English, got language {params['language']!r}")
-    given = dict(params.get("backend_params") or {})
-    unknown = sorted(set(given) - {"dtype"})
-    if unknown:
-        raise ValueError(f"unknown backend params {unknown}; known: ['dtype']")
-    if given.get("dtype", DTYPE) != DTYPE:
-        raise ValueError(f"pasketti-phonetic runs in {DTYPE} only, got dtype {given['dtype']!r}")
+    if given := sorted(params.get("backend_params") or {}):
+        raise ValueError(f"pasketti-phonetic takes no backend params, got {given}")
 
 
 def _recognise(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  # noqa: ANN401 - a StubModel or a Library

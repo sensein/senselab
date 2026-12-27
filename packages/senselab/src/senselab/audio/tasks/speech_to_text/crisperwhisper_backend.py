@@ -43,6 +43,7 @@ class CrisperWhisperParams(BackendParams):
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     devices=("cuda", "mps", "cpu"),
+    precision={"cuda": "float16", "mps": "float16", "cpu": "float32"},
     env=Env.isolated("crisperwhisper"),
     params=CrisperWhisperParams,
     min_input_ns=MIN_INPUT_NS,

@@ -18,6 +18,7 @@ from typing import Any, Final
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.precision import check_precision
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
@@ -37,7 +38,7 @@ STFT_OVERLAP_SAMPLES = 15 * EXPECTED_RATE // 1000
 """The 25 ms spectrogram window less its 10 ms hop: samples the last spectrogram frame of a patch reaches past it."""
 MIN_SAMPLES = PATCH_SAMPLES + STFT_OVERLAP_SAMPLES
 """The audio one frame needs, 0.975 s; the model pads shorter audio to it."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 STUB_LABELS = 3
 FILES: Final = {
     "assets/yamnet_class_map.csv": "cdf24d193e196d9e95912a2667051ae203e92a2ba09449218ccb40ef787c6df2",
@@ -108,7 +109,7 @@ class StubModel:
 class Yamnet:
     """The pinned YAMNet saved model, unpacked from its hub archive into a directory it keeps until the process ends."""
 
-    def __init__(self, model: dict[str, Any]) -> None:
+    def __init__(self, model: dict[str, Any], dtype: str) -> None:
         """Download the archive at the commit `model["identity"]`, unpack it and load it with its class names."""
         import tensorflow as tf  # noqa: PLC0415 - loads when the model is built
         from huggingface_hub import hf_hub_download  # noqa: PLC0415 - as above
@@ -117,6 +118,8 @@ class Yamnet:
         self._directory = tempfile.TemporaryDirectory(prefix="senselab-yamnet-")
         root = unpack(Path(archive), Path(self._directory.name))
         verify_files(root, FILES)
+        weights = tf.train.load_checkpoint(str(root / "variables" / "variables")).get_variable_to_dtype_map()
+        check_precision((t.name for t in weights.values() if t.is_floating), dtype, str(model["id"]))
         self._tf = tf
         self.model = tf.saved_model.load(str(root))
         self.names = class_names(Path(self.model.class_map_path().numpy().decode("utf-8")).read_text("utf-8"))
@@ -144,7 +147,7 @@ def load(init: dict[str, Any]) -> State:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, "yamnet")
-    return State(StubModel() if model is None else Yamnet(dict(model)))
+    return State(StubModel() if model is None else Yamnet(dict(model), str(init["dtype"])))
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

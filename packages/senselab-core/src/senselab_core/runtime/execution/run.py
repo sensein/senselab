@@ -18,7 +18,7 @@ import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps
 
@@ -26,7 +26,7 @@ from senselab_core.kernel.dataset import IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import keyed_value
 from senselab_core.kernel.declare import list_item
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
-from senselab_core.kernel.identity import ExecutionContext, InputIdentity, ReusePolicy
+from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, slice_identity
 from senselab_core.kernel.refused import Refused
@@ -55,6 +55,9 @@ from senselab_core.runtime.provenance import ProvStore
 from senselab_core.runtime.revision import cache_root, fresh_attempt_id
 from senselab_core.runtime.site_placement import PlacementRequest, Placer
 from senselab_core.runtime.storage import PRIVATE_DIR, private_dir, publish, write_atomically
+
+if TYPE_CHECKING:
+    from senselab_core.runtime.execution.portable import HeldEntry
 
 PLAN_FILE = "plan.json"
 IGNORED_SUFFIX = ".ignored"
@@ -567,10 +570,10 @@ class Run:
     def _read(self, entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
         """Return the stored outputs of `entry` when it records output identity `identity`, or None."""
         found = self.entry(entry, identity)
-        return None if found is None else found[0]
+        return None if found is None else found.outputs
 
-    def entry(self, entry: EntryAddress, identity: str) -> "tuple[dict[str, object], ExecutionContext] | None":
-        """Return the stored outputs and context of `entry` when it records output identity `identity`, or None."""
+    def entry(self, entry: EntryAddress, identity: str) -> "HeldEntry | None":
+        """Return `entry` as the store holds it when it records output identity `identity`, or None."""
         from senselab_core.runtime.execution.portable import read_entry  # noqa: PLC0415 - needs pydra
 
         return read_entry(self.store(), entry, identity)

@@ -22,7 +22,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_core.testing.workers import RealWorkers, fake_parameters, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -221,6 +221,8 @@ def test_the_model_loads_only_from_the_staged_directory(monkeypatch: pytest.Monk
     constants = types.SimpleNamespace(HF_HUB_OFFLINE=False)
 
     class Loaded:
+        parameters = staticmethod(fake_parameters)
+
         def to(self, device: Any) -> "Loaded":  # noqa: ANN401 - a torch device
             seen["device"] = str(device)
             return self
@@ -249,7 +251,9 @@ def test_the_model_loads_only_from_the_staged_directory(monkeypatch: pytest.Monk
         for name, module in fakes.items():
             monkeypatch.setitem(sys.modules, name, module)
         pytest.importorskip("torch")
-        state = cq.load({"model": {"source": "hf", "id": cq.MODEL_ID, "identity": COMMIT}, "device": "cpu"})
+        state = cq.load(
+            {"model": {"source": "hf", "id": cq.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+        )
     assert order == [
         f"download {cq.MODEL_ID}@{COMMIT}",
         f"download {cq.TOKENIZER['id']}@{cq.TOKENIZER['identity']}",

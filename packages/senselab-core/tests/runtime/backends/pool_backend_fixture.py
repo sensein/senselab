@@ -2,15 +2,18 @@
 
 Each load appends its pid to the file `SENSELAB_TEST_LOADS` names. A load raises `MemoryError` while the file
 `SENSELAB_TEST_OOM_LOADS` names holds a positive count, taking one from it, and `RuntimeError` while
-`SENSELAB_TEST_BROKEN` names an existing file. An item sleeps `SENSELAB_TEST_SLEEP_S` seconds and waits while the file
-`SENSELAB_TEST_HOLD` names exists, looking every `HOLD_POLL_S`, then returns its input as `value`. A call with an input
-that starts with `BROKEN_CALL` raises `RuntimeError`.
+`SENSELAB_TEST_BROKEN` names an existing file. While the file `SENSELAB_TEST_REFUSED` names holds `load` or `call`,
+that step refuses the model (`PrecisionMismatch`) and adds a line to that file. An item sleeps `SENSELAB_TEST_SLEEP_S`
+seconds and waits while the file `SENSELAB_TEST_HOLD` names exists, looking every `HOLD_POLL_S`, then returns its input
+as `value`. A call with an input that starts with `BROKEN_CALL` raises `RuntimeError`.
 """
 
 import os
 import time
 from pathlib import Path
 from typing import Any
+
+from senselab_worker.precision import PrecisionMismatch
 
 HOLD_POLL_S = 0.05
 """How often a held item looks for its hold file: short against any test's wait, cheap against a poll's cost."""
@@ -30,6 +33,15 @@ def _take(variable: str) -> bool:
     return True
 
 
+def _refuse(step: str) -> None:
+    """Refuse the model at `step` when that is planted, counting the refusal."""
+    named = Path(os.environ.get("SENSELAB_TEST_REFUSED", os.devnull))
+    if named.is_file() and named.read_text().split()[0] == step:
+        with named.open("a") as written:
+            written.write("refused\n")
+        raise PrecisionMismatch("planted: use another model")
+
+
 def load(init: dict[str, Any]) -> object:
     """Record the load; raise a planted out-of-memory or broken load."""
     loads = os.environ.get("SENSELAB_TEST_LOADS")
@@ -41,11 +53,13 @@ def load(init: dict[str, Any]) -> object:
     broken = os.environ.get("SENSELAB_TEST_BROKEN")
     if broken and Path(broken).exists():
         raise RuntimeError("planted: the load is broken")
+    _refuse("load")
     return init
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Answer each item with its input, after the planted sleep and hold; never one that hangs."""
+    _refuse("call")
     texts = [str(next(iter(item["inputs"].values()))) for item in items]
     while os.environ.get("SENSELAB_TEST_HANG") in texts:
         time.sleep(HOLD_POLL_S)

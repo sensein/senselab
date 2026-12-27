@@ -231,7 +231,7 @@ def test_the_model_and_tokenizer_load_float32_at_the_commit(monkeypatch: pytest.
     monkeypatch.setattr(transformers.AutoModelForSequenceClassification, "from_pretrained", model)
     monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", tokenizer)
     commit = "a" * 40
-    init = {"model": {"source": "hf", "id": "org/m", "identity": commit}, "device": "cpu"}
+    init = {"model": {"source": "hf", "id": "org/m", "identity": commit}, "device": "cpu", "dtype": "float32"}
     classifier = tf.load(init).model
     assert seen["model"] == ("org/m", {"revision": commit, "dtype": torch.float32, "output_loading_info": True})
     assert seen["tokenizer"] == ("org/m", {"revision": commit})

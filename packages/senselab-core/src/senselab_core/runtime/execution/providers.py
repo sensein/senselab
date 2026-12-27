@@ -24,7 +24,6 @@ import senselab_worker
 from senselab_worker import WIRE_VERSION
 from senselab_worker.digest import file_digest, identity_digest
 from senselab_worker.model_key import ModelKey, check_model_key
-from senselab_worker.serve import backend_init
 
 from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.declare import BackendSpec
@@ -147,7 +146,7 @@ class HostState:
     @classmethod
     def of_loader(cls, loader: Loader) -> "HostState":
         """Return the state `loader` loads."""
-        init = worker_init(loader.device, loader.model)
+        init = worker_init(loader.backend, loader.model, loader.device)
         key = host_model_key(loader.backend, loader.env, loader.model, loader.device)
         return cls(module=loader.backend.worker, key=key, model=init.get("model"))
 
@@ -174,9 +173,9 @@ class HostState:
 
     @property
     def init(self) -> dict[str, Any]:
-        """The backend's init: the key's device and dtype, and the model when there is one."""
-        init: dict[str, Any] = {"device": self.key[2], "dtype": self.key[3]}
-        return init if self.model is None else {**init, "model": self.model}
+        """The backend's init: the key's device and, when there is a model, the model and the key's dtype."""
+        _, _, device, dtype = self.key
+        return {"device": device} if self.model is None else {"device": device, "dtype": dtype, "model": self.model}
 
 
 @functools.cache
@@ -384,7 +383,7 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
             ValueError: the spec carries no loader.
         """
         found = Loader.of(spec)
-        init = worker_init(found.device, found.model)
+        init = worker_init(found.backend, found.model, found.device)
         if found.backend.env.kind == "server":
             server, stops = server_of(found, self.start)
             return Model(server_worker(found.backend, init, server), stops)
@@ -509,7 +508,7 @@ class SenselabHost(_Provider):
             loaded(
                 lambda: HostWorker(
                     found.module,
-                    init=backend_init(found.init),
+                    init=found.init,
                     size_of=size_of_state(found.module, holds_model=found.model is not None),
                     resident_bytes=self.resident_bytes,
                 )

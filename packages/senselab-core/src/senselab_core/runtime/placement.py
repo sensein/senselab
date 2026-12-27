@@ -25,6 +25,7 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Placement, fixed_formation, request_components
 from senselab_core.runtime.licenses import LicensePolicy
+from senselab_core.runtime.precision import PrecisionUnknown, precision_of
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, resolve_execution
 
 HOUR_S: Final = 3600.0  # invariant: seconds in one hour
@@ -134,6 +135,7 @@ def place_nodes(
     Raises:
         BackendParamsMismatch: an entry names a backend the task does not declare, or the placed backend rejects it.
         NoBackend, NoDevice: as `resolve_execution`, naming the node.
+        PrecisionUnknown: as `precision_of`, naming the node.
         UnsupportedParams: a param value the placed backend does not support; names the node and the backend.
     """
     here = None if profile.substrate.kind == "slurm" else hardware
@@ -150,7 +152,8 @@ def place_nodes(
                 catalogue,
                 functools.partial(_params, node.node),
             )
-        except (NoBackend, NoDevice) as err:
+            precision_of(placement.backend, plan.models[node.id], placement.device, catalogue)
+        except (NoBackend, NoDevice, PrecisionUnknown) as err:
             raise type(err)(f"node {node.id!r}: {err}") from err
         refused = (placement.backend.supports or placement.backend.offers) and placement.backend.unsupported(
             spec.params.model_validate(dict(node.params))

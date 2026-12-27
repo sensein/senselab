@@ -23,6 +23,7 @@ class MediapipeParams(BackendParams):
     env=Env.isolated("mediapipe-face"),
     models=(MODEL_ID,),
     devices=("cpu",),
+    precision={"cpu": "float32"},
     params=MediapipeParams,
 )
 class Mediapipe:

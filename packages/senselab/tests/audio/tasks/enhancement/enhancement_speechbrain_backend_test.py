@@ -24,7 +24,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers
+from senselab_core.testing.workers import RealWorkers, fake_parameters
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -575,7 +575,11 @@ def test_the_separator_loads_at_the_commit_from_the_snapshot_and_refuses_a_path_
         def from_hparams(cls, **kwargs: Any) -> Any:  # noqa: ANN401 - the third-party signature
             seen["load"] = kwargs
             pretrainer = SimpleNamespace(paths=cls.paths)
-            return SimpleNamespace(hparams=SimpleNamespace(pretrainer=pretrainer, num_spks=1), mods=cls.geometry)
+            return SimpleNamespace(
+                hparams=SimpleNamespace(pretrainer=pretrainer, num_spks=1),
+                mods=cls.geometry,
+                parameters=fake_parameters,
+            )
 
     def snapshot_download(repo: str, revision: str) -> str:
         seen["download"] = (repo, revision)
@@ -589,17 +593,17 @@ def test_the_separator_loads_at_the_commit_from_the_snapshot_and_refuses_a_path_
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
     model = {"source": "hf", "id": sf.MODEL_ID, "identity": commit}
-    sf.Separator(model, "cpu")
+    sf.Separator(model, "cpu", "float32")
     assert seen["download"] == (sf.MODEL_ID, commit)
-    assert seen["load"]["source"] == snapshot and seen["load"]["run_opts"] == {"device": "cpu"}
+    assert seen["load"]["source"] == snapshot and seen["load"]["run_opts"] == {"device": "cpu", "precision": "fp32"}
     assert "overrides" not in seen["load"]
     Separator.paths = {"encoder": f"{sf.MODEL_ID}/encoder.ckpt"}
     with pytest.raises(RuntimeError, match="outside the pinned snapshot"):
-        sf.Separator(model, "cpu")
+        sf.Separator(model, "cpu", "float32")
     Separator.paths = {"encoder": f"{snapshot}/encoder.ckpt"}
     Separator.geometry = _separator(stride=4).mods
     with pytest.raises(ValueError, match="geometry"):
-        sf.Separator(model, "cpu")
+        sf.Separator(model, "cpu", "float32")
 
 
 @pytest.mark.logic

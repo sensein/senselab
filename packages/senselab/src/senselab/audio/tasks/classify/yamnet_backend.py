@@ -23,6 +23,7 @@ _WORKER_SOURCES = {
     env=Env.isolated("yamnet"),
     models=(MODEL_ID,),
     devices=("cpu",),
+    precision={"cpu": "float32"},
     batch_invariant=True,
     worker=WORKER_MODULE,
     load_stub={"stub": True},

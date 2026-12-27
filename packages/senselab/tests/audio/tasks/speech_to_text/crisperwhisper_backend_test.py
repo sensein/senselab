@@ -84,7 +84,7 @@ def test_engine_param_selects_the_engine_that_decodes() -> None:
             return self.stub.transcribe(samples, language, max_new_tokens, confidence)
 
     log: list[str] = []
-    state = cw.State(None, "cpu", {e: Engine(e, log) for e in cw.ENGINES})
+    state = cw.State(None, "cpu", None, {e: Engine(e, log) for e in cw.ENGINES})
     params = {"language": "de", "timestamps": "none", "backend_params": {"engine": "ct2", "max_new_tokens": 9}}
     cw.handle(state, [_item("a", _tone())], params)
     assert log == ["ct2:de:9:True"]

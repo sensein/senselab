@@ -26,7 +26,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_core.testing.workers import RealWorkers, fake_parameters, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -236,7 +236,8 @@ def test_the_encoder_loads_at_the_commit_with_its_checkpoints_overridden_to_the_
         @classmethod
         def from_hparams(cls, **kwargs: Any) -> Any:  # noqa: ANN401 - the third-party signature
             seen["load"] = kwargs
-            return SimpleNamespace(hparams=SimpleNamespace(pretrainer=SimpleNamespace(paths=cls.paths)))
+            pretrainer = SimpleNamespace(paths=cls.paths)
+            return SimpleNamespace(hparams=SimpleNamespace(pretrainer=pretrainer), parameters=fake_parameters)
 
     hub = SimpleNamespace(snapshot_download=snapshot_download)
     speaker = SimpleNamespace(EncoderClassifier=Classifier)
@@ -248,12 +249,12 @@ def test_the_encoder_loads_at_the_commit_with_its_checkpoints_overridden_to_the_
     }.items():
         monkeypatch.setitem(sys.modules, name, module)
     model = {"source": "hf", "id": sb.MODEL_ID, "identity": commit}
-    sb.Encoder(model, "cpu")
+    sb.Encoder(model, "cpu", "float32")
     assert seen["download"] == (sb.MODEL_ID, commit)
     assert seen["load"]["source"] == snapshot and seen["load"]["overrides"] == {"pretrained_path": snapshot}
     Classifier.paths = {"embedding_model": f"{sb.MODEL_ID}/embedding_model.ckpt"}
     with pytest.raises(RuntimeError, match="outside the pinned snapshot"):
-        sb.Encoder(model, "cpu")
+        sb.Encoder(model, "cpu", "float32")
 
 
 @pytest.mark.contract

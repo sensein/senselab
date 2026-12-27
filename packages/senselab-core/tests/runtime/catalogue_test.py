@@ -192,7 +192,7 @@ def test_backend_license_refuses_missing_and_empty_records() -> None:
 def test_backend_entry_is_the_first_model_else_the_task_default() -> None:
     """A backend runs its first declared model, else its task's catalogue default, else no model."""
     catalogue = Catalogue.load(_text(_entry("org/declared"), _entry("org/default", extra="default_for: [t]")))
-    backend = FAKE.model_copy(update={"task": "t"})
+    backend = FAKE.model_copy(update={"task": "t", "precision": {"cpu": "float32"}})
     declared = backend.model_copy(update={"models": ("org/declared",)})
     assert catalogue.backend_entry(declared) == catalogue.entry("org/declared")
     assert catalogue.backend_entry(backend) == catalogue.entry("org/default")
@@ -211,7 +211,7 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 @pytest.mark.logic
 def test_catalogue1_refused_as_retired() -> None:
     """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.2"):
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.3"):
         Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
 
 
@@ -287,8 +287,8 @@ def test_an_input_is_a_catalogue_2_2_field() -> None:
 
 @pytest.mark.logic
 def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
-    """A catalogue is written as `catalogue@2.2`; a `catalogue@2.0` document carrying evidence is refused."""
-    assert Catalogue(entries=()).format == "catalogue@2.2"
+    """A catalogue is written as `catalogue@2.3`; a `catalogue@2.0` document carrying evidence is refused."""
+    assert Catalogue(entries=()).format == "catalogue@2.3"
     assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
     with pytest.raises(ValueError, match="catalogue@2.1"):
         Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")

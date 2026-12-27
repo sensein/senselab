@@ -55,7 +55,6 @@ from senselab_worker.canonical import canonical_npy_bytes
 import senselab_core.kernel
 import senselab_core.runtime
 from senselab_core.kernel._base import Frozen, FrozenMapping, digest_of
-from senselab_core.kernel.dataset import FileInput, HeldInput, InputManifest, ManifestRow, Record, ValueInput
 from senselab_core.kernel.declare import (
     BackendSpec,
     Env,
@@ -108,6 +107,7 @@ from senselab_core.testing.absent_samples import register_absent_samples
 from senselab_core.testing.calibration_samples import register_calibration_samples
 from senselab_core.testing.catalogue_samples import batch_evidence, register_catalogue_part_samples
 from senselab_core.testing.dataset_profile_samples import register_dataset_profile_samples
+from senselab_core.testing.dataset_samples import register_dataset_samples
 from senselab_core.testing.execution_samples import register_execution_samples
 from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
@@ -826,10 +826,11 @@ def _register_kernel_samples() -> None:
                 devices=("cuda",),
                 batch_invariant=True,
                 server=ServerConfig(settings={"max_num_seqs": 2}),
+                **{"precision": {"cuda": "bfloat16"}, "recorded_precision": True},
             ),
         ],
         invalid_updates=[
-            {"devices": ()},
+            *({"precision": {"cpu": "auto"}}, {"devices": ()}),
             {"server": {"settings": 1}},
             {"output_affecting": ("bogus",)},
             {"env": "host"},
@@ -1126,39 +1127,6 @@ def _register_run_config_samples() -> None:
     )
 
 
-def _register_dataset_samples() -> None:
-    identity = "content:" + "ab" * 32
-    rows = (
-        ManifestRow(id="a", entities={"sub": "01"}, inputs={"audio": identity}),
-        ManifestRow(id="b", entities={}, inputs={"audio": "gather:" + "cd" * 32}),
-    )
-    register_samples(
-        FileInput,
-        lambda: [FileInput(path="sub-01/audio/a.wav"), FileInput(path="b.wav")],
-        invalid_updates=[{"path": ""}],
-    )
-    register_samples(
-        ValueInput,
-        lambda: [ValueInput(value=1), ValueInput(value={"k": [1, "x"]})],
-        invalid_updates=[{"value": {1, 2}}],
-    )
-    register_samples(HeldInput, lambda: [HeldInput(value=(PlainText(content="a"),))], invalid_updates=[{"value": 1}])
-    register_samples(
-        Record,
-        lambda: [
-            Record(id="a", entities={"sub": "01"}, inputs={"audio": FileInput(path="a.wav")}, sidecar={"age": "3"}),
-            Record(id="b", inputs={"n": ValueInput(value=2)}),
-        ],
-        invalid_updates=[{"id": ""}, {"entities": {"sub": 1}}],
-    )
-    register_samples(ManifestRow, lambda: list(rows), invalid_updates=[{"id": ""}, {"inputs": {"audio": "content:zz"}}])
-    register_samples(
-        InputManifest,
-        lambda: [InputManifest(rows=rows), InputManifest()],
-        invalid_updates=[{"format": "input-manifest@2.0"}, {"rows": tuple(reversed(rows))}],
-    )
-
-
 def _register_plan_samples() -> None:
     node = TaskNode(id="n", task="t.score", task_version="1", backend_params={"b": {"beam": 2}})
     graph = Graph(inputs={"x": "list[json]"}, nodes=(node,), edges=(Edge(source="input.x", target="n.x", kind="map"),))
@@ -1187,7 +1155,7 @@ def _register_plan_samples() -> None:
 
 _register_kernel_samples()
 register_graph_samples(register_samples)
-_register_dataset_samples()
+register_dataset_samples(register_samples)
 _register_plan_samples()
 _register_runtime_samples()
 register_placement_samples(register_samples, _license())

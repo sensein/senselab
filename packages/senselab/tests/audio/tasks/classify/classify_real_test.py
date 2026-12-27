@@ -54,7 +54,9 @@ def test_the_catalogued_input_of_ast_is_where_its_extractor_cuts() -> None:
 def test_the_default_call_scores_twelve_seconds_without_a_fault(model: str) -> None:
     """With no params a 12 s recording gets scores: AST in two windows of its input, the emotion model in one."""
     entry = CATALOGUE.entry(model)
-    state = tf.load({"model": {"source": "hf", "id": model, "identity": entry.revision}, "device": "cpu"})
+    state = tf.load(
+        {"model": {"source": "hf", "id": model, "identity": entry.revision}, "device": "cpu", "dtype": "float32"}
+    )
     params: dict[str, object] = {"win_length_s": None, "hop_length_s": None, "backend_params": {}}
     out = _scores(tf.handle(state, [_item("a", _noise(12.0))], params)[0])
     assert out.end_ns[-1] == 12 * NS and out.values is not None

@@ -39,7 +39,8 @@ def _torch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, cuda: str | None,
     (root / "torch").mkdir(parents=True)
     version = "2.11.0+cpu" if cuda is None else "2.11.0+cu128"
     (root / "torch" / "__init__.py").write_text(FAKE_TORCH.format(version=version, cuda=cuda, available=available))
-    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    monkeypatch.setitem(sys.modules, "torch", None)  # so that the stand-in is removed after the test
+    del sys.modules["torch"]
     monkeypatch.syspath_prepend(str(root))
 
 

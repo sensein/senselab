@@ -6,7 +6,6 @@ from typing import Any, get_args
 
 from senselab_worker.digest import identity_digest
 
-from senselab_core.kernel.declare import SCHEMA_DIALECT
 from senselab_core.kernel.formats import GRAPH_FORMAT, RETIRED_GRAPH_FORMATS, FormatVerdict, check, later_minor
 from senselab_core.kernel.graph import (
     EdgeKind,
@@ -21,6 +20,7 @@ from senselab_core.kernel.graph import (
     branches,
     walk,
 )
+from senselab_core.kernel.schemas import SCHEMA_DIALECT
 
 
 def _check_kinds(document: Mapping[str, Any], found: str) -> None:

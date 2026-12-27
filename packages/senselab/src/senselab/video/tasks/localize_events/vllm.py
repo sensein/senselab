@@ -53,7 +53,7 @@ STUB_MAX_FRAMES = 8
 """The stub engine refuses a window holding more frames than this, as the real one refuses one too long."""
 TOO_LONG: dict[str, Any] = {"format": "absent@1.0", "cause_class": "content", "cause": "too-long", "source": None}
 """Both outputs of an item whose shortest window is still refused."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 @dataclass(frozen=True)
@@ -133,9 +133,9 @@ class StubEngine:
 class Engine(OfflineEngine):
     """vLLM's offline engine over the pinned Qwen3-Omni, its reply to a window under the window's schema."""
 
-    def __init__(self, model: Mapping[str, Any], settings: Mapping[str, Any]) -> None:
-        """Start the engine of hub model `model` (`id`, `identity` a 40-hex commit) with the engine `settings`."""
-        super().__init__(model, settings)
+    def __init__(self, model: Mapping[str, Any], dtype: str, settings: Mapping[str, Any]) -> None:
+        """Start the engine of hub model `model` (`id`, `identity` a 40-hex commit) in `dtype` with the `settings`."""
+        super().__init__(model, dtype, settings)
         from transformers import AutoConfig  # noqa: PLC0415 - loads with the engine
 
         config = AutoConfig.from_pretrained(str(model["id"]), revision=str(model["identity"]))
@@ -164,22 +164,22 @@ class State(EngineState["StubEngine | Engine"]):
         """Return the fake stack's engine."""
         return StubEngine()
 
-    def real_engine(self, model: Mapping[str, Any], settings: Mapping[str, Any]) -> Engine:
+    def real_engine(self, model: Mapping[str, Any], dtype: str, settings: Mapping[str, Any]) -> Engine:
         """Return the started Qwen3-Omni engine."""
-        return Engine(model, settings)
+        return Engine(model, dtype, settings)
 
 
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True` for the stub engine and the stub frame reader; it may hold `array_dir`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, BACKEND)
-    return State(None, StubFrames()) if model is None else State(dict(model), PyAvFrames())
+    return State(None, None, StubFrames()) if model is None else State(dict(model), str(init["dtype"]), PyAvFrames())
 
 
 def state_bytes(state: State) -> int:  # noqa: ARG001 - the engine holds its own device memory

@@ -74,6 +74,7 @@ ERROR_DETAIL_CHARS = 300
 SERVER_FLAGS = (
     ("max_model_len", "--max-model-len"),
     ("max_num_seqs", "--max-num-seqs"),
+    ("dtype", "--dtype"),
     ("kv_cache_dtype", "--kv-cache-dtype"),
     ("generation_config", "--generation-config"),
     ("limit_mm_per_prompt", "--limit-mm-per-prompt"),
