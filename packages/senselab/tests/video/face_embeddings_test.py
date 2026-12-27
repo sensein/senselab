@@ -1,0 +1,224 @@
+"""`video.face_embeddings` and its backend `opencv`: the faces in each tile, and a vector for each."""
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy
+import pytest
+from senselab._api.packaged import CATALOGUE
+from senselab.multimodal.frames import StubFrames
+from senselab.video.tasks.face_embeddings import opencv as worker
+from senselab.video.tasks.face_embeddings.api import FaceEmbeddings
+from senselab.video.tasks.face_embeddings.settings import packaged_settings
+from senselab.video.tile_rows import BOX, rows_wire
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.embedding_space import embedding_purpose
+from senselab_core.kernel.results import EmbeddingRows, Intervals
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_worker.fake import FAULT_KEY
+from senselab_worker.faults import ContentFault
+
+logic = pytest.mark.logic
+TASK = "video.face_embeddings"
+SETTINGS = packaged_settings().model_dump(mode="json")
+STEP = 1_000_000_000 // AVI_FPS
+NAMES = list(worker.COLUMNS)
+SPACE = f"{worker.MODEL_ID}@{'a' * 40}"
+ONE = ("T0", (0, 3 * STEP), (0, 0, 16, 16))
+
+
+def _face(x: float, y: float, width: float, height: float) -> worker.Face:
+    """A face as the detector gives it: its box in pixels, and its points in the middle of it."""
+    middle = [x + width / 2, y + height / 2]
+    return worker.Face(numpy.array([x, y, width, height, *middle * 5], dtype=numpy.float32), 0.9)
+
+
+class _Model:
+    """A model that finds the given faces, tile by tile, and embeds each as its width and height."""
+
+    def __init__(self, *found: Sequence[worker.Face], vector: numpy.ndarray | None = None) -> None:
+        self.found, self.vector = list(found), vector
+
+    def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[worker.Face]:
+        assert pixels.dtype == numpy.uint8 and settings == SETTINGS
+        return list(self.found.pop(0))
+
+    def embed(self, pixels: numpy.ndarray, face: worker.Face) -> numpy.ndarray:  # noqa: ARG002 - a Model
+        if self.vector is not None:
+            return self.vector
+        return numpy.append(face.placed[2:4], numpy.zeros(worker.SIZE - 2, dtype=numpy.float32))
+
+
+def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]]) -> dict[str, Any]:
+    video = wire_form(synth_video(scratch_directory() / f"fe-{name}.avi", frames=6, seed=2))
+    clock = video["anchor"]["clock_id"]
+    tiles = rows_wire(
+        [r[0] for r in rows], [r[1] for r in rows], dict.fromkeys(BOX, "px"), [r[2] for r in rows], clock, STEP
+    )
+    return {"id": name, "inputs": {"video": video, "tiles": tiles}}
+
+
+def _run(items: list[dict[str, Any]], model: Any = None, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
+    state = worker.State(worker.StubModel() if model is None else model, StubFrames(), SPACE)
+    params = {"fps": str(AVI_FPS), "face": "all", "backend_params": {"settings": SETTINGS}}
+    return worker.handle(state, items, params | more)
+
+
+def _outputs(result: dict[str, Any]) -> tuple[Intervals, EmbeddingRows]:
+    """The two outputs, which have a row for each of the same faces."""
+    assert "outputs" in result, result.get("error")
+    faces, embeddings = (from_wire_form(result["outputs"][port]) for port in worker.OUTPUTS)
+    assert isinstance(faces, Intervals) and isinstance(embeddings, EmbeddingRows) and list(faces.value_names) == NAMES
+    assert len(faces.start_ns) == len(embeddings.missing)
+    return faces, embeddings
+
+
+def _column(faces: Intervals, name: str) -> list[float]:
+    assert faces.values is not None
+    return faces.values[:, NAMES.index(name)].tolist()  # type: ignore[no-any-return]
+
+
+@logic
+def test_two_faces_in_one_tile_are_two_rows_with_their_own_vectors() -> None:
+    """The largest is first in both outputs, whatever the order they were found in; each vector has length 1."""
+    small, large = _face(0, 0, 3, 4), _face(4, 4, 6, 8)
+    faces, embeddings = _outputs(_run([_item("two", [ONE])], _Model([small, large], [large], [large, small]))[0])
+    assert (faces.start_ns // STEP).tolist() == [0, 0, 1, 2, 2]
+    assert _column(faces, "face") == [0, 1, 0, 0, 1] and _column(faces, "n_faces") == [2, 2, 1, 2, 2]
+    assert _column(faces, "face_width") == [6 / 16, 3 / 16, 6 / 16, 6 / 16, 3 / 16]
+    numpy.testing.assert_allclose(embeddings.vectors[:, :2], [[0.6, 0.8]] * 5, rtol=1e-6)
+    assert embeddings.missing == (None,) * 5 and embeddings.space == SPACE
+
+
+@logic
+def test_a_tile_without_a_face_keeps_its_row_and_says_so() -> None:
+    """The row has no measures and no vector, between rows that have them."""
+    face = _face(2, 2, 8, 8)
+    faces, embeddings = _outputs(_run([_item("gap", [ONE])], _Model([face], [], [face]))[0])
+    assert _column(faces, "face_present") == [1, 0, 1] and embeddings.missing == (None, "no-face", None)
+    assert faces.values is not None
+    assert numpy.isnan(faces.values[1, 2:]).all() and numpy.isnan(embeddings.vectors[1]).all()
+
+
+@logic
+@pytest.mark.parametrize("value", [0.0, numpy.nan])
+def test_a_face_that_cannot_be_embedded_keeps_its_measures(value: float) -> None:
+    """Points on one spot give no picture to embed: the model's answer, all zeros or no numbers, is no embedding."""
+    model = _Model([_face(2, 2, 1, 1)], [], [], vector=numpy.full(worker.SIZE, value, numpy.float32))
+    faces, embeddings = _outputs(_run([_item("tiny", [ONE])], model)[0])
+    assert _column(faces, "face_present")[0] == 1 and embeddings.missing[0] == "too-small"
+
+
+@logic
+def test_a_face_cut_by_the_edge_of_its_tile_keeps_its_box() -> None:
+    """The detector places the part it does not see, so a box can start before the tile and end after it."""
+    faces, embeddings = _outputs(_run([_item("edge", [ONE])], _Model([_face(-4, 8, 8, 16)], [], []))[0])
+    assert [_column(faces, n)[0] for n in ("face_x", "face_y", "face_width", "face_height")] == [-0.25, 0.5, 0.5, 1]
+    assert embeddings.missing[0] is None
+
+
+@logic
+def test_the_points_are_named_in_the_detectors_order() -> None:
+    """Each point goes to its own two columns, across the tile's width and down its height."""
+    placed = numpy.arange(14, dtype=numpy.float32)
+    [row], _ = worker.rows_of([worker.Face(placed, 0.5)], (10, 100), "all")
+    held = dict(zip(NAMES, row, strict=True))
+    points = [n for n in NAMES if n.endswith(("_x", "_y")) and not n.startswith("face")]
+    assert points[:4] == ["right_eye_x", "right_eye_y", "left_eye_x", "left_eye_y"] and len(points) == 10
+    assert [held[n] for n in points] == pytest.approx([v / (100 if v % 2 == 0 else 10) for v in range(4, 14)])
+
+
+@logic
+def test_the_largest_alone_is_noted_where_there_were_more() -> None:
+    """With `largest`, a frame with two faces gives one row and is counted in the result's notes; `all` has no note."""
+    two = [_face(0, 0, 3, 4), _face(4, 4, 6, 8)]
+    [result] = _run([_item("one", [ONE])], _Model(two, two[:1], []), face="largest")
+    faces, embeddings = _outputs(result)
+    assert _column(faces, "n_faces") == [2, 1, 0] and embeddings.missing == (None, None, "no-face")
+    assert result["notes"] == [{"backend": "opencv", "counts": {"frames_with_several_faces": 1}}]
+    assert "notes" not in _run([_item("one", [ONE])], _Model(two, two, []))[0]
+
+
+@logic
+def test_a_file_that_is_no_video_has_neither_output_and_a_fault_is_its_items_alone() -> None:
+    """Both outputs are absent for one cause; the item made to fail leaves the others as they were."""
+    items = [_item(n, [ONE]) for n in ("a", "b", "c")]
+    items[1]["inputs"]["video"] = dict(items[1]["inputs"]["video"], source=str(scratch_directory() / "fe-none.avi"))
+    (scratch_directory() / "fe-none.avi").write_bytes(b"no video")
+    fault: dict[str, Any] = {FAULT_KEY: {"fail_items": ["a"]}}
+    results = _run(items, **fault)
+    assert isinstance(results[0]["error"], ContentFault) and _outputs(results[2])
+    assert [results[1]["outputs"][port]["cause"] for port in worker.OUTPUTS] == ["unreadable"] * 2
+
+
+@logic
+def test_no_tile_gives_no_rows() -> None:
+    """An empty `tiles` finds nothing and has every column and the space."""
+    faces, embeddings = _outputs(_run([_item("none", [])], _Model())[0])
+    assert len(faces.start_ns) == 0 and embeddings.space == SPACE
+
+
+class _Net:
+    """A network of cv2 whose layers hold the weights `blobs`."""
+
+    def __init__(self, *blobs: list[numpy.ndarray]) -> None:
+        self.layers = [type("Layer", (), {"blobs": b})() for b in blobs]
+        self.dnn = self
+
+    def readNet(self, _: str) -> "_Net":  # noqa: N802 - cv2's name
+        return self
+
+    def getLayerNames(self) -> list[str]:  # noqa: N802 - as above
+        return [str(i) for i in range(len(self.layers))]
+
+    def getLayerId(self, name: str) -> int:  # noqa: N802 - as above
+        return int(name)
+
+    def getLayer(self, at: int) -> object:  # noqa: N802 - as above
+        return self.layers[at]
+
+
+@logic
+def test_the_dtype_of_every_weight_is_read() -> None:
+    """A layer without weights gives none, one with two gives two."""
+    net = _Net([numpy.zeros(1, "f4"), numpy.zeros(1, "i1")], [], [numpy.zeros(1, "f4")])
+    assert list(worker.computed(net, "a.onnx")) == ["float32", "int8", "float32"]
+
+
+@logic
+def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> None:
+    """The embeddings are said to tell people apart; the model's license is known, the detector's is unclear."""
+    [backend] = REGISTRY.backends(TASK)
+    entry = CATALOGUE.default(TASK)
+    assert (backend.name, backend.devices, backend.models) == ("opencv", ("cpu",), (entry.id,))
+    assert embedding_purpose(f"{entry.id}@{entry.revision}", REGISTRY) == "tells-people-apart"
+    [companion] = backend.companions
+    detector = CATALOGUE.entry(companion.model.id)
+    assert companion.role == worker.DETECTOR and companion.model.ref == detector.revision
+    assert entry.unclear is None and entry.license.expression == "Apache-2.0"
+    assert detector.license.expression == "MIT" and "non-commercial" in str(detector.unclear)
+
+
+@logic
+def test_the_task_states_the_packaged_settings_it_names() -> None:
+    """The rate and the tile width in the description are the settings'."""
+    said = " ".join(str(FaceEmbeddings.__doc__).split())
+    assert f"{SETTINGS['max_fps']:g} frames a second when none is given" in said
+    assert f"`tile_width` ({SETTINGS['tile_width']})" in said
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(c, id=name)
+        for name, c in contract_cases(REGISTRY, lock_records=packaged_lock_records("senselab"))
+        if name.startswith((TASK, "video.face_embeddings/opencv"))
+    ],
+)
+def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
+    """The task and its backend satisfy the generated contract."""
+    case()

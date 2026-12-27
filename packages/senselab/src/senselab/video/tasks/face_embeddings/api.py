@@ -1,0 +1,62 @@
+"""The task `video.face_embeddings`."""
+
+from senselab_core.kernel.declare import InputsAgree, task
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.results import EmbeddingRows, Intervals
+
+from senselab.video.params import FaceEmbeddingsParams
+
+
+@task(
+    name="video.face_embeddings",
+    version="1",
+    kind="transform",
+    constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
+    same_rows=("faces", "embeddings"),
+)
+class FaceEmbeddings:
+    """Find the faces in each tile of a video, frame by frame, and give for each a vector that tells people apart.
+
+    Two vectors of one person's face are more alike than two of different people, by the cosine of their angle. So the
+    result can show which faces in a recording, or in several, are the same person's. It can also find a person again
+    who did not agree to it: treat `embeddings` as you treat the video, not as anonymous numbers. This task compares and
+    names nobody.
+
+    `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
+    without a box being the whole frame. `faces` has a row per face, tile and analyzed frame, labeled by the tile, from
+    the frame's time to the next one's, and `embeddings` has the same rows in the same order. The frames looked at are
+    the first at or after each instant of the rate `fps`, 2 frames a second when none is given, or every frame of a
+    slower video. A tile in which no face is found is one row with `face_present` 0, its measures missing (NaN), and no
+    embedding, for the cause `no-face`. A face too small to be turned upright has its row but no embedding
+    (`too-small`).
+
+    The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face`, the rank of this one by
+    the longer side of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
+    `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right and left being the person's, as shares of the
+    tile's sides. The rank is not a person: two people who change size change rank.
+
+    There is no smallest size and no largest turn of the head: every face found is embedded. Vectors of small, turned or
+    blurred faces tell people apart less well. The box and the points are there to leave such faces out.
+
+    A face is any that the detector takes for one, also on a poster, a screen or a photograph in the room. A person is
+    not a tile: several can be in one, and one can be in two.
+
+    A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
+    are read in its pixels. A box that is not inside the frame is refused.
+
+    Limit: by its card the detector finds faces of about 10 to 300 pixels, counted after the widest tile is reduced to
+    the backend's `tile_width` (960). So a face that takes a third of such a tile's width or more can be missed. A
+    smaller `tile_width` finds those, and misses more small ones.
+
+    Limit: how often two people are taken for one, or one for two, was not measured here. Nothing is known for children,
+    or for relatives, whose faces are alike: do not take two vectors close to each other for proof of one person.
+
+    Limit: the training data are not stated for the model. The authors' own repository names CASIA-WebFace, VGGFace2 and
+    MS-Celeb-1M, sets of photographs collected from the web.
+
+    Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
+    """
+
+    inputs = {"video": Video, "tiles": Intervals}
+    outputs = {"faces": Intervals, "embeddings": EmbeddingRows}
+    Params = FaceEmbeddingsParams

@@ -2380,6 +2380,25 @@ another, as the middle's column shows. Two views of one head do not test real lo
 
 0, as `target_pitch_deg`.
 
+## packages/senselab/src/senselab/video/data/face_embeddings.yaml
+
+Inherited from 1.x's face identity pass and unfitted.
+
+### max_fps
+
+2, 1.x's rate for face identity: who is in view changes slowly.
+
+### tile_width
+
+960. 1.x read the whole frame at 960 pixels, not each tile; here the widest tile has that width, so that one tile over the
+whole frame is read as in 1.x. By its card YuNet finds faces of about 10 to 300 pixels, so a face of a third of a tile
+this wide or more can be missed. That was not measured yet.
+
+### score_threshold, face_overlap, max_candidates
+
+0.6, 0.3 and 50, 1.x's values, with no reason given. The demo beside the detector's weights has 0.9, 0.3 and 5000. The last
+bounds the boxes that are joined into faces, several of which can be of one face.
+
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 
 Inherited from 1.x and unfitted.
@@ -2435,6 +2454,8 @@ gaze and head angles do not read the action units. Two runs of one env on one H1
 
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
 
+- `opencv-face`: `opencv` with `huggingface-hub`, which fetches the weights. It is an env of its own so that the lock of
+  `opencv`, which enters the keys of `video.tiles`, does not change.
 - `opencv`: `opencv-python-headless` below 5, because OpenCV 5 moves the Haar cascades out of the main package; from 4.10,
   a floor that is not tested.
 - `pyfeat`: `py-feat` 2.1.5, 1.x's pin. `mediapipe-face`: `mediapipe` 0.10.33, not 1.x's 1.1.1 (next item). The other bounds are those of the

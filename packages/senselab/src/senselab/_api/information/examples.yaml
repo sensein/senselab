@@ -281,6 +281,34 @@ video.gaze: |
   # Looks at the camera from the same place now score near 1. A person who moves needs a new stretch.
   gaze = sl.video.gaze(faces, target_pitch_deg=float(pitch), target_yaw_deg=float(yaw)).outputs["gaze"]
   toward_camera = gaze.values[mine, gaze.value_names.index("toward_camera")]
+video.face_embeddings: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+
+  import senselab as sl
+
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]  # look at the tiles before you use them
+  found = sl.video.face_embeddings("call.mp4", tiles).outputs
+  faces = found["faces"]
+
+  # Which faces are one person's. No `band` is known for this model: `signal.group_embeddings` says how to choose one.
+  groups = sl.signal.GroupEmbeddings(band=(0.4, 0.6))([found["embeddings"]]).outputs["groups"]
+  rows = {}
+  for row, person in zip(groups.row, groups.label, strict=True):
+      if person:  # not one that was unsure or left out
+          rows.setdefault(person, []).append(row)
+
+  # How long each person is in view.
+  for person, mine in rows.items():
+      seen = Intervals(
+          start_ns=faces.start_ns[mine],
+          end_ns=faces.end_ns[mine],
+          label=numpy.full(len(mine), person),
+          clock_id=faces.clock_id,
+          time_step_ns=faces.time_step_ns,
+      )
+      spans = sl.signal.spans([seen], op="union").outputs["spans"]
+      print(person, (spans.end_ns - spans.start_ns).sum() / 1e9, "s, in", len(spans.start_ns), "stretches")
 video.facial_affect: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video

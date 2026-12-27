@@ -520,6 +520,45 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
     ),
+    "video.face_embeddings": About(
+        questions=("events-in-video",),
+        outputs={
+            "faces": Output(
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
+                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                units=f"{_NS} on the video's clock; shares of the tile's sides and scores without a unit.",
+                resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
+                "every frame of a slower video. A tile without a face is one row.",
+                columns={"opencv": "senselab.video.tasks.face_embeddings.opencv:COLUMNS"},
+            ),
+            "embeddings": Output(
+                measures="A vector for each row of `faces`, in the same order, that tells people apart: those of one "
+                "person's face are more alike than those of two.",
+                units="128 numbers of length 1, without a unit; compare two by their cosine.",
+                resolution="The rows of `faces`. A row without a face, or with one too small to be read, has none, and "
+                "says why.",
+            ),
+        },
+        use="Seeing which faces of a recording, or of several, are the same person's, such as how long each person is "
+        "in view. The task compares nobody itself: `signal.group_embeddings` does.",
+        limits=(
+            "The vectors identify people, also ones who did not agree to it. Keep and share them as you do the video.",
+            "How often two people are taken for one, or one for two, was not measured here, on adults or on children. "
+            "Relatives look alike: they can end in one group, and nothing says so.",
+            "Every face found is embedded, whatever its size and turn; small, turned and blurred ones tell people "
+            "apart less well. Leave them out by the columns of `faces`.",
+            "By its card the detector finds faces of about 10 to 300 pixels in the reduced frames: with a tile 960 "
+            "pixels wide, a face that takes a third of its width or more can be missed. A smaller `tile_width` finds those, "
+            "and misses more small ones.",
+            "A face on a poster, a screen or a photograph in the room is a face.",
+            "No training data are stated for the model. The authors' repository names CASIA-WebFace, VGGFace2 and "
+            "MS-Celeb-1M, sets of photographs collected from the web.",
+            "The face detector's card says MIT and points to training data with non-commercial terms, so its license "
+            "is taken for unclear.",
+        ),
+        backends={"opencv": "The only backend: OpenCV's YuNet and SFace, on the CPU."},
+        example=CODE_EXAMPLES["video.face_embeddings"],
+    ),
     "video.facial_affect": About(
         questions=("emotion-and-affect",),
         outputs={
