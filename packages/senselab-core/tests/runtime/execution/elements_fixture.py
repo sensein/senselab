@@ -1,14 +1,17 @@
 """The tasks of the element tests, on the host backend `backends.elements_backend_fixture`, and their registry.
 
-`SPLIT` gives a list of recordings and `CUT` a list of its input recording; `HEAR` reads one, and `HEAR_BUCKETED` too
-on a backend whose job's length picks its formation and whose env is locked under `OTHER_LICENSE`; `FRAGILE`
-fails the recording of letter `a` and reads any other; `GATE` gives a `bool`. `TITLE`, `TAG`, `BOTH`, `JOIN` and
-`LISTED` combine what they read into a string (`backends.elements_backend_fixture`); `NESTED` takes a list of lists
-and `FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding
-an absence; `KEPT` accepts an absent input, `DROPPED` drops the absent members of its list and `FILLED` fills one.
-`STEP` is a loop round: the next value and whether it is the last. `THRESHOLDED` reads the fitted value
-`threshold`. `packaged_here()` makes the runtime read this
-registry and open and read every env as this interpreter, MIT-locked.
+`SPLIT` gives a list of recordings, `COUNTED` that and its length, and `CUT` a list of its input recording; `HEAR` reads
+one recording, and `HEAR_BUCKETED` too on a backend whose job's length picks its formation and whose env is locked under
+`OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool` and
+`PARTS` a list of answers for it.
+`TITLE`, `TAG`, `BOTH`, `JOIN` and `LISTED` combine what they read into a string; `NESTED` takes a list of lists and
+`FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding an
+absence; `HEAR_ON` reads a recording that is on the clock of another; `QUIET` gives one segment of the same samples for
+every recording, on its clock; `ECHO` gives its recording back and `FIRST` the first of its list, which `FIRST_ADMITTED`
+does while it accepts absent members; `KEPT` accepts an absent input, `ADMITTED` absent members of its list and
+`ADMITTED_LISTS` those of a list of lists, `DROPPED` drops the absent members of its list and `FILLED` fills one.
+`STEP` is a loop round: the next value and whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
+`packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
 import contextlib
@@ -17,7 +20,7 @@ from collections.abc import Iterator, Mapping, Sequence
 
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset import Record, ValueInput
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import BackendSpec, Env, InputsAgree, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
@@ -52,6 +55,8 @@ def _spec(
 
 SPLIT = _spec("split", {"spans": "json"}, {"segments": "list[Audio]"})
 HEAR = _spec("hear", {"audio": "Audio"}, {"value": "json"})
+COUNTED = _spec("counted", {"counted": "json"}, {"segments": "list[Audio]", "value": "json"})
+PARTS = _spec("parts", {"parts": "json"}, {"answers": "list[json]"})
 GATE = _spec("gate", {"answer": "json"}, {"ok": "bool"})
 CUT = _spec("cut", {"recording": "Audio"}, {"segments": "list[Audio]"})
 HEAR_BUCKETED = _spec("hear_bucketed", {"clip": "Audio"}, {"value": "json"})
@@ -65,16 +70,46 @@ NESTED = _spec("nested", {"lists": "list[list[json]]"}, {"value": "json"})
 FLAGS = _spec("flags", {"flags": "list[bool]"}, {"value": "json"}, {"flags": "accept"})
 MAYBE = _spec("maybe", {"maybe": "json"}, {"value": "json"})
 SOME = _spec("some", {"some": "json"}, {"values": "list[json]"})
+ADMITTED = _spec("admitted", {"admitted": "list[json]"}, {"value": "json"}, {"admitted": "accept"})
+ADMITTED_LISTS = _spec("admitted_lists", {"admitted": "list[list[json]]"}, {"value": "json"}, {"admitted": "accept"})
+ECHO = _spec("echo", {"echo": "Audio"}, {"audio": "Audio"})
+QUIET = _spec("quiet", {"quiet": "Audio"}, {"segments": "list[Audio]"})
+FIRST = _spec("first", {"first": "list[Audio]"}, {"audio": "Audio"})
+FIRST_ADMITTED = _spec("first_admitted", {"first": "list[Audio]"}, {"audio": "Audio"}, {"first": "accept"})
 KEPT = _spec("kept", {"kept": "json"}, {"value": "json"}, {"kept": "accept"})
 DROPPED = _spec("dropped", {"items": "list[json]"}, {"value": "json"}, {"items": "drop"})
 FILLED = _spec("filled", {"filled": "json"}, {"value": "json"}, {"filled": "fill"})
 STEP = _spec("step", {"step": "json"}, {"value": "json", "done": "bool"})
 _FITTED = {"profile_slices": ("dataset.fitted.threshold",)}
+HEAR_ON = TaskSpec.model_validate(
+    {
+        **dict(_spec("hear_on", {"audio": "Audio", "on": "Audio"}, {"value": "json"})),
+        "constraints": (InputsAgree(ports=("audio", "on"), property="clock_id"),),
+    }
+)
 THRESHOLDED = TaskSpec.model_validate({**dict(_spec("thresholded", {"level": "json"}, {"value": "json"})), **_FITTED})
 OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
 TASKS = (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS)
-for _task in (*TASKS, MAYBE, SOME, KEPT, DROPPED, FILLED, STEP, THRESHOLDED):
+for _task in (
+    *TASKS,
+    ADMITTED,
+    ADMITTED_LISTS,
+    COUNTED,
+    ECHO,
+    FIRST,
+    QUIET,
+    HEAR_ON,
+    FIRST_ADMITTED,
+    MAYBE,
+    PARTS,
+    SOME,
+    KEPT,
+    DROPPED,
+    FILLED,
+    STEP,
+    THRESHOLDED,
+):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(

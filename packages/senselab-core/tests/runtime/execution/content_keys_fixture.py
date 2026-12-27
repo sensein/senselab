@@ -51,10 +51,15 @@ SPAN = _spec("span", {"audio": "Audio"}, {"spans": "Intervals"})
 TWIN = _spec("twin", {"both": "json"}, {"x": "json", "y": "json"})
 JOIN = _spec("join", {"left": "json", "right": "json"}, {"value": "json"})
 TAGGED = _spec("tagged", {"vector": "Embedding", "tag": "json"}, {"value": "json"})
+SPLIT = _spec("split", {"list": "json"}, {"numbers": "list[json]"})
+EVERY = _spec("every", {"vectors": "list[Embedding]"}, {"value": "json"})
+EVERY_ADMITTED = _spec(
+    "every_admitted", {"vectors": "list[Embedding]"}, {"value": "json"}, absent={"vectors": "accept"}
+)
 NAMED = _spec("named", {"call": "json", "environment": "json"}, {"value": "json"})
 
 REGISTRY = Registry()
-for _task in (STEM, READ, EMBED, USE, HEAR, TWIN, JOIN, TAGGED, NAMED):
+for _task in (STEM, READ, EMBED, USE, HEAR, TWIN, JOIN, TAGGED, NAMED, SPLIT, EVERY, EVERY_ADMITTED):
     REGISTRY.add_task(_task)
     REGISTRY.add_backend(
         BackendSpec(
@@ -164,10 +169,14 @@ def ran(
     values: Mapping[str, object],
     root: Path,
     results: Path | None = None,
+    here: bool = True,
     **kw: Any,  # noqa: ANN401
 ) -> tuple[Any, Any, list[Any]]:
-    """Run `placed` on a pool served here, results in the store at `results`; return its outcome, store and events."""
-    with served(root / "pool", store=results) as (session, _):
+    """Run `placed` on a pool served here, results in the store at `results`; return its outcome, store and events.
+
+    With `here` False the coordinator leaves the lookup of each stored result to the pool workers.
+    """
+    with served(root / "pool", store=results, here=here) as (session, _):
         outcome = runner.PydraRunner(profile=POOL_PROFILE, work_dir=root / "pydra").run_plan(
             placed, session, values=values, events=EventLog(root / "run", "a1", 1), **kw
         )

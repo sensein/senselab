@@ -409,7 +409,10 @@ def test_describe_is_valid_schema() -> None:
     assert document["inputs"]["properties"]["audio"]["anyOf"][1] == {"$ref": "#/$defs/Audio"}
     assert "groups" in document["inputs"]["$defs"]["Audio"]["properties"]
     embedding = document["outputs"]["$defs"]["Embedding"]
-    assert embedding["x-senselab-format"] == "embedding@1.0" and embedding["properties"]["vector"]["type"] == "array"
+    assert embedding["x-senselab-format"] == "embedding@1.0" and embedding["properties"]["vector"]["type"] == [
+        "array",
+        "object",
+    ]
     assert document["callable"] == {"class": "speech.Embed", "function": "speech.embed"}
     fit = describe("speech.fit_space", _registry())["callable"]
     assert fit == {"class": "speech.FitSpace", "function": "speech.fit_space"}

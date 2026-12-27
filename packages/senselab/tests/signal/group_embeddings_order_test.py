@@ -32,14 +32,14 @@ TOYS = Registry()
 for _name in ("signal.windows", "signal.crop", "signal.group_embeddings"):
     TOYS.add_task(REGISTRY.spec(_name))
     TOYS.add_backend(next(b for b in REGISTRY.backends(_name) if b.name == "numpy"))
-for _task, _outputs, _worker in (
-    ("order_test.embed", {"embedding": "Embedding"}, "level_embedding_fixture"),
-    ("order_test.embed_rows", {"embeddings": "EmbeddingRows"}, "level_rows_fixture"),
+AUDIO = {"audio": "Audio"}
+for _task, _inputs, _outputs, _worker in (
+    ("order_test.embed", AUDIO, {"embedding": "Embedding"}, "level_embedding_fixture"),
+    ("order_test.embed_rows", AUDIO, {"embeddings": "EmbeddingRows"}, "level_rows_fixture"),
+    ("order_test.turns", {**AUDIO, "windows": "Intervals"}, {"turns": "Intervals"}, "level_turns_fixture"),
 ):
     TOYS.add_task(
-        TaskSpec(
-            name=_task, version="1", kind="transform", inputs={"audio": "Audio"}, outputs=_outputs, params=TaskParams
-        )
+        TaskSpec(name=_task, version="1", kind="transform", inputs=_inputs, outputs=_outputs, params=TaskParams)
     )
     TOYS.add_backend(
         BackendSpec(
@@ -74,6 +74,12 @@ class EmbedRows(Embed):
     """`order_test.embed_rows`."""
 
     name = "order_test.embed_rows"
+
+
+class Turns(Embed):
+    """`order_test.turns`."""
+
+    name = "order_test.turns"
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
@@ -210,3 +216,47 @@ def test_a_recording_the_run_could_not_embed_now_is_not_left_out(recordings: Dat
         assert isinstance(held, Absent) and (held.cause_class, held.cause) == ("environment", "resource-unavailable")
         made.append(results.lineage("groups", "f1").nodes)
     assert made[0] != made[1]
+
+
+def _turns_pipeline() -> sl.Pipeline:
+    """Embed each half second of each recording that has turns, and group those of a family."""
+    pipeline = sl.Pipeline("turns", registry=TOYS)
+    audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    windows = pipeline.add(sl.signal.Windows(length_s=0.5), series=audio)
+    turns = pipeline.add(Turns(), audio=audio, windows=windows.out.windows)
+    clips = pipeline.add(sl.signal.Crop(), series=audio, spans=turns.out.turns)
+    embedded = pipeline.add(Embed(), audio=pipeline.map(clips.out.clips))
+    _grouped(pipeline, pipeline.gather(embedded.out.embedding))
+    return pipeline
+
+
+@pytest.mark.parametrize("at", [0, 1, 2])
+def test_a_recording_without_turns_keeps_a_place_among_the_embeddings(
+    recordings: Dataset, tmp_path: Path, at: int
+) -> None:
+    """First, in the middle or last: each place leads back to its recording and turn, also when read from the store."""
+    levels: list[tuple[float, ...]] = [(0.1, 1.0), (1.0, 0.1)]
+    levels.insert(at, (UNREADABLE,))
+    named = {f"v{i}": held for i, held in enumerate(levels)}
+    places = [(name, x) for name, held in named.items() for x in held]
+    for _ in range(2):
+        results = sl.run(_turns_pipeline(), _family(tmp_path, named))
+        _, held = _found(results)
+        found = [places[source][1] for source in held.source]
+        assert found == [0.1, 1.0, 1.0, 0.1] and held.label == ("P0", "P1", "P1", "P0")
+        assert [places[source] for source in held.absent_source] == [(f"v{at}", UNREADABLE)]
+        assert held.absent_cause == ("unreadable",) and not results.failures
+
+
+def test_a_family_in_which_no_recording_has_turns_is_that_absence(recordings: Dataset, tmp_path: Path) -> None:
+    """Nothing can be grouped, and the cause says so."""
+    results = sl.run(_turns_pipeline(), _family(tmp_path, {"v1": (UNREADABLE,), "v2": (UNREADABLE,)}))
+    held = _held(results.outputs("groups")["f1"])
+    assert isinstance(held, Absent) and held.cause == "unreadable"
+
+
+def test_turns_the_run_could_not_make_now_are_the_family_s_absence(recordings: Dataset, tmp_path: Path) -> None:
+    """The group is the absence of the environment, never a result over the others."""
+    results = sl.run(_turns_pipeline(), _family(tmp_path, {"v1": (0.1,), "v2": (UNAVAILABLE,), "v3": (1.0,)}))
+    held = _held(results.outputs("groups")["f1"])
+    assert isinstance(held, Absent) and (held.cause_class, held.cause) == ("environment", "resource-unavailable")
