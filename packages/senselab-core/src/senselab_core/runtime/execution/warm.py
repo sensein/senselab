@@ -682,6 +682,8 @@ class PoolSession:
             by_reference=True,
         )
         self.submitter = Submitter(worker=self.pool, providers=list(self.providers), telemetry=False)
+        self.kept = False
+        """Whether its directory stays when a default session is closed (`release_default`)."""
         self._beats: dict[Path, float] = {}
 
     @property
@@ -814,12 +816,14 @@ def default_session(
     return found
 
 
-def release_default(found: PoolSession, *, held: bool = False) -> None:
+def release_default(found: PoolSession, *, held: bool = False, keep: bool = False) -> None:
     """Hand back one live run of the default session `found`; a retired session is closed when its last run ends.
 
-    With `held`, its pool held jobs of the run: the session is retired, for a hold ends with its pool.
+    With `held`, its pool held jobs of the run: the session is retired, for a hold ends with its pool. With `keep`, the
+    directory of the session is not deleted when it is closed.
     """
     with _DEFAULTS_LOCK:
+        found.kept |= keep
         if held and found in _DEFAULTS.values():
             _DEFAULTS.clear()
             _RETIRED.append(found)
@@ -846,8 +850,11 @@ def _close(found: PoolSession) -> bool:
 
 
 def _remove(found: PoolSession) -> None:
-    """Close a default session whose every run has ended and delete its directory; the results are in the store."""
-    if _close(found):
+    """Close a default session whose every run has ended and delete its directory, unless it is `kept`.
+
+    The results are in the store.
+    """
+    if _close(found) and not found.kept:
         shutil.rmtree(found.root, ignore_errors=True)
         if found.root.exists():
             logger.warning("the directory of the closed pool session at %s could not be deleted", found.root)

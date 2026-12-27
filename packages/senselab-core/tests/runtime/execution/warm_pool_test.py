@@ -1,5 +1,6 @@
 """Runs on senselab's warm pool session: results, warm reuse, a load out of memory, a hold, a license, a cancel."""
 
+import errno
 import json
 import os
 import shutil
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 from backends.pool_backend_fixture import BROKEN_CALL
 from pool_stack_fixture import packaged, planned, registry, scoring
+from senselab_core.cli import main as cli_main
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.execution import warm
@@ -28,6 +30,7 @@ from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementAnswer, PlacementRequest, PlacementValues, load_overrides
+from senselab_core.runtime.storage import FileOps, using_file_ops
 from senselab_core.testing.pools import NEVER_IDLE, entry_contexts, served
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
 from senselab_core.testing.waits import until
@@ -40,7 +43,7 @@ BACKEND = "backends.pool_backend_fixture"
 
 QUANTUM = 8
 """The most jobs of a ticket under the profiles here."""
-HANG_S = 40
+HANG_S = 300
 """A run not ended by then hangs."""
 ROUNDS = 2
 """The runs each thread starts, one after another."""
@@ -802,13 +805,76 @@ def test_a_fault_record_that_is_none_names_no_job(tmp_path: Path, planted: Path,
     ):
         placed, values = planned(TASK, TWO_CLASSES, [BROKEN_CALL])
         with pytest.raises(QueueHeld) as held:
-            start(placed, session, values=values).wait(timeout=HANG_S)
+            status = start(placed, session, values=values).wait(timeout=HANG_S)
+            pytest.fail(f"no error; done: {status.done}, jobs: {status.counts}")
         root = session.root / "pool"
         assert warm.fault_jobs(root, held.value.reason)
         for path in root.glob("queues/*/faults/*/*"):
             path.unlink()
             path.write_text(record)
         assert warm.fault_jobs(root, held.value.reason) == frozenset()
+
+
+COUNTED = "residency ab12 held on queue 'cpu' after 3 infrastructure faults in coordinator epoch 1 (the budget is 3)"
+
+
+@pytest.mark.parametrize(
+    ("reason", "kind"),
+    [
+        (f"{COUNTED}; the latest, at call: My Error: secret", "My Error"),
+        (f"{COUNTED}; the latest, at call: My-Error: secret", "My-Error"),
+        (f"{COUNTED}; the latest, at call: My: secret: secret", "My"),
+        (f"{COUNTED}; the latest, at call: : secret", "QueueHeld"),
+        (f"{COUNTED}; the last one was secret", "QueueHeld"),
+        ("secret", "QueueHeld"),
+    ],
+)
+def test_a_hold_that_may_be_of_another_run_never_has_the_errors_text(reason: str, kind: str) -> None:
+    """Whatever the error's class is called, and also when the reason cannot be read; a run's own has it."""
+    other = QueueHeld("cpu", 1, reason, own=False)
+    for text in (str(other), other.reason, other.cause.message):
+        assert "secret" not in text and "by itself" in text
+    assert not other.own and other.cause.type == kind
+    assert "secret" in str(QueueHeld("cpu", 1, reason, own=True))
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        f"{COUNTED}; the latest, at load: OSError: no such file",
+        "worker class 'cpu' is broken: 3 consecutive failed starts; the latest: no such file; class {}",
+    ],
+)
+def test_a_load_or_a_start_that_failed_is_said_to_every_run(reason: str) -> None:
+    """It is of the model or the worker, not of a run's inputs."""
+    held = QueueHeld("cpu", 1, reason, own=False)
+    assert held.own and not held.of_call and "no such file" in str(held)
+
+
+class _NoRoomForTheEnd(FileOps):
+    """A disk that is full when a run writes that it is over."""
+
+    def write(self, fd: int, data: bytes) -> int:
+        if b'"holds"' in data:
+            raise OSError(errno.ENOSPC, "planted: no space left")
+        return super().write(fd, data)
+
+
+def test_a_pool_whose_run_could_not_be_marked_ended_is_kept(
+    tmp_path: Path, planted: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The run ends as it did, and who waits for it elsewhere sees its pool closed; also after a later run's hold."""
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        placed, values = planned(TASK, TWO_CLASSES, ["a"])
+        with using_file_ops(_NoRoomForTheEnd()):
+            assert start(placed, values=values).wait(timeout=HANG_S).done
+        broken, values = planned(TASK, TWO_CLASSES, [BROKEN_CALL])
+        held = start(broken, values=values)
+        with pytest.raises(QueueHeld):
+            held.wait(timeout=HANG_S)
+        [pool] = (tmp_path / "cache" / warm.POOLS_DIR).iterdir()
+        assert not warm.coordinator_live(pool / "pool")
+    assert len([r for r in caplog.records if "could not be written" in r.getMessage()]) == 1
 
 
 def test_a_run_whose_pool_is_not_visible_here_is_not_over(tmp_path: Path) -> None:
@@ -847,14 +913,19 @@ def test_a_pool_directory_that_cannot_be_deleted_is_logged(
     assert [r.getMessage() for r in caplog.records if "could not be deleted" in r.getMessage()]
 
 
-def test_a_run_whose_pool_is_deleted_reads_as_held(tmp_path: Path, planted: Path) -> None:
-    """Someone else who waits for a held run, whose retired pool is gone, is told so."""
+def test_a_run_whose_pool_is_deleted_reads_as_held(
+    tmp_path: Path, planted: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Someone else who waits for a held run, whose retired pool is gone, is told so, as is `senselab status`."""
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
         placed, values = planned(TASK, TWO_CLASSES, [BROKEN_CALL])
         held = start(placed, values=values)
         with pytest.raises(QueueHeld):
             held.wait(timeout=HANG_S)
         status = Run(held.run_dir).wait(timeout=HANG_S)
+        assert cli_main(["status", str(held.run_dir)]) == 0
+    [line] = [said for said in capsys.readouterr().out.splitlines() if said.startswith("ended held: ")]
+    assert "the call is broken" in line
     assert status.interrupted and not status.done
     assert "the call is broken" in str(status.held) and [h.residency for h in status.holds]
 

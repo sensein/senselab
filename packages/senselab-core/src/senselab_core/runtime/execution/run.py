@@ -505,7 +505,8 @@ class Run:
         seconds (`pool.event_poll_s` by default), until its events say it is done, so a run another process drives
         can be waited for. While no thread of this `Run` is alive, a run whose latest attempt has its end mark, or whose
         pool has no live coordinator (`coordinator_live`), is not waited for further: its status is returned with
-        `interrupted` set. A pool that is not visible here says nothing.
+        `interrupted` set. A pool that is not visible here says nothing: when its machine is gone, the wait never ends,
+        so give a `timeout`.
 
         Raises:
             BaseException: the error that stopped a run started here, other than its cancellation.
@@ -894,37 +895,36 @@ def _claimed(
     run_dir: Path,
     store: Path,
     opened: Any,  # noqa: ANN401 - a PoolSession
-    hand_back: Callable[[bool], None],
+    hand_back: Callable[..., None],
 ) -> tuple[str, int]:
     """Claim the run's attempt on `opened` (`prepare`); on a refusal, `hand_back` is called."""
     try:
         claimed = prepare(placed, run_dir, store, opened.pool.root)
     except BaseException:
-        hand_back(False)
+        hand_back()
         raise
     return claimed
 
 
-def _hand_back(default: Any) -> Callable[[bool], None]:  # noqa: ANN401 - a PoolSession
-    """Return what ends a run's use of `default`, a default session (`release_default`); nothing for a caller's.
-
-    It is told whether the run ended held.
-    """
+def _hand_back(default: Any) -> Callable[..., None]:  # noqa: ANN401 - a PoolSession
+    """Return what ends a run's use of `default`, a default session (`release_default`); nothing for a caller's."""
     if default is None:
-        return lambda _: None
+        return lambda **_: None
     from senselab_core.runtime.execution.warm import release_default  # noqa: PLC0415 - needs pydra
 
-    return lambda held: release_default(default, held=held)
+    return functools.partial(release_default, default)
 
 
-def _over(run: Run, hand_back: Callable[[bool], None]) -> None:
-    """Write the end mark of `run`, then hand back its session, whose pool may then be deleted."""
+def _over(run: Run, hand_back: Callable[..., None]) -> None:
+    """Write the end mark of `run`, then hand back its session, whose pool may be deleted only when it was written."""
+    marked = False
     try:
         run.mark_ended()
-    except Exception as err:  # noqa: BLE001 - held for `wait`
-        run.fail(err)
+        marked = True
+    except Exception as err:  # noqa: BLE001 - the run ends as it did
+        logger.warning("the end of run %s could not be written, so its pool is not deleted: %s", run.run_dir, err)
     finally:
-        hand_back(run.held)
+        hand_back(held=run.held, keep=not marked)
 
 
 def start(
