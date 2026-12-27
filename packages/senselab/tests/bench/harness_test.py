@@ -34,6 +34,7 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.fetch import DataManifest
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
+from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import mit_lock_records
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -96,7 +97,7 @@ def _registry() -> Registry:
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
     return EnvHandle(
-        python=sys.executable,
+        python=source_tree_python(),
         python_version=platform.python_version(),
         lock_sha="1" * 64,
         wheel_set="2" * 64,

@@ -1,7 +1,6 @@
 """The rows of `signal.group_embeddings` in a pipeline that groups over records: which row is which recording."""
 
 import platform
-import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 
@@ -22,6 +21,7 @@ from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.results import Group, ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
@@ -77,7 +77,7 @@ class EmbedRows(Embed):
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
-    return EnvHandle(sys.executable, platform.python_version(), "1" * 64, "2" * 64, None)
+    return EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
 
 
 def _family(directory: Path, levels: Mapping[str, tuple[float, ...]]) -> Dataset:

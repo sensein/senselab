@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -24,6 +25,7 @@ MODEL_TIERS = frozenset({"limits", "usecase", "env"})
 PACKAGES = Path(__file__).resolve().parent
 BUDGETS = PACKAGES / "senselab" / "tests" / "data" / "tier_budgets.json"
 LOCK = PACKAGES.parent / "uv.lock"
+_INSTALLED = "import pathlib, senselab_worker; print(pathlib.Path(senselab_worker.__file__).resolve().parent)"
 LOCK_DIGEST = "senselab-lock.sha"
 """Beside the venv's interpreter prefix: the digest of the uv.lock it was synced from (scripts/sync_local_venv.sh)."""
 
@@ -40,16 +42,36 @@ def venv_status(prefix: Path, lock: Path) -> str:
     return f"venv lock digest: {want[:12]}"
 
 
-def pytest_report_header() -> str:
-    """The venv's lock status, first line of every run."""
-    return venv_status(Path(sys.prefix), LOCK)
+def installed_worker(python: str) -> Path | None:
+    """Return the package directory of the `senselab_worker` that `python -I` imports, None when it has none."""
+    found = subprocess.run([python, "-I", "-c", _INSTALLED], capture_output=True, text=True, check=False)
+    return Path(found.stdout.strip()) if found.returncode == 0 else None
+
+
+def workers_status(installed: Path | None, packages: Path) -> str:
+    """`WORKERS OF ANOTHER TREE ...` when the `installed` worker package is another checkout's than `packages`.
+
+    A copy in a `site-packages`, as an install that is not editable makes, is of no checkout.
+    """
+    if installed is None or "site-packages" in installed.parts or installed.is_relative_to(packages):
+        return ""
+    return (
+        "WORKERS OF ANOTHER TREE: this venv holds another checkout's packages; a test that starts a worker without "
+        "`source_tree_python` runs that code, and its result is not evidence"
+    )
+
+
+def pytest_report_header() -> list[str]:
+    """The venv's lock status and whose code its workers run, the first lines of every run."""
+    status = venv_status(Path(sys.prefix), LOCK), workers_status(installed_worker(sys.executable), PACKAGES)
+    return [line for line in status if line]
 
 
 def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
-    """Repeat a stale venv at the end of the run, beside the result."""
-    status = venv_status(Path(sys.prefix), LOCK)
-    if status.startswith("STALE VENV"):
-        terminalreporter.write_line(status, red=True)
+    """Repeat a stale venv, or one with another checkout's packages, at the end of the run, beside the result."""
+    for status in pytest_report_header():
+        if status.startswith(("STALE VENV", "WORKERS OF ANOTHER TREE")):
+            terminalreporter.write_line(status, red=True)
 
 
 def tier_budgets() -> dict[str, float]:
