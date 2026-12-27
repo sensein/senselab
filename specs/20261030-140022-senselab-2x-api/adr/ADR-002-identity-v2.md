@@ -398,3 +398,19 @@ Owner decisions 18, 21-25. This restates Decision 1 and supersedes `logical-key@
   rewrites the worker path.
 - **The readable call.** An entry's `senselab` section and every execution and reuse record the call identity and each
   input's identity and hasher (`call`, `inputs`), which digest back to the record's inputs.
+
+## Amendment 2026-12-27: an entry is held to the rules of the types it uses (#976)
+
+- An entry's `identity_policy` record names the kernel types the job uses, as tags (`types`), and its `slice` digests
+  the hashers of those types alone. The entry is read under a policy that gives those types the same hashers, whatever
+  the policy says of others. This narrows the 4b-2 rule above, which compared every quantised hasher of the policy.
+- **The declared ports decide.** `types` holds every type a value of a declared input or output port may be or hold, at
+  any depth: a list port counts as its items, a protocol as each type that implements it, a type as its subclasses and
+  the types of its fields, and every port may carry an `Absent`. So a type counts although the job's list was empty,
+  its optional field unset or its value an `Absent`. The types found in the stored outputs are added, and can only
+  lengthen the list. The inputs' values add none: binding refuses a value that is not of its port's type.
+- A type hashed exact is in the list too, so an entry is not read after a type it uses goes from exact to quantised, or
+  back.
+- An entry that records no `types` is not reused; nothing migrates it, and the store identity stays
+  `senselab-identity@9`. A run that computes again because of these rules logs once how many stored results it could not
+  use. The entry it writes instead records `other_rules`.

@@ -238,7 +238,7 @@ def test_a_pydra_cause_outside_the_vocabulary_is_refused(cause: str) -> None:
 def _context(classes: object) -> dict[str, Any]:
     from senselab_core.runtime.execution import portable
 
-    policy = policy_record(UNLICENSED_OK.identity_policy, "b")
+    policy = policy_record(UNLICENSED_OK.identity_policy, "b", [])
     section = {
         portable.ABSENT_SECTION: classes,
         "identity_policy": policy,

@@ -15,7 +15,6 @@ each graph input once (`HeldInputs`).
 
 import contextlib
 import json
-import logging
 import queue
 import re
 import sys
@@ -85,7 +84,7 @@ from senselab_core.runtime.execution.nodes import (
     plan_config,
     plan_keys,
 )
-from senselab_core.runtime.execution.outcomes import ref_of
+from senselab_core.runtime.execution.outcomes import ref_of, tell_ruled_out
 from senselab_core.runtime.execution.outputs import HELD_VALUE, JobClocks, framed, held_form
 from senselab_core.runtime.execution.portable import (
     CarriedJob,
@@ -95,6 +94,7 @@ from senselab_core.runtime.execution.portable import (
     read_context,
     record_reuse,
     records,
+    ruled_out,
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
@@ -129,8 +129,6 @@ from senselab_core.vendor.pydra.engine.runner import (
 )
 from senselab_core.vendor.pydra.engine.store import ResultStore, context_key
 from senselab_core.vendor.pydra.engine.submitter import Submitter, WorkflowError
-
-logger = logging.getLogger("senselab")
 
 
 class ElementFailed(RuntimeError):
@@ -502,6 +500,7 @@ class _Driver:
         self.cancelled: RunCancelled | None = None
         self.withdrawn: set[tuple[str, str]] = set()
         self.ended_cancelled: set[tuple[str, tuple[int, ...]]] = set()
+        self.ruled_out: set[str] = set()
         self.completed = 0
 
     def drive(self, task: Any) -> None:  # noqa: ANN401 - a pydra workflow task
@@ -845,7 +844,9 @@ class _Driver:
         if not records(context, first.output_identity, first.lineage):
             return None
         self._served(job, carry, context)
-        served = first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
+        served = first.model_copy(
+            update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value, "other_rules": False}
+        )
         return framed(served, carry.job.clocks if isinstance(carry.job.clocks, JobClocks) else JobClocks())
 
     def _served(self, job: Job, carry: JobCarry, context: Mapping[str, Any]) -> None:
@@ -891,6 +892,8 @@ class _Driver:
             except (OSError, ValueError, LookupError) as err:
                 gap = FaultRecord.gap_of("EntryUnreadable", str(err))
                 ref = ResultRef(job=ref.job, key_digest=ref.key_digest, failure=gap)
+        if ref.other_rules or (sent.carry.lookup and ref.served is None and ruled_out(ref.key_digest)):
+            self.ruled_out.add(ref.key_digest)
         self._given(graph, sent.batch, ref)
 
     def _not_run(self, graph: GraphRunner, sent: _Sent, outcome: NotRun) -> None:
@@ -1162,7 +1165,10 @@ class PydraRunner:
         keys = plan_keys(placed, driver.graph_inputs)
         for node, element in _record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
-        driver.drive(compile_plan(placed, driver.graph_inputs))
+        try:
+            driver.drive(compile_plan(placed, driver.graph_inputs))
+        finally:
+            tell_ruled_out(len(driver.ruled_out))
         return _outcome(placed, driver)
 
 

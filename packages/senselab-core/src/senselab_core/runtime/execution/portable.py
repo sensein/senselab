@@ -35,7 +35,6 @@ from senselab_core.kernel.identity import (
     ModelIdentity,
     ReusePolicy,
     acceptable,
-    policy_slice,
 )
 from senselab_core.kernel.license import License
 from senselab_core.kernel.wire import RETIRED_WIRE_FORMATS
@@ -64,6 +63,7 @@ from senselab_core.runtime.execution.lineage import (
 from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
 from senselab_core.runtime.execution.nodes import PORT, port_references
 from senselab_core.runtime.execution.outputs import PORTS
+from senselab_core.runtime.execution.port_tags import port_tags
 from senselab_core.runtime.execution.records import (
     CALL_ATTRIBUTE,
     CHECKSUM_ATTRIBUTE,
@@ -73,6 +73,7 @@ from senselab_core.runtime.execution.records import (
     execution_records,
     plan_link,
     policy_record,
+    slice_of,
     verify_attributes,
 )
 from senselab_core.runtime.keys import Placement
@@ -151,6 +152,8 @@ IDENTITY_POLICY = "identity_policy"
 """The key of `JOB`'s section naming the run's identity policy (`policy_record`)."""
 MODEL = "model"
 """The key of `JOB`'s section naming the job's model identity, null for a call without one."""
+OTHER_RULES = "other_rules"
+"""The key of `JOB`'s section, true when the job ran because the store held its result under other identity rules."""
 CALL = "call"
 """The key of `JOB`'s section holding the job's call identity, its fields as the record's `call` digests them."""
 INPUTS = "inputs"
@@ -287,6 +290,10 @@ class CarriedJob:
         """Return the context the job's entries are ranked in: `context` when `lookup`, else `execute_context`."""
         return self.carry.context if self.carry.lookup else self.execute_context()
 
+    def policy_record(self, formats: Sequence[str] = ()) -> dict[str, object]:
+        """Return how the job's entry, whose outputs hold the wire formats `formats`, names its identity policy."""
+        return policy_record(self.run.identity_policy, self.backend, port_tags(self.job.call.task, formats))
+
     def section(self) -> dict[str, Any]:
         """Return the recorded-only `senselab` section: plan, node, element, attempt, what it read, policy, model.
 
@@ -299,7 +306,7 @@ class CarriedJob:
             "element": list(ref.element),
             "attempt": self.carry.attempt,
             READS: READS_FORM.dump_python(self.reads, mode="json"),
-            IDENTITY_POLICY: policy_record(self.run.identity_policy, self.backend),
+            IDENTITY_POLICY: self.policy_record(),
             MODEL: None if self.model is None else self.model.model_dump(mode="json"),
             CALL: self.call.model_dump(mode="json"),
             INPUTS: self.inputs,
@@ -325,6 +332,7 @@ def stored_context(context: Mapping[str, Any]) -> ExecutionContext:
 
 _RAN: dict[str, dict[str, Any]] = {}
 _VERIFIED: dict[str, str] = {}
+_RULED_OUT: set[str] = set()
 _RAN_LOCK = threading.Lock()
 
 
@@ -379,6 +387,14 @@ def _verified(checksum: str, evidence: str) -> None:
 def _verifies(checksum: str) -> str | None:
     with _RAN_LOCK:
         return _VERIFIED.pop(checksum, None)
+
+
+def ruled_out(checksum: str) -> bool:
+    """Return, and forget, whether the last lookup of job `checksum` here passed over an entry of `other_slice`."""
+    with _RAN_LOCK:
+        found = checksum in _RULED_OUT
+        _RULED_OUT.discard(checksum)
+    return found
 
 
 def noted(checksum: str) -> dict[str, Any]:
@@ -445,6 +461,8 @@ class SenselabIdentity:
         if phase == "lookup":
             return {**doc.carry.context.model_dump(mode="json"), JOB: section}
         section.update(noted(job.checksum), profile=doc.carry.profile.identity_digest())
+        section[IDENTITY_POLICY] = doc.policy_record(section.get(FORMATS, ()))
+        section[OTHER_RULES] = ruled_out(job.checksum)
         here = doc.execute_context()
         entry = EntryAddress(checksum=job.checksum, fingerprint=here.fingerprint())
         section[LINEAGE] = lineage_digest(entry, doc.reads)
@@ -543,10 +561,15 @@ def unrecorded(context: Mapping[str, Any]) -> bool:
 
 
 def other_slice(context: Mapping[str, Any], policy: IdentityPolicy) -> bool:
-    """Whether an entry's recorded `context` names identities taken under another slice of hashers than `policy`'s."""
+    """Whether `policy` has another rule for a type an entry uses than its recorded `context` was taken under.
+
+    An entry uses the types it records; one that records none is of other rules.
+    """
     section = context.get(JOB)
     record = section.get(IDENTITY_POLICY) if isinstance(section, Mapping) else None
-    return not isinstance(record, Mapping) or record.get("slice") != policy_slice(policy.types)
+    if not isinstance(record, Mapping) or not isinstance(types := record.get("types"), list):
+        return True
+    return bool(record.get("slice") != slice_of(policy, types))
 
 
 def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
@@ -650,6 +673,7 @@ class SenselabReuse:
     ) -> list[Candidate]:
         """Return the admitted entries for the job in its `lookup_context`."""
         doc = doc_of(task)
+        ruled_out(doc.checksum)
         return self.admitted(stored, doc.lookup_context(), ReusePolicy(doc.run.reuse), doc.backend, doc.equivalence)
 
     def admitted(
@@ -687,9 +711,8 @@ class SenselabReuse:
 
         An entry that `refuses` is replaced. One with lost blobs, a retired wire format or a record without
         the `REQUIRED` sections (`unrecorded`) is replaced at the job's own address, else skipped. One recorded under
-        another slice of the run's identity policy (`other_slice`) is replaced when it is at the job's own address (rank
-        0 in this store's root), else skipped. One whose license the run refuses is refused; a sampled hit is verified;
-        any other is served.
+        other rules for a type it uses (`other_slice`) is replaced or skipped likewise, and noted
+        (`ruled_out`). One whose license the run refuses is refused; a sampled hit is verified; any other is served.
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
@@ -697,6 +720,8 @@ class SenselabReuse:
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         if other_slice(candidate.context, run.identity_policy):
+            with _RAN_LOCK:
+                _RULED_OUT.add(key)
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         entry = StoredContext(
@@ -852,7 +877,7 @@ def record_reuse(
         "senselab:context": context_record(current),
         "senselab:storedContext": context_record(stored),
         "senselab:reusePolicy": policy.value,
-        POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy, doc.backend),
+        POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy, doc.backend, section[IDENTITY_POLICY]["types"]),
     }
     if stored.env_license is None:
         own["senselab:unlicensedReuse"] = True
