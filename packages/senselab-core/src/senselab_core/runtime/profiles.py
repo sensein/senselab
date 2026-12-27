@@ -537,8 +537,9 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
         seen = _cards(hardware)
         first = seen[0].memory_bytes if seen else 0
         raise DeviceTooSmall(
-            f"backend {backend.name!r} of {task.name!r} needs {need} bytes of device memory "
-            f"and the first visible card of node {platform.node()!r}, which the worker runs on, has {first}"
+            f"backend {backend.name!r} of {task.name!r} needs {(need or 0) / 1e9:.1f} GB of device memory "
+            f"and the first visible card of node {platform.node()!r}, which the worker runs on, has "
+            f"{first / 1e9:.1f} GB"
         )
     if chosen is None:
         here = "" if hardware is None else f" and node {platform.node()!r} has {_host_devices(hardware)}"

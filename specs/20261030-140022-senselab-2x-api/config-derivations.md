@@ -3334,8 +3334,20 @@ gives the lowest and the highest run. No further seeds follow.
 
 Verdict: **met.** Over the four seeds the mean is 36.5 starts (32 to 39), precision 55 % (50 to 61) and 15.25 made-up
 answers (12 to 19), with no window failed. The made-up answers are close to their limit, and each run has more of them
-than the trial's 10. On the same videos an answer every 4 s without looking finds 35 starts with 122 answers, of which 64 are
-made up, so what the model adds is precision more than starts.
+than the trial's 10. What the model adds over guessing is precision more than starts. On the same videos,
+less chance being the share of starts found less that of as many evenly spaced answers:
+
+| tool | starts found | answers | precision | made up | less chance (95 %) |
+|---|---|---|---|---|---|
+| a guess every 4 s, without looking | 35 | 122 | 29 % | 64 | 14.2 (1.5 to 27.2) |
+| default model, `localize_events` as packaged | 19 | 31 | 61 % | 3 | 19.7 (7.4 to 32.2) |
+| default model, windows, rate and joining of `sweep_events` | 26 | 51 | 51 % | 6 | 24.2 (14.1 to 34.9) |
+| `glimmer`, seed 0 | 39 | 64 | 61 % | 12 | 40.9 (28.4 to 52.3) |
+| `glimmer`, seed 1 | 32 | 64 | 50 % | 14 | 29.5 (14.2 to 43.6) |
+| `glimmer`, seed 2 | 39 | 70 | 56 % | 19 | 39.6 (25.9 to 52.3) |
+| `glimmer`, seed 3 | 36 | 68 | 53 % | 16 | 34.5 (19.8 to 47.3) |
+
+The default model's answers are those of #982's trial, one run each.
 
 **From run to run.** 26 of the 59 starts were found in all four runs, 10 in three, 4 in two, 4 in one and 15 in none. The
 made-up answers lie at 25 places (starts within 1 s): 9 came in all four runs, 3 in three, 3 in two and 10 in one. 12 of
@@ -3343,7 +3355,9 @@ the 24 videos got the same number of answers with starts within 1 s in all runs.
 
 **Memory and the runtime.** The GPU memory is under `data/device_memory/localize_events_glimmer.yaml`. The worker's host
 memory grew from 2.0 to 5.8 GB with 50 windows queued. `sweep_events` ran on one of the videos through the runtime on the
-same card: 213 s with the model's load, both windows answered.
+same card: 213 s with the model's load, both windows answered. It asked one window at a time: 142 s for the first, the
+engine's start included, and 49 s for the second. At 14 s a window that is 210 GPU s a minute of video, from one window; the 52
+to 55 s in the tables above are with 50 windows queued at once.
 
 ### request
 

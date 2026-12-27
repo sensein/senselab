@@ -42,13 +42,23 @@ def _missed(starts: str, chance: str, made_up: str, first: str, later: str) -> s
     )
 
 
+_GLIMMER_GAIN = "What `glimmer` adds over guessing is fewer made-up answers, hardly more starts."
 _GLIMMER = (
-    "The `glimmer` backend was tested on 24 short public videos only (17 to 29 seconds, one label each, some of them "
-    "from the train split), in windows of 14 seconds at 4 pictures a second. In four runs that differ only in `seed` "
-    "it put 32 to 39 of 59 starts within a second, against 19 for the default backend, and 12 to 19 of its 64 to 70 "
-    "answers were made up. A guess every four seconds without looking also gets 35 starts, but 64 of its 122 answers "
-    "are made up. It hears no sound, and takes about nine times the GPU time (54 GPU seconds for a minute of video, "
-    "against 6)."
+    f"{_GLIMMER_GAIN} On 24 short public videos with 59 events, a guess every four seconds without looking gets 35 "
+    "starts within a second, but 64 of its 122 answers are made up. `glimmer` got 32 to 39 in four runs that differ "
+    "only in `seed`, with 12 to 19 of 64 to 70 made up. The default backend got 19, with 3 of 31 made up, and 26, with "
+    "6 of 51, in the windows of `sweep_events`. Less the share that as many evenly spaced answers get, that is 14 "
+    "points for the guess, 30 to 41 for `glimmer`, and 20 and 24 for the default backend."
+)
+_GLIMMER_UNTESTED = (
+    "Do not use the `glimmer` backend for event counts or times without checking them. It was tested on those 24 "
+    "videos only (17 to 29 seconds, one label each, some of them from the train split), not on long recordings, "
+    "clinic or lab video, or `points`."
+)
+_GLIMMER_COST = (
+    "The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one window at a time: 49 "
+    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video, and up to two minutes to "
+    "start. The default backend takes 6 GPU seconds for a minute of video."
 )
 _GLIMMER_RUNS = (
     "The same video can give clearly different events with another `seed`: only 12 of the 24 videos got the same "
@@ -254,6 +264,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "The answers come from a language model: they are not validated measurements, and can miss or invent "
             "events; check them against human annotation before use.",
+            _GLIMMER,
+            _GLIMMER_UNTESTED,
             "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
             "pipeline does this).",
             "Needs a GPU served by vLLM.",
@@ -265,7 +277,7 @@ ABOUT: dict[str, About] = {
             "landscape clips (95 % interval -4 to 17), and 10 points above it in all 70 videos (0.3 to 19).",
             _REDUCE,
             _DRIFT,
-            _GLIMMER,
+            _GLIMMER_COST,
             _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
             _GLIMMER_POLICY,
@@ -274,10 +286,10 @@ ABOUT: dict[str, About] = {
             "vllm": "Qwen3-Omni 30B in vLLM, in its own environment: the default. Choose it for a first look at many "
             "recordings, and for events that are heard.",
             "glimmer": "Experimental: Muse Glimmer 1.5 30B in a development build of vLLM, in its own environment. "
-            "Choose it when finding more of the events you can see is worth nine times the GPU time; the "
-            "`sweep_events` pipeline gives it the trial's windows. It has a prompt of its own, in "
-            "`backend_params`, with the length of a reply (`request.max_reply_tokens`): the task's `prompt` and "
-            "`max_new_tokens` are not used.",
+            f"{_GLIMMER_GAIN} Choose it to try a larger model on events you can see, when the GPU time does not matter "
+            "and you check every answer; the `sweep_events` pipeline gives it the trial's windows. The task's `prompt` "
+            "and `strict` do nothing here: it has a prompt of its own in `backend_params`, and always reads a reply "
+            "strictly. `request.max_reply_tokens` there takes the place of `max_new_tokens`.",
         },
     ),
     "text.classify": About(
@@ -602,13 +614,15 @@ PIPELINES: dict[str, PipelineAbout] = {
     ),
     "sweep_events": PipelineAbout(
         questions=("events-in-video",),
-        need=f"{_STATUS}find more of the events you can see than `localize_events` does, for about nine times the GPU "
-        "time.",
+        need=f"{_STATUS}look for the events you can see with a larger model than `localize_events` uses. "
+        f"{_GLIMMER_GAIN}",
         steps="Cuts the video into windows of 14 s, asks Muse Glimmer 1.5 for the events in each, from 4 pictures a "
         "second and without the sound, and joins the answers on the video's timeline.",
         limits=(
             "The answers come from a language model: check them against human annotation before use.",
             _GLIMMER,
+            _GLIMMER_UNTESTED,
+            _GLIMMER_COST,
             _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
             _GLIMMER_POLICY,
