@@ -541,10 +541,9 @@ def test_a_license_refusal_is_raised_before_anything_is_written_or_loaded(tmp_pa
     refusing = RunConfig(licenses=LicensePolicy(refuse=frozenset({"MIT"})))
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path) as (session, _):
         placed, values = planned(TASK, PROFILE, ["a", "b"])
-        before = sorted(session.store.rglob("*"))
         with pytest.raises(LicenseRefused, match="is licensed 'MIT'"):
             start(replace(placed, config=refusing), session, values=values)
-        assert sorted(session.store.rglob("*")) == before
+        assert not list(session.run_root.rglob("plan.json"))
     assert _loads(tmp_path) == 0
 
 

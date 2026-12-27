@@ -28,6 +28,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import RealWorkers, fake_parameters, mit_lock_records, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
@@ -460,7 +461,7 @@ def test_a_segment_cut_where_the_words_are_whole_keeps_them_placed() -> None:
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
-    return EnvHandle(sys.executable, platform.python_version(), "1" * 64, "2" * 64, None)
+    return EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
 
 
 @pytest.mark.logic

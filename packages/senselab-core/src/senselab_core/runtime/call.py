@@ -58,6 +58,7 @@ from senselab_core.kernel.identity import (
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
+from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, holds_array_form
 from senselab_core.runtime import clips, series_io, video_io
 from senselab_core.runtime.audio_io import DECODER, open_audio
@@ -579,6 +580,28 @@ def naming(where: str) -> Iterator[None]:
         yield
     except (InputMismatch, InputUnreadable) as err:
         raise type(err)(f"{where}: {err}") from err
+
+
+ClocksGiven = dict[InputIdentity, tuple[str, list[TimeAnchor | None]]]
+"""The first input of each content, as a message names it, and the anchor of each recording it is."""
+
+
+def refuse_two_clocks(given: ClocksGiven, where: str, identity: InputIdentity, value: object) -> None:
+    """Add the input `where`, of content `identity`, to `given`, the inputs of one run.
+
+    A run holds one value per content, so inputs of equal content would all get one start and clock.
+
+    Raises:
+        InputMismatch: an input of the same content is on another start or clock.
+    """
+    held = value if isinstance(value, list) else [value]
+    anchors = [v.anchor if isinstance(v, Recording | Video) else None for v in held]
+    first, others = given.setdefault(identity, (where, anchors))
+    if others != anchors:
+        raise InputMismatch(
+            f"{first} and {where} hold the same content with different start times or clock names, which one run cannot"
+            " keep apart; run them separately, or leave the starts and clock names out"
+        )
 
 
 def refuse_absent(values: Mapping[str, object], accepting: Collection[str]) -> None:
