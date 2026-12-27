@@ -5,7 +5,10 @@ through `senselab.evaluation.check_robustness`, on the generated recordings and 
 ``scripts/data/robustness_records.yaml``, and leaves ``docs_site/robustness_records/<tool>.json``. An input no recording
 gives is made by another tool, once for all runs that share ``--work``. A tool that has a record of this commit is
 skipped, so the same command goes on where a run was stopped. One that was not tried, as this machine, a license or a
-tool that makes an input kept it from that, leaves no record and exits with an error.
+tool that makes an input kept it from that, leaves no record and exits with an error; what it gave for the other
+recordings stays in ``--work``, for the next run. A tool that breaks on everything it is to make an input of is not
+run again before the next commit, not by ``--produce`` either. ``--work`` holds pickles that are read back: keep it
+writable by you alone.
 
 Usage::
 
@@ -52,8 +55,8 @@ from senselab._api.facade import use
 from senselab.evaluation import CheckSettings, Condition, Tool, check_robustness, conditions
 from senselab.evaluation.conditions import recordings_of
 from senselab.evaluation.outputs import kernel_values
-from senselab.evaluation.robustness import RobustnessCheck, _session, _status
-from senselab.evaluation.tools import Reading, prepare
+from senselab.evaluation.robustness import CheckRow, RobustnessCheck, _session, _status
+from senselab.evaluation.tools import CRASHED, Reading, prepare
 from senselab.reference import _robustness as records
 from senselab.reference import _robustness_tools as tools
 from senselab.reference._robustness import Ended, Recorded, Tried
@@ -177,6 +180,10 @@ class Made:
     reason: str = ""
 
 
+def _value(made: Made | None) -> object:
+    return None if made is None or isinstance(made.value, Absent) else made.value
+
+
 def _bound(
     record: Record, ports: Mapping[str, str], types: Mapping[str, str], made: Mapping[str, Mapping[str, Made]]
 ) -> Record | None:
@@ -185,14 +192,14 @@ def _bound(
     for port, source in ports.items():
         if source == RECORDING:
             continue
-        given = made[source].get(record.id)
-        if given is None or given.value is None or isinstance(given.value, Absent):
+        found = [_value(made[part].get(record.id)) for part in tools.parts(source)]
+        if None in found:
             return None
-        value = given.value
-        values[port] = [value] if types[port].startswith("list[") and not isinstance(value, list) else value
-    [found] = from_records([{"id": record.id, "inputs": values, "sidecar": record.sidecar}]).records()
+        single = len(found) == 1 and (isinstance(found[0], list) or not types[port].startswith("list["))
+        values[port] = found[0] if single else found
+    [bound] = from_records([{"id": record.id, "inputs": values, "sidecar": record.sidecar}]).records()
     read = {port: record.inputs[RECORDING] for port, source in ports.items() if source == RECORDING}
-    return found.model_copy(update={"inputs": {**found.inputs, **read}})
+    return bound.model_copy(update={"inputs": {**bound.inputs, **read}})
 
 
 def _kept(name: str, recording: str, work: Path) -> Path:
@@ -292,30 +299,69 @@ def check(tool: ToolId, work: Path, settings: CheckSettings | None = None) -> tu
         tried = replace(tried, without=_without(ports, made, tried.given))
     if not rows:
         raise NotTried("the tools that make its inputs gave none for any recording")
+    before = _partial(tool, work)
+    if before is not None:
+        rows = [r for r in rows if r.id not in {i.recording for i in before.items}]
     how = replace(_tool(tool, tools.params_of(ROOT, tool)), bind={port: port for port in ports})
     found = check_robustness({tool.stem: how}, RecordSet(rows), settings, directory)
     [row] = found.tools
     if row.backend is not None and row.backend.partition("@")[0] != tool.backend:
         raise RuntimeError(f"{tool.stem} ran on backend {row.backend}")
+    found = found if before is None else joined(before, found)
     write(directory / "check.json", json.dumps(found.to_dict(), indent=2).encode())
+    _say_crashed(tool, found)
     if blocked := [i for i in found.items if i.status == "blocked"]:
+        kept = without_blocked(found)
+        if kept.items:
+            write(_partial_path(tool, work), pickle.dumps(kept))
         raise NotTried(f"it was kept from {len(blocked)} recordings: {blocked[0].reason}")
     return found, tried
+
+
+def _partial_path(tool: ToolId, work: Path) -> Path:
+    return work / "partial" / git(ROOT, "rev-parse", "HEAD") / f"{tool.stem}.pickle"
+
+
+def _partial(tool: ToolId, work: Path) -> RobustnessCheck | None:
+    """Return what an earlier run of this commit found of `tool`, before the machine kept it from a recording."""
+    path = _partial_path(tool, work)
+    return pickle.loads(path.read_bytes()) if path.is_file() else None  # noqa: S301 - this script wrote it
+
+
+def without_blocked(found: RobustnessCheck) -> RobustnessCheck:
+    """Return `found` without the recordings the machine kept its tool from."""
+    return replace(found, items=tuple(i for i in found.items if i.status != "blocked"))
+
+
+def joined(before: RobustnessCheck, after: RobustnessCheck) -> RobustnessCheck:
+    """Return the check of one tool, tried on some recordings in one run and on the others in the next."""
+    [first], [second] = before.tools, after.tools
+    seconds = [t.compute_s for t in (first, second) if t.compute_s is not None]
+    peaks = [t.device_peak_bytes for t in (first, second) if t.device_peak_bytes is not None]
+    ran = replace(second, compute_s=sum(seconds) if seconds else None, device_peak_bytes=max(peaks, default=None))
+    items, flags = (*before.items, *after.items), tuple(dict.fromkeys((*before.flags, *after.flags)))
+    return replace(after, items=items, flags=flags, tools=(ran,))
+
+
+def _say_crashed(tool: ToolId, found: RobustnessCheck) -> None:
+    """Name the recordings that ended the tool's process, as a host without memory does, too."""
+    if crashed := [i.recording for i in found.items if i.fault_type == CRASHED]:
+        print(f"{tool.stem}: its process died on {', '.join(crashed)}; see whether this host ran out of memory")
 
 
 def _without(ports: Mapping[str, str], made: Mapping[str, Mapping[str, Made]], given: Iterable[str]) -> dict[str, str]:
     """Return, for each recording an input was not made for, the task that made none."""
     found: dict[str, str] = {}
-    for name in dict.fromkeys(p for p in ports.values() if p != RECORDING):
+    for name in dict.fromkeys(p for source in ports.values() for p in tools.parts(source) if p != RECORDING):
         for recording in given:
-            held = made[name].get(recording)
-            if held is None or held.value is None or isinstance(held.value, Absent):
+            if _value(made[name].get(recording)) is None:
                 found.setdefault(recording, tools.maker(ROOT, name).task)
     return found
 
 
 def record(tool: ToolId, found: RobustnessCheck, tried: Recordings, device: str) -> Recorded:
     """Return the record of `tool`: what of its check may leave the machine it ran on."""
+    [ran] = found.tools
     items = {i.recording: i for i in found.items}
     kinds = {name: tuple(sorted({f.kind for f in found.flags if f.recording == name})) for name in items}
     held, rows = tools.recordings_for(ROOT, tool), []
@@ -329,7 +375,7 @@ def record(tool: ToolId, found: RobustnessCheck, tried: Recordings, device: str)
         else:
             row = Tried(
                 recording=name,
-                status="empty" if item.empty else cast(Ended, item.status),
+                status=_ended(item, ran.device),
                 generated=generated,
                 fault_type=item.fault_type,
                 reason=_public(item.reason) if generated else "",
@@ -339,7 +385,6 @@ def record(tool: ToolId, found: RobustnessCheck, tried: Recordings, device: str)
             )
         only = bool(held.get(name, {}).get("status_only"))
         rows.append(Tried(recording=name, status=row.status, status_only=True) if only else row)
-    [ran] = found.tools
     return replaced(
         blank(tool),
         device=device if ran.device == "cuda" else "cpu",
@@ -349,6 +394,13 @@ def record(tool: ToolId, found: RobustnessCheck, tried: Recordings, device: str)
         flags=tuple(sorted({f.kind for f in found.flags if f.recording is None})),
         tried=tuple(rows),
     )
+
+
+def _ended(item: CheckRow, device: str | None) -> Ended:
+    """Return the record's word for the end of `item`: the memory of the host is never a record's, so it is the GPU's."""
+    if item.status == "failed" and device == "cuda" and item.fault_type in tools.settings(ROOT)["memory_faults"]:
+        return "out_of_memory"
+    return "empty" if item.empty else cast(Ended, item.status)
 
 
 def replaced(given: Mapping[str, Any], **changes: object) -> Recorded:
@@ -375,7 +427,7 @@ def _made_by(tool: ToolId) -> dict[str, str]:
         if source == MADE:
             said[port] = MADE_UP
         elif source != RECORDING:
-            maker = tools.maker(ROOT, source)
+            maker = tools.maker(ROOT, tools.parts(source)[0])
             held = tools.entry(maker)
             said[port] = maker.task + (f" with {held.id}" if held else "")
     return said
@@ -589,7 +641,8 @@ def _refusal(asked: Sequence[ToolId], args: argparse.Namespace) -> str | None:
 
 def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
     """Run each tool in a process of its own, those on a GPU host within the GPU hours."""
-    held, on_gpu, failed = tools.settings(ROOT), gpu_name() is not None, []
+    held, on_gpu = tools.settings(ROOT), gpu_name() is not None
+    ended: dict[str, list[str]] = {}
     base = [sys.executable, __file__, "--child", "--work", str(args.work), "--out", str(args.out)]
     base += ["--profile", args.profile] if args.profile else []
     if args.produce:
@@ -615,10 +668,13 @@ def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
             print(f"{name}: stopped, as the {hours:g} GPU hours are used up", file=sys.stderr)
             return 3
         print(f"{name}: {ENDS.get(code, f'exit {code}')}", flush=True)
-        failed += [name] if code else []
+        if code:
+            ended.setdefault(ENDS.get(code, "broke"), []).append(name)
         if job and code > 0 and code != NOT_TRIED:
             mark_failed(job, args.out)
-    return 1 if failed else 0
+    for word, names in ended.items():
+        print(f"{word}: {', '.join(names)}", file=sys.stderr)
+    return 1 if ended else 0
 
 
 if __name__ == "__main__":

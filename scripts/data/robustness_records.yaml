@@ -10,7 +10,7 @@ unstated_licenses: [LicenseRef-none-stated]
 # The tasks that may be given a recording marked `child`, as they neither tell speakers apart nor describe one. A tool is
 # kept from it when it, or one that makes an input of it, is of another task. Every task tried on sound is in one list.
 for_children: [audio.align, audio.classify, audio.enhance, audio.redact, audio.scene_quality, audio.speech_to_text, audio.voice_features, labels.membership, metrics.resample_error, metrics.wer, signal.activity, signal.channels, signal.crop, signal.detect_peaks, signal.envelope, signal.filter, signal.impute, signal.qc, signal.resample, signal.spans, signal.spectrum, signal.summarize, signal.synchronize, signal.windows, text.pii_spans]
-not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, audio.embeddings, audio.speaker_similarity, audio.turn_taking, audio.turn_taking_events, labels.floor_transfers, labels.overlaps, metrics.asr_agreement, metrics.der, metrics.interval_detection, signal.mask_by_label, text.dialogue_acts, text.disfluencies, text.turn_markers, text.turns]
+not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, audio.embedding_mean, audio.embeddings, audio.speaker_enrollment, audio.speaker_similarity, audio.turn_taking, audio.turn_taking_events, labels.floor_transfers, labels.overlaps, metrics.asr_agreement, metrics.der, metrics.interval_detection, signal.group_embeddings, signal.mask_by_label, text.dialogue_acts, text.disfluencies, text.turn_markers, text.turns]
 
 # The params of a backend, where those of its task's example do not fit it or the recordings.
 params:
@@ -18,6 +18,17 @@ params:
     numpy: {window_s: 1.0, max_offset_s: 0.1}
   video.standardize:
     nvenc: {profile: transient}
+
+# The types of the faults that say that memory ran out; that of the host never reaches a record.
+memory_faults: [ResourceExhausted, ResourceFault, OutOfMemoryError, VllmOutOfMemory, ServerOutOfMemory]
+
+# What the page says of a tool, named by its task or its file, that is not run as the others are.
+notes:
+  signal.synchronize: >-
+    It is given each recording twice, as its two series, in windows of 1 s, since the recordings are short. It refuses
+    a sound that repeats, as a voice does within a window, because several lags fit it equally well; one with several
+    channels; and one too short for two windows.
+  video.standardize--nvenc: It makes the smaller copy that is thrown away after use, the one profile it takes.
 
 # The recordings beside the generated ones (packages/senselab/src/senselab/evaluation/data/robustness.yaml): a file of a
 # manifest in benchmarks/manifests, or with `members` that many of the first files of its archive, numbered from 1.
@@ -77,7 +88,7 @@ types:
   Transcript: transcript
   Intervals: turns
   Embedding: embedding
-  list[Embedding]: made
+  list[Embedding]: embedding + clean_embedding
   list[Intervals]: turns
   TextSpans: text_scores
   Events: made

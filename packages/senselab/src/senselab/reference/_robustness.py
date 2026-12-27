@@ -24,6 +24,7 @@ from senselab.reference._robustness_tools import (
     entry,
     left_out,
     manifest,
+    note,
     recordings_digest,
     setting_digest,
     settings,
@@ -33,18 +34,21 @@ from senselab.reference._robustness_tools import (
 
 RECORDS = "docs_site/robustness_records"
 """The checkout directory of the records, one `<tool>.json` for each `ToolId`."""
-Ended = Literal["ran", "empty", "refused", "absent", "failed", "stopped", "not_run"]
-"""What became of a tool on a recording: `CheckRow.status`, with `empty` for one that ran and gave nothing."""
+Ended = Literal["ran", "empty", "refused", "absent", "failed", "out_of_memory", "stopped", "not_run"]
+"""What became of a tool on a recording: `CheckRow.status`, with `empty` for one that ran and gave nothing.
+
+`out_of_memory` is of a GPU."""
 SAID: Mapping[Ended, str] = {
     **{status: WORDS[status][0] for status in get_args(Ended) if status in WORDS},
     "empty": "ran, but gave nothing",
+    "out_of_memory": "ran out of GPU memory",
 }
 """The page's word for each."""
 
 _LINK = re.compile(r"https://[\w.-]+\.[a-z]{2,}(?=[/\s]|$)[\w./#%-]*")
 _PRIVATE = re.compile(
     r"(?<![\w.])(?:~/|/(?=[\w.~-]*[A-Za-z])[\w.~-]+)|\b[A-Za-z]:\\|[\w.+-]+@[\w-]+\.\w|\b\d{1,3}(?:\.\d{1,3}){3}\b"
-    r"|\b[a-z]*node[-_]?\d[\w-]*|\b[\w-]+(?:\.[\w-]+)*\.(?:edu|local|internal|cluster)\b",
+    r"|\b[a-z]*node[-_]?\d[\w-]*|\b(?:gpu|cpu|compute|login)-[\w-]*\d[\w-]*|\b[\w-]+(?:\.[\w-]+)*\.(?:edu|local|internal|cluster)\b",
     re.IGNORECASE,
 )
 """A path from a root or a home, an e-mail, a network address, and the name of a machine."""
@@ -200,7 +204,8 @@ def runs_on(root: Path) -> str:
         by_task.setdefault(tool.task, []).append(said)
         counted[state] += 1
     top = (
-        f"**{counted['run']} of {counted.total()} tools have been run so far**, and {counted['left out']} are left out."
+        f"**{counted['run']} of {counted.total()} tools have been run on recordings so far**, {counted['made up']} on "
+        f"made-up values only, and {counted['left out']} are left out."
     )
     return "\n\n".join([top, _recordings(root), "## The tools", *(_task(t, said) for t, said in by_task.items())])
 
@@ -230,7 +235,7 @@ def _task(task: str, tools: Sequence[str]) -> str:
 
 
 def _tool(root: Path, tool: ToolId) -> tuple[str, str]:
-    """Return what became of one tool, and whether it was `run`, `left out` or neither."""
+    """Return what became of one tool, and whether it was `run`, run on `made up` values, `left out` or neither."""
     name = f"**`{tool.backend}`**" + (f" with `{tool.model}`" if tool.model else "")
     if why := left_out(root, tool):
         return f"{name}: left out, as {why}.", "left out"
@@ -240,17 +245,23 @@ def _tool(root: Path, tool: ToolId) -> tuple[str, str]:
         return f"{name}: **its record cannot be read.**", "damaged"
     if record is None:
         return f"{name}: not run yet.", "not run"
-    return _ran(name, record, versions(root, tool)), "run"
+    lines = _ran(name, record, versions(root, tool))
+    if said := note(root, tool):
+        lines += f"\n- {said}"
+    return lines, "made up" if record.kind == "made" else "run"
 
 
 def _ran(name: str, record: Recorded, now: Versions) -> str:
     """Return the lines of a tool that ran: the recordings by what became of them, then what is particular."""
     ran = f"senselab {record.commit[:12]}, {record.date}"
-    note = "" if record.versions == now else f" **{OUTDATED}**"
+    old = "" if record.versions == now else f" **{OUTDATED}**"
     if record.last_failed:
-        note += f" **The last try, on {record.last_failed}, crashed; this is from before.**"
+        old += f" **The last try, on {record.last_failed}, crashed; this is from before.**"
     where = "on the CPU" if record.device == "cpu" else f"on a GPU ({record.device})"
-    lines = [f"{name}, {where}, {ran}.{note}\n"]
+    lines = [f"{name}, {where}, {ran}.{old}\n"]
+    if record.kind == "made":
+        [tried] = record.tried
+        return "\n".join([*lines, f"- tried on made-up values only, on no recording: {SAID[tried.status]}"])
     for status in get_args(Ended):
         if names := sorted(t.recording for t in record.tried if t.status == status):
             every = len(names) == len(record.tried) > 1

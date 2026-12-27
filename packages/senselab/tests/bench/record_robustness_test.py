@@ -52,7 +52,7 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
     producers = tools.settings(ROOT)["producers"]
     ports = tools.sources(ROOT, tool)
     assert set(ports) == set(tools.types_of(tool))
-    for port, source in ports.items():
+    for port, source in [(port, part) for port, whole in ports.items() for part in tools.parts(whole)]:
         if source in producers:
             made = tools.spec(producers[source]["task"]).outputs[producers[source]["output"]]
             read = tools.types_of(tool)[port]
@@ -298,6 +298,65 @@ def test_making_all_inputs_goes_on_after_a_tool_and_says_which_lack_some(
 
 def _raise(message: str) -> None:
     raise script.NotTried(message)
+
+
+@pytest.mark.parametrize("device", ["cuda", "cpu"])
+def test_a_lack_of_gpu_memory_has_a_word_of_its_own(device: str) -> None:
+    """Of a child's recording, too; on the CPU the same type is an error."""
+    rows = [CheckRow("t", name, "failed", fault_type="ResourceExhausted") for name in ("clean", "child_1")]
+    found = RobustnessCheck(tuple(rows), (), (ToolRow("t", "task", device=device),), {}, (), {}, {})
+    made = script.record(QC, found, script.Recordings(dict.fromkeys(["clean", "child_1"]), {}, {"clean"}), "x")
+    assert {t.status for t in made.tried} == {"out_of_memory" if device == "cuda" else "failed"}
+
+
+def test_what_a_tool_gave_before_the_machine_stopped_it_is_not_computed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The next run tries the other recordings alone, and its record has all."""
+    asked: list[list[str]] = []
+    answers = iter([{"a": "ran", "b": "blocked"}, {"b": "failed"}])
+
+    def checked(_: object, rows: Any, *__: object) -> RobustnessCheck:  # noqa: ANN401 - a RecordSet
+        asked.append([r.id for r in rows.records()])
+        types = {"failed": "JobCrashedWorker"}
+        return _check(*(CheckRow("t", i, s, fault_type=types.get(s)) for i, s in next(answers).items()))  # type: ignore[arg-type]
+
+    monkeypatch.setattr(script, "check_robustness", checked)
+    monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(GIVEN, {}, set()))
+    with pytest.raises(script.NotTried, match="kept from 1 recordings"):
+        script.check(QC, tmp_path)
+    found, _ = script.check(QC, tmp_path)
+    assert asked == [["a", "b"], ["b"]]
+    assert [(i.recording, i.status) for i in found.items] == [("a", "ran"), ("b", "failed")]
+    assert found.tools[0].compute_s == 2.5  # noqa: PLR2004 - both runs
+    assert "its process died on b" in capsys.readouterr().out
+
+
+def test_a_run_ends_with_the_tools_that_have_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Those not tried apart from those that broke."""
+    codes = iter([0, script.NOT_TRIED, 1])
+    monkeypatch.setattr(script, "bounded", lambda *_: next(codes))
+    asked = [t for t in TOOLS if t.task in ("signal.qc", "signal.filter", "signal.envelope")]
+    args = script.argparse.Namespace(work=tmp_path, out=tmp_path / "out", profile=None, produce=False)
+    assert script._run_all(asked, args) == 1
+    assert capsys.readouterr().err == f"not tried: {asked[1].stem}\nbroke: {asked[2].stem}\n"
+
+
+def test_a_list_of_embeddings_has_that_of_the_recording_and_that_of_clean() -> None:
+    """A mean or a grouping is of more than one."""
+    [mean] = [t for t in TOOLS if t.task == "audio.embedding_mean"]
+    ports, types = tools.sources(ROOT, mean), tools.types_of(mean)
+    value = contract_items(tools.spec(mean.task), ids=("x",))[0]["inputs"]["embeddings"][0]
+    made = {
+        "embedding": {"a": script.Made("ran", value)},
+        "clean_embedding": {i: script.Made("ran", value) for i in GIVEN},
+    }
+    bound = script._bound(GIVEN["a"], ports, types, made)
+    assert len(bound.inputs["embeddings"].value) == 2  # noqa: PLR2004 - its own and that of `clean`
+    assert script._bound(GIVEN["b"], ports, types, made) is None
+    assert script._without(ports, made, GIVEN) == {"b": "audio.embeddings"}
 
 
 def test_a_check_the_machine_disturbed_leaves_no_record(

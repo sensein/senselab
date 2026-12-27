@@ -96,6 +96,12 @@ def params_of(root: Path, tool: ToolId) -> dict[str, Any]:
     return {**example(tool.task)["params"], **own}
 
 
+def note(root: Path, tool: ToolId) -> str | None:
+    """Return what the page says of how `tool` was tried, where that is not as the others."""
+    held: Mapping[str, str] = settings(root)["notes"]
+    return held.get(tool.stem) or held.get(tool.task)
+
+
 def entry(tool: ToolId) -> CatalogueEntry | None:
     """Return the entry of the model of `tool`, or of the example of its task; None for a task without one."""
     wanted = tool.model or example(tool.task)["model"]
@@ -128,6 +134,11 @@ def sources(root: Path, tool: ToolId, given: Mapping[str, str] | None = None) ->
     }
 
 
+def parts(source: str) -> list[str]:
+    """Return what `source` names: one source, or the producers whose values make a list, joined by ` + `."""
+    return source.split(" + ")
+
+
 def producer_sources(root: Path, producer: str) -> dict[str, str]:
     """Return the source of each input of the tool of `producer`."""
     return sources(root, maker(root, producer), settings(root)["producers"][producer].get("inputs"))
@@ -143,7 +154,7 @@ def needed(root: Path, tool: ToolId) -> list[str]:
                 add(producer_sources(root, name).values())
                 found.append(name)
 
-    add(sources(root, tool).values())
+    add(part for source in sources(root, tool).values() for part in parts(source))
     return found
 
 

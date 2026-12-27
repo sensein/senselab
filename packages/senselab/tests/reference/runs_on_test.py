@@ -50,6 +50,7 @@ def _record(**changes: object) -> dict[str, Any]:
         "node at 10.1.2.3",
         "http://node1234:8000/v1",
         "lost on gpunode-12",
+        "lost on gpu-a100-07",
         "login.example.edu said no",
         "https://10.1.2.3/v1",
     ],
@@ -139,7 +140,7 @@ def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(tmp_path: 
     ):
         assert line in section.splitlines()
     assert records.OUTDATED not in section and "crashed" not in section
-    assert text.startswith(f"**1 of {len(tool_ids())} tools have been run so far**")
+    assert text.startswith(f"**1 of {len(tool_ids())} tools have been run on recordings so far**")
     assert "not run yet" in _section(text, "signal.crop")
 
 
@@ -195,6 +196,27 @@ def test_a_damaged_record_is_said_of_its_tool_alone(tmp_path: Path) -> None:
         records.read_record(path.parent, QC)
     text = records.runs_on(tmp_path)
     assert "its record cannot be read" in _section(text, "signal.qc") and text.count("cannot be read") == 1
+
+
+def test_a_tool_tried_on_made_up_values_says_so_and_is_counted_apart(tmp_path: Path) -> None:
+    """That it ran on them says little."""
+    eer = ToolId("metrics.eer", "numpy-eer")
+    tried = [{"recording": "made_up", "status": "ran", "generated": True}]
+    changes = {**eer._asdict(), "kind": "made", "versions": records.versions(ROOT, eer), "tried": tried}
+    directory = tmp_path / records.RECORDS
+    text = _said(tmp_path)
+    (directory / f"{eer.stem}.json").write_text(Recorded.model_validate(_record(**changes)).model_dump_json(), "utf-8")
+    assert "0 on made-up values only" in text
+    text = records.runs_on(tmp_path)
+    assert "- tried on made-up values only, on no recording: ran" in _section(text, "metrics.eer").splitlines()
+    assert text.startswith(f"**1 of {len(tool_ids())} tools have been run on recordings so far**, 1 on made-up")
+
+
+def test_a_tool_that_is_not_run_as_the_others_has_a_note() -> None:
+    """One with params of its own, or with one recording for two inputs."""
+    own = {ToolId(task, name).stem for task, given in settings(ROOT)["params"].items() for name in given}
+    twice = {t.stem for t in tool_ids() if list(tools.sources(ROOT, t).values()).count(tools.RECORDING) > 1}
+    assert own | twice == {t.stem for t in tool_ids() if tools.note(ROOT, t)}
 
 
 def test_a_tool_left_out_has_its_reason(tmp_path: Path) -> None:
