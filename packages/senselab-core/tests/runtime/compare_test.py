@@ -539,3 +539,14 @@ def test_a_kernel_value_at_the_root_holds_content_by_its_rule() -> None:
     assert holds_content(_transcript("hello")) and not holds_content(_transcript())
     assert holds_content(_intervals(0)) and not holds_content(_intervals())
     assert holds_content(_spans(3)) and not holds_content(_spans())
+
+
+@pytest.mark.logic
+def test_transcripts_that_differ_in_language_alone_do_not_agree() -> None:
+    """Another language, or one that only one of them names, is a difference."""
+    plain, french, english = (
+        {"t": wire_form(Transcript(segments=(TranscriptNode(text="on"),), language=code))}
+        for code in (None, "fr", "en")
+    )
+    assert compare(french, dict(french), THRESHOLDS).agree and compare(plain, dict(plain), THRESHOLDS).agree
+    assert not compare(french, english, THRESHOLDS).agree and not compare(plain, french, THRESHOLDS).agree

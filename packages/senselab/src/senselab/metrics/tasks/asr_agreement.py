@@ -9,6 +9,7 @@ from senselab_core.kernel.results import Intervals, RecognizerAgreement, Transcr
 from senselab_worker.faults import ContentFault
 
 from senselab.item_faults import NOT_REQUESTED
+from senselab.languages import ENGLISH, UNDETERMINED, english_only, language_of
 from senselab.metrics.tasks import _agreement, _worker
 from senselab.metrics.tasks._agreement import AsrAgreementParams
 from senselab.signal.tasks import series
@@ -79,6 +80,21 @@ def _work(inputs: Mapping[str, Any], params: AsrAgreementParams) -> dict[str, An
     return outputs | {"by_span": spans}
 
 
+def _notes(inputs: Mapping[str, Any], params: AsrAgreementParams) -> list[dict[str, Any]]:
+    """Return the notes on the packaged filler words, which are for English, when the call gives no others.
+
+    One transcript in English is enough: the other one's language may be detected wrongly, and leaving the recording
+    out would leave out one on which the recognizers disagree.
+    """
+    if params.filler_words != AsrAgreementParams().filler_words:
+        return []
+    named = [language_of(inputs[port]) for port in ("primary", "secondary")]
+    other = next((code for code in named if code not in (None, UNDETERMINED, ENGLISH)), None)
+    known = other if ENGLISH not in named else ENGLISH if other is None else None
+    instead = "give the `filler_words` of that language, or none (`[]`)"
+    return english_only("metrics.asr_agreement", known, "the packaged list of filler words", instead)
+
+
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"recording": ..., "by_span": ...}}` of wire forms per item, or its error."""
-    return series.run_items(items, params, AsrAgreementParams, _work)
+    return series.run_items(items, params, AsrAgreementParams, _work, _notes)

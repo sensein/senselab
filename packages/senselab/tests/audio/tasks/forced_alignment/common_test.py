@@ -1,10 +1,14 @@
 """What the `audio.align` workers share: regions of a transcript and the aligned transcript's wire form."""
 
+from collections.abc import Callable
+from typing import Any
+
 import align_fixture as fx
 import numpy
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from senselab.audio.tasks.forced_alignment import mms
 from senselab.audio.tasks.forced_alignment.common import (
     MARGIN_SAMPLES,
     NOISE_RMS,
@@ -93,7 +97,7 @@ def test_an_untimed_segment_spans_all_the_audio_it_was_placed_in_whatever_words_
 def test_an_untimed_segment_whose_edge_word_is_unplaced_spans_the_whole_audio() -> None:
     """`call` is placed and `me Smith` collapsed: the segment has no span from the transcript and spans the audio."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         return "call me Smith", [Word("call", 1600, 6400), Word("me", 19200, 19200), Word("Smith", 19200, 19200)]
 
     result = _serve(fx.segment("call me Smith"), place=place, kind="aligner")
@@ -120,7 +124,7 @@ def test_a_segment_with_a_span_keeps_it_whatever_words_are_placed() -> None:
 def test_a_word_crossing_the_segments_edge_leaves_the_segment_span_whole() -> None:
     """A word that reaches across the edge has no span after `serve`, and the segment still spans the region."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         return "call me", [Word("call", 1000, 1400), Word("me", region.end - 100, region.end + 300)]
 
     result = _serve(fx.segment("call me", (0, fx.NS // 2)), place=place, kind="aligner")
@@ -136,8 +140,16 @@ def test_samples_and_nanoseconds_round_trip(samples: int, rate: int) -> None:
     assert samples_of(ns_of(samples, rate), rate) == samples
 
 
-def _serve(*segments: dict, place: object, kind: str = "recogniser") -> dict:  # type: ignore[type-arg]
+def _serve(
+    *segments: dict[str, Any],
+    place: Callable[..., object],
+    kind: str = "recogniser",
+    language: str | None = "en",
+    spoken: str | None = None,
+) -> dict[str, Any]:
     item = fx.item("a", fx.tone(2.0), *segments)
+    if spoken is not None:
+        item["inputs"]["transcript"] |= {"format": "transcript@3.1", "language": spoken}
     return serve(
         [item],
         injected({}),
@@ -147,6 +159,8 @@ def _serve(*segments: dict, place: object, kind: str = "recogniser") -> dict:  #
         kind,  # type: ignore[arg-type]
         RATE,
         20_000_000,
+        language=language,
+        takes=("en", "fr"),
     )[0]
 
 
@@ -158,7 +172,7 @@ def _words_of(text: str) -> list[Word]:
 def test_a_segment_that_cannot_be_placed_keeps_its_words_unplaced_and_the_others_are_placed() -> None:
     """One bad segment among good ones: its words have no span, the rest are placed, the item succeeds."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         if region.text == "bad":
             raise ContentFault("too short")
         return region.text, _words_of(region.text)
@@ -174,7 +188,7 @@ def test_a_segment_that_cannot_be_placed_keeps_its_words_unplaced_and_the_others
 def test_the_reason_of_each_unplaced_segment_is_a_note_of_the_item_and_a_placed_item_has_none() -> None:
     """The item's outputs carry a note per unplaced segment: its index, the backend, the fault class and the message."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         if region.text == "bad":
             raise TooLong("takes at most 1 ns")
         return region.text, _words_of(region.text)
@@ -195,7 +209,7 @@ def test_the_reason_of_each_unplaced_segment_is_a_note_of_the_item_and_a_placed_
 def test_an_item_fails_only_when_no_segment_is_placed() -> None:
     """Every segment unplaceable is the item's content fault, with the first reason."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         raise ContentFault(f"cannot place {region.text}")
 
     result = _serve(fx.segment("a", (0, fx.NS)), fx.segment("b", (fx.NS, 2 * fx.NS)), place=place)
@@ -206,7 +220,7 @@ def test_an_item_fails_only_when_no_segment_is_placed() -> None:
 def test_a_segment_with_no_span_over_the_limit_fails_the_item_telling_to_segment_the_audio_first() -> None:
     """An untimed transcript longer than the backend takes is refused, and the message says what to do."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         if region.text == "long":
             raise TooLong("takes at most 1 ns")
         return region.text, _words_of(region.text)
@@ -229,7 +243,7 @@ def test_a_segment_is_spanned_only_when_the_transcript_gave_it_a_span() -> None:
 def test_a_segment_with_no_span_over_the_limit_fails_the_item_even_beside_placed_ones() -> None:
     """The whole recording is too long for a segment that names no span, whatever the other segments are."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         if region.text == "long":
             raise TooLong("takes at most 1 ns")
         return region.text, _words_of(region.text)
@@ -295,7 +309,7 @@ def test_a_word_of_no_length_is_no_placement_and_has_no_span(kind: str) -> None:
 def test_the_words_left_without_a_span_are_one_note_of_their_segment() -> None:
     """A segment's note names its index and the words, and the item is placed, not failed."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         return "a b", [Word("a", 100, 900), Word("b", 4000, 5000)]
 
     result = _serve(fx.segment("a b", (250_000_000, 500_000_000)), place=place, kind="aligner")
@@ -311,7 +325,7 @@ def test_the_words_left_without_a_span_are_one_note_of_their_segment() -> None:
 def test_serve_places_what_confine_keeps_of_the_words_a_backend_found_in_its_window() -> None:
     """A backend gives words in samples of the audio; the item holds the ones in the segment, the cut one unplaced."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         return "a b c", [Word("a", 100, 900), Word("b", 4000, 5000), Word("c", 7900, 8100), Word("d", 9000, 9100)]
 
     result = _serve(fx.segment("a b c", (250_000_000, 500_000_000)), place=place)
@@ -346,7 +360,7 @@ def test_a_note_names_the_first_words_left_and_how_many_there_are() -> None:
     _, left = confine(words, REGION, "aligner")
     assert len(left) == 7
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         return "w", words
 
     [note] = _serve(fx.segment("w", (250_000_000, 500_000_000)), place=place, kind="aligner")["notes"]
@@ -357,7 +371,7 @@ def test_a_note_names_the_first_words_left_and_how_many_there_are() -> None:
 def test_an_item_with_a_placed_segment_that_left_a_word_without_a_span_succeeds_beside_a_faulted_one() -> None:
     """Segment 0 is 10 ms, too short; segment 1 is placed, one word spanned and one crossing its end: not a failure."""
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:  # noqa: ARG001
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         if region.text == "short":
             raise ContentFault("holds 10 ms")
         return "in out", [Word("in", 20000, 21000), Word("out", 23000, 25000)]
@@ -394,3 +408,63 @@ def test_a_word_of_no_length_and_the_words_that_share_its_boundaries_have_no_spa
     assert sorted(left) == ["AMIDST", "ITS", "PLACE"]
     far = confine([Word("a", 100, 200), Word("b", 500, 500), Word("c", 600, 700)], region, "aligner")[0]
     assert [w.start for w in far] == [100, None, 600]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "held", "aligned_in", "known", "noted"),
+    [
+        ("fr", None, "fr", "fr", False),
+        (None, "fr", "fr", "fr", False),
+        ("fr", "fr", "fr", "fr", False),
+        ("fr", "und", "fr", "fr", False),
+        (None, None, "en", None, True),
+    ],
+    ids=["given", "from-the-transcript", "both", "given-for-a-mixed-one", "neither"],
+)
+def test_an_item_is_aligned_in_the_language_given_else_in_its_transcripts(
+    given: str | None, held: str | None, aligned_in: str, known: str | None, noted: bool
+) -> None:
+    """The result holds a language somebody named or detected; with neither, English is assumed and a note says so."""
+    seen: list[str] = []
+
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
+        seen.append(code)
+        return region.text, _words_of(region.text)
+
+    result = _serve(fx.segment("a b", (0, fx.NS)), place=place, language=given, spoken=held)
+    assert seen == [aligned_in]
+    assert result["outputs"]["transcript"].get("language") == known
+    assert result.get("notes", []) == (
+        [{"backend": "toy", "language_from": "assumed", "languages": ["en"]}] if noted else []
+    )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("held", ["und", "ja"])
+def test_a_transcript_with_no_text_is_refused_for_that_and_not_for_its_language(held: str) -> None:
+    """A recording without speech has nothing to align, whatever language was heard in it."""
+    item = fx.item("a", fx.tone())
+    item["inputs"]["transcript"] = {**fx.transcript(), "format": "transcript@3.1", "language": held}
+    [result] = mms.handle(mms.load({"stub": True}), [item], {"language": None})
+    assert "no segment to place" in str(result["error"])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "held", "says"),
+    [
+        (None, "und", "this recording's could not be told: the speech recognition was not sure of one, or heard"),
+        (None, "ja", "takes language ['en', 'fr'], and the transcript is in 'ja'"),
+        ("en", "fr", "was given language='en', and the transcript is in language 'fr'"),
+    ],
+    ids=["undetermined", "not-taken", "contradicted"],
+)
+def test_an_item_that_would_be_aligned_in_a_wrong_language_is_refused(given: str | None, held: str, says: str) -> None:
+    """The fault is the item's own, and nothing is placed."""
+
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
+        raise AssertionError("placed")
+
+    result = _serve(fx.segment("a b", (0, fx.NS)), place=place, language=given, spoken=held)
+    assert isinstance(result["error"], ContentFault) and says in str(result["error"])

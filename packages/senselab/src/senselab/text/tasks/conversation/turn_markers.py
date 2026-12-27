@@ -11,7 +11,7 @@ from senselab.labels.tasks import _table
 from senselab.signal.tasks import series
 from senselab.text.tasks.conversation.contributions import Contribution, contributions, read, spans_of
 from senselab.text.tasks.conversation.lexicon import Lexicon, count, starts, tokens_of
-from senselab.text.tasks.conversation.settings import DATA_SOURCES, LexiconParams
+from senselab.text.tasks.conversation.settings import CONTENT, DATA_SOURCES, LexiconParams, lexicon_notes
 
 WORKER_MODULE = "senselab.text.tasks.conversation.turn_markers"
 NAN = float("nan")
@@ -39,6 +39,16 @@ OPENING = {
     "greeting": "greeting",
 }
 """Politeness strategies that count the utterances a cue opens, and the list `politeness_<name>` that holds it."""
+READS = (
+    *CONTENT,
+    "discourse_markers",
+    "hedges",
+    "pronouns_i",
+    "pronouns_we",
+    "pronouns_you",
+    *(f"politeness_{name}" for name in (*ANYWHERE, *AFTER_FIRST, *OPENING.values())),
+)
+"""The lists of the lexicon that the task reads."""
 PER_100_WORDS = ("discourse_markers", "hedges", "pronouns_i", "pronouns_we", "pronouns_you")
 
 
@@ -64,8 +74,8 @@ class TurnMarkers:
     without one. `by_speaker` has the rates per 100 words, the politeness counts and the mean alignment.
 
     Limits: the whole transcript is held in memory, so memory use grows with its length. The packaged word lists are for
-    English. A transcript carries no language, so one in another language is read with them without a warning; the param
-    `lexicon` replaces the lists.
+    English. A transcript that names no language is read as English, which the run says; one in another language is
+    refused until the param `lexicon` gives the lists.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}
@@ -166,4 +176,4 @@ def _work(inputs: Mapping[str, Any], params: TurnMarkersParams) -> dict[str, Any
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"markers", "by_speaker"}}` of wire forms per item, or its error."""
-    return series.run_items(items, params, TurnMarkersParams, _work)
+    return series.run_items(items, params, TurnMarkersParams, _work, lexicon_notes("text.turn_markers", *READS))

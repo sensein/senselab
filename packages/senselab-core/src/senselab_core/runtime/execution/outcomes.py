@@ -14,6 +14,7 @@ from senselab_core.runtime.execution.executor import (
     EntryAddress,
     FaultRecord,
     JobRef,
+    LanguageNote,
     ResultRef,
     Unplaced,
     ValueClocks,
@@ -32,6 +33,7 @@ from senselab_core.runtime.execution.portable import (
     PORT_CLOCKS,
     PORT_SPANS,
     JobCarry,
+    recorded_languages,
     recorded_notes,
     recorded_output,
     recorded_sections,
@@ -129,6 +131,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         recorded = recorded_sections(result.context)
         absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
         notes = tuple(Unplaced.model_validate(n) for n in recorded_notes(result.context))
+        languages = [LanguageNote.model_validate(n) for n in recorded_languages(result.context)]
     except ValueError as err:
         return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
     summary = dict(result.outputs)
@@ -152,6 +155,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         },
         absent=absent,
         notes=notes,
+        language=languages[0] if languages else None,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
         element_spans_ns={

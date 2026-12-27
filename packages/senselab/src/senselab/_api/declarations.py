@@ -1,9 +1,10 @@
 """The tasks shared by their backends, and the modules whose import declares the tasks and backends of the API."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 from senselab_core.kernel.declare import WHOLE_KEY, InputsAgree, ParamsOrdered, TaskParams, task
+from senselab_core.kernel.languages import short_code
 from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
 
@@ -116,9 +117,14 @@ _PROFILE = (SLICE_SOURCE,)
 
 
 class SpeechToTextParams(TaskParams):
-    """Params of `audio.speech_to_text`: `language` an ISO 639-1 code (None: detect), `timestamps` the finest level."""
+    """Params of `audio.speech_to_text`: `language` an ISO 639-1 code (None: detect), `timestamps` the finest level.
 
-    language: str | None = None
+    The transcript holds the language, given or detected, or `und` when it could not be told or parts of the recording
+    are in different ones.
+    A model that cannot detect one leaves it out.
+    """
+
+    language: Annotated[str, AfterValidator(short_code)] | None = None
     timestamps: Literal["word", "segment", "none"] = "word"
 
 
@@ -132,9 +138,13 @@ class SpeechToText:
 
 
 class AlignParams(TaskParams):
-    """Params of `audio.align`: `language`, an ISO 639-1 code; none is English."""
+    """Params of `audio.align`: `language`, an ISO 639-1 code; none is the transcript's.
 
-    language: str | None = None
+    When neither names one, English is assumed, which the run says. A recording whose transcript is in another language
+    than the one given, undetermined, or in one the backend does not take, is refused.
+    """
+
+    language: Annotated[str, AfterValidator(short_code)] | None = None
 
 
 @task(
