@@ -526,7 +526,8 @@ ABOUT: dict[str, About] = {
             "faces": Output(
                 measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
                 "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
-                units=f"{_NS} on the video's clock; shares of the tile's sides and scores without a unit.",
+                units=f"{_NS} on the video's clock; shares of the tile's sides and scores without a unit; "
+                "`face_height_px` in pixels of the picture the model saw.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
                 columns={"sface": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
@@ -545,11 +546,14 @@ ABOUT: dict[str, About] = {
             "The vectors identify people, also ones who did not agree to it. Keep and share them as you do the video.",
             "How often two people are taken for one, or one for two, was not tested here, on adults or on children. "
             "Relatives look alike: they can end in one group, and nothing says so.",
-            "Every face found is embedded, whatever its size and turn; small, turned and blurred ones tell people "
-            "apart less well. Leave them out by the columns of `faces`.",
-            "By its card the detector finds faces of about 10 to 300 pixels in the reduced frames: with a tile 960 "
-            "pixels wide, a face that takes a third of its width or more can be missed. A smaller `tile_width` finds "
-            "those, and misses more small ones.",
+            "Every face found is embedded, whatever its size and turn. Vectors of small, cut, turned or blurred faces "
+            "can look like another person's. One portrait against itself at 160 pixels high had a cosine of 0.94 at 80 "
+            "pixels, 0.78 at 40 and 0.62 at 30, and of 0.57 to 0.65 with half of the face cut off: an example, not a "
+            "limit to use. `face_height_px` has the height the model saw; a box that reaches past the tile, below 0 or "
+            "above 1, is that of a cut face.",
+            "Very small and very large faces are missed or placed badly. In a square picture of 960 pixels, faces of "
+            "one portrait were found from 30 to 800 pixels high, none at 10 or 20; at 800 the box was 30 % too low. A "
+            "smaller `tile_width` is better for large faces, and misses more small ones.",
             "A face on a poster, a screen or a photograph in the room is a face.",
             "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
             "go by the longer side, so theirs can be another face.",

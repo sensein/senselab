@@ -52,9 +52,16 @@ PAIR, SHORT, ALONE = (640, 360), 15, 5
 CLOSE = 1e-5
 """How far a score and a component of an embedding may be from 1.x's: the rounding of its float32."""
 SIDE = 960
-"""The width and height of the frames from far to close, which nothing scales."""
-HEIGHTS = (10, 20, 30, 40, 80, 160, 240, 320, 400, 480, 640, 800)
-"""The height in pixels of the face in each of them; the portrait's own is about 115, so the largest are enlarged."""
+"""The width and height of a square picture that nothing scales."""
+SIZES = {
+    "square": ((SIDE, SIDE), (10, 20, 30, 40, 80, 160, 240, 320, 400, 480, 640, 800), 160),
+    "upright": ((1080, 1920), (30, 45, 60, 80, 120, 200, 400, 600, 800, 1000, 1200, 1500), 200),
+}
+"""The width and height of a picture, the heights in its pixels of the face in each frame, and that of the face the
+others are compared with. The portrait's own is about 115, so the larger ones are enlarged."""
+WIDTHS = (960, 640, 540, 480, 320, 240)
+"""The values of `tile_width` they are looked at with: the packaged one, and smaller ones. An upright picture has the
+longer side 960 at 540."""
 CUT = tuple((height, percent) for height in (80, 160, 400) for percent in (0, 25, 50, 75))
 """The height of a face, and how many percent of its width the left edge of the frame cuts off."""
 NARROW = 0.8
@@ -185,40 +192,47 @@ def test_each_tile_has_its_face_and_the_camera_that_is_off_none(
         assert (held[f"{name}_x"][shown] > held["face_x"][shown]).all()
         assert (held[f"{name}_x"][shown] < (held["face_x"] + held["face_width"])[shown]).all()
     assert (held["right_eye_x"] < held["left_eye_x"])[shown].all()
-    vectors = embeddings.vectors[shown]
-    numpy.testing.assert_allclose(numpy.linalg.norm(vectors, axis=1), 1.0, atol=1e-6)
-    print("least cosine between two frames of one tile:", float((vectors @ vectors.T)[: OFF // 2, : OFF // 2].min()))
+    numpy.testing.assert_allclose(numpy.linalg.norm(embeddings.vectors[shown], axis=1), 1.0, atol=1e-6)
+    first, mirrored = (embeddings.vectors[shown & (faces.label == tile)] for tile in ("T0", "T1"))
+    print("least cosine of one face up to 7 pixels aside:", float((first @ first.T).min()))
+    print("least cosine of that face and its mirror image:", float((first @ mirrored.T).min()))
 
 
 @pytest.mark.env
+@pytest.mark.parametrize("shape", SIZES)
 def test_faces_from_far_to_close(
-    real_worker: RealWorkers, draw: Callable[..., Path], record_property: Callable[[str, object], None]
+    shape: str,
+    real_worker: RealWorkers,
+    draw: Callable[..., Path],
+    record_property: Callable[[str, object], None],
 ) -> None:
-    """What is found at each height and `tile_width`, and how alike it is to the face of 160, is printed.
+    """What is found at each height and `tile_width`, and how alike it is to one face, is printed.
 
-    The detector's card gives 10 to 300 pixels: at the packaged width the faces from 80 to 240 are found.
+    Faces that are neither small nor close, 80 to 400 pixels, are found at the packaged width.
     """
-    path = draw((SIDE, SIDE), [f"{height}:{SIDE // 2}:{SIDE // 2}" for height in HEIGHTS])
+    (across, down), heights, like = SIZES[shape]
+    path = draw((across, down), [f"{height}:{across // 2}:{down // 2}" for height in heights])
     table: dict[int, list[dict[str, float]]] = {}
     for width in WIDTHS:
-        faces, embeddings = _found(real_worker, path, len(HEIGHTS), [(0, 0, SIDE, SIDE)], tile_width=width)
+        faces, embeddings = _found(real_worker, path, len(heights), [(0, 0, across, down)], tile_width=width)
         held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
-        first = [int(numpy.flatnonzero(frame == i)[0]) for i in range(len(HEIGHTS))]
+        first = [int(numpy.flatnonzero(frame == i)[0]) for i in range(len(heights))]
         if width == packaged_settings().tile_width:
-            usual = embeddings.vectors[first[HEIGHTS.index(160)]]
+            usual = embeddings.vectors[first[heights.index(like)]]
         table[width] = [
             {
                 "drawn": height,
+                "seen": round(float(held["face_height_px"][row]), 1),
+                "of_drawn": round(float(held["face_height"][row] * down / height), 2),
                 "faces": int(held["n_faces"][row]),
-                "height": round(float(held["face_height"][row] * SIDE), 1),
                 "score": round(float(held["face_score"][row]), 3),
                 "cosine": round(float(embeddings.vectors[row] @ usual), 3),
             }
-            for height, row in zip(HEIGHTS, first, strict=True)
+            for height, row in zip(heights, first, strict=True)
         ]
-        print(f"tile_width {width}:", *table[width], sep="\n")
-    record_property("faces_by_width_and_height", str(table))
-    assert all(row["faces"] == 1 for row in table[WIDTHS[0]] if 80 <= row["drawn"] <= 240)
+        print(f"{shape}, tile_width {width}:", *table[width], sep="\n")
+    record_property(f"faces_by_width_and_height_{shape}", str(table))
+    assert all(row["faces"] == 1 for row in table[WIDTHS[0]] if 80 <= row["drawn"] <= 400)
 
 
 @pytest.mark.env
@@ -235,10 +249,17 @@ def test_a_face_that_the_edge_cuts_is_measured(
         row = int(numpy.flatnonzero(frame == i)[0])
         whole = int(numpy.flatnonzero(frame == i - i % 4)[0])
         cosine = float(embeddings.vectors[row] @ embeddings.vectors[whole])
-        table[height, percent] = (int(held["n_faces"][row]), round(float(held["face_score"][row]), 3), round(cosine, 3))
+        left = float(held["face_x"][row] * SIDE)
+        seen = {"faces": held["n_faces"][row], "score": held["face_score"][row], "cosine": cosine}
+        seen |= {"left": left, "right": left + held["face_width"][row] * SIDE, "seen": held["face_height_px"][row]}
+        table[height, percent] = {name: round(float(value), 3) for name, value in seen.items()}
     record_property("cut_faces", str(table))
-    print("(height, percent cut): faces, score, cosine with the whole one:", *table.items(), sep="\n")
-    assert table[80, 0][0] == table[160, 0][0] == 1
+    print(
+        "(height, percent cut): the face, its cosine with the whole one, and its box in pixels:",
+        *table.items(),
+        sep="\n",
+    )
+    assert table[80, 0]["faces"] == table[160, 0]["faces"] == 1
 
 
 @pytest.mark.env

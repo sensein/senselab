@@ -31,14 +31,13 @@ SIZE = 128  # invariant: the components of an SFace embedding
 _BOX = ("face_x", "face_y", "face_width", "face_height")
 _POINTS = ("right_eye", "left_eye", "nose", "mouth_right", "mouth_left")
 """The detector's five points in its order, right and left being the person's."""
-COLUMNS = dict.fromkeys(
-    (
-        *("face_present", "n_faces", "face", "face_score"),
-        *_BOX,
-        *(f"{point}_{axis}" for point in _POINTS for axis in "xy"),
-    ),
-    "1",
-)
+SEEN = "face_height_px"
+"""The column with the height of the face in the picture the model saw."""
+COLUMNS = {
+    **dict.fromkeys(("face_present", "n_faces", "face", "face_score", *_BOX), "1"),
+    SEEN: "px",
+    **dict.fromkeys((f"{point}_{axis}" for point in _POINTS for axis in "xy"), "1"),
+}
 """The columns of `faces` and their units."""
 OUTPUTS = ("faces", "embeddings")
 NO_FACE, TOO_SMALL = "no-face", "too-small"
@@ -146,10 +145,11 @@ def rows_of(faces: Sequence[Face], shape: Sequence[int], face: str) -> tuple[lis
     ordered = sorted(faces, key=lambda f: -float(f.placed[2]) * float(f.placed[3]))
     taken = ordered if face == ALL else ordered[:1]
     sides = numpy.tile([shape[1], shape[0]], len(_BOX) // 2 + len(_POINTS))
-    rows = [
-        [1.0, float(len(faces)), float(rank), f.score, *(f.placed.astype(numpy.float64) / sides).tolist()]
-        for rank, f in enumerate(taken)
-    ]
+    rows = []
+    for rank, found in enumerate(taken):
+        shares = (found.placed.astype(numpy.float64) / sides).tolist()
+        box, points = shares[: len(_BOX)], shares[len(_BOX) :]
+        rows.append([1.0, float(len(faces)), float(rank), found.score, *box, float(found.placed[3]), *points])
     return rows, taken
 
 

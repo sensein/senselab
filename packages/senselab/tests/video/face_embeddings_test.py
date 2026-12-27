@@ -92,6 +92,7 @@ def test_two_faces_in_one_tile_are_two_rows_with_their_own_vectors() -> None:
     assert (faces.start_ns // STEP).tolist() == [0, 0, 1, 2, 2]
     assert _column(faces, "face") == [0, 1, 0, 0, 1] and _column(faces, "n_faces") == [2, 2, 1, 2, 2]
     assert _column(faces, "face_width") == [6 / 16, 3 / 16, 6 / 16, 6 / 16, 3 / 16]
+    assert _column(faces, "face_height_px") == [8, 4, 8, 8, 4]
     numpy.testing.assert_allclose(embeddings.vectors[:, :2], [[0.6, 0.8]] * 5, rtol=1e-6)
     assert embeddings.missing == (None,) * 5 and embeddings.space == SPACE
 

@@ -33,11 +33,16 @@ class FaceEmbeddings:
     The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face`, the rank of this one by
     the area of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
     `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right and left being the person's, as shares of the
-    tile's sides. The rank is not a person: two people who change size change rank.
-    `video.facial_affect` and `video.face_landmarks` rank by the longer side, so their largest face can be another one.
+    tile's sides; and `face_height_px`, the height of the face in the picture the model saw, in pixels. A face that the
+    edge of its tile cuts can have a box that reaches past it, below 0 or above 1. The rank is not a person: two people
+    who change size change rank. `video.facial_affect` and `video.face_landmarks` rank by the longer side, so their
+    largest face can be another one.
 
-    There is no smallest size and no largest turn of the head: every face found is embedded. Vectors of small, turned or
-    blurred faces tell people apart less well. The box and the points are there to leave such faces out.
+    There is no smallest size and no largest turn of the head: every face found is embedded, and its row says how large
+    it was and where. Vectors of small, cut, turned or blurred faces are less like others of the same person, and can
+    look like another person's. Measured on one portrait against itself at 160 pixels high: the cosine was 0.94 at 80
+    pixels, 0.78 at 40 and 0.62 at 30, and 0.57 to 0.65 for faces of 80 to 400 pixels with half cut off against the
+    whole face. This is an example, not a limit to use.
 
     A face is any that the detector takes for one, also on a poster, a screen or a photograph in the room. A person is
     not a tile: several can be in one, and one can be in two.
@@ -45,9 +50,10 @@ class FaceEmbeddings:
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A box that is not inside the frame is refused.
 
-    Limit: by its card the detector finds faces of about 10 to 300 pixels, counted after the widest tile is reduced to
-    the backend's `tile_width` (960). So a face that takes a third of such a tile's width or more can be missed. A
-    smaller `tile_width` finds those, and misses more small ones.
+    Limit: very small and very large faces are missed or placed badly. The widest tile is read at the backend's
+    `tile_width` (960). Of one portrait in a square picture of that size, faces of 30 to 800 pixels high were found,
+    none of 10 or 20; above 480 the score fell, and at 800 the box was 30 % too low. A smaller `tile_width` is better
+    for large faces, and misses more small ones.
 
     Limit: how often two people are taken for one, or one for two, was not tested here. Nothing is known for children,
     or for relatives, whose faces are alike: do not take two vectors close to each other for proof of one person.
