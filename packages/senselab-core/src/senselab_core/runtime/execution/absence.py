@@ -1,12 +1,12 @@
 """`Absent` at the runtime's edges: the cause vocabulary, pydra's `Absent`, and the classes a job's outputs hold.
 
 `check_cause` refuses a cause outside `data/absent_causes.yaml` where an absence enters the runtime (a backend's
-output, a pydra `Absent`). `to_pydra` and `from_pydra` map a kernel `Absent` to pydra's, whose free-text cause is
-`<class>:<cause>`. `absences_in` finds every absence in a job's outputs and `classes_in` their classes, which the
-job's recorded context notes so that an environment absence is not served. `check_accepted` refuses an absence inside a
-value read for a port that does not accept one, which pydra, reading references, does not see, and `absent_read`
-gives an accepted `Absent` as the value a job reads. `refuse_absent_nodes` refuses a node pydra found absent as a
-whole.
+output, a pydra `Absent`), and `check_rows` that of a row of `EmbeddingRows`. `to_pydra` and `from_pydra` map a kernel
+`Absent` to pydra's, whose free-text cause is `<class>:<cause>`. `absences_in` finds every absence in a job's outputs
+and `classes_in` their classes, which the job's recorded context notes so that an environment absence is not served.
+`check_accepted` refuses an absence inside a value read for a port that does not accept one, which pydra, reading
+references, does not see, and `absent_read` gives an accepted `Absent` as the value a job reads. `refuse_absent_nodes`
+refuses a node pydra found absent as a whole.
 """
 
 from collections.abc import Iterator, Mapping
@@ -22,6 +22,7 @@ from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
 from senselab_core.kernel.identity import IdentityPolicy
+from senselab_core.kernel.results import EmbeddingRows
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.execution.executor import AbsentRead, Producer
 from senselab_core.runtime.storage import load_policy_values
@@ -92,6 +93,18 @@ def check_cause(absent: Absent) -> Absent:
     if absent.cause not in vocabulary().of(absent.cause_class):
         raise _unknown(f"{absent.cause!r} is not a {absent.cause_class} cause")
     return absent
+
+
+def check_rows(value: object) -> None:
+    """Return when the rows without an embedding of `value`, or of each member of a list, have content causes.
+
+    Raises:
+        UnknownCause: naming the cause and the vocabulary.
+    """
+    for held in value if isinstance(value, list) else [value]:
+        if isinstance(held, EmbeddingRows):
+            for cause in sorted({cause for cause in held.missing if cause is not None}):
+                check_cause(Absent(cause_class="content", cause=cause))
 
 
 def to_pydra(absent: Absent) -> PydraAbsent:

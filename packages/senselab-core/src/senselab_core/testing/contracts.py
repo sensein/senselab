@@ -61,7 +61,16 @@ from senselab_core.kernel.declare import (
     list_item,
 )
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
-from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, TranscriptNode, Trials
+from senselab_core.kernel.results import (
+    Embedding,
+    EmbeddingRows,
+    Events,
+    Intervals,
+    TextSpans,
+    Transcript,
+    TranscriptNode,
+    Trials,
+)
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -336,6 +345,13 @@ def _embeddings(item: str, port: str) -> list[object]:
     return [_embedding(item, f"{port}{i}") for i in range(3)]
 
 
+def _embedded(item: str, port: str) -> list[object]:
+    """Return the wire forms of an embedding and of two as rows, one direction each, with a third row missing."""
+    one, *others = (_embedding(item, f"{port}{i}") for i in range(3))
+    vectors = numpy.array([*(e["vector"] for e in others), numpy.full(8, numpy.nan)], dtype=numpy.float32)
+    return [one, wire_form(EmbeddingRows(vectors=vectors, missing=(None, None, "too-short"), space=one["space"]))]
+
+
 def _timed(item: str, port: str) -> list[object]:
     """Return the wire forms of two results of times, one per turn of `_intervals`."""
     return [_intervals(item, f"{port}0"), _intervals(item, f"{port}1")]
@@ -354,6 +370,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Events": _events,
     "Embedding": _embedding,
     "list[Embedding]": _embeddings,
+    "list[Embedded]": _embedded,
     "list[Timed]": _timed,
     "list[Intervals]": _timed,
     "Trials": _trials,

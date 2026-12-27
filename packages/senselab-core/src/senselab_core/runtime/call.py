@@ -64,7 +64,7 @@ from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 from senselab_core.runtime.compare import RunConfigFile, Thresholds
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.absence import ABSENT_FORMAT
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT, UnknownCause, check_rows
 from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.hardware import HardwareInfo, probe_hardware, with_visible
 from senselab_core.runtime.identity_policies import config_policy
@@ -656,7 +656,8 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
     gather of its members.
 
     Raises:
-        InputMismatch: a value is not of the port's type, or a `list[T]` port is given no list or an empty one.
+        InputMismatch: a value is not of the port's type or has a row with an unknown cause, or a `list[T]` port is
+            given no list or an empty one.
         InputUnreadable: a path's file cannot be read or decoded by its port type's reader, for any cause, a wire
             mapping is not what its port takes, or a clip's root is not the one recorded for its span (`clips`).
     """
@@ -678,6 +679,10 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
     wanted = kernel_types().get(port_type)
     if wanted is not None and not isinstance(value, wanted | Absent):
         raise InputMismatch(f"input {port!r} takes a value of type {port_type}, got {type(value).__name__}")
+    try:
+        check_rows(value)
+    except UnknownCause as err:
+        raise InputMismatch(f"input {port!r}: {err}") from err
     if isinstance(value, Video) and value.span is not None:
         span = (value.span.start_ns, value.span.end_ns)
         if value.frames_root is None or not clips.recorded(value.stamp.content, span, value.frames_root):

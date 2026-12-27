@@ -84,7 +84,8 @@ def _grid_of(rule: Rule) -> Grid | FrameGrid:
 
 EXACT_UNDER_CLOSE = {
     "embedding@1",
-    "embedding-groups@1",
+    "embedding-groups@2",
+    "embedding-rows@1",
     "layer-embeddings@1",
     "trials@1",
     "metric@2",

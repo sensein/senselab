@@ -217,11 +217,13 @@ ABOUT: dict[str, About] = {
                 units="`label` is P0, P1, ... in order of first appearance; `similarity`, `second_similarity` and "
                 "those of `may_be_one` are mean cosine similarities, from -1 to 1. `lowest_similarity`, one per group, "
                 "is the lowest cosine between two of its members.",
-                resolution="One row per embedding. In a call, in the order of your list. In a pipeline that groups "
-                "over records, in the order of the record ids sorted as text, `visit10` before `visit2`, and within a "
-                "recording in the order of its clips. A row does not name its recording or time; "
-                "`print(results.lineage('groups', 'f1'))` lists where each embedding of group `f1` came from, in the "
-                "order of the rows.",
+                resolution="One row per embedding. `source` is the place of its value in the list, from 0, and `row` "
+                "its row in that value, always 0 for an `Embedding`; rows of `EmbeddingRows` that hold no embedding "
+                "are not listed. In a pipeline that groups over records with one value each, `family.records[source]` "
+                "is the recording: the records are in the order of their ids sorted as text, `visit10` before "
+                "`visit2`. With several embeddings per recording as single values, `source` counts them recording by "
+                "recording, in the order of the clips. `print(results.lineage('groups', 'f1'))` lists where each value "
+                "of group `f1` came from.",
             )
         },
         use="Finding which embeddings are like each other, such as those of one person, and which are in no "

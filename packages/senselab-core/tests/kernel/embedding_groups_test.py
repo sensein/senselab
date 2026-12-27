@@ -32,6 +32,8 @@ def _groups(**changes: object) -> EmbeddingGroups:
         "lowest_similarity": [0.8, NAN],
         "may_be_one": (PAIR,),
         "may_be_one_count": 1,
+        "source": [0, 0, 2, 3, 3],
+        "row": [0, 4, 1, 0, 1],
     }
     return EmbeddingGroups.model_validate(fields | changes)
 
@@ -41,10 +43,29 @@ def test_groups_round_trip_and_hold_no_vector() -> None:
     """The value survives the wire, missing similarities and labels included, and has no field for an embedding."""
     held = _groups()
     wire = wire_form(held)
-    assert wire["format"] == "embedding-groups@1.0"
+    assert wire["format"] == "embedding-groups@2.0"
     assert cast(EmbeddingGroups, from_wire_form(wire)) == held
     assert holds_content({"g": wire})
     assert not {"vector", "vectors", "embedding"} & set(wire)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"source": [0, 0, 2, 3]},
+        {"row": [0, 4, 1, 0]},
+        {"row": [-1, 4, 1, 0, 1]},
+        {"source": [0, 0, 3, 2, 2]},
+        {"row": [0, 0, 1, 0, 1]},
+        {"row": [0.0, 4.0, 1.0, 0.0, 1.0]},
+        {"source": None},
+    ],
+)
+def test_each_row_names_one_embedding_in_the_order_given(changes: dict[str, object]) -> None:
+    """`source` and `row` are given for every row, and no two rows name the same embedding or go back."""
+    with pytest.raises(ValidationError):
+        _groups(**changes)
 
 
 @pytest.mark.logic
@@ -187,6 +208,8 @@ def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
             **{name: getattr(_groups(), name) for name in ("space", "same_from", "different_below")},
             **{name: (None,) for name in ("reason", "nearest", "second_nearest")},
             **{name: [NAN] for name in ("similarity", "second_similarity", "lowest_similarity")},
+            "source": [0],
+            "row": [0],
             "label": ("P0",),
             "status": ("grouped",),
             "clustered": 1,
@@ -235,6 +258,8 @@ def test_the_text_of_many_groups_is_short() -> None:
             "space": "s",
             "same_from": 0.4,
             "different_below": 0.3,
+            "source": range(count + 1),
+            "row": [0] * (count + 1),
             "label": of_two,
             "status": ["grouped"] * (count + 1),
             "reason": [None] * (count + 1),

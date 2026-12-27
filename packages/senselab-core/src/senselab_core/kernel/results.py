@@ -33,6 +33,13 @@ def _finite_vector(v: object) -> numpy.ndarray:
     return require_finite(a, "an embedding")
 
 
+def _embedding_rows(v: object) -> numpy.ndarray:
+    a = as_numeric_array(v, 2)
+    if a.shape[1] == 0:
+        raise ValueError("an embedding is a non-empty vector")
+    return require_finite(a, "embedding rows", nan_is_missing=True)
+
+
 def _finite_stack(v: object) -> numpy.ndarray:
     a = as_numeric_array(v, 3)
     if 0 in a.shape:
@@ -106,6 +113,67 @@ class Embedding(Formatted):
         ArrayForm(("number",), 1, None, "The embedding's finite components."),
     ]
     space: NonEmptyStr
+
+    @property
+    def vectors(self) -> numpy.ndarray:
+        """The embedding as the one row of a matrix."""
+        row: numpy.ndarray = self.vector[numpy.newaxis]
+        return row
+
+    @property
+    def missing(self) -> tuple[None]:
+        """The one row is not missing."""
+        return (None,)
+
+
+class EmbeddingRows(Formatted):
+    """Embeddings in one `space`, a row of `vectors` for each thing embedded, such as each face of a video.
+
+    A thing without an embedding keeps its row: `missing` has a cause for it, one a content `Absent` may have, and
+    its vector is NaN throughout. `missing` is None for every other row. There may be no rows.
+    """
+
+    format: FormatTag = "embedding-rows@1.0"
+
+    vectors: Annotated[
+        numpy.ndarray,
+        BeforeValidator(_embedding_rows),
+        ArrayForm(("number",), 2, None, "One embedding per row; a row of NaN is a missing one."),
+    ]
+    missing: tuple[NonEmptyStr | None, ...]
+    space: NonEmptyStr
+
+    @model_validator(mode="after")
+    def _check_missing(self) -> "EmbeddingRows":
+        if len(self.missing) != len(self.vectors):
+            raise ValueError(f"missing has {len(self.missing)} entries for {len(self.vectors)} rows")
+        nan = numpy.isnan(self.vectors)
+        for i, (some, every, cause) in enumerate(zip(nan.any(axis=1), nan.all(axis=1), self.missing, strict=True)):
+            if some != every:
+                raise ValueError(f"row {i} has some components and lacks others")
+            if every != (cause is not None):
+                raise ValueError(f"row {i} {'has no' if every else 'has an'} embedding and the cause {cause!r}")
+        return self
+
+
+@runtime_checkable
+class Embedded(Protocol):
+    """One or more embeddings of one space, which `signal.group_embeddings` reads: `Embedding` and `EmbeddingRows`."""
+
+    @property
+    def vectors(self) -> numpy.ndarray:
+        """One embedding per row, NaN throughout where there is none."""
+        ...
+
+    @property
+    def missing(self) -> tuple[str | None, ...]:
+        """Why each row has no embedding; None for one that has."""
+        ...
+
+    @property
+    def space(self) -> str:
+        """The space of the embeddings."""
+        ...
 
 
 class LayerEmbeddings(Formatted):

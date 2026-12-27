@@ -100,11 +100,11 @@
         "senselab.signal.tasks.crop": "c186a4b071d311919656f91c80ddb6831b2c8f8c1735d69f40ceda8146b54e64",
         "senselab.signal.tasks.crop_pyav_backend": "f0b0bad92d51e56059940fb4cde7626fd9f302cf0db3e927aedee1f8845e39dc",
         "senselab.signal.tasks.crop_video": "bb11a91a53c3e2aa884c20fe758700662e957f1706dd7ee716f9c59f5bd7ef5e",
-        "senselab.signal.tasks.embedding_checks": "e8e62c406582e6cedda0502e7372618e5dc2ed15f893e80ce01fdc7703d20843",
+        "senselab.signal.tasks.embedding_checks": "e736ec3f28cf8f584825df9c8f49c924bb965ce7bb6b3cac21b662ccec22c070",
         "senselab.signal.tasks.envelope": "c50205602787bcdd6925f9bff6b8ee74ee451094097e8dca7c29fb394f3ff78d",
         "senselab.signal.tasks.filter": "3b6d8f3cb8508e200bee05099a760e97561f25e69bbfb1c44dfd71d88ea2ad4e",
         "senselab.signal.tasks.floor": "472c36456c2a22626c6dbd423e5072b741eace1177491639b7438dd19a1ea1af",
-        "senselab.signal.tasks.group_embeddings": "1e33eaf7120eb4e7a1ebe4c1ae24bf7c32b2eb5f21caba09cc6c8c889eeb7b45",
+        "senselab.signal.tasks.group_embeddings": "3f81ab6eded56aae58bbd4bb6fe6e6ada8b361fd31c9aaa7e95f2bfc7ce43112",
         "senselab.signal.tasks.impute": "ec6be7261cf69024a97083bd206c7e518573e6f889b48f342e31329b5baf2382",
         "senselab.signal.tasks.mask_by_label": "e5d8a1e2b19320a5acf55235bb90f3c19fbf28240f66005bdcbfedb5b55bc978",
         "senselab.signal.tasks.merge_windows": "b41e426db66430901f6108aed8887458cccc5f8d59274b29bc086ee8615edc6f",
@@ -240,9 +240,9 @@
         "senselab_core.kernel.absent": "5e3ea1a0d2d1e666e82af258eb41dd908024ab85905f20e2ab08c8ae3f237037",
         "senselab_core.kernel.content": "ef9249d16234002edcc7a18100582b67d2a67efcbd99be890ca69d79b4827dd3",
         "senselab_core.kernel.dataset_profile": "dbaa65f57a04d4e8ab3729abc8bb4b446b57fc0bf7ce74a36989fe66ebc7a007",
-        "senselab_core.kernel.declare": "e4f4708977b15ad640e4c66224874c15dba277f15bc89a3e92efa87b7c93f166",
-        "senselab_core.kernel.embedding_groups": "e787a1e3f5d9fc324c6be2aaef0e2c38af54e716a07f9129d20fbc4ef4650d07",
-        "senselab_core.kernel.embedding_purposes": "e6df2da38eb9cca4eaa72c0c1950b0a78756b077016d927b1a296c07ef998997",
+        "senselab_core.kernel.declare": "4d51aefa729f0c63785a0f992e64050387d267fdf10af9883cd367ff660c04a5",
+        "senselab_core.kernel.embedding_groups": "44c2251aed7e6d09b7d13bff5abbd32b4b653f46d197ac657224b97076608235",
+        "senselab_core.kernel.embedding_purposes": "365b2bf1abca0a2da31772fccc5a8cb438dd75876bb6b26e4eeb3259ffd1656a",
         "senselab_core.kernel.embedding_space": "452e06a0c83e3d86eb337b22f1b93ff553ca5b55e88b3e13161ce7f30a0c8e25",
         "senselab_core.kernel.formats": "aa5722c42cc31d43ca44250b9647c91155a096f07618fad45db2b19b771cf2fc",
         "senselab_core.kernel.graph": "2359d910510936efc6d7af17214d9bd3e95af3e7b9df9f8cc76a720b61bf8d30",
@@ -254,11 +254,11 @@
         "senselab_core.kernel.plan": "9588953af1068e782ea8f42afb8c80337d476b330fbe46ed16b69b19abcceef2",
         "senselab_core.kernel.prov": "b7b95324564999f3e754ea1146cfaedca10be5b17990016a9788c66c2ecd0f47",
         "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
-        "senselab_core.kernel.results": "1ed36749343486ec18b08f3ae9e285c84555888bee9557c7aebd6c866d516622",
+        "senselab_core.kernel.results": "ab107d3390b081861c85486daa6c83c8cd1520e6c59950d2cccf084dc20e66a2",
         "senselab_core.kernel.schemas": "a6f47b399bb5ce49e257da720611d438e26ee154824a5939b1a78f007a33df15",
         "senselab_core.kernel.signals": "d324d49869c6f81d6e01c23cbaf391e69f50b2f83c2af44068ddfd2c8db8e5a8",
         "senselab_core.kernel.time": "d9dd11f73b42245997d7e506d56fd0bbd81a0c8a221ec1cc7e486afc21853be0",
-        "senselab_core.kernel.wire": "e1b72911259efeaf12f4dd3d7a6a3aa65bcf6f6a5d7cb07c092402697f51b80b",
+        "senselab_core.kernel.wire": "3c938c4e1d32ff05633ff26faafe9b27b6b40272ab64cbcaa0cb04ecc48aa4b7",
         "senselab_core.runtime.audio_io": "413ee8b8739cfda9f3df1e8cdf0c76080fe6f4b2dc143e8f15b89163ba2984b7",
         "senselab_core.runtime.bep028": "e85a9691a954eb5615587c440eab2b7a2e0c09d538e47f31793b7252e5a1ec17",
         "senselab_core.runtime.calibration": "c6a9cc7512f50d2e6d9e66abd3e9c7d24198395b4b712aa6d98dab64e46e2dd6",
@@ -1929,7 +1929,7 @@
             ]
         },
         "signal.group_embeddings": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.embedding_checks",
                 "senselab.signal.tasks.group_embeddings",
@@ -1953,7 +1953,7 @@
             ]
         },
         "signal.group_embeddings/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.embedding_checks",
                 "senselab.signal.tasks.group_embeddings",

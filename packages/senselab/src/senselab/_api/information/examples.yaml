@@ -68,7 +68,9 @@ packaged_pipeline: |
   results = sl.run(batch, dataset)
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
 signal.group_embeddings: |
+  import numpy
   import senselab as sl
+  from senselab_core.kernel.results import EmbeddingRows
   from senselab_core.kernel.wire import from_wire_form
 
   task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
@@ -94,8 +96,8 @@ signal.group_embeddings: |
   pipeline.output(groups=grouped.out.groups)
   for family, groups in grouped_families(sl.run(pipeline, dataset)):
       print(family.value, groups)
-      for recording, label, reason in zip(family.records, groups.label, groups.reason, strict=True):
-          print(recording, label or reason)
+      for source, label, reason in zip(groups.source, groups.label, groups.reason, strict=True):
+          print(family.records[source], label or reason)
 
   # Recordings of several speakers: one embedding per turn.
   pipeline = sl.Pipeline("turns")
@@ -113,8 +115,19 @@ signal.group_embeddings: |
   for family, groups in grouped_families(results):
       extents = {recording: from_wire_form(results.outputs("extents")[recording]) for recording in family.records}
       starts = [(recording, start) for recording in family.records for start in extents[recording].start_ns]
-      for (recording, start), label, reason in zip(starts, groups.label, groups.reason, strict=True):
+      for source, label, reason in zip(groups.source, groups.label, groups.reason, strict=True):
+          recording, start = starts[source]
           print(recording, f"{start / 1e9:.1f} s", label or reason)
+
+  # Many embeddings per recording as one value, here made up: a row without one says why, and keeps its place.
+  gone = [numpy.nan, numpy.nan]
+  faces = {
+      "visit1": EmbeddingRows(vectors=[[1, 0], gone, [0, 1]], missing=(None, "too-small", None), space="mine"),
+      "visit2": EmbeddingRows(vectors=[[1, 0.1]], missing=(None,), space="mine"),
+  }
+  groups = sl.signal.GroupEmbeddings(band=(0.4, 0.6))(list(faces.values())).outputs["groups"]
+  for source, row, label in zip(groups.source, groups.row, groups.label, strict=True):
+      print(list(faces)[source], row, label)
 
   # Embeddings you already have, here those of an earlier run by record id: one call per family.
   earlier = sl.run(sl.audio.Embeddings(), dataset)

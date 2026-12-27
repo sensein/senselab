@@ -3262,7 +3262,7 @@ class signal:
         )(series)
 
     class GroupEmbeddings(ConfiguredTask):
-        """The configured, immutable task signal.group_embeddings v1 (transform): embeddings -> groups."""
+        """The configured, immutable task signal.group_embeddings v2 (transform): embeddings -> groups."""
 
         name = "signal.group_embeddings"
 

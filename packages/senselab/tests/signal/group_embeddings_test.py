@@ -2,7 +2,7 @@
 
 import itertools
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +11,10 @@ import pytest
 from senselab._api.call import ApiError
 from senselab._api.describe import describe
 from senselab.signal.tasks import group_embeddings as ge
+from senselab.signal.tasks.embedding_checks import rows_of
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
-from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import contract_cases
@@ -48,7 +49,7 @@ def _at(*degrees: float) -> list[Embedding]:
     return _embeddings(numpy.column_stack([numpy.cos(a), numpy.sin(a)]))
 
 
-def _group(embeddings: list[Embedding], **params: object) -> EmbeddingGroups:
+def _group(embeddings: Sequence[Embedded], **params: object) -> EmbeddingGroups:
     given = {"band": BAND, "min_group_fraction": 0.0, **params}
     return ge.group(embeddings, ge.GroupEmbeddingsParams.model_validate(given))
 
@@ -279,7 +280,7 @@ def test_a_group_shows_its_two_least_alike_members() -> None:
     assert held.label == ("P0",) * 8
     assert held.lowest_similarity[0] == pytest.approx(numpy.cos(numpy.radians(85)), abs=1e-6)
     assert "two members are less alike (0.09) than the first number of `band`" in str(held)
-    many = ge._units(_at(*[10] * ge.BLOCK, 0, 50))
+    many = ge._units(*rows_of(_at(*[10] * ge.BLOCK, 0, 50), "embeddings"))
     assert ge._lowest(many) == pytest.approx(numpy.cos(numpy.radians(50)), abs=1e-6)
 
 
@@ -331,6 +332,56 @@ def test_what_does_not_fit_is_refused_with_its_position() -> None:
     for bad in (_embeddings([[1, 0, 0]]), _embeddings([[1, 0]], "t"), _embeddings([[0, 0]])):
         with pytest.raises(ContentFault, match="embedding 2"):
             _group([*good, *bad])
+
+
+def _matrix(*rows: Embedding | str) -> EmbeddingRows:
+    """The rows as one value: an embedding, or the cause for which there is none."""
+    gone = numpy.full(2, numpy.nan, dtype=numpy.float32)
+    return EmbeddingRows(
+        vectors=numpy.array([gone if isinstance(r, str) else r.vector for r in rows]),
+        missing=tuple(r if isinstance(r, str) else None for r in rows),
+        space="s",
+    )
+
+
+@pytest.mark.logic
+def test_each_row_says_which_value_and_which_row_of_it_the_embedding_was() -> None:
+    """Rows without an embedding, and a value without any, are passed over and move no other."""
+    a, b, c, d, e = _at(90, 0, 10, 100, 1)
+    held = _group([_matrix("no-face", a, "too-small", b), _matrix("no-face"), c, _matrix(d, "too-small", e)])
+    assert held.source.tolist() == [0, 0, 2, 3, 3] and held.row.tolist() == [1, 3, 0, 0, 2]
+    assert held.label == ("P0", "P1", "P1", "P0", "P1")
+
+
+@pytest.mark.logic
+def test_embeddings_are_grouped_alike_one_by_one_and_as_rows() -> None:
+    """The type they come in changes only where each one is said to be."""
+    given = _embeddings(_vectors(0, [9, 6, 4], 0.6))
+    one_by_one = _group(given)
+    assert one_by_one.source.tolist() == list(range(19)) and one_by_one.row.tolist() == [0] * 19
+    rows = EmbeddingRows(vectors=numpy.array([e.vector for e in given]), missing=(None,) * 19, space="s")
+    together = _group([rows])
+    assert together.source.tolist() == [0] * 19 and together.row.tolist() == list(range(19))
+    place = {"source": one_by_one.source, "row": one_by_one.row}
+    assert together.model_copy(update=place) == one_by_one
+
+
+@pytest.mark.logic
+def test_values_without_any_embedding_are_refused_with_their_causes() -> None:
+    """The message counts the rows of each cause, or says that there are none."""
+    with pytest.raises(ContentFault, match=r"list of 2: every row is missing \(no-face 2, too-small 1\)"):
+        _group([_matrix("no-face", "too-small"), _matrix("no-face")])
+    with pytest.raises(ContentFault, match="list of 1: there are no rows"):
+        _group([EmbeddingRows(vectors=numpy.zeros((0, 2)), missing=(), space="s")])
+
+
+@pytest.mark.logic
+def test_a_row_that_does_not_fit_is_refused_with_its_value_and_row() -> None:
+    """A vector without a direction is named by both, and a value of another space by its place in the list."""
+    with pytest.raises(ContentFault, match="embedding 1, row 2"):
+        _group([*_at(0), _matrix("no-face", *_at(1), *_embeddings([[0, 0]]))])
+    with pytest.raises(ContentFault, match="embedding 1 of .* space 't'"):
+        _group([_matrix(*_at(0, 1, 2)), *_embeddings([[1, 0]], "t")])
 
 
 @pytest.mark.logic

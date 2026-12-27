@@ -9,7 +9,9 @@ from senselab_core.kernel._base import digest_of
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import (
     Annotation,
+    Embedded,
     Embedding,
+    EmbeddingRows,
     Events,
     Intervals,
     LayerEmbeddings,
@@ -71,6 +73,59 @@ def test_embedding_is_a_finite_vector_in_a_named_space() -> None:
             Embedding(vector=bad, space="s")
     with pytest.raises(ValidationError):
         Embedding(vector=numpy.ones(2), space="")
+
+
+def _rows(**changes: object) -> EmbeddingRows:
+    """Three rows of size 2, the second without an embedding."""
+    gone = [numpy.nan, numpy.nan]
+    fields: dict[str, object] = {
+        "vectors": numpy.array([[1, 0], gone, [0, 1]], dtype=numpy.float32),
+        "missing": (None, "too-small", None),
+        "space": "model@abc",
+    }
+    return EmbeddingRows.model_validate(fields | changes)
+
+
+@pytest.mark.logic
+def test_embedding_rows_keep_the_place_of_a_row_without_an_embedding() -> None:
+    """The rows stay float32 and in order, a missing one says why, and there may be no row at all."""
+    held = _rows()
+    assert held.format == "embedding-rows@1.0" and held.vectors.dtype == numpy.float32
+    assert not held.vectors.flags.writeable
+    assert cast(EmbeddingRows, from_wire_form(wire_form(held))) == held
+    assert digest_of(held) != digest_of(_rows(missing=(None, "too-short", None)))
+    none = _rows(vectors=numpy.zeros((0, 2), dtype=numpy.float32), missing=())
+    assert cast(EmbeddingRows, from_wire_form(wire_form(none))).vectors.shape == (0, 2)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"missing": (None, None, None)},
+        {"missing": (None, "too-small", "too-small")},
+        {"missing": (None, "too-small")},
+        {"missing": (None, "", None)},
+        {"vectors": [[1.0, 0.0], [numpy.nan, 1.0], [0.0, 1.0]]},
+        {"vectors": [[1.0, 0.0], [numpy.nan, numpy.nan], [numpy.inf, 1.0]]},
+        {"vectors": [1.0, numpy.nan, 1.0]},
+        {"vectors": numpy.zeros((0, 0)), "missing": ()},
+        {"space": ""},
+    ],
+)
+def test_embedding_rows_refuse_a_row_that_is_not_whole_or_not_explained(changes: dict[str, object]) -> None:
+    """A row is an embedding, or it is NaN throughout and `missing` names the cause: never both, and never neither."""
+    with pytest.raises(ValidationError):
+        _rows(**changes)
+
+
+@pytest.mark.logic
+def test_one_embedding_reads_as_one_row() -> None:
+    """What takes `Embedded` reads both types alike, and nothing else is one."""
+    one = Embedding(vector=[1.0, 2.0], space="s")
+    assert one.vectors.tolist() == [[1.0, 2.0]] and one.missing == (None,)
+    assert isinstance(one, Embedded) and isinstance(_rows(), Embedded) and not isinstance(_layers(), Embedded)
+    assert not {"vectors", "missing"} & set(wire_form(one))
 
 
 @pytest.mark.logic

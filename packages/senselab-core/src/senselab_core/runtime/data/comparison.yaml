@@ -54,13 +54,22 @@ types:
       format: exact
       vector: {close: embedding}
       space: exact
-  embedding-groups@1:
+  embedding-rows@1:
+    holds: vectors
+    fields:
+      format: exact
+      vectors: {close: embedding}
+      missing*: exact
+      space: exact
+  embedding-groups@2:
     holds: status*
     fields:
       format: exact
       space: exact
       same_from: exact
       different_below: exact
+      source: exact
+      row: exact
       label*: exact
       status*: exact
       reason*: exact
