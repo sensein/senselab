@@ -239,9 +239,11 @@ def test_each_reply_comes_back_under_the_name_its_question_was_given(monkeypatch
     vllm = SimpleNamespace(SamplingParams=SimpleNamespace, exceptions=SimpleNamespace(VLLMValidationError=ValueError))
     monkeypatch.setitem(sys.modules, "vllm", vllm)
     monkeypatch.setitem(sys.modules, "vllm.exceptions", vllm.exceptions)
-    monkeypatch.setattr(worker, "engine_request", lambda _processor, asked, _given: {"prompt": asked.content})
+    pillow = SimpleNamespace(Image=SimpleNamespace(fromarray=lambda picture: picture))
+    monkeypatch.setitem(sys.modules, "PIL", pillow)
+    processor = SimpleNamespace(apply_chat_template=lambda messages, **_: messages[0]["content"])
     engine = object.__new__(worker.GlimmerEngine)
-    engine.llm, engine.processor, engine.ends, engine.asked = TwoIds(), None, [1], []
+    engine.llm, engine.processor, engine.ends, engine.asked = TwoIds(), processor, [1], []
     given = GlimmerParams().request.model_dump()
 
     def ask(text: Any) -> str:  # noqa: ANN401 - stands for a question's content
