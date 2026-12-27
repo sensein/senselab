@@ -363,6 +363,22 @@ def test_closing_the_session_stops_the_server_its_worker_started(
 
 
 @pytest.mark.logic
+def test_a_call_after_a_killed_worker_starts_a_new_server(
+    served: Registry,  # noqa: ARG001 - the fixture's effect
+    tmp_path: Path,
+) -> None:
+    """The registry entry of a killed worker's server is not consumed: the next worker starts a server and answers."""
+    profile, store = _profile(tmp_path, "vllm"), tmp_path / "results"
+    with PoolSession(profile, tmp_path / "pool", store) as session:
+        call(_call(), profile=profile, session=session)
+        (killed,) = session.pool.substrate.handles
+        killed.process.kill()
+        killed.process.wait()
+        spans = _spans(call(_call_of(f"Again: {TEXT}"), profile=profile, session=session).outputs)
+    assert len(spans.start) == 1 and _starts(tmp_path) == 2
+
+
+@pytest.mark.logic
 def test_real_workers_close_and_the_next_start_stop_the_server(
     served: Registry,  # noqa: ARG001 - the fixture's effect
     tmp_path: Path,

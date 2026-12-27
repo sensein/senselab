@@ -2,11 +2,15 @@
 
 import errno
 import json
+import os
 import platform
+import subprocess
+import sys
 import threading
 import urllib.error
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -18,10 +22,19 @@ from lease_time_fixture import install
 from planted_objects_fixture import MIRROR_INDEX, identity_leaks
 from senselab_core.kernel.declare import BackendSpec, Env, ServerConfig
 from senselab_core.kernel.identity import Attestation, ModelRef, ResolvedModel
+from senselab_core.runtime import locks
+from senselab_core.runtime.clock import SystemClock
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.providers import Loader, Model, SenselabHost, SenselabWorker, own_resident_bytes
-from senselab_core.runtime.execution.services import ServiceEntry, ServiceRegistry, service_registry
+from senselab_core.runtime.execution.providers import (
+    Loader,
+    Model,
+    SenselabHost,
+    SenselabWorker,
+    own_resident_bytes,
+    server_of,
+)
+from senselab_core.runtime.execution.services import ServiceEntry, ServiceLease, ServiceRegistry, service_registry
 from senselab_core.runtime.hardware import host_token
 from senselab_core.runtime.locks import LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -29,6 +42,7 @@ from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import ServerRejected, ServiceUnavailable, StaleAttestation, chat, server_fault
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.vendor.pydra.engine.lease import HOLDER_FILE
 from syscall_faults_fixture import refuse_call
 
 pytestmark = pytest.mark.logic
@@ -122,29 +136,37 @@ def starts() -> Iterator[list[StandIn]]:
         server.stop()
 
 
+def _silent_entry(registry: ServiceRegistry, name: str) -> None:
+    """Leave the entry and the lease of a holder that names no process and beats no more."""
+    token = uuid.uuid4().hex
+    held = registry.root / f"{name}.lease" / token
+    held.mkdir(parents=True)
+    (held / HOLDER_FILE).write_text(json.dumps({"token": token, "stale_after": PROFILE.lease.stale_after_s}))
+    entry = ServiceEntry(identity=IDENTITY, endpoint="http://dead", lease=token)
+    (registry.root / f"{name}.json").write_text(entry.model_dump_json())
+    assert registry.lookup(IDENTITY) == entry
+
+
 def test_service_registered_under_renewed_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An entry `{identity, endpoint}` stays live past its stale bound while its lease beats, and not once it stops."""
+    """An entry `{identity, endpoint, lease}` stays live past its stale bound while its lease beats, not after."""
     registry = ServiceRegistry(tmp_path / "registry", lease=PROFILE.lease)
     service = registry.register(IDENTITY, "http://127.0.0.1:1")
     try:
         storage = install(monkeypatch)
         storage.outlast(registry.root, PROFILE.lease)
         assert (storage.attempts, storage.breaks) == (4, 0)
-        assert registry.lookup(IDENTITY) == ServiceEntry(identity=IDENTITY, endpoint="http://127.0.0.1:1")
+        found = registry.lookup(IDENTITY)
+        assert found == service.entry and found is not None and found.endpoint == "http://127.0.0.1:1"
         monkeypatch.undo()
         written = json.loads((registry.root / f"{registry.name(IDENTITY)}.json").read_text())
-        assert set(written) == {"format", "identity", "endpoint"}
+        assert set(written) == {"format", "identity", "endpoint", "lease"}
         with pytest.raises(LeaseTimeout):
             registry.register(IDENTITY, "http://127.0.0.1:2")
     finally:
         service.close()
     assert registry.lookup(IDENTITY) is None
     name = registry.name(IDENTITY)
-    (registry.root / f"{name}.json").write_text(
-        ServiceEntry(identity=IDENTITY, endpoint="http://dead").model_dump_json()
-    )
-    token = registry.root / f"{name}.lease" / uuid.uuid4().hex
-    token.mkdir(parents=True)
+    _silent_entry(registry, name)
     age(registry.root, 10 * PROFILE.lease.stale_after_s)
     assert registry.lookup(IDENTITY) is None
     registry.register(IDENTITY, "http://127.0.0.1:3").close()
@@ -192,17 +214,13 @@ def test_a_reservation_withdraws_a_dead_holders_entry(registry: ServiceRegistry)
     """Taking over a dead holder's registration removes its entry before the new one is published."""
     name = registry.name(IDENTITY)
     registry.root.mkdir(parents=True)
-    (registry.root / f"{name}.json").write_text(
-        ServiceEntry(identity=IDENTITY, endpoint="http://dead").model_dump_json()
-    )
-    token = registry.root / f"{name}.lease" / uuid.uuid4().hex
-    token.mkdir(parents=True)
+    _silent_entry(registry, name)
     age(registry.root, 10 * PROFILE.lease.stale_after_s)
     service = registry.reserve(IDENTITY)
     try:
         assert registry.lookup(IDENTITY) is None and not (registry.root / f"{name}.json").exists()
-        service.publish("http://127.0.0.1:4")
-        assert registry.lookup(IDENTITY) == ServiceEntry(identity=IDENTITY, endpoint="http://127.0.0.1:4")
+        entry = service.publish("http://127.0.0.1:4")
+        assert registry.lookup(IDENTITY) == entry
     finally:
         service.close()
 
@@ -453,6 +471,117 @@ def test_pool_workers_of_one_identity_share_one_registered_server(
         for model in reversed(models):
             model.close()
     assert registry.lookup(IDENTITY) is None and STARTED[0].url is None
+
+
+REGISTER_AND_DIE = """
+import os, sys
+from senselab_core.kernel.identity import Attestation
+from senselab_core.runtime.execution.services import service_registry
+from senselab_core.runtime.profiles import ExecutionProfile
+
+profile = ExecutionProfile.model_validate_json(sys.argv[1])
+service_registry(profile).register(Attestation.model_validate_json(sys.argv[2]), "http://127.0.0.1:1")
+os._exit(0)
+"""
+HANG_S = 60.0
+
+
+def _register_and_die(profile: ExecutionProfile) -> None:
+    """Leave the entry of a server whose process has ended."""
+    argv = [sys.executable, "-c", REGISTER_AND_DIE, profile.model_dump_json(), IDENTITY.model_dump_json()]
+    subprocess.run(argv, check=True, timeout=HANG_S)
+
+
+class _Waited(SystemClock):
+    """The system's clock, which sets `waited` when something sleeps on it."""
+
+    def __init__(self) -> None:
+        """Hold the event."""
+        self.waited = threading.Event()
+
+    def sleep(self, seconds: float) -> None:
+        """Say so, then sleep."""
+        self.waited.set()
+        super().sleep(seconds)
+
+
+def test_two_loads_that_find_a_dead_holders_entry_start_one_server(
+    hosted: tuple[ExecutionProfile, ServiceRegistry],
+) -> None:
+    """The load that takes the dead holder's registration starts the server; the other waits for it and consumes it."""
+    profile = hosted[0].model_copy(update={"lease": ExecutionProfile.packaged().lease})
+    registry, clock = service_registry(profile), _Waited()
+    _register_and_die(profile)
+    assert (registry.root / f"{registry.name(IDENTITY)}.json").exists() and registry.lookup(IDENTITY) is None
+
+    def start(*given: Any) -> StandIn:  # noqa: ANN401 - as a ServerStart
+        assert clock.waited.wait(HANG_S), "the other load never waited"
+        return _start(*given)
+
+    backend = BACKEND.model_copy(update={"worker": "backends.served_backend_fixture"})
+    loader = Loader(backend, ENV, MODEL, "cpu", profile, IDENTITY)
+    with ThreadPoolExecutor(2) as threads:
+        found = [f.result(HANG_S) for f in [threads.submit(server_of, loader, start, clock) for _ in range(2)]]
+    try:
+        assert len(STARTED) == 1
+        assert {server.url for server, _ in found} == {STARTED[0].url}
+        assert sorted(type(server).__name__ for server, _ in found) == ["ConsumerLease", "StandIn"]
+    finally:
+        run_all(*(stop for _, stops in found for stop in stops))
+
+
+def test_a_dead_holders_entry_is_not_read_under_the_lease_of_the_next(
+    hosted: tuple[ExecutionProfile, ServiceRegistry], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lookup that has read the entry when another process takes the registration does not return the entry."""
+    profile, registry = hosted
+    _register_and_die(profile)
+    held, listdir = locks.lockfile(registry.root / registry.name(IDENTITY)), os.listdir
+    looking, taken = [True], list[ServiceLease]()
+
+    def listed_after_a_reserve(path: Any = ".") -> list[str]:  # noqa: ANN401 - as `os.listdir`
+        if looking and path == held:
+            looking.clear()
+            taken.append(registry.reserve(IDENTITY))
+        return listdir(path)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "listdir", listed_after_a_reserve)
+        found = registry.lookup(IDENTITY)
+    try:
+        assert taken, "the registration was not taken during the lookup"
+        assert found is None
+    finally:
+        for service in taken:
+            service.close()
+
+
+def test_an_entry_stays_while_the_record_of_its_lease_cannot_be_read(registry: ServiceRegistry) -> None:
+    """The token's directory tells whose lease it is while `holder.json` cannot be read."""
+    service = registry.register(IDENTITY, "http://127.0.0.1:1")
+    assert service.entry is not None
+    record = locks.lockfile(registry.root / registry.name(IDENTITY)) / service.entry.lease / HOLDER_FILE
+    aside = registry.root / "aside"
+    try:
+        record.rename(aside)
+        record.mkdir()  # reading a directory fails for every user
+        assert registry.lookup(IDENTITY) == service.entry
+        record.rmdir()
+        aside.rename(record)
+        assert registry.lookup(IDENTITY) == service.entry
+    finally:
+        service.close()
+
+
+def test_the_entry_of_a_live_holder_stays_whatever_its_server_answers(registry: ServiceRegistry) -> None:
+    """A server that refuses requests, as one that is busy or loading, keeps its entry while its process lives."""
+    service = registry.register(IDENTITY, "http://127.0.0.1:1")
+    try:
+        assert registry.lookup(IDENTITY) == service.entry
+        with pytest.raises(LeaseTimeout):
+            registry.reserve(IDENTITY)
+    finally:
+        service.close()
 
 
 def test_a_service_record_holds_no_host_name(tmp_path: Path, hosted: tuple[ExecutionProfile, ServiceRegistry]) -> None:

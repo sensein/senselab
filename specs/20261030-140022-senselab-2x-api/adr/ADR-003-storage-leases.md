@@ -36,7 +36,7 @@ The protocol uses only primitives that `work_pool` has measured on NFS v4.2: ato
     re-places the job and does not charge the item). The token budget is added when the scale
     ladder shows the need (design §6.4).
 - **Services.**
-  - A service is a registry entry `{identity, endpoint}` under a renewed lease (amended 2026-11-07).
+  - A service is a registry entry `{identity, endpoint, lease}` under a renewed lease (amended 2026-11-07, 2026-12-27).
   - Each consumer holds its own lease on the service. The service exits when no consumer lease has
     been live for `services.idle_exit_s`.
   - The service identity is attested on every response (I-8).
@@ -309,12 +309,14 @@ Completes the 2026-11-01 staging. A registry entry is `{identity, endpoint}` und
 `{identity, endpoint, heartbeat}`: the lease's beats are the liveness (2026-11-03 amendment).
 
 - **Registry.** One directory per host, `<server env root>/services/<host token>`, because a server listens on loopback
-  only. A service is named `svc-<canonical digest of its Attestation>`: `<name>.json` is its `service-entry@1.0`
-  entry, written by atomic replace after `prove()`, and `<name>.lease` is its server process's lease, renewed by
-  `keep_alive`. An entry is live only while that lease is held and younger than `stale_after`. A provider reserves
+  only. A service is named `svc-<canonical digest of its Attestation>`: `<name>.json` is its `service-entry@2.0`
+  entry `{identity, endpoint, lease}` (amended 2026-12-27), written by atomic replace after `prove()`, and `<name>.lease` is its server process's lease, renewed by
+  `keep_alive`. An entry is live only while the lease it was published under is held, is younger than
+  `stale_after`, and its process is not known to be gone (amendment 2026-12-27). A provider reserves
   the lease before it starts its server, removing an entry a dead holder left, and publishes the entry once the
   server is up, so a provider that loses the race starts nothing and no consumer is sent to a dead holder's endpoint.
-  A second reservation of an identity whose lease is live fails at once (`LeaseTimeout`).
+  A second reservation of an identity whose lease is live fails at once (`LeaseTimeout`); a load waits, as
+  under Placement.
 - **Consumers.** Each consumer holds `<name>.consumers/<uuid>.lease`, renewed the same way; counting the live ones
   removes the stale ones. A process's worker set consumes a live entry that attests what its backend, env lock,
   model and settings declare instead of starting a server; with none live it starts a process-scoped server as in
@@ -323,7 +325,8 @@ Completes the 2026-11-01 staging. A registry entry is `{identity, endpoint}` und
   declares before any other class; no other backend is placed on a service class; a profile with no service class
   places it as any backend. A providing set, like a consuming one, consumes a live entry attesting the identity
   before it reserves one, so the `svc` workers of one identity on a host start one server; one that finds the
-  registration reserved but not yet published gets `LeaseTimeout` and gives its items back. The registry is one
+  registration reserved but not yet published looks again every `vllm.poll_s` and consumes the entry once it is there. It
+  waits at most as long as a waiter for the start lease, then gets `LeaseTimeout` (amended 2026-12-27). The registry is one
   directory per host and set of visible devices (`<server env root>/services/<host token>/<devices>`, the devices named as
   the start lease names them), so each card registers its own server and a consumer binds to its own card's.
 - **Device memory (amended 2026-11-07).** Inside the start lease, before the launch, a server reads the free and
@@ -337,10 +340,10 @@ Completes the 2026-11-01 staging. A registry entry is `{identity, endpoint}` und
   service class for an empty queue (it still stops pending ones); a coordinator closing its run still stops every
   worker it started.
 - **Per-reply check (I-8).** A consumer reads the entry before and after each request. The reply is refused
-  (`StaleAttestation`) unless the entry is live both times at the same endpoint and the reply names the attested
-  model; a connection the server drops is `StaleAttestation` too. A restart with another config is another identity,
-  so another name, and the old identity's consumers find no live entry. Not covered: between the two reads, another server of the same model bound on the old port while
-  the old entry's lease is still live.
+  (`StaleAttestation`) unless the same entry, its lease included, is live both times and the reply names the
+  attested model; a connection the server drops is `StaleAttestation` too. A restart with another config is another identity,
+  so another name, and the old identity's consumers find no live entry. Not covered: between the two reads, another
+  server of the same model bound on the old port while the old entry's lease is still live.
 - **The key uses the attested value (I-8).** A server backend's call carries the attestation of the service
   answering it (`Call.service`), and its logical key holds it (`LogicalKey.service`, ADR-002). The attestation is
   computed before any server starts or entry is read, from the env lock the declaring package names
@@ -543,4 +546,22 @@ set in both packaged profiles, each with its derivation in config-derivations.md
 - **One loss for one takeover.** The taker is in the lease before the dead holder's entry goes, so each takeover has one
   loss record, which names the holder it lost (#969).
 - **Not seen.** A process in a session of its own may outlive the worker beside the next one. senselab's one such process is a
-  vLLM server, which its supervisor's keeper kills when the worker dies, and whose start and service leases still go by age.
+  vLLM server, which its supervisor's keeper kills when the worker dies, and whose start lease still goes by age. Its service
+  lease does not (amendment 2026-12-27).
+
+## Amendment 2026-12-27: the service of a process that is gone (#1007)
+
+- **A holder names its process.** A registration and a consumer lease name their process: host token, pid namespace,
+  process id and start time. Once that process is gone from this host, the lease is free at once and its entry is not
+  live, whatever its age. A process id that a later process has does not hide this.
+- **By age, as before.** A process of another host or pid namespace, one that cannot be read, and a lease that names none.
+- **The process is asked, never its server.** A server that is busy, loading or refusing requests keeps its entry while
+  its process lives.
+- **An entry belongs to one lease.** It carries the token of the lease it was published under and is live only under that
+  one. A lookup that has read a dead holder's entry therefore does not pair it with the lease of the next holder.
+- **An older senselab beside this one.** Neither reads the other's entry and neither starts a second server while the
+  other's is registered: the older one's run ends held, this one waits for the entry, then gets `LeaseTimeout`.
+- **Not covered.** The start lease goes by age: after a worker killed while it starts a server, the next one waits until
+  the lease is `stale_after_s` old. When a worker is dead but its server is not, because the supervisor's keeper could not
+  kill it, a second server is started, which probably ends in `VllmOutOfMemory`. Two containers with separate pid
+  namespaces on one computer share the registry and go by age.
