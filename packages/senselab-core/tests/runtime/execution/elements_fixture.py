@@ -2,7 +2,8 @@
 
 `SPLIT` gives a list of recordings, `COUNTED` that and its length, and `CUT` a list of its input recording; `HEAR` reads
 one recording, and `HEAR_BUCKETED` too on a backend whose job's length picks its formation and whose env is locked under
-`OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool`.
+`OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool` and
+`PARTS` a list of answers for it.
 `TITLE`, `TAG`, `BOTH`, `JOIN` and `LISTED` combine what they read into a string; `NESTED` takes a list of lists and
 `FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding an
 absence; `HEAR_ON` reads a recording that is on the clock of another; `QUIET` gives one segment of the same samples for
@@ -55,6 +56,7 @@ def _spec(
 SPLIT = _spec("split", {"spans": "json"}, {"segments": "list[Audio]"})
 HEAR = _spec("hear", {"audio": "Audio"}, {"value": "json"})
 COUNTED = _spec("counted", {"counted": "json"}, {"segments": "list[Audio]", "value": "json"})
+PARTS = _spec("parts", {"parts": "json"}, {"answers": "list[json]"})
 GATE = _spec("gate", {"answer": "json"}, {"ok": "bool"})
 CUT = _spec("cut", {"recording": "Audio"}, {"segments": "list[Audio]"})
 HEAR_BUCKETED = _spec("hear_bucketed", {"clip": "Audio"}, {"value": "json"})
@@ -98,6 +100,7 @@ for _task in (
     HEAR_ON,
     FIRST_ADMITTED,
     MAYBE,
+    PARTS,
     SOME,
     KEPT,
     DROPPED,

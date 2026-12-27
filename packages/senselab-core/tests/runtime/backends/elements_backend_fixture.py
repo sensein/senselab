@@ -3,7 +3,8 @@
 By the item's input ports: `spans` (`"a,b,a"`; `""` for none) gives on `segments` one recording per letter, its samples
 the letter's and its anchor its position on one parent clock, so equal letters are equal samples at different spans,
 or for `content` a content absence and for `review:<path>` an environment absence until `<path>` exists, then `z`;
-`counted` gives the same with their number on `value`;
+`counted` gives the same with their number on `value`; `parts` (`"yes,no"`) gives its
+parts on `answers`;
 `recording` gives itself twice on `segments`, on its own clock; `audio` (or `clip`) gives the sum of its samples on
 `value`; `fragile` fails the recording of letter `a` and gives any other's sum; `answer` gives `yes` as true, `no` as
 false, `review:<path>` an environment absence until `<path>` exists, `missing` no output and anything else a content
@@ -133,6 +134,8 @@ def _list_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
     """Return the outputs of the input sets that give a list (`spans`, `counted`, `recording`), or None."""
     if "spans" in inputs:
         return {"segments": _segments(str(inputs["spans"]))}
+    if "parts" in inputs:
+        return {"answers": inputs["parts"].split(",")}
     if "counted" in inputs:
         found = _segments(str(inputs["counted"]))
         return {"segments": found, "value": len(found) if isinstance(found, list) else 0}

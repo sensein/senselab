@@ -247,9 +247,9 @@ def test_a_group_blocked_by_a_member_names_its_node_and_its_fault(tmp_path: Path
 
 @pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
 def test_a_run_that_was_cancelled_is_completed_by_the_next(tmp_path: Path, reader: TaskSpec) -> None:
-    """The cancelled group names what it reads; the next run serves what was done and gives the whole group."""
+    """Every record is there twice, so jobs that share a key are withdrawn; the next run gives the whole group."""
     letters = [f"{chr(0x4E00 + 2 * i)},{chr(0x4E01 + 2 * i)}" for i in range(12)]
-    placed = _heard(["content", *letters], reader)
+    placed = _heard(["content", *letters, *letters], reader)
     with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
         first = start(placed, session, values=bind_sources(placed))
         deadline = time.monotonic() + 60
@@ -262,7 +262,7 @@ def test_a_run_that_was_cancelled_is_completed_by_the_next(tmp_path: Path, reade
         assert second.wait(timeout=120).done
         joined = str(_given(second.results())[1].outputs["joined"]).split("+")
         report = check_provenance(second.run_dir)
-    assert len(joined) == 2 * len(letters) + (reader is ADMITTED) and not report.problems
+    assert len(joined) == 4 * len(letters) + (reader is ADMITTED) and not report.problems
 
 
 @pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])

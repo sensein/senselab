@@ -12,7 +12,7 @@
 #### 🐛 Bug Fix
 
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
-- A group's result (2.x) says which records it was computed without, because their list, such as the turns of a recording without speech, was absent. `Output.left_out` and the lineage name each one and its cause; when another run may take the record in, `results.failures` lists it too. A task that takes absent values itself, such as `signal.group_embeddings`, gets one at the place of that recording ([#1011](https://github.com/sensein/senselab/issues/1011)).
+- A group's result (2.x) says which records it was computed without, because their list, such as the turns of a recording without speech, was absent. `Output.left_out` and the lineage name each one and its cause; when another run may take the record in, or a single element of it such as one clip, `results.failures` lists that too. A task that takes absent values itself, such as `signal.group_embeddings`, gets one at the place of that recording ([#1011](https://github.com/sensein/senselab/issues/1011)).
 - `signal.merge_windows` (2.x) has a second output, `absent`: the windows without a result and why, which `merged` alone cannot tell from windows where nothing was found. The `localize_events` pipeline returns them as `failed`. A run with `merge_windows` that was not finished before this change cannot be resumed: plan it again over the same store, and the model is not asked again for stored answers ([#851](https://github.com/sensein/senselab/issues/851)).
 
 #### 💥 Breaking Change
