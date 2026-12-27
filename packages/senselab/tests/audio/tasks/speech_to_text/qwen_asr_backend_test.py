@@ -268,7 +268,8 @@ class _Fakes:
                     self.model.generate(input_ids=numpy.zeros((1, 2)), max_new_tokens=self.max_new_tokens)
                 fakes.calls.append(("transcribe", str(language), str(return_time_stamps)))
                 items = [types.SimpleNamespace(text="hi", start_time=0.08, end_time=0.16)]
-                return [types.SimpleNamespace(text=" hi ", time_stamps=items if return_time_stamps else None)]
+                stamps = items if return_time_stamps else None
+                return [types.SimpleNamespace(text=" hi ", time_stamps=stamps, language=language or fakes.hears)]
 
         class Aligner:
             timestamp_segment_time = 80.0
@@ -292,6 +293,7 @@ class _Fakes:
         self.answer = numpy.array([[0, 0, 1, 9]])
         self.answers: list[Any] = []
         self.chunks = 1
+        self.hears = "English"
 
 
 @pytest.fixture
@@ -582,10 +584,12 @@ def test_the_notes_of_the_words_left_without_a_span_are_one_note_of_the_item() -
             return qa.Decoded("a b c", [("a", 0.0, 0.5), ("b", 0.5, 0.5), ("c", 0.5, 1.0)])
 
     [result] = qa.handle(State(Collapsed()), [_item("a", _tone(2.0))], PARAMS)
-    [note] = result["notes"]
+    [note] = result["notes"]  # no language was heard, so the only note is of the words
     assert (note["segment"], note["backend"], note["fault"]) == (0, "qwen-asr", "content")
     assert "without a span" in note["message"]
-    [plain] = qa.handle(qa.load({"stub": True, "device": "cpu"}), [_item("a", _tone(2.0))], PARAMS)
+    [plain] = qa.handle(
+        qa.load({"stub": True, "device": "cpu"}), [_item("a", _tone(2.0))], {**PARAMS, "language": "en"}
+    )
     assert "notes" not in plain
 
 
@@ -597,3 +601,28 @@ def test_segment_level_spans_all_the_audio_and_keeps_the_words_left_without_a_sp
     assert left == ["me", "Smith"]
     assert wire["segments"][0]["children"] == []
     assert wire["segments"][0]["span"] == {"start_ns": 0, "end_ns": 2_000_000_000, "clock_id": "clock"}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("hears", "language", "noted"),
+    [
+        ("French", "fr", ["fr"]),
+        ("Cantonese", "yue", ["yue"]),
+        ("Chinese,English", "und", ["zh", "en"]),
+        ("English,English", "en", ["en"]),
+        ("", None, None),
+    ],
+)
+def test_the_transcript_holds_the_language_the_model_wrote_it_in(
+    fakes: _Fakes, hears: str, language: str | None, noted: list[str] | None
+) -> None:
+    """The library's names become codes; several are `und`, with a note that lists them; none leaves it out."""
+    fakes.hears = hears
+    [result] = qa.handle(qa.load(_init()), [_item("a", _tone())], PARAMS)
+    transcript = _read(result)
+    assert transcript.language == language
+    assert [n["languages"] for n in result.get("notes", [])] == ([noted] if noted else [])
+    fakes.hears = "Japanese"
+    [given] = qa.handle(qa.load(_init()), [_item("a", _tone())], {**PARAMS, "language": "fr"})
+    assert _read(given).language == "fr" and "notes" not in given

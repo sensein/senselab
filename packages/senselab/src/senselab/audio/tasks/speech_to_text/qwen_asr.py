@@ -2,7 +2,7 @@
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds it at once; `handle`
 builds the forced-aligner companion on the first item that asks for word or segment times and answers one
-`transcript@3.0` wire form, or one typed fault, per item, each item alone. Imports are stdlib, numpy and
+`transcript@3` wire form, or one typed fault, per item, each item alone. Imports are stdlib, numpy and
 `senselab_worker`; `huggingface_hub`, `torch` and `qwen_asr` load when the model is built.
 """
 
@@ -14,6 +14,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import language as language_note
 from senselab_worker.notes import unplaced
 from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
@@ -35,6 +36,7 @@ from senselab.audio.tasks.forced_alignment.common import (
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, SPLITTER, STEP_NS
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.item_faults import check_packaged, init_companion, max_new_tokens_params, mono_samples
+from senselab.languages import DETECTED, UNDETERMINED
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.qwen_asr"
 MODEL_ID = "Qwen/Qwen3-ASR-1.7B"
@@ -78,14 +80,20 @@ LANGUAGES = {
     "mk": "Macedonian",
 }
 """The languages of the library with an ISO 639-1 code, by code; the library names them in English."""
+CODES = {name: code for code, name in LANGUAGES.items()} | {"Cantonese": "yue", "Filipino": "fil"}
+"""The code of every language the library detects, by its name."""
 
 
 @dataclass(frozen=True)
 class Decoded:
-    """One decode: the text, and the `(word, start_s, end_s)` the aligner placed (none when not asked)."""
+    """One decode: the text, and the `(word, start_s, end_s)` the aligner placed (none when not asked).
+
+    `languages` holds the codes of the languages the model wrote it in: none when it heard no speech.
+    """
 
     text: str
     words: list[tuple[str, float, float]]
+    languages: tuple[str, ...] = ()
 
 
 class StubModel:
@@ -94,11 +102,16 @@ class StubModel:
     time_step_ns = STEP_NS
 
     def transcribe(self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int) -> Decoded:  # noqa: ARG002
-        """Return `w` and four hex digits of the samples' digest, placed over all of `samples` when `timed`."""
+        """Return `w` and four hex digits of the samples' digest, placed over all of `samples` when `timed`.
+
+        It detects English.
+        """
         if not samples.size:
             return Decoded("", [])
         word = f"w{hashlib.sha256(samples.astype(numpy.float32).tobytes()).hexdigest()[:4]}"
-        return Decoded(word, [(word, 0.0, samples.size / EXPECTED_RATE)] if timed else [])
+        return Decoded(
+            word, [(word, 0.0, samples.size / EXPECTED_RATE)] if timed else [], (CODES[language or "English"],)
+        )
 
 
 class Library:
@@ -172,7 +185,8 @@ class Library:
         if self._cut_off:
             raise ContentFault(f"the transcript was cut off at {max_new_tokens} tokens; raise max_new_tokens")
         words = [(i.text, float(i.start_time), float(i.end_time)) for i in result.time_stamps or []]
-        return Decoded(result.text.strip(), words)
+        names = dict.fromkeys(name.strip() for name in (result.language or "").split(",") if name.strip())
+        return Decoded(result.text.strip(), words, tuple(CODES[name] for name in names))
 
 
 def load(init: dict[str, Any]) -> State:
@@ -190,8 +204,9 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
+    The transcript holds the language: the call's, or the one the model detects, which a note says too.
     `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`, or none to detect) and `timestamps`, and
     `backend_params` (`max_new_tokens`). `word` places each word, `segment` the text as one span, `none` neither.
 
@@ -216,37 +231,41 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     f"got {samples.size * NS_PER_S // EXPECTED_RATE}"
                 )
             decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
-            wire, left = transcript(decoded, timestamps, clock_id, samples.size, step)
+            wire, left = transcript(decoded, timestamps, clock_id, samples.size, step, params.get("language"))
             notes = [unplaced(0, "qwen-asr", ContentFault(left_message(left)))] if left else []
+            if language is None and decoded.languages:
+                notes.append(language_note("qwen-asr", DETECTED, decoded.languages))
             results.append({"outputs": {"transcript": wire}, **({"notes": notes} if notes else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results
 
 
-def transcript(
-    decoded: Decoded, timestamps: str, clock_id: str, total: int, step_ns: int | None
+def transcript(  # noqa: PLR0913 - the decode, its level, the audio's clock and length, the time step and the language
+    decoded: Decoded, timestamps: str, clock_id: str, total: int, step_ns: int | None, language: str | None = None
 ) -> tuple[dict[str, Any], list[str]]:
-    """Return the `transcript@3.0` wire form of `decoded` at `timestamps`, and the text of the words with no span.
+    """Return the `transcript@3` wire form of `decoded` at `timestamps`, and the text of the words with no span.
 
-    `total` is the samples of audio. `word` gives one segment dividing into words, `segment` the same segment without
-    words, spanning all the audio, `none` one untimed segment on no grid; no text gives no segment. A word's times
-    are clamped to the audio; a
-    word of no length and the words that share its boundaries have none (`unspan_collapsed`).
+    `total` is the samples of audio, and `language` the call's, else the transcript has the decode's. `word` gives one
+    segment dividing into words, `segment` the same segment without words, spanning all the audio, `none` one untimed
+    segment on no grid; no text gives no segment. A word's times are clamped to the audio; a word of no length and the
+    words that share its boundaries have none (`unspan_collapsed`).
 
     Raises:
         ContentFault: times were asked for and the aligner placed no word of a text.
     """
     step = step_ns or STEP_NS
+    heard = decoded.languages
+    spoken = language or (UNDETERMINED if len(heard) > 1 else next(iter(heard), None))
     if not decoded.text:
-        return aligned([], [], total, EXPECTED_RATE, clock_id, step), []
+        return aligned([], [], total, EXPECTED_RATE, clock_id, step, spoken), []
     if timestamps == "none":
-        return doc([node(decoded.text, None, None, [])], extent=None, step_ns=None), []
+        return doc([node(decoded.text, None, None, [])], extent=None, step_ns=None, language=spoken), []
     if not decoded.words:
         raise ContentFault("the aligner placed no word of the transcript")
     timed = [Word(text, _clamped(start, total), _clamped(end, total)) for text, start, end in decoded.words]
     words, left = unspan_collapsed(timed)
-    placed = aligned([Region(decoded.text, 0, total)], [words], total, EXPECTED_RATE, clock_id, step)
+    placed = aligned([Region(decoded.text, 0, total)], [words], total, EXPECTED_RATE, clock_id, step, spoken)
     if timestamps == "segment":
         placed["segments"][0]["children"] = []
         placed["segments"][0]["span"] = span(0, ns_of(total, EXPECTED_RATE), clock_id)

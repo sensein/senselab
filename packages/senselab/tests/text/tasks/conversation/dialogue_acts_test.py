@@ -216,7 +216,8 @@ def _second_reply_is_not_used(server: _Server, cut_off: int) -> None:
     assert acts.label.tolist() == ["directive", "directive", MISSING, MISSING, "directive"]
     assert numpy.isnan(column(acts, "confidence")).tolist() == [False, False, True, True, False]
     assert len(server.sent) == 3
-    assert result["notes"] == [{"backend": "vllm", "counts": {"invalid_replies": 1, "cut_off": cut_off}}]
+    counted = {"backend": "vllm", "counts": {"invalid_replies": 1, "cut_off": cut_off}}
+    assert [n for n in result["notes"] if "counts" in n] == [counted]
 
 
 @pytest.mark.logic
@@ -256,7 +257,7 @@ def test_a_malformed_reply_leaves_its_utterances_without_an_act(answer: str) -> 
 @pytest.mark.logic
 def test_a_run_whose_replies_are_all_valid_counts_none() -> None:
     """The counts are there on every result."""
-    [note] = _result(_Server(), *TALK)["notes"]
+    [note] = [n for n in _result(_Server(), *TALK)["notes"] if "counts" in n]
     assert note["counts"] == {"invalid_replies": 0, "cut_off": 0}
 
 

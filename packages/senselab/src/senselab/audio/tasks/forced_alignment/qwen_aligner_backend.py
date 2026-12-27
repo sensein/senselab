@@ -13,13 +13,14 @@ _WORKER_SOURCES = {
     "senselab.audio.tasks.forced_alignment.common": str(_HERE / "common.py"),
     "senselab.audio.tasks.speech_to_text.transcript_wire": str(_HERE.parent / "speech_to_text" / "transcript_wire.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
+    "senselab.languages": str(_HERE.parents[2] / "languages.py"),
 }
 
 
 @backend(
     task="audio.align",
     name="qwen-aligner",
-    version="3",
+    version="4",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     models=(MODEL_ID,),

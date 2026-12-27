@@ -21,6 +21,7 @@ from senselab.text.tasks.conversation.dialogue_acts import (
     handle_with,
 )
 from senselab.text.tasks.conversation.lexicon import Lexicon
+from senselab.text.tasks.conversation.settings import CONTENT, lexicon_notes
 from senselab.text.tasks.pii_spans import vllm
 
 WORKER_MODULE = "senselab.text.tasks.conversation.dialogue_acts_vllm"
@@ -143,7 +144,7 @@ def label(
 
 
 def handle(state: Any, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ANN401
-    """Return one `{"outputs": {...}, "notes": [<validation>]}` per item, or its error."""
+    """Return one `{"outputs": {...}, "notes": [..., <validation>]}` per item, or its error."""
     tuning = {name: ACT_SETTINGS[name] for name in ("utterances_per_request", "context_utterances")}
     tuning |= params.get("backend_params") or {}
 
@@ -153,7 +154,9 @@ def handle(state: Any, items: list[dict[str, Any]], params: dict[str, Any]) -> l
         def ask(utterances: Sequence[Utterance], lexicon: Lexicon) -> list[Label]:  # noqa: ARG001 - a `Labeller`
             return label(utterances, tuning["utterances_per_request"], tuning["context_utterances"], state, counts)
 
-        [result] = handle_with(ask, [item], params)
-        return {**result, "notes": [validation("vllm", counts)]} if "outputs" in result else result
+        [result] = handle_with(ask, [item], params, lexicon_notes("text.dialogue_acts", *CONTENT))
+        if "outputs" not in result:
+            return result
+        return {**result, "notes": [*result.get("notes", ()), validation("vllm", counts)]}
 
     return [handled(item) for item in items]

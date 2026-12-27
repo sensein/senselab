@@ -14,6 +14,7 @@ from senselab_core.kernel.results import Events, Intervals, Timed, Transcript
 from senselab_core.kernel.time import Span, TimeAnchor, TimeMap, rebind
 from senselab_worker.faults import ContentFault
 
+from senselab.languages import UNDETERMINED
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.place"
@@ -35,13 +36,13 @@ class PlaceParams(TaskParams):
 class Place:
     """Join timed results, one per span of `spans`, with each result's times moved by its span's start.
 
-    `spans` are the `extents` of `signal.crop`. The `i`th element is placed at the start of the `i`th span and its
-    times become times on the spans' clock. The joined result `placed` is on the coarsest `time_step_ns` of its
-    elements, of the elements' type: `Intervals`, `Events` or `Transcript`, whose extent covers every element's. A
-    result with no times is joined as it is. An `Absent` element adds nothing to `placed`, as an element that found
-    nothing adds nothing: `absent` tells them apart. It holds the spans whose element is absent, each labeled
-    `<class>:<cause>` (`content:not-measured`), and is empty when none is. With every element absent `placed` is the
-    first's absence.
+    `spans` are the `extents` of `signal.crop`. The `i`th element is placed at the start of the `i`th span and its times
+    become times on the spans' clock. The joined result `placed` is on the coarsest `time_step_ns` of its elements, of
+    the elements' type: `Intervals`, `Events` or `Transcript`, whose extent covers every element's, and whose language
+    is the one its elements with text agree on, or `und`. A result with no times is joined as it is. An `Absent` element
+    adds nothing to `placed`, as an element that found nothing adds nothing: `absent` tells them apart. It holds the
+    spans whose element is absent, each labeled `<class>:<cause>` (`content:not-measured`), and is empty when none is.
+    With every element absent `placed` is the first's absence.
     """
 
     inputs = {"elements": list[Timed], "spans": Intervals}
@@ -117,7 +118,13 @@ def _joined_transcript(moved: Sequence[Transcript], clock: str, step: int | None
         if extents
         else None
     )
-    return Transcript(segments=tuple(s for e in moved for s in e.segments), extent=extent, time_step_ns=step)
+    languages = {e.language for e in moved if e.segments}
+    return Transcript(
+        segments=tuple(s for e in moved for s in e.segments),
+        extent=extent,
+        time_step_ns=step,
+        language=None if None in languages else UNDETERMINED if len(languages) > 1 else next(iter(languages), None),
+    )
 
 
 def absent_spans(elements: Sequence[Any], spans: Intervals) -> Intervals:

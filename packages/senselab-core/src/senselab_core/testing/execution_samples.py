@@ -20,6 +20,7 @@ from senselab_core.runtime.execution.executor import (
     GraphScope,
     InputRef,
     JobRef,
+    LanguageNote,
     PlanFragment,
     PortRef,
     Producer,
@@ -494,7 +495,7 @@ def register_event_samples(register: Register, jobs: tuple[JobRef, ...], faults:
 
 
 def register_ending_samples(register: Register) -> None:
-    """Register the samples of how a loop element ended and of a segment a backend left unplaced."""
+    """Register the samples of how a loop element ended and of the notes an item's result may carry."""
     register(
         LoopEnd,
         lambda: [_LOOP_END, LoopEnd(rounds=1, stopped="until"), LoopEnd(rounds=0, stopped="error")],
@@ -504,6 +505,21 @@ def register_ending_samples(register: Register) -> None:
         Unplaced,
         lambda: [_UNPLACED, Unplaced(segment=0, backend="qwen-aligner", fault="resource", message="")],
         invalid_updates=[{"segment": -1}, {"backend": ""}, {"fault": "other"}],
+    )
+    register(
+        LanguageNote,
+        lambda: [
+            LanguageNote(
+                backend="transformers", language_from="detected", languages=("fr", "en"), probabilities=(0.97, 0.91)
+            ),
+            LanguageNote(backend="mms", language_from="assumed", languages=("en",)),
+        ],
+        invalid_updates=[
+            {"backend": ""},
+            {"language_from": "guessed"},
+            {"languages": ()},
+            {"probabilities": (0.5, 1.5)},
+        ],
     )
     register(
         EncodeMode,

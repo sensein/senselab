@@ -2380,6 +2380,111 @@ another, as the middle's column shows. Two views of one head do not test real lo
 
 0, as `target_pitch_deg`.
 
+## packages/senselab/src/senselab/video/data/face_embeddings.yaml
+
+Inherited from 1.x's face identity pass and unfitted.
+
+### max_fps
+
+2, 1.x's rate for face identity: who is in view changes slowly.
+
+### tile_width
+
+960. 1.x read the whole frame at 960 pixels, not each tile; here the widest tile has that width, so that one tile over the
+whole frame is read as in 1.x. Measured on a CPU node on NASA's portrait `astronaut.png`:
+one person, from the front, whose face is about 115 pixels high and was enlarged or reduced to the height drawn. Each
+cell has the detector's score, the height of the box as a share of the drawn one, and the cosine with the same face at
+160 (square) or 200 (upright) pixels and `tile_width` 960; one search, without `close_height`.
+
+A picture of 960 x 960, by `tile_width`:
+
+| Drawn | 960 | 640 | 540 | 480 | 320 | 240 |
+|---|---|---|---|---|---|---|
+| 10 | none | none | none | none | none | none |
+| 20 | none | none | none | none | none | none |
+| 30 | 0.89, 0.87, 0.62 | none | none | none | none | none |
+| 40 | 0.91, 0.97, 0.78 | 0.85, 0.83, 0.47 | 0.61, 0.83, 0.31 | none | none | none |
+| 80 | 0.93, 1.00, 0.94 | 0.93, 0.94, 0.88 | 0.92, 1.00, 0.81 | 0.91, 0.93, 0.75 | 0.86, 0.83, 0.47 | none |
+| 160 | 0.94, 0.97, 1.00 | 0.94, 0.94, 0.95 | 0.94, 0.96, 0.95 | 0.94, 0.98, 0.93 | 0.94, 0.95, 0.90 | 0.91, 0.94, 0.83 |
+| 240 | 0.95, 0.96, 0.95 | 0.94, 0.97, 0.99 | 0.94, 1.00, 0.94 | 0.94, 0.96, 0.95 | 0.94, 1.00, 0.93 | 0.93, 0.93, 0.88 |
+| 320 | 0.96, 1.00, 0.94 | 0.95, 1.00, 0.93 | 0.94, 1.00, 0.96 | 0.94, 1.02, 0.96 | 0.94, 0.96, 0.96 | 0.94, 0.99, 0.93 |
+| 400 | 0.94, 0.99, 0.95 | 0.95, 0.98, 0.95 | 0.95, 0.99, 0.93 | 0.94, 0.97, 0.94 | 0.94, 0.97, 0.94 | 0.93, 0.93, 0.96 |
+| 480 | 0.92, 0.96, 0.97 | 0.96, 1.00, 0.94 | 0.95, 1.02, 0.93 | 0.95, 1.03, 0.94 | 0.94, 0.96, 0.98 | 0.93, 0.92, 0.98 |
+| 640 | 0.79, 1.00, 0.91 | 0.93, 1.02, 0.95 | 0.95, 1.02, 0.94 | 0.95, 1.00, 0.95 | 0.95, 1.00, 0.94 | 0.94, 0.97, 0.98 |
+| 800 | 0.68, 0.71, 0.96 | 0.90, 0.99, 0.94 | 0.93, 0.99, 0.94 | 0.94, 1.01, 0.95 | 0.96, 0.97, 0.96 | 0.95, 0.98, 0.96 |
+
+An upright picture of 1080 x 1920, with heights in its own pixels; at 540 its longer side is 960:
+
+| Drawn | 960 | 640 | 540 | 480 | 320 | 240 |
+|---|---|---|---|---|---|---|
+| 30 | 0.81, 0.82, 0.49 | none | none | 0.63, 0.98, 0.32 | none | none |
+| 45 | 0.92, 0.90, 0.74 | 0.86, 0.83, 0.47 | 0.71, 0.77, 0.29 | 0.68, 0.90, 0.41 | none | none |
+| 60 | 0.94, 0.91, 0.88 | 0.90, 0.97, 0.69 | 0.90, 0.89, 0.57 | 0.83, 0.84, 0.19 | none | none |
+| 80 | 0.94, 0.95, 0.94 | 0.91, 0.94, 0.85 | 0.91, 0.95, 0.77 | 0.90, 0.96, 0.78 | 0.80, 0.88, 0.29 | none |
+| 120 | 0.94, 0.98, 0.93 | 0.94, 0.95, 0.95 | 0.93, 0.93, 0.91 | 0.94, 0.90, 0.89 | 0.91, 0.98, 0.76 | 0.84, 0.96, 0.64 |
+| 200 | 0.94, 1.03, 1.00 | 0.93, 0.93, 0.94 | 0.94, 0.96, 0.97 | 0.94, 0.97, 0.95 | 0.93, 0.93, 0.93 | 0.93, 0.93, 0.86 |
+| 400 | 0.95, 0.98, 0.97 | 0.95, 0.98, 0.97 | 0.94, 1.00, 0.97 | 0.94, 0.99, 0.97 | 0.93, 1.00, 0.96 | 0.93, 0.96, 0.94 |
+| 600 | 0.90, 1.02, 0.94 | 0.95, 1.01, 0.96 | 0.96, 0.98, 0.96 | 0.95, 1.00, 0.95 | 0.94, 1.01, 0.97 | 0.94, 0.95, 0.97 |
+| 800 | 0.74, 0.86, 0.98 | 0.92, 0.98, 0.96 | 0.94, 1.00, 0.96 | 0.95, 1.00, 0.98 | 0.95, 0.95, 0.97 | 0.93, 1.04, 0.96 |
+| 1000 | 0.66, 0.66, 0.94 | 0.86, 0.99, 0.94 | 0.91, 0.95, 0.96 | 0.93, 1.02, 0.95 | 0.96, 0.99, 0.95 | 0.95, 0.96, 0.97 |
+| 1200 | none | 0.73, 0.91, 0.94 | 0.84, 1.00, 0.91 | 0.90, 1.00, 0.94 | 0.95, 1.01, 0.95 | 0.96, 0.99, 0.94 |
+| 1500 | none | 0.66, 0.65, 0.89 | 0.71, 0.81, 0.93 | 0.79, 0.97, 0.90 | 0.93, 1.04, 0.91 | 0.95, 1.00, 0.93 |
+
+At 960 small faces are found best, and close ones are missed or have a box that is too low. No one width has both, so
+close faces are searched for in a copy (`close_height`).
+
+### score_threshold
+
+0.6, 1.x's value, with no reason given. The demo beside the detector's weights has 0.9.
+
+### face_overlap
+
+0.3, 1.x's value and that of the demo.
+
+It also says whether a box of the tile and one of its smaller copy are one face, close or not: the same question, so the
+same number.
+
+### max_candidates
+
+50, 1.x's value, with no reason given. The demo has 5000. It bounds the boxes that are joined into faces, several of which
+can be of one face, so in a tile with many people some can be missed.
+
+### close_height
+
+480 pixels of the tile as it is read. In the tables above the score at `tile_width` 960 falls from about 500 pixels on, and
+the box is right up to 640 in the square picture and 540 in the upright one. It rests on one portrait. A tile that is not
+higher cannot hold such a face, and is read once.
+
+When the face comes closer (heights of 400 to 560 in steps of 8 in the square picture), the step from the
+tile to the copy is the largest: from one height to the next the cosine is 0.923 across it and at least 0.955 elsewhere,
+and the height of the box moves by 3.7 % of the drawn one against at most 3.1 %.
+
+### close_reduction
+
+3: a face at `close_height` is then 160 pixels high, where the score was 0.94, and one that fills an upright tile of
+960 x 1707 is below 570; faces seen 527 and 542 pixels high had a score of 0.90 and a right box.
+
+### close_share
+
+0.5, more than half of the box, as "lies mostly inside" says; not fitted. The detector can give a close face a second box
+that is too low, and `face_overlap` alone does not see that the two are one face. In the upright picture:
+
+| Drawn | Box in the tile | Box from the copy | Intersection over union |
+|---|---|---|---|
+| 800 | 615 | 675 | 0.81 |
+| 1000 | 638 | 880 | 0.59 |
+| 1200 | none | 1078 | |
+| 1500 | 650 | 1385 | 0.30 |
+
+At 1500 that is `face_overlap` itself: a little less, and the wrong box would be a second face, whose vector has a cosine
+of 0.40 with the right one. All such boxes were higher than `close_height`, so only those are judged by this share, and a
+small face in front of a close one stays.
+
+A box of the tile that matches a face of the copy that is not close, by `face_overlap`, stays before either rule is asked:
+a face in front, 490 high in the tile and 470 in the copy, would else be lost behind a closer one. A wrong box can match a
+face in front too, when that is higher than about 0.55 of it; the detector then leaves only one of the two in the tile, by
+the same `face_overlap`, so the number of faces is right and the box can be the wrong one.
+
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 
 Inherited from 1.x and unfitted.
@@ -2435,6 +2540,8 @@ gaze and head angles do not read the action units. Two runs of one env on one H1
 
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
 
+- `opencv-face`: `opencv` with `huggingface-hub`, which fetches the weights. It is an env of its own so that the lock of
+  `opencv`, which enters the keys of `video.tiles`, does not change.
 - `opencv`: `opencv-python-headless` below 5, because OpenCV 5 moves the Haar cascades out of the main package; from 4.10,
   a floor that is not tested.
 - `pyfeat`: `py-feat` 2.1.5, 1.x's pin. `mediapipe-face`: `mediapipe` 0.10.33, not 1.x's 1.1.1 (next item). The other bounds are those of the
@@ -3737,7 +3844,8 @@ A row of `EmbeddingRows` without an embedding has one of the `content` causes, s
 value or one row is missing. A cause of `environment` is refused there: the matrix is stored and reused, and such an absence
 never is. Two causes are new. `no-face`: the picture was read and holds no face. `too-small`: what was found has too few
 pixels for the model. A picture that could not be read is `unreadable`, and a turn under the model's shortest input
-`too-short`, which were there.
+`too-short`, which were there. `invalid-vector`: the model gave a vector without a length or with a component that is no
+number, though what was found was not too small.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (rows of embeddings)
 
@@ -3773,6 +3881,57 @@ only when the caller did not ask for `output_attentions`. So it replaces the hoo
 once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
+
+## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
+
+How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
+in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on each side. The pipeline detects a
+language in each; `crisperwhisper` detects in the same ones. A recording gets the label of its likeliest language, the one
+with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
+at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
+nothing, and one given `und` refuses the recording and says what to set.
+
+Squared, because one French window at 0.99 with three quiet ones heard as English at 0.35 is otherwise decoded in English,
+while five English windows at 0.7 still outweigh one Welsh at 0.81. On all recordings measured below, the plain sum gives the
+same label and the same likeliest language; 420 of them have more than one window.
+
+### min_language_probability
+
+0.8, chosen on 2026-12-27 on 63 public recordings (GPU jobs 34829081 and 34830591), and then tried on 3,960 others (GPU job
+34846187), with Whisper large-v3 turbo and CrisperWhisper 2.0 turbo.
+
+The 63 are FLEURS dev in ten languages (en fr ja de es hi zh pt nl ar), each as joined utterances, 20 and 40 dB quieter, with
+pauses of 2 to 50 s, and as pieces of 0.5 to 4 s every 30 s; four AMI headset recordings of 14 to 17 minutes; and nine of the
+examples. Loudness made no difference. Windows with little or no speech give a language at random, mostly English at 0.2 to
+0.5, and Whisper writes words such as "Thank you." in them, so words do not tell them apart; the probability does. None of
+the 63 got a wrong label. At 0.8 five are `und` with Whisper and four with CrisperWhisper: one without speech, Hindi heard as
+Urdu, and pieces under 4 s of Dutch and of Arabic.
+
+The others are FLEURS test in 29 languages, LibriSpeech dev-clean and dev-other, and speechocean762, English read by native
+speakers of Mandarin, 104 of them children of 6 to 12. No public set of children who are native speakers of English was found.
+"Before" is the rule without a least probability for a label: the likeliest language when no window counts.
+
+| Recordings | n | Whisper: wrong before | wrong | `und` | CrisperWhisper: wrong before | wrong | `und` |
+|---|---|---|---|---|---|---|---|
+| LibriSpeech and FLEURS English, one utterance | 936 | 1 | 0 | 1 | 1 | 1 | 0 |
+| the same, a speaker's utterances joined (1 to 10 min) | 74 | 0 | 0 | 0 | 0 | 0 | 0 |
+| speechocean762, up to 12 years, one utterance (2 to 10 s) | 832 | 69 | 21 | 219 | 14 | 0 | 192 |
+| speechocean762, 13 to 17 years, one utterance | 144 | 1 | 0 | 10 | 0 | 0 | 11 |
+| speechocean762, adults, one utterance | 1,024 | 31 | 3 | 151 | 5 | 0 | 104 |
+| speechocean762, a speaker's 20 utterances joined (1 to 5 min) | 250 | 0 | 0 | 1 | 0 | 0 | 0 |
+| FLEURS in 28 other languages, one utterance | 672 | 58 | 10 | 58 | 61 | 4 | 81 |
+| the same, joined (4 to 10 min) | 28 | 2 | 0 | 3 | 2 | 0 | 3 |
+
+So a recording of a minute or more is labeled rightly, and a single short utterance of a child is `und` about one time in four.
+Wrong labels of English are mostly Icelandic; of other languages, neighbors such as Urdu and Hindi, or Malayalam, Telugu and
+Tamil. Single utterances of children by the least probability, `und` / wrong:
+
+| Model | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|
+| Whisper | 55 / 44 | 87 / 35 | 146 / 25 | 219 / 21 | 357 / 12 |
+| CrisperWhisper | 41 / 3 | 69 / 2 | 105 / 2 | 192 / 0 | 382 / 0 |
+
+A lower value names more languages and more of them wrongly. Not tried: disordered speech, and people who change language.
 
 ## packages/senselab-core/src/senselab_core/runtime/folder.py (#811)
 

@@ -13,7 +13,7 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     audio_rate=EXPECTED_RATE,
     worker=WORKER_MODULE,
     supports={"language": (None, *LANGUAGES)},
-    **{**TRANSFORMERS_HOST, "name": "mms", "version": "3"},
+    **{**TRANSFORMERS_HOST, "name": "mms", "version": "4"},
 )
 class Mms:
     """MMS-1B-All CTC alignment of each segment's words, a frame a character; not for commercial use (CC-BY-NC-4.0)."""

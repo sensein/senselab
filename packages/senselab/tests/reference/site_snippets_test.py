@@ -11,7 +11,7 @@ import inspect
 import re
 import shutil
 import wave
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from types import ModuleType
@@ -28,11 +28,12 @@ from senselab.evaluation import Comparison, RobustnessCheck, check_robustness, c
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
+from senselab.video.tasks.face_embeddings import sface
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
-from senselab_core.kernel.results import Embedding, Intervals
+from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows, Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
@@ -165,10 +166,23 @@ INTERVALS = 2
 """How many rows the sample `Intervals` of a contract has."""
 
 
+ONE = Embedding(vector=[1.0, 0.0], space="sample")
+"""The sample embedding: every one is alike."""
+
+
+def _alike(rows: int) -> EmbeddingRows:
+    """Return `rows` rows of the sample embedding."""
+    return EmbeddingRows(vectors=numpy.array([ONE.vector] * rows), missing=(None,) * rows, space=ONE.space)
+
+
+def _grouped(embeddings: Sequence[Embedded]) -> object:
+    """Return the groups of `embeddings`, as a run's JSON form holds them."""
+    return wire_form(group(list(embeddings), GroupEmbeddingsParams(band=(0.4, 0.6))))
+
+
 def _groups(count: int) -> object:
-    """Return the groups of `count` embeddings that are all alike, as a run's JSON form holds them."""
-    alike = [Embedding(vector=[1.0, 0.0], space="sample")] * count
-    return wire_form(group(alike, GroupEmbeddingsParams(band=(0.4, 0.6))))
+    """Return the groups of `count` sample embeddings."""
+    return _grouped([ONE] * count)
 
 
 SAMPLES = {
@@ -181,7 +195,17 @@ SAMPLES = {
         value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
         value_units=("deg", "deg", "1"),
         values=numpy.zeros((80, 3)),
-    )
+    ),
+    ("video.face_embeddings", "faces"): Intervals(
+        start_ns=numpy.arange(INTERVALS, dtype=numpy.int64) * 500_000_000,
+        end_ns=numpy.arange(1, INTERVALS + 1, dtype=numpy.int64) * 500_000_000,
+        label=numpy.array(["T0"] * INTERVALS),
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=tuple(sface.COLUMNS),
+        value_units=tuple(sface.COLUMNS.values()),
+        values=numpy.array([[100.0 if name == sface.SEEN else 0.2 for name in sface.COLUMNS]] * INTERVALS),
+    ),
 }
 """The sample output of a task whose example reads rows and columns that a contract value does not have."""
 
@@ -206,8 +230,12 @@ class _Called:
                     rate, channels = shape
                     self.outputs[port] = Audio.from_array(numpy.zeros((channels, int(rate)), numpy.float32), rate)
                 continue
-            if kind == "EmbeddingGroups":  # a row per embedding given
-                self.outputs[port] = _value(_groups(len(inputs["embeddings"])))
+            if kind == "EmbeddingGroups":  # a row per embedding given, from the same place
+                given = [_alike(len(e.missing)) if isinstance(e, EmbeddingRows) else ONE for e in inputs["embeddings"]]
+                self.outputs[port] = _value(_grouped(given))
+                continue
+            if kind == "EmbeddingRows":  # a row for each of the sample `Intervals`
+                self.outputs[port] = _alike(INTERVALS)
                 continue
             if kind not in WIRE_INPUTS:
                 self.outputs[port] = _Result()

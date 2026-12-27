@@ -14,7 +14,7 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     supports={"language": (None, "en")},
-    **{**TRANSFORMERS_HOST, "name": "pasketti-phonetic", "version": "3"},
+    **{**TRANSFORMERS_HOST, "name": "pasketti-phonetic", "version": "4"},
 )
 class PaskettiPhonetic:
     """The child-speech phone recogniser `drivendata/pasketti-phonetic`: IPA words and phones, not the given text.

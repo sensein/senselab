@@ -4,7 +4,10 @@ from senselab._api.information.types import About, Output
 
 _NS = "`start_ns`/`end_ns`, integer nanoseconds on the recording's clock"
 _NUMPY = {"numpy": "The only backend: counts and arithmetic, no model."}
-_ENGLISH = "The packaged word lists are for English; another language is read with them without a warning."
+_ENGLISH = (
+    "The packaged word lists are for English. A transcript that names no language is read as English, which the run "
+    "says; one in another language is refused until `lexicon` gives the lists."
+)
 
 
 def _rows(measures: str, units: str, resolution: str) -> Output:
@@ -41,7 +44,8 @@ ABOUT: dict[str, About] = {
         limits=(
             _MEMORY,
             "Needs a transcript with word times, and speaker spans on the same clock.",
-            "The packaged backchannel words are for English; another language is read with them without a warning.",
+            "The packaged backchannel words are for English. A transcript that names no language is read as English, "
+            "which the run says; one in another language is refused until `lexicon` gives the list.",
         ),
         backends=_NUMPY,
     ),
@@ -67,8 +71,9 @@ ABOUT: dict[str, About] = {
             "In a transcript without punctuation a whole turn is one utterance, and with `vllm` a turn too long for "
             "the model fails the whole conversation.",
             "The test corpus is public and the `vllm` model may have seen it, so its figure may be too high.",
-            "The rules, word lists and sentence-final marks are for English; another language is labeled with them "
-            "without a warning.",
+            "The rules, word lists and sentence-final marks are for English. A transcript that names no language is "
+            "read as English, which the run says; `rules` refuses one in another language, and `vllm` until `lexicon` "
+            "gives its lists.",
         ),
         backends={
             "rules": "An English lexicon and punctuation, on a CPU; the default, for most work. Its confidence is the "
