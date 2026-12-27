@@ -219,6 +219,9 @@ def test_a_list_that_is_gone_from_the_store_is_not_called_empty(tmp_path: Path, 
     assert results.failures == []
 
 
+MAYBE_ALONE = ([task("m", MAYBE)], [edge("input.name", "m.maybe", "map")])
+
+
 def _unread(record: str, source: str, port: str) -> LeftOut:
     return LeftOut(record, port, source, cause_class="content", cause="unreadable", input="name")
 
@@ -255,6 +258,22 @@ def test_a_group_whose_task_accepts_an_absence_names_the_file_it_did_without(tmp
     [results] = _results(tmp_path, placed)
     assert [(gone.record, gone.cause) for gone in _given(results)[1].left_out] == [("r1", "unreadable")]
     assert results.left_out == [_unread("r1", "m[1].value", "maybe")] and "1 unreadable" in repr(results)
+
+
+@pytest.mark.parametrize("names", [["unreadable", "unreadable", "b"], ["b", "unreadable", "b", "unreadable"]])
+@pytest.mark.parametrize("grouped", [False, True], ids=["alone", "in a group"])
+def test_each_record_of_equal_bad_files_is_named_in_every_run(tmp_path: Path, names: list[str], grouped: bool) -> None:
+    """One job serves the two, such as empty files; so do a resumed run and another run served from the store."""
+
+    def planned(over: list[str]) -> Plan:
+        return _plan(over) if grouped else lineage_plan(*MAYBE_ALONE, over, outputs={"out": "m.value"})
+
+    first, resumed, served_again = _results(tmp_path, planned(names), planned(names), planned([*names, "c"]))
+    made, port = ("s[{}].segments", "spans") if grouped else ("m[{}].value", "maybe")
+    bad = [_unread(f"r{i}", made.format(i), port) for i, name in enumerate(names) if name == "unreadable"]
+    for results in (first, resumed, served_again):
+        assert results.left_out == bad
+        assert repr(results) == f"<results of {len(results)} records, 2 unreadable: see results.left_out>"
 
 
 def test_printing_the_results_reads_nothing_from_the_store(tmp_path: Path) -> None:
