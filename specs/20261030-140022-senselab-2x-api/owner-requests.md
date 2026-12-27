@@ -146,3 +146,6 @@ be a future enhancement. the voice dataset is bids-like."
   videos, and "also we need to do that with qwen-omni in harnessed mode with tools. that hasn't been implemented". So the
   task ships, marked experimental and not for event times, and stays unchanged as the baseline; the harnessed mode, in
   which the model moves through the video with tools, is built and compared with it on the same videos (#964, #966).
+- On the model for the harnessed mode's trial (#982): "use muse glimmer 1.5". It sees pictures and calls tools but takes
+  no sound. The baseline stays on Qwen3-Omni, so the trial also runs Muse Glimmer 1.5 without tools, to tell the effect
+  of the model from the effect of the tools.
