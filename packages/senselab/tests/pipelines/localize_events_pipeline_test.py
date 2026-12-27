@@ -67,8 +67,9 @@ def test_the_clips_are_localized_beside_the_recordings_whole_audio() -> None:
         ("localize_events.points", "points.elements", "gather"),
         ("clips.extents", "points.windows", "plain"),
     } <= edges
+    assert dict(graph.outputs)["failed"] == "segments.absent"
     assert not any(e.source == "demux.audio" and e.target.startswith("localize_events") for e in graph.edges)
-    assert (dict(graph.inputs), set(graph.outputs)) == ({"video": "Video"}, {"segments", "points"})
+    assert (dict(graph.inputs), set(graph.outputs)) == ({"video": "Video"}, {"segments", "points", "failed"})
 
 
 def _back(edges: Mapping[str, tuple[str, str]], port: str, through: Mapping[str, str]) -> list[tuple[str, str]]:
@@ -241,5 +242,6 @@ def test_a_silent_video_runs_through_the_pool(tmp_path: Path, monkeypatch: pytes
     named = {"name": "vllm", "stack": "vllm", "reads_clips": True}
     canned = {**canned_events_fixture.STEPS, "video.standardize": {}, "video.localize_events": {**model, **named}}
     built = localize_events.build(_config(length_s=1.0, fps="5"))
-    found = run_silent(built, ("segments",), tmp_path, canned_events_fixture.__name__, canned)
+    found = run_silent(built, ("segments", "failed"), tmp_path, canned_events_fixture.__name__, canned)
     assert isinstance(found["segments"], Intervals) and found["segments"].start_ns.size > 0
+    assert isinstance(found["failed"], Intervals) and found["failed"].start_ns.size == 0

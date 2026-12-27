@@ -610,6 +610,13 @@ PIPELINES: dict[str, PipelineAbout] = {
                 units="`time_ns`, integer nanoseconds on the video's clock.",
                 resolution="As `video.localize_events`.",
             ),
+            "failed": Output(
+                measures="The windows without a result, each labeled with why, such as a clip too long for the model; "
+                "empty when every window has one. A window whose answer could not be read is not in it: its events "
+                "are missing, and only the count `unparsed` of its validation note says so.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
+                resolution="The windows as cut.",
+            ),
         },
     ),
     "sweep_events": PipelineAbout(
