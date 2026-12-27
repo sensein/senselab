@@ -11,13 +11,13 @@ from typing import Any
 
 import pytest
 import yaml
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
+from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
 from senselab_core.kernel.formats import EXECUTION_PROFILE_FORMAT
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, with_visible
-from senselab_core.runtime.keys import call_identity_of
+from senselab_core.runtime.keys import Placement, call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
     DeviceTooSmall,
@@ -178,6 +178,36 @@ def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declar
     assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
 
 
+class _Smaller(BackendParams):
+    """Params of which one choice needs less memory than the backend states."""
+
+    small: bool = False
+
+    def needed_device_memory(self, stated: int | None) -> int | None:
+        """Return 40 GiB for the small choice."""
+        return 40 * 2**30 if self.small else stated
+
+
+@pytest.mark.logic
+def test_a_card_is_held_to_the_memory_the_chosen_params_need() -> None:
+    """The params decide, in the placement and in its refusal; without any given they are the backend's defaults."""
+    backend = _backend("b1", "one", devices=("cuda",), device_memory_bytes=73 * 2**30)
+    registry = _registry(backend.model_copy(update={"params": _Smaller}))
+
+    def place(gib: int, **given: Any) -> Placement:  # noqa: ANN401
+        return resolve_execution(
+            TASK, _entry(), _profile(), _cards(("GPU", gib)), registry, CAT, lambda b: b.params.model_validate(given)
+        )
+
+    assert place(48, small=True).backend_params == _Smaller(small=True)
+    with pytest.raises(DeviceTooSmall, match=str(40 * 2**30)):
+        place(24, small=True)
+    with pytest.raises(DeviceTooSmall, match=str(73 * 2**30)):
+        place(48)
+    with pytest.raises(DeviceTooSmall):
+        resolve_execution(TASK, _entry(), _profile(), _cards(("GPU", 48)), registry, CAT)
+
+
 def _cards(*cards: tuple[str, int]) -> HardwareInfo:
     """A host whose cards are `(name, GiB)`, indexed in order."""
     gpus = tuple(
@@ -245,9 +275,9 @@ def test_visible_devices_that_name_no_card_leave_no_card_and_placement_says_why_
 def test_a_gpu_type_is_tested_on_the_card_the_worker_runs_on_not_on_any_card_of_the_host() -> None:
     """A class for `H100` does not run on a host whose first visible card is an `L40S`, though another is an H100."""
     h100 = ResourceClass(device="cuda", gpu_type="H100", max_workers=1)
-    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)))
-    assert _has(h100, _cards(("H100", 80), ("L40S", 48)))
-    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards())
+    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)), None)
+    assert _has(h100, _cards(("H100", 80), ("L40S", 48)), None)
+    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards(), None)
 
 
 @pytest.mark.logic
@@ -278,11 +308,14 @@ def test_a_profile_with_cpu_and_gpu_classes_gives_each_backend_the_class_of_its_
     gpu_backend, cpu_backend = _backend("g", "one", devices=("cuda",)), _backend("c", "two", devices=("cpu",))
     for devices in (["cuda", "cpu"], ["cuda"], ["cpu", "cuda"]):
         profile = ExecutionProfile.load(CLUSTER, {"devices": devices})
-        assert resource_class(gpu_backend, profile, None)[0].startswith("gpu")  # type: ignore[index]
-        assert resource_class(cpu_backend, profile, None)[0].startswith("cpu")  # type: ignore[index]
+        assert resource_class(gpu_backend, profile, None, need_bytes=None)[0].startswith("gpu")  # type: ignore[index]
+        assert resource_class(cpu_backend, profile, None, need_bytes=None)[0].startswith("cpu")  # type: ignore[index]
     full = _profile(devices=["cuda"])
     no_cpu_class = {n: c for n, c in full.resource_classes.items() if c.device != "cpu"}
-    assert resource_class(cpu_backend, full.model_copy(update={"resource_classes": no_cpu_class}), None) is None
+    assert (
+        resource_class(cpu_backend, full.model_copy(update={"resource_classes": no_cpu_class}), None, need_bytes=None)
+        is None
+    )
 
 
 @pytest.mark.logic
