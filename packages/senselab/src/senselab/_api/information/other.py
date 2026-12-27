@@ -614,7 +614,10 @@ PIPELINES: dict[str, PipelineAbout] = {
             "failed": Output(
                 measures="The windows without a result, each labeled with why, such as a clip too long for the model; "
                 "empty when every window has one. A window whose answer could not be read is not in it: its events "
-                "are missing, and only the count `unparsed` of its validation note says so. " + _ACROSS,
+                "are missing. The run warns with the number of such windows, and `unread_windows(results)` of "
+                "`senselab.pipelines.localize_events` names each. The answer is stored, so the same window "
+                "gets it again: look at it yourself, or run with another `length_s` or `hop_s`, which cuts others. "
+                + _ACROSS,
                 units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
                 resolution="The windows as cut.",
             ),

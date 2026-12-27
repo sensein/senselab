@@ -3,12 +3,13 @@
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy
 import pytest
 import soundfile
 from api_test import _echo_namespace, fake_stack  # noqa: F401 - `fake_stack` is the fixture of the fake stack
+from senselab._api import facade
 from senselab._api.call import ApiError
 from senselab._api.facade import PlanKwargs, session
 from senselab_core.kernel._base import FrozenMapping
@@ -353,3 +354,34 @@ def test_plan_takes_a_pipeline_as_its_checked_graph() -> None:
     p.output(value=echo.out.value)
     dataset = sl.Dataset.from_records(_records(2))
     assert sl.plan(p, dataset).hash == sl.plan(p.graph(), dataset).hash
+
+
+class _Unreadable:
+    """An ended run, its own results too, whose plan cannot be read."""
+
+    def __init__(self, error: Exception) -> None:
+        self.run, self.error = self, error
+
+    def wait(self) -> None:
+        """Return at once."""
+
+    def results(self) -> "_Unreadable":
+        """Return itself."""
+        return self
+
+    @property
+    def plan(self) -> Plan:
+        """Raise the error."""
+        raise self.error
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("error", [OSError("gone"), ValueError("no JSON"), KeyError("counts")])
+def test_results_are_returned_when_the_unread_answers_cannot_be_counted(
+    error: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A store that cannot be read costs the notice, not the results of the run, and a warning says so."""
+    ended = _Unreadable(error)
+    assert cast(object, facade._ended(cast(Run, ended))) is ended
+    [said] = [r.getMessage() for r in caplog.records]
+    assert "were not counted" in said and str(error) in said
