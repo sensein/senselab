@@ -29,8 +29,12 @@ Once the first 2.x pre-release is published, `pip install --pre "senselab[torch]
   beside the old, and so does each computer that shares the directory and cannot use the ones already there. One with
   PyTorch takes gigabytes, so together they can take many. Each is a directory, `<name>-<id>`, with a file
   `<name>-<id>.json` beside it, in `~/.cache/senselab/venvs` and `~/.cache/senselab/servers`, or where your profile's
-  `env_roots` says. When no senselab run is using it, on any computer that shares the directory, you can delete both,
-  or all of them: what is needed is built again, which takes the network.
+  `env_roots` says. A directory without that file is a build that was stopped or is still going on. While no senselab
+  run is going, on any computer that shares the directory, you can delete one with its file, or all of them: what is
+  needed is built again, which takes the network.
+- **Local and cluster runs need directories of their own.** On a cluster, senselab cannot try an environment on the
+  node that will use it, so it takes the newest. If a local run built that one for its own computer, the nodes may not
+  be able to run it. Give the two profiles different `env_roots`; senselab warns when it has to choose.
 - **Video encoding.** `video.standardize` runs ffmpeg in an environment built with [pixi](https://pixi.sh), which
   must be on your `PATH`.
 - **The cache root.** Models, stored results and run state live under `~/.cache/senselab/hf`. Set
