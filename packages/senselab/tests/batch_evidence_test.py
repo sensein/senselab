@@ -15,6 +15,9 @@ RECORDED = {
     "yamnet",
     "sepformer",
     "video.embeddings/transformers",
+    "opencv",
+    "mediapipe",
+    "pyfeat",
 }
 """The backends whose batch-invariance case passed on an H100 in its ORCD run."""
 

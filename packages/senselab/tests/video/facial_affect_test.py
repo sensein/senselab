@@ -325,7 +325,7 @@ def test_a_gpu_with_less_memory_than_the_measured_peak_is_not_used() -> None:
     [backend] = REGISTRY.backends(TASK)
     assert "data/device_memory/facial_affect_pyfeat.yaml" in backend.data_sources
     need = backend.device_memory_bytes
-    assert need == 1822490624
+    assert need == 2118189056
     for memory, device in ((need, "cuda"), (need - 1, "cpu")):
         card = GpuInfo(name="H100", memory_bytes=memory, driver=None, index=0, uuid="GPU-0", compute_capability="9.0")
         host = HardwareInfo(cpu_count=1, memory_bytes=2**34, gpus=(card,), apple_silicon=False, platform="linux-x86_64")

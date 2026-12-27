@@ -76,12 +76,16 @@ class FacialAffect:
 
     Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
 
-    Limit: memory grows slowly with the size of the video's file, and hardly with its length. The worker took 2.4 GB of
-    main memory for two tiles of 3 minutes on a computer with an H100 and 2.6 GB for an hour, nearly all of it the
-    models; up to 0.2 GB is the file being read. The GPU held 1.8 GB at both, and one with less is not used. A pass
-    holds at most `batch_pixels` pixels: raise that setting and it takes more. On a CPU alone, 3 minutes took 1.7 GB; an
-    hour was not measured there. With tiles of two sizes more main memory is in use: on a Mac 2.9 GB for 3 minutes,
-    where one size took 1.9.
+    Limit: memory grows with the size of the video's file, and hardly with its length. On a computer with an H100 the
+    worker's main memory peaked at 2.4 GB for two tiles of 3 minutes and at 2.6 GB for an hour, nearly all of it the
+    models; up to 0.2 GB is the file being read. On a Mac's CPU, 3 minutes took 1.9 GB for tiles of one size and 2.9 GB
+    for two; an hour was not measured there.
+
+    Limit: the GPU held 1.8 GB for tiles of one size and 2.1 GB for two sizes, and a GPU with less than the second is
+    not used. What a pass needs is set by the largest one, at most `batch_pixels`, and was the same for one size and
+    two: raise that setting and it takes more, as many faces may. The rest is freed memory that PyTorch keeps for each
+    size. With more sizes it may keep more on a GPU with room; that was not measured. PyTorch gives it back before it
+    reports that memory ran out, so on a nearly full GPU more sizes should need no more.
     """
 
     inputs = {"video": Video, "tiles": Intervals}

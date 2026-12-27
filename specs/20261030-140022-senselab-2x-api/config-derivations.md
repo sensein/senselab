@@ -2346,8 +2346,8 @@ this rate on one laptop.
 
 ### batch_size
 
-16, set in 1.x to bound memory on one shared laptop, where 32 was no faster. On an H100 a worker at 16 used 1.82 GB of the
-card (`data/device_memory/facial_affect_pyfeat.yaml`); other sizes were not measured there. Only crops of one size share a
+16, set in 1.x to bound memory on one shared laptop, where 32 was no faster. On an H100 a worker used the same memory at
+64 as at 16 for upright tiles, where `batch_pixels` sets the batch (job 34720617); other sizes were not measured there. Only crops of one size share a
 batch: py-feat fills what a face's crop has past the edge of its image with the mirror image, and beside a larger tile that
 part was black instead, up to 16 % of the crop at a tile's edge, so 1.x's scores of a small tile depend on its neighbors.
 
@@ -2519,9 +2519,27 @@ in use at once varies between runs.
 
 ### device_memory_bytes
 
-1 822 490 624 bytes: the most of an H100 in use, the CUDA context included, while `pyfeat` ran on 3, 15, 30 and 60 minutes
-of two tiles at `batch_size` 16 (job 34697643); it was the same for all four. torch had reserved 1 086 324 736 of it. The
-context's size differs between cards, and a larger `batch_size` needs more, so the figure is a floor and not a guarantee.
+2 118 189 056 bytes: the most of an H100 in use, the CUDA context included, over the eight runs of `pyfeat` in job 34720617
+(commit 78c6fd454), at the end of the one on tiles of two sizes. In MB of 10^6 bytes, peaks:
+
+| Run | GPU allocated | GPU reserved | Whole GPU in use | Main memory |
+| --- | --- | --- | --- | --- |
+| two tiles, 3 minutes | 659 | 1086 | 1822 | 2388 |
+| 15 minutes | 659 | 1086 | 1822 | 2425 |
+| 30 minutes | 659 | 1086 | 1822 | 2457 |
+| 60 minutes | 659 | 1086 | 1822 | 2554 |
+| upright, 3 minutes | 656 | 810 | 1546 | 2358 |
+| upright, `batch_size` 64 | 656 | 810 | 1546 | 2349 |
+| whole frame, 1280 wide | 622 | 755 | 1491 | 2353 |
+| tiles of two sizes, 3 minutes | 659 | 1380 | 2118 | 2443 |
+
+The second size raises only what torch keeps reserved: what is allocated peaks at 659 MB and is 294 between batches with one
+size and with two. So the largest pass sets the need, and the rest is torch's cache of freed blocks, which torch gives back
+before it raises an out-of-memory error. The cache was at 1376 MB in the four samples from 171 to 636 of 720 crops, and 4 MB
+higher after the last, smaller batches. On a card with room it may grow with a third size; neither that nor a nearly full card
+was measured. Main memory peaks 167 MB higher at 60 minutes than at 3; in that hour its anonymous part was 1610 MB at the
+start, 1699 at most and 1567 at the end. The second size added 56 MB of main memory here, and about 1000 on a Mac's CPU. The
+context's size differs between cards, and a higher `batch_pixels` needs more, so the figure is a floor and not a guarantee.
 
 ## packages/senselab/src/senselab/video/tile_rows.py
 

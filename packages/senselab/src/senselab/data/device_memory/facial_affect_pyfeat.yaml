@@ -1,4 +1,5 @@
 format: device-memory@1.0
-# The most device memory in use on an H100 while pyfeat ran batches of its packaged batch_pixels with one face in each
-# tile, in bytes, the CUDA context included; a card with less is not used. A higher batch_pixels, or many faces, needs more.
-device_memory_bytes: 1822490624
+# The most device memory in use on an H100 while pyfeat ran batches of its packaged batch_pixels on tiles of two sizes
+# with one face in each, in bytes, the CUDA context and torch's cache included; a card with less is not used. A higher
+# batch_pixels, or many faces, needs more.
+device_memory_bytes: 2118189056

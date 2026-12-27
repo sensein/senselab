@@ -484,7 +484,7 @@ ABOUT: dict[str, About] = {
             "On another device an action unit can differ by a few hundredths in rare frames.",
             "The license of the face detector, RetinaFace, is unclear, and a license policy does not check it yet.",
         ),
-        backends={"pyfeat": "The only backend: py-feat's model, on a GPU of at least 1.8 GB, else on the CPU."},
+        backends={"pyfeat": "The only backend: py-feat's model, on a GPU of at least 2.2 GB, else on the CPU."},
         example=CODE_EXAMPLES["video.facial_affect"],
     ),
 }
