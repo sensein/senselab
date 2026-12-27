@@ -35,6 +35,7 @@ NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
 NEMO_TOKENIZER = "Qwen/Qwen3-1.7B"
 TURN_TAKING_MODEL, BACKCHANNEL_MODEL = "maai-kyoto/vap_en_kyoto", "maai-kyoto/vap_bc_en"
 JAPANESE_SPLITTER = "nagisa==0.2.11/nagisa/data/nagisa_v001.model"
+FACE_CASCADE = "opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalface_default.xml"
 PITCH_MODEL = "torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt"
 TURN_TAKING_ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
@@ -63,7 +64,7 @@ def test_packaged_catalogue_loads() -> None:
         + FACE_MODELS
         + NEMO_MODELS
         + (NEMO_TOKENIZER,)
-        + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL, TURN_TAKING_ENCODER, PITCH_MODEL, JAPANESE_SPLITTER)
+        + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL, TURN_TAKING_ENCODER, PITCH_MODEL, JAPANESE_SPLITTER, FACE_CASCADE)
         + QWEN_MODELS
         + ALIGN_MODELS
     )

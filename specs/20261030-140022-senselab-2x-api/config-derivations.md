@@ -3610,6 +3610,13 @@ nagisa's model is in the `nagisa` wheel that the `qwen-asr` env installs, and ha
 repository (https://github.com/taishi-i/nagisa, read 2026-12-27) are MIT. The README tells how to train a model of one's own
 and names no training data for this one.
 
+The Haar cascade `haarcascade_frontalface_default.xml` is in the `opencv-python-headless` wheel of the `opencv` env. It is a
+trained detector, "Stump-based 24x24 discrete(?) adaboost frontal face detector. Created by Rainer Lienhart", and decides in
+`video.tiles` what counts as a face. The wheel is Apache-2.0, but the file has a license of its own at its head, the "Intel
+License Agreement For Open Source Computer Vision Library" (read 2026-12-27): use and redistribution with the notice kept, and
+no endorsement in Intel's name. SPDX has no id for this text, so it is `LicenseRef-Intel-OpenCV`. The head names no training
+data.
+
 ## Companion models of a backend (#868)
 
 `companions` of a backend is the one place that holds a companion's commit. The worker got it from a constant of its own
@@ -3621,7 +3628,7 @@ package at its start, and the package loads the model then, for every language. 
 that import. The dictionary beside it, `nagisa_v001.dict`, and the library's Korean word list, `korean_dict_jieba.dict`, are
 data of the packages, whose versions the env's lock fixes.
 
-A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE and nagisa are of the last kind. A backend of a task
+A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE, nagisa and OpenCV's cascade are of the last kind. A backend of a task
 with no model may have companions too. A test holds the version in the reference to the env's lock.
 
 `when` names params because a result must not name a model that did not run: Qwen's aligner is not run with
@@ -3661,8 +3668,14 @@ trained weights found in the packages at hand is 147 kB, `au_to_mesh_pls_v4.npz`
 not open (2026-12-27). The list fails nothing, as packages also hold large data that no network was trained into. A smaller
 file with an unknown suffix is not seen.
 
-`DATA` names files with a suffix of weights that a person read and found to be no model, by sha256: scikit-image's two
-`_decompositions.npy` are the structuring elements of its morphology functions.
+`READ` holds the files that a person read, by sha256, with what each is, so a run lists only files that are new or that
+another version changed. One that is a model must be declared, whatever its suffix: the run of 2026-12-27 over all CPU
+backends listed OpenCV's cascade as a large file only. The others of that run are nagisa's dictionary and the Korean word list
+of `qwen_asr`, and two tables of language codes that openSMILE's package brings. scikit-image's two `_decompositions.npy` are
+the structuring elements of its morphology functions.
+
+The check sees files. It does not see weights that are compiled into a library or written as numbers in its code. By the names
+of the packages in the env locks no backend has such a model (2026-12-27); the libraries' code was not searched.
 
 One example runs for each model, and one more for each companion that the example does not turn on; what other params load
 is not covered, and the report says so.
