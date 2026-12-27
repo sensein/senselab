@@ -381,7 +381,7 @@ _VERBS: Mapping[Status, str] = {
 
 
 def _particular(answer: Answer) -> Iterator[str]:
-    """Yield what is particular about an output there is: its note, its absent and missing parts, and that it is empty."""
+    """Yield what is particular about an output: its note, its absent and missing parts, and that it is empty."""
     if answer.note:
         yield answer.note
     value = answer.value

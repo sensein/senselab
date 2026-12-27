@@ -1,0 +1,111 @@
+# What scripts/record_robustness.py tries every tool on, and where each input of a tool comes from.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# The GPU hours all runs that share an output directory may use together; the script then stops.
+gpu_hours: 40
+# Seconds between two notes of the time a run has used.
+heartbeat_s: 30
+# A model whose license names one of these is left out.
+unstated_licenses: [LicenseRef-none-stated]
+# Tasks that say who speaks when. With every task that takes or gives an embedding, and everything fed by either, they
+# are kept from the recordings marked `not_for_speakers`.
+speaker_tasks: [audio.diarize, audio.turn_taking]
+# The outputs of a task that say who speaks.
+speaker_types: [Embedding, LayerEmbeddings]
+
+# The recordings beside the generated ones (packages/senselab/src/senselab/evaluation/data/robustness.yaml): a file of a
+# manifest in benchmarks/manifests, or with `members` that many of the first files of its archive, numbered from 1.
+recordings:
+  audio:
+    meeting: {about: 'seventeen minutes of a meeting of four people, from a microphone on the table', manifest: ami-es2004a, file: ES2004a.Array1-01.wav, duration_s: 1049.354688}
+    radio_noise: {about: 'people talking on the radio over the noise of a rocket launch, 1968', manifest: apollo-8-liftoff, file: Apollo_8_liftoff.ogg, duration_s: 132.3}
+    child: {about: 'a child reading a sentence aloud, in Icelandic', manifest: samromur-children, file: dev.tar.gz, members: 3, not_for_speakers: true, status_only: true}
+  video:
+    meeting_room: {about: 'the same meeting from the corner of the room: people far away and from the side, without sound', manifest: ami-es2004a, file: ES2004a.Corner.avi, duration_s: 1160.24}
+    one_person: {about: 'three minutes of one person talking to the camera, with sound', manifest: wikitongues-simon-cumbrian, file: WIKITONGUES-_Simon_speaking_Cumbrian.webm, duration_s: 181.699}
+    nobody: {about: 'three minutes of clouds from orbit, with nobody in view and a silent sound track', manifest: hurricane-erin-from-orbit, file: hurricane-erin.mp4, duration_s: 190.733333}
+  text:
+    sentence: {about: one sentence, text: The train to the coast was late again this morning.}
+    empty: {about: no text at all, text: ''}
+    blank: {about: spaces and line breaks, text: "  \n\t \n"}
+    one_word: {about: one word, text: Yes.}
+    long: {about: twenty thousand words, text: 'We went to the market and bought some bread. ', times: 2223}
+    icelandic: {about: another language than English, text: Ég fór í búðina í morgun og keypti brauð og mjólk.}
+    chinese: {about: a script without spaces, text: 今天早上我去商店买了面包和牛奶。}
+    emoji: {about: emoji and symbols, text: 👍🏽 → 100 % 😀😀 ½ €}
+    invented_person: {about: 'the name, birthday, address and phone number of somebody who does not exist', text: 'I am Maria Lindqvist, born on 4 May 1971. I live at 12 Harbor Street in Springfield; call me at 555-0142.'}
+
+# Where the inputs that no recording gives come from: an output of a task on the same recording, whose own inputs come
+# from here too. `backend`, `model` and `params` are those of the task's example unless given; `inputs` replaces the
+# source of a port, and `of` takes the output for that one recording for every recording.
+producers:
+  transcript: {task: audio.speech_to_text, output: transcript}
+  other_transcript: {task: audio.speech_to_text, model: Qwen/Qwen3-ASR-1.7B, output: transcript}
+  turns: {task: audio.diarize, output: turns}
+  other_turns: {task: audio.diarize, model: nvidia/diar_sortformer_4spk-v1, output: turns}
+  embedding: {task: audio.embeddings, output: embedding}
+  clean_embedding: {task: audio.embeddings, output: embedding, of: clean}
+  sound_scores: {task: audio.classify, output: scores}
+  turn_taking: {task: audio.turn_taking, output: frames}
+  backchannels: {task: audio.backchannels, output: backchannels}
+  tracks: {task: audio.voice_features, output: tracks}
+  windows: {task: signal.windows, output: windows}
+  filtered: {task: signal.filter, output: filtered}
+  gaps: {task: signal.qc, output: gaps}
+  measures: {task: signal.qc, output: measures}
+  peaks: {task: signal.detect_peaks, output: peaks}
+  prominences: {task: signal.detect_peaks, output: prominences}
+  sound: {task: multimodal.demux, output: audio}
+  tiles: {task: video.tiles, output: tiles}
+  faces: {task: video.face_landmarks, output: faces}
+  text_scores: {task: text.classify, output: scores}
+  pii: {task: text.pii_spans, output: spans}
+  spoken_pii: {task: text.pii_spans, output: spans, inputs: {text: transcript}}
+
+# The source of an input: `recording`, the file or text itself; `made`, a small made-up value of the port's type, which
+# makes the tool run on made-up values alone; else a producer. By the type of the port, unless the port has its own.
+types:
+  Audio: recording
+  Video: recording
+  Text: recording
+  RegularSeries: recording
+  Sequenced: recording
+  Transcript: transcript
+  Intervals: turns
+  Embedding: embedding
+  list[Embedding]: embedding
+  list[Intervals]: turns
+  TextSpans: text_scores
+  Events: peaks
+  Recording: tracks
+ports:
+  audio.speaker_similarity.right: clean_embedding
+  audio.embedding_centre.centre: clean_embedding
+  audio.redact.spans: spoken_pii
+  audio.turn_taking_events.frames: turn_taking
+  audio.turn_taking_events.backchannels: backchannels
+  labels.membership.scores: sound_scores
+  signal.mask_by_label.spans: windows
+  signal.crop.spans: windows
+  signal.spectrum.spans: windows
+  signal.spans.spans: windows
+  signal.place.elements: made
+  signal.place.spans: made
+  signal.merge_windows.elements: made
+  signal.merge_windows.windows: made
+  signal.summarize.measures: measures
+  signal.changes.measures: measures
+  signal.synchronize.other: filtered
+  signal.impute.gaps: gaps
+  metrics.wer.hypothesis: other_transcript
+  metrics.asr_agreement.secondary: other_transcript
+  metrics.der.hypothesis: other_turns
+  metrics.interval_detection.hypothesis: other_turns
+  metrics.span_f1.hypothesis: pii
+  metrics.event_detection.hypothesis: prominences
+  metrics.resample_error.hypothesis: filtered
+  metrics.eer.trials: made
+  video.localize_events.audio: sound
+  video.face_landmarks.tiles: tiles
+  video.facial_affect.tiles: tiles
+  video.gaze.faces: faces

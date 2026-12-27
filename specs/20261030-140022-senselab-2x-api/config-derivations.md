@@ -3211,3 +3211,43 @@ Two MEVA videos of one door stand for longer video. An event runs from the door'
 the space between two. Answers are not joined, as some events lie 1 s apart: joining cost the default model of `video.localize_events` 6 of its 49 starts. That model's results are in #883.
 
 **The blind tools.** Evenly spaced answers are not the best guess without looking: events come early and few come at the end, so answers placed there score above 0. `BLIND` has two: one at 1.5 s, and one every 4 s from 1 s to 3 s before the end. They get 9 % and 12 % of the landscape starts less chance, and the default model of `video.localize_events` 18 %. So a score is read against the better of the two, on the same videos. Both were chosen after seeing where the events lie, so they are a hard baseline.
+
+## scripts/data/robustness_records.yaml
+
+What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on" page (#914).
+
+### gpu_hours
+
+A hard stop, not a budget to use. An estimate before any run was about 16 h: 26 tools with a small model at 0.4 h and 4 with a large one at 1.5 h, loading and installing included. 40 is two and a half times that.
+
+### heartbeat_s
+
+A run that is killed loses at most this much of its time from the count, and runs beside each other pass the stop by at most this much each. 30 s of a run that takes minutes is under a tenth, and one small file per 30 s is nothing to a shared disk.
+
+### unstated_licenses
+
+A model whose authors state no license may not be used, so it is not run. A license for research alone, or with conditions, is stated and allows this test.
+
+### speaker_tasks
+
+The card of the children's recordings asks every user not to try to find out who a speaker is. Diarization and turn taking tell speakers apart without giving an embedding, so they are named; the tasks that take or give an embedding are found by `speaker_types`.
+
+### speaker_types
+
+The kernel types that describe a voice or a face so that two can be compared.
+
+### recordings
+
+Beside the generated ones, one real recording for each condition that a recipe imitates worst: a far microphone in a room with several people (AMI), speech in loud noise and on a radio channel (Apollo 8), children, people seen from afar and from the side (AMI's corner camera), a face near the camera with sound, and a scene with nobody in it. The frames of each video were looked at before it was described. All licenses allow the use and are in the manifests. Children's recordings are kept more strictly than their license asks: only the status leaves the machine that ran them (`status_only`). Three clips are enough to see whether a tool runs. The texts are written for this: the lengths (0, 1, 9 and 20 000 words) go from nothing to more than any model here reads at once, and the invented person holds each kind of identifier once.
+
+### producers
+
+The default backend and model of a task makes the inputs of the others, as it would in a pipeline. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one.
+
+### types
+
+What a pipeline would most often give: words of a transcript, turns of a diarization, sentiment of a text.
+
+### ports
+
+Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, and one result for each of several pieces of a recording.
