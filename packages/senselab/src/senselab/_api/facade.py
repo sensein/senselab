@@ -12,7 +12,7 @@ from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.pipeline import Pipeline
-from senselab_core.runtime.call import RunConfig, TaskCall
+from senselab_core.runtime.call import RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
 from senselab_core.runtime.execution.results import ResultSet
@@ -25,7 +25,7 @@ from senselab_core.runtime.planner import resume as resume_runtime
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
-from senselab._api.call import ConfiguredTask, reraise
+from senselab._api.call import ApiError, ConfiguredTask, reraise
 
 __all__ = [
     "Dataset",
@@ -265,8 +265,15 @@ def plan_map(current: Session, task: ConfiguredTask, dataset: DatasetProtocol, b
     A port reads `bind[port]`, else the record input of its name; the one port with neither reads the records' single
     input when no other port reads it.
     """
+    if not isinstance(getattr(dataset, "ignored", None), Mapping):
+        raise ApiError(
+            "wrong_input_type",
+            f"task {task.name!r}: .map takes a Dataset, got {type(dataset).__name__}",
+            "build one with Dataset.from_mapping({'<record>': {'<input>': <value>}})",
+        )
     graph = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
-    return plan_on(current, graph, dataset, bind=dict(bind or {}))
+    with naming(f"task {task.name!r}"):
+        return plan_on(current, graph, dataset, bind=dict(bind or {}))
 
 
 def map_over(task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> ResultSet:

@@ -4,6 +4,8 @@ import ast
 import dataclasses
 import json
 import os
+import subprocess
+import sys
 import typing
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -416,6 +418,41 @@ def test_gather_digest_follows_position_order() -> None:
     )
     relabelled = a.model_copy(update={"entry": _entry("f").model_dump(), "port": "other"})
     assert digest([a, b]) == digest([relabelled, b]) and digest([a, b]) != digest([b, a])
+
+
+ABSENT_DIGESTS = """
+from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.identity import EXACT_SLICE
+from senselab_core.runtime.execution.absence import to_pydra
+from senselab_core.runtime.execution.executor import InputRef
+from senselab_core.runtime.execution.hashing import register_identity_digests
+from senselab_core.vendor.pydra.utils.digest import digest
+register_identity_digests()
+ref = InputRef(input_identity="content:" + "a" * 64, input_hasher=EXACT_SLICE, span_recorded=True)
+def absent(cause, source=None):
+    return to_pydra(Absent(cause_class="content", cause=cause, source=source))
+speech, long = absent("no-speech"), absent("too-long")
+print(*map(digest, ([ref, speech], [ref, absent("no-speech", "n(0)")], [speech, ref], [ref, long], speech, [ref])))
+"""
+
+
+@pytest.mark.logic
+def test_an_absent_member_digests_by_its_cause_alone_in_every_process() -> None:
+    """The cause and the position of an `Absent` in a list are keyed, its source is not, whatever the hash seed."""
+    printed = [
+        subprocess.run(  # noqa: S603 - this interpreter on the text above
+            [sys.executable, "-c", ABSENT_DIGESTS],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=120,
+        ).stdout.split()
+        for seed in ("1", "2")
+    ]
+    assert printed[0] == printed[1]
+    same, sourced, *others = printed[0]
+    assert same == sourced and len({same, *others}) == 1 + len(others)
 
 
 @pytest.fixture

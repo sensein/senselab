@@ -188,7 +188,7 @@ def check_accepted(spec: TaskSpec, port: str, value: object) -> None:
     Raises:
         AbsentNotAccepted: naming the task, the port and the cause.
     """
-    if spec.absent.get(port) == "accept":
+    if port in spec.accepting:
         return
     found = next(absences_in(value), None)
     if found is not None:

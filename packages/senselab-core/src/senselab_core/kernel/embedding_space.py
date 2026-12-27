@@ -3,7 +3,7 @@
 import re
 
 from senselab_core.kernel.declare import Registry
-from senselab_core.kernel.results import EmbeddingPurpose, gives_embeddings
+from senselab_core.kernel.embedding_purposes import EmbeddingPurpose, gives_embeddings
 
 _CENTRED = "-centred@"
 _SPACE = re.compile(rf"(?P<model>[^@\s:]+)@[0-9a-f]{{40}}(?:{_CENTRED}[0-9a-f]{{64}})*")
