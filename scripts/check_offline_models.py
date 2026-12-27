@@ -64,6 +64,7 @@ REFUSED = 4
 """The exit code of a run whose backend refused the example."""
 NOT_COVERED = (
     "Each case ran one example item with the params it names; what other params load is not covered. "
+    "A backend that declares no model of its own ran the default model of its task; a model of a user's is not covered. "
     f"A file under {LARGE_BYTES} bytes is seen only with a suffix weights have. A file fetched online under the name of "
     "one that is unpacked or converted offline too is taken for that one."
 )

@@ -31,6 +31,7 @@ case "$TIER" in
   *) echo "TIER is cpu or gpu" >&2; exit 2 ;;
 esac
 export SENSELAB_CACHE="$WORK/cache"
+orcd_pixi
 for tool in strace unshare; do command -v "$tool" >/dev/null || { echo "this node has no $tool" >&2; exit 2; }; done
 set +e
 read -ra ASKED <<<"${LABELS:-}"
