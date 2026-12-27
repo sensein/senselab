@@ -1,0 +1,4 @@
+format: device-memory@1.0
+# The device memory the glimmer backend was measured to use, in bytes. No cuda class is placed on a card with less.
+# Derivation: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+device_memory_bytes: 78788952064

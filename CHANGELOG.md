@@ -5,6 +5,10 @@
 - `video.localize_events` and the `localize_events` pipeline (2.x) are experimental, not for event times. With the default model, in 54 public landscape clips with 140 events, 54 events had no answer. The task put 49 starts (35 %) within a second and 24 of its 98 answers were made up; the pipeline, which joins answers up to 1 s apart, 43 starts (31 %) and 7 of 66 ([#883](https://github.com/sensein/senselab/issues/883))
 - `signal.group_embeddings` (2.x) has no recommended `band` for any model, and was tested on made-up vectors only: nothing was measured on real voices or faces ([#972](https://github.com/sensein/senselab/pull/972))
 
+#### 🚀 Enhancement
+
+- `video.localize_events` (2.x) has a second, experimental backend, `glimmer` (Muse Glimmer 1.5 30B), and the `sweep_events` pipeline asks it window by window. What it adds over guessing is fewer made-up answers, hardly more starts: on 24 short public videos with 59 events it found 32 to 39 starts within a second in four runs, with 12 to 19 of 64 to 70 answers made up; a guess every 4 s finds 35, with 64 of 122 made up, and the default backend 19, with 3 of 31. It hears no sound, and takes about 3.5 GPU minutes for a minute of video, against 6 seconds. The default backend and its results do not change ([#988](https://github.com/sensein/senselab/issues/988)).
+
 #### 🐛 Bug Fix
 
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).

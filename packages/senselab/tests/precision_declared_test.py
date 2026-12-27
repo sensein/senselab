@@ -43,6 +43,7 @@ DECLARED = {
     "text.classify/transformers": CONV,
     "video.embeddings/transformers": {"cuda": FULL, "cpu": FULL},
     "video.localize_events/vllm": {"cuda": "bfloat16"},
+    "video.localize_events/glimmer": {"cuda": "bfloat16"},
     "video.describe_scene/transformers": {"cuda": "bfloat16", "mps": FULL, "cpu": FULL},
     "video.describe_scene/vllm": {"cuda": "bfloat16"},
     "video.facial_affect/pyfeat": CONV,

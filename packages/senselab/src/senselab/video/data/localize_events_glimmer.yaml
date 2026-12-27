@@ -1,0 +1,48 @@
+format: localize-events-glimmer@1.0
+# How backend `glimmer` of `video.localize_events` asks its model, and the windows of the `sweep_events` pipeline.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+request:
+  # The longer side of each picture sent, in pixels; a smaller frame is sent as it is.
+  long_side_px: 640
+  # How long the model reasons before it answers: low, medium, high or xhigh.
+  reasoning_effort: high
+  # The date the model's chat template states.
+  current_date: '2026-12-27'
+  # How the reply is sampled.
+  temperature: 1.0
+  top_p: 0.95
+  top_k: 64
+  seed: 0
+  # The most tokens of a reply, its reasoning included.
+  max_reply_tokens: 12000
+  # The most clips whose pictures are held in memory at once.
+  queued_at_once: 64
+  # The text after the pictures; `points` follows it when a call has point labels.
+  prompt:
+    version: 1
+    text: |-
+      You are shown {win} seconds of a recording, from {a} to {b} seconds, as {n} pictures, {fps} a second. There is no sound. Before each picture stands its true time in the recording, in seconds.
+
+      {instruction}
+
+      Labels:
+      {labels}
+
+      Rules:
+      - Report every separate occurrence as its own item; the same label may occur several times.
+      - start_s and end_s are the times in the recording, as written before the pictures, at which the occurrence begins and ends: between {a} and {b}, end_s after start_s.
+      - Use only the labels listed above, spelled exactly.
+      - Judge only from what is visible in the pictures. An occurrence may already be under way in the first picture, or still go on in the last.
+      - If nothing from the list occurs, reply with an empty list of events.
+      Reply with only JSON and no other text, for example {{"events": [{{"label": "{label}", "start_s": {ex_a}, "end_s": {ex_b}}}]}}
+    points: |-
+      These labels are instants: {points}. Report each occurrence of one as its own item, with end_s equal to start_s.
+sweep:
+  # Seconds of each window.
+  length_s: 14.0
+  # Seconds between window starts; null for the length, so that the windows tile.
+  hop_s:
+  # Pictures a second.
+  fps: 4
+  # The widest gap between two answers of one label that are joined, in seconds.
+  gap_s: 0.0

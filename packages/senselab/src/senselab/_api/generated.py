@@ -67,6 +67,7 @@ import senselab.video.tasks.embeddings.api
 import senselab.video.tasks.embeddings.transformers_backend
 import senselab.video.tasks.localize_events.api
 import senselab.video.tasks.localize_events.vllm_backend
+import senselab.video.tasks.localize_events.glimmer_backend
 import senselab.video.tasks.sample_frames.api
 import senselab.video.tasks.sample_frames.pyav_backend
 import senselab.video.tasks.frame_metrics.api

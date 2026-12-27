@@ -42,6 +42,38 @@ def _missed(starts: str, chance: str, made_up: str, first: str, later: str) -> s
     )
 
 
+_GLIMMER_GAIN = "What `glimmer` adds over guessing is fewer made-up answers, hardly more starts."
+_GLIMMER = (
+    f"{_GLIMMER_GAIN} On 24 short public videos with 59 events, a guess every four seconds without looking gets 35 "
+    "starts within a second, but 64 of its 122 answers are made up. `glimmer` got 32 to 39 in four runs that differ "
+    "only in `seed`, with 12 to 19 of 64 to 70 made up. The default backend got 19, with 3 of 31 made up, and 26, with "
+    "6 of 51, in the windows of `sweep_events`. Less the share that as many evenly spaced answers get, that is 14 "
+    "points for the guess, 30 to 41 for `glimmer`, and 20 and 24 for the default backend."
+)
+_GLIMMER_UNTESTED = (
+    "Do not use the `glimmer` backend for event counts or times without checking them. It was tested on those 24 "
+    "videos only (17 to 29 seconds, one label each, some of them from the train split), not on long recordings, "
+    "clinic or lab video, or `points`."
+)
+_GLIMMER_COST = (
+    "The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one window at a time: 49 "
+    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video, and up to two minutes to "
+    "start. The default backend takes 6 GPU seconds for a minute of video."
+)
+_GLIMMER_RUNS = (
+    "The same video can give clearly different events with another `seed`: only 12 of the 24 videos got the same "
+    "answers in all four runs. 26 of the 59 starts were found in every run, 18 in some and 15 in none, and 9 of the 25 "
+    "places where an event was made up came back in every run. So a second run finds a few more events, but an event "
+    "that both runs give can still be made up."
+)
+_GLIMMER_NEEDS = (
+    "The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA driver for CUDA 13 "
+    "(580 or later; tested with 620 only). A smaller GPU is refused. It uses a development build of vLLM; if its "
+    "environment can no longer be built, see [#995](https://github.com/sensein/senselab/issues/995)."
+)
+_GLIMMER_POLICY = (
+    "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."
+)
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
     "few seconds; the packaged rate and window length were not measured for this."
@@ -232,6 +264,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "The answers come from a language model: they are not validated measurements, and can miss or invent "
             "events; check them against human annotation before use.",
+            _GLIMMER,
+            _GLIMMER_UNTESTED,
             "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
             "pipeline does this).",
             "Needs a GPU served by vLLM.",
@@ -243,8 +277,20 @@ ABOUT: dict[str, About] = {
             "landscape clips (95 % interval -4 to 17), and 10 points above it in all 70 videos (0.3 to 19).",
             _REDUCE,
             _DRIFT,
+            _GLIMMER_COST,
+            _GLIMMER_RUNS,
+            _GLIMMER_NEEDS,
+            _GLIMMER_POLICY,
         ),
-        backends={"vllm": "Qwen3-Omni 30B served by vLLM, in its own environment; the only backend."},
+        backends={
+            "vllm": "Qwen3-Omni 30B in vLLM, in its own environment: the default. Choose it for a first look at many "
+            "recordings, and for events that are heard.",
+            "glimmer": "Experimental: Muse Glimmer 1.5 30B in a development build of vLLM, in its own environment. "
+            f"{_GLIMMER_GAIN} Choose it to try a larger model on events you can see, when the GPU time does not matter "
+            "and you check every answer; the `sweep_events` pipeline gives it the trial's windows. The task's `prompt` "
+            "and `strict` do nothing here: it has a prompt of its own in `backend_params`, and always reads a reply "
+            "strictly. `request.max_reply_tokens` there takes the place of `max_new_tokens`.",
+        },
     ),
     "text.classify": About(
         questions=("emotion-and-affect",),
@@ -563,6 +609,48 @@ PIPELINES: dict[str, PipelineAbout] = {
                 "most `gap_s` apart become one, at the first.",
                 units="`time_ns`, integer nanoseconds on the video's clock.",
                 resolution="As `video.localize_events`.",
+            ),
+        },
+    ),
+    "sweep_events": PipelineAbout(
+        questions=("events-in-video",),
+        need=f"{_STATUS}look for the events you can see with a larger model than `localize_events` uses. "
+        f"{_GLIMMER_GAIN}",
+        steps="Cuts the video into windows of 14 s, asks Muse Glimmer 1.5 for the events in each, from 4 pictures a "
+        "second and without the sound, and joins the answers on the video's timeline.",
+        limits=(
+            "The answers come from a language model: check them against human annotation before use.",
+            _GLIMMER,
+            _GLIMMER_UNTESTED,
+            _GLIMMER_COST,
+            _GLIMMER_RUNS,
+            _GLIMMER_NEEDS,
+            _GLIMMER_POLICY,
+            "An event that crosses the edge of two windows can come back as two.",
+            "Use `localize_events` for events that are heard, or for a first look at many recordings.",
+        ),
+        outputs={
+            "segments": Output(
+                measures=f"{_STATUS}the labeled events the model finds over the whole video; answers of one label up "
+                "to `gap_s` apart are joined. A window in `failed` adds none.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
+                resolution="As `video.localize_events`.",
+            ),
+            "points": Output(
+                measures=f"{_STATUS}the model's instants of the labels declared as points.",
+                units="`time_ns`, integer nanoseconds on the video's clock.",
+                resolution="As `video.localize_events`.",
+            ),
+            "unjoined": Output(
+                measures="The model's segments of every window, before joining.",
+                units="As `segments`.",
+                resolution="As `segments`.",
+            ),
+            "failed": Output(
+                measures="The windows without a valid answer, each labeled with the cause. Nothing is known about "
+                "events in them.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
+                resolution="One window.",
             ),
         },
     ),
