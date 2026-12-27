@@ -120,6 +120,15 @@ def test_a_load_is_serialised_only_when_true() -> None:
     assert FaultRecord.model_validate(loaded.model_dump(mode="json")) == loaded
 
 
+def test_a_load_that_failed_on_the_pool_is_read_as_one() -> None:
+    """The pool says in which phase a fault was stated."""
+    from senselab_core.runtime.execution.warm import classify  # noqa: PLC0415 - the pool classifier needs pydra
+
+    fault = classify(KINDS["client"](ResourceFault("out of memory")), "call")
+    assert fault.phase == "load" and FaultRecord.from_pool(fault.to_json(), "TaskError").load
+    assert not FaultRecord.from_pool({**fault.to_json(), "phase": "call"}, "TaskError").load
+
+
 def test_the_message_of_a_record_with_notes_stays_within_the_text_cap() -> None:
     """The notes `from_exception` appends are cut with the message at `MAX_TEXT_CHARS`."""
     exc = RuntimeError("m" * MAX_TEXT_CHARS)

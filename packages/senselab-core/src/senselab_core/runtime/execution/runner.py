@@ -926,6 +926,7 @@ class _Driver:
         if not isinstance(error, Exception):
             raise error
         failure = FaultRecord.from_exception(error)
+        failure = failure.model_copy(update={"load": not failure.charged})
         self.completed += 1
         if not isinstance(error, (LicenseRefused, KeyedLockUnreadable)):
             self._record(error)

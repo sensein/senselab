@@ -207,6 +207,18 @@ def test_a_tool_that_does_not_start_is_blocked(monkeypatch: pytest.MonkeyPatch) 
     assert [i.status for i in result.items] == ["blocked"] and "no weights" in result.items[0].reason
 
 
+def test_a_tool_whose_environment_cannot_be_built_is_blocked() -> None:
+    """A host without the program that builds it says nothing of the tool."""
+
+    def unbuilt(*_: object) -> EnvHandle:
+        raise FileNotFoundError("no program builds environments here")
+
+    use_packaged(Packaged(Catalogue(entries=()), unbuilt, TOYS, mit_lock_records))
+    result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}, b={"do": "say"}))
+    assert [i.status for i in result.items] == ["blocked"] * 2
+    assert "no program builds environments" in result.items[0].reason
+
+
 def test_errors_on_the_first_recordings_keep_no_later_one_from_being_tried() -> None:
     """More errors than `end_after`, then recordings the tool takes: each has its own end."""
     given = _recordings(**{f"r{n}": {"do": "untyped" if n < 3 else "say", "n": n} for n in range(5)})

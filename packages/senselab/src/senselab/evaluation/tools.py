@@ -50,9 +50,9 @@ NoValue = Literal["failed", "refused", "absent", "not_run", "missing"]
 REFUSALS = (LicenseRefused, LicenseConflict, NoBackend, NoDevice, UnlistedSource)
 """The errors that say this host, profile or license policy cannot run a tool that is itself rightly given."""
 MACHINE_TYPES = frozenset({"MemoryError", "StoreUnavailable", "EventWriteFailed", "Unplaceable"}) | {
-    c.__name__ for c in (WorkerOOMKilled, ServiceUnavailable, ServerFailed)
+    c.__name__ for c in (WorkerOOMKilled, ServiceUnavailable, ServerFailed, *REFUSALS)
 }
-"""The types of faults of the machine a tool runs on: its memory, its disk, a server the tool needs."""
+"""The types of faults of the machine a tool runs on: its memory, its disk, a server or a license the tool needs."""
 MACHINE_ERRORS = frozenset(
     {errno.ENOSPC, errno.EDQUOT, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.EIO, errno.ESTALE}
 )
