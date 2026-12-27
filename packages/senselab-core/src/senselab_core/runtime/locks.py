@@ -171,18 +171,20 @@ def lease(  # noqa: PLR0913 - the resource, its settings, then where, how and on
             yield held
 
 
-def live(
+def live(  # noqa: PLR0913 - the resource, its settings, then on which clock and by what it is judged
     path: Path,
     settings: LeaseSettings,
     *,
     clock: Clock | None = None,
     local: bool = False,
     process_probe_s: float | None = None,
+    token: str | None = None,
 ) -> bool:
     """Return whether the lease over `path` is live as a taker with `settings` judges it (pydra's `holder_stale_after`).
 
     Its age is read on the storage clock of `path`'s directory, or on the local wall clock when `local`. With
-    `process_probe_s`, a lease whose recorded process is gone (`process_ended`) is not live.
+    `process_probe_s`, a lease whose recorded process is gone (`process_ended`) is not live. With `token`, only the
+    lease of the holder with that token is.
     """
     held = lockfile(Path(path))
     newest = newest_mark(held)
@@ -193,6 +195,8 @@ def live(
     except (FileNotFoundError, NotADirectoryError):
         return False
     record, unreadable = read_holder_record(entries, lambda entry: (held / entry / HOLDER_FILE).read_text())
+    if token is not None and (record or {}).get("token") != token:
+        return False
     now = _local_now(clock) if local else _storage_now(clock, held.parent)
     if now - float(newest) > float(holder_stale_after(record, settings, unreadable=unreadable)):
         return False

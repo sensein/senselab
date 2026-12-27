@@ -115,7 +115,7 @@ RETIRED_RUN_EVENT_FORMATS = frozenset(
 WORKER_READY_FORMAT = "worker-ready@1.0"
 """The format of one run event, a line of `<run>/events/<writer>.jsonl`: a job's state change and its fault."""
 
-SERVICE_ENTRY_FORMAT = "service-entry@1.0"
+SERVICE_ENTRY_FORMAT = "service-entry@2.0"
 """The format of a service's registry entry, `<registry>/svc-<identity digest>.json`: its identity and endpoint."""
 
 EXECUTION_PROFILE_FORMAT = "execution-profile@9.1"

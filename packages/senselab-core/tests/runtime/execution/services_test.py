@@ -21,6 +21,7 @@ from lease_time_fixture import install
 from planted_objects_fixture import MIRROR_INDEX, identity_leaks
 from senselab_core.kernel.declare import BackendSpec, Env, ServerConfig
 from senselab_core.kernel.identity import Attestation, ModelRef, ResolvedModel
+from senselab_core.runtime import locks
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.providers import (
@@ -39,6 +40,7 @@ from senselab_core.runtime.teardown import run_all
 from senselab_core.runtime.vllm_server import ServerRejected, ServiceUnavailable, StaleAttestation, chat, server_fault
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.vendor.pydra.engine.lease import HOLDER_FILE
 from syscall_faults_fixture import refuse_call
 
 pytestmark = pytest.mark.logic
@@ -132,29 +134,37 @@ def starts() -> Iterator[list[StandIn]]:
         server.stop()
 
 
+def _silent_entry(registry: ServiceRegistry, name: str) -> None:
+    """Leave the entry and the lease of a holder that names no process and beats no more."""
+    token = uuid.uuid4().hex
+    held = registry.root / f"{name}.lease" / token
+    held.mkdir(parents=True)
+    (held / HOLDER_FILE).write_text(json.dumps({"token": token, "stale_after": PROFILE.lease.stale_after_s}))
+    entry = ServiceEntry(identity=IDENTITY, endpoint="http://dead", lease=token)
+    (registry.root / f"{name}.json").write_text(entry.model_dump_json())
+    assert registry.lookup(IDENTITY) == entry
+
+
 def test_service_registered_under_renewed_lease(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An entry `{identity, endpoint}` stays live past its stale bound while its lease beats, and not once it stops."""
+    """An entry `{identity, endpoint, lease}` stays live past its stale bound while its lease beats, not after."""
     registry = ServiceRegistry(tmp_path / "registry", lease=PROFILE.lease)
     service = registry.register(IDENTITY, "http://127.0.0.1:1")
     try:
         storage = install(monkeypatch)
         storage.outlast(registry.root, PROFILE.lease)
         assert (storage.attempts, storage.breaks) == (4, 0)
-        assert registry.lookup(IDENTITY) == ServiceEntry(identity=IDENTITY, endpoint="http://127.0.0.1:1")
+        found = registry.lookup(IDENTITY)
+        assert found == service.entry and found is not None and found.endpoint == "http://127.0.0.1:1"
         monkeypatch.undo()
         written = json.loads((registry.root / f"{registry.name(IDENTITY)}.json").read_text())
-        assert set(written) == {"format", "identity", "endpoint"}
+        assert set(written) == {"format", "identity", "endpoint", "lease"}
         with pytest.raises(LeaseTimeout):
             registry.register(IDENTITY, "http://127.0.0.1:2")
     finally:
         service.close()
     assert registry.lookup(IDENTITY) is None
     name = registry.name(IDENTITY)
-    (registry.root / f"{name}.json").write_text(
-        ServiceEntry(identity=IDENTITY, endpoint="http://dead").model_dump_json()
-    )
-    token = registry.root / f"{name}.lease" / uuid.uuid4().hex
-    token.mkdir(parents=True)
+    _silent_entry(registry, name)
     age(registry.root, 10 * PROFILE.lease.stale_after_s)
     assert registry.lookup(IDENTITY) is None
     registry.register(IDENTITY, "http://127.0.0.1:3").close()
@@ -202,17 +212,13 @@ def test_a_reservation_withdraws_a_dead_holders_entry(registry: ServiceRegistry)
     """Taking over a dead holder's registration removes its entry before the new one is published."""
     name = registry.name(IDENTITY)
     registry.root.mkdir(parents=True)
-    (registry.root / f"{name}.json").write_text(
-        ServiceEntry(identity=IDENTITY, endpoint="http://dead").model_dump_json()
-    )
-    token = registry.root / f"{name}.lease" / uuid.uuid4().hex
-    token.mkdir(parents=True)
+    _silent_entry(registry, name)
     age(registry.root, 10 * PROFILE.lease.stale_after_s)
     service = registry.reserve(IDENTITY)
     try:
         assert registry.lookup(IDENTITY) is None and not (registry.root / f"{name}.json").exists()
-        service.publish("http://127.0.0.1:4")
-        assert registry.lookup(IDENTITY) == ServiceEntry(identity=IDENTITY, endpoint="http://127.0.0.1:4")
+        entry = service.publish("http://127.0.0.1:4")
+        assert registry.lookup(IDENTITY) == entry
     finally:
         service.close()
 
@@ -478,14 +484,19 @@ os._exit(0)
 HANG_S = 60.0
 
 
+def _register_and_die(profile: ExecutionProfile) -> None:
+    """Leave the entry of a server whose process has ended."""
+    argv = [sys.executable, "-c", REGISTER_AND_DIE, profile.model_dump_json(), IDENTITY.model_dump_json()]
+    subprocess.run(argv, check=True, timeout=HANG_S)
+
+
 def test_two_loads_that_find_a_dead_holders_entry_start_one_server(
     hosted: tuple[ExecutionProfile, ServiceRegistry], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The load that takes the dead holder's registration starts the server; the other waits for it and consumes it."""
     profile = hosted[0].model_copy(update={"lease": ExecutionProfile.packaged().lease})
     registry = service_registry(profile)
-    argv = [sys.executable, "-c", REGISTER_AND_DIE, profile.model_dump_json(), IDENTITY.model_dump_json()]
-    subprocess.run(argv, check=True, timeout=HANG_S)
+    _register_and_die(profile)
     assert (registry.root / f"{registry.name(IDENTITY)}.json").exists() and registry.lookup(IDENTITY) is None
     refused = threading.Event()
     reserve = ServiceRegistry.reserve
@@ -512,6 +523,30 @@ def test_two_loads_that_find_a_dead_holders_entry_start_one_server(
         assert sorted(type(server).__name__ for server, _ in found) == ["ConsumerLease", "StandIn"]
     finally:
         run_all(*(stop for _, stops in found for stop in stops))
+
+
+def test_a_dead_holders_entry_is_not_read_under_the_lease_of_the_next(
+    hosted: tuple[ExecutionProfile, ServiceRegistry], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lookup that has read the entry when another process takes the registration does not return the entry."""
+    profile, registry = hosted
+    _register_and_die(profile)
+    reserve, live = registry.reserve, locks.live
+    taken: list[ServiceLease] = []
+
+    def live_after_a_reserve(*args: Any, **kwargs: Any) -> bool:  # noqa: ANN401 - as `locks.live`
+        if not taken:
+            taken.append(reserve(IDENTITY))
+        return live(*args, **kwargs)
+
+    monkeypatch.setattr(locks, "live", live_after_a_reserve)
+    try:
+        found = registry.lookup(IDENTITY)
+        assert taken, "the registration was not taken during the lookup"
+        assert found is None
+    finally:
+        for service in taken:
+            service.close()
 
 
 def test_the_entry_of_a_live_holder_stays_whatever_its_server_answers(registry: ServiceRegistry) -> None:
