@@ -62,6 +62,8 @@ def served_backend(
         params=params,
         worker=worker,
         devices=("cuda",),
+        precision={"cuda": _CONFIG.settings["dtype"]},
+        recorded_precision=True,
         load_stub={"stub": True, "device": "cpu"},
         server=_CONFIG,
         device_memory_bytes=_CONFIG.settings["device_memory_bytes"],

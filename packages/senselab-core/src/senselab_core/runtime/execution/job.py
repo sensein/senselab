@@ -36,10 +36,10 @@ from senselab_core.kernel.signals import (
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io, video_io
-from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware
+from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
-from senselab_core.runtime.execution.executor import AbsentRead, ElementRef, EntryAddress, FaultRecord, JobRef, Read
+from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, FaultRecord, JobRef, Read
 from senselab_core.runtime.execution.outputs import (
     IdentitiesMismatch,
     JobClocks,
@@ -49,11 +49,11 @@ from senselab_core.runtime.execution.outputs import (
     read_port,
     value_clocks,
 )
-from senselab_core.runtime.execution.workers import PRECISION
 from senselab_core.runtime.hardware import host_token, numerics_class
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.network import network_variables
+from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
 
@@ -262,46 +262,6 @@ def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy:
     return value
 
 
-def used(job: Job) -> tuple[tuple[str, str], ...]:
-    """Return what a job's execution uses, by port: each graph input, each upstream entry and each `Absent` it reads.
-
-    A graph input given as a list is each of its members, as a gather is each result it reads.
-    """
-    found: list[tuple[str, str]] = []
-    for port, identity in job.call.inputs.items():
-        up = job.upstream.get(port)
-        if up is not None:
-            found += [(port, _used(ref)) for ref in up.refs]
-        else:
-            given = member_identities(job.values[port]) if is_gather(identity) else [identity]
-            found += [(port, member) for member in given]
-    return tuple(found)
-
-
-def _used(ref: Read) -> str:
-    """Return what a read uses: the output identity of the result read, else an accepted `Absent`'s content identity."""
-    return ref.outputs or ref.port_identity if isinstance(ref, AbsentRead) else ref.outputs
-
-
-def elements_read(job: Job) -> tuple[tuple[str, ElementRef], ...]:
-    """Return each element of an upstream list output `job` reads, by input port, in port order."""
-    return tuple(
-        (
-            port,
-            ElementRef(
-                entry=r.entry,
-                port=r.port,
-                index=r.item,
-                element_identity=r.port_identity,
-                element_hasher=r.port_hasher,
-            ),
-        )
-        for port, up in sorted(job.upstream.items())
-        for r in up.refs
-        if not isinstance(r, AbsentRead) and r.item is not None
-    )
-
-
 def job_decoder(job: Job) -> str | None:
     """Return the decoder a job's file-backed inputs are read by, or None when none is file-backed."""
     return held_decoder(job.values.values())
@@ -331,11 +291,15 @@ def job_context(  # noqa: PLR0913 - every input a context records
     `decoder` reads the job's file-backed inputs (`job_decoder`). The numerics are this host's for the placement's
     device; `declared` gives the device kind and precision alone, for a context built where the job is submitted
     rather than run.
+
+    Raises:
+        PrecisionUnknown: as `precision_of`.
     """
+    precision = precision_of(placement.backend, model, placement.device, packaged().catalogue)
     numerics = (
-        {"device_kind": placement.device.partition(":")[0], "precision": PRECISION}
+        {"device_kind": placement.device.partition(":")[0], "precision": precision}
         if declared
-        else numerics_class(host_hardware(profile.sizing.device_query_s), placement.device, PRECISION)
+        else numerics_class(host_hardware(profile.sizing.device_query_s), placement.device, precision)
     )
     return ExecutionContext(
         **env_fields(placement, env, expected, network_variables(profile.network)),

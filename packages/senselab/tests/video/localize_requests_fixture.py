@@ -89,7 +89,7 @@ def sent(
         "reply_resolution_s": 0.1,
         "backend_params": {"settings": {}},
     }
-    state = worker.State(None, Indices(line))  # type: ignore[arg-type]
+    state = worker.State(None, None, Indices(line))  # type: ignore[arg-type]
     state.engine, state.settings = engine, {}
     item = {"id": "a", "inputs": {"video": {"anchor": {"clock_id": "v"}}, "audio": audio}}
     [result] = worker.handle(state, [item], params)

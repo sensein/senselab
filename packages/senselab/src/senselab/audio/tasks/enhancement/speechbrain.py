@@ -35,7 +35,7 @@ CHUNK_FRAMES: Final = 250  # invariant: `K` of the masknet in the model's hyperp
 POSITION_LIMIT: Final = 2500  # invariant: `max_len` of SpeechBrain's `PositionalEncoding`, over the inter-chunk axis
 BACKEND_PARAMS = ("segment_s", "memory_budget_gb", "silence_peak")
 DEFAULT_SILENCE_PEAK = 1e-4
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 def audio_like(wire: Mapping[str, Any], samples: numpy.ndarray) -> dict[str, Any]:
@@ -244,7 +244,7 @@ def check_sources(separator: Any) -> None:  # noqa: ANN401 - a SpeechBrain separ
 class Separator:
     """The SpeechBrain SepFormer, loaded from the pinned commit of the model onto one device."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Build the separator from the snapshot at the model's commit.
 
         Raises:
@@ -253,7 +253,7 @@ class Separator:
         """
         self.device = device
         self.separator, self._scratch = load_pinned(
-            "speechbrain.inference.separation", "SepformerSeparation", model, device
+            "speechbrain.inference.separation", "SepformerSeparation", model, device, dtype
         )
         check_sources(self.separator)
         check_geometry(self.separator)
@@ -283,14 +283,14 @@ class State:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, "sepformer")
-    return State(StubModel() if model is None else Separator(model, str(init.get("device", "cpu"))))
+    return State(StubModel() if model is None else Separator(model, str(init.get("device", "cpu")), str(init["dtype"])))
 
 
 def enhance(model: Any, samples: numpy.ndarray, segment: int, silence_peak: float) -> numpy.ndarray:  # noqa: ANN401

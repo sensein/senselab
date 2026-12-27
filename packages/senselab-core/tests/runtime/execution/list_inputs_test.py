@@ -16,10 +16,11 @@ from senselab_core.kernel.identity import gather_identity
 from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import DECODER, open_audio
-from senselab_core.runtime.call import InputMismatch, TaskCall, bind_input, bind_shared, packaged
+from senselab_core.runtime.call import InputMismatch, RunConfig, TaskCall, bind_input, bind_shared, packaged
 from senselab_core.runtime.datasets import from_mapping, sourced_manifest
 from senselab_core.runtime.execution.calls import call
-from senselab_core.runtime.execution.job import Job, held_decoder, stale, used
+from senselab_core.runtime.execution.job import Job, held_decoder, stale
+from senselab_core.runtime.execution.lineage import read_records, used
 from senselab_core.runtime.execution.outputs import held_form, held_value
 from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.execution.run import bind_sources, load_plan, prepare, start
@@ -266,7 +267,9 @@ def test_a_job_checks_and_records_each_file_of_a_list(tmp_path: Path) -> None:
         ),
     )
     assert held_decoder([held]) == DECODER and stale(job) is None
-    assert used(job) == tuple(("clips", identity) for identity in identities)
+    assert tuple(used(read_records(job, (), RunConfig().identity_policy))) == tuple(
+        ("clips", identity) for identity in identities
+    )
     soundfile.write(paths[1], numpy.zeros(160, dtype=numpy.float32), 8000)
     fault: Any = stale(job)
     assert fault is not None and fault.type == "StaleSource"

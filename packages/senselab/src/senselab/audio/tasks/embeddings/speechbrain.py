@@ -20,7 +20,7 @@ MODEL_ID = "speechbrain/spkrec-ecapa-voxceleb"
 EXPECTED_RATE = 16_000
 FBANK_HOP_SAMPLES = 160
 ENCODER_KERNELS_DILATIONS = ((5, 1), (3, 2), (3, 3), (3, 4), (1, 1))
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 MIN_INPUT_FRAMES = max(d * (k - 1) // 2 for k, d in ENCODER_KERNELS_DILATIONS) + 1
@@ -30,7 +30,7 @@ MIN_INPUT_NS = (MIN_INPUT_FRAMES - 1) * FBANK_HOP_SAMPLES * NS_PER_S // EXPECTED
 class Encoder:
     """The SpeechBrain speaker encoder, loaded from the pinned commit of the model onto one device."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Build the classifier from the snapshot at the model's commit, its checkpoints overridden to the snapshot.
 
         Raises:
@@ -38,7 +38,7 @@ class Encoder:
         """
         self.device = device
         self.classifier, self._scratch = load_pinned(
-            "speechbrain.inference.speaker", "EncoderClassifier", model, device, "pretrained_path"
+            "speechbrain.inference.speaker", "EncoderClassifier", model, device, dtype, "pretrained_path"
         )
 
     def embed(self, samples: numpy.ndarray) -> numpy.ndarray:
@@ -53,7 +53,7 @@ class Encoder:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -62,7 +62,9 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "speechbrain")
     if model is None:
         return State(StubModel(), f"stub:{MODEL_ID}")
-    return State(Encoder(model, str(init.get("device", "cpu"))), f"{model['id']}@{model['identity']}")
+    return State(
+        Encoder(model, str(init.get("device", "cpu")), str(init["dtype"])), f"{model['id']}@{model['identity']}"
+    )
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

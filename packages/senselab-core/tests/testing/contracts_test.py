@@ -366,7 +366,7 @@ def test_contract_cases_load_the_declared_stub() -> None:
     """`content_fault_isolated` passes the declared load stub to `load`; a stub the worker cannot load fails it."""
     worker = {"worker": "stub_worker_fixture", "stack": "torch"}
     model = {"source": "stub", "id": "stub", "identity": "0" * 40}
-    stub = {"model": model, "device": "cpu", "dtype": "default"}
+    stub = {"model": model, "device": "cpu", "dtype": "float32"}
     _case(_registry({}, {**worker, "load_stub": stub}), "fake::content_fault_isolated")()
     weights = {**stub, "model": {**model, "id": "weights"}}
     with pytest.raises(WorkerFatal, match="weights"):

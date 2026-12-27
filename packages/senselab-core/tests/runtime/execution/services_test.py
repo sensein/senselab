@@ -37,7 +37,14 @@ SHA = "a" * 40
 MODEL = ResolvedModel(ref=ModelRef.parse(f"org/m@{SHA}"), identity=SHA)
 IDENTITY = Attestation(engine_version="0.31.0", served_model="org/m", model_identity=SHA, config_digest="c" * 64)
 ENV = EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, MIRROR_INDEX)
-BACKEND = fake.FAKE.model_copy(update={"name": "served", "env": Env.server("s"), "server": ServerConfig(settings={})})
+BACKEND = fake.FAKE.model_copy(
+    update={
+        "name": "served",
+        "env": Env.server("s"),
+        "server": ServerConfig(settings={}),
+        "precision": {"cpu": "float32"},
+    }
+)
 REQUEST_S = 600.0
 PROFILE = ExecutionProfile.load(
     "laptop",
@@ -169,19 +176,6 @@ def test_attestation_checked_per_reply(registry: ServiceRegistry, starts: list[S
     finally:
         consumer.stop()
         service.close()
-
-
-SETTINGS: dict[str, Any] = {
-    "max_model_len": 4096,
-    "max_num_seqs": 4,
-    "device_memory_bytes": 40 * 2**30,
-    "unbudgeted_bytes": 2 * 2**30,
-    "kv_cache_dtype": "auto",
-    "generation_config": "vllm",
-    "limit_mm_per_prompt": {"image": 0},
-    "enable_prefix_caching": False,
-    "flashinfer_sampler": False,
-}
 
 
 def test_a_dead_consumer_counts_until_its_lease_is_stale(registry: ServiceRegistry) -> None:

@@ -63,9 +63,9 @@ class EmbeddingGroups(Formatted):
     `label` is `P0`, `P1`, ... by first appearance, on `grouped` rows alone; a label is local to the list it was made
     on. An `unsure` or `left_out` row has a `reason` in its place.
 
-    `nearest` and `second_nearest` are the two most similar groups and `similarity` and `second_similarity` the mean
-    cosine to their members, the embedding itself left out. The only one with its label has no nearest, and the closest
-    other group as its second. Only `label` says that an embedding is in a group.
+    `nearest` and `second_nearest` are the two most similar groups with a label, and `similarity` and
+    `second_similarity` the mean cosine to their members, the embedding itself left out. The only one with its label has
+    no nearest, and the closest other group as its second. Only `label` says that an embedding is in a group.
 
     The embeddings are in `space`, in which two at least `same_from` alike were taken as the same and two under
     `different_below` as different. `clustered` is how many were compared with one another: of more, a sample was, and
@@ -166,7 +166,7 @@ class EmbeddingGroups(Formatted):
                 continue
             line = f"{label}: {_count(size, 'embedding')}"
             if unsure[label]:
-                line += f", and {unsure[label]} unsure nearest to it"
+                line += f"; the closest named group of {unsure[label]} unsure"
             if lowest < self.different_below:
                 line += f"; two members are less alike ({lowest:.2f}) than the first number of `band`"
             elif size > 1:
@@ -178,10 +178,11 @@ class EmbeddingGroups(Formatted):
 
     def __str__(self) -> str:
         """Return a line per group, one per pair that may be one, and one each for what is unsure and left out."""
-        people = embedding_purpose(self.space, REGISTRY) == "tells-people-apart"
+        purpose = embedding_purpose(self.space, REGISTRY)
+        one = "person" if purpose == "tells-people-apart" else "group"
         rows = len(self.status)
         first = f"{_count(len(self.sizes), 'group')} of {_count(rows, 'embedding')}. Labels are local to this list."
-        lines = [first + " A group can hold more than one person." * people]
+        lines = [first + " A group can hold more than one person." * (purpose != "other")]
         if self.clustered < rows:
             lines.append(
                 f"{self.clustered} of the {rows} were clustered; the others joined the group they were most like, "
@@ -189,7 +190,7 @@ class EmbeddingGroups(Formatted):
             )
         lines += self._group_lines()
         lines += [
-            f"{p.first} and {p.second} may be one {'person' if people else 'group'} (similarity {p.similarity:.2f})"
+            f"{p.first} and {p.second} may be one {one} (similarity {p.similarity:.2f})"
             for p in self.may_be_one[:LINES]
         ]
         if more := self.may_be_one_count - len(self.may_be_one[:LINES]):

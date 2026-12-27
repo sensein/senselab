@@ -1,0 +1,19 @@
+{
+    "id": "google/gemma-4-31B-it-qat-w4a16-ct",
+    "revision": "52f3f65bc7a02d555763bc923bd1d9094898219d",
+    "config": {
+        "dtype": "bfloat16",
+        "quantization_config": {
+            "config_groups": {
+                "group_0": {
+                    "format": "pack-quantized",
+                    "input_activations": null,
+                    "weights": {
+                        "type": "int",
+                        "num_bits": 4
+                    }
+                }
+            }
+        }
+    }
+}

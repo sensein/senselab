@@ -14,7 +14,7 @@ from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.runtime import host_worker
 from senselab_core.runtime.call import TaskCall, host_hardware
 from senselab_core.runtime.execution import warm
-from senselab_core.runtime.execution.providers import Loader, SenselabHost
+from senselab_core.runtime.execution.providers import HostState, Loader, SenselabHost
 from senselab_core.runtime.execution.warm import ALLOC_CONFS
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -53,6 +53,9 @@ def _spec(
 ) -> dict[str, object]:
     served = scoring(f"resident_host_test.{task or name}")
     backend = registry(served, worker=SIZED, name=name).backends(served.name)[0]
+    backend = backend.model_copy(
+        update={"devices": ("cuda", "cpu"), "precision": {"cuda": "float16", "cpu": "float32"}}
+    )
     return Loader(backend, host_env(backend, profile, device), model, device, profile).spec
 
 
@@ -91,6 +94,14 @@ def _live() -> list[bool]:
     return [ref() is not None for ref in sized.LOADED]
 
 
+def test_a_loader_gives_its_backend_the_dtype_declared_for_the_device_only_with_a_model() -> None:
+    """`init` names the dtype the backend declares for the device's kind beside the model, and none without one."""
+    placed = (("cuda:0", MODEL), ("cpu", MODEL), ("cpu", None))
+    states = [HostState.of(_spec("a", device, model=model)) for device, model in placed]
+    assert [state.init.get("dtype") for state in states] == ["float16", "float32", None]
+    assert [state.key[3] for state in states] == ["float16", "float32", "none"]
+
+
 def test_a_cpu_footprint_is_the_resident_bytes_the_load_added() -> None:
     """On cpu the host bytes are what the load added to this process's resident bytes, never under `state_bytes`."""
     cases: list[tuple[list[int | None], int]] = [([100, 150], 50), ([100, 101], 7), ([None, None], 7)]
@@ -109,7 +120,7 @@ def test_a_cuda_footprint_is_the_device_memory_the_load_reserved(monkeypatch: py
 
 def test_a_state_holding_a_model_needs_its_modules_state_bytes() -> None:
     """A model-holding state whose module defines no `state_bytes` fails its load; without a model it counts 0."""
-    key = ["stateless", "a" * 40, "cpu", "default"]
+    key = ["stateless", "a" * 40, "cpu", "float32"]
     model = {"source": "hf", "id": "org/m", "identity": "a" * 40}
     with pytest.raises(WorkerLoadFailed, match="state_bytes"):
         SenselabHost().load({"host": {"module": STATELESS, "key": key, "model": model}}, None)
@@ -141,7 +152,7 @@ def test_a_host_spec_carries_only_the_states_identity() -> None:
     assert spec == {
         "host": {
             "module": SIZED,
-            "key": ["a:backends.sized_backend_fixture@1", "a" * 40, "cuda:0", "default"],
+            "key": ["a:backends.sized_backend_fixture@1", "a" * 40, "cuda:0", "float16"],
             "model": {"source": "hf", "id": "org/m", "identity": "a" * 40},
         }
     }

@@ -12,7 +12,7 @@ from senselab_worker.codec import validate_message
 from senselab_worker.device_check import require_device
 from senselab_worker.device_peak import cuda_in_use, torch_meter
 from senselab_worker.faults import PASS_THROUGH, FaultClass, ProtocolError, error_record, item_error_record
-from senselab_worker.serve import call_handle
+from senselab_worker.serve import Loaded
 
 from senselab_core.runtime import request_reports
 from senselab_core.runtime.worker_client import WorkerFatal, item_error
@@ -81,13 +81,12 @@ class HostWorker:
         with _fatal():
             require_device(init.get("device"))
             backend = importlib.import_module(module)
-            self._handle = backend.handle
             read = resident_bytes or (lambda: None)
             began = time.perf_counter()
             if (cuda := cuda_in_use()) is not None:
                 cuda.empty_cache()
             rss, reserved = read(), _reserved()
-            self._state: object = backend.load(dict(init))
+            self._loaded: Loaded | None = Loaded(backend.load, backend.handle, dict(init))
             self._tally.loaded(time.perf_counter() - began)
             grown = read()
             self.load_host_bytes = None if rss is None or grown is None else max(0, grown - rss)
@@ -96,18 +95,18 @@ class HostWorker:
 
     @property
     def state(self) -> object:
-        """The loaded state; None once closed."""
-        return self._state
+        """The loaded state; None once closed, or once its model was refused."""
+        return None if self._loaded is None else self._loaded.state
 
     def state_bytes(self) -> int:
-        """Return the bytes the held state counts (`size_of`); 0 once closed.
+        """Return the bytes the held state counts (`size_of`); 0 once closed, or once its model was refused.
 
         Raises:
             ValueError: `size_of` returns anything but a non-negative int.
         """
-        if self.closed:
+        if self._loaded is None or self._loaded.refused is not None:
             return 0
-        size = self._size_of(self._state)
+        size = self._size_of(self._loaded.state)
         if type(size) is not int or size < 0:
             raise ValueError(f"state_bytes must return a non-negative int, got {size!r}")
         return size
@@ -119,15 +118,15 @@ class HostWorker:
             ValueError: if `items` or `params` are malformed.
             HostWorkerClosed: the state was released.
         """
-        state = self._state
-        if self.closed:
+        held = self._loaded
+        if held is None:
             raise HostWorkerClosed("the host worker's state was released by close; load it again")
         try:
             validate_message({"id": "in-process", "items": items, "params": params}, "request")
         except ProtocolError as exc:
             raise ValueError(f"malformed request: {exc}") from exc
         since_load, load_s = self._tally.next()
-        entries, device = torch_meter(lambda: call_handle(self._handle, state, items, params))
+        entries, device = torch_meter(lambda: held.answer(items, params))
         self._tally.count()
         request_reports.record(len(items), since_load=since_load, load_s=load_s, device=device)
         return [
@@ -141,7 +140,7 @@ class HostWorker:
         """Release the state, and the device memory torch caches for it."""
         if self.closed:
             return
-        self.closed, self._state = True, None
+        self.closed, self._loaded = True, None
         gc.collect()
         if (cuda := cuda_in_use()) is not None:
             cuda.empty_cache()

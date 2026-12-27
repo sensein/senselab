@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy
 import pytest
+from api_test import fake_stack  # noqa: F401 - the fixture of the fake stack
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
@@ -15,9 +16,12 @@ from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import holds_content
 from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.faults import ContentFault
+
+import senselab as sl
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 MEMBERS = Path(__file__).resolve().parents[3] / "consolidation" / "members.yaml"
@@ -32,6 +36,7 @@ def _embedding(vector: Any, space: str = SPACE) -> Embedding:  # noqa: ANN401
 
 def _run(left: Embedding, right: Embedding) -> dict[str, Any]:  # noqa: ANN401
     inputs = {"left": wire_form(left), "right": wire_form(right)}
+    result: dict[str, Any]
     [result] = similarity.handle(None, [{"id": "p", "inputs": inputs}], {"backend_params": {}})
     return result
 
@@ -112,6 +117,22 @@ def test_a_zero_embedding_has_no_direction() -> None:
     """A zero vector has no cosine; no similarity is invented for it."""
     with pytest.raises(ContentFault, match="no direction"):
         _score([0.0, 0.0, 0.0], [1.0, 0.0, 0.0])
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_small_vector_is_not_served_the_score_of_another() -> None:
+    """Two vectors whose entries are all positive and under 0.1 get their own score, not the stored one of a pair."""
+    rising = 0.05 * (numpy.arange(192, dtype=numpy.float32) / 192 + 0.0856)
+    left, right = _embedding(rising), _embedding(rising[::-1])
+    expected = float(left.vector @ right.vector / (numpy.linalg.norm(left.vector) * numpy.linalg.norm(right.vector)))
+    assert expected == pytest.approx(0.609, abs=0.005)
+    with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]})):
+        same, other = sl.audio.speaker_similarity(left, left), sl.audio.speaker_similarity(left, right)
+    found = [r.outputs["similarity"] for r in (same, other)]
+    scores = [f.score for f in found if isinstance(f, Annotation)]
+    assert scores == pytest.approx([1.0, expected], abs=1e-6)
+    assert same.output_identity != other.output_identity
 
 
 @pytest.mark.logic

@@ -58,7 +58,11 @@ def _samples(item: dict[str, Any]) -> numpy.ndarray:
 
 def _loaded(model: str, device: str) -> State:
     return tf.load(
-        {"model": {"source": "hf", "id": model, "identity": CATALOGUE.entry(model).revision}, "device": device}
+        {
+            "model": {"source": "hf", "id": model, "identity": CATALOGUE.entry(model).revision},
+            "device": device,
+            "dtype": "float32",
+        }
     )
 
 

@@ -1,22 +1,34 @@
 """The provenance completeness check of a run: `check_provenance`, `committed_keys`, `activity_key`, `ProvenanceReport`.
 
-ADR-010 states two rules, and the function checks exactly them. Every committed item has at least one execution or
-one `senselab:Reuse`. A writer records at most one `senselab:Reuse` per item per attempt: a writer's document holds no
-more Reuse of one key at one graph node than the run has jobs with that key and node. Several executions of one key
-are allowed (one per execution context, and one per job of equal inputs), so they never fail it. `check_provenance`
-reads the run directory alone, so a test, `senselab status --check-provenance` and a cluster driver call the one
-function.
+`check_provenance` checks four rules of ADR-010, reading the run directory alone:
+
+- Every committed item has at least one execution or one `senselab:Reuse`.
+- A writer records at most one `senselab:Reuse` per item per attempt: its document holds no more Reuse of one key at one
+  graph node than the run has jobs with that key and node.
+- What a job of the run read, and what made one absent, is of a job it reads by the plan (`RunLineage.misnamed`).
+- Every entry an activity read, a dropped member's too, is one an execution of the run made or a Reuse of it served, by
+  its address and lineage digest.
+
+Several executions of one key are allowed: one per execution context, and one per job of equal inputs.
 """
 
 import json
+import typing
 from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from senselab_core.kernel import prov as kprov
+from senselab_core.kernel.identity import ExecutionContext
 from senselab_core.runtime.execution.events import RESULTS, read_events
+from senselab_core.runtime.execution.executor import EntryAddress
+from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM, InputRead
+from senselab_core.runtime.execution.portable import LINEAGE_ATTRIBUTE
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE
+from senselab_core.runtime.execution.results import JobReader
+from senselab_core.runtime.execution.run import PLAN_FILE, load_plan
+from senselab_core.runtime.execution.run_lineage import RunLineage
 from senselab_core.runtime.provenance import PROV_DIR, ProvStore
 
 
@@ -80,20 +92,50 @@ def activity_key(record: kprov.Record) -> str:
     return str(kprov.literal_value(record.node()[CHECKSUM_ATTRIBUTE]))
 
 
+def _entry(record: kprov.Record) -> EntryAddress:
+    """Return the entry the execution `record` made, or the Reuse `record` served."""
+    name = "senselab:storedContext" if "senselab:Reuse" in record.types() else "senselab:context"
+    form = typing.cast(dict[str, object], kprov.literal_value(record.node()[name]))
+    context = ExecutionContext.model_validate({k: v for k, v in form.items() if k != "format"})
+    return EntryAddress(checksum=activity_key(record), fingerprint=context.fingerprint())
+
+
+def _read(record: kprov.Record) -> list[tuple[EntryAddress, str]]:
+    """Return the entry and lineage digest of each value and `Absent` the activity `record` read that a job stored."""
+    reads = READS_FORM.validate_python(kprov.literal_value(record.node()[READS_ATTRIBUTE]))
+    return [
+        (r.producer.entry, r.producer.lineage) for r in reads if not isinstance(r, InputRead) and r.producer is not None
+    ]
+
+
+def _misnamed(run_dir: Path) -> list[str]:
+    """Return `RunLineage.misnamed` of the run in `run_dir`; nothing for one with no written plan."""
+    if not (run_dir / PLAN_FILE).is_file():
+        return []
+    placed = load_plan(run_dir)
+    jobs = JobReader(placed.graph, read_events(run_dir), lambda *_: None, placed.groups)
+    return list(RunLineage(placed, jobs, run_dir).misnamed())
+
+
 def check_provenance(
     run_dir: Path, *, committed: Collection[str] | None = None, reuses: int | None = None
 ) -> ProvenanceReport:
-    """Compare what `run_dir` committed with the activities in its `prov/`, by the two rules of ADR-010.
+    """Compare what `run_dir` committed with the activities in its `prov/`, by the four rules of ADR-010.
 
     Every committed key must have an execution or a Reuse, and no writer's document may hold more Reuse of one key at
-    one graph node than the run has jobs with that key and node. With `reuses`, the run's `senselab:Reuse` activities
-    must number `reuses`, the Reuse its resumes counted. Executions are never counted against a key; a
-    `senselab:LoopEnd` is neither.
+    one graph node than the run has jobs with that key and node. Every entry an activity read must be one an execution
+    made or a Reuse served, of that lineage digest, and given by a job its reader reads. With `reuses`, the run's
+    `senselab:Reuse` activities must number `reuses`, the Reuse its resumes counted. Executions are never counted
+    against a key; a `senselab:LoopEnd` is neither. The order of the reads within one port is not checked: two records'
+    producers swapped in one gather are not found.
 
     Args:
         run_dir: The run directory.
         committed: The key digests to account for; by default `committed_keys(run_dir)`.
         reuses: The number of Reuse activities the run's resumes reported, or None to leave the count unchecked.
+
+    Raises:
+        RunFileUnreadable: its `plan.json` is not a plan.
     """
     wanted = committed_keys(run_dir) if committed is None else set(committed)
     problems: list[str] = []
@@ -106,6 +148,16 @@ def check_provenance(
         f"key {k[:12]} has no execution and no Reuse"
         for k in sorted(wanted - {activity_key(a) for a in executions} - served)
     ]
+    held = {(_entry(a), str(kprov.literal_value(a.node()[LINEAGE_ATTRIBUTE]))) for a in (*executions, *reused)}
+    stored = {entry for entry, _ in held}
+    problems += [
+        f"key {activity_key(a)[:12]} read entry {e.checksum}/{e.fingerprint}, which has no execution and no Reuse"
+        + (f" of lineage {lineage[:12]}" if e in stored else "")
+        for a in (*executions, *reused)
+        for e, lineage in _read(a)
+        if (e, lineage) not in held
+    ]
+    problems += _misnamed(run_dir)
     jobs = _jobs_per_item(run_dir)
     for name, data in documents.items():
         for (key, node), n in sorted(Counter(_reuse_items(data)).items()):

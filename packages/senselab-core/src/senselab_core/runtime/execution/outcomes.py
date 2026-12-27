@@ -25,12 +25,13 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
     LENGTHS,
+    LINEAGE,
     PORT_CLOCKS,
     PORT_SPANS,
     JobCarry,
     recorded_notes,
     recorded_output,
-    recorded_ports,
+    recorded_sections,
 )
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.portable.store import Committed, PortableStore
@@ -45,7 +46,8 @@ def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore
     A `Committed` (the pool's report) is read with `read_committed` of the entry's context and the node's summary
     outputs alone (`NodeOutputs.summary`); a store hit's `Result` holds them already. The output identity, port
     identities and lengths are the ones the entry's context records, the `bool` values and element identities its
-    summary outputs. An entry that cannot be read, a result whose outputs are not the entry's (kept aside after losing
+    summary outputs. A job whose entry lost the address to one of equal outputs is served that one, exact. An entry
+    that cannot be read, a result whose outputs are not the entry's (kept aside after losing
     the address) or that records no entry, output identity or port identities is a gap.
     """
     ref, key = carry.job.ref, carry.key_digest
@@ -70,7 +72,11 @@ def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore
     if not committed.stored:
         kept = FaultRecord.gap_of("OutputsNotStored", f"the outputs of {ref} lost its address to another entry")
         return ResultRef(job=ref, key_digest=key, failure=kept)
-    served = (carry.run.reuse.value if result.cross_context else ReusePolicy.EXACT.value) if committed.served else None
+    served: str | None
+    if committed.served:
+        served = (carry.run.reuse if result.cross_context else ReusePolicy.EXACT).value
+    else:
+        served = None if committed.won else ReusePolicy.EXACT.value
     found = stored_ref(ref, key, result, committed.entry.fingerprint, served)
     return found if isinstance(carry.job.clocks, FaultRecord) else framed(found, carry.job.clocks)
 
@@ -86,7 +92,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
     try:
         if output is None:
             raise ValueError(f"the result of {ref} names no output identity")
-        recorded = recorded_ports(result.context)
+        recorded = recorded_sections(result.context)
         absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
         notes = tuple(Unplaced.model_validate(n) for n in recorded_notes(result.context))
     except ValueError as err:
@@ -98,6 +104,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         key_digest=key,
         entry=EntryAddress(checksum=key, fingerprint=fingerprint),
         output_identity=output,
+        lineage=recorded[LINEAGE],
         served=served,
         port_identities={p: k["identity"] for p, k in recorded[PORTS].items()},
         port_hashers={p: k["hasher"] for p, k in recorded[PORTS].items()},

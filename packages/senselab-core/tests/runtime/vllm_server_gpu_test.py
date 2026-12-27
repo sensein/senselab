@@ -16,6 +16,7 @@ pytestmark = [pytest.mark.limits, pytest.mark.gpu, pytest.mark.model, pytest.mar
 DATA = Path(__file__).parents[4] / "packages/senselab/src/senselab/data"
 SETTINGS = {
     "max_model_len": 4096,
+    "dtype": "bfloat16",
     "max_num_seqs": 2,
     "device_memory_bytes": 40 * 2**30,
     "unbudgeted_bytes": 2 * 2**30,

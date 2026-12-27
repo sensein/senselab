@@ -192,6 +192,9 @@ class _Called:
                     rate, channels = shape
                     self.outputs[port] = Audio.from_array(numpy.zeros((channels, int(rate)), numpy.float32), rate)
                 continue
+            if kind == "EmbeddingGroups":  # a row per embedding given
+                self.outputs[port] = _value(_groups(len(inputs["embeddings"])))
+                continue
             if kind not in WIRE_INPUTS:
                 self.outputs[port] = _Result()
                 continue

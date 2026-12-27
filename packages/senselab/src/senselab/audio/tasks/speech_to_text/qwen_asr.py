@@ -15,6 +15,7 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 from senselab_worker.notes import unplaced
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment.common import (
@@ -100,21 +101,22 @@ class StubModel:
 
 
 class Library:
-    """Qwen3-ASR from a pinned snapshot, and its aligner built when first asked for, on one device in float32."""
+    """Qwen3-ASR from a pinned snapshot, and its aligner built when first asked for, on one device and in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the model at its commit and load it from that local snapshot."""
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
         from qwen_asr import Qwen3ASRModel  # noqa: PLC0415 - as above
 
-        self.device = device
+        self.device, self.dtype = device, dtype
         self.asr = Qwen3ASRModel.from_pretrained(
             huggingface_hub.snapshot_download(str(model["id"]), revision=str(model["identity"])),
-            dtype=torch.float32,
+            dtype=getattr(torch, dtype),
             max_inference_batch_size=BATCH_SIZE,
         )
         self.asr.model = self.asr.model.to(device).eval()
+        check_module(self.asr.model, dtype, str(model["id"]))
         self._cut_off = False
         self._record_cut_offs()
 
@@ -131,8 +133,9 @@ class Library:
             from qwen_asr import Qwen3ForcedAligner  # noqa: PLC0415 - as above
 
             path = huggingface_hub.snapshot_download(ALIGNER["id"], revision=ALIGNER["identity"])
-            found = Qwen3ForcedAligner.from_pretrained(path, dtype=torch.float32)
+            found = Qwen3ForcedAligner.from_pretrained(path, dtype=getattr(torch, self.dtype))
             found.model = found.model.to(self.device).eval()
+            check_module(found.model, self.dtype, ALIGNER["id"])
             self.asr.forced_aligner = found
         return self.asr.forced_aligner
 
@@ -185,12 +188,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     Raises:
         ValueError: on an unknown backend param, a `max_new_tokens` under 1, an unknown `timestamps` level or language.
+        PrecisionMismatch: times are asked for and the aligner does not run in the declared dtype.
     """
     tuning = _backend_params(params.get("backend_params", {}))
     timestamps = str(params.get("timestamps", "word"))
     if timestamps not in ("word", "segment", "none"):
         raise ValueError(f"timestamps is word, segment or none, got {timestamps!r}")
     language = _language(params.get("language"))
+    step = state.model.time_step_ns if timestamps != "none" else None
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
@@ -202,7 +207,6 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     f"got {samples.size * NS_PER_S // EXPECTED_RATE}"
                 )
             decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
-            step = state.model.time_step_ns if timestamps != "none" else None
             wire, left = transcript(decoded, timestamps, clock_id, samples.size, step)
             notes = [unplaced(0, "qwen-asr", ContentFault(left_message(left)))] if left else []
             results.append({"outputs": {"transcript": wire}, **({"notes": notes} if notes else {})})

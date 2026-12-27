@@ -24,7 +24,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers, run_alone
+from senselab_core.testing.workers import RealWorkers, fake_parameters, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -122,6 +122,7 @@ def test_a_model_whose_feature_frames_differ_from_the_declared_minimum_is_refuse
     for hop, message in ((320, "minimum"), (80, "minimum")):
 
         class Loaded:
+            parameters = staticmethod(fake_parameters)
             _cfg = types.SimpleNamespace(
                 encoder=types.SimpleNamespace(subsampling_factor=8),
                 preprocessor=types.SimpleNamespace(window_stride=0.01),
@@ -146,7 +147,13 @@ def test_a_model_whose_feature_frames_differ_from_the_declared_minimum_is_refuse
             monkeypatch.setitem(sys.modules, name, module)
         pytest.importorskip("torch")
         with pytest.raises(ValueError, match=message):
-            sf.load({"model": {"source": "hf", "id": sf.MODEL_ID, "identity": "ab" * 20}, "device": "cpu"})
+            sf.load(
+                {
+                    "model": {"source": "hf", "id": sf.MODEL_ID, "identity": "ab" * 20},
+                    "device": "cpu",
+                    "dtype": "float32",
+                }
+            )
 
 
 @pytest.mark.logic
@@ -155,6 +162,7 @@ def test_a_model_with_another_frame_is_refused_at_load(monkeypatch: pytest.Monke
     commit = "ab" * 20
 
     class Loaded:
+        parameters = staticmethod(fake_parameters)
         _cfg = types.SimpleNamespace(
             encoder=types.SimpleNamespace(subsampling_factor=4), preprocessor=types.SimpleNamespace(window_stride=0.01)
         )
@@ -175,7 +183,7 @@ def test_a_model_with_another_frame_is_refused_at_load(monkeypatch: pytest.Monke
         monkeypatch.setitem(sys.modules, name, module)
     pytest.importorskip("torch")
     with pytest.raises(ValueError, match="frame"):
-        sf.load({"model": {"source": "hf", "id": sf.MODEL_ID, "identity": commit}, "device": "cpu"})
+        sf.load({"model": {"source": "hf", "id": sf.MODEL_ID, "identity": commit}, "device": "cpu", "dtype": "float32"})
 
 
 @pytest.mark.logic
@@ -245,6 +253,7 @@ def test_the_model_file_is_fetched_and_restored_at_the_pinned_commit(monkeypatch
         return "/local/model.nemo"
 
     class Loaded:
+        parameters = staticmethod(fake_parameters)
         _cfg = types.SimpleNamespace(
             encoder=types.SimpleNamespace(subsampling_factor=8), preprocessor=types.SimpleNamespace(window_stride=0.01)
         )
@@ -273,7 +282,9 @@ def test_the_model_file_is_fetched_and_restored_at_the_pinned_commit(monkeypatch
     for name, module in fakes.items():
         monkeypatch.setitem(sys.modules, name, module)
     torch = pytest.importorskip("torch")
-    state = sf.load({"model": {"source": "hf", "id": sf.MODEL_ID, "identity": commit}, "device": "cpu"})
+    state = sf.load(
+        {"model": {"source": "hf", "id": sf.MODEL_ID, "identity": commit}, "device": "cpu", "dtype": "float32"}
+    )
     assert calls["fetch"][:2] == (sf.MODEL_ID, sf.NEMO_FILE) and calls["fetch"][2] == {"revision": commit}
     assert calls["restore"] == {"restore_path": "/local/model.nemo", "map_location": torch.device("cpu")}
     assert calls["eval"] and state.model.time_step_ns == FRAME_NS

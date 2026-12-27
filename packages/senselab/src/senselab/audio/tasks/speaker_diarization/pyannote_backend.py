@@ -29,6 +29,7 @@ class PyannoteParams(BackendParams):
     models=(MODEL_ID,),
     params=PyannoteParams,
     devices=("cuda", "mps", "cpu"),
+    precision={"cuda": "float32", "mps": "float32", "cpu": "float32"},
     batch_invariant=True,
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},

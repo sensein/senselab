@@ -25,22 +25,12 @@ from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_worker.digest import identity_digest
 from senselab_worker.faults import ResourceFault
+from vllm_settings_fixture import SETTINGS
 
 pytestmark = pytest.mark.logic
 
 SHA = "a" * 40
 MODEL = ResolvedModel(ref=ModelRef.parse(f"org/model@{SHA}"), identity=SHA)
-SETTINGS: dict[str, Any] = {
-    "max_model_len": 4096,
-    "max_num_seqs": 4,
-    "device_memory_bytes": 40 * 2**30,
-    "unbudgeted_bytes": 2 * 2**30,
-    "kv_cache_dtype": "auto",
-    "generation_config": "vllm",
-    "limit_mm_per_prompt": {"image": 0},
-    "enable_prefix_caching": False,
-    "flashinfer_sampler": False,
-}
 FAKE = Path(__file__).with_name("fake_vllm_fixture.py")
 PROFILE = ExecutionProfile.packaged()
 LEASE = PROFILE.lease.model_copy(update={"stale_after_s": 30, "renew_fraction": 0.01, "attribute_delay_s": 0})
@@ -418,7 +408,7 @@ def test_settings_must_be_the_known_keys(settings: dict[str, Any]) -> None:
 def test_server_args_bind_values_to_flags() -> None:
     """Each value is joined to its flag, so no value is read as another flag."""
     args = vs.server_args({**SETTINGS, "kv_cache_dtype": "--enable-log-requests"})
-    assert "--kv-cache-dtype=--enable-log-requests" in args
+    assert {"--kv-cache-dtype=--enable-log-requests", "--dtype=bfloat16"} <= set(args)
     assert args[-2:] == ['--limit-mm-per-prompt={"image":0}', "--no-enable-prefix-caching"]
 
 

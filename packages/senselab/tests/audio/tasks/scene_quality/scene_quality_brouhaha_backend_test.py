@@ -20,7 +20,7 @@ from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
-from senselab_core.testing.workers import RealWorkers
+from senselab_core.testing.workers import RealWorkers, fake_parameters
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
 
@@ -242,6 +242,7 @@ def _install(
 
     class Net:
         receptive_field = SimpleNamespace(step=step, duration=duration)
+        parameters = staticmethod(fake_parameters)
 
         @classmethod
         def from_pretrained(cls, checkpoint: Any) -> "Net":  # noqa: ANN401
@@ -272,7 +273,7 @@ def test_the_detector_loads_the_checkpoint_at_the_commit_and_reads_the_frame_ste
     seen: dict[str, Any] = {}
     _install(monkeypatch, seen)
     commit = "a" * 40
-    detector = bh.Detector({"source": "hf", "id": bh.MODEL_ID, "identity": commit}, "cpu")
+    detector = bh.Detector({"source": "hf", "id": bh.MODEL_ID, "identity": commit}, "cpu", "float32")
     assert seen["download"] == (bh.MODEL_ID, bh.CHECKPOINT, commit) and seen["checkpoint"] == "/cache/pytorch_model.bin"
     assert seen["inference"][1] == "cpu" and detector.step_samples == bh.FRAME_STEP_SAMPLES
 
@@ -286,7 +287,7 @@ def test_a_frame_step_that_is_not_whole_samples_is_refused_at_load(
     pytest.importorskip("torch")
     _install(monkeypatch, {}, step)
     with pytest.raises(ValueError, match="frame step"):
-        bh.Detector({"source": "hf", "id": bh.MODEL_ID, "identity": "a" * 40}, "cpu")
+        bh.Detector({"source": "hf", "id": bh.MODEL_ID, "identity": "a" * 40}, "cpu", "float32")
 
 
 @pytest.mark.logic
@@ -298,7 +299,7 @@ def test_a_receptive_field_other_than_the_declared_minimum_is_refused_at_load(
     pytest.importorskip("torch")
     _install(monkeypatch, {}, duration=duration)
     with pytest.raises(ValueError, match="receptive field"):
-        bh.Detector({"source": "hf", "id": bh.MODEL_ID, "identity": "a" * 40}, "cpu")
+        bh.Detector({"source": "hf", "id": bh.MODEL_ID, "identity": "a" * 40}, "cpu", "float32")
 
 
 @pytest.mark.logic

@@ -219,11 +219,16 @@ ABOUT: dict[str, About] = {
                 "is the lowest cosine between two of its members.",
                 resolution="One row per embedding. In a call, in the order of your list. In a pipeline that groups "
                 "over records, in the order of the record ids sorted as text, `visit10` before `visit2`, and within a "
-                "recording in the order of its clips. A row does not name its recording or time.",
+                "recording in the order of its clips. A row does not name its recording or time; "
+                "`print(results.lineage('groups', 'f1'))` lists where each embedding of group `f1` came from, in the "
+                "order of the rows.",
             )
         },
         use="Finding which embeddings are like each other, such as those of one person, and which are in no group "
-        "clearly. The number of groups is the one at your `band`, not the number of people.",
+        "clearly. The number of groups is the one at your `band`, not the number of people: two people more alike than "
+        "its second number are normally in one group, without a warning, and more recordings of them do not change "
+        "that. So listen to a few turns of each group, enroll the people you know (`audio.speaker_enrollment`) and "
+        "compare with them, and try a higher second number, which leaves more embeddings out.",
         limits=(
             "Set `band`, two similarities, for your model; no model has a packaged value yet. Take recordings of "
             "people you know and compute the similarities of pairs. Find the value that few pairs of one person are "
@@ -244,6 +249,9 @@ ABOUT: dict[str, About] = {
             "says so. A `lowest_similarity` under the first number of `band` says that two members are unlike. That "
             "there is none does not mean one person: on made-up vectors, with a band around the threshold, it missed "
             "the one mixed group.",
+            "On made-up vectors, a person 0.8 like another was normally in one group with them at a band of 0.4 to "
+            "0.6, with 6, 20 or 50 turns alike, and not at 0.4 to 0.7. One 0.6 like another and with 6 of 185 turns "
+            "was `left_out`, not merged; with 20 they had a group.",
             "`may_be_one` lists the closest pairs of groups. Listen to or look at both; do not merge automatically.",
             "A child's voice and face change. One child can become two groups, or join a sibling; this was not tested. "
             "Group recordings of about one age, and check by hand.",

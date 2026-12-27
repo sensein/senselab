@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
 from senselab_core.kernel.embedding_groups import LINES, EmbeddingGroups, GroupPair
+from senselab_core.kernel.embedding_purposes import EmbeddingPurpose
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 
@@ -145,6 +146,13 @@ def test_rows_that_contradict_each_other_are_refused(changes: dict[str, object])
 
 
 @pytest.mark.logic
+def test_a_similarity_at_a_value_of_the_band_is_accepted() -> None:
+    """A member as like its group as `same_from`, and two groups as alike as `different_below`."""
+    held = _groups(similarity=[0.4, NAN, 0.35, 0.4, 0.1], may_be_one=(PAIR.model_copy(update={"similarity": 0.3}),))
+    assert held.similarity[0] == held.same_from and held.may_be_one[0].similarity == held.different_below
+
+
+@pytest.mark.logic
 def test_groups_compare_by_their_rows() -> None:
     """Another label, reason or band disagrees; a similarity within the threshold does not."""
     thresholds = RunConfigFile.load().thresholds
@@ -167,9 +175,9 @@ def test_groups_compare_by_their_rows() -> None:
 def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
     """The first line says how far a label holds; a pair is one group where the space's purpose is not known."""
     assert str(_groups()).splitlines() == [
-        "2 groups of 5 embeddings. Labels are local to this list.",
+        "2 groups of 5 embeddings. Labels are local to this list. A group can hold more than one person.",
         "P0: 2 embeddings; lowest similarity between two members 0.80",
-        "P1: 1 embedding, and 1 unsure nearest to it",
+        "P1: 1 embedding; the closest named group of 1 unsure",
         "P0 and P1 may be one group (similarity 0.31)",
         "1 unsure (near-a-group 1)",
         "1 left out (small-group 1)",
@@ -184,7 +192,10 @@ def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
             "clustered": 1,
         }
     )
-    assert str(alone).splitlines() == ["1 group of 1 embedding. Labels are local to this list.", "P0: 1 embedding"]
+    assert str(alone).splitlines() == [
+        "1 group of 1 embedding. Labels are local to this list. A group can hold more than one person.",
+        "P0: 1 embedding",
+    ]
 
 
 @pytest.mark.logic
@@ -207,8 +218,8 @@ def test_the_text_says_what_was_not_compared_and_what_is_less_alike_than_the_ban
 
 @pytest.mark.logic
 def test_the_text_names_two_groups_for_a_row_only_when_it_is_like_both() -> None:
-    """The second most similar group is not named for a row that is under `same_from` alike to it."""
-    like_both = _groups(similarity=[0.8, NAN, 0.7, 0.8, 0.1], second_similarity=[0.2, 0.2, 0.6, 0.2, 0.0])
+    """The second group is not named for a row that is less alike to it than `same_from`, nor for one left out."""
+    like_both = _groups(similarity=[0.8, NAN, 0.7, 0.8, 0.5], second_similarity=[0.2, 0.2, 0.6, 0.2, 0.5])
     assert "1 unsure (near-a-group 1): 1 like both P1 and P0" in str(like_both).splitlines()
 
 
@@ -244,8 +255,14 @@ def test_the_text_of_many_groups_is_short() -> None:
 
 
 @pytest.mark.logic
-def test_a_pair_may_be_one_person_only_in_a_space_that_tells_people_apart() -> None:
-    """The word follows what the space's backend declares."""
+@pytest.mark.parametrize(
+    ("purpose", "word", "warned"),
+    [("tells-people-apart", "person", True), ("other", "group", False), ("not-known", "group", True)],
+)
+def test_the_words_for_people_follow_the_purpose_of_the_space(
+    purpose: EmbeddingPurpose, word: str, warned: bool
+) -> None:
+    """A pair is of persons where the space tells them apart; the warning is left out only where it is not for that."""
     taken = REGISTRY.snapshot()
     try:
         REGISTRY.add_task(
@@ -270,11 +287,12 @@ def test_a_pair_may_be_one_person_only_in_a_space_that_tells_people_apart() -> N
                 worker="senselab_worker.fake",
                 load_stub={},
                 models=(VOICE,),
-                embedding_purpose="tells-people-apart",
+                precision={"cpu": "float32"},
+                embedding_purpose=purpose,
             )
         )
         text = str(_groups())
-        assert "P0 and P1 may be one person (similarity 0.31)" in text
-        assert text.splitlines()[0].endswith("A group can hold more than one person.")
+        assert f"P0 and P1 may be one {word} (similarity 0.31)" in text
+        assert text.splitlines()[0].endswith("A group can hold more than one person.") is warned
     finally:
         REGISTRY.restore(taken)

@@ -35,6 +35,8 @@ UNCHECKED = {
         "a hand commits the probe items"
     ),
     "run_test::test_a_failed_provenance_write_fails_the_run": "its provenance write is planted to fail",
+    "run_test::test_a_malformed_plan_json_is_a_typed_refusal_naming_the_file": "it removes the plan's manifest",
+    "run_test::test_a_run_directory_holding_another_plan_is_refused": "its plan is planted",
     "provenance_check_test::test_a_committed_key_whose_activity_was_never_written_is_named": "it removes a document",
     "provenance_check_test::test_a_writer_records_at_most_one_reuse_per_item_per_attempt": "it adds a second Reuse",
     "provenance_check_test::test_status_check_provenance_exits_zero_for_a_complete_run_and_one_otherwise": (

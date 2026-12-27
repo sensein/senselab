@@ -112,8 +112,9 @@ class GroupEmbeddings:
 
     Reasons to be unsure are `not-close-enough` (less like its closest group than the upper similarity),
     `nearer-another-group` (than its own), `fits-two-groups`, and `no-sure-group` (no embedding of its group is clearly
-    in it). The other group can be one that is left out and not named. Reasons to be left out are `small-group`, and
-    `no-group-near` for one that was not clustered itself and is less like every group than the lower similarity.
+    in it). A group that is left out has no name, and makes an embedding of another unsure only when it is nearer.
+    Reasons to be left out are `small-group`, and `no-group-near` for one that was not clustered itself and is less like
+    every group than the lower similarity.
     """
 
     inputs = {"embeddings": list[Embedding]}
@@ -218,8 +219,11 @@ def _similarities(units: numpy.ndarray, group: numpy.ndarray) -> numpy.ndarray:
     return mean
 
 
-def _reason(similarity: numpy.ndarray, own: int, lower: float, upper: float) -> str | None:
-    """Return why the embedding `similarity` is of, one value per group, is surely in no group, or None if it is."""
+def _reason(similarity: numpy.ndarray, own: int, kept: numpy.ndarray, lower: float, upper: float) -> str | None:
+    """Return why the embedding `similarity` is of, one value per group, is surely in no group, or None if it is.
+
+    A group that is not in the mask `kept` counts only where it is nearer than the embedding's own.
+    """
     best = similarity.max()
     if own < 0:
         return "no-group-near" if best < lower else "not-close-enough"
@@ -229,7 +233,7 @@ def _reason(similarity: numpy.ndarray, own: int, lower: float, upper: float) -> 
         return "nearer-another-group"
     if best < upper:
         return "not-close-enough"
-    return "fits-two-groups" if numpy.count_nonzero(similarity >= upper) > 1 else None
+    return "fits-two-groups" if numpy.count_nonzero(similarity[kept] >= upper) > 1 else None
 
 
 class _Row(NamedTuple):
@@ -242,13 +246,10 @@ class _Row(NamedTuple):
 
 
 def _rows(units: numpy.ndarray, found: numpy.ndarray, band: tuple[float, float], smallest: float) -> list[_Row]:
-    """Return a row per unit vector; a group has a name when it is not under `smallest` and a vector is surely in it.
-
-    The reasons are found against all groups, those without a name included.
-    """
+    """Return a row per unit vector; a group has a name when it is not under `smallest` and a vector is surely in it."""
     similarity = _similarities(units, found)
-    reasons = [_reason(row, own, *band) for row, own in zip(similarity, found.tolist(), strict=True)]
     kept = numpy.bincount(found[found >= 0]) / len(units) >= smallest
+    reasons = [_reason(row, own, kept, *band) for row, own in zip(similarity, found.tolist(), strict=True)]
     sure = Counter(own for own, reason in zip(found.tolist(), reasons, strict=True) if reason is None and kept[own])
     named = sorted(sure)
     rows = []
@@ -298,7 +299,7 @@ def group(embeddings: Sequence[Embedding], params: GroupEmbeddingsParams) -> Emb
             is no band for their space.
     """
     space = one_space(embeddings, "embeddings to group")
-    lower, upper = band_of(space, params)
+    lower, upper = _cosine(numpy.array(band_of(space, params))).tolist()
     units = _units(embeddings)
     order = numpy.lexsort(units.T)
     units = units[order]

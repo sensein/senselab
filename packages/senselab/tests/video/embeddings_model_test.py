@@ -234,7 +234,8 @@ def test_space_is_resolved_model_identity(monkeypatch: pytest.MonkeyPatch) -> No
     seen: dict[str, str] = {}
     monkeypatch.setattr(transformers.AutoModel, "from_pretrained", _stub_loader("model", seen))
     monkeypatch.setattr(transformers.AutoVideoProcessor, "from_pretrained", _stub_loader("processor", seen))
-    state = worker.load({"model": {"source": "hf", "id": "facebook/vjepa2-test", "identity": SHA}, "device": "cpu"})
+    model = {"source": "hf", "id": "facebook/vjepa2-test", "identity": SHA}
+    state = worker.load({"model": model, "device": "cpu", "dtype": "float32"})
     assert seen == {"model": f"facebook/vjepa2-test@{SHA}", "processor": f"facebook/vjepa2-test@{SHA}"}
     assert state.space == f"facebook/vjepa2-test@{SHA}"
     [result] = worker.handle(state, [_item(_video())], PARAMS)

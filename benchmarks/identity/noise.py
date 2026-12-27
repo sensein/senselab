@@ -9,6 +9,7 @@ The last row compares the `stored` digests.
 """
 
 import argparse
+import functools
 import hashlib
 import json
 import platform
@@ -22,9 +23,18 @@ from typing import Any
 import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.content import content_identity, input_identity, source_identity
-from senselab_core.kernel.identity import RELATIVE_FLOOR, TIME_STEP_FIELD, Grid, bucket_edge, buckets, index_free
+from senselab_core.kernel.identity import (
+    RELATIVE_FLOOR,
+    TIME_STEP_FIELD,
+    Grid,
+    IdentityPolicy,
+    bucket_edge,
+    buckets,
+    index_free,
+)
 from senselab_core.kernel.wire import WIRE_FORMATS, type_tag, wire_form
-from senselab_core.runtime.call import TaskCall, packaged
+from senselab_core.runtime.call import RunConfig, TaskCall, packaged
+from senselab_core.runtime.compare import COMPARISONS, RunConfigFile
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.identity_policies import identity_policy
@@ -217,13 +227,23 @@ def _leaves(node: object, path: str = "") -> Iterator[tuple[str, object]]:
         yield path, node
 
 
+@functools.cache
+def _tolerances() -> IdentityPolicy:
+    """Return the policy whose precision of every type is its comparison tolerances, `close` or not."""
+    types = {
+        t: {"canonical": "quantised"} for t, c in COMPARISONS.items() if any(r.kind == "close" for _, r in c.fields)
+    }
+    document = {"identity": {"policy": "tolerances", "policies": {"tolerances": types}}}
+    return RunConfig(config=RunConfigFile.load(document)).identity_policy
+
+
 def differences(left: object, right: object, tag: str) -> tuple[dict[str, float], bool, bool]:
-    """Return the largest difference per numeric field, whether any exceeds its `close` tolerance, and structure.
+    """Return the largest difference per numeric field, whether any exceeds its comparison tolerance, and structure.
 
     The structure differs when the leaves' paths, a non-numeric leaf or an array's shape differ. A frame tolerance is
     taken at the left value's `time_step_ns`.
     """
-    hasher = identity_policy("close").hasher(tag)
+    hasher = _tolerances().hasher(tag)
     left_form = decode(left)
     step = left_form.get(TIME_STEP_FIELD) if isinstance(left_form, Mapping) else None
     a, b = dict(_leaves(left_form)), dict(_leaves(decode(right)))

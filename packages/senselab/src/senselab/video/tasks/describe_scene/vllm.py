@@ -26,7 +26,7 @@ from senselab.video.tasks.describe_scene.reply import limits_of, schema
 
 WORKER_MODULE = "senselab.video.tasks.describe_scene.vllm"
 BACKEND = "vllm"
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class Engine(OfflineEngine):
@@ -65,9 +65,9 @@ class State(EngineState[Describer]):
         """Return the fake stack's model."""
         return StubDescriber()
 
-    def real_engine(self, model: Mapping[str, Any], settings: Mapping[str, Any]) -> Describer:
+    def real_engine(self, model: Mapping[str, Any], dtype: str, settings: Mapping[str, Any]) -> Describer:
         """Return the started engine."""
-        return Engine(model, settings)
+        return Engine(model, dtype, settings)
 
 
 def load(init: dict[str, Any]) -> State:
@@ -77,7 +77,7 @@ def load(init: dict[str, Any]) -> State:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, BACKEND)
-    return State(model, StubFrames() if model is None else PyAvFrames())
+    return State(None, None, StubFrames()) if model is None else State(model, str(init["dtype"]), PyAvFrames())
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

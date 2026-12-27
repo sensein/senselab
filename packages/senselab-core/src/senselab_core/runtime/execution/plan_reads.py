@@ -18,7 +18,8 @@ from senselab_core.runtime.execution.fragments import (
     node_jobs,
     placement_of_record,
 )
-from senselab_core.runtime.execution.job import Job, held_decoder, job_context, job_decoder, used
+from senselab_core.runtime.execution.job import Job, held_decoder, job_context, job_decoder
+from senselab_core.runtime.execution.lineage import read_records
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import Placement, request_components
@@ -67,8 +68,8 @@ def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and wha
             code_license=code,
             context=job_context(keyed, env, expected, profile, job.call.model, decoder, code),
             run=run,
-            used=used(job),
             attempt=PLANNED,
+            reads=read_records(job, (), run.identity_policy),
             decoder=decoder,
             store=roots[0],
             work=roots[1],

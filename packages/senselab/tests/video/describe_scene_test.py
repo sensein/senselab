@@ -18,9 +18,10 @@ from senselab.video.tasks.describe_scene import transformers as transformers_wor
 from senselab.video.tasks.describe_scene import vllm as vllm_worker
 from senselab.video.tasks.describe_scene.api import DescribeSceneParams, packaged_settings
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.declare import REGISTRY, json_schema
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.schemas import json_schema
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
@@ -506,6 +507,7 @@ def test_each_request_of_a_worker_sets_its_own_mode(monkeypatch: pytest.MonkeyPa
     torch.are_deterministic_algorithms_enabled = lambda: torch.on
     loaded: Any = SimpleNamespace(config=SimpleNamespace(_attn_implementation="sdpa"))
     loaded.set_attn_implementation = lambda name: setattr(loaded.config, "_attn_implementation", name)
+    loaded.parameters = lambda: [SimpleNamespace(dtype="torch.bfloat16", is_floating_point=lambda: True)]
     loaded.to, loaded.eval = lambda _: loaded, lambda: loaded
     loaded.generation_config = SimpleNamespace(eos_token_id=7)
 
@@ -540,7 +542,7 @@ def test_each_request_of_a_worker_sets_its_own_mode(monkeypatch: pytest.MonkeyPa
     )
     monkeypatch.setitem(sys.modules, "transformers", library)
     state = transformers_worker.State(
-        transformers_worker.Model({"id": "m", "identity": "c"}, "cuda"), frames.StubFrames()
+        transformers_worker.Model({"id": "m", "identity": "c"}, "cuda", "bfloat16"), frames.StubFrames()
     )
     item = {"id": "a", "inputs": {"video": wire_form(_video())}}
     for on in (True, False, True, False):

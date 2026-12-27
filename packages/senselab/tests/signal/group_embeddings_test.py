@@ -226,8 +226,8 @@ def test_groups_as_alike_as_a_value_of_the_band_are_one_or_may_be_one() -> None:
 @pytest.mark.logic
 @pytest.mark.parametrize(
     ("vectors", "value"),
-    [([(1, -1, 0), (4, 0, 4)], 0.5), ([(-1, 0, -3), (1, 0, -3)], 0.8)],
-    ids=["the mean rounds under it", "the distance rounds over it"],
+    [([(1, -1, 0), (4, 0, 4)], 0.5), ([(-1, 0, -3), (1, 0, -3)], 0.8), ([(1, 0, 0), (1, 2, 2)], 1 / 3)],
+    ids=["the mean rounds under it", "the distance rounds over it", "the band has more digits"],
 )
 def test_the_last_digit_of_a_similarity_decides_nothing(vectors: list[Any], value: float) -> None:
     """The cosine of each pair is `value`, but float64 sums of float32 numbers miss it."""
@@ -247,6 +247,9 @@ def test_the_only_one_of_a_group_is_unsure_when_it_is_as_like_another() -> None:
     """At 165 one is alone in its group and like the other by the upper similarity, so nobody is surely in its group."""
     held = _group(_at(110, 135, 165, 135), max_clustered=2)
     assert (held.label, held.reason[2]) == (("P0", None, None, None), "no-sure-group")
+    similarity, kept = numpy.array([-numpy.inf, 0.6]), numpy.array([True, True])
+    assert ge._reason(similarity, 0, kept, 0.4, 0.6) == "nearer-another-group"
+    assert ge._reason(similarity, 0, kept, 0.4, 0.61) is None
 
 
 @pytest.mark.logic
@@ -276,18 +279,41 @@ def test_a_group_shows_its_two_least_alike_members() -> None:
     assert held.label == ("P0",) * 8
     assert held.lowest_similarity[0] == pytest.approx(numpy.cos(numpy.radians(85)), abs=1e-6)
     assert "two members are less alike (0.09) than the first number of `band`" in str(held)
-    many = _group(_at(*numpy.linspace(0, 50, ge.BLOCK + 200)), band=[0.1, 0.5])
-    assert many.lowest_similarity.tolist() == [pytest.approx(numpy.cos(numpy.radians(50)), abs=1e-6)]
+    many = ge._units(_at(*[10] * ge.BLOCK, 0, 50))
+    assert ge._lowest(many) == pytest.approx(numpy.cos(numpy.radians(50)), abs=1e-6)
 
 
 @pytest.mark.logic
-def test_a_reason_counts_the_groups_that_are_left_out() -> None:
-    """An embedding nearer to a group that is too small has the same reason with and without that group's name."""
+def test_one_nearer_to_a_group_that_is_left_out_is_not_in_its_own() -> None:
+    """At 45, one is 45 from twelve and 21 from twelve of its group, and 32 from the one at 77, too few to be named."""
     given = _at(*[0] * 12, *[24] * 12, 45, 77)
     every, kept = _group(given), _group(given, min_group_fraction=0.05)
-    assert every.reason[:-1] == kept.reason[:-1]
+    assert (every.reason[12], kept.reason[12]) == ("fits-two-groups", None)
     assert (kept.reason[24], kept.nearest[24], every.nearest[24]) == ("nearer-another-group", "P0", "P1")
     assert kept.reason[-1] == "small-group"
+
+
+@pytest.mark.logic
+def test_a_group_that_is_left_out_does_not_count_where_it_is_less_near() -> None:
+    """At 30, one is 30 from its group and 40 from the one at 70: like both by the band, and nearer to its own."""
+    given = _at(*[0] * 24, 30, 70)
+    every, kept = _group(given, band=[0.4, 0.75]), _group(given, band=[0.4, 0.75], min_group_fraction=0.05)
+    assert (every.reason[24], kept.reason[24], kept.label[24]) == ("fits-two-groups", None, "P0")
+    assert kept.reason[25] == "small-group"
+
+
+@pytest.mark.logic
+def test_noisy_embeddings_do_not_leave_the_others_without_a_label() -> None:
+    """Three people, three in ten of their embeddings noisy: each other one has the label of its person."""
+    r = numpy.random.default_rng(0)
+    centers = numpy.linalg.cholesky(numpy.full((3, 3), 0.4) + 0.6 * numpy.eye(3)) @ numpy.eye(3, 192)
+    who = numpy.repeat(range(3), [90, 50, 39])
+    noisy = r.random(len(who)) < 0.3
+    noise = numpy.where(noisy, 1.2, 0.5)[:, None] * r.normal(size=(len(who), 192)) / 192**0.5
+    held = _group(_embeddings(centers[who] + noise), min_group_fraction=0.05)
+    assert held.reasons("left_out")["small-group"] > 1
+    clear = {(person, label) for person, label, rough in zip(who, held.label, noisy, strict=True) if not rough}
+    assert clear == {(0, "P0"), (1, "P1"), (2, "P2")}
 
 
 @pytest.mark.logic

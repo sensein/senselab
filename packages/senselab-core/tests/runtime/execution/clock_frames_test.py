@@ -200,6 +200,7 @@ def test_fragments_and_events_keep_an_absolute_start_beyond_two_to_the_53() -> N
     read = UpstreamRef(
         entry=entry,
         outputs="output:" + "4" * 64,
+        lineage="9" * 64,
         port="p",
         port_identity=AUDIO.identity,
         port_hasher=EXACT_SLICE,
@@ -248,6 +249,7 @@ def test_a_read_of_one_entry_given_by_several_jobs_merges_their_frames() -> None
             key_digest=entry.checksum,
             entry=entry,
             output_identity="output:" + "4" * 64,
+            lineage="9" * 64,
             port_identities={"p": RATED},
             port_hashers={"p": EXACT_SLICE},
             port_clocks={"p": ValueClocks(names=(RATED,))},

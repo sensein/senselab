@@ -19,6 +19,7 @@ from senselab_core.kernel.signals import Text
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.fake import injected, without_fault
+from senselab_worker.precision import check_module
 
 from senselab.item_faults import per_item
 from senselab.label_names import check_names
@@ -109,8 +110,8 @@ class Classifier:
         self.body_tokens: int | None = self.max_tokens - tokenizer.num_special_tokens_to_add()
 
     @classmethod
-    def pinned(cls, model: Mapping[str, Any], device: str) -> "Classifier":
-        """Return the classifier of the hub model `model` (`id`, `identity` a 40-hex commit) as float32 on `device`.
+    def pinned(cls, model: Mapping[str, Any], device: str, dtype: str) -> "Classifier":
+        """Return the classifier of the hub model `model` (`id`, `identity` a 40-hex commit) in `dtype` on `device`.
 
         Raises:
             ValueError: the checkpoint leaves the head random (`check_head`), or as `__init__`.
@@ -120,9 +121,10 @@ class Classifier:
 
         name, commit = str(model["id"]), str(model["identity"])
         loaded, info = AutoModelForSequenceClassification.from_pretrained(
-            name, revision=commit, dtype=torch.float32, output_loading_info=True
+            name, revision=commit, dtype=getattr(torch, dtype), output_loading_info=True
         )
         check_head(info, name)
+        check_module(loaded, dtype, name)
         return cls(loaded, AutoTokenizer.from_pretrained(name, revision=commit), device)
 
     def windows(self, text: str, overlap: int) -> list[Window]:

@@ -19,13 +19,13 @@ from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.absence import ABSENT_SETTLED, refuse_absent_nodes
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths, job_node, own_outputs
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
+from senselab_core.runtime.execution.executor import JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment, waits
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_refs
 from senselab_core.runtime.execution.outcomes import stored_ref, summary_of
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
-from senselab_core.runtime.execution.reads import upstream_reads
+from senselab_core.runtime.execution.reads import Given, upstream_reads
 from senselab_core.runtime.execution.runner import (
     SenselabStore,
     closed_loop,
@@ -128,7 +128,7 @@ class _Walk:
         self.profile, self.envs = profile, envs
         self.graph_inputs = input_refs(placed, values)
         self.grid = BucketGrid.load_default()
-        self.entries: dict[EntryAddress, dict[JobRef, ResultRef]] = {}
+        self.given = Given()
         self.readers: dict[str, bool] = {}
         self.hoisted = hoisted_paths(placed)
         self.asked: dict[tuple[str, tuple[int, ...]], _Asked] = {}
@@ -182,7 +182,7 @@ class _Walk:
     def _ask(self, node: str, jobs: Mapping[tuple[int, ...], Job]) -> None:
         """Ask the store of each of `node`'s `jobs` in the context it would run in, or record why it cannot be."""
         assert self.graph is not None
-        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.entries, self.run.identity_policy)
+        reads = upstream_reads(self.placed, node, self.graph, jobs, self.refs, self.given, self.run.identity_policy)
         made, placement = fragment_jobs(
             node_fragment(self.placed, node, reads=reads, elements=list(jobs)), self.placed, self.values
         )
@@ -269,8 +269,7 @@ class _Walk:
         self.refs[job] = ref
         self.settled.add((node, element))
         self.first.setdefault(job.checksum, ref)
-        if ref.entry is not None:
-            self.entries.setdefault(ref.entry, {})[ref.job] = ref
+        self.given.add(ref)
         outputs = NodeOutputs.of(node_call(self.placed, node, packaged().registry).task).of_result(ref)
         self.graph.complete(job, graph_result(self.graph.store, job, outputs))
         return True

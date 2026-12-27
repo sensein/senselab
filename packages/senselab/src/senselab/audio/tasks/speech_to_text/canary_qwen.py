@@ -15,6 +15,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
@@ -37,7 +38,7 @@ MIN_INPUT_NS = ENCODER_FRAME_NS
 MAX_NEW_TOKENS = 512
 PROMPT = "Transcribe the following:"
 LANGUAGES = (None, "en")
-_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 def decode_ids(ids: Sequence[int], eos_id: int, limit: int, to_text: Callable[[list[int]], str]) -> str:
@@ -89,7 +90,7 @@ class StubModel:
 class Model:
     """Canary-Qwen restored from a staged copy of the pinned commit onto one device."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Stage the checkpoint and tokenizer at their pinned commits, close the hub, and load them from the stage."""
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
@@ -100,6 +101,7 @@ class Model:
         huggingface_hub.constants.HF_HUB_OFFLINE = True
         self.device = torch.device(device)
         self.model = SALM.from_pretrained(str(path)).to(self.device).eval()
+        check_module(self.model, dtype, str(model["id"]))
 
     def transcribe(self, samples: numpy.ndarray, max_new_tokens: int) -> str:
         """Return the transcript text of `samples`, decoded greedily."""
@@ -128,7 +130,7 @@ class State:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit) and `device`, or
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
     `"stub": True`; it may hold `array_dir`.
 
     Raises:
@@ -137,7 +139,7 @@ def load(init: dict[str, Any]) -> State:
     model = init_model(init, _INIT_KEYS, "canary-qwen")
     if model is None:
         return State(StubModel())
-    return State(Model(model, str(init.get("device", "cpu"))))
+    return State(Model(model, str(init.get("device", "cpu")), str(init["dtype"])))
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

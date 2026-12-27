@@ -19,12 +19,13 @@ from senselab_core.runtime.call import EnvUnreadable, host_hardware, packaged
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.execution.job import Job, env_fields, job_decoder
-from senselab_core.runtime.execution.workers import PRECISION, service_of
+from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.hardware import HardwareInfo, numerics_class
 from senselab_core.runtime.keys import Call, Placement, call_identity_of, request_components
 from senselab_core.runtime.launch import launch
 from senselab_core.runtime.measures import MeasureRoots, MeasureSource, MeasureUnit, env_entry
 from senselab_core.runtime.network import network_variables
+from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.probe import Probe
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
@@ -147,6 +148,9 @@ class UnitResolver:
         class a worker's hello reported, and `env` its `env_entry` for the backend: they replace this host's class and
         the env record, which then need not be in the index or built. A server's driver is completed from its
         attestation.
+
+        Raises:
+            PrecisionUnknown: as `precision_of`.
         """
         backend = placement.backend
         handle: EnvHandle | Unresolved | None = None
@@ -162,6 +166,7 @@ class UnitResolver:
             expected = service_of(backend, call.model)
         except (LookupError, ValueError) as err:
             return Unresolved(f"the attestation of backend {backend.name!r}'s server is unreadable: {err}")
+        precision = precision_of(backend, call.model, placement.device, packaged().catalogue)
         formation = formation_class_of(backend, call.task)
         keyed = replace(placement, **request_components(backend, call.task, formation))
         if env is not None:
@@ -174,7 +179,7 @@ class UnitResolver:
             fields = {
                 **env_fields(keyed, handle, expected, network_variables(self.profile.network)),
                 "platform": sysconfig.get_platform(),
-                "numerics": numerics_class(self.hardware, placement.device, PRECISION),
+                "numerics": numerics_class(self.hardware, placement.device, precision),
                 "decoder": decoder,
                 "threads": self._threads(backend, handle, expected is not None, call),
             }
@@ -203,10 +208,17 @@ class UnitResolver:
         return here
 
 
-def mark_entry(
-    profile: ExecutionProfile, backend: BackendSpec, handle: EnvHandle, hardware: HardwareInfo, device: str
+def mark_entry(  # noqa: PLR0913 - each part of the mark
+    profile: ExecutionProfile,
+    backend: BackendSpec,
+    handle: EnvHandle,
+    hardware: HardwareInfo,
+    device: str,
+    precision: str,
 ) -> dict[str, Any]:
     """Return the ready-mark entry of `backend`'s built env `handle` on this node: its §3.1 fields, but the decoder.
+
+    `precision` is that of the call it is marked for (`precision_of`).
 
     Raises:
         ValueError: a field is outside what a measure holds (`env_entry`).
@@ -219,7 +231,7 @@ def mark_entry(
         {
             **handle.context_fields(),
             "platform": sysconfig.get_platform(),
-            "numerics": numerics_class(hardware, device, PRECISION),
+            "numerics": numerics_class(hardware, device, precision),
             "threads": threads,
         }
     )

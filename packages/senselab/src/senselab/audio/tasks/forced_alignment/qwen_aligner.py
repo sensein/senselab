@@ -11,6 +11,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment.common import (
@@ -80,17 +81,18 @@ class StubModel:
 
 
 class Library:
-    """Qwen3-ForcedAligner from a pinned snapshot, on one device in float32."""
+    """Qwen3-ForcedAligner from a pinned snapshot, on one device and in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], device: str) -> None:
+    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the model at its commit and load it from that local snapshot."""
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
         from qwen_asr import Qwen3ForcedAligner  # noqa: PLC0415 - as above
 
         path = huggingface_hub.snapshot_download(str(model["id"]), revision=str(model["identity"]))
-        self.aligner = Qwen3ForcedAligner.from_pretrained(path, dtype=torch.float32)
+        self.aligner = Qwen3ForcedAligner.from_pretrained(path, dtype=getattr(torch, dtype))
         self.aligner.model = self.aligner.model.to(device).eval()
+        check_module(self.aligner.model, dtype, str(model["id"]))
         self.step_ns = round(self.aligner.timestamp_segment_time * 1_000_000)
 
     def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:

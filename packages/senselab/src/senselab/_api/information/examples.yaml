@@ -136,8 +136,9 @@ signal.group_embeddings: |
   similarity = (vectors @ vectors.T)[first, second]
   person = numpy.array([people[visit] for visit in known])
   same = person[first] == person[second]
-  low, high = sorted([numpy.quantile(similarity[same], 0.05), numpy.quantile(similarity[~same], 0.95)])
-  print(f"band=({low:.2f}, {high:.2f})")
+  if same.any() and not same.all():  # it takes pairs of one person and pairs of two
+      low, high = sorted([numpy.quantile(similarity[same], 0.05), numpy.quantile(similarity[~same], 0.95)])
+      print(f"band=({low:.2f}, {high:.2f})")
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile

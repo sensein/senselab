@@ -45,6 +45,7 @@ class TransformersParams(BackendParams):
     models=(QWEN3_VL,),
     params=TransformersParams,
     devices=("cuda", "mps", "cpu"),
+    precision={"cuda": "bfloat16", "mps": "float32", "cpu": "float32"},
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=False,
     output_affecting=("batch_formation",),
