@@ -533,9 +533,14 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   `stale_after_s` old, 300 s on the packaged profile, also when its job was killed. So is that of any worker on
   another host.
 - **From the time limit to the takeover.** A call past `timeouts.request_s` has `pool.timeout_grace_s` to end, and its
-  worker as long again before it is killed: up to 120 s with pydra's 60 s. The next worker starts within a poll or two. If
-  it looks at the claim before the mark is written, it looks again one renewal later, `renew_fraction × stale_after_s`:
-  99 s on the laptop profile. Seen on a laptop with a limit and a grace of 1 s: the mark came 1 s after the kill was
-  noticed, the takeover 99 s after the mark.
+  worker as long again before it is killed: up to 120 s with pydra's 60 s. The next worker starts within a poll or two. It
+  reads the mark of a claim's worker at every poll, also of a claim it has judged live, so it takes over
+  `attribute_delay` and about two polls (`pool.poll_s`) after the end. On the packaged laptop profile the mark came 1.0 s
+  after the kill was noticed and the takeover 1.4 s after it (one run on a laptop).
+- **Not marked.** A worker whose last call ran a command that may outlive it, as in a container, or took a lease of the
+  store's own, and a worker on Windows. Their claims go by age, as do the leases of the store, the environments and the
+  runs.
+- **One loss for one takeover.** The taker is in the lease before the dead holder's entry goes, so each takeover has one
+  loss record, which names the holder it lost (#969).
 - **Not seen.** A process in a session of its own may outlive the worker beside the next one. senselab's one such process is a
   vLLM server, which its supervisor's keeper kills when the worker dies, and whose start and service leases still go by age.
