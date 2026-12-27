@@ -31,7 +31,6 @@ orcd_need REF_1X_SHA
 TIER="${TIER:?TIER is cpu or gpu}"
 export HF_HUB_DISABLE_TELEMETRY=1
 MEDIAPIPE_1X=mediapipe==0.10.33
-TORCHCODEC_1X=https://download.pytorch.org/whl/cpu/torchcodec-0.17.0%2Bcpu-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 case "$TIER" in
   cpu) orcd_setup facial-analysis-cpu "" local ;;
   gpu)
@@ -54,8 +53,8 @@ set +e
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "the 1.x checkout did not sync" >&2; exit 3; }
 # 1.x runs through a wrapper that gives it alone certifi's root certificates (it downloads with urllib, and uv's CPython
 # finds none on some nodes) and its own env directory, where three packages are replaced. Its torchvision, PyPI's
-# build beside a torch from the index of the host's CUDA, becomes the build of that torch. Its torchcodec, linked with CUDA
-# 13, becomes the CPU build (neither version decodes with it). Its mediapipe 1.1.1, which sends usage figures to Google,
+# build beside a torch from the index of the host's CUDA, becomes the build of that torch. Its torchcodec, which neither
+# version decodes with, becomes an empty package. Its mediapipe 1.1.1, which sends usage figures to Google,
 # becomes the release 2.x runs on. What the affect worker imports is then loaded, and run on the device of the tier.
 # On the GPU tier the wrapper names the torch index: 1.x looks for "CUDA Version:" in nvidia-smi's output, newer drivers
 # print "CUDA UMD Version:", and 1.x then installs the CPU build.
@@ -86,9 +85,16 @@ import importlib.metadata as m
 print(m.version("torch").partition("+")[2], m.version("torchvision").partition("+")[0])')"
 uv pip install --python "$PYFEAT_1X" --no-deps --index-url "https://download.pytorch.org/whl/$TORCH_BUILD" \
   "torchvision==$TORCHVISION_1X+$TORCH_BUILD" &&
-  uv pip install --python "$PYFEAT_1X" --no-deps "$TORCHCODEC_1X" &&
+  uv pip uninstall --python "$PYFEAT_1X" torchcodec &&
   "$PYFEAT_1X" -c '
+import pathlib
 import sys
+import sysconfig
+
+package = pathlib.Path(sysconfig.get_path("purelib"), "torchcodec")
+package.mkdir(exist_ok=True)
+(package / "__init__.py").touch()
+(package / "decoders.py").write_text("VideoDecoder = None\n")
 
 import torch
 import feat

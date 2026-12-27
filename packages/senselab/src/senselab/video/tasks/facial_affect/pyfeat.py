@@ -6,8 +6,6 @@ builds it at once beside the face detector, the companion `DETECTOR`; `handle` t
 """
 
 import hashlib
-import sys
-import types
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -18,6 +16,7 @@ from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_companion, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
+from senselab.stand_ins import stand_in
 from senselab.video.faces import LARGEST, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
@@ -55,10 +54,8 @@ _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array
 
 def stand_in_for_torchcodec() -> None:
     """Give `feat` the name it imports from torchcodec, which the env leaves out: the worker decodes no file with it."""
-    decoders = types.ModuleType("torchcodec.decoders")
-    decoders.__dict__["VideoDecoder"] = None
-    sys.modules.setdefault("torchcodec", types.ModuleType("torchcodec"))
-    sys.modules.setdefault(decoders.__name__, decoders)
+    stand_in("torchcodec")
+    stand_in("torchcodec.decoders", VideoDecoder=None)
 
 
 def check_names(emotions: Sequence[str], action_units: Sequence[str]) -> None:

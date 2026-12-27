@@ -46,13 +46,17 @@ orcd_exit() {
 }
 
 # orcd_ffmpeg_links FROM TO: link in TO the libraries of FFmpeg in FROM and those of FROM that they need, but for the
-# compiler's own (libstdc++, libgcc_s), so that a program meets the system's, as a user's does.
+# compiler's own (libstdc++, libgcc_s), so that a program meets the system's, as a user's does. A FROM whose FFmpeg needs a
+# library that is not found is refused.
 orcd_ffmpeg_links() {
-  local libs
-  libs=$(find "$1" -name 'libav*.so.*' -o -name 'libsw*.so.*' -o -name 'libpostproc*.so.*')
-  mkdir -p "$2"
+  local from libs needs
+  from=$(cd "$1" && pwd -P)
+  libs=$(find "$from" -maxdepth 1 -name 'libav*.so.*' -o -name 'libsw*.so.*' -o -name 'libpostproc*.so.*')
   # shellcheck disable=SC2086
-  { echo "$libs"; ldd $libs | awk -v from="$1/" 'index($3, from) == 1 {print $3}'; } |
+  needs=$(ldd $libs)
+  if grep 'not found' <<< "$needs" >&2; then echo "FFmpeg in $1 needs these libraries" >&2; return 2; fi
+  mkdir -p "$2"
+  { echo "$libs"; awk -v from="$from/" 'index($3, from) == 1 {print $3}' <<< "$needs"; } |
     grep -vE '/lib(stdc\+\+|gcc_s)\.' | sort -u | while read -r lib; do ln -sf "$lib" "$2/"; done
 }
 
