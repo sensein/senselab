@@ -3798,3 +3798,42 @@ back to the top it did not end in 25 s, and it says nothing of a folder it canno
 person's name.
 
 **An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.
+
+## packages/senselab-core/src/senselab_core/runtime/audio_form.py, packages/senselab/src/senselab/_api/convert.py (#915)
+
+**Refused at planning.** A plan opens every file input to take its identity, so channels and rate are known before a
+model starts. The worker's own refusal stays for what planning cannot see: audio another step makes, a list of recordings
+given as one input, a branch of a route, and the rate of a model without a catalogue entry. A file that cannot be opened
+stops the plan with and without `convert=True`.
+
+**Never unasked.** Two channels may be two speakers, whom an average would mix.
+
+**All recordings or none go through the steps.** The identity of a sound read from a file is that of its bytes, and after
+any step that of its samples, so a mono 16 kHz file that has gone through both steps is another input although every
+sample is the same. If none needs a change the plan is the one without `convert=True`. Steps for some recordings only
+would keep the results of the others, and needs a choice per recording at a graph input, which the planner lacks.
+
+**`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `audio_form_test.py` gives each
+worker mono and stereo at two rates. Where the model's publisher states the same:
+
+| Model | Rate | Where |
+| --- | --- | --- |
+| pyannote/speaker-diarization-community-1 | 16 kHz mono | README.md at the pinned revision |
+| nvidia/diar_sortformer_4spk-v1 | 16 kHz mono | README.md |
+| speechbrain/spkrec-ecapa-voxceleb | 16 kHz, one channel | README.md |
+| speechbrain/sepformer-wham16k-enhancement | 16 kHz | hyperparams.yaml, `sample_rate` |
+| pyannote/brouhaha | 16 kHz | config.yaml, `architecture.sincnet.sample_rate` |
+| nvidia/canary-qwen-2.5b | 16 kHz mono | README.md; config.json, `sample_rate` |
+| drivendata/pasketti-word | 16 kHz mono | README.md |
+| Qwen/Qwen3-ASR-1.7B, Qwen/Qwen3-ForcedAligner-0.6B | 16 kHz | `SAMPLE_RATE` of the qwen_asr package |
+| jh4574/yamnet | 16 kHz mono | README of YAMNet in tensorflow/models |
+| maai-kyoto/vap_en_kyoto | 16 kHz, one speaker in each of two channels | README of MaAI |
+
+`transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
+which the catalogue states. `opensmile` takes any rate.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/table.py (#915)
+
+One rule from the fields a type declares: an array is a column, a segment of a transcript a row, a single value one row;
+a field in ns is in seconds. Fields that name the clock, the content or the format are left out. An embedding is an array
+too, but its elements are no rows, so the types with rows are listed.

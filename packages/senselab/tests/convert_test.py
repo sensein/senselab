@@ -1,0 +1,189 @@
+"""`convert=True` of `.map` and `sl.run`: recordings in another form than the model takes, on a stand-in for it."""
+
+import logging
+from collections.abc import Iterator
+from pathlib import Path
+
+import numpy
+import pytest
+import soundfile
+from api_test import _this_interpreter
+from senselab._api.call import ApiError
+from senselab._api.packaged import CATALOGUE
+from senselab_core.kernel.declare import REGISTRY, Env, Registry
+from senselab_core.runtime.audio_form import OtherForm
+from senselab_core.runtime.call import Packaged, use_packaged
+from senselab_core.runtime.execution.results import Output, ResultSet
+from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.workers import mit_lock_records
+
+import senselab as sl
+
+HOST = {"env": Env.host(), "worker": "canned_diarize_fixture", "worker_sources": {}, "devices": ("cpu",)}
+HOST |= {"precision": {"cpu": "float32"}}
+
+pytestmark = pytest.mark.contract
+
+
+@pytest.fixture
+def stand_in(tmp_path: Path) -> Iterator[None]:
+    """Run `audio.diarize` on the stub of its default model, with a store of its own."""
+    registry = Registry()
+    for task in REGISTRY.tasks():
+        registry.add_task(task)
+        for backend in REGISTRY.backends(task.name):
+            stood = task.name == "audio.diarize"
+            registry.add_backend(type(backend)(**{**dict(backend), **HOST}) if stood else backend)
+    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
+    try:
+        with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=tmp_path / "store"):
+            yield
+    finally:
+        use_packaged(previous)
+
+
+def _write(path: Path, channels: int, rate: int, seconds: int = 2) -> None:
+    times = numpy.arange(rate * seconds) / rate
+    data = numpy.stack([0.3 * numpy.sin(2 * numpy.pi * (200 + 70 * c) * times) for c in range(channels)], axis=1)
+    path.parent.mkdir(exist_ok=True)
+    soundfile.write(path, data.astype(numpy.float32), rate, subtype="FLOAT")
+
+
+@pytest.fixture
+def folder(tmp_path: Path) -> Path:
+    """One recording in the form the model takes and two in others."""
+    found = tmp_path / "recordings"
+    _write(found / "a.wav", 1, 16_000)
+    _write(found / "b.wav", 2, 44_100, 3)
+    _write(found / "c.wav", 1, 8_000)
+    return found
+
+
+def _by_hand(recordings: Path, *, listed: bool = True) -> ResultSet:
+    """Run the pipeline with both steps written out; its input is a list to map over, or one recording."""
+    pipeline = sl.Pipeline("who_speaks")
+    given = pipeline.input("audio", "list[Audio]" if listed else "Audio")
+    audio = pipeline.map(given) if listed else given
+    mono = pipeline.add(sl.signal.Channels(op="mean"), series=audio)
+    rated = pipeline.add(sl.signal.Resample(target_rate=16000), series=mono.out.channels)
+    turns = pipeline.add(sl.audio.Diarize(), audio=rated.out.series)
+    pipeline.output(turns=turns.out.turns)
+    return sl.run(pipeline, sl.Dataset.files(recordings))
+
+
+def _entries(results: ResultSet) -> dict[str, object]:
+    assert not results.failures, results.failures
+    return {r.id: o.entries["turns"] for r, o in results if isinstance(o, Output)}
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_recordings_in_another_form_stop_the_plan(folder: Path) -> None:
+    """The refusal says what the model takes, how many recordings have which other form, and `convert=True`."""
+    with pytest.raises(ApiError) as refused:
+        sl.audio.Diarize().map(sl.Dataset.files(folder))
+    said = str(refused.value)
+    assert said.startswith("audio.diarize (pyannote) takes mono audio at 16000 Hz; 2 of 3 recordings have another form")
+    assert "1 with 1 channel at 8000 Hz (such as 'c.wav')" in said
+    assert "1 with 2 channels at 44100 Hz (such as 'b.wav')" in said
+    assert "convert=True averages the channels and resamples to 16000 Hz" in said and 'op="select"' in said
+    assert refused.value.envelope.code == "other_form"
+    with pytest.raises(OtherForm, match="convert=True"):
+        sl.plan(sl.audio.Diarize(), sl.Dataset.files(folder))
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_convert_shares_its_results_with_the_pipeline_written_by_hand(
+    folder: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """All recordings go through the steps, one line says so, and the stored results are the pipeline's."""
+    results = sl.audio.Diarize().map(sl.Dataset.files(folder), convert=True)
+    assert "2 of 3 recordings needed it, and all 3 go through it" in caplog.text
+    assert _entries(results) == _entries(_by_hand(folder))
+    assert _entries(results) == _entries(sl.run(sl.audio.Diarize(), sl.Dataset.files(folder), convert=True))
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_a_folder_becomes_a_table_of_who_spoke_when(folder: Path, tmp_path: Path) -> None:
+    """From sound of three forms, beside a text file, to a CSV file with a line for each turn."""
+    (folder / "notes.txt").write_text("a note")
+    turns = sl.audio.Diarize().map(sl.Dataset.files(folder), convert=True).table("turns")
+    turns.to_csv(tmp_path / "turns.csv")
+    lines = (tmp_path / "turns.csv").read_text().splitlines()
+    assert lines[0] == "record,start_s,end_s,label"
+    assert [line.split(",")[0] for line in lines[1:]] == ["a.wav"] * 2 + ["b.wav"] * 2 + ["c.wav"] * 2
+    assert max(row["end_s"] for row in turns if row["record"] == "b.wav") == 3.0
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_convert_adds_nothing_when_every_recording_has_the_form(folder: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """The plan, so its keys and results, is the one without `convert`, and nothing is logged."""
+    caplog.set_level(logging.WARNING, "senselab")
+    data = sl.Dataset.files([folder / "a.wav"])
+    assert sl.plan(sl.audio.Diarize(), data, convert=True).hash == sl.plan(sl.audio.Diarize(), data).hash
+    assert not caplog.records
+
+
+def test_the_steps_change_no_sample_of_a_recording_in_the_form(folder: Path) -> None:
+    """Averaging one channel and resampling to the rate it has give the samples of the file."""
+    mono = sl.signal.channels(folder / "a.wav", op="mean").outputs["channels"]
+    rated = sl.signal.resample(mono, target_rate=16000).outputs["series"]
+    samples, _ = soundfile.read(folder / "a.wav", dtype="float32", always_2d=True)
+    numpy.testing.assert_array_equal(rated.read(), samples.T)
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_a_recording_that_cannot_be_read_stops_the_plan(folder: Path) -> None:
+    """With `convert=True` too, and the error names its record."""
+    (folder / "d.wav").write_bytes(b"RIFFxxxx")
+    data = sl.Dataset.from_mapping({n: {"audio": folder / f"{n}.wav"} for n in "ad"})
+    with pytest.raises(ApiError, match="record 'd'"):
+        sl.audio.Diarize().map(data, convert=True)
+
+
+def test_convert_says_what_it_cannot_do(folder: Path) -> None:
+    """Two speakers are not made of one channel, a rate that no source states is not guessed, a pipeline has steps."""
+    with pytest.raises(OtherForm, match="one speaker in each of its 2 channels") as refused:
+        sl.plan(sl.audio.TurnTaking(), sl.Dataset.files([folder / "c.wav"]), convert=True)
+    assert "rate" not in str(refused.value).split(". ")[1]
+    with pytest.raises(ApiError, match="one task"):
+        sl.plan(sl.Pipeline("p"), sl.Dataset.files(folder), convert=True)
+
+
+def test_a_model_of_unknown_rate_is_not_converted_for(folder: Path) -> None:
+    """The catalogue has no entry for it, so nothing says its rate, also when every file is mono."""
+    task = sl.audio.SpeechToText(model="openai/whisper-tiny@" + "0" * 40)
+    with pytest.raises(ValueError, match="states no rate"):
+        sl.plan(task, sl.Dataset.files([folder / "c.wav"]), convert=True)
+    assert sl.plan(task, sl.Dataset.files([folder / "c.wav"]))
+
+
+def test_a_call_of_a_task_for_two_speakers_names_the_step_that_parts_them(folder: Path) -> None:
+    """A mono recording at the right rate needs a channel for each speaker and no resampling."""
+    with pytest.raises(ApiError, match=r"Before it, use signal\.mask_by_label") as refused:
+        sl.audio.turn_taking(folder / "a.wav")
+    assert "resample" not in str(refused.value)
+
+
+def test_one_recording_is_refused_before_a_model_starts(folder: Path) -> None:
+    """A call says what the recording has and which tasks to use before it, and nothing of `convert`."""
+    with pytest.raises(ApiError, match=r"this has 2 channels at 44100 Hz\. Before it, use signal\.channels") as refused:
+        sl.audio.diarize(folder / "b.wav")
+    assert "convert" not in str(refused.value)
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_a_pipeline_for_one_recording_runs_over_each_of_a_folder(folder: Path) -> None:
+    """It gives the stored results of the pipeline that maps over a list."""
+    mapped, one = _by_hand(folder), _by_hand(folder, listed=False)
+    assert _entries(one) == _entries(mapped)
+    assert len(_entries(one)) == 3
+
+
+def test_a_pipeline_with_two_inputs_is_not_guessed(folder: Path) -> None:
+    """Which of two inputs the recordings are is not said, so the refusal says how to say it."""
+    pipeline = sl.Pipeline("two")
+    for name in ("first", "second"):
+        given = pipeline.input(name, "Audio")
+        pipeline.output(**{name: pipeline.add(sl.signal.Channels(op="mean"), series=given).out.channels})
+    with pytest.raises(ValueError, match=r"pipeline\.map\(pipeline\.input\(.*\"list\[Audio\]\"\)\)"):
+        sl.plan(pipeline, sl.Dataset.files(folder))

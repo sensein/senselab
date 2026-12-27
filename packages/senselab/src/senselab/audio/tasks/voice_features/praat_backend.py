@@ -7,7 +7,7 @@ from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Fixed
 
 from senselab.audio.tasks.voice_features.declaration import voice_backend
-from senselab.audio.tasks.voice_features.praat import OFFERED, PITCH_MODEL, WORKER_MODULE
+from senselab.audio.tasks.voice_features.praat import EXPECTED_RATE, OFFERED, PITCH_MODEL, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -104,6 +104,7 @@ _FCPE = Companion(
     params=PraatParams,
     fixed=(_F0_STEP,),
     companions=(_FCPE,),
+    audio_rate=EXPECTED_RATE,
 )
 class Praat:
     """FCPE's f0 and Praat's intensity, harmonicity, spectral, formant, jitter and shimmer of mono 16 kHz audio.

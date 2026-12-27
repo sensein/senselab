@@ -8,7 +8,7 @@ import types
 import typing
 from collections.abc import Callable, Mapping, Set
 from enum import Enum
-from typing import Annotated, Any, Literal, TypeVar
+from typing import Annotated, Any, Final, Literal, TypeVar
 
 from pydantic import (
     AfterValidator,
@@ -628,6 +628,10 @@ def reserved_variable(name: str) -> bool:
     return name in RESERVED_VARIABLE_NAMES or name.startswith(RESERVED_VARIABLE_PREFIXES)
 
 
+MODEL_RATE: Final = "model"
+"""The `audio_rate` of a backend that takes the rate its model's processor names."""
+
+
 class BackendSpec(Frozen):
     """A declared implementation of a task.
 
@@ -644,6 +648,8 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum);
+    `audio_channels` and `audio_rate` the number of channels and the rate in Hz of the audio it accepts, others being
+    a `ContentFault` too (`None` for any, `MODEL_RATE` for the rate of its model's processor);
     `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum);
     `empty_outputs_allowed` how many of the batch-invariance case's items may leave an output port empty (every item
     fills every port by default); `reads_clips` whether
@@ -682,6 +688,8 @@ class BackendSpec(Frozen):
     requirements: tuple[NonEmptyStr, ...] = ()
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
+    audio_channels: int | None = Field(default=None, gt=0)
+    audio_rate: Annotated[int, Field(gt=0)] | Literal["model"] | None = None
     min_frame_px: int | None = Field(default=None, gt=0)
     empty_outputs_allowed: int = Field(default=0, ge=0)
     reads_clips: bool = False

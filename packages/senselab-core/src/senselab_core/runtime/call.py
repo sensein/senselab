@@ -582,8 +582,9 @@ def naming(where: str) -> Iterator[None]:
         raise type(err)(f"{where}: {err}") from err
 
 
-ClocksGiven = dict[InputIdentity, tuple[str, list[TimeAnchor | None]]]
-"""The first input of each content, as a message names it, and the anchor of each recording it is."""
+ClocksGiven = dict[InputIdentity, tuple[str, list[TimeAnchor | None], tuple[int, float] | None]]
+"""The first input of each content, as a message names it, the anchor of each recording it is and, for one audio, its
+number of channels and rate in Hz."""
 
 
 def refuse_two_clocks(given: ClocksGiven, where: str, identity: InputIdentity, value: object) -> None:
@@ -596,7 +597,8 @@ def refuse_two_clocks(given: ClocksGiven, where: str, identity: InputIdentity, v
     """
     held = value if isinstance(value, list) else [value]
     anchors = [v.anchor if isinstance(v, Recording | Video) else None for v in held]
-    first, others = given.setdefault(identity, (where, anchors))
+    form = (len(value.channels), value.sampling_rate) if isinstance(value, Audio) else None
+    first, others, _ = given.setdefault(identity, (where, anchors, form))
     if others != anchors:
         raise InputMismatch(
             f"{first} and {where} hold the same content with different start times or clock names, which one run cannot"

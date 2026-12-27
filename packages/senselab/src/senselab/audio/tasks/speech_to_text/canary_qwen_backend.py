@@ -8,6 +8,7 @@ from senselab_core.kernel.declare import BackendParams, Env, backend
 
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
 from senselab.audio.tasks.speech_to_text.canary_qwen import (
+    EXPECTED_RATE,
     LANGUAGES,
     MAX_NEW_TOKENS,
     MIN_INPUT_NS,
@@ -32,11 +33,13 @@ class CanaryQwenParams(BackendParams):
     task="audio.speech_to_text",
     name="canary-qwen",
     version="1",
+    audio_channels=1,
     stack="nemo",
     env=Env.isolated("nemo"),
     models=(MODEL_ID,),
     companions=(Companion(role=TOKENIZER, model="Qwen/Qwen3-1.7B@70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"),),
     params=CanaryQwenParams,
+    audio_rate=EXPECTED_RATE,
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,
     min_input_ns=MIN_INPUT_NS,

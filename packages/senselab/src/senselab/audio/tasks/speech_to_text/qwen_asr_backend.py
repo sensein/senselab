@@ -7,7 +7,14 @@ from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, backend
 
 from senselab.audio.tasks.qwen_env import NAGISA, QWEN_ENV
-from senselab.audio.tasks.speech_to_text.qwen_asr import ALIGNER, LANGUAGES, MAX_NEW_TOKENS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.speech_to_text.qwen_asr import (
+    ALIGNER,
+    EXPECTED_RATE,
+    LANGUAGES,
+    MAX_NEW_TOKENS,
+    MODEL_ID,
+    WORKER_MODULE,
+)
 
 PASKETTI_WORD = "drivendata/pasketti-word"
 _HERE = Path(__file__).parent
@@ -31,6 +38,8 @@ class QwenAsrParams(BackendParams):
     task="audio.speech_to_text",
     name="qwen-asr",
     version="4",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     models=(MODEL_ID, PASKETTI_WORD),
     companions=(
         Companion(

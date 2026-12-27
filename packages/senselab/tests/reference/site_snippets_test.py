@@ -272,6 +272,8 @@ def _tree(root: Path, code: str) -> None:
         _write(root / name)
         if "stereo" in name:
             _wav(root / name, 44100, 2)
+        if "audio.turn_taking(" in code:  # it takes a speaker in each of two channels
+            _wav(root / name, 16000, 2)
     for n in (1, 2):
         _write(root / "recordings" / f"clip{n}.wav")
         _write(root / "videos" / f"clip{n}.mp4")
@@ -287,7 +289,6 @@ def _values(page: str) -> dict[str, Any]:
     if not specs:
         return {}
     [item] = contract_items(specs[0], ids=("a",))
-
     return {port: _value(wire) for port, wire in item["inputs"].items()}
 
 
@@ -374,8 +375,8 @@ class _StandIn:
             def _run(self, inputs: Mapping[str, Any]) -> Any:  # noqa: ANN401
                 return stand_in._call(self, inputs)
 
-            def _map(self, dataset: Any, bind: Mapping[str, str] | None) -> ResultSet:  # noqa: ANN401
-                return stand_in._run(self, dataset, bind=bind)
+            def _map(self, dataset: Any, bind: Mapping[str, str] | None, **given: Any) -> ResultSet:  # noqa: ANN401
+                return stand_in._run(self, dataset, bind=bind, **given)
 
         return Answered
 
