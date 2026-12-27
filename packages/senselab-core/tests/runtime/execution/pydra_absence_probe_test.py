@@ -27,7 +27,7 @@ FILL = 0
 
 
 def _measure(v: int) -> int | Absent:
-    return Absent("no-speech") if v == SILENT else 10 * v
+    return Absent("content:no-speech") if v == SILENT else 10 * v
 
 
 def _propagated(v: int) -> int:
@@ -89,7 +89,7 @@ def test_absent_propagates_without_dispatch(driven: Driven) -> None:
 
 def test_accept_mode_passes_absent(driven: Driven) -> None:
     """An accepting reader is handed the absent element and receives the `Absent` itself."""
-    assert {i: o.out for i, o in driven.outputs("accepted").items()} == {0: "10", 1: "no-speech", 2: "30"}
+    assert {i: o.out for i, o in driven.outputs("accepted").items()} == {0: "10", 1: "content:no-speech", 2: "30"}
 
 
 def test_drop_mode_gathers_present_only(driven: Driven) -> None:
