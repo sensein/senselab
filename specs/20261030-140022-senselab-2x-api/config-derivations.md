@@ -3092,3 +3092,17 @@ gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, s
 ms pause, longer than `min_pause_s`, a tenth of the span plus half the first turn in: from 0.15 to 0.55 s, so it always
 ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
 at its shortest, so there is a backchannel. All are constructed, none is fitted.
+
+## benchmarks/event_times.py and event_times.yaml (#883)
+
+**The videos.** Perception Test, chosen by a rule before any answer of a tool existed, so that no video is picked for its answer: events of one kind, 2 to 8 of them, at least 0.5 s long and 1 s apart; 12 to 30 s of video; no
+pretended or tried action, which the picture cannot tell from a real one; for each of ten kinds the six lowest video numbers. Upright videos are rare there (24), so their rule is looser, 0.3 s apart and up to 36 s, and takes the kind
+with the most events. The start, middle and end of up to three events were compared with the picture in all of them; `video_1205` was left out, as the thing lifted is behind a box. "Turning on" is mostly heard. A model may have been trained on these videos, so the report has each split apart.
+Two MEVA videos of one door stand for longer video. An event runs from the door's opening to the last person through it, from the annotated activities that lie within 1 s of each other. The annotated starts are before the door visibly moves, by up to about 1 s.
+
+**The lengths.** `seconds` is frames over frame rate in the annotations, which is within 0.05 s of how long the pictures of the pinned files last, except in two: `video_1956` (28.1 s against 31.83 s) and `video_4604` (25.17 s against 25.78 s). The table has the file's length for these. In the pictures of both, the events are where the annotations say, and no further one is seen in the part they leave out.
+
+**The score.** `TOLERANCE_S` is 1 s, the main measure of #883's plan. Chance is high in short videos: evenly spaced answers in the true number get 26 % of the landscape starts, so the share is given less that of as many evenly spaced answers. `PLACINGS` (60) places the first of them every sixtieth of
+the space between two. Answers are not joined, as some events lie 1 s apart: joining cost the default model of `video.localize_events` 6 of its 49 starts. That model's results are in #883.
+
+**The blind tools.** Evenly spaced answers are not the best guess without looking: events come early and few come at the end, so answers placed there score above 0. `BLIND` has two: one at 1.5 s, and one every 4 s from 1 s to 3 s before the end. They get 9 % and 12 % of the landscape starts less chance, and the default model of `video.localize_events` 18 %. So a score is read against the better of the two, on the same videos. Both were chosen after seeing where the events lie, so they are a hard baseline.

@@ -1,0 +1,25 @@
+format: data-manifest@2.0
+name: meva-school-g419-door-2
+version: kf1-r13-421841a7
+license:
+  expression: CC-BY-4.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://mevadata.org/resources/MEVA-data-license.txt
+  verified: {date: '2026-12-26', how: manual}
+terms: >-
+  "Multiview Extended Video with Activities" (MEVA) dataset by Kitware Inc. and the Intelligence Advanced Research
+  Projects Activity (IARPA), CC BY 4.0 with attribution. Five silent minutes of a door at the foot of a staircase
+  (1920x1072, 30 frames a second, 8947 frames), and Kitware's annotations of it, whose times are frame numbers, from
+  meva-data-repo at 421841a75577b697c314e952e585aecbb1b99e17.
+files:
+- path: g419.avi
+  url: https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/17/2018-03-07.17-20-01.17-25-00.school.G419.r13.avi
+  sha256: 0933946b3637be8e9ecd664a8f507cb6831c0a6cc7df6931f1e74f5071cccd68
+  size: 75156666
+- path: g419.activities.yml
+  url: https://gitlab.kitware.com/meva/meva-data-repo/-/raw/421841a75577b697c314e952e585aecbb1b99e17/annotation/DIVA-phase-2/MEVA/kitware/2018-03-07/17/2018-03-07.17-20-01.17-25-00.school.G419.activities.yml
+  sha256: 812f699ae41ba032a340e1f3cd76f48cceb7e2e16d559f0b1d45d942ff15dbd8
+  size: 3011

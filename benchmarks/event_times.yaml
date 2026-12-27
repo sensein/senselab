@@ -1,0 +1,446 @@
+# 198 events in 70 public videos, and what to look for in each: the reference of event_times.py.
+# Times are seconds from the video's start, and `seconds` is how long its pictures last.
+# The manifest a file is of pins the video and the annotations.
+#
+# Perception Test: A Diagnostic Benchmark for Multimodal Video Models, Copyright 2022 DeepMind Technologies
+#   Limited, CC BY 4.0, https://github.com/google-deepmind/perception_test
+# Multiview Extended Video with Activities (MEVA), Kitware Inc. and IARPA, CC BY 4.0, https://mevadata.org
+# Changed from both: a subset of videos, one kind of event for each, with our own label and definition; Perception
+#   Test times from microseconds to seconds; MEVA times from frame numbers to seconds at 30 a second, and the
+#   activities of one use of the door joined to one event; the length of two videos, video_1956 and video_4604, as
+#   the annotations give one shorter than the file's.
+# License of this table: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+definitions:
+  showing: a person shows an object to the camera
+  clapping: a person claps their hands
+  opening: a person opens something
+  putting on top: a person puts an object on top of another
+  lifting: a person lifts an object and puts it back down
+  tearing: a person tears something into pieces
+  covering: a person covers something, for example with a lid
+  pouring: a person pours something into a container
+  turning on: a person turns a device on
+  taking out: a person takes an object out of something
+  putting into: a person puts an object into something
+  tying: a person ties something, for example a shoelace
+  folding: a person folds something
+  door in use: a person comes in or goes out through the door
+videos:
+- file: perception-test-actions/video_3.mp4
+  label: showing
+  shape: landscape
+  split: valid
+  seconds: 20.7
+  events: [[1.833333, 8.2], [11.333333, 18.833333]]
+- file: perception-test-actions/video_12.mp4
+  label: showing
+  shape: landscape
+  split: train
+  seconds: 21.660322
+  events: [[1.813422, 6.246233], [7.354435, 12.022319], [14.272306, 18.335715]]
+- file: perception-test-actions/video_18.mp4
+  label: showing
+  shape: landscape
+  split: train
+  seconds: 16.653889
+  events: [[0.405368, 3.884781], [5.033326, 9.627502], [10.877388, 15.26888]]
+- file: perception-test-actions/video_32.mp4
+  label: showing
+  shape: landscape
+  split: valid
+  seconds: 24.495022
+  events: [[1.028924, 6.903746], [8.065434, 12.280702], [16.263632, 21.109531]]
+- file: perception-test-actions/video_44.mp4
+  label: showing
+  shape: landscape
+  split: train
+  seconds: 21.1
+  events: [[0.566667, 3.6], [6.066667, 10.233333], [14.866667, 19.033333]]
+- file: perception-test-actions/video_69.mp4
+  label: showing
+  shape: landscape
+  split: train
+  seconds: 16.639544
+  events: [[1.096018, 4.550135], [6.875021, 9.532035], [11.956559, 14.779635]]
+- file: perception-test-actions/video_2111.mp4
+  label: clapping
+  shape: landscape
+  split: valid
+  seconds: 12.848078
+  events: [[0.540972, 2.840101], [5.714014, 7.877901]]
+- file: perception-test-actions/video_11063.mp4
+  label: clapping
+  shape: landscape
+  split: valid
+  seconds: 29.556222
+  events: [[0.966325, 6.664312], [13.728482, 16.527493]]
+- file: perception-test-actions/video_405.mp4
+  label: opening
+  shape: landscape
+  split: train
+  seconds: 24.728001
+  events: [[0, 4.053771], [17.464995, 18.613563]]
+- file: perception-test-actions/video_456.mp4
+  label: opening
+  shape: landscape
+  split: valid
+  seconds: 22.292988
+  events: [[0.100118, 1.435028], [12.214422, 13.682822]]
+- file: perception-test-actions/video_544.mp4
+  label: opening
+  shape: landscape
+  split: train
+  seconds: 23.351767
+  events: [[0.133248, 1.265859], [7.961587, 8.727764], [12.858462, 13.657952]]
+- file: perception-test-actions/video_640.mp4
+  label: opening
+  shape: landscape
+  split: train
+  seconds: 22.330423
+  events: [[1.96641, 4.066137], [10.365316, 10.998567]]
+- file: perception-test-actions/video_652.mp4
+  label: opening
+  shape: landscape
+  split: valid
+  seconds: 23.940266
+  events: [[9.422942, 11.320849], [15.649409, 18.845884]]
+- file: perception-test-actions/video_716.mp4
+  label: opening
+  shape: landscape
+  split: valid
+  seconds: 25.724377
+  events: [[2.132591, 4.798329], [15.294675, 16.460936]]
+- file: perception-test-actions/video_26.mp4
+  label: putting on top
+  shape: landscape
+  split: valid
+  seconds: 20.5209
+  events: [[1.632344, 2.798305], [9.494247, 11.692915]]
+- file: perception-test-actions/video_30.mp4
+  label: putting on top
+  shape: landscape
+  split: train
+  seconds: 29.052299
+  events: [[1.134074, 4.002613], [6.871152, 9.806402]]
+- file: perception-test-actions/video_46.mp4
+  label: putting on top
+  shape: landscape
+  split: train
+  seconds: 19.766667
+  events: [[3.366667, 4.3], [5.666667, 6.6], [8.2, 9.4], [10.766667, 11.766667], [13.1, 14.5], [15.8, 17.433333]]
+- file: perception-test-actions/video_53.mp4
+  label: putting on top
+  shape: landscape
+  split: valid
+  seconds: 26.707199
+  events: [[3.429977, 5.261518], [10.822743, 11.988269], [17.582795, 18.615118], [20.013749, 21.612185]]
+- file: perception-test-actions/video_74.mp4
+  label: putting on top
+  shape: landscape
+  split: valid
+  seconds: 15.336111
+  events: [[1.688999, 6.147956], [7.634276, 10.133994], [11.350073, 13.241752]]
+- file: perception-test-actions/video_104.mp4
+  label: putting on top
+  shape: landscape
+  split: valid
+  seconds: 13.170211
+  events: [[2.000538, 3.167519], [5.434796, 6.868515], [9.10245, 9.902665]]
+- file: perception-test-actions/video_119.mp4
+  label: lifting
+  shape: landscape
+  split: train
+  seconds: 14.611177
+  events: [[2.607945, 3.911917], [9.629334, 12.003233]]
+- file: perception-test-actions/video_399.mp4
+  label: lifting
+  shape: landscape
+  split: valid
+  seconds: 20.022867
+  events: [[11.101788, 12.555593], [14.339809, 16.256189], [18.403856, 19.989826]]
+- file: perception-test-actions/video_411.mp4
+  label: lifting
+  shape: landscape
+  split: train
+  seconds: 19.893333
+  events: [[4.931681, 7.930675], [13.628766, 17.160915]]
+- file: perception-test-actions/video_1600.mp4
+  label: lifting
+  shape: landscape
+  split: valid
+  seconds: 23.880889
+  events: [[4.526222, 6.688], [9.626667, 11.653333], [14.794667, 17.463111], [20.807111, 22.867556]]
+- file: perception-test-actions/video_1625.mp4
+  label: lifting
+  shape: landscape
+  split: valid
+  seconds: 16.633467
+  events: [[2.800022, 5.46671], [10.266749, 12.933437]]
+- file: perception-test-actions/video_3742.mp4
+  label: tearing
+  shape: landscape
+  split: valid
+  seconds: 29.251556
+  events: [[2.094222, 3.715556], [5.134222, 7.836444]]
+- file: perception-test-actions/video_4047.mp4
+  label: tearing
+  shape: landscape
+  split: valid
+  seconds: 28.678644
+  events: [[4.483098, 7.054287], [9.131016, 10.779214], [12.49334, 14.668961], [15.723808, 17.273114], [21.591392, 22.712167]]
+- file: perception-test-actions/video_4604.mp4
+  label: tearing
+  shape: landscape
+  split: valid
+  seconds: 25.77765
+  events: [[0, 1.044063], [2.16013, 3.708223]]
+- file: perception-test-actions/video_6261.mp4
+  label: tearing
+  shape: landscape
+  split: train
+  seconds: 18.0931
+  events: [[1.666031, 7.030652], [8.130233, 16.227145]]
+- file: perception-test-actions/video_7067.mp4
+  label: tearing
+  shape: landscape
+  split: valid
+  seconds: 23.38
+  events: [[0, 1.200685], [2.301312, 3.53535]]
+- file: perception-test-actions/video_1303.mp4
+  label: covering
+  shape: landscape
+  split: valid
+  seconds: 18.029611
+  events: [[1.666323, 3.632583], [5.832129, 7.965022], [10.164568, 12.930664]]
+- file: perception-test-actions/video_2051.mp4
+  label: covering
+  shape: landscape
+  split: valid
+  seconds: 16.996578
+  events: [[0.899819, 3.066049], [5.23228, 7.765103], [9.531414, 11.597665]]
+- file: perception-test-actions/video_2757.mp4
+  label: covering
+  shape: landscape
+  split: valid
+  seconds: 22.8513
+  events: [[13.391073, 16.255829], [20.11992, 21.752165]]
+- file: perception-test-actions/video_2835.mp4
+  label: covering
+  shape: landscape
+  split: valid
+  seconds: 28.309999
+  events: [[3.297282, 5.029188], [10.124988, 11.790282], [14.188306, 15.8536]]
+- file: perception-test-actions/video_3285.mp4
+  label: covering
+  shape: landscape
+  split: valid
+  seconds: 23.031433
+  events: [[1.935975, 7.009566], [12.683977, 17.657432]]
+- file: perception-test-actions/video_3329.mp4
+  label: covering
+  shape: landscape
+  split: train
+  seconds: 21.677788
+  events: [[3.929307, 6.127055], [17.981575, 20.578914]]
+- file: perception-test-actions/video_4880.mp4
+  label: pouring
+  shape: landscape
+  split: valid
+  seconds: 28.178789
+  events: [[0.033788, 6.622353], [10.744431, 18.245259]]
+- file: perception-test-actions/video_6766.mp4
+  label: pouring
+  shape: landscape
+  split: valid
+  seconds: 23.666667
+  events: [[1.433333, 7.033333], [8.333333, 12.1], [14, 17.7]]
+- file: perception-test-actions/video_7121.mp4
+  label: pouring
+  shape: landscape
+  split: train
+  seconds: 21.346144
+  events: [[3.616788, 6.949907], [14.360778, 17.410227]]
+- file: perception-test-actions/video_8751.mp4
+  label: pouring
+  shape: landscape
+  split: train
+  seconds: 25.6498
+  events: [[0.844855, 3.886333], [5.102925, 8.110609], [12.875591, 15.68051]]
+- file: perception-test-actions/video_8782.mp4
+  label: pouring
+  shape: landscape
+  split: train
+  seconds: 18.751189
+  events: [[2.544804, 4.252502], [6.127621, 6.998212], [8.672425, 10.313154], [13.226285, 18.717705]]
+- file: perception-test-actions/video_9158.mp4
+  label: pouring
+  shape: landscape
+  split: valid
+  seconds: 28.239022
+  events: [[10.966936, 17.003782], [18.546531, 25.086448]]
+- file: perception-test-actions/video_207.mp4
+  label: turning on
+  shape: landscape
+  split: valid
+  seconds: 22.655967
+  events: [[16.950267, 17.450767], [19.4194, 21.755067]]
+- file: perception-test-actions/video_763.mp4
+  label: turning on
+  shape: landscape
+  split: train
+  seconds: 24.624078
+  events: [[12.128775, 12.76187], [14.82776, 16.027309]]
+- file: perception-test-actions/video_1240.mp4
+  label: turning on
+  shape: landscape
+  split: train
+  seconds: 25.7257
+  events: [[21.588233, 23.023], [24.057367, 24.591233]]
+- file: perception-test-actions/video_1636.mp4
+  label: turning on
+  shape: landscape
+  split: valid
+  seconds: 26.663322
+  events: [[13.598294, 16.364614], [23.730357, 24.296952]]
+- file: perception-test-actions/video_1956.mp4
+  label: turning on
+  shape: landscape
+  split: valid
+  seconds: 31.833333
+  events: [[20.733333, 21.733333], [23.766667, 24.833333], [27.566667, 28.066667]]
+- file: perception-test-actions/video_2968.mp4
+  label: turning on
+  shape: landscape
+  split: valid
+  seconds: 28.133333
+  events: [[18.2, 18.866667], [20.733333, 21.666667]]
+- file: perception-test-actions/video_353.mp4
+  label: taking out
+  shape: landscape
+  split: valid
+  seconds: 25.466655
+  events: [[16.033326, 17.466659], [19.699991, 20.766658]]
+- file: perception-test-actions/video_1787.mp4
+  label: taking out
+  shape: landscape
+  split: train
+  seconds: 22.966045
+  events: [[2.266605, 4.233219], [5.299856, 6.966478]]
+- file: perception-test-actions/video_2059.mp4
+  label: taking out
+  shape: landscape
+  split: train
+  seconds: 23.4
+  events: [[2, 2.6], [3.8, 5.1]]
+- file: perception-test-actions/video_2085.mp4
+  label: taking out
+  shape: landscape
+  split: train
+  seconds: 16.8605
+  events: [[1.327598, 4.646594], [7.899211, 10.521217]]
+- file: perception-test-actions/video_2482.mp4
+  label: taking out
+  shape: landscape
+  split: train
+  seconds: 23.463467
+  events: [[4.138648, 6.474982], [8.043664, 9.74585], [10.847264, 11.948679], [13.817746, 15.086041]]
+- file: perception-test-actions/video_2598.mp4
+  label: taking out
+  shape: landscape
+  split: train
+  seconds: 21.081666
+  events: [[3.235635, 4.903489], [5.904201, 7.73884], [9.106479, 10.707618], [11.908473, 13.109327]]
+- file: perception-test-actions/video_620.mp4
+  label: showing
+  shape: upright
+  split: train
+  seconds: 13.797767
+  events: [[2.399612, 4.5326], [6.832227, 8.765248], [10.631612, 12.597961]]
+- file: perception-test-actions/video_726.mp4
+  label: showing
+  shape: upright
+  split: valid
+  seconds: 16.327156
+  events: [[2.132526, 4.698222], [5.997731, 9.263162], [10.462708, 13.994705]]
+- file: perception-test-actions/video_747.mp4
+  label: putting on top
+  shape: upright
+  split: valid
+  seconds: 19.692456
+  events: [[9.571769, 11.561599], [12.007595, 12.899588], [13.654351, 14.512036], [14.99234, 16.1931], [16.673403, 17.428167]]
+- file: perception-test-actions/video_1271.mp4
+  label: covering
+  shape: upright
+  split: train
+  seconds: 15.297556
+  events: [[1.6664, 4.532609], [5.232497, 8.298674], [8.798594, 13.431187]]
+- file: perception-test-actions/video_1427.mp4
+  label: putting into
+  shape: upright
+  split: valid
+  seconds: 11.686611
+  events: [[0.799085, 4.295079], [5.693477, 8.989701]]
+- file: perception-test-actions/video_2244.mp4
+  label: tying
+  shape: upright
+  split: valid
+  seconds: 34.966667
+  events: [[0.666667, 8.266667], [13.066667, 24.466667]]
+- file: perception-test-actions/video_3723.mp4
+  label: tying
+  shape: upright
+  split: valid
+  seconds: 27.176023
+  events: [[0.733586, 15.071855], [15.405304, 25.375403]]
+- file: perception-test-actions/video_4540.mp4
+  label: tying
+  shape: upright
+  split: train
+  seconds: 25.311022
+  events: [[0, 13.472533], [13.806012, 23.643629]]
+- file: perception-test-actions/video_5397.mp4
+  label: putting on top
+  shape: upright
+  split: train
+  seconds: 19.624889
+  events: [[2.026667, 7.768889], [13.139556, 15.808]]
+- file: perception-test-actions/video_8804.mp4
+  label: showing
+  shape: upright
+  split: valid
+  seconds: 17.584999
+  events: [[1.831771, 5.961581], [9.358683, 12.589261]]
+- file: perception-test-actions/video_10206.mp4
+  label: showing
+  shape: upright
+  split: valid
+  seconds: 20.463378
+  events: [[0.533248, 3.832717], [6.398971, 9.198521], [11.098216, 13.731126], [16.430692, 19.26357]]
+- file: perception-test-actions/video_10695.mp4
+  label: showing
+  shape: upright
+  split: train
+  seconds: 20.530034
+  events: [[2.13299, 6.09902], [8.598618, 12.497991], [14.83095, 18.763651]]
+- file: perception-test-actions/video_10901.mp4
+  label: lifting
+  shape: upright
+  split: valid
+  seconds: 18.833689
+  events: [[0, 0.866683], [1.266691, 3.433398], [4.000075, 6.033447], [10.000189, 12.300232], [12.70024, 14.46694], [15.233621, 17.066989]]
+- file: perception-test-actions/video_11539.mp4
+  label: folding
+  shape: upright
+  split: valid
+  seconds: 20.263411
+  events: [[1.233135, 7.898731], [8.598618, 12.931256], [14.264375, 18.830308]]
+- file: meva-school-g419-door/g419.avi
+  label: door in use
+  shape: long
+  seconds: 299.8
+  events: [[4.933333, 18.5], [20.266667, 22.666667], [34.933333, 40.5], [124.333333, 128.466667], [130.533333, 134.366667], [183.133333, 188.533333], [203.933333, 211.2], [236.5, 242.733333], [244.133333, 246.766667], [290.2, 296.9]]
+- file: meva-school-g419-door-2/g419.avi
+  label: door in use
+  shape: long
+  seconds: 298.233333
+  events: [[4.9, 8.9], [11.8, 16.2], [22.233333, 25.9], [44.5, 53.966667], [64.8, 68.5], [129.366667, 133.133333]]
