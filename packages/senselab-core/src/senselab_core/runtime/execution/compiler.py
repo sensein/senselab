@@ -599,6 +599,7 @@ class _Level:
                 items[name] = getattr(self.added[node_name(feed.source)], f"{ELEMENTS}{feed.source_port}")
                 continue
             over = None if held is None else held.over
+            pair: str | None
             if over is not None and self._joins(node, feed):
                 lists = listed_name(feed.source, feed.source_port, over, list(self.compiled.positions))
                 value, pair = self.added[lists].out, lists
