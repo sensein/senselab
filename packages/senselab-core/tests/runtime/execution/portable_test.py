@@ -64,7 +64,7 @@ def test_a_store_of_any_other_identity_is_refused_and_left_as_it_was(tmp_path: P
     portable.open_store(tmp_path / "store", tmp_path / "work")
     header = relabel_store(tmp_path / "store", name)
     written = header.read_bytes()
-    with pytest.raises(portable.StoreIdentityMismatch, match=f"{name}.*{portable.IDENTITY}.*new results root"):
+    with pytest.raises(portable.StoreIdentityMismatch, match=f"{name}.*{portable.IDENTITY}.*choose another folder"):
         portable.open_store(tmp_path / "store", tmp_path / "work")
     assert header.read_bytes() == written
 

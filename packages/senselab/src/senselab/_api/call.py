@@ -312,7 +312,9 @@ class ConfiguredTask:
             from senselab._api.facade import session  # noqa: PLC0415 - the facade imports this module
 
             current = session()
-            return run_call(task, config=current.config, profile=current.execution, session=current.pool)
+            return run_call(
+                task, config=current.config, profile=current.execution, session=current.pool, store=current.store
+            )
         except Exception as error:
             reraise(error)
 
