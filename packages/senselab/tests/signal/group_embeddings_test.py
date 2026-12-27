@@ -521,7 +521,7 @@ def test_the_contract_inputs_hold_one_matrix_and_one_absent_value() -> None:
     """The generated cases read rows with one missing, and a value that is absent."""
     [item] = contract_items(REGISTRY.spec("signal.group_embeddings"), ids=("a",))
     rows, gone = map(from_wire_form, item["inputs"]["embeddings"])
-    assert isinstance(rows, EmbeddingRows)
+    assert isinstance(rows, EmbeddingRows) and isinstance(gone, Absent)
     assert (rows.missing, gone.cause) == ((None, None, "too-short"), "not-measured")
 
 
