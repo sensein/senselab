@@ -3503,6 +3503,10 @@ The companions are also in the execution context of a result (`execution-context
 (`placement@4.1`), and not in the context's fingerprint. A record made before holds None there, which the lineage says as
 "companion models not recorded"; an empty one says that there were none.
 
+A plan whose placement names other companions than its backend now loads does not run (`placement_of_record`). The backend's
+version need not have changed, and the results would name a model that the plan's own record and its licenses lack. Planned
+again over the same store, it computes only what moved.
+
 `packages/senselab/tests/companion_models_test.py` refuses a commit, a digest or a URL of weights written in a worker's
 source, and a repo or revision given to a library's loader other than from init. It reads the sources each env gets and what
 a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.

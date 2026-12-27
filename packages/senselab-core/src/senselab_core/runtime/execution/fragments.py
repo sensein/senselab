@@ -34,6 +34,9 @@ from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
 
+PLAN_AGAIN = "plan the run again over the same store; stored results that are still valid are reused"
+"""How to go on with a plan that names what is no longer declared."""
+
 
 def _source(edge: LeafEdge) -> tuple[str, str]:
     node, _, port = edge.source.partition(".")
@@ -170,16 +173,24 @@ def _item_length(ref: ResultRef, port: str, item: int) -> int | None:
     return None if lengths is None else lengths[item]
 
 
-def placement_of_record(record: NodePlacement, spec: TaskSpec, registry: Registry) -> Placement:
-    """Return the placement a `NodePlacement` records for a node of task `spec`, its backend params validated.
+def placement_of_record(record: NodePlacement, call: Call, registry: Registry) -> Placement:
+    """Return the placement a `NodePlacement` records for a node that makes `call`, its backend params validated.
 
     Raises:
-        ValueError: the task declares no such backend at that version, or the params do not validate.
+        ValueError: the task declares no such backend at that version, or one that loads other companion models for the
+            call than the record names, or the params do not validate.
     """
+    spec = call.task
     found = [b for b in registry.backends(spec.name) if b.name == record.backend]
     if not found or found[0].version != record.backend_version:
         raise ValueError(f"{spec.name!r} declares no backend {record.backend!r} at version {record.backend_version}")
     backend = found[0]
+    companions = {c.role: str(c.model) for c in backend.companions_for(call.params)}
+    if companions != (record.companions or {}):
+        raise ValueError(
+            f"backend {backend.name!r} of {spec.name!r} loads the companion models {sorted(companions.values())}, and"
+            f" the plan names {sorted((record.companions or {}).values())}: {PLAN_AGAIN}"
+        )
     return Placement(
         backend=backend,
         backend_params=backend.params.model_validate(dict(record.backend_params)),
@@ -299,7 +310,7 @@ def fragment_jobs(
                 raise ValueError(f"no value is admitted for input {port!r} of {ref}")
         call = replace(base, inputs=dict(identities))
         jobs.append(Job(ref, call, held, _clocks(base.task, held, upstream), upstream))
-    return jobs, placement_of_record(fragment.placement, base.task, registry)
+    return jobs, placement_of_record(fragment.placement, base, registry)
 
 
 def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, Upstream]) -> JobClocks | FaultRecord:
