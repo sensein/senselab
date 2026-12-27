@@ -8,7 +8,7 @@ from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Annotated, Any, ClassVar, NoReturn, Self, TypeVar
+from typing import Annotated, Any, ClassVar, NoReturn, Self, TypeVar, cast
 
 import numpy
 from pydantic import (
@@ -597,17 +597,99 @@ def require_finite(a: numpy.ndarray, what: str, *, nan_is_missing: bool = False)
     return frozen_array(out)
 
 
-def _plain_array(v: object) -> numpy.ndarray:
-    if isinstance(v, numpy.ndarray) and type(v) is not numpy.ndarray:
-        raise ValueError(f"not a plain numpy.ndarray: {type(v).__module__}.{type(v).__qualname__}")
-    return numpy.asarray(v)
-
-
 NUMERIC_KINDS = "iuf"
 """Dtype kinds a numeric array may hold: signed and unsigned integers and floats."""
 
 LABEL_KINDS = "biufU"
 """Dtype kinds a label array may hold: those `canonical_npy_bytes` stores."""
+
+ARRAY_FORM_KEYS = ("dtype", "shape", "values")
+"""The keys of an array's JSON form (`array_form`)."""
+
+NOT_IN_JSON: Mapping[str, float] = FrozenMapping({"NaN": math.nan, "Infinity": math.inf, "-Infinity": -math.inf})
+"""The numbers JSON does not have, by the text an array's JSON form holds each as."""
+
+_KIND_TYPES: Mapping[str, tuple[type, ...]] = FrozenMapping(
+    {"b": (bool,), "i": (int,), "u": (int,), "f": (int, float), "U": (str,)}
+)
+"""The types of the values an array's JSON form holds, by dtype kind."""
+
+
+def array_form(a: numpy.ndarray) -> dict[str, object]:
+    """Return `a` as JSON: its little-endian `dtype` as numpy writes it, its `shape` and its `values` in C order.
+
+    Raises:
+        ValueError: if `a` holds neither booleans, integers, floats nor text.
+    """
+    held = frozen_array(a)
+    if held.dtype.kind not in LABEL_KINDS or held.dtype.char in "gG":
+        raise ValueError(f"an array of {held.dtype} has no JSON form")
+    values = held.ravel().tolist()
+    if held.dtype.kind == "f" and not numpy.isfinite(held).all():
+        names = {math.inf: "Infinity", -math.inf: "-Infinity"}
+        values = [v if math.isfinite(v) else names.get(v, "NaN") for v in values]
+    return dict(zip(ARRAY_FORM_KEYS, (held.dtype.str, list(held.shape), values), strict=True))
+
+
+def is_array_form(v: object) -> bool:
+    """Whether `v` is a mapping of the keys of an array's JSON form."""
+    return isinstance(v, Mapping) and len(v) == len(ARRAY_FORM_KEYS) and all(k in v for k in ARRAY_FORM_KEYS)
+
+
+def _held_floats(values: Sequence[int | float], dtype: numpy.dtype) -> numpy.ndarray:
+    """Return `values` as an array of the float `dtype`, a decimal fraction as the nearest number it holds.
+
+    Raises:
+        ValueError: on an integer `dtype` does not hold exactly, or a finite number beyond its range.
+    """
+    refusal = f"a value does not fit {dtype}"
+    try:
+        with numpy.errstate(over="ignore"):
+            held = numpy.array(values, dtype=dtype)
+    except OverflowError as err:
+        raise ValueError(refusal) from err
+    beyond = numpy.flatnonzero(numpy.isinf(held)).tolist()
+    rounded = any(type(v) is int and int(x) != v for v, x in zip(values, held.tolist(), strict=True) if x - x == 0)
+    if rounded or any(not math.isinf(values[i]) for i in beyond):
+        raise ValueError(refusal)
+    return held
+
+
+def _read_array(form: Mapping[str, Any]) -> numpy.ndarray:
+    """Return the array a JSON form holds (`array_form`).
+
+    Raises:
+        ValueError: if its dtype has no JSON form, its shape is not one, or its values are not of that dtype, do not
+            fit it (`_held_floats`) or do not fill the shape.
+    """
+    named, shape, values = (form[k] for k in ARRAY_FORM_KEYS)
+    try:
+        dtype = numpy.dtype(str(named))
+    except (TypeError, ValueError, SyntaxError) as err:
+        raise ValueError(f"{named!r} is no numpy dtype") from err
+    if dtype.kind not in _KIND_TYPES or dtype.char in "gG":
+        raise ValueError(f"an array of {dtype} has no JSON form")
+    if not isinstance(shape, list | tuple) or not isinstance(values, list | tuple):
+        raise ValueError("an array's shape and values are lists; the values are flat, in C order")
+    if dtype.kind == "f":
+        values = [NOT_IN_JSON.get(v, v) if isinstance(v, str) else v for v in values]
+    if wrong := {type(v) for v in values}.difference(_KIND_TYPES[dtype.kind]):
+        raise ValueError(f"an array of {dtype} holds {' and '.join(sorted(t.__name__ for t in wrong))} values")
+    if any(type(n) is not int or n < 0 for n in shape) or math.prod(shape) != len(values):
+        raise ValueError(f"an array of {len(values)} values has not the shape {list(shape)}")
+    if dtype.kind in "iu" and values:
+        bounds = numpy.iinfo(dtype)
+        if min(values) < bounds.min or max(values) > bounds.max:
+            raise ValueError(f"a value does not fit {dtype}")
+    if dtype.kind == "f":
+        return _held_floats(values, dtype).reshape(shape)
+    return numpy.array(values, dtype=str if dtype.kind == "U" else dtype).reshape(shape)
+
+
+def _plain_array(v: object) -> numpy.ndarray:
+    if isinstance(v, numpy.ndarray) and type(v) is not numpy.ndarray:
+        raise ValueError(f"not a plain numpy.ndarray: {type(v).__module__}.{type(v).__qualname__}")
+    return _read_array(cast(Mapping[str, Any], v)) if is_array_form(v) else numpy.asarray(v)
 
 
 def as_int64_array(v: object, what: str = "nanosecond times") -> numpy.ndarray:
@@ -637,9 +719,16 @@ def as_label_array(v: object) -> numpy.ndarray:
     """Validate a 1-D array of bools, numbers or strings and return a frozen copy.
 
     A string array is held at the width of its longest string (at least 1), so two arrays holding the
-    same strings are one value whatever width they were built at.
+    same strings are one value whatever width they were built at. A list or JSON form with a string that
+    ends in a NUL is refused: numpy drops it.
     """
     a = _plain_array(v)
+    if a.dtype.kind == "U" and not isinstance(v, numpy.ndarray):
+        given = cast(Mapping[str, Any], v)["values"] if is_array_form(v) else v
+        if any(isinstance(x, str) and x.endswith("\0") for x in cast(Iterable[object], given)):
+            raise ValueError(
+                "a label ends in a NUL, which numpy drops: strip it, or pass a numpy array, held without it"
+            )
     if a.ndim != 1 or a.dtype.kind not in LABEL_KINDS or a.dtype.char in "gG":
         raise ValueError(f"labels must be a 1-D bool, number or str array, got {a.ndim}-D {a.dtype}")
     if a.dtype.kind == "U":
@@ -675,10 +764,17 @@ class ArrayForm:
     meaning: str = ""
 
     def schema(self) -> dict[str, Any]:
-        """Return the schema of the array: nested `ndim` deep, each level with `items`, and its unit and meaning."""
+        """Return the schema of the array: lists nested `ndim` deep, or its JSON form (`array_form`)."""
         node: dict[str, Any] = {"type": self.items[0] if len(self.items) == 1 else list(self.items)}
         for _ in range(self.ndim):
             node = {"type": "array", "items": node}
+        node["type"] = ["array", "object"]
+        node["properties"] = {
+            "dtype": {"type": "string"},
+            "shape": {"type": "array", "items": {"type": "integer"}},
+            "values": {"type": "array", "items": {"type": ["string", "number", "boolean"]}},
+        }
+        node["required"] = list(ARRAY_FORM_KEYS)
         described = "-D ".join([str(self.ndim), "array"]) + (f" in {self.unit}" if self.unit else "")
         node["description"] = f"{described}. {self.meaning}".strip()
         node["x-senselab-ndim"] = self.ndim

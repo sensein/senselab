@@ -236,7 +236,12 @@ def class_needs(name: str, profile: ExecutionProfile, current: CurrentValues, no
 
 
 def store_lines(counts: Mapping[str, "StoreCounts"]) -> list[str]:
-    """Return one line per resource class of `plan_walk.store_counts`: served, computed, undetermined, deferred jobs."""
+    """Return one line per resource class of `plan_walk.store_counts`: served, computed, undetermined, deferred jobs.
+
+    A second line says how many stored results cannot be reused, and why (`outcomes.RULED_OUT`).
+    """
+    from senselab_core.runtime.execution.outcomes import RULED_OUT  # noqa: PLC0415 - needs pydra
+
     lines = []
     for name, found in sorted(counts.items()):
         counted = found.servable or found.computed or found.undetermined or not found.deferred
@@ -247,6 +252,8 @@ def store_lines(counts: Mapping[str, "StoreCounts"]) -> list[str]:
         if found.deferred:
             parts.append(f"nodes {', '.join(found.deferred)} deferred")
         lines.append(f"class {name}: " + ", ".join(parts))
+        if found.ruled_out:
+            lines.append(f"class {name}: {found.ruled_out} stored results cannot be reused: {RULED_OUT}")
     return lines
 
 
