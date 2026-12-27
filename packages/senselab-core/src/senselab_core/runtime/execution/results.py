@@ -239,7 +239,11 @@ class ResultSet:
 
     @property
     def cut_inputs(self) -> "list[CutInput]":
-        """The inputs whose file ends before its header says it does, by record: the run read the part that is there."""
+        """The inputs whose file ends before its header says it does, by record: the run read the part that is there.
+
+        For a run opened over a directory the files are looked at as they are now. One that is gone, was moved or was
+        replaced since is not listed; the warning of the run itself named it, or counted it.
+        """
         return [] if self.run is None else self.run.cut_inputs
 
     @property

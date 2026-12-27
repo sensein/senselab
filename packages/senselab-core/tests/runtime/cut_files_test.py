@@ -103,6 +103,22 @@ def test_what_is_no_cut_file_is_not_called_one(tmp_path: Path, data: bytes) -> N
     assert cut(_file(tmp_path, data)) is None
 
 
+@pytest.mark.parametrize(
+    ("length", "stated"),
+    [
+        (0x7FFEFFFF, True),
+        (0x7FFF0000, False),
+        (0x80010000, False),
+        (0x80010001, True),
+        (0xFFFEFFFF, True),
+        (0xFFFF0000, False),
+    ],
+)
+def test_a_long_wav_that_was_cut_is_seen_except_near_2_and_4_gib(tmp_path: Path, length: int, stated: bool) -> None:
+    """Between the two, where a tool writes what it does not know, a length is a length."""
+    assert (cut(_file(tmp_path, _wav(length))) is not None) is stated
+
+
 def test_a_file_that_is_not_there_is_none(tmp_path: Path) -> None:
     """The check raises nothing: reading the file for the run does."""
     assert cut(tmp_path / "missing.wav") is None

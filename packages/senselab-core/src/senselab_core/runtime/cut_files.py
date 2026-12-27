@@ -4,9 +4,11 @@ import os
 import struct
 from typing import BinaryIO, Final, NamedTuple
 
-NO_LENGTH_FROM: Final = 0x7FFF0000
-"""A 32-bit wav length from here on states nothing: what a tool that pipes writes before it knows the length, near 2 or
-4 GiB, some rounded down to whole samples (sox 0x7FFFF000, arecord 0x7FFFFF00, lame 0x7FFFFFFF, ffmpeg 0xFFFFFFFF)."""
+_NO_LENGTH: Final = (0x80000000, 0x100000000)
+"""What a tool that pipes a wav writes before it knows the length is near one of these, some rounded down to whole
+samples (sox 0x7FFFF000, arecord 0x7FFFFF00, lame 0x7FFFFFFF, ffmpeg 0xFFFFFFFF)."""
+_NEAR: Final = 0x10000
+"""A 32-bit wav length at most this far from one of `_NO_LENGTH` states nothing."""
 _START: Final = frozenset({b"ftyp", b"wide", b"free", b"skip", b"pnot"})
 _MEDIA: Final = frozenset({b"mdat", b"moov", b"moof"})
 """The boxes that hold an mp4's or mov's media and index: anything else at its end may be a trailer that is no box."""
@@ -59,11 +61,12 @@ def _wav(file: BinaryIO, held: int) -> int | None:
         if head[:4] == b"ds64":
             long_length = int.from_bytes(file.read(16)[8:], "little")
         elif head[:4] == b"data":
-            unset = NO_LENGTH_FROM
             if length == _LENGTH_ELSEWHERE and long_length:
-                length, unset = long_length, _UNSET_64
+                length, unset = long_length, long_length >= _UNSET_64
+            else:
+                unset = any(abs(length - none) <= _NEAR for none in _NO_LENGTH)
             # some writers count the header in the length: then nothing is missing
-            return at + length if held < length < unset else None
+            return at + length if held < length and not unset else None
         file.seek(at + length + length % 2)
     return None
 

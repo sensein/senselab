@@ -18,6 +18,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
 
@@ -350,22 +351,35 @@ class CutInput(NamedTuple):
     held: int
 
 
-def cut_inputs(placed: Plan) -> list[CutInput]:
+def cut_inputs(placed: Plan, threads: int) -> list[CutInput]:
     """Return each input of `placed` read from a file that is cut (`cut_files.cut`), in the order of the records.
 
-    An opened recording or video is seen only in the process that planned the run.
+    `threads` files are looked at at once. An opened recording or video is seen only in the process that planned the
+    run.
     """
     if "rows" not in placed.sources:
         return []
     types = port_types(placed)
-    given = [(r.id, s) for r, s in zip(placed.manifest.rows, placed.sources["rows"], strict=True)]
-    found = []
-    for record, sources in [*given, (None, placed.sources["shared"])]:
-        for port, source in sources.items():
-            for path in _files(source, types[port], placed.live):
-                if ends := cut(path):
-                    found.append(CutInput(record, port, *ends))
-    return found
+    rows, shared = recorded_sources(placed)
+    given = [*((row.id, read) for row, read in zip(placed.manifest.rows, rows, strict=True)), (None, shared)]
+    files = [
+        (record, port, path)
+        for record, sources in given
+        for port, source in sources.items()
+        for path in _files(source, types[port], placed.live)
+    ]
+    with ThreadPoolExecutor(max_workers=threads) as pool:
+        ends = pool.map(cut, (path for *_, path in files))
+        return [CutInput(record, port, *found) for (record, port, _), found in zip(files, ends, strict=True) if found]
+
+
+def _as_planned(placed: Plan, found: CutInput) -> bool:
+    """Whether the input `found` names still reads as the manifest of `placed` says: its file is there and the same."""
+    rows, shared = recorded_sources(placed)
+    at = 0 if found.record is None else [row.id for row in placed.manifest.rows].index(found.record)
+    source = shared[found.port] if found.record is None else rows[at][found.port]
+    bound = _bound(found.port, port_types(placed)[found.port], source, placed.live, found.record is None)
+    return isinstance(bound, tuple) and bound[0] == placed.manifest.rows[at].inputs[found.port]
 
 
 def _files(source: object, kind: str, live: Mapping[InputIdentity, object]) -> Iterator[str | os.PathLike[str]]:
@@ -489,9 +503,14 @@ class Run:
 
     @property
     def cut_inputs(self) -> list[CutInput]:
-        """The inputs whose file was cut, as the run found them; looked at now for a run opened over a directory."""
+        """The inputs whose file was cut, as the run found them.
+
+        For a run opened over a directory the files are looked at now: one that is gone, was moved or was replaced since
+        the run was planned is not named, whether or not it was cut then.
+        """
         if self.cut_held is None:
-            self.cut_held = cut_inputs(self.plan)
+            placed = self.plan
+            self.cut_held = [c for c in cut_inputs(placed, self._pool.admit_threads) if _as_planned(placed, c)]
         return self.cut_held
 
     @property
@@ -620,7 +639,7 @@ class Run:
 
     def note_cut(self, placed: Plan) -> None:
         """Hold the cut files `placed` reads (`cut_inputs`) and log one warning for them, naming the first ones."""
-        found = self.cut_held = cut_inputs(placed)
+        found = self.cut_held = cut_inputs(placed, self._pool.admit_threads)
         if not found:
             return
         named = "; ".join(

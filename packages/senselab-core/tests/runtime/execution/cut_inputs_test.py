@@ -57,6 +57,17 @@ def test_one_warning_names_the_first_cut_files_and_the_results_hold_all(
     assert [f"record {c.record!r}" in said for c in cut] == [True] * NAMED_CUT + [False] * 2
 
 
+def test_a_run_opened_again_does_not_name_a_file_that_changed_since(tmp_path: Path) -> None:
+    """Gone, whole then and cut now, or cut then and otherwise cut now: only the one that is as it was is named."""
+    paths = [_wav(tmp_path, f"a{i}", cut=i != 1) for i in range(4)]
+    run = _ran([FileInput(path=str(path)) for path in paths], tmp_path)
+    paths[0].unlink()
+    for path in paths[1:3]:
+        path.write_bytes(path.read_bytes()[: -FRAMES // 2])
+    assert [c.record for c in run.results().cut_inputs] == ["r0", "r2", "r3"]
+    assert [c.record for c in Run(run.run_dir).results().cut_inputs] == ["r3"]
+
+
 def test_an_opened_recording_is_looked_at_too(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     """A recording opened before the run is read from its file; few cut files need no word on where the rest is."""
     given = [open_audio(_wav(tmp_path, name, cut=name == "b")) for name in "ab"]
