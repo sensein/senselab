@@ -212,7 +212,7 @@ def test_an_outcome_a_worker_left_is_waited_for(tmp_path: Path) -> None:
         placed, values = planned(TASK, profile, ["a"])
         run = start(placed, session, values=values)
         assert run.wait(timeout=HANG_S).done
-        [key] = {e.key for e in run.events() if e.kind == "finished"}
+        [key] = {str(e.key) for e in run.events() if e.kind == "finished"}
         late.append(True)
         for handle in workers.live():
             handle.process.kill()
