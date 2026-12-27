@@ -72,6 +72,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.embeddings.transformers_backend",
     "senselab.video.tasks.localize_events.api",
     "senselab.video.tasks.localize_events.vllm_backend",
+    "senselab.video.tasks.localize_events.glimmer_backend",
     "senselab.video.tasks.sample_frames.api",
     "senselab.video.tasks.sample_frames.pyav_backend",
     "senselab.video.tasks.frame_metrics.api",

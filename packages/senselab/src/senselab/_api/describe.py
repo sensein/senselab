@@ -17,7 +17,7 @@ from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import json_schema
-from senselab_core.runtime.call import env_license, input_binding, input_model, packaged
+from senselab_core.runtime.call import env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 from senselab_core.runtime.layers import load_profile
 
@@ -60,7 +60,7 @@ def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bo
         model = input_model(declared[port])
         if model is None:
             item = list_item(declared[port])
-            form = JSON_FORM if item is None else LIST_FORM.format(item=item) if given else declared[port]
+            form = JSON_FORM if item is None else LIST_FORM.format(item=takes(item)) if given else declared[port]
             properties[port] = {**prop, "description": form}
             continue
         schema = _format_schema(model)
@@ -71,7 +71,7 @@ def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bo
         if not given:
             properties[port] = {**prop, "$ref": f"#/$defs/{model.__name__}"}
             continue
-        form = PORT_FORMS[input_binding(declared[port])].format(type=declared[port])
+        form = PORT_FORMS[input_binding(declared[port])].format(type=takes(declared[port]))
         by_str = STRING_FORMS.get(input_binding(declared[port]))
         ref = {"$ref": f"#/$defs/{model.__name__}"}
         properties[port] = (

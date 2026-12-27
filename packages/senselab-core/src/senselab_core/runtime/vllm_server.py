@@ -348,6 +348,11 @@ def _served(model: ResolvedModel) -> tuple[str, list[str], str]:
     raise ValueError(f"a server loads a hub or local model, not a {model.ref.source} one")
 
 
+def start_wait_s(vllm: VllmSettings, margin_s: float, lease: JobLease) -> float:
+    """Return the seconds to wait for another process that starts a server: its start-up, then its lease's expiry."""
+    return vllm.startup_s + margin_s + lease.stale_after_s + lease.wait_s
+
+
 class VllmServer:
     """One ``vllm serve`` of a pinned model in a built `Env.server` env, listening on loopback while open.
 
@@ -456,7 +461,7 @@ class VllmServer:
                 self.lock_path,
                 settings=locks.settings_on(self.lease, self.start_lock_dir),
                 mode=self.lease.mode,
-                max_wait=self.vllm.startup_s + self.start_margin_s + self.lease.stale_after_s + self.lease.wait_s,
+                max_wait=start_wait_s(self.vllm, self.start_margin_s, self.lease),
                 clock=self._clock,
             ) as held:
                 if not held.prove():

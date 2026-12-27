@@ -346,8 +346,9 @@ def test_a_declaration_without_a_recorded_module_is_refused(plant: Callable[...,
         code_versions.declared(bare)
 
 
-def test_the_input_forms_of_a_class_decorator_are_outside_the_hash() -> None:
-    """A task's `input_forms` shape only its contract inputs, so declaring or changing them moves no digest."""
+@pytest.mark.parametrize("argument", ['input_forms={"a": "m:f"}', 'by_position=("a",)'])
+def test_a_class_decorator_argument_that_shapes_no_output_is_outside_the_hash(argument: str) -> None:
+    """The forms of a task's contract inputs and the ports it reads by position: declaring them moves no digest."""
     plain = '@task(name="t", version="1")\nclass T:\n    inputs = {}\n'
-    formed = '@task(name="t", version="1", input_forms={"a": "m:f"})\nclass T:\n    inputs = {}\n'
+    formed = f'@task(name="t", version="1", {argument})\nclass T:\n    inputs = {{}}\n'
     assert code_versions.normalised(formed) == code_versions.normalised(plain)

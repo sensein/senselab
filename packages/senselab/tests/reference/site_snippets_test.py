@@ -27,6 +27,7 @@ from senselab.evaluation import Comparison, RobustnessCheck, check_robustness, c
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
@@ -122,7 +123,10 @@ def _check_pipeline(plan: Any, records: list[Record]) -> None:  # noqa: ANN401 -
 
 
 def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Plan`
-    """Return a sample of every graph output for each record or group, and one more record that failed and its group."""
+    """Return a sample of every graph output for each record or group, and one more record that failed and its group.
+
+    Where the plan groups, one more record of the first group, and one more group, have no output: each is an `Absent`.
+    """
     nodes = {node.id: node for node in plan.graph.nodes}
     outputs: dict[str, object] = {}
     grouped: dict[str, dict[str, object]] = {}
@@ -138,10 +142,19 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
             outputs[name] = WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {}
     fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
     ids, stopped = tuple(r.id for r in records), NotRun("blocked", because=fault)
+    silent = Absent(cause_class="content", cause="no-speech")
+    without = [(Record(id="silent", inputs={}), Output(dict.fromkeys(outputs, silent)))] if grouped else []
     return ResultSet(
-        [*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)],
+        [*((r, Output(outputs)) for r in records), *without, (Record(id="broken", inputs={}), fault)],
         groups={
-            k: (tuple(held), [(Group(k, "sample", ids), Output(held)), (Group(k, "stopped", ("broken",)), stopped)])
+            k: (
+                tuple(held),
+                [
+                    (Group(k, "sample", (*ids, "silent")), Output(held)),
+                    (Group(k, "silent", ("silent",)), Output(dict.fromkeys(held, silent))),
+                    (Group(k, "stopped", ("broken",)), stopped),
+                ],
+            )
             for k, held in grouped.items()
         },
     )

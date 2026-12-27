@@ -15,9 +15,10 @@ are made up. The pipeline's page has the measured limits. The pipeline does not 
 first (`video.standardize` with `resolution=640`).
 """
 
+from collections.abc import Mapping
 from typing import Any
 
-from senselab_core.kernel.pipeline import Pipeline
+from senselab_core.kernel.pipeline import NodeRef, Pipeline, Port
 from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
@@ -58,6 +59,23 @@ def settings(config: LoadedProfile | None) -> dict[str, Any]:
     return {**defaults, **found}
 
 
+def joined(pipeline: Pipeline, found: NodeRef, clips: NodeRef, given: Mapping[str, Any]) -> tuple[Port, Port]:
+    """Join the segments and the points `found` in `clips` as `given` says; return both ports."""
+    merged = pipeline.add(
+        sl.signal.MergeWindows(gap_s=given["gap_s"], min_duration_s=given["min_duration_s"]),
+        id="segments",
+        elements=pipeline.gather(found.out.segments),
+        windows=clips.out.extents,
+    )
+    points = pipeline.add(
+        sl.signal.MergeWindows(gap_s=given["gap_s"]),
+        id="points",
+        elements=pipeline.gather(found.out.points),
+        windows=clips.out.extents,
+    )
+    return merged.out.merged, points.out.merged
+
+
 def build(config: LoadedProfile | None = None) -> Pipeline:
     """Return the pipeline over `video`, its settings read from `config` (`settings`).
 
@@ -78,17 +96,6 @@ def build(config: LoadedProfile | None = None) -> Pipeline:
     )
     clips = pipeline.add(sl.signal.Crop(), id="clips", series=standard.out.video, spans=windows.out.windows)
     found = pipeline.add(sl.video.LocalizeEvents(**task), video=pipeline.map(clips.out.clips), audio=rate.out.series)
-    merged = pipeline.add(
-        sl.signal.MergeWindows(gap_s=given["gap_s"], min_duration_s=given["min_duration_s"]),
-        id="segments",
-        elements=pipeline.gather(found.out.segments),
-        windows=clips.out.extents,
-    )
-    points = pipeline.add(
-        sl.signal.MergeWindows(gap_s=given["gap_s"]),
-        id="points",
-        elements=pipeline.gather(found.out.points),
-        windows=clips.out.extents,
-    )
-    pipeline.output(segments=merged.out.merged, points=points.out.merged)
+    merged, points = joined(pipeline, found, clips, given)
+    pipeline.output(segments=merged, points=points)
     return pipeline

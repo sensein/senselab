@@ -11,7 +11,7 @@ import pytest
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import TIME_STEP_FIELD, index_free
-from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
+from senselab_core.kernel.results import EmbeddingRows, Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import WIRE_FORMATS, wire_form
@@ -521,6 +521,16 @@ def test_intervals_and_text_spans_hold_content_only_with_rows() -> None:
     """Intervals with no rows and text spans with no span hold nothing, whatever clock, step or text they name."""
     assert holds_content({"t": _intervals(0)}) and not holds_content({"t": _intervals()})
     assert holds_content({"s": _spans(3)}) and not holds_content({"s": _spans()})
+
+
+@pytest.mark.logic
+def test_embedding_rows_hold_content_only_with_an_embedding() -> None:
+    """Rows that are all missing, and no rows, are a video without a face that can be used."""
+    one = {"vectors": [[1.0, 2.0], [numpy.nan, numpy.nan]], "missing": (None, "no-face")}
+    none = {"vectors": [[numpy.nan, numpy.nan]], "missing": ("no-face",)}
+    empty = {"vectors": numpy.zeros((0, 2)), "missing": ()}
+    held = [holds_content(wire_form(EmbeddingRows(space="s", **rows))) for rows in (one, none, empty)]
+    assert held == [True, False, False]
 
 
 @pytest.mark.logic

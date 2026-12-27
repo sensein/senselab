@@ -56,7 +56,7 @@ def _processed(  # noqa: PLR0913 - the worker, and the window
     real_worker: RealWorkers, frames: int, height: int, width: int, seconds: float, fps: str = "2"
 ) -> dict[str, Any]:
     """Return what the pinned processor makes of a window of `frames` at `fps` and `seconds` of audio."""
-    [backend] = REGISTRY.backends("video.localize_events")
+    [backend] = [b for b in REGISTRY.backends("video.localize_events") if b.name == "vllm"]
     env = packaged().open_env(backend, real_worker.profile, real_worker.device)
     entry = CATALOGUE.entry(worker.QWEN3_OMNI)
     done = subprocess.run(

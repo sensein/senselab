@@ -157,7 +157,7 @@ def _videos(python: str | Path, where: Path, case: split.Case) -> dict[str, list
 @pytest.mark.timeout(1800)
 def test_a_whole_video_is_over_the_engines_own_limit_and_its_halves_are_not(real_worker: RealWorkers) -> None:
     """The engine's encoder cache holds fewer video tokens than a whole video has, and as many as each half's."""
-    [backend] = REGISTRY.backends("video.localize_events")
+    [backend] = [b for b in REGISTRY.backends("video.localize_events") if b.name == "vllm"]
     python = packaged().open_env(backend, real_worker.profile, real_worker.device).python
     settings, entry = VllmParams().settings, CATALOGUE.entry(QWEN3_OMNI)
     limits = settings.limit_mm_per_prompt.model_dump(mode="json")
@@ -173,7 +173,7 @@ def test_a_video_too_long_for_one_request_is_split_and_its_events_keep_their_tim
     real_worker: RealWorkers, tmp_path: Path
 ) -> None:
     """The engine refuses each video once; the reply is that of its two halves as clips, at the recording's times."""
-    [backend] = REGISTRY.backends("video.localize_events")
+    [backend] = [b for b in REGISTRY.backends("video.localize_events") if b.name == "vllm"]
     python = packaged().open_env(backend, real_worker.profile, real_worker.device).python
     videos = {case: _videos(python, tmp_path, case) for case in (split.MIDDLE, split.LARGE)}
     absent = {"format": "absent@1.0", "cause_class": "content", "cause": "no-audio", "source": None}
