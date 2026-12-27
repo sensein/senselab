@@ -5,10 +5,8 @@
 time_limit_s: 900
 # After how many calls that the time limit stopped, or whose worker died, a tool is given up.
 end_after: 3
-# Seconds more a call of a task has to end once past the limit, and seconds without a sign of life after which a worker
-# on this host is taken for dead. A profile's shorter ones stay.
+# Seconds more a call of a task on this host has to end once past the limit. A profile's shorter ones stay.
 timeout_grace_s: 5
-lease_stale_s: 30
 # How many times a tool's worker is replaced for one recording after an error of an unknown kind. A profile's fewer stay.
 replacements: 2
 # Seconds between two attempts to end a function past the limit.
