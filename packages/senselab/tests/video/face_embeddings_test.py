@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy
 import pytest
+from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
 from senselab.video.tasks.face_embeddings import sface as worker
@@ -20,6 +21,8 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault
+
+import senselab as sl
 
 logic = pytest.mark.logic
 TASK = "video.face_embeddings"
@@ -186,7 +189,7 @@ def test_the_dtype_of_every_weight_is_read() -> None:
 
 @logic
 def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> None:
-    """The embeddings are said to tell people apart; the model's license is known, the detector's is unclear."""
+    """The embeddings are said to tell people apart; both licenses are shown, with why the terms are unclear."""
     [backend] = REGISTRY.backends(TASK)
     entry = CATALOGUE.default(TASK)
     assert (backend.name, backend.devices, backend.models) == ("sface", ("cpu",), (entry.id,))
@@ -194,8 +197,20 @@ def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> Non
     [companion] = backend.companions
     detector = CATALOGUE.entry(companion.model.id)
     assert companion.role == worker.DETECTOR and companion.model.ref == detector.revision
-    assert entry.unclear is None and entry.license.expression == "Apache-2.0"
+    assert entry.license.expression == "Apache-2.0" and "non-commercial" in str(entry.unclear)
     assert detector.license.expression == "MIT" and "non-commercial" in str(detector.unclear)
+
+
+@logic
+def test_a_call_is_refused_until_both_models_are_accepted() -> None:
+    """The last line of the error is the one to copy, with both ids."""
+    video = synth_video(scratch_directory() / "fe-refused.avi", frames=2)
+    whole = Intervals(start_ns=[0], end_ns=[STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
+    with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
+        sl.video.face_embeddings(video, whole)
+    assert refused.value.envelope.code == "license_refused"
+    line = str(refused.value).splitlines()[-1]
+    assert 'accept={"opencv/face_detection_yunet", "opencv/face_recognition_sface"}' in line
 
 
 @logic

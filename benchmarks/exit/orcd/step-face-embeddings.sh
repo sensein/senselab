@@ -2,6 +2,7 @@
 # Step face-embeddings: the `sface` backend of `video.face_embeddings` in its locked `opencv-face` env on the pinned
 # YuNet and SFace weights, over videos made of a photograph in the repository, against 1.x. On a CPU node: the model has
 # no other device. It runs the logic, contract, env and usecase tests and the generated batch-invariance case.
+# Both models are refused by default: the test that goes through the public call accepts them by their ids.
 # The lock `opencv-face` is made first and committed (scripts/lock_envs.py), and its license records
 # (scripts/check_licenses.py).
 # The usecase test runs 1.x live: REF_1X_SHA (40-hex, on alpha) is cloned and `uv sync`ed in its own checkout, whose
@@ -15,8 +16,8 @@
 # `--locked --all-extras`).
 # Results in $WORK_ROOT/results/orcd-face-embeddings-<job>/: pytest.log, junit.xml, sync-1x.log.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: pytest exited 0, tests ran, none failed or errored.
-# The summary prints each passing test's output (-rP): the largest differences from 1.x, and which heights of a face are
-# found.
+# The summary prints each passing test's output (-rP): the largest differences from 1.x; which heights of a face
+# are found at each `tile_width`; and what is found of a face that the edge cuts.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 orcd_need REF_1X_SHA

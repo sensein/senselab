@@ -17,7 +17,7 @@ from senselab_worker.precision import check_precision
 
 from senselab.item_faults import init_companion, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.faces import LARGEST, by_size, several
+from senselab.video.faces import ALL, LARGEST, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
 WORKER_MODULE = "senselab.video.tasks.face_embeddings.sface"
@@ -138,11 +138,13 @@ def unit(vector: numpy.ndarray) -> numpy.ndarray | None:
 def rows_of(faces: Sequence[Face], shape: Sequence[int], face: str) -> tuple[list[list[float]], list[Face]]:
     """Return the rows of `COLUMNS` of a tile of `shape` (height, width) in which `faces` were found, and their faces.
 
-    `face` is `LARGEST` or `ALL`, as `by_size`. With no face, the one row has no measures and no face.
+    `face` is `ALL`, the largest first, or `LARGEST`, by the area of the box; of two as large the first found is first.
+    With no face, the one row has no measures and no face.
     """
     if not faces:
         return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)], []
-    taken = [faces[i] for i in by_size([f.placed[2:4].tolist() for f in faces], face)]
+    ordered = sorted(faces, key=lambda f: -float(f.placed[2]) * float(f.placed[3]))
+    taken = ordered if face == ALL else ordered[:1]
     sides = numpy.tile([shape[1], shape[0]], len(_BOX) // 2 + len(_POINTS))
     rows = [
         [1.0, float(len(faces)), float(rank), f.score, *(f.placed.astype(numpy.float64) / sides).tolist()]

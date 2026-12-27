@@ -31,9 +31,10 @@ class FaceEmbeddings:
     (`too-small`).
 
     The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face`, the rank of this one by
-    the longer side of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
+    the area of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
     `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right and left being the person's, as shares of the
     tile's sides. The rank is not a person: two people who change size change rank.
+    `video.facial_affect` and `video.face_landmarks` rank by the longer side, so their largest face can be another one.
 
     There is no smallest size and no largest turn of the head: every face found is embedded. Vectors of small, turned or
     blurred faces tell people apart less well. The box and the points are there to leave such faces out.
@@ -48,11 +49,12 @@ class FaceEmbeddings:
     the backend's `tile_width` (960). So a face that takes a third of such a tile's width or more can be missed. A
     smaller `tile_width` finds those, and misses more small ones.
 
-    Limit: how often two people are taken for one, or one for two, was not measured here. Nothing is known for children,
+    Limit: how often two people are taken for one, or one for two, was not tested here. Nothing is known for children,
     or for relatives, whose faces are alike: do not take two vectors close to each other for proof of one person.
 
-    Limit: the training data are not stated for the model. The authors' own repository names CASIA-WebFace, VGGFace2 and
-    MS-Celeb-1M, sets of photographs collected from the web.
+    Limit: the cards of both models point to training data with non-commercial terms, so both are refused until you
+    allow them. Which data trained this file of SFace is not stated; the authors' repository names CASIA-WebFace,
+    VGGFace2 and MS1MV2, sets of photographs collected from the web.
 
     Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
     """

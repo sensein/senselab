@@ -421,9 +421,10 @@ entries:
   default_for: [video.face_embeddings]
   license:
     expression: Apache-2.0
-    source: opencv/face_recognition_sface README.md and LICENSE at 3d7082438a6e4551e840c9b2bb60b71e8da4b524; no training data stated there. The authors' repository (https://github.com/zhongyy/SFace) names CASIA-WebFace, VGGFace2 and MS-Celeb-1M, photographs collected from the web
+    source: opencv/face_recognition_sface README.md and LICENSE at 3d7082438a6e4551e840c9b2bb60b71e8da4b524, which point to https://github.com/zhongyy/SFace; its SFace_torch/README.md at cb5ffb3c4863eecb3abf6a80529daffb05a0e820 names the training databases CASIA-WebFace, VGGFace2 and MS1MV2 and points to deepinsight/insightface for them, whose README.md at c183a873e3c9e049d384ecb4c819da0da9b3084b says that its training data and the models trained with these data are available for non-commercial research purposes only. Which of them trained this file is not stated
     verified: {date: 2026-12-27, how: manual}
     gated: false
+  unclear: its card points to the authors' repository, whose training data has non-commercial terms
 - id: opencv/face_detection_yunet
   revision: 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
   tasks: []

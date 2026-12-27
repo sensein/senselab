@@ -543,7 +543,7 @@ ABOUT: dict[str, About] = {
         "in view. The task compares nobody itself: `signal.group_embeddings` does.",
         limits=(
             "The vectors identify people, also ones who did not agree to it. Keep and share them as you do the video.",
-            "How often two people are taken for one, or one for two, was not measured here, on adults or on children. "
+            "How often two people are taken for one, or one for two, was not tested here, on adults or on children. "
             "Relatives look alike: they can end in one group, and nothing says so.",
             "Every face found is embedded, whatever its size and turn; small, turned and blurred ones tell people "
             "apart less well. Leave them out by the columns of `faces`.",
@@ -551,10 +551,11 @@ ABOUT: dict[str, About] = {
             "pixels wide, a face that takes a third of its width or more can be missed. A smaller `tile_width` finds "
             "those, and misses more small ones.",
             "A face on a poster, a screen or a photograph in the room is a face.",
-            "No training data are stated for the model. The authors' repository names CASIA-WebFace, VGGFace2 and "
-            "MS-Celeb-1M, sets of photographs collected from the web.",
-            "The face detector's card says MIT and points to training data with non-commercial terms, so its license "
-            "counts as unclear.",
+            "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
+            "go by the longer side, so theirs can be another face.",
+            "The cards of both models point to training data with non-commercial terms, so both are refused until you "
+            "allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of photographs collected "
+            "from the web; which of them trained this file is not stated.",
         ),
         backends={"sface": "The only backend: OpenCV's YuNet and SFace, on the CPU."},
         example=CODE_EXAMPLES["video.face_embeddings"],

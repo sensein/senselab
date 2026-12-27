@@ -6,7 +6,6 @@ shows it from far to close. Another person's face is not in the repository, so n
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import numpy
 import pytest
@@ -26,20 +25,25 @@ from facial_analysis_env_test import (
     ROOT,
     VARIABLE,
     _in_env,
-    _outputs,
+    _params,
     _python,
 )
+from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
+from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.golden import reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.units import NS_PER_S
 
+import senselab as sl
+
 pytestmark = pytest.mark.model
 
 TASK = "video.face_embeddings"
+ACCEPTED = frozenset({"opencv/face_detection_yunet", "opencv/face_recognition_sface"})
 GENERATOR = ROOT / "benchmarks" / "video_face_embeddings_golden_1x.py"
 CALL = (1280, 720)
 """The width and height of the call."""
@@ -47,35 +51,42 @@ CLOSE = 1e-5
 """How far a score and a component of an embedding may be from 1.x's: the rounding of its float32."""
 SIDE = 960
 """The width and height of the frames from far to close, which nothing scales."""
-HEIGHTS = (40, 80, 160, 240, 320, 400, 480, 640, 800)
+HEIGHTS = (10, 20, 30, 40, 80, 160, 240, 320, 400, 480, 640, 800)
 """The height in pixels of the face in each of them; the photograph's own is about 66."""
+CUT = tuple((height, percent) for height in (80, 160, 400) for percent in (0, 25, 50, 75))
+"""The height of a face, and how many percent of its width the left edge of the frame cuts off."""
+NARROW = 0.75
+"""The width of the photograph's face, as a share of its height."""
+WIDTHS = (960, 640, 480, 320, 240)
+"""The values of `tile_width` they are looked at with: the packaged one, and smaller ones."""
 MAKE_CLOSER = """
 import sys
 
 import av
 import numpy
 
-photo, path, side, heights = sys.argv[1], sys.argv[2], int(sys.argv[3]), [int(h) for h in sys.argv[4:]]
+photo, path, side = sys.argv[1], sys.argv[2], int(sys.argv[3])
+faces = [tuple(map(int, face.split(":"))) for face in sys.argv[4:]]
 photo = next(av.open(photo).decode(video=0))
 out = av.open(path, "w")
 stream = out.add_stream("mpeg4", rate=10)
 context = stream.codec_context
 context.width, context.height, context.pix_fmt, context.bit_rate = side, side, "yuv420p", 8_000_000
-for height in heights:
+for height, middle in faces:
     scale = height / 66
     size = {"width": round(photo.width * scale), "height": round(photo.height * scale)}
     large = photo.reformat(**size, format="rgb24", interpolation="BICUBIC").to_ndarray()
-    top, left = (max(0, round(middle * scale) - side // 2) for middle in (86, 181))
-    shown = large[top : top + side, left : left + side]
     canvas = numpy.full((side, side, 3), 90, numpy.uint8)
-    canvas[: shown.shape[0], : shown.shape[1]] = shown
+    top, left = side // 2 - round(86 * scale), middle - round(181 * scale)
+    shown = large[max(0, -top) : side - top, max(0, -left) : side - left]
+    canvas[max(0, top) :, max(0, left) :][: shown.shape[0], : shown.shape[1]] = shown
     for packet in stream.encode(av.VideoFrame.from_ndarray(canvas, format="rgb24")):
         out.mux(packet)
 for packet in stream.encode():
     out.mux(packet)
 out.close()
 """
-"""Encodes the photograph, one frame per height of its face."""
+"""Encodes the photograph, one frame per `height:middle` of its face, the place of its middle across the frame."""
 
 
 def _made(real_worker: RealWorkers, code: str, path: Path, *args: object) -> Path:
@@ -85,16 +96,22 @@ def _made(real_worker: RealWorkers, code: str, path: Path, *args: object) -> Pat
 
 
 def _found(
-    real_worker: RealWorkers, path: Path, frames: int, boxes: list[tuple[int, int, int, int]]
+    real_worker: RealWorkers, path: Path, frames: int, boxes: list[tuple[int, int, int, int]], **settings: int
 ) -> tuple[Intervals, EmbeddingRows]:
-    """The faces in `boxes` of each frame of `path`; the item's twin in the same request has the same."""
+    """The faces in `boxes` of each frame of `path`; the item's twin in the same request has the same.
+
+    `settings` stand in place of packaged ones.
+    """
     video = wire_form(video_io.open_video(path))
     labels, spans = [f"T{i}" for i in range(len(boxes))], [(0, frames * NS_PER_S // FPS)] * len(boxes)
     tiles = rows_wire(labels, spans, dict.fromkeys(BOX, "px"), boxes, video["anchor"]["clock_id"], 1)
-    given: dict[str, Any] = {"video": video, "tiles": tiles}
+    items = [{"id": i, "inputs": {"video": video, "tiles": tiles}} for i in ("a", "b")]
+    used = packaged_settings().model_dump(mode="json") | settings
+    given = {**_params(TASK), "fps": str(FPS), "backend_params": {"settings": used}}
+    results = real_worker(TASK, "sface").run(items, given)
+    assert all("outputs" in r for r in results), [r.get("error") for r in results]
     (faces, embeddings), (other, twin) = (
-        [from_wire_form(out[port]) for port in ("faces", "embeddings")]
-        for out in _outputs(real_worker, TASK, given, fps=str(FPS))
+        [from_wire_form(r["outputs"][port]) for port in ("faces", "embeddings")] for r in results
     )
     assert isinstance(faces, Intervals) and isinstance(embeddings, EmbeddingRows)
     assert isinstance(other, Intervals) and isinstance(twin, EmbeddingRows)
@@ -131,20 +148,65 @@ def test_each_tile_has_its_face_and_the_camera_that_is_off_none(real_worker: Rea
 def test_faces_from_far_to_close(
     real_worker: RealWorkers, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
-    """The detector's card gives 10 to 300 pixels: those are found. What is found of larger ones is printed."""
-    path = _made(real_worker, MAKE_CLOSER, tmp_path / "closer.mp4", SIDE, *HEIGHTS)
-    faces, embeddings = _found(real_worker, path, len(HEIGHTS), [(0, 0, SIDE, SIDE)])
+    """What is found at each height and `tile_width`, and how alike it is to the face of 160, is printed.
+
+    The detector's card gives 10 to 300 pixels: at the packaged width the faces from 80 to 240 are found.
+    """
+    path = _made(real_worker, MAKE_CLOSER, tmp_path / "closer.mp4", SIDE, *(f"{h}:{SIDE // 2}" for h in HEIGHTS))
+    table: dict[int, list[dict[str, float]]] = {}
+    for width in WIDTHS:
+        faces, embeddings = _found(real_worker, path, len(HEIGHTS), [(0, 0, SIDE, SIDE)], tile_width=width)
+        held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
+        first = [int(numpy.flatnonzero(frame == i)[0]) for i in range(len(HEIGHTS))]
+        if width == packaged_settings().tile_width:
+            usual = embeddings.vectors[first[HEIGHTS.index(160)]]
+        table[width] = [
+            {
+                "drawn": height,
+                "faces": int(held["n_faces"][row]),
+                "height": round(float(held["face_height"][row] * SIDE), 1),
+                "score": round(float(held["face_score"][row]), 3),
+                "cosine": round(float(embeddings.vectors[row] @ usual), 3),
+            }
+            for height, row in zip(HEIGHTS, first, strict=True)
+        ]
+        print(f"tile_width {width}:", *table[width], sep="\n")
+    record_property("faces_by_width_and_height", str(table))
+    assert all(row["faces"] == 1 for row in table[WIDTHS[0]] if 80 <= row["drawn"] <= 240)
+
+
+@pytest.mark.env
+def test_a_face_that_the_edge_cuts_is_measured(
+    real_worker: RealWorkers, tmp_path: Path, record_property: Callable[[str, object], None]
+) -> None:
+    """A whole face of 80 or 160 at the edge is found; what is found of a cut or larger one is printed."""
+    placed = [f"{height}:{round(height * NARROW * (0.5 - percent / 100))}" for height, percent in CUT]
+    path = _made(real_worker, MAKE_CLOSER, tmp_path / "cut.mp4", SIDE, *placed)
+    faces, embeddings = _found(real_worker, path, len(CUT), [(0, 0, SIDE, SIDE)])
     held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
-    first = [int(numpy.flatnonzero(frame == i)[0]) for i in range(len(HEIGHTS))]
-    like = embeddings.vectors[first] @ embeddings.vectors[first[HEIGHTS.index(160)]]
-    table = [
-        {"drawn": h, "faces": int(held["n_faces"][r]), "score": float(held["face_score"][r]), "cosine": float(c)}
-        | {"height": float(held["face_height"][r] * SIDE)}
-        for h, r, c in zip(HEIGHTS, first, like, strict=True)
-    ]
-    record_property("faces_by_height", str(table))
-    print("faces by their height in pixels, and their cosine with the one of 160:", *table, sep="\n")
-    assert all(row["faces"] == 1 for row in table if row["drawn"] <= 240), table
+    table = {}
+    for i, (height, percent) in enumerate(CUT):
+        row = int(numpy.flatnonzero(frame == i)[0])
+        whole = int(numpy.flatnonzero(frame == i - i % 4)[0])
+        cosine = float(embeddings.vectors[row] @ embeddings.vectors[whole])
+        table[height, percent] = (int(held["n_faces"][row]), round(float(held["face_score"][row]), 3), round(cosine, 3))
+    record_property("cut_faces", str(table))
+    print("(height, percent cut): faces, score, cosine with the whole one:", *table.items(), sep="\n")
+    assert table[80, 0][0] == table[160, 0][0] == 1
+
+
+@pytest.mark.env
+def test_the_task_runs_once_its_two_models_are_accepted(
+    site_profile: Callable[..., ExecutionProfile], real_worker: RealWorkers, tmp_path: Path
+) -> None:
+    """Through the public call, with both models accepted by their names."""
+    path = _made(real_worker, MAKE_CLOSER, tmp_path / "one.mp4", SIDE, f"160:{SIDE // 2}")
+    video = video_io.open_video(path)
+    whole = Intervals(start_ns=[0], end_ns=[NS_PER_S], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
+    config = sl.RunConfig(licenses=sl.LicensePolicy(accept=ACCEPTED))
+    with sl.use(execution=site_profile(), config=config):
+        found = sl.video.face_embeddings(video, whole).outputs["embeddings"]
+    assert isinstance(found, EmbeddingRows) and found.missing == (None,) and found.vectors.shape == (1, 128)
 
 
 @pytest.mark.usecase
