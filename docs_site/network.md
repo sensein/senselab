@@ -24,7 +24,7 @@ know of, in each process it starts, on your computer or on a cluster, online or 
 |---|---|---|
 | Hugging Face Hub client and its downloader | Library versions, the name of an AI agent running it, speed of downloads | `HF_HUB_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1` |
 | vLLM | The computer's hardware, the model's type and some settings, then a sign every 10 minutes that it runs | `VLLM_NO_USAGE_STATS=1` |
-| pyannote.audio 4 | The length of each recording, the numbers of speakers asked for, the pipeline's name | `PYANNOTE_METRICS_ENABLED=false` |
+| pyannote.audio 4 | The length of each recording, the numbers of speakers asked for, the pipeline's name | `PYANNOTE_METRICS_ENABLED=false`, `OTEL_SDK_DISABLED=true` |
 | transformers | The name of a model that has no `safetensors` file, to a service that converts it | `DISABLE_SAFETENSORS_CONVERSION=true` |
 
 MediaPipe has no such setting, so senselab uses a release from before its reports were added.
@@ -35,12 +35,13 @@ That includes the name of a model, which may matter if you used a private one.
 ## How this is checked
 
 Each backend, at the versions senselab installs, was run on a computer cut off from the network while every attempt to
-reach another computer was recorded. Offline, none was made; online, only the Hub was tried. The check runs on a
-cluster, not on every change.
+reach another computer was recorded. Offline, it was watched for 130 seconds after its answer and tried none; online,
+it tried only the Hub. The check runs on a cluster, not on every change.
 
 ## Limits
 
 - This is a check of the libraries as they are now. senselab does not block the network, so a worker could reach it.
+- A report first sent more than 130 seconds after a backend's answer would not show in the check.
 - A report that a library sends only after another request succeeds would not show in the online check, because no
   request succeeds there; some backends stop at that request. For this we rely on the offline check and on reading the libraries' code.
 - The sites you download from see your network address, what you download, and the version of the program that asks.

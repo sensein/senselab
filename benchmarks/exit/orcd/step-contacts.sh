@@ -3,13 +3,13 @@
 # (`packages/senselab/tests/contacts_test.py`), after the control that a contact from any code is seen.
 # TIER=cpu, on a CPU node: every backend that runs on the CPU, there. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the
 # orcd-remote allocation guard, run first): every backend, on cuda where it can.
-# SELECT (pytest -k, default all) splits the backends over jobs, for example "vllm" and "not vllm".
-# Submit after step-prepare.sh (placeholders, P-28):
+# SELECT (pytest -k, default all) splits the backends over jobs: "vllm", and "not vllm and not numpy", whose rest runs on the
+# CPU anyway. Each backend is watched for `HOLD_S` more. Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --partition="$CPU_PARTITION" --cpus-per-task=16 --mem=96G --time=06:00:00 --job-name=orcd-contacts-cpu \
 #          --output="$WORK_ROOT/orcd-contacts-cpu-%j.out" \
 #          --export=ALL,TIER=cpu,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC"[,HF_TOKEN,SELECT] \
 #          step-contacts.sh
-#   sbatch --partition="$GPU_PARTITION" --gres=gpu:h100:1 --cpus-per-task=8 --mem=128G --time=04:00:00 \
+#   sbatch --partition="$GPU_PARTITION" --gres=gpu:h100:1 --cpus-per-task=8 --mem=128G --time=06:00:00 \
 #          --job-name=orcd-contacts-gpu --output="$WORK_ROOT/orcd-contacts-gpu-%j.out" \
 #          --export=ALL,TIER=gpu,ALLOC_GUARD=<guard>,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC"[,HF_TOKEN,SELECT] \
 #          step-contacts.sh

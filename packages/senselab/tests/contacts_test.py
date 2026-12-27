@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import contacts_fixture
 import pytest
-from contacts_fixture import checked, contacts, run_isolated
+from contacts_fixture import HOLD_S, checked, contacts, run_isolated
 from huggingface_hub import constants
 from senselab._api.packaged import PACKAGED
 from senselab_core.kernel.declare import BackendSpec, backend_label
@@ -25,7 +25,7 @@ BACKENDS = [
         marks=[
             pytest.mark.vllm_server(starts=len(RUNS))
             if backend.server is not None
-            else pytest.mark.timeout(len(RUNS) * TIER_BUDGETS["env"]["budget_s"]),
+            else pytest.mark.timeout(len(RUNS) * TIER_BUDGETS["env"]["budget_s"] + HOLD_S),
             *([] if "cpu" in backend.devices else [pytest.mark.gpu]),
         ],
     )
@@ -96,6 +96,6 @@ def test_a_backend_reaches_for_nothing_but_the_hub(
     checked([*command, first])
     own = OWN_ADDRESS if (backend.env.name or "").startswith("vllm") else set()
     found = {n: run_isolated([*command, n], tmp_path / n, may_stop=n == "online") - own for n in isolated}
-    print(label, found)
+    print(f"{label}, offline for {HOLD_S:g} s after its answer:", found)
     assert not found["offline"], found
     assert found["online"] <= {urlsplit(constants.ENDPOINT).hostname}, found

@@ -361,13 +361,18 @@ Read from the sources of the locked versions (2026-12-27). Each value is one the
 | `DO_NOT_TRACK` | the same two, and `vllm` 0.31.0 and 0.32.0 | as above; `vllm/envs.py` | the same reports, should a library stop reading its own variable; vLLM takes only `1` |
 | `VLLM_NO_USAGE_STATS` | `vllm` 0.31.0, 0.32.0 | `vllm/envs.py`, `vllm/usage/usage_lib.py` | a report of the hardware and the engine's settings to `stats.vllm.ai` at the start, then one every 10 minutes; takes only `1` |
 | `PYANNOTE_METRICS_ENABLED` | `pyannote.audio` 4.0.7 | `telemetry/metrics.py:156` | the spans below; on by default (`telemetry/config.yaml`). 3.3.0 has none |
+| `OTEL_SDK_DISABLED` | `opentelemetry-sdk` 1.45.0 to 1.46.2 | `opentelemetry/sdk` | everything sent through OpenTelemetry, in six of the environments; for pyannote see below |
 | `DISABLE_SAFETENSORS_CONVERSION` | `transformers` 4.57.6 to 5.27.1 | `modeling_utils.py` | the requests below; 4.57.6 takes only `true` |
 
 - **pyannote 4.0.7** sends spans to `https://otel.pyannote.ai/v1/traces`. Each holds its version and a random id of the
   process (`metrics.py:40`). A loaded model adds its origin (`:63`), and a loaded pipeline its origin and name
   (`:83-84`). Each run of a pipeline adds the recording's duration in seconds, read for the purpose (`:114`, `:130`), and
   the number of speakers and its bounds as asked for (`:131-133`). `core/pipeline.py:587` calls it on every run, also
-  offline: `HF_HUB_OFFLINE` does not stop it.
+  offline: `HF_HUB_OFFLINE` does not stop it. `PYANNOTE_METRICS_ENABLED=false` stops these spans. In 4.0.4,
+  which 1.x locks, it does not stop the exporter, whose thread starts at import and sends OpenTelemetry's figures about itself to the
+  same host about every 60 s (a traffic capture, #989); 4.0.7 has no such exporter. `OTEL_SDK_DISABLED=true` before the import
+  stops both, so an older or later release cannot bring it back. Measured on 4.0.7 on ORCD (job 34774522), idle for 130 s after the import: no
+  contact, whatever the variables; after `track_model_init`, `otel.pyannote.ai`, and none with either variable. A worker has no OpenTelemetry of a user's to keep.
 - **transformers**, loading weights by name from a repository with a `.bin` file and no safetensors, online, starts a thread
   that asks the Hub about the model and posts its name, whether it is private, and the token `from_pretrained` was given
   to `https://safetensors-convert.hf.space` (5.18.0, `safetensors_conversion.py:26-48`). senselab gives none there. Of the
@@ -2481,6 +2486,9 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
 - The computer's own name is in the hosts file of the namespace: a vLLM server looks it up, and it is no contact.
 - MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
   `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.
+- `HOLD_S`, 130 s: two periods of OpenTelemetry's 60 s, and some more. Offline only, since no known timer depends on the Hub being
+  offline. vLLM's repeated report has a period of 600 s, and is not outlived; it is started by the same function as its
+  first, sent when the engine starts, which would show.
 - `OWN_ADDRESS`: `vllm/utils/network_utils.py`, `get_ip`. Connecting a datagram socket sends nothing.
 - It replaced a kernel filter for the landmark worker alone (x86_64), which could not be used where a backend needs a
   loopback socket.

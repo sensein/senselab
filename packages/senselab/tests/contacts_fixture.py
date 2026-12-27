@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ISOLATE = """
@@ -25,6 +26,8 @@ exec strace -f -qq --seccomp-bpf -xx -s 512 -e trace=connect,sendto,sendmsg,send
 """
 """In namespaces of its own: only the loopback device, every address on it, and name lookups sent to it unanswered,
 but for this computer's own name."""
+HOLD_S = 130.0
+"""How long an offline backend stays loaded after its answer: a report on a timer shows only if it outlives that."""
 ADDRESS = re.compile(r'sin6?_port=htons\((\d+)\).*?(?:inet_addr\(|inet_pton\(AF_INET6, )"([^"]*)"')
 SENT = re.compile(r'"((?:\\x[0-9a-f]{2})+)"')
 QUERY = re.compile(
@@ -96,6 +99,8 @@ def main(label: str, network: str) -> None:
     workers = RealWorkers(ExecutionProfile.load(Path(os.environ["SENSELAB_TEST_PROFILE"]), {"network": network}))
     try:
         result = run_first(task, backend, workers(task.name, backend.name), speech())
+        if network == "offline":
+            time.sleep(HOLD_S)
     finally:
         workers.close()
     assert "outputs" in result, result
