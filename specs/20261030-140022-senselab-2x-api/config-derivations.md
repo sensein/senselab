@@ -3798,3 +3798,14 @@ back to the top it did not end in 25 s, and it says nothing of a folder it canno
 person's name.
 
 **An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.
+
+## packages/senselab-core/src/senselab_core/kernel/declare.py, `source_keyed` (#1066)
+
+A clip's identity is that of its frames, so tasks that read pictures share results between equal clips. An output that
+names the clip's source is not made of its frames alone: `signal.crop` of a clip copies the source, so its key holds the
+source file's content and the span. Of the tasks that take a clip it is the only one whose output names the file. A
+whole video and sound have no span, and their keys stay.
+
+An entry records the span of each clip it holds, and now the source's content with it. One recorded before lacks it, so
+`signal.crop` of a video runs once more. Its clips have the same content, so nothing that reads them does. Clips of equal
+frames from two places are refused as inputs of one run, which holds one value per content.

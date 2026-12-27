@@ -1,4 +1,4 @@
-"""A clip is keyed by its picture frames, so what a task gives of one holds nothing else of the file it is cut from."""
+"""What a task gives of a clip holds nothing of the clip's file that is not in the task's key."""
 
 from pathlib import Path
 from typing import Any
@@ -10,16 +10,20 @@ from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
+from senselab_core.runtime import clips
 from senselab_core.runtime.call import packaged
 from senselab_core.testing.contracts import AUDIO_RATE, WIRE_INPUTS, probe_request, stub_worker
 from senselab_core.testing.synth_video import synth_video
+from senselab_worker.faults import UnsupportedInput
 
 REGISTRY = packaged().registry
+CLIPS = {"Video", "list[Video]"}
+"""The types of the ports a clip is given to."""
 WATCHERS = [
     backend
     for task in REGISTRY.tasks()
     for backend in REGISTRY.backends(task.name)
-    if "Video" in backend.inputs_for(task).values()
+    if CLIPS & set(backend.inputs_for(task).values())
 ]
 
 
@@ -44,27 +48,26 @@ def _inputs(backend: BackendSpec, clip: dict[str, Any]) -> dict[str, Any]:
     sound = Audio.from_array(numpy.zeros((1, AUDIO_RATE), numpy.float32), AUDIO_RATE)
     fit = {"spans": _spans(200_000_000, clip["anchor"]["clock_id"]), "audio": wire_form(sound)}
     ports = backend.inputs_for(REGISTRY.spec(backend.task))
-    return {p: clip if kind == "Video" else fit.get(p) or WIRE_INPUTS[kind]("one", p) for p, kind in ports.items()}
-
-
-def _content(form: object) -> object:
-    """Return `form` without the file a video value is read from: its identity stays."""
-    if isinstance(form, dict):
-        return {k: _content(v) for k, v in form.items() if not ("frames_root" in form and k in {"source", "stamp"})}
-    return [_content(v) for v in form] if isinstance(form, list) else form
+    held = {"Video": clip, "list[Video]": [clip]}
+    return {p: held.get(k) or fit.get(p) or WIRE_INPUTS[k]("one", p) for p, k in ports.items()}
 
 
 @pytest.mark.contract
 @pytest.mark.parametrize("backend", WATCHERS, ids=lambda b: f"{b.task}-{b.name}")
 def test_two_clips_of_one_key_give_one_result(backend: BackendSpec, tmp_path: Path) -> None:
-    """Clips of equal frames and span from two files that differ elsewhere give equal outputs, or are refused."""
-    clips = [_clip(tmp_path / f"{frames}.avi", frames) for frames in (12, 20)]
-    assert clips[0]["identity"] == clips[1]["identity"] and clips[0]["stamp"] != clips[1]["stamp"]
-    request = probe_request(REGISTRY.spec(backend.task), backend)
+    """Clips of equal frames and span from two files give equal outputs, unless the file is keyed or clips are refused.
+
+    An output that names the clip's file differs.
+    """
+    given = [_clip(tmp_path / f"{frames}.avi", frames) for frames in (12, 20)]
+    assert given[0]["identity"] == given[1]["identity"] and given[0]["stamp"] != given[1]["stamp"]
+    task = REGISTRY.spec(backend.task)
+    inputs = [_inputs(backend, clip) for clip in given]
+    if not backend.reads_clips:
+        with pytest.raises(UnsupportedInput, match="does not read clips"):
+            clips.refuse_unread(backend, inputs[0])
+        return
     with stub_worker(backend, tmp_path) as worker:
-        [first], [second] = (worker.run([{"id": "a", "inputs": _inputs(backend, clip)}], request) for clip in clips)
-    if "error" in first:
-        assert first["error"]["type"] == second["error"]["type"] == "UnsupportedInput", first
-        assert "clip" in first["error"]["message"]
-    else:
-        assert str(_content(first["outputs"])) == str(_content(second["outputs"]))
+        [first], [second] = (worker.run([{"id": "a", "inputs": i}], probe_request(task, backend)) for i in inputs)
+    keyed = any(kind in CLIPS and port in task.source_keyed for port, kind in backend.inputs_for(task).items())
+    assert (str(first["outputs"]) == str(second["outputs"])) != keyed

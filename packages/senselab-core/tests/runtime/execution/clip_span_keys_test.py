@@ -12,6 +12,7 @@ from senselab_core.kernel.media import Video
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.execution import portable
 from senselab_core.runtime.execution.executor import (
+    ClipSpanNs,
     ElementRef,
     EntryAddress,
     InputRef,
@@ -20,7 +21,7 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
 )
 from senselab_core.runtime.execution.hashing import register_identity_digests
-from senselab_core.runtime.execution.nodes import SpanUnrecorded, span_keyed
+from senselab_core.runtime.execution.nodes import SpanUnrecorded, reference_form, source_keyed, span_keyed
 from senselab_core.runtime.execution.records import policy_record
 from senselab_core.runtime.execution.warm import recorded_spans
 from senselab_core.testing.synth_video import scratch_directory, synth_video
@@ -34,7 +35,7 @@ FRAMES = "content:" + "1" * 64
 ENTRY = EntryAddress(checksum="python-" + "2" * 64, fingerprint="3" * 64)
 
 
-def _element(span: tuple[int, int] | None, recorded: bool = True) -> ElementRef:
+def _element(span: ClipSpanNs | None, recorded: bool = True) -> ElementRef:
     return ElementRef(
         entry=ENTRY,
         port="clips",
@@ -71,6 +72,24 @@ def test_an_element_keys_by_its_frames_alone_unless_its_consumer_keys_its_span()
     assert digest(here) == digest(there) == digest(_element(None))
     assert digest(span_keyed(here)) != digest(span_keyed(there))
     assert digest(span_keyed(here)) == digest(span_keyed(_element((0, 10))))
+
+
+def test_a_source_keyed_port_keys_a_clip_by_its_file_too() -> None:
+    """Clips of equal frames and span from two files digest apart; one without a recorded file is refused."""
+    register_identity_digests()
+    here, there = (_element((0, 10, c * 64)) for c in "78")
+    assert digest(here) == digest(there) and digest(span_keyed(here)) == digest(span_keyed(there))
+    assert digest(span_keyed(here)) == digest(span_keyed(_element((0, 10))))
+    assert len({digest(source_keyed(here)), digest(source_keyed(there)), digest(span_keyed(here))}) == 3
+    assert digest(source_keyed(_element(None))) == digest(_element(None))
+    assert reference_form(source_keyed(here)) == {
+        "identity": FRAMES,
+        "hasher": EXACT_SLICE,
+        "span_ns": [0, 10],
+        "source": "7" * 64,
+    }
+    with pytest.raises(SpanUnrecorded, match="run its producer again"):
+        source_keyed(_element((0, 10)))
 
 
 def test_a_graph_input_clip_keys_by_its_span_through_a_span_keyed_port() -> None:
@@ -141,8 +160,9 @@ def test_every_item_and_port_records_its_span_or_none_and_an_absent_erases_no_ot
     gone = Absent(cause_class="content", cause="no-frames")
     read = {"clips": [clip, gone, clip], "videos": [whole], "one": clip, "all": whole, "none": gone}
     elements, ports = recorded_spans(read, {"clips", "videos"})
-    assert elements == {"clips": [[0, 10], None, [0, 10]], "videos": [None]}
-    assert ports == {"one": [0, 10], "all": None, "none": None}
+    held = [0, 10, whole.stamp.content]
+    assert elements == {"clips": [held, None, held], "videos": [None]}
+    assert ports == {"one": held, "all": None, "none": None}
 
 
 class _Candidate:
@@ -152,7 +172,7 @@ class _Candidate:
 
 
 def test_an_entry_recorded_without_spans_is_a_miss_that_runs_again(tmp_path: Path) -> None:
-    """A stored entry whose record has no element or port spans is replaced at its own address, never served."""
+    """A stored entry is replaced at its own address, never served, when its record lacks the spans or a clip's file."""
     store = portable.open_store(tmp_path / "store", tmp_path / "work")
     hook = store.reuse
     run = RunConfig()
@@ -164,6 +184,9 @@ def test_an_entry_recorded_without_spans_is_a_miss_that_runs_again(tmp_path: Pat
     stale = {k: v for k, v in whole.items() if k not in (portable.ELEMENT_SPANS, portable.PORT_SPANS)}
     assert not portable.unrecorded({portable.JOB: whole})
     assert hook.decide(_Candidate(store.path, {portable.JOB: stale}), run, "k", None) == _reuse.Verdict.REPLACE
+    for old in ({portable.ELEMENT_SPANS: {"clips": [[0, 10]]}}, {portable.PORT_SPANS: {"clip": [0, 10]}}):
+        held = _Candidate(store.path, {portable.JOB: {**whole, **old}})
+        assert hook.decide(held, run, "k", None) == _reuse.Verdict.REPLACE
     with pytest.raises(ValueError, match="span"):
         portable.recorded_sections({portable.JOB: {k: {} for k in portable.REQUIRED if k != portable.ELEMENT_SPANS}})
 
@@ -174,3 +197,5 @@ def test_only_a_video_input_is_keyed_by_its_span() -> None:
     for port in ("n", "missing"):
         with pytest.raises(ValidationError, match="span_keyed"):
             _spec(span_keyed=(port,))
+        with pytest.raises(ValidationError, match="source_keyed"):
+            _spec(source_keyed=(port,))

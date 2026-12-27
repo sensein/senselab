@@ -24,7 +24,7 @@ class FfmpegParams(BackendParams):
 @backend(
     task="video.standardize",
     name="libx264",
-    version="5",
+    version="4",
     stack="ffmpeg",
     env=Env.isolated("ffmpeg"),
     devices=("cpu",),
@@ -45,7 +45,7 @@ NVENC_MIN_SIDE_PX = 160  # invariant: above the 145x49 minimum frame of the olde
 @backend(
     task="video.standardize",
     name="nvenc",
-    version="5",
+    version="4",
     stack="ffmpeg",
     env=Env.isolated("ffmpeg"),
     devices=("cuda",),

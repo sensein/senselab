@@ -117,6 +117,13 @@ class Video(Formatted):
         return cls(source=source, stamp=stamp, anchor=anchor, identity=identity)
 
 
+def clip_span(value: object) -> tuple[int, int, str] | None:
+    """Return the span in ns on its source's clock and the content root of its source of a clip, None of any other."""
+    if not isinstance(value, Video) or value.span is None:
+        return None
+    return value.span.start_ns, value.span.end_ns, value.stamp.content
+
+
 class VideoBlob(Formatted):
     """A video as a store entry holds it: the path of its file under the store's blobs, its stamp and its clock.
 

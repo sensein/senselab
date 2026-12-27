@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from senselab_worker.fake import injected
-from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault, UnsupportedInput
+from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault
 from senselab_worker.files import OUTPUT_DIR_KEY, TOUCH_KEY, keep_fresh, output_dir, verify_file, video_wire
 
 from senselab.item_faults import absent, per_item
@@ -30,7 +30,6 @@ REQUIRED_PROFILE = (
     "High"  # invariant: the H.264 profile of the output, and the only one a source may have to be remuxed
 )
 STEREO = 2  # invariant: the channel count the stereo bitrate covers, and the one assumed for an unlabelled stream
-CLIP = "a clip is not standardized: give `video.standardize` the whole video, then cut the result with `signal.crop`"
 MIN_FPS_POINTS = 2  # invariant: two timestamps make one interval
 MIN_VFR_FRAMES = 3  # invariant: three frames make the two intervals a spacing is compared over
 INVALID_DATA = -1094995529  # invariant: FFmpeg's `AVERROR_INVALIDDATA`, the negative of the tag `INDA`
@@ -589,17 +588,13 @@ def handle(
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"video": ...}, "notes": [<EncodeMode>]}` per item, or its typed fault.
 
-    The video is a `video@3.0` wire form, or an absent one; a result with a mode carries it as a note. A clip (a video
-    with a span) is refused.
+    The video is a `video@3.0` wire form, or an absent one; a result with a mode carries it as a note.
     """
     modes: dict[str, str] = {}
 
     def standardized(item: dict[str, Any]) -> dict[str, Any]:
-        video = item["inputs"]["video"]
-        if video.get("span") is not None:
-            raise UnsupportedInput(CLIP)
         with keep_fresh(params):
-            wire, mode = state.standardize(video, str(item["id"]), params)
+            wire, mode = state.standardize(item["inputs"]["video"], str(item["id"]), params)
         if mode is not None:
             modes[str(item["id"])] = mode
         return {"video": wire}
