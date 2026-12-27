@@ -13,7 +13,7 @@ from senselab_worker.canonical import canonical_text
 from senselab_worker.fake import injected
 from senselab_worker.notes import validation
 
-from senselab.item_faults import NOT_REQUESTED, per_item
+from senselab.item_faults import NOT_REQUESTED, absent, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames, rgb
 from senselab.video.tasks.describe_scene.reply import (
     DISTRACTIONS,
@@ -36,15 +36,12 @@ from senselab.video.tasks.rows import rows_wire
 
 SHARED = ("senselab.video.tasks.describe_scene.describe", "senselab.video.tasks.describe_scene.reply")
 """This module and that of the reply, which both workers import."""
+OUTPUTS = ("scene", "tiles", "notes")
+"""The output ports of the task."""
 QWEN3_VL = "Qwen/Qwen3-VL-4B-Instruct"
 INVALID, REPAIRED, CUT_OFF = "invalid_replies", "repaired", "cut_off"
 """The validation counts: replies that were no valid description, 1 when the second one was, and replies that ended at
 the token limit."""
-
-
-def absent(cause: str) -> dict[str, Any]:
-    """Return the wire form of an output without a value because of the content `cause`."""
-    return {"format": "absent@1.0", "cause_class": "content", "cause": cause, "source": None}
 
 
 class TooLong(Exception):  # noqa: N818 - the model's answer
@@ -164,7 +161,7 @@ def describe_items(
         counts = counted[str(item["id"])] = {INVALID: 0, REPAIRED: 0, CUT_OFF: 0}
         found = _described(model, images[0], params, counts)
         if isinstance(found, str):
-            return dict.fromkeys(("scene", "tiles", "notes"), absent(found))
+            return dict.fromkeys(OUTPUTS, absent(found))
         start = int(line.times_ns[0])
         end = int(line.times_ns[1]) if line.times_ns.size > 1 else line.end_ns
         clock, step, n = video["anchor"]["clock_id"], line.step_ns, len(found["tiles"])
@@ -182,9 +179,9 @@ def describe_items(
         )
         return {"scene": scene, "tiles": tiles, "notes": _remark(found["notes"]) if params["notes"] else NOT_REQUESTED}
 
-    results = per_item(items, injected(params), describe)
+    results = per_item(items, injected(params), describe, OUTPUTS)
     for item, result in zip(items, results, strict=True):
-        if "outputs" in result:
+        if "outputs" in result and str(item["id"]) in counted:
             result["notes"] = [validation(backend, counted[str(item["id"])])]
     return results
 

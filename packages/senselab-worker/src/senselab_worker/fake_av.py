@@ -22,6 +22,10 @@ class Error(Exception):
     """The stand-in's `av.error.FFmpegError`."""
 
 
+class InvalidDataError(Error):
+    """The stand-in's `av.error.InvalidDataError`."""
+
+
 class Disposition(IntFlag):
     """The one of PyAV's stream dispositions that is read: a picture attached to the file, such as a cover."""
 
@@ -45,7 +49,10 @@ class Context:
 
 
 class Stream:
-    """A stream of `index` and `kind` (`"video"`, `"audio"`, ...), with PyAV's stream fields; others go to its codec."""
+    """A stream of `index` and `kind` (`"video"`, `"audio"`, ...), with PyAV's stream fields; others go to its codec.
+
+    With `codec` None it has no codec context, as a stream PyAV has no decoder for.
+    """
 
     def __init__(self, index: int, kind: str, **fields: Any) -> None:  # noqa: ANN401 - a stream's fields
         """Make the stream; its own are its times, rates and base, `frames` and `disposition`."""
@@ -55,7 +62,8 @@ class Stream:
         self.average_rate, self.frames = fields.pop("average_rate", None), fields.pop("frames", 0)
         self.guessed_rate, self.base_rate = fields.pop("guessed_rate", None), fields.pop("base_rate", None)
         self.disposition = fields.pop("disposition", Disposition(0))
-        self.codec_context = Context(fields.pop("codec", "c"), **fields)
+        codec = fields.pop("codec", "c")
+        self.codec_context = None if codec is None else Context(codec, **fields)
 
 
 class Frame:
@@ -127,17 +135,20 @@ class Patcher(Protocol):
         """Set `dic[name]` until the test ends."""
 
 
-def install(monkeypatch: Patcher, opened: Container | None) -> None:
-    """Make `import av` give the stand-in, whose `open` returns `opened`, or raises `Error` when that is None."""
+def install(monkeypatch: Patcher, opened: Container | None, refusal: Exception | None = None) -> None:
+    """Make `import av` give the stand-in, whose `open` returns `opened`.
+
+    When that is None it raises `refusal`, by default an `InvalidDataError`.
+    """
 
     def open_(source: object) -> Container:
         if opened is None:
-            raise Error("Invalid data found when processing input")
+            raise refusal or InvalidDataError("Invalid data found when processing input")
         return opened
 
     fake = types.SimpleNamespace(
         open=open_,
-        error=types.SimpleNamespace(FFmpegError=Error),
+        error=types.SimpleNamespace(FFmpegError=Error, InvalidDataError=InvalidDataError),
         AudioResampler=Resampler,
         __version__="0.0",
         stream=types.SimpleNamespace(Disposition=Disposition),
