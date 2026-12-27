@@ -167,9 +167,11 @@ def test_the_adapter_of_each_items_language_is_selected() -> None:
 
 
 @pytest.mark.logic
-def test_every_language_maps_to_a_three_letter_adapter_code_once() -> None:
-    """Each ISO 639-1 code has its own three-letter adapter code."""
-    assert all(len(c) == 3 for c in mms.LANGUAGES.values()) and len(set(mms.LANGUAGES.values())) == len(mms.LANGUAGES)
+def test_every_language_has_an_adapter_of_its_own() -> None:
+    """Two languages share no adapter, and each is named by a three-letter code, with a script where it has several."""
+    assert all(len(c.partition("-script_")[0]) == 3 for c in mms.LANGUAGES.values()) and len(
+        set(mms.LANGUAGES.values())
+    ) == len(mms.LANGUAGES)
 
 
 @pytest.mark.logic
@@ -201,7 +203,7 @@ def test_faults_stay_with_their_item_and_backend_params_are_refused() -> None:
 def test_the_model_and_each_adapter_load_from_the_snapshot_of_the_pinned_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The base loads from a local snapshot in float32; an adapter's file and vocabulary come from the same commit."""
+    """The base, in float32, its extractor, and each adapter and its vocabulary come from the same local snapshot."""
     pytest.importorskip("torch")
     calls: list[tuple[Any, ...]] = []
 
@@ -243,17 +245,21 @@ def test_the_model_and_each_adapter_load_from_the_snapshot_of_the_pinned_commit(
         calls.append(("download", repo, revision, tuple(p for p in allow_patterns if p.startswith("adapter"))))
         return str(tmp_path)
 
+    extractor = types.SimpleNamespace(from_pretrained=lambda path: calls.append(("extractor", path)))
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download))
     monkeypatch.setitem(
-        sys.modules, "transformers", types.SimpleNamespace(Wav2Vec2ForCTC=Model, Wav2Vec2CTCTokenizer=Tokenizer)
+        sys.modules,
+        "transformers",
+        types.SimpleNamespace(Wav2Vec2ForCTC=Model, Wav2Vec2CTCTokenizer=Tokenizer, Wav2Vec2FeatureExtractor=extractor),
     )
     state = mms.load(
         {"model": {"source": "hf", "id": mms.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
     )
-    assert calls[:3] == [
+    assert calls[:4] == [
         ("download", mms.MODEL_ID, COMMIT, ()),
         ("model", str(tmp_path), "torch.float32"),
         ("to", "cpu"),
+        ("extractor", str(tmp_path)),
     ]
     assert state.model.step_samples == 640
     state.model.use("eng")
@@ -270,6 +276,25 @@ def test_the_model_and_each_adapter_load_from_the_snapshot_of_the_pinned_commit(
         ("download", mms.MODEL_ID, COMMIT, ("adapter.fra.safetensors",)),
     ]
     assert state.model.vocabulary == {"<pad>": 0, "a": 1, "f": 2} and state.model.blank == 0
+
+
+@pytest.mark.logic
+def test_the_model_gets_the_samples_as_the_extractor_scales_them() -> None:
+    """The stub extractor doubles the samples; the stub model gives them back as its logits."""
+    torch = pytest.importorskip("torch")
+
+    def extractor(samples: numpy.ndarray, *, sampling_rate: int, return_tensors: str) -> dict[str, Any]:
+        assert (sampling_rate, return_tensors) == (mms.EXPECTED_RATE, "pt")
+        return {"input_values": 2 * torch.from_numpy(samples)[None]}
+
+    library = mms.Library.__new__(mms.Library)
+    vars(library).update(
+        device="cpu",
+        extractor=extractor,
+        model=lambda values: types.SimpleNamespace(logits=values.reshape(1, 1, -1)),
+    )
+    samples = numpy.array([0.25, -0.5], dtype=numpy.float32)
+    assert numpy.allclose(library.emission(samples), torch.log_softmax(torch.tensor([[0.5, -1.0]]), -1))
 
 
 @pytest.mark.contract
@@ -326,15 +351,19 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
     case()
 
 
-def _config_of(entry_id: str) -> dict[str, Any]:
+def _config_of(entry_id: str, file: str = "config.json") -> dict[str, Any]:
     code = (
         "import json, sys\n"
         "from huggingface_hub import hf_hub_download\n"
-        "print(json.dumps(json.load(open(hf_hub_download(sys.argv[1], 'config.json', revision=sys.argv[2])))))\n"
+        "print(json.dumps(json.load(open(hf_hub_download(sys.argv[1], sys.argv[3], revision=sys.argv[2])))))\n"
     )
     entry = CATALOGUE.entry(entry_id)
     done = subprocess.run(
-        [sys.executable, "-c", code, entry.id, entry.revision], capture_output=True, text=True, check=True, timeout=3600
+        [sys.executable, "-c", code, entry.id, entry.revision, file],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=3600,
     )
     config: dict[str, Any] = json.loads(done.stdout.splitlines()[-1])
     return config
@@ -355,6 +384,23 @@ def test_declared_frame_and_receptive_field_are_the_pinned_models(real_worker: R
     assert step * fx.NS // mms.EXPECTED_RATE == STEP_NS
     [result] = real_worker("audio.align", "mms").run([fx.item("a", fx.tone(2.0))], fx.PARAMS)
     assert result["outputs"]["transcript"]["time_step_ns"] == STEP_NS
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_every_language_has_a_vocabulary_in_the_pinned_model() -> None:
+    """The vocabulary names each adapter; a code that is not there fails every recording in its language."""
+    assert set(mms.LANGUAGES.values()) <= _config_of(mms.MODEL_ID, "vocab.json").keys()
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_word_times_do_not_depend_on_the_level(real_worker: RealWorkers) -> None:
+    """The pinned settings ask for scaled input, so audio 20 dB quieter gives the same times."""
+    assert _config_of(mms.MODEL_ID, "preprocessor_config.json")["do_normalize"] is True
+    items = [fx.item(str(gain), fx.tone(2.0, gain=gain)) for gain in (0.3, 0.03)]
+    loud, quiet = (fx.read(r) for r in real_worker("audio.align", "mms").run(items, fx.PARAMS))
+    assert [n.span for s in loud.segments for n in s.nodes()] == [n.span for s in quiet.segments for n in s.nodes()]
 
 
 @pytest.mark.env
