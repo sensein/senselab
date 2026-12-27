@@ -132,6 +132,24 @@ def _by_person(same: Sequence[Pair], different: Sequence[Pair]) -> list[str]:
     return lines
 
 
+def each_face(
+    columns: Mapping[str, numpy.ndarray], embedded: numpy.ndarray, others: Sequence[numpy.ndarray]
+) -> list[str]:
+    """Return a line for each face of a picture, the largest first: where it is, and how alike to `others`.
+
+    `columns` are the measures of the faces, `embedded` their vectors, `others` those of the person's other pictures.
+    """
+    lines = []
+    for k, vector in enumerate(embedded):
+        box = [round(float(columns[f"face_{side}"][k]), 3) for side in ("x", "y", "width", "height")]
+        alike = float(numpy.median([vector @ other for other in others])) if others else float("nan")
+        lines.append(
+            f"  face {k}: x, y, width, height {box} of the picture, {columns['face_height_px'][k]:.0f} pixels high, "
+            f"score {columns['face_score'][k]:.2f}, median cosine with the person's other pictures {alike:.3f}"
+        )
+    return lines
+
+
 def _checked(url: str, digest: str, held: bytes) -> bytes:
     """Return `held`, the file at `url`, whose sha256 must be `digest`."""
     found = hashlib.sha256(held).hexdigest()
@@ -188,6 +206,26 @@ def test_each_condition_is_a_fault(vectors: list[numpy.ndarray], faults: list[st
 
 
 @pytest.mark.logic
+def test_each_face_of_a_picture_is_told_with_its_place_and_likeness() -> None:
+    """The second face is the one like the person's other pictures; one without a vector has no number."""
+    sides = {
+        "face_x": [0.1, 0.5, 0],
+        "face_y": [0.2, 0.25, 0],
+        "face_width": [0.3, 0.1, 0],
+        "face_height": [0.4, 0.2, 0],
+    }
+    measures = {"face_height_px": [80, 40, 1], "face_score": [0.71, 0.93, 0.7]}
+    columns = {name: numpy.array(held) for name, held in {**sides, **measures}.items()}
+    embedded = numpy.array([_towards(0, 1), _towards(1), numpy.full(4, numpy.nan)])
+    lines = each_face(columns, embedded, [_towards(1), _towards(0.6, 0.8), _towards(0.8, 0, 0.6)])
+    assert [line.rpartition(" ")[2] for line in lines] == ["0.000", "0.800", "nan"]
+    assert lines[1] == (
+        "  face 1: x, y, width, height [0.5, 0.25, 0.1, 0.2] of the picture, 40 pixels high, score 0.93, "
+        "median cosine with the person's other pictures 0.800"
+    )
+
+
+@pytest.mark.logic
 def test_a_changed_file_fails_and_names_both_digests() -> None:
     """The address and both sha256 are told, and the file is not used."""
     held, other = (hashlib.sha256(text).hexdigest() for text in (b"held", b"other"))
@@ -240,27 +278,49 @@ def _file(directory: Path, picture: Picture, kind: str) -> Path:
     return directory / f"{picture.person}-{picture.number}.{kind}"
 
 
+def _faces(
+    real_worker: RealWorkers, items: Sequence[dict[str, Any]], face: str
+) -> list[tuple[dict[str, numpy.ndarray], numpy.ndarray]]:
+    """The measures and the vectors of the faces in the first frame of each item, NaN for a face without a vector."""
+    params = {**_params(TASK), "fps": str(FPS), "face": face}
+    params["backend_params"] = {"settings": packaged_settings().model_dump(mode="json")}
+    held = []
+    for item, result in zip(items, real_worker(TASK, "sface").run(items, params), strict=True):
+        assert "outputs" in result, (item["id"], result.get("error"))
+        faces, embeddings = (from_wire_form(result["outputs"][port]) for port in ("faces", "embeddings"))
+        assert isinstance(faces, Intervals) and isinstance(embeddings, EmbeddingRows)
+        first = faces.start_ns == faces.start_ns[0]
+        held.append(({name: column[first] for name, column in _columns(faces).items()}, embeddings.vectors[first]))
+    return held
+
+
 @pytest.mark.env
 @pytest.mark.model
 def test_one_persons_pictures_are_more_alike_than_different_peoples(real_worker: RealWorkers, files: Path) -> None:
-    """Each picture is a video, whose largest face counts; prints what `compare` finds and each face's height."""
-    python, items = _python(real_worker, TASK), []
+    """Each picture is a video, whose largest face counts; prints what `compare` finds and each face's height.
+
+    Of a picture with several faces, each is printed, which changes nothing in what counts.
+    """
+    python, items = _python(real_worker, TASK), {}
     for picture in PICTURES:
         video = _file(files, picture, "mp4")
         width, height = _in_env(python, DRAW, _file(files, picture, "jpg"), video, FRAMES, LONGEST).split()
-        items.append({"id": str(picture), "inputs": _inputs(video, FRAMES, [(0, 0, int(width), int(height))])})
-    params = {**_params(TASK), "fps": str(FPS), "face": "largest"}
-    params["backend_params"] = {"settings": packaged_settings().model_dump(mode="json")}
-    vectors = {}
-    for picture, result in zip(PICTURES, real_worker(TASK, "sface").run(items, params), strict=True):
-        assert "outputs" in result, (str(picture), result.get("error"))
-        faces, embeddings = (from_wire_form(result["outputs"][port]) for port in ("faces", "embeddings"))
-        assert isinstance(faces, Intervals) and isinstance(embeddings, EmbeddingRows)
-        first = {name: float(column[0]) for name, column in _columns(faces).items()}
-        cause = embeddings.missing[0]
-        if cause is None:
-            vectors[picture] = embeddings.vectors[0]
-        print(f"{picture}: faces {first['n_faces']:.0f}, height {first['face_height_px']:.0f} pixels", cause or "")
+        items[picture] = {
+            "id": str(picture),
+            "inputs": _inputs(video, FRAMES, [(0, 0, int(width), int(height))]),
+        }
+    vectors, crowded = {}, []
+    for picture, (columns, [vector]) in zip(items, _faces(real_worker, [*items.values()], "largest"), strict=True):
+        if numpy.isfinite(vector).all():
+            vectors[picture] = vector
+        if columns["n_faces"][0] > 1:
+            crowded.append(picture)
+        print(f"{picture}: faces {columns['n_faces'][0]:.0f}, height {columns['face_height_px'][0]:.0f} pixels")
     lines, faults = compare(PICTURES, vectors, LIST["alike"])
     print("\n".join(lines))
+    found_in = _faces(real_worker, [items[p] for p in crowded], "all") if crowded else []
+    print("every face of the pictures with several, of which face 0 counts above:")
+    for picture, found in zip(crowded, found_in, strict=True):
+        others = [v for other, v in vectors.items() if other.person == picture.person and other != picture]
+        print("\n".join([str(picture), *each_face(*found, others)]))
     assert not faults, faults
