@@ -117,6 +117,8 @@ ENCODING = "encoding"
 """The key of `JOB`'s section listing how a video encoder produced the job's output, as `EncodeMode` records."""
 VALIDATION = "validation"
 """The key of `JOB`'s section listing what the job's backend counted validating a model reply, as `Validation`."""
+LANGUAGE = "language"
+"""The key of `JOB`'s section listing how the language of the job's item came about, as `LanguageNote` records."""
 FORMATS = "formats"
 """The key of `JOB`'s section listing the wire format tags the job's outputs hold (`outputs.wire_formats_in`)."""
 BLOBS = "blobs"
@@ -125,6 +127,8 @@ ENCODING_ATTRIBUTE = "senselab:encoding"
 """The attribute of an execution whose item reported how it encoded its output."""
 VALIDATION_ATTRIBUTE = "senselab:validation"
 """The attribute of an execution whose item reported the counts of validating a model reply."""
+LANGUAGE_ATTRIBUTE = "senselab:language"
+"""The attribute of an execution whose item reported how its language came about."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
@@ -354,6 +358,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     *,
     encodings: Sequence[Mapping[str, object]] = (),
     validations: Sequence[Mapping[str, object]] = (),
+    languages: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
     formats: Sequence[str] = (),
 ) -> None:
@@ -364,6 +369,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
     `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
     `EncodeMode` records; `validations` what its backend counted validating a model reply, as `Validation` records;
+    `languages` how its item's language came about, as `LanguageNote` records;
     `blobs` the files its entry names, which reuse checks are still there; `formats` the wire
     formats its outputs hold, which reuse refuses once one is retired.
     """
@@ -379,6 +385,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             NOTES: [dict(n) for n in notes],
             ENCODING: [dict(n) for n in encodings],
             VALIDATION: [dict(n) for n in validations],
+            LANGUAGE: [dict(n) for n in languages],
             BLOBS: [dict(b) for b in blobs],
             FORMATS: list(formats),
         }
@@ -601,6 +608,11 @@ def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:
 def recorded_validations(context: Mapping[str, Any]) -> list[Any]:
     """Return the validation records an entry's recorded `context` holds (`ran`): none for one that recorded none."""
     return _recorded(context, VALIDATION)
+
+
+def recorded_languages(context: Mapping[str, Any]) -> list[Any]:
+    """Return the language records an entry's recorded `context` holds (`ran`): none for one that recorded none."""
+    return _recorded(context, LANGUAGE)
 
 
 def _recorded(context: Mapping[str, Any], key: str) -> list[Any]:
@@ -844,6 +856,8 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
         attributes[ENCODING_ATTRIBUTE] = encodings
     if validations := recorded_validations(context):
         attributes[VALIDATION_ATTRIBUTE] = validations
+    if languages := recorded_languages(context):
+        attributes[LANGUAGE_ATTRIBUTE] = languages
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies

@@ -1,15 +1,17 @@
 """Backend `rules` of `text.dialogue_acts`: an utterance's act from its opening words, its cues and its punctuation."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from importlib import resources
 from typing import Any
 
 from senselab_core.runtime.config import load_yaml
 
+from senselab.languages import english_only, language_of
 from senselab.signal.tasks import series
 from senselab.text.tasks.conversation.contributions import Utterance
 from senselab.text.tasks.conversation.dialogue_acts import BACKCHANNEL, QUESTIONS, SOURCES, Label, handle_with
 from senselab.text.tasks.conversation.lexicon import Lexicon, count, made_of, starts, terminal_mark, without_lead
+from senselab.text.tasks.conversation.settings import CONTENT
 
 WORKER_MODULE = "senselab.text.tasks.conversation.dialogue_acts_rules"
 RULES_FILE = "text/data/dialogue_act_rules.yaml"
@@ -119,6 +121,11 @@ def label(utterances: Sequence[Utterance], lexicon: Lexicon) -> list[Label]:
     return labels
 
 
+def _notes(inputs: Mapping[str, Any], params: Any) -> list[dict[str, Any]]:  # noqa: ANN401, ARG001 - a `Notes`
+    instead = f"use the backend `vllm`, and give the lists {sorted(CONTENT)} in `lexicon`"
+    return english_only("rules", language_of(inputs["transcript"]), "the backend `rules`", instead)
+
+
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {...}}` per item, or its error."""
-    return handle_with(label, items, params)
+    return handle_with(label, items, params, _notes)

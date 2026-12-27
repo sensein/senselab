@@ -187,10 +187,10 @@ def _event(kind: str, **fields: Any) -> Event:  # noqa: ANN401 - the fields of a
 
 @pytest.mark.logic
 def test_an_unplaced_event_carries_its_reason_and_no_other_event_does() -> None:
-    """The kind and the payload come together; the line round-trips as `run-event@11.0`."""
+    """The kind and the payload come together; the line round-trips as `run-event@11.2`."""
     reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
     event = _event("unplaced", unplaced=reason)
-    assert event.format == "run-event@11.1"
+    assert event.format == "run-event@11.2"
     assert Event.model_validate(event.model_dump(mode="json")) == event
     with pytest.raises(ValueError, match="unplaced event"):
         _event("unplaced")
@@ -198,6 +198,20 @@ def test_an_unplaced_event_carries_its_reason_and_no_other_event_does() -> None:
         _event("queued", unplaced=reason)
     with pytest.raises(ValueError, match="names the job"):
         Event(kind="unplaced", node="a", unplaced=reason, attempt="a", ordinal=1, writer="w", seq=0, t_ns=1)
+
+
+@pytest.mark.contract
+def test_the_language_of_an_item_is_on_its_event_whether_it_ran_or_was_served_from_the_store(tmp_path: Path) -> None:
+    """A language note is on the job's `finished`, on its `cache_hit` in a later run, and on no other event."""
+    placed, values = _plan("fine", "spoken")
+    for name, kind in (("first", "finished"), ("second", "cache_hit")):
+        _, events = _run(placed, values, tmp_path, name)
+        ends = {e.job.element: e for e in events if e.kind == kind}
+        assert set(ends) == {(0,), (1,)} and ends[(0,)].language is None
+        noted = ends[(1,)].language
+        assert noted is not None and noted.backend == "noting"
+        assert (noted.language_from, noted.languages) == ("assumed", ("en",))
+        assert [e.kind for e in events if e.language is not None] == [kind]
 
 
 @pytest.mark.logic

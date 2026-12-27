@@ -144,17 +144,19 @@ def test_the_time_step_is_the_models_and_words_are_placed_on_it() -> None:
 
 
 @pytest.mark.logic
-def test_the_adapter_of_the_calls_language_is_selected_once_before_the_items() -> None:
-    """`fr` selects `fra`, none selects `eng`; a language outside the table is refused before any item runs."""
+def test_the_adapter_of_each_items_language_is_selected() -> None:
+    """`fr` selects `fra`, none selects the transcript's, else `eng`; one outside the table is refused."""
     chosen: list[str] = []
 
     class Recording(mms.StubModel):
         def use(self, adapter: str) -> None:
             chosen.append(adapter)
 
-    for language in ("fr", None):
-        _run([fx.item("a", fx.tone()), fx.item("b", fx.tone())], model=Recording(), language=language)
-    assert chosen == ["fra", "eng"]
+    german = fx.item("b", fx.tone())
+    german["inputs"]["transcript"] |= {"format": "transcript@3.1", "language": "de"}
+    _run([fx.item("a", fx.tone())], model=Recording(), language="fr")
+    _run([fx.item("a", fx.tone()), german], model=Recording(), language=None)
+    assert chosen == ["fra", "eng", "deu"]
     with pytest.raises(ValueError, match="takes language"):
         _run([fx.item("a", fx.tone())], language="ja")
     task = REGISTRY.spec("audio.align")

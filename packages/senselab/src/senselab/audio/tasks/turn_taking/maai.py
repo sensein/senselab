@@ -26,6 +26,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
 from senselab.item_faults import init_companion, init_model, raise_injected, wire_audio
+from senselab.languages import assumed_english
 from senselab.stand_ins import stand_in
 
 WORKER_MODULE = "senselab.audio.tasks.turn_taking.maai"
@@ -423,6 +424,8 @@ def _frames_of(
 ) -> dict[str, Any]:
     """Return the `{"outputs": {"frames": <intervals@3.0 wire form>}}` of `item`, or its typed fault.
 
+    A note says that the audio, which names no language, was taken for English.
+
     Raises:
         PrecisionMismatch: as `Models.build`.
     """
@@ -435,7 +438,8 @@ def _frames_of(
         starts = [k * FRAME_NS for k in range(len(values))]
         ends = [start + FRAME_NS for start in starts]
         columns = [f"{m}.{speaker}" for m in measures for speaker in names]
-        return {"outputs": {"frames": scores_wire(starts, ends, values, columns, clock_id, FRAME_NS)}}
+        frames = scores_wire(starts, ends, values, columns, clock_id, FRAME_NS)
+        return {"outputs": {"frames": frames}, "notes": [assumed_english("maai")]}
     except PrecisionMismatch:
         raise
     except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault

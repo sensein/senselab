@@ -166,9 +166,13 @@ def test_values_on_some_elements_only_are_a_content_fault(refused: Refused) -> N
     assert isinstance(error, ContentFault) and "value" in str(error)
 
 
-def _transcript(clock: str, text: str, start: int, end: int, step: int = STEP) -> Transcript:
+def _transcript(  # noqa: PLR0913 - what a test varies
+    clock: str, text: str, start: int, end: int, step: int = STEP, language: str | None = None
+) -> Transcript:
     span = Span(start_ns=start, end_ns=end, clock_id=clock)
-    return Transcript(segments=(TranscriptNode(text=text, span=span),), extent=span, time_step_ns=step)
+    return Transcript(
+        segments=(TranscriptNode(text=text, span=span),), extent=span, time_step_ns=step, language=language
+    )
 
 
 @pytest.mark.logic
@@ -267,3 +271,18 @@ def test_place_adds_each_span_start_to_each_time(starts: list[int], offsets: lis
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and backend satisfy the generated contract."""
     case()
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("languages", "joined"),
+    [(("fr", "fr"), "fr"), (("fr", "en"), "und"), (("fr", None), None), ((None, None), None)],
+)
+def test_joined_transcripts_keep_the_language_they_agree_on(
+    run: Run, languages: tuple[str | None, str | None], joined: str | None
+) -> None:
+    """Two languages are undetermined; one that is not known leaves the whole unknown."""
+    spans = _spans([0, NS_PER_S], [NS_PER_S, 2 * NS_PER_S])
+    pieces = [_transcript(f"e{i}", "one", 0, 900, language=code) for i, code in enumerate(languages)]
+    placed = _placed(run, pieces, spans)
+    assert isinstance(placed, Transcript) and placed.language == joined

@@ -203,6 +203,10 @@ class Engine:
         if kind == "ct2":
             self.generate_greedy_with_attention = self._segment
 
+    def get_language_id(self, language: str) -> int | None:
+        """Return the token of English, the one language the model knows."""
+        return 0 if language == "en" else None
+
     def _segment(self, encoded: object, prompt: list[int], **kwargs: Any) -> tuple[str, list[int]]:  # noqa: ANN401
         return "state", list(self._planned.pop(0))
 

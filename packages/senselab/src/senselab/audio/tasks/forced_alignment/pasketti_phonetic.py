@@ -1,7 +1,7 @@
 """Worker of backend `pasketti-phonetic` of `audio.align`: IPA phones and word boundaries from a WavLM CTC model.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds it at once, in
-float32 only; `handle` answers one `transcript@3.0` wire form, or one typed fault, per item, each item alone.
+float32 only; `handle` answers one `transcript@3` wire form, or one typed fault, per item, each item alone.
 `torch` and `transformers` load when the model is built.
 
 The model recognises phones: a segment's text is not read, only its span. Its output is a segment holding the IPA
@@ -34,6 +34,7 @@ from senselab.audio.tasks.forced_alignment.common import (
     window,
 )
 from senselab.audio.tasks.item_audio import mono_item_samples
+from senselab.languages import ENGLISH
 
 WORKER_MODULE = "senselab.audio.tasks.forced_alignment.pasketti_phonetic"
 MODEL_ID = "drivendata/pasketti-phonetic"
@@ -123,19 +124,19 @@ def state_bytes(state: State) -> int:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `language` (English or none) and no `backend_params`. Each segment is recognised in
-    its own span, or in all the audio when it has none, among `MARGIN_SAMPLES` of the audio around it (noise where the
-    recording ends). A word that reaches into that context has no span and one that lies only in it is dropped
-    (`confine`); a segment that holds no phone has no words.
+    `params` holds the task's `language` (English, or none: the transcript's) and no `backend_params`. Each segment is
+    recognised in its own span, or in all the audio when it has none, among `MARGIN_SAMPLES` of the audio around it
+    (noise where the recording ends). A word that reaches into that context has no span and one that lies only in it is
+    dropped (`confine`); a segment that holds no phone has no words.
 
     Raises:
         ValueError: on a language other than English, or any backend param.
     """
     _check_params(params)
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:
         heard = _recognise(state.model, samples, region)
         return " ".join(w.text for w in heard), heard
 
@@ -143,7 +144,11 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         return mono_item_samples(item, faults, EXPECTED_RATE, "pasketti-phonetic", MIN_INPUT_NS)
 
     step_ns = state.model.step_samples * NS_PER_S // EXPECTED_RATE
-    return serve(items, injected(params), read, place, "pasketti-phonetic", "recogniser", EXPECTED_RATE, step_ns)
+    given = params.get("language")
+    faults = injected(params)
+    return serve(
+        items, faults, read, place, "pasketti-phonetic", "recogniser", EXPECTED_RATE, step_ns, given, (ENGLISH,)
+    )
 
 
 def _check_params(params: Mapping[str, Any]) -> None:
