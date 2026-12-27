@@ -88,6 +88,7 @@ types:
   Transcript: transcript
   Intervals: turns
   Embedding: embedding
+  list[Embedded]: embedding + clean_embedding
   list[Embedding]: embedding + clean_embedding
   list[Intervals]: turns
   TextSpans: text_scores

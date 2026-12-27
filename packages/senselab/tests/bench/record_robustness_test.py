@@ -56,7 +56,10 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
         if source in producers:
             made = tools.spec(producers[source]["task"]).outputs[producers[source]["output"]]
             read = tools.types_of(tool)[port]
-            assert made.removeprefix("list[").rstrip("]") == read.removeprefix("list[").rstrip("]")
+            one = read.removeprefix("list[").rstrip("]")
+            assert made.removeprefix("list[").rstrip("]") in {"Embedded": ("Embedding", "EmbeddingRows")}.get(
+                one, (one,)
+            )
         else:
             assert source in (tools.RECORDING, tools.MADE)
     for name in tools.needed(ROOT, tool):

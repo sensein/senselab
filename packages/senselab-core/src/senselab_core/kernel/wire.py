@@ -19,6 +19,7 @@ from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.results import (
     Annotation,
     Embedding,
+    EmbeddingRows,
     Events,
     Intervals,
     LayerEmbeddings,
@@ -43,6 +44,7 @@ _FORMATTED: tuple[type[Formatted], ...] = (
     Annotation,
     Embedding,
     EmbeddingGroups,
+    EmbeddingRows,
     LayerEmbeddings,
     Intervals,
     Events,
@@ -72,6 +74,7 @@ RETIRED_WIRE_FORMATS = frozenset(
         "audio@2",
         "regular-group@2",
         "metric@1",
+        "embedding-groups@1",
         "transcript@1",
         "transcript@2",
         "intervals@1",

@@ -15,7 +15,7 @@ def _pins_vllm(env: str | None) -> bool:
     if env is None:
         return False
     lock = resources.files("senselab").joinpath("data", "env_locks", f"{env}.txt")
-    return lock.is_file() and re.search(r"^vllm==", lock.read_text("utf-8"), re.MULTILINE) is not None
+    return lock.is_file() and re.search(r"^vllm(==| @ )", lock.read_text("utf-8"), re.MULTILINE) is not None
 
 
 def test_every_worker_that_runs_vllm_in_process_launches_with_spawn() -> None:
@@ -26,7 +26,11 @@ def test_every_worker_that_runs_vllm_in_process_launches_with_spawn() -> None:
         for b in REGISTRY.backends(t.name)
         if b.env.kind == "isolated" and _pins_vllm(b.env.name)
     ]
-    assert [f"{b.task}/{b.name}" for b in engines] == ["video.localize_events/vllm", "video.describe_scene/vllm"]
+    assert [f"{b.task}/{b.name}" for b in engines] == [
+        "video.localize_events/vllm",
+        "video.localize_events/glimmer",
+        "video.describe_scene/vllm",
+    ]
     for found in engines:
         assert launch("/env/bin/python", worker_variables(found, {})).variables["VLLM_WORKER_MULTIPROC_METHOD"] == (
             "spawn"

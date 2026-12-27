@@ -1,5 +1,6 @@
 """Tests for `senselab_core.runtime.envs`, with `uv` faked by `fake_uv_fixture.py` at its command line."""
 
+import io
 import itertools
 import json
 import os
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -18,6 +20,7 @@ from lease_clock_fixture import ManualClock
 from lease_time_fixture import install, on_create
 from senselab_core.kernel.declare import Env
 from senselab_core.kernel.identity import ExecutionContext
+from senselab_core.runtime import envs as envs_module
 from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.env_builds import EnvDoesNotRun, EnvRootNotWritable
@@ -115,6 +118,7 @@ def _built(tmp_path: Path, lock: Path, try_s: float | None) -> str | None:
     ("device", "ceiling", "tag"),
     [
         ("cuda", None, "cu128"),
+        ("cuda", (13, 2), "cu132"),
         ("cuda", (13, 0), "cu130"),
         ("cuda", (12, 1), "cu121"),
         ("cuda", (12, 0), "cpu"),
@@ -818,6 +822,15 @@ def _inputs(**changes: object) -> LockInputs:
     return LockInputs(**{**fields, **changes})  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize(("tag", "served"), [("cp312-cp312", True), ("py3-none", True), ("cp313-cp313", False)])
+def test_a_wheel_serves_its_python_or_every_python(tag: str, served: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An index serves a version for Python 3.12 by a wheel built for 3.12, or by one for every Python 3."""
+    page = f"<a>torchvision-0.29.2+cu132-{tag}-manylinux_2_28_x86_64.whl</a>"
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *_, **__: io.BytesIO(page.encode()))
+    asked = ("torchvision", "0.29.2", "cu132", "3.12", ("linux", "x86_64"), 1.0)
+    assert envs_module._wheel_on_index(*asked) is served
+
+
 def test_lock_header_is_tagged_digest(tmp_path: Path, uv_log: Path) -> None:
     """A compiled lock carries `# identity-digest: <registered tag> <digest of its inputs>`, not a bare sha256."""
     from senselab_worker.digest import IDENTITY_TAGS
@@ -881,6 +894,7 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "nemo",
         "video-transformers",
         "vllm-video",
+        "vllm-glimmer",
         "opencv",
         "mediapipe-face",
         "pyfeat",

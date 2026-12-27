@@ -110,6 +110,29 @@ def test_input_forms_map_an_input_port_to_a_function(forms: dict[str, str]) -> N
 
 
 @pytest.mark.logic
+def test_a_port_read_by_position_is_a_list_and_does_not_drop_its_absent_elements() -> None:
+    """A `drop` before the port would move the later elements; the refusal says what to do. `accept` moves none."""
+    lists = {"inputs": {"parts": "list[Audio]", "audio": "Audio"}, "by_position": ("parts",)}
+    assert _task(**lists, absent={"parts": "accept"}).by_position == ("parts",)
+    with pytest.raises(ValidationError, match=r"t\.measure: absent 'parts' is drop.*takes the absent value itself"):
+        _task(**lists, absent={"parts": "drop"})
+    for port in ("audio", "other"):
+        with pytest.raises(ValidationError, match="by_position"):
+            _task(**{**lists, "by_position": (port,)})
+
+
+@pytest.mark.logic
+def test_ports_of_the_same_rows_are_two_or_more_outputs_with_rows() -> None:
+    """A port that is no output or whose type has no rows, or a single port, is refused."""
+    outputs = {"faces": "Intervals", "embeddings": "EmbeddingRows", "note": "Annotation"}
+    ports = ("faces", "embeddings")
+    assert _task(outputs=outputs, same_rows=ports).same_rows == ports
+    for wrong in (("faces",), ("faces", "note"), ("faces", "other")):
+        with pytest.raises(ValidationError, match="same_rows"):
+            _task(outputs=outputs, same_rows=wrong)
+
+
+@pytest.mark.logic
 def test_tasks_of_one_signature_are_admitted() -> None:
     """Tasks of one kind and ports are distinct while their names differ: what a task does is not its signature."""
     registry = Registry()
