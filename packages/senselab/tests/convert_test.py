@@ -12,7 +12,10 @@ from senselab._api.call import ApiError
 from senselab._api.facade import plan_map, session
 from senselab._api.packaged import CATALOGUE
 from senselab.evaluation import compare
+from senselab.evaluation.tools import AnyTool
+from senselab.video.tasks.localize_events.api import Label
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
+from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, RegularSeries
 from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import Packaged, use_packaged
@@ -161,7 +164,7 @@ def test_a_model_of_unknown_rate_is_not_converted_for(folder: Path) -> None:
     with pytest.raises(ValueError, match="states no rate"):
         sl.plan(task, sl.Dataset.files([folder / "c.wav"]), convert=True)
     assert sl.plan(task, sl.Dataset.files([folder / "c.wav"]))
-    tools = {"model": task, "mine": str}
+    tools: dict[str, AnyTool] = {"model": task, "mine": str}
     compared = compare(tools, sl.Dataset.files(folder), lambda *_: 1.0, {"a.wav": "x"}, convert=True)
     assert [t.refusal is None for t in compared.tools] == [False, True]
     assert "states no rate" in str(compared.tools[0].refusal)
@@ -203,21 +206,21 @@ def test_a_pipeline_with_two_inputs_is_not_guessed(folder: Path) -> None:
 def test_a_comparison_leaves_out_only_the_recordings_a_tool_does_not_take(folder: Path) -> None:
     """A stereo file fails for the model alone; `convert=True` gives it what `.map` with it does, with its time."""
     data = sl.Dataset.files(folder)
-    held = {"tools": {"model": sl.audio.Diarize(), "mine": str}, "recordings": data}
-    held |= {"metric": lambda reference, output: 1.0, "references": dict.fromkeys(("a.wav", "b.wav", "c.wav"), "x")}
-    plain = compare(**held)
+    tools: dict[str, AnyTool] = {"model": sl.audio.Diarize(), "mine": str}
+    known = dict.fromkeys(("a.wav", "b.wav", "c.wav"), "x")
+    plain = compare(tools, data, lambda *_: 1.0, known)
     assert [(s.tool, s.scored, s.failed) for s in plain.scores] == [("model", 1, 2), ("mine", 3, 0)]
     said = {i.item: (i.fault_type, i.message) for i in plain.items if i.outcome == "failed"}
     assert said.keys() == {"b.wav", "c.wav"} and {kind for kind, _ in said.values()} == {"OtherForm"}
     assert "takes mono audio at 16000 Hz; this has 2 channels at 44100 Hz" in said["b.wav"][1]
     assert "compare(..., convert=True)" in said["b.wav"][1] and "signal.resample" in said["c.wav"][1]
-    converted = compare(**held, convert=True)
+    converted = compare(tools, data, lambda *_: 1.0, known, convert=True)
     assert [(s.tool, s.scored, s.failed) for s in converted.scores] == [("model", 3, 0), ("mine", 3, 0)]
     [model, _] = converted.tools
     assert (model.backend or "").startswith("pyannote@") and model.computed == 3 and model.compute_s is not None
     mapped = sl.audio.Diarize().map(data, convert=True)
-    spoken = [r["end_s"] for r in mapped.table("turns")]
-    assert spoken == [float(e) / 1e9 for turns in converted.outputs["model"].values() for e in turns.end_ns]
+    ends = [turns.end_ns for turns in converted.outputs["model"].values() if isinstance(turns, Intervals)]
+    assert [r["end_s"] for r in mapped.table("turns")] == [float(e) / 1e9 for end in ends for e in end]
 
 
 @pytest.mark.usefixtures("stand_in")
@@ -226,11 +229,9 @@ def test_sound_beside_a_video_is_refused_or_converted_at_planning(tmp_path: Path
     video = synth_video(tmp_path / "a.avi", frames=25)
     group = Audio.from_array(numpy.zeros((1, 44_100), numpy.float32), 44_100)
     row = {"video": video, "audio": group.model_copy(update={"anchor": video.anchor})}
-    data, task = (
-        sl.Dataset.from_mapping({"a": row}),
-        sl.video.LocalizeEvents(instruction="List each x.", labels={"x": "a sound"}),
-    )
+    data = sl.Dataset.from_mapping({"a": row})
+    task = sl.video.LocalizeEvents(instruction="List each x.", labels=(Label(name="x", definition="a sound"),))
     with pytest.raises(OtherForm, match="takes mono audio at 16000 Hz"):
         plan_map(session(), task, data, None)
-    steps = [n.task for n in plan_map(session(), task, data, None, convert=True).logical.graph.nodes]
-    assert steps == ["signal.channels", "signal.resample", "video.localize_events"]
+    steps = plan_map(session(), task, data, None, convert=True).placement.nodes
+    assert list(steps) == ["audio_mono", "audio_rate", "call"]
