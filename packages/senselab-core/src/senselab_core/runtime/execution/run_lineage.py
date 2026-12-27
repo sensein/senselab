@@ -26,7 +26,7 @@ from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM, InputRead, ReadRecord
 from senselab_core.runtime.execution.portable import LINEAGE_ATTRIBUTE, StoredContexts
 from senselab_core.runtime.execution.records import ELEMENT_ATTRIBUTE
-from senselab_core.runtime.execution.results import JobReader, Pattern
+from senselab_core.runtime.execution.results import JobReader, LeftOut, Pattern
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import ProvStore
 
@@ -52,6 +52,10 @@ class RunStep:
     def reads(self) -> Sequence[Followed]:
         """Return what the job read, each value with the job that gave it and each graph input with its name."""
         return self.run.followed(self.job)
+
+    def left_out(self) -> Sequence[LeftOut]:
+        """Return each list of the job's group that is absent or empty in the run."""
+        return tuple(self.run.jobs.left_out(*self.job))
 
 
 Gave = tuple[EntryAddress, str]
