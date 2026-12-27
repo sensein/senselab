@@ -53,9 +53,9 @@ from pathlib import Path
 from typing import Any, BinaryIO, Literal, cast
 
 import numpy
-import yaml
 from senselab.metrics.tasks.event_detection import matched_pairs
 from senselab_core.kernel.results import Events, Intervals, Metric
+from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_mapping
 from senselab_core.runtime.fetch import DataManifest, _https_opener, default_cache_root, fetch
 from senselab_core.runtime.network import Offline
@@ -91,7 +91,7 @@ def videos(without: Collection[str] = ()) -> dict[str, Video]:
     Raises:
         SystemExit: `without` names a file that is not in the table.
     """
-    table = yaml.safe_load((HERE / "event_times.yaml").read_text(encoding="utf-8"))
+    table = load_yaml(HERE / "event_times.yaml", "table of events")
     held = {v["file"]: {**v, "definition": table["definitions"][v["label"]]} for v in table["videos"]}
     if unknown := sorted(set(without) - held.keys()):
         raise SystemExit(f"not in the table: {', '.join(unknown)}")
