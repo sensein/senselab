@@ -4,6 +4,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from senselab._api import packaged
@@ -52,9 +53,9 @@ def _fake_uv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{os.environ['PATH']}")
 
 
-def _profile(tmp_path: Path) -> ExecutionProfile:
+def _profile(tmp_path: Path, **substrate: object) -> ExecutionProfile:
     roots = {"isolated": str(tmp_path / "isolated"), "server": str(tmp_path / "server")}
-    return ExecutionProfile.load("laptop", {"env_roots": roots})
+    return ExecutionProfile.load("laptop", {"env_roots": roots, "substrate": substrate})
 
 
 @pytest.mark.contract
@@ -75,6 +76,29 @@ def test_two_members_of_one_group_open_one_env(tmp_path: Path, monkeypatch: pyte
     for module in (one.worker_sources, two.worker_sources):
         site = Path(first.python).parents[1] / "lib"
         assert all(list(site.glob(f"python*/site-packages/{m.replace('.', '/')}.py")) for m in module)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    "substrate",
+    [{"kind": "local"}, {"kind": "slurm", "commands": {"timeout_s": 60, "attempts": 3, "retry_first_s": 0.5}}],
+    ids=lambda s: s["kind"],
+)
+def test_planning_and_running_try_the_interpreter_only_where_the_workers_run(
+    substrate: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Workers on this host need a build that runs here; for those of a cluster the build that is there is used."""
+    _fake_uv(tmp_path, monkeypatch)
+    profile = _profile(tmp_path, **substrate)
+    backend = next(b for b in _isolated_backends() if b.env.name == "pyannote")
+    first = Path(packaged.open_env(backend, profile, "cpu").python)
+    assert packaged.is_built(backend, profile, "cpu")
+    first.unlink()
+    first.symlink_to(tmp_path / "gone")
+    used = substrate["kind"] == "slurm"
+    read = packaged.read_env(backend, profile, "cpu")
+    assert packaged.is_built(backend, profile, "cpu") == (read is not None) == used
+    assert (packaged.open_env(backend, profile, "cpu").python == str(first)) == used
 
 
 @pytest.mark.contract

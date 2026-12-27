@@ -47,13 +47,15 @@ jobs:
         UV_PROJECT_ENVIRONMENT: .docs
       run: uv sync --locked --python 3.13 --no-default-groups --group docs --extra torch
     - name: Restore the model and backend env caches
-      # Keyed on what decides their content: the pinned model commits, the env locks and the lockfile.
+      # Keyed on what decides their content: the pinned model commits, the env locks, how an env is built and the
+      # lockfile. An env links to uv's managed Python, so that is kept with it.
       uses: actions/cache@v4
       with:
         path: |
           ~/.cache/senselab
           ~/.cache/huggingface
-        key: docs-examples-${{ hashFiles('packages/senselab/src/senselab/data/catalogue.yaml', 'packages/senselab/src/senselab/data/env_locks/**', 'uv.lock') }}
+          ~/.local/share/uv/python
+        key: docs-examples-${{ hashFiles('packages/senselab/src/senselab/data/catalogue.yaml', 'packages/senselab/src/senselab/data/env_locks/**', 'packages/senselab-core/src/senselab_core/runtime/env*.py', 'uv.lock') }}
     - name: Record the CPU question examples on the example dataset
       # Each example has 900 s, the slowest observed cold run (597 s, a transcription with its model download) with
       # margin; six CPU examples bound the step at 90 min, and the step allows 95.

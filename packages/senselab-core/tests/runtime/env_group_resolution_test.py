@@ -128,6 +128,7 @@ def _context(tmp_path: Path, grouping: EnvGrouping, body: str) -> ExecutionConte
         settings=Envs(server_start_margin_s=1.0),
         lease=LEASE,
         device="cpu",
+        try_s=None,
         uv=FAKE_UV,
     )
     return ExecutionContext(

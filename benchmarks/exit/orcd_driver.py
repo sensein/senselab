@@ -396,6 +396,7 @@ def cmd_envs(args: argparse.Namespace) -> int:
                     settings=profile.envs,
                     lease=profile.lease,
                     device=device,
+                    try_s=profile.worker.hello_s,
                     uv=Uv.find(),
                 )
             except Exception as error:  # noqa: BLE001 - a build failure is the check's finding
