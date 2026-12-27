@@ -44,7 +44,7 @@ from senselab_core.kernel.identity import (
     ResolvedModel,
     SliceName,
 )
-from senselab_core.kernel.results import EmbeddingPurpose, Timed
+from senselab_core.kernel.results import EmbeddingPurpose, Timed, gives_embeddings
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 
 TaskKind = Literal["transform", "fit"]
@@ -741,12 +741,6 @@ class BackendSpec(Frozen):
         return refused
 
     @model_validator(mode="after")
-    def _check_embedding_purpose(self) -> "BackendSpec":
-        if self.embedding_purpose != "not-known" and not self.models:
-            raise ValueError("embedding_purpose is that of the backend's `models`, and it lists none")
-        return self
-
-    @model_validator(mode="after")
     def _check_batching(self) -> "BackendSpec":
         if self.batch_invariant and "batch_formation" in self.output_affecting:
             raise ValueError("a batch-invariant backend cannot declare batch_formation output-affecting")
@@ -811,6 +805,7 @@ class Registry:
         _check_supports(spec, self._tasks[spec.task])
         _check_offers(spec, self._tasks[spec.task])
         _check_input_types(spec, self._tasks[spec.task])
+        _check_embedding_purpose(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
@@ -891,6 +886,12 @@ def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
     stray = sorted({n for f in backend.offers.fixed for n in f.names} - listed)
     if stray:
         raise ValueError(f"backend {backend.name!r} has fixed values for {stray}, which it does not offer")
+
+
+def _check_embedding_purpose(backend: BackendSpec, task: TaskSpec) -> None:
+    """Refuse a purpose that marks no space: of a backend that lists no model, or of a task that gives no embedding."""
+    if backend.embedding_purpose != "not-known" and not (backend.models and gives_embeddings(task.outputs)):
+        raise ValueError(f"embedding_purpose needs `models` and a task that gives embeddings, unlike {task.name}")
 
 
 def _check_input_types(backend: BackendSpec, task: TaskSpec) -> None:

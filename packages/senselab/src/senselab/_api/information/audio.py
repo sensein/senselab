@@ -17,6 +17,11 @@ def _vector(measures: str) -> Output:
     return Output(measures=measures, units=_EMBEDDING.units, resolution=_EMBEDDING.resolution)
 
 
+_IDENTIFYING = (
+    "A vector made from a speaker model's embeddings can identify the person, so treat it as identifying data."
+)
+
+
 ABOUT: dict[str, About] = {
     "audio.speech_to_text": About(
         questions=("what-was-said", "speech-rate-and-pauses"),
@@ -117,9 +122,8 @@ ABOUT: dict[str, About] = {
             "A vector describes the model's view of the recording, not a named acoustic property.",
             "Vectors from different models, or different layers, cannot be compared.",
             "Short recordings (under a few seconds) give unstable speaker vectors.",
-            "The default model's vectors are made to tell people apart, so they are identifying data, and so are their "
-            "mean, enrollment and centered vector. Whether another model's vectors identify a person is not known: "
-            "treat them the same way.",
+            "The default model's vectors are made to tell people apart, so they are identifying data. Whether another "
+            "model's vectors identify a person is not known: treat them the same way.",
         ),
         backends={
             "speechbrain": "ECAPA-TDNN trained to tell speakers apart, the default: use it for who-is-speaking work.",
@@ -166,6 +170,7 @@ ABOUT: dict[str, About] = {
             "Needs at least two recordings of the speaker.",
             "Recordings of another speaker pull the reference towards them; `reject_contamination` keeps the "
             "largest group.",
+            _IDENTIFYING,
         ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
         example=CODE_EXAMPLES["audio.speaker_enrollment"],
@@ -192,7 +197,10 @@ ABOUT: dict[str, About] = {
         outputs={"mean": _vector("The mean of a set of embeddings.")},
         use="The center of a set of embeddings, for example of a whole cohort, to subtract with "
         "`audio.embedding_centre`.",
-        limits=("Needs at least two embeddings from one model.",),
+        limits=(
+            "Needs at least two embeddings from one model.",
+            _IDENTIFYING,
+        ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
         example=CODE_EXAMPLES["audio.embedding_mean"],
     ),
@@ -204,6 +212,7 @@ ABOUT: dict[str, About] = {
             "The center must come from the same model as the embedding.",
             "A centered vector can be compared only with vectors centered on the same center, not with vectors that "
             "were not centered.",
+            _IDENTIFYING,
         ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),

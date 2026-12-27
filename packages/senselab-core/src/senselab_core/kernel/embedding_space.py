@@ -3,7 +3,7 @@
 import re
 
 from senselab_core.kernel.declare import Registry
-from senselab_core.kernel.results import EmbeddingPurpose
+from senselab_core.kernel.results import EmbeddingPurpose, gives_embeddings
 
 _CENTRED = "-centred@"
 _SPACE = re.compile(rf"(?P<model>[^@\s:]+)@[0-9a-f]{{40}}(?:{_CENTRED}[0-9a-f]{{64}})*")
@@ -18,7 +18,7 @@ def centred_space(space: str, centre_digest: str) -> str:
 def embedding_purpose(space: str, registry: Registry) -> EmbeddingPurpose:
     """Return what embeddings of `space` are made for, as the backends declared in `registry` state it.
 
-    The answer is that of the backends that list the space's model, at any revision. Where they differ,
+    The answer is that of the embedding backends that list the space's model, at any revision. Where they differ,
     `tells-people-apart` wins, then `not-known`: a model is made for something `other` only when all of them state it.
 
     It depends on what is installed: a space whose backend is not declared here, one written by hand and one of weights
@@ -30,6 +30,7 @@ def embedding_purpose(space: str, registry: Registry) -> EmbeddingPurpose:
     stated = {
         backend.embedding_purpose
         for task in registry.tasks()
+        if gives_embeddings(task.outputs)
         for backend in registry.backends(task.name)
         if found["model"] in backend.models
     }

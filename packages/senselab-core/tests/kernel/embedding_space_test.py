@@ -3,7 +3,6 @@
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 from senselab_core.kernel.declare import (
     BackendParams,
     BackendSpec,
@@ -19,12 +18,19 @@ from senselab_core.kernel.identity import ModelRef, ResolvedModel
 VOICE, CONTENT, SHARED, UNDECLARED, HALF = "org/voice", "org/content", "org/shared", "org/undeclared", "org/half"
 REVISION, LATER = "a" * 40, "b" * 40
 CENTRE = "c" * 64
+OUTPUTS = {
+    "t.embed": "Embedding",
+    "t.layers": "LayerEmbeddings",
+    "t.each": "list[Embedding]",
+    "t.transcribe": "Transcript",
+}
+"""The tasks of the registries here, each with its output."""
 PEOPLE, OTHER, NOT_KNOWN = "tells-people-apart", "other", "not-known"
 
 
-def _backend(name: str, **fields: Any) -> BackendSpec:  # noqa: ANN401 - any declared field
+def _backend(name: str, task: str = "t.embed", **fields: Any) -> BackendSpec:  # noqa: ANN401 - any declared field
     return BackendSpec(
-        task="t.embed",
+        task=task,
         name=name,
         version="1",
         stack="fake",
@@ -39,16 +45,17 @@ def _backend(name: str, **fields: Any) -> BackendSpec:  # noqa: ANN401 - any dec
 
 def _registry(*backends: BackendSpec) -> Registry:
     registry = Registry()
-    registry.add_task(
-        TaskSpec(
-            name="t.embed",
-            version="1",
-            kind="transform",
-            inputs={"audio": "Audio"},
-            outputs={"embedding": "Embedding"},
-            params=TaskParams,
+    for name, output in OUTPUTS.items():
+        registry.add_task(
+            TaskSpec(
+                name=name,
+                version="1",
+                kind="transform",
+                inputs={"audio": "Audio"},
+                outputs={"out": output},
+                params=TaskParams,
+            )
         )
-    )
     for spec in backends:
         registry.add_backend(spec)
     return registry
@@ -100,6 +107,7 @@ def test_a_centred_space_keeps_the_purpose_of_its_model() -> None:
         "mine",
         CONTENT,
         f"{CONTENT}@main",
+        f"{VOICE.title()}@{REVISION}",
         f"{CONTENT}@{REVISION} edited",
         f"{CONTENT}@{REVISION}\n",
         f"{CONTENT}@{CENTRE}",
@@ -122,11 +130,26 @@ def test_a_space_whose_backend_is_not_installed_is_not_known() -> None:
 
 
 @pytest.mark.logic
-def test_a_purpose_is_declared_for_listed_models() -> None:
-    """A purpose without a model marks no space, so it is refused; a backend that states none is not known."""
+def test_only_the_tasks_that_give_embeddings_are_asked() -> None:
+    """A transcription backend that lists the model says nothing of its embeddings, so it does not hide the answer."""
+    registry = _registry(
+        _backend("content", models=(CONTENT,), embedding_purpose=OTHER),
+        _backend("asr", "t.transcribe", models=(CONTENT,)),
+    )
+    assert embedding_purpose(f"{CONTENT}@{REVISION}", registry) == OTHER
+
+
+@pytest.mark.logic
+def test_a_purpose_is_declared_for_listed_models_of_a_task_that_gives_embeddings() -> None:
+    """A purpose that marks no space is refused; a backend that states none is not known."""
     assert _backend("b", models=(VOICE,)).embedding_purpose == NOT_KNOWN
-    with pytest.raises(ValidationError, match="models"):
-        _backend("b", embedding_purpose=PEOPLE)
+    with pytest.raises(ValueError, match="embedding_purpose"):
+        _registry(_backend("b", embedding_purpose=PEOPLE))
+    with pytest.raises(ValueError, match=r"embedding_purpose.*t\.transcribe"):
+        _registry(_backend("b", "t.transcribe", models=(VOICE,), embedding_purpose=PEOPLE))
+    for task in ("t.layers", "t.each"):
+        registry = _registry(_backend("b", task, models=(VOICE,), embedding_purpose=PEOPLE))
+        assert embedding_purpose(f"{VOICE}@{REVISION}", registry) == PEOPLE
 
 
 @pytest.mark.logic
