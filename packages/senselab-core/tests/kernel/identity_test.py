@@ -131,13 +131,17 @@ def test_context_is_not_in_key() -> None:
         "batch_formation",
         "chunk_grid",
         "service",
+        "companion_models",
     }
     assert not set(CallIdentity.model_fields) & set(ExecutionContext.model_fields)
 
 
 @pytest.mark.contract
 def test_digest_is_the_tagged_digest_of_the_fields() -> None:
-    """The digest is reproducible from the fields alone, by any implementation of JCS and sha256."""
+    """The digest is reproducible from the fields alone, by any implementation of JCS and sha256.
+
+    The companion models are one of them when there are any.
+    """
     k = _key(model=MODEL, params={"beam": 5, "lang": "en", "t": [0.5, None]})
     expected = {
         "schema_version": 1,
@@ -153,8 +157,11 @@ def test_digest_is_the_tagged_digest_of_the_fields() -> None:
         "chunk_grid": None,
         "service": None,
     }
-    assert k.model_dump() == expected
+    assert k.model_dump() == {**expected, "companion_models": {}}
     assert k.digest() == identity_digest("senselab_call@1", expected)
+    companions = {"aligner": {"id": "org/a", "identity": COMMIT}, "encoder": {"id": None, "identity": SHA256}}
+    held = k.model_validate({**expected, "companion_models": companions})
+    assert held.digest() == identity_digest("senselab_call@1", {**expected, "companion_models": companions})
     assert len(k.digest()) == 64
 
 
@@ -388,7 +395,7 @@ def test_every_policy_member_is_dispatched(policy: ReusePolicy) -> None:
 def test_fingerprint_is_the_context_tagged_digest() -> None:
     """The fingerprint is `identity_digest("context@5", ...)` over all but the recorded-only fields, plus `licensed`."""
     c = _ctx()
-    recorded_only = {"host", "protocol", "model_source", "env_license"}
+    recorded_only = {"host", "protocol", "model_source", "env_license", "companions"}
     fields = {**c.model_dump(exclude=recorded_only), "licensed": c.env_license is not None}
     assert c.fingerprint() == identity_digest("context@5", fields)
 
@@ -452,6 +459,17 @@ def test_member_key_is_order_free() -> None:
 
 
 @pytest.mark.logic
+def test_a_references_origin_is_who_its_weights_are_fetched_from() -> None:
+    """A hub organisation or a URL's host; nothing is fetched for a path or a file of an installed package."""
+    package = f"package:torchx==1.0/w.pt#sha256={SHA256}"
+    origins = [
+        ModelRef.parse(t).origin
+        for t in ("org/m@main", "gpt2@main", "url:https://user:pw@Example.org:8443/w.pt", "local:/w.pt", package)
+    ]
+    assert origins == ["org", "", "example.org", None, None]
+
+
+@pytest.mark.logic
 def test_modelref_parse() -> None:
     """`org/name@rev` is a hub reference."""
     assert ModelRef.parse("openai/whisper-large-v3-turbo@main") == ModelRef(
@@ -472,6 +490,10 @@ def test_modelref_parse() -> None:
         (
             "url:https://user@example.org/model.onnx",
             ModelRef(source="url", id="https://user@example.org/model.onnx", ref=""),
+        ),
+        (
+            f"package:torch-x==0.0.4+cu1/torchx/assets/w.pt#sha256={SHA256}",
+            ModelRef(source="package", id="torch-x==0.0.4+cu1/torchx/assets/w.pt", ref=SHA256),
         ),
         ("local:/models/yunet", ModelRef(source="local", id="/models/yunet", ref="")),
         ("local:weights/v1@x", ModelRef(source="local", id="weights/v1@x", ref="")),
@@ -507,12 +529,21 @@ def test_modelref_parse_sources(text: str, expected: ModelRef) -> None:
         "url:example.org/model",
         "url:https://",
         "local:",
+        f"package:torchx/w.pt#sha256={SHA256}",
+        f"package:torchx==1.0#sha256={SHA256}",
+        f"package:torchx==1.0/../w.pt#sha256={SHA256}",
+        f"package:torchx==1.0//w.pt#sha256={SHA256}",
+        "package:torchx==1.0/w.pt",
+        "package:torchx==1.0/w.pt#sha256=main",
         "s3:bucket/model@main",
         "",
     ],
 )
 def test_modelref_parse_refuses_malformed(text: str) -> None:
-    """A hub reference needs an explicit `@ref`; `url:` needs an absolute URL; `local:` needs a path."""
+    """A hub reference needs an explicit `@ref`; `url:` needs an absolute URL; `local:` needs a path.
+
+    `package:` needs a version, a file under it and the file's sha256.
+    """
     with pytest.raises(ValueError):
         ModelRef.parse(text)
 

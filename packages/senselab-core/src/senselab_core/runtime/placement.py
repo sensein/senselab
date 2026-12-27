@@ -1,7 +1,8 @@
 """Placing a logical plan: each node's placement under a profile and its license set.
 
 `place_nodes` picks each node's backend, resource class and device (`resolve_execution`) and validates its backend
-params; `node_licenses` gives each node the union of its own licenses and its upstream nodes'.
+params; `companion_models` gives the companions a call runs; `node_licenses` gives each node the union of its own
+licenses and its upstream nodes'.
 """
 
 import functools
@@ -11,7 +12,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Any, Final
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import refuse_unknown
@@ -170,10 +171,45 @@ def place_nodes(
     return placed
 
 
+Companions = Mapping[str, ResolvedModel]
+"""The companions a call runs, by role."""
+
+
+def companion_models(backend: BackendSpec, params: BaseModel, catalogue: Catalogue) -> dict[str, ResolvedModel]:
+    """Return the companions a call of `backend` with `params` runs, by role, each with its catalogue license if any."""
+    return {
+        c.role: c.resolved.model_copy(update={"license": catalogue.license_of(c.resolved)})
+        for c in backend.companions_for(params)
+    }
+
+
+def companion_subject(backend: BackendSpec, role: str) -> str:
+    """Return how a refusal names the companion of `role`, before its reference."""
+    return f"{role!r}, a companion model backend {backend.name!r} of {backend.task!r} loads by itself:"
+
+
+def check_companion_sources(
+    profile: ExecutionProfile,
+    catalogue: Catalogue,
+    backends: Mapping[NodePath, BackendSpec],
+    companions: Mapping[NodePath, Companions],
+) -> None:
+    """Raise `UnlistedSource` when a companion a node runs is not from an allowed source (`check_source`)."""
+    for node_id, models in companions.items():
+        for role, model in models.items():
+            says = f"node {node_id!r}: {companion_subject(backends[node_id], role)} model"
+            profile.check_source(model.ref, catalogue, says)
+
+
 def node_licenses(
-    plan: LogicalPlan, placed: Mapping[NodePath, Placement], env_license: Callable[[BackendSpec], License | None]
+    plan: LogicalPlan,
+    backends: Mapping[NodePath, BackendSpec],
+    companions: Mapping[NodePath, Companions],
+    env_license: Callable[[BackendSpec], License | None],
 ) -> dict[NodePath, LicenseSet]:
-    """Return each node's license set: its env's and model's records, joined with every upstream node's.
+    """Return each node's license set: its env's record and its models', joined with every upstream node's.
+
+    `backends` and `companions` give each node's backend and the companions it runs.
 
     A subject is `env of backend <task>/<name>` or `model <ref>`; one without a record maps to None.
 
@@ -188,11 +224,11 @@ def node_licenses(
             upstream[target].add(source)
     sets: dict[NodePath, LicenseSet] = {}
     for node_id in graph_order(graph):
-        backend = placed[node_id].backend
+        backend = backends[node_id]
         own: dict[str, License | None] = {f"env of backend {backend.task}/{backend.name}": env_license(backend)}
         model = plan.models[node_id]
-        if model is not None:
-            own[f"model {model.ref}"] = model.license
+        for each in (*(() if model is None else (model,)), *companions[node_id].values()):
+            own[f"model {each.ref}"] = each.license
         try:
             sets[node_id] = LicenseSet(records=own).union(*(sets[u] for u in sorted(upstream[node_id])))
         except LicenseConflict as err:
@@ -200,10 +236,22 @@ def node_licenses(
     return sets
 
 
-def check_licenses(policy: LicensePolicy | None, licenses: Mapping[NodePath, LicenseSet]) -> None:
-    """Raise `LicenseRefused` when `policy` refuses any record of any node's license set; None refuses nothing."""
+def check_licenses(
+    policy: LicensePolicy | None,
+    licenses: Mapping[NodePath, LicenseSet],
+    backends: Mapping[NodePath, BackendSpec],
+    companions: Mapping[NodePath, Companions],
+) -> None:
+    """Raise `LicenseRefused` when `policy` refuses any record of any node's license set; None refuses nothing.
+
+    A refused companion is named with its role and backend.
+    """
     if policy is None:
         return
     for node_id, found in licenses.items():
+        says = {
+            f"model {m.ref}": f"{companion_subject(backends[node_id], role)} model {m.ref}"
+            for role, m in companions[node_id].items()
+        }
         for subject, record in found.records.items():
-            policy.check(f"node {node_id!r}: {subject}", record)
+            policy.check(f"node {node_id!r}: {says.get(subject, subject)}", record)

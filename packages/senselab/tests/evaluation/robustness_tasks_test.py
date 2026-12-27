@@ -146,7 +146,7 @@ def test_each_way_a_task_can_end_is_told_apart_on_two_computed_runs(tmp_path: Pa
 @pytest.fixture
 def quick() -> Iterator[None]:
     """Give up a worker that does not answer sooner."""
-    waits = {"devices": ["cpu"], "pool": {"timeout_grace_s": 1}, "lease": {"stale_after_s": 6}}
+    waits = {"devices": ["cpu"], "pool": {"timeout_grace_s": 1}}
     with sl.use(execution=ExecutionProfile.load("laptop", waits)):
         yield
 
@@ -270,19 +270,15 @@ def test_a_check_reads_its_own_runs_alone() -> None:
 
 def test_the_check_gives_up_a_worker_sooner_only_on_this_host() -> None:
     """A shorter wait of the profile's own stays; on a cluster the profile's waits do."""
-    own = ExecutionProfile.load("laptop", {"pool": {"timeout_grace_s": 2}, "lease": {"stale_after_s": 9}})
+    own = ExecutionProfile.load("laptop", {"pool": {"timeout_grace_s": 2}})
     here = ExecutionProfile.load("laptop")
     commands = {"timeout_s": 60, "attempts": 3, "retry_first_s": 0.5}
     far = ExecutionProfile.load("laptop", {"substrate": {"kind": "slurm", "commands": commands}})
-    for profile, grace, stale in (
-        (here, SETTINGS["timeout_grace_s"], SETTINGS["lease_stale_s"]),
-        (own, 2, 9),
-        (far, None, far.lease.stale_after_s),
-    ):
+    for profile, grace in ((here, SETTINGS["timeout_grace_s"]), (own, 2), (far, None)):
         with sl.use(execution=profile):
             used = _session(CheckSettings(time_limit_s=7), Path("store")).execution
         assert used is not None and used.timeouts.request_s == 7
-        assert (used.pool.timeout_grace_s, used.lease.stale_after_s) == (grace, stale)
+        assert used.pool.timeout_grace_s == grace and used.lease == profile.lease
 
 
 def test_an_impossible_output_of_a_task_is_flagged() -> None:

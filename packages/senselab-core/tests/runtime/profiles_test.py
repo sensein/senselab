@@ -397,7 +397,7 @@ def test_env_root_expands_home_and_variables_at_load(monkeypatch: pytest.MonkeyP
     assert ExecutionProfile.load(CLUSTER, {"env_roots": {"isolated": "~/v"}}).env_root("isolated") == tmp_path / "v"
     registry = _registry(_backend("b1", "one", env=Env.isolated("x")))
     placed = resolve_execution(TASK, _entry(), ExecutionProfile.load(CLUSTER), NO_GPU, registry, CAT)
-    assert "isolated:x" in placed.explain() and str(tmp_path) not in placed.record().model_dump_json()
+    assert "isolated:x" in placed.explain() and str(tmp_path) not in placed.record(TASK.params()).model_dump_json()
 
 
 def _string_paths(node: Any, path: str = "") -> list[str]:  # noqa: ANN401 - any YAML node

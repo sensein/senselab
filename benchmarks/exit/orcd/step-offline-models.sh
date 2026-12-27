@@ -1,0 +1,41 @@
+#!/bin/bash
+# Step offline-models (issue 868): each packaged backend answers one item with no network and a cache that holds only the
+# models it declares; a weights file it opens that none of them holds fails it (`scripts/check_offline_models.py`).
+# TIER=cpu, on a CPU node: every backend that runs on the CPU, there. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the
+# orcd-remote allocation guard, run first): the backends that need a GPU. LABELS, space-separated backend labels, takes
+# some of them. The node needs `unshare` and `strace`, and the network for the first run of each backend.
+# Submit after step-prepare.sh (placeholders, P-28):
+#   sbatch --dependency=afterok:<prepare job> --partition="$CPU_PARTITION" --cpus-per-task=16 --mem=96G --time=06:00:00 \
+#          --job-name=orcd-offline-models-cpu --output="$WORK_ROOT/orcd-offline-models-cpu-%j.out" \
+#          --export=ALL,TIER=cpu,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC"[,LABELS] \
+#          step-offline-models.sh
+#   sbatch --dependency=afterok:<prepare job> --partition="$GPU_PARTITION" --gres=gpu:h100:1 --cpus-per-task=8 --mem=128G \
+#          --time=02:30:00 --job-name=orcd-offline-models-gpu --output="$WORK_ROOT/orcd-offline-models-gpu-%j.out" \
+#          --export=ALL,TIER=gpu,ALLOC_GUARD=<guard>,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC"[,LABELS] \
+#          step-offline-models.sh
+# Results in $WORK_ROOT/results/orcd-offline-models-<tier>-<job>/: report.json, what is wrong by backend and model; check.log.
+# PASS: the last line is one JSON verdict with "pass": true, exit 0: every backend asked for ran and nothing was wrong.
+SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
+source "$SCRIPTS_DIR/lib.sh"
+TIER="${TIER:?TIER is cpu or gpu}"
+case "$TIER" in
+  cpu) orcd_setup offline-models-cpu "" local ;;
+  gpu)
+    orcd_need ALLOC_GUARD
+    "$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
+    nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }
+    orcd_setup offline-models-gpu "gpu:h100,svc:h100" local
+    ;;
+  *) echo "TIER is cpu or gpu" >&2; exit 2 ;;
+esac
+export SENSELAB_CACHE="$WORK/cache"
+for tool in strace unshare; do command -v "$tool" >/dev/null || { echo "this node has no $tool" >&2; exit 2; }; done
+set +e
+read -ra ASKED <<<"${LABELS:-}"
+uv run --no-sync python scripts/check_offline_models.py "${ASKED[@]}" --only "$TIER" --profile "$PROFILE" \
+  --out "$OUT/report.json" 2>&1 | tee "$OUT/check.log"
+STATUS=${PIPESTATUS[0]}
+PASS=true FAILED=
+[ "$STATUS" = 0 ] || PASS=false FAILED="\"a backend loads other than it declares, or did not run (exit $STATUS)\""
+printf '{"pass": %s, "failed": [%s], "checks": 1}\n' "$PASS" "$FAILED" | tee "$WORK/verdict.json"
+exit "$STATUS"

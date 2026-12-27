@@ -173,7 +173,7 @@ def test_what_a_tool_is_run_with_is_part_of_its_versions(tmp_path: Path, path: t
     into = functools.reduce(lambda inner, key: inner[key], path[:-1], held)
     into[path[-1]] = {
         "model": "openai/whisper-large-v3-turbo",
-        "metrics.wer": {"numpy-wer": {"other": 1}},
+        "metrics.wer": {"numpy-wer": {"normalise": "none"}},
         "metrics.wer.hypothesis": "transcript",
     }[path[-1]]
     file = tmp_path / tools.SETTINGS

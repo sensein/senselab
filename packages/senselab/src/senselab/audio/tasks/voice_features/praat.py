@@ -27,7 +27,7 @@ from senselab.audio.tasks.voice_features.common import (
     intervals_wire,
     recording_wire,
 )
-from senselab.item_faults import NOT_REQUESTED, mono_samples
+from senselab.item_faults import NOT_REQUESTED, init_companion, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.praat"
 EXPECTED_RATE = 16_000
@@ -37,9 +37,8 @@ RANGE_STEP_SECONDS = 0.005
 """The frame step of the wide pitch pass the f0 range is derived from."""
 PITCH_FLOOR_PERCENTILE = 5.0
 PITCH_CEILING_QUARTILE = 75.0
-FCPE_WEIGHTS_SHA256 = "b9aeaeb673436eeda50ceafd632aa681aa63417e52eae4207503d180c9b10015"
-"""The sha256 of `fcpe_c_v001.pt`, the weights bundled in the torchfcpe wheel."""
-FCPE_WEIGHTS_FILE = "fcpe_c_v001.pt"
+PITCH_MODEL = "pitch"
+"""The companion for pitch: FCPE's weights, a file of the torchfcpe package."""
 FCPE_HOP_SECONDS = 0.01
 """FCPE's frame step: its hop of 160 samples at 16 kHz."""
 HNR_SILENCE_THRESHOLD = 0.1
@@ -223,10 +222,10 @@ def verify_weights(path: Path, expected: str) -> None:
 
 
 class TorchFcpe:
-    """FCPE through torchfcpe on the CPU, its bundled weights checked against `FCPE_WEIGHTS_SHA256`."""
+    """FCPE through torchfcpe on the CPU, its bundled weights checked against the companion's sha256."""
 
-    def __init__(self) -> None:
-        """Load the bundled model.
+    def __init__(self, companion: Mapping[str, str]) -> None:
+        """Load the bundled model, whose file and sha256 are `companion`'s (`init_companion`).
 
         Raises:
             ValueError: if the weights are not the pinned ones.
@@ -234,7 +233,8 @@ class TorchFcpe:
         import torch  # noqa: PLC0415 - loads when the engine is built
         import torchfcpe  # noqa: PLC0415
 
-        verify_weights(Path(torchfcpe.__file__).parent / "assets" / FCPE_WEIGHTS_FILE, FCPE_WEIGHTS_SHA256)
+        installed = Path(torchfcpe.__file__).parents[1]
+        verify_weights(installed / companion["id"].partition("/")[2], companion["identity"])
         self.torch = torch
         self.model = torchfcpe.spawn_bundled_infer_model(device="cpu")
         mel = self.model.get_mel_config()
@@ -667,13 +667,15 @@ class PraatEngine:
 
 
 def load(init: dict[str, Any]) -> State:
-    """Return the worker's state from `init`: the stub engine under `"stub": True`, else Praat.
+    """Return the worker's state from `init`: the stub engine under `"stub": True`, else Praat and FCPE.
 
     Raises:
-        ValueError: on an unknown key or a `model`.
+        ValueError: on an unknown key or a `model`, or as `init_companion`.
         ModuleNotFoundError: if parselmouth is not installed.
     """
-    return State(StubEngine() if check_init(init, "praat") else PraatEngine(None, TorchFcpe()))
+    if check_init(init, "praat"):
+        return State(StubEngine())
+    return State(PraatEngine(None, TorchFcpe(init_companion(init, PITCH_MODEL, "praat"))))
 
 
 def _settings(params: Mapping[str, Any]) -> Settings:

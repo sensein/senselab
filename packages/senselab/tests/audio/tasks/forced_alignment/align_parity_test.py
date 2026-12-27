@@ -161,7 +161,7 @@ def _golden(  # noqa: PLR0913 - the kind, the model and its revision, the device
 
 
 def _aligner_pin() -> list[str]:
-    return ["--pin", ALIGNER, qwen_asr.ALIGNER["identity"]]
+    return ["--pin", ALIGNER, CATALOGUE.entry(ALIGNER).revision]
 
 
 def _asr_item(name: str, samples: numpy.ndarray) -> dict[str, Any]:
@@ -208,7 +208,7 @@ def _run_asr(
 
     The text and the word times must agree.
     """
-    pins = {model: CATALOGUE.entry(model).revision, ALIGNER: qwen_asr.ALIGNER["identity"]}
+    pins = {model: CATALOGUE.entry(model).revision, ALIGNER: CATALOGUE.entry(ALIGNER).revision}
     golden = _golden("asr", model, pins[model], device, tmp_path, *_aligner_pin())
     check_resolved(golden, pins)
     require_timed_words(golden["items"])

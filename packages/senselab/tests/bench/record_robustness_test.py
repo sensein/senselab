@@ -130,6 +130,14 @@ def test_a_model_without_a_stated_license_is_left_out_with_whatever_it_feeds() -
     assert all("state no license" in why for t, why in out.items() if t.task != "signal.detect_peaks")
 
 
+def test_the_models_a_backend_loads_beside_its_own_count_for_the_license() -> None:
+    """MaAI states one for its models, and none is stated for the encoder they load."""
+    [tool] = [t for t in TOOLS if t.task == "audio.turn_taking"]
+    assert "librilight" in (tools.left_out(ROOT, tool) or "")
+    [canary] = [t for t in TOOLS if t.backend == "canary-qwen"]
+    assert [m.id for m in tools.models(ROOT, canary)] == [canary.model, "Qwen/Qwen3-1.7B"]
+
+
 def test_a_gated_model_is_named_with_whatever_it_feeds() -> None:
     """Accepting its terms later lets both run."""
     diarize = next(t for t in TOOLS if t.backend == "pyannote")

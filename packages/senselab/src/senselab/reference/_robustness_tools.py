@@ -108,6 +108,16 @@ def entry(tool: ToolId) -> CatalogueEntry | None:
     return next((m for m in CATALOGUE.entries if wanted and m.id == wanted.partition("@")[0]), None)
 
 
+def models(root: Path, tool: ToolId) -> list[CatalogueEntry]:
+    """Return the entries of every model `tool` loads: its own, and those its backends load beside it."""
+    own, params = entry(tool), spec(tool.task).params.model_validate(params_of(root, tool))
+    runs = [b for b in REGISTRY.backends(tool.task) if tool.backend in ("", b.name)]
+    runs = [b for b in runs if own is None or not own.backends or b.name in own.backends]
+    refs = {c.model for b in runs for c in b.companions_for(params)}
+    beside = [m for m in CATALOGUE.entries if any((m.id, m.revision) == (r.id, r.ref) for r in refs)]
+    return ([own] if own else []) + beside
+
+
 def types_of(tool: ToolId) -> Mapping[str, str]:
     """Return the type of each input of `tool`, as its backend reads it."""
     return tool.declared().inputs_for(spec(tool.task)) if tool.backend else spec(tool.task).inputs
@@ -185,19 +195,19 @@ def left_out(root: Path, tool: ToolId) -> str | None:
     if spec(tool.task).profile_slices:
         return "it needs values fitted to the signals of a dataset, and no recording here has any"
     for used in [tool, *(maker(root, name) for name in needed(root, tool))]:
-        held = entry(used)
-        if held and any(x in held.license.expression for x in settings(root)["unstated_licenses"]):
-            whose = "" if used is tool else f"one of its inputs is made by {used.task}, and "
-            return f"{whose}the authors of {held.id} state no license for it"
+        for held in models(root, used):
+            if any(x in held.license.expression for x in settings(root)["unstated_licenses"]):
+                whose = "" if used is tool else f"one of its inputs is made by {used.task}, and "
+                return f"{whose}the authors of {held.id} state no license for it"
     return None
 
 
 def gated(root: Path, tool: ToolId, accepted: Callable[[str], bool]) -> str | None:
     """Return the model whose terms the account that runs `tool` must accept first, None when there is none."""
     for used in [tool, *(maker(root, name) for name in needed(root, tool))]:
-        held = entry(used)
-        if held and held.license.gated and not accepted(held.id):
-            return held.id
+        for held in models(root, used):
+            if held.license.gated and not accepted(held.id):
+                return held.id
     return None
 
 
@@ -223,23 +233,23 @@ def _sha256(root: Path, what: Mapping[str, Any]) -> str:
     return next(f.sha256 for f in manifest(root, what["manifest"]).files if f.path == what["file"])
 
 
-def _version(tool: ToolId) -> dict[str, Any]:
-    """Return the versions of the task, the backends and the model `tool` runs on."""
-    held = entry(tool)
+def _version(root: Path, tool: ToolId) -> dict[str, Any]:
+    """Return the versions of the task, the backends and the models `tool` runs on."""
     backends = [b for b in REGISTRY.backends(tool.task) if tool.backend in ("", b.name)]
     return {
         "task": spec(tool.task).version,
         "backends": {b.name: (b.version, lock_file_sha(env_lock(b))) for b in backends},
-        "model": None if held is None else (held.id, held.revision),
+        "models": [(m.id, m.revision) for m in models(root, tool)],
     }
 
 
 def setting_digest(root: Path, tool: ToolId) -> str:
     """Return a digest of how `tool` is run: its params, the check's settings, and the tools that make its inputs."""
     made = {
-        name: (settings(root)["producers"][name], params_of(root, by), _version(by))
+        name: (settings(root)["producers"][name], params_of(root, by), _version(root, by))
         for name in needed(root, tool)
         for by in [maker(root, name)]
     }
     checked = {k: v for k, v in GENERATED.items() if k not in ("audio", "video", "voice")}
-    return _digest([params_of(root, tool), sources(root, tool), made, checked])
+    own = [(m.id, m.revision) for m in models(root, tool)]
+    return _digest([own, params_of(root, tool), sources(root, tool), made, checked])
