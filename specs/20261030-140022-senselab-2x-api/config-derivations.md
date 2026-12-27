@@ -3234,6 +3234,9 @@ description says. The second bounds the pairwise distances to 2 million, 16 MB; 
 `max_pairs` 100 is a stated bound on how much is read by hand: n groups have n(n - 1) / 2 pairs, so all pairs of 14 groups
 are listed, and 2,000 groups of noise, with 2 million pairs, stay a small value. All are counted in `may_be_one_count`.
 
+The text of a result has a line for 10 groups and 10 pairs at most (`LINES` in `kernel/embedding_groups.py`), a bound on what
+is read at a glance and not fitted; the others are counted there and are all in the fields.
+
 `lowest_similarity` is said because average linkage chains: a group can hold two members that are less alike than the lower
 similarity. On the seven sets of the golden, with nothing left out and one value t for both similarities, 8 of 20 groups of
 two or more held such a pair. With a band from t - 0.1 to t + 0.1, or 0.2 to each side, none of 20 and none of 21 did, while
