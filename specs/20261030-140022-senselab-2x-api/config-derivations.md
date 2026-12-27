@@ -2786,13 +2786,24 @@ The first run passed. Cosines of all pairs:
 | Different people chosen as alike | 33 | -0.030 | -0.021 | 0.073 | 0.123 | 0.170 | 0.235 | 0.298 |
 
 Two pairs of one person are no higher than the highest of different people: 0.226 and 0.235, both with the picture
-`p02/2`, whose counted face was the smallest, 70 pixels high. 28 pairs of different people are no lower than 0.226. The
+`p02/2`, whose counted box is no face (below). 28 pairs of different people are no lower than 0.226. The
 pairs of one person that are 18 to 23 years apart have 0.51 to 0.80, and no fall with the years is seen in the 31 pairs.
 That is no finding on ageing, and says nothing about children, whose faces change quickly.
 
 Diagnosis after the numbers: in `p02/2` and `p10/1` the detector found two faces. The test prints since then the box, the
-score, the height and the likeness of each face of such a picture. This changes nothing in what counts: the table above
-is the result, with `p02/2` in it.
+score, the height and the likeness of each face of such a picture. The last column is the median cosine with the person's
+other pictures. What each box shows was seen by looking at the picture.
+
+| Picture | Box | Area, share of the picture | Height | Score | Median cosine | Shows |
+|---|---|---|---|---|---|---|
+| `p02/2` | 0, counted | 0.0052 | 70 | 0.76 | 0.231 | the opening of a helmet held in the hand, with its mask |
+| `p02/2` | 1 | 0.0038 | 69 | 0.93 | 0.704 | the person's face |
+| `p10/1` | 0, counted | 0.0178 | 173 | 0.94 | 0.648 | the person's face |
+| `p10/1` | 1 | 0.0025 | 63 | 0.67 | 0.132 | a hand on a helmet, and a strap |
+
+So the two lowest pairs of one person come from a box that is no face, and not from a small face. This was seen after
+the numbers and changes nothing in what counts: the first table is the result, with the helmet in it. Two boxes give no
+value for the score.
 
 ### source
 
