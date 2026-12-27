@@ -303,6 +303,14 @@ def test_a_group_that_is_left_out_does_not_count_where_it_is_less_near() -> None
 
 
 @pytest.mark.logic
+def test_one_as_near_to_a_group_that_is_left_out_as_to_its_own_has_a_label() -> None:
+    """A tie with a group that is left out is no doubt; with one that is kept it is."""
+    tie = numpy.array([0.8, 0.8])
+    assert ge._reason(tie, 0, numpy.array([True, False]), 0.4, 0.6) is None
+    assert ge._reason(tie, 0, numpy.array([True, True]), 0.4, 0.6) == "fits-two-groups"
+
+
+@pytest.mark.logic
 def test_noisy_embeddings_do_not_leave_the_others_without_a_label() -> None:
     """Three people, three in ten of their embeddings noisy: each other one has the label of its person."""
     r = numpy.random.default_rng(0)
@@ -343,14 +351,17 @@ def test_the_band_must_be_given_when_the_task_is_configured() -> None:
 
 
 @pytest.mark.logic
-def test_the_schema_requires_the_band_while_none_is_packaged(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_schema_requires_the_band_while_none_is_packaged() -> None:
     """`describe` lists it as required and its example gives it; with a packaged one it may be left out."""
     described = describe("signal.group_embeddings")
     assert described["params"]["required"] == ["band"] and "default" not in described["params"]["properties"]["band"]
     assert described["call"]["example"]["params"] == {"band": [0.4, 0.6]}
     assert "['band'] must be given" in described["call"]["keys"]["params"]
-    monkeypatch.setattr(ge, "BANDS", {"s": (0.1, 0.2)})
-    assert "required" not in ge.GroupEmbeddingsParams.model_json_schema(mode="serialization")
+    plain: dict[str, Any] = {"properties": {"band": {"default": None, "anyOf": [{"type": "array"}, {"type": "null"}]}}}
+    ge._require_band({"s": (0.1, 0.2)}, plain)
+    assert "required" not in plain and "default" in plain["properties"]["band"]
+    ge._require_band({}, plain)
+    assert plain == {"properties": {"band": {"type": "array"}}, "required": ["band"]}
 
 
 @pytest.mark.logic

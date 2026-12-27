@@ -7,6 +7,7 @@ The backend `numpy` and its worker (`load`, `handle`) are this module; `group` i
 import heapq
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from functools import partial
 from importlib import resources
 from typing import Annotated, Any, NamedTuple
 
@@ -28,7 +29,8 @@ BANDS_FILE = "signal/data/embedding_bands.yaml"
 BANDS: Mapping[str, tuple[float, float]] = load_yaml(
     resources.files("senselab").joinpath(BANDS_FILE), "embedding_bands.yaml"
 )["bands"]
-"""The `band` of each space for which one was measured."""
+"""The `band` of each space for which one was measured. The first one makes `band` optional for every space, so one
+without a value is then refused only in the worker, after its embeddings were computed."""
 
 NO_BAND = (
     "set the param `band`, two cosine similarities with the smaller first, such as band=(0.4, 0.6): the page of "
@@ -43,9 +45,9 @@ BLOCK = 1024  # invariant: the rows multiplied at a time; the result is the same
 Cosine = Annotated[float, Field(ge=-1, le=1)]
 
 
-def _require_band(schema: dict[str, Any]) -> None:
-    """State `band` as required while no space has a packaged one; the params refuse a call without it."""
-    if not BANDS:
+def _require_band(bands: Mapping[str, tuple[float, float]], schema: dict[str, Any]) -> None:
+    """State `band` as required in `schema` while `bands` is empty; the params refuse a call without it."""
+    if not bands:
         band = schema["properties"]["band"]
         del band["default"]
         band.update(band.pop("anyOf")[0])
@@ -55,7 +57,7 @@ def _require_band(schema: dict[str, Any]) -> None:
 class GroupEmbeddingsParams(TaskParams):
     """Params of `signal.group_embeddings`: the `band`, the smallest group, and how much is clustered and listed."""
 
-    model_config = ConfigDict(json_schema_extra=_require_band)
+    model_config = ConfigDict(json_schema_extra=partial(_require_band, BANDS))
 
     band: tuple[Cosine, Cosine] | None = Field(
         default=None,
