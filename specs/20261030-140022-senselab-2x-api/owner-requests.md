@@ -166,3 +166,6 @@ be a future enhancement. the voice dataset is bids-like."
 - On the public roadmap (#787): "you should always do that so some other agent can take over". So the roadmap and its
   handover comment (State, Next steps, Open questions, Links) are updated after each merge, without asking.
 - On #989, usage reports in 1.x off by default: "yes" to the merge into `alpha`. Merged on this day.
+- On the sorted list of 33 faults: "yes" to applying it. Nine move to after the first release (#838, #845, #853, #858,
+  #863, #869, #878, #881, #916); fourteen get the smallest check (scope written on each issue); ten are fixed. Moving
+  #863 changes the earlier line that 2.x must not be slower than 1.x, for very short texts.
