@@ -1,0 +1,432 @@
+"""What the `text`, `labels`, `metrics`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
+
+from senselab._api.information.types import About, Output, PipelineAbout
+
+_METRIC_ONLY = "The only backend: the standard computation, no model."
+_NS = "`start_ns`/`end_ns`, integer nanoseconds"
+_AGREEMENT_COLUMNS = {"numpy-asr-agreement": "senselab.metrics.tasks._agreement:MEASURES"}
+_FRAMES = "senselab.video.tasks.frame_metrics.pyav"
+
+
+def _metric(measures: str, units: str) -> dict[str, Output]:
+    return {"metric": Output(measures=measures, units=units, resolution="One number per comparison.")}
+
+
+_AGREEMENT = (
+    "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits "
+    "over the longer count (`inter_system_disagreement`) and the primary's word confidences"
+)
+
+
+def _agreed(over: str, resolution: str) -> Output:
+    return Output(
+        measures=f"{_AGREEMENT}, {over}.",
+        units=f"{_NS} of what was measured; word counts, ratios and probabilities.",
+        resolution=resolution,
+        columns=_AGREEMENT_COLUMNS,
+    )
+
+
+_ROUGH = (
+    "Times are rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can "
+    "be made up. Portrait video failed at every size measured: most times were wrong by more than a second, and in "
+    "the larger sizes events were made up. In the one real video measured, with 10 events whose annotated times may "
+    "be up to a second off, most events had a start or an end more than a second from the annotation at every size "
+    "([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter against the video."
+)
+_DRIFT = (
+    "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
+    "few seconds; the packaged rate and window length were not measured for this."
+)
+_REDUCE = 'Reduce a larger video first with `sl.video.standardize(video, profile="transient", resolution=640)`.'
+
+ABOUT: dict[str, About] = {
+    "text.pii_spans": About(
+        questions=("private-information",),
+        outputs={
+            "spans": Output(
+                measures="The stretches of a text that identify a person (names, places, dates, contact details, ID "
+                "numbers, organizations, rare conditions), each with its category and a score.",
+                units="Character offsets into the text; categories such as PERSON or LOCATION.",
+                resolution="Character-exact.",
+            )
+        },
+        use="Finding identifiers in transcripts before sharing them, and choosing what `audio.redact` removes.",
+        limits=(
+            "A language model finds most but not all identifiers; review before releasing data.",
+            "The packaged guidance is written for English and for the speech tasks it names.",
+            "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
+        ),
+        backends={
+            "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
+            "transformers": "The same model through transformers, without a server.",
+        },
+    ),
+    "labels.membership": About(
+        questions=("emotion-and-affect", "recording-quality"),
+        outputs={
+            "labels": Output(
+                measures="The top labels of each window, from a classifier's scores.",
+                units="Labels with the classifier's scores: shares or sigmoid scores from 0 to 1, or "
+                "unbounded logits where the classifier gives those.",
+                resolution="One row per kept label per window.",
+            )
+        },
+        use="Turning per-label scores into a readable list of what was detected where.",
+        limits=("Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",),
+        backends={"numpy": "The only backend: no model."},
+    ),
+    "metrics.wer": About(
+        questions=("evaluating-models", "what-was-said"),
+        outputs=_metric(
+            "Word error rate: substituted, deleted and inserted words over the reference's words.",
+            "A fraction; 0 is perfect, and it can exceed 1.",
+        ),
+        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
+        limits=('The default normalizer is English; use `normalise="none"` for other languages.',),
+        backends={"numpy-wer": _METRIC_ONLY},
+    ),
+    "metrics.asr_agreement": About(
+        questions=("what-was-said", "evaluating-models"),
+        outputs={
+            "recording": _agreed("over the whole recording", "One row per recording."),
+            "by_span": _agreed("over the words of each span you give, such as a speaker turn", "One row per span."),
+        },
+        use="Finding the recordings or turns where two recognizers disagree, to check by hand, without a reference "
+        "transcript.",
+        limits=(
+            "Agreement is not accuracy: no column is an error rate of either transcript, and the predicted error rate "
+            "(`estimate`) is always absent.",
+            "Measuring by span needs word times in both transcripts, and words are not split by speaker.",
+            "The default hesitation words and low-confidence threshold come from senselab 1.x and are not fitted or "
+            "checked on any 2.x recognizer.",
+        ),
+        backends={"numpy-asr-agreement": "The only backend: word edit distance, no model."},
+    ),
+    "metrics.der": About(
+        questions=("evaluating-models", "who-is-speaking-and-when"),
+        outputs=_metric(
+            "Diarization error rate: missed speech, false alarm and speaker confusion over the "
+            "reference's speech time.",
+            "A fraction; 0 is perfect.",
+        ),
+        use="Checking diarization on hand-labeled turns from your recordings.",
+        limits=("A forgiveness collar around boundaries changes the result; report the one used.",),
+        backends={"numpy-der": _METRIC_ONLY},
+    ),
+    "metrics.eer": About(
+        questions=("evaluating-models", "who-is-speaking-and-when"),
+        outputs=_metric(
+            "Equal error rate of same-speaker and different-speaker trials scored by cosine.",
+            "A fraction; 0 is perfect.",
+        ),
+        use="Checking a speaker model, or a threshold for `audio.speaker_similarity`, on your data.",
+        limits=("Needs both same-speaker and different-speaker trials.",),
+        backends={"numpy-eer": _METRIC_ONLY},
+    ),
+    "metrics.span_f1": About(
+        questions=("evaluating-models", "private-information"),
+        outputs=_metric("Exact-match F1 of found text spans against reference spans.", "A fraction; 1 is perfect."),
+        use="Checking identifier detection against a hand-marked sample.",
+        limits=("Only exact matches count; a span off by one character is a miss.",),
+        backends={"numpy-span-f1": _METRIC_ONLY},
+    ),
+    "metrics.interval_detection": About(
+        questions=("evaluating-models",),
+        outputs=_metric(
+            "Detection of intervals against reference intervals by temporal overlap.",
+            "A fraction (precision, recall, F1 or average precision).",
+        ),
+        use="Checking event or segment detectors against hand-marked intervals.",
+        limits=("Results depend on the overlap threshold; report it.",),
+        backends={"numpy-interval-detection": _METRIC_ONLY},
+    ),
+    "metrics.event_detection": About(
+        questions=("evaluating-models", "events-in-video"),
+        outputs=_metric(
+            "Detection of point events against reference events within a time tolerance.",
+            "A fraction (precision, recall or F1).",
+        ),
+        use="Checking peak or event detectors against hand-marked times.",
+        limits=("Results depend on the tolerance; report it.",),
+        backends={"numpy-event-detection": _METRIC_ONLY},
+    ),
+    "metrics.resample_error": About(
+        questions=("evaluating-models",),
+        outputs=_metric("Relative RMS error of a resampled series against its reference.", "A fraction."),
+        use="Checking a resampling chain.",
+        limits=("Both series must have the same rate and length.",),
+        backends={"numpy-resample-error": _METRIC_ONLY},
+    ),
+    "multimodal.demux": About(
+        questions=("events-in-video",),
+        outputs={
+            "audio": Output(
+                measures="The soundtrack of a video.",
+                units="Audio samples at the stream's own rate and channels.",
+                resolution="Sample by sample, on the video's timeline: a time in the audio is that time in the video.",
+            )
+        },
+        use="Analyzing the speech in video recordings with the audio tasks.",
+        limits=("A video with no audio stream gives an `Absent` audio, marked with its cause.",),
+        backends={"pyav": "The only backend: PyAV, in its own environment."},
+    ),
+    "video.standardize": About(
+        questions=("events-in-video",),
+        outputs={
+            "video": Output(
+                measures="A copy of the video in one standard format (H.264 and AAC in MP4) that every tool can seek "
+                "in, with its original timing.",
+                units="A video file.",
+                resolution="Frame by frame, the input's timestamps.",
+            )
+        },
+        use="Making videos from many phones and cameras readable the same way before analysis.",
+        limits=("Re-encoding loses some image quality; analyze the original when that matters.",),
+        backends={
+            "libx264": "Encodes on the CPU, the default.",
+            "nvenc": "Encodes on an NVIDIA GPU, faster for many videos.",
+        },
+    ),
+    "video.localize_events": About(
+        questions=("events-in-video",),
+        outputs={
+            "segments": Output(
+                measures="When each event of a label set you give occurs in a clip, as a video-language model "
+                "answers from its frames and sound: one interval per event.",
+                units="`start_ns`/`end_ns`, integer nanoseconds from the clip's start; your labels.",
+                resolution="The coarser of the model's frame grid at `fps` and `reply_resolution_s`; recorded on the "
+                "output.",
+            ),
+            "points": Output(
+                measures="The instants of the labels you declare as points, such as an onset.",
+                units="`time_ns`, integer nanoseconds from the clip's start; your labels.",
+                resolution="As `segments`.",
+            ),
+        },
+        use="Annotating behavior in video with a label set written for the study, as a first pass for review.",
+        limits=(
+            "The answers come from a language model: they are not validated measurements, and can miss or invent "
+            "events; check them against human annotation before use.",
+            "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
+            "pipeline does this).",
+            "Needs a GPU served by vLLM.",
+            _ROUGH,
+            _REDUCE,
+            _DRIFT,
+        ),
+        backends={"vllm": "Qwen3-Omni 30B served by vLLM, in its own environment; the only backend."},
+    ),
+    "text.classify": About(
+        questions=("emotion-and-affect",),
+        outputs={
+            "scores": Output(
+                measures="A probability for each of the model's labels (sentiment or emotion) over the text, summing "
+                "to one.",
+                units="Probabilities from 0 to 1; `start`/`end` are character offsets into the text.",
+                resolution="One row per label for the text scored.",
+            ),
+            "windows": Output(
+                measures="The same probabilities for each window of a long text.",
+                units="As `scores`.",
+                resolution="One row per window and label; a window is at most the text the model reads at once.",
+            ),
+        },
+        use="Scoring the sentiment or emotion expressed in the words of a transcript.",
+        limits=(
+            "Scores the words only, not how they sound.",
+            "The default model gives sentiment; for emotion, pick `j-hartmann/emotion-english-distilroberta-base`, "
+            "which states no license.",
+            "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
+            'first alone with `long_text="truncate"`.',
+            "A model whose labels do not exclude each other is refused.",
+        ),
+        backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
+    ),
+    "text.valence": About(
+        questions=("emotion-and-affect",),
+        outputs={
+            "valence": Output(
+                measures="The positive score less the negative score of each scored span of a text.",
+                units="From -1 to 1; `start`/`end` are character offsets into the text.",
+                resolution="One row per span of the scores given.",
+            )
+        },
+        use="One signed number per transcript, or per window of it, from `text.classify` sentiment scores.",
+        limits=(
+            "Other labels, such as neutral, do not enter the number.",
+            "Every span needs both labels; with an emotion model, name them in `positive` and `negative`.",
+        ),
+        backends={"numpy": "The only backend: a subtraction, no model."},
+    ),
+    "video.sample_frames": About(
+        questions=("events-in-video", "preparing-recordings"),
+        outputs={
+            "frames": Output(
+                measures="The still frames chosen: one at each scene cut and one per interval between them, with the "
+                "color-histogram distance to the frame compared before it.",
+                units=f"{_NS} on the video's clock; the distance from 0 to 1.",
+                resolution="Frame by frame: each row runs from its frame to the next.",
+                columns={"pyav": "senselab.video.tasks.sample_frames.pyav:COLUMNS"},
+            )
+        },
+        use="Choosing which frames of a long recording to cut out and describe.",
+        limits=(
+            "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been "
+            "checked on recorded calls.",
+            "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
+        ),
+        backends={"pyav": "The only backend: PyAV, in its own environment."},
+    ),
+    "video.frame_metrics": About(
+        questions=("recording-quality", "events-in-video"),
+        outputs={
+            "measures": Output(
+                measures="Light, contrast, sharpness, color, dark area and letterbox or pillarbox bars of each frame.",
+                units=f"{_NS} on the video's clock; the columns are unitless.",
+                resolution="One row per frame taken: every frame, or at the `fps` given.",
+                columns={"pyav": f"{_FRAMES}:COLUMNS"},
+            ),
+            "tiles": Output(
+                measures="For each participant tile you give, its dark area and whether its camera is off.",
+                units=f"{_NS} on the video's clock; a fraction, and 1 or 0.",
+                resolution="One row per frame and tile.",
+                columns={"pyav": f"{_FRAMES}:TILE_COLUMNS"},
+            ),
+        },
+        use="Screening video recordings for dark, blurred or camera-off stretches.",
+        limits=(
+            "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
+            "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
+            "Tiles are not detected: without boxes you give, `tiles` is absent.",
+        ),
+        backends={"pyav": "The only backend: PyAV, in its own environment; no model."},
+    ),
+    "video.describe_scene": About(
+        questions=("events-in-video", "recording-quality"),
+        outputs={
+            "scene": Output(
+                measures="The visible environment of one frame of a recorded call: number of tiles, cameras on and "
+                "people visible, layout, and whether other people or distractions are seen.",
+                units=f"{_NS} on the video's clock; counts, and flags of 1 or 0.",
+                resolution="One row for the one frame described.",
+            ),
+            "tiles": Output(
+                measures="Per participant tile: camera on, people visible, setting, background, lighting, head "
+                "framing and distractions.",
+                units=f"{_NS} on the video's clock; counts, and flags of 1 or 0.",
+                resolution="One row per tile of the frame.",
+            ),
+            "notes": Output(
+                measures="The model's one-sentence remark about the frame.",
+                units="Text.",
+                resolution="One per frame.",
+            ),
+        },
+        use="Coding the recording environment of many video calls, one chosen frame at a time.",
+        limits=(
+            "The values are a language model's judgment and carry no confidence; check them against your own coding.",
+            "Only the first frame of the clip given is described.",
+            "One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind of card; its "
+            "backend param `deterministic: false` gives that up for speed and memory. `vllm`, Apple silicon and a CPU "
+            "promise no repeatable answer.",
+            "A frame with no valid reply is absent in every output, never filled in.",
+            "The remark may describe a person; `notes=False` leaves it out.",
+        ),
+        backends={
+            "transformers": "Qwen3-VL 4B through transformers, on a GPU, Apple silicon or a CPU.",
+            "vllm": "The same model served by vLLM on an NVIDIA GPU, its replies held to the expected shape.",
+        },
+    ),
+    "video.embeddings": About(
+        questions=("events-in-video",),
+        outputs={
+            "embedding": Output(
+                measures="A vector that places one video clip in the model's space: clips with similar content and "
+                "motion are close.",
+                units="None; compare vectors by cosine similarity.",
+                resolution="One vector per clip (64 frames for V-JEPA 2).",
+            )
+        },
+        use="Clustering, searching or classifying video clips, and features for models of behavior.",
+        limits=(
+            "Each clip must be the model's length; window and crop a longer video first.",
+            "A clip with too few frames, as a gap in its frame times leaves, is absent.",
+        ),
+        backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
+    ),
+}
+"""What each of these tasks tells you, by task name."""
+
+PIPELINES: dict[str, PipelineAbout] = {
+    "speech_pii": PipelineAbout(
+        questions=("private-information", "what-was-said"),
+        need="Share video or audio recordings of speech with the identifying words removed.",
+        outputs={
+            "audio": Output(
+                measures="The soundtrack with identifying words masked.",
+                units="Audio samples.",
+                resolution="Sample by sample.",
+            ),
+            "masked": Output(
+                measures="Where the soundtrack was masked, by category.",
+                units="`start_ns`/`end_ns`, integer nanoseconds.",
+                resolution="Sample-exact.",
+            ),
+            "spans": Output(
+                measures="The identifying spans of the transcript.",
+                units="Character offsets.",
+                resolution="Character-exact.",
+            ),
+            "transcript": Output(
+                measures="What was said, word by word on the video's timeline.",
+                units="Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds.",
+                resolution="The aligner's grid.",
+            ),
+        },
+        steps="Takes the soundtrack of each video, transcribes it, places every word in time, finds the words "
+        "that identify a person, and silences them. Needs a GPU for the identifier model.",
+    ),
+    "localize_events": PipelineAbout(
+        questions=("events-in-video",),
+        need="Find when the events of a label set written for the study happen across a whole video.",
+        steps="Standardizes the video, takes its soundtrack, cuts the video into overlapping windows, asks the "
+        "video-language model for the events in each window, and joins the answers on the video's timeline.",
+        limits=(
+            "The answers come from a language model: check them against human annotation before use.",
+            _ROUGH,
+            "The pipeline keeps the source size: its `Standardize` step gets no `resolution`, and its config cannot "
+            "set one. " + _REDUCE,
+            _DRIFT,
+        ),
+        outputs={
+            "segments": Output(
+                measures="When each labeled event occurs over the whole video.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
+                resolution="As `video.localize_events`.",
+            ),
+            "points": Output(
+                measures="The instants of the labels declared as points; instants of one label at most `gap_s` "
+                "apart become one, at the first.",
+                units="`time_ns`, integer nanoseconds on the video's clock.",
+                resolution="As `video.localize_events`.",
+            ),
+        },
+    ),
+    "voice_activity": PipelineAbout(
+        questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),
+        need="Find where anyone is speaking in a recording, for talk time or to cut out silence.",
+        outputs={
+            "voice": Output(
+                measures="Where any voice is present: the union of all speaker turns.",
+                units="`start_ns`/`end_ns`, integer nanoseconds.",
+                resolution="The diarization model's grid.",
+            ),
+        },
+        steps="Diarizes each recording and merges every speaker's turns into one track of voice.",
+        limits=(
+            "Takes mono 16 kHz audio and converts nothing itself; convert other recordings first, as the example does.",
+        ),
+    ),
+}
+"""What each packaged pipeline is for, by module name."""

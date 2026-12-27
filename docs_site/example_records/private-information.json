@@ -1,0 +1,37 @@
+{
+    "question": "private-information",
+    "example": "docs_site/examples/private-information.py",
+    "example_sha256": "489b6087fd393a110c6bd48e9d4fd77d13460a3b4860b911253ef03d55006711",
+    "runs_on": "gpu",
+    "returncode": 0,
+    "stdout": "DATE_TIME  14 May 2026\nPERSON     Jordan Ellison\nDATE_TIME  03/04/1982\nPERSON     Casey Ellison\nCONTACT    617-555-0142\nCONTACT    jordan.ellison@example.com\nLOCATION   42 Maple Lane, Springfield\nLOCATION   01105\nID         MRN-0048213\nPERSON     Priya Raman\n{\n  \"entities\": [\n    {\n      \"label\": \"DATE\",\n      \"text\": \"14 May 2026\",\n      \"start\": 13,\n      \"end\": 24\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Jordan Ellison\",\n      \"start\": 26,\n      \"end\": 40\n    },\n    {\n      \"label\": \"DATE_OF_BIRTH\",\n      \"text\": \"03/04/1982\",\n      \"start\": 46,\n      \"end\": 56\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Casey Ellison\",\n      \"start\": 101,\n      \"end\": 114\n    },\n    {\n      \"label\": \"PHONE\",\n      \"text\": \"617-555-0142\",\n      \"start\": 125,\n      \"end\": 137\n    },\n    {\n      \"label\": \"EMAIL\",\n      \"text\": \"jordan.ellison@example.com\",\n      \"start\": 139,\n      \"end\": 165\n    },\n    {\n      \"label\": \"ADDRESS\",\n      \"text\": \"42 Maple Lane, Springfield, MA 01105\",\n      \"start\": 176,\n      \"end\": 212\n    },\n    {\n      \"label\": \"ID\",\n      \"text\": \"MRN-0048213\",\n      \"start\": 236,\n      \"end\": 247\n    },\n    {\n      \"label\": \"NAME\",\n      \"text\": \"Priya Raman\",\n      \"start\": 265,\n      \"end\": 276\n    }\n  ]\n}\n\n",
+    "stderr_tail": "",
+    "calls": [
+        {
+            "task": "text.pii_spans",
+            "version": "1",
+            "backend": "vllm",
+            "backend_version": "1",
+            "device": "cuda",
+            "env_lock": "2964db41cc32f89a975630f6dc748583a6fc8677d41ab252281698cddab5df8a",
+            "model": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d",
+            "model_given": false,
+            "reused": null
+        }
+    ],
+    "started": "2026-12-26T18:16:27+00:00",
+    "seconds": 134.8,
+    "senselab_commit": "c9eeb866ea1334b1814fcba734077cc2deb4901f",
+    "source_commit": "c9eeb866ea1334b1814fcba734077cc2deb4901f",
+    "dirty": false,
+    "dataset": {
+        "repo": "sensein/senselab-examples",
+        "revision": "427e01a65937e8b0996a038afb9178a8ea3b8332"
+    },
+    "platform": {
+        "system": "Linux",
+        "machine": "x86_64",
+        "python": "3.13.14"
+    },
+    "ci_run": null
+}

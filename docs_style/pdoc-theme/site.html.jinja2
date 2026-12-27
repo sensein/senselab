@@ -1,0 +1,30 @@
+{% extends "frame.html.jinja2" %}
+{% block title %}{{ title }} - senselab{% endblock %}
+{% block head %}<link rel="alternate" type="text/markdown" href="{{ markdown }}">{% endblock %}
+{% block nav %}
+    <a class="site-home" href="{{ up }}index.html">senselab</a>
+    <h2>Guide</h2>
+    <ul>
+        {% for name, path in guides %}
+            <li><a href="{{ up }}{{ path }}"{% if path == current %} class="current"{% endif %}>{{ name }}</a></li>
+        {% endfor %}
+    </ul>
+    <h2>Reference</h2>
+    <ul>
+        {% for name, path in references %}<li><a href="{{ up }}{{ path }}">{{ name }}</a></li>{% endfor %}
+    </ul>
+    <h2>For machines</h2>
+    <ul>
+        {% for name, path in machine %}<li><a href="{{ up }}{{ path }}">{{ name }}</a></li>{% endfor %}
+        <li><a href="{{ markdown }}">This page as markdown</a></li>
+    </ul>
+    {% if toc %}
+        <h2>On this page</h2>
+        {{ toc | safe }}
+    {% endif %}
+{% endblock %}
+{% block content %}
+    <main class="pdoc site-page">
+        {{ body | safe }}
+    </main>
+{% endblock %}

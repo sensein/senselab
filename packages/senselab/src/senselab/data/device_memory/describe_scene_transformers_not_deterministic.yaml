@@ -1,0 +1,4 @@
+format: device-memory@1.0
+# As describe_scene_transformers.yaml, with the backend param `deterministic` false.
+# Derivation: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+device_memory_bytes: 10100000000

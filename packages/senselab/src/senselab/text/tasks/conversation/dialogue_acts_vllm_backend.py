@@ -12,7 +12,7 @@ class VllmParams(BackendParams):
     """Params of the backend `vllm`: how much of the conversation one request holds."""
 
     utterances_per_request: int = Field(
-        default=ACT_SETTINGS["utterances_per_request"], ge=1, description="Utterances labelled in one request."
+        default=ACT_SETTINGS["utterances_per_request"], ge=1, description="Utterances labeled in one request."
     )
     context_utterances: int = Field(
         default=ACT_SETTINGS["context_utterances"], ge=0, description="Earlier utterances shown before them."

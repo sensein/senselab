@@ -28,6 +28,9 @@ import senselab
 from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
+from senselab.evaluation.resampling import rare_failures
+from senselab.evaluation.results import AGREEMENT_CAVEAT, DisagreementRow, Estimate, ItemRow, PairRow, ScoreRow
+from senselab.evaluation.tools import ToolRow
 from senselab.reference import _api
 from senselab.reference._render import BADGES, _require_root, exit_checks, table
 
@@ -77,13 +80,111 @@ Fields: {_api.field_names(InputManifest)}.
 """
 
 
-def evaluation_page() -> str:
-    """Return the evaluation reference: the table, the split check and the classification report."""
-    return f"""{BADGES["2x"]}
+def _comparison_text() -> str:
+    """Return the reference of `compare`, its settings and its result."""
+    rows = "\n".join(
+        f"### `{row.__name__}`\n\n{_api.doc(row)}\n\nFields: {_api.field_names(row)}.\n"
+        for row in (ScoreRow, Estimate, PairRow, DisagreementRow, ItemRow, ToolRow)
+    )
+    settings = evaluation.Resampling()
+    return f"""## Comparing tools
 
-`senselab.evaluation` judges predictions made anywhere, from a table with a row per item.
+How well a tool does what it says changes with the recordings. `senselab.evaluation.compare` runs several tools on your
+own recordings and says how each did, how sure that is, and what became of every recording.
 
-## The table
+```python
+import senselab as sl
+
+recordings = sl.Dataset.from_records(
+    {{"id": name, "entities": {{"speaker": speaker}}, "inputs": {{"audio": path}}}} for name, speaker, path in my_files
+)
+result = sl.evaluation.compare(
+    {{
+        "whisper": sl.audio.SpeechToText(),  # a packaged task
+        "mine": my_function,                 # called with the path of each recording; returns its text
+        "vendor": {{"rec-01": "good morning"}},  # outputs you already have, by record id
+    }},
+    recordings,
+    metric=sl.metrics.Wer(),
+    references={{"rec-01": "good morning", "rec-02": "how are you"}},
+    group="speaker",
+)
+print(result)
+result.to_frame("disagreements")  # the recordings to listen to first
+```
+
+Without `references` the tools are compared with each other only. {AGREEMENT_CAVEAT}
+
+`group` names the person of each recording. An interval says how far the value could move with other people, so without
+`group` there is none; if every recording is of a different person, say `group=sl.evaluation.ONE_RECORDING_EACH`.
+There is none either for fewer than {settings.min_groups} people, or when fewer than {settings.min_differing} of them
+have another value than the rest.
+
+An interval cannot know of people who are not in your data. {rare_failures()}
+That was measured with small errors on everybody else, for a tool's value and for its difference from a tool that does
+not fail on those people. Look at `largest group` in the print: it is the part of a tool's errors (of its correct finds,
+for a metric such as F1), or of the difference between two tools, that one person makes.
+
+A function is called with the recording's inputs: one in place, several by name. When its arguments have other names,
+say which input each reads: `sl.evaluation.Tool(my_function, bind={{"path": "audio"}})`. It runs in your own process,
+one recording at a time, on a copy of the inputs. A tool that fails on a recording, or that this host cannot run, is
+counted beside its value and does not stop the others. A function that never returns cannot be stopped from outside:
+give it a time limit of its own, or press Ctrl-C, which ends the comparison.
+
+A failed recording is left out of a tool's value, so values over different recordings cannot be compared. To compare two
+tools, read their row in `differences`, which is over the recordings both scored. `shared` is over those all the tools
+scored, and one tool that fails often leaves few of them. To count a failure as an empty output instead, wrap the tool:
+
+```python
+def strict(audio):
+    with contextlib.suppress(Exception): return my_function(audio)
+    return ""
+```
+
+What a metric does not show is for you to look at. `Wer` divides by the words of the reference, so it has no value for a
+recording where nobody speaks: words a tool invents on silence are not in it.
+
+The print shows the types of errors, not their messages, which can hold paths or text; those are in `items`. The outputs
+are in `outputs`. When the metric is a task, the references and outputs it read are also written as plain text under
+`runs/<hash>/private/` in the senselab cache, in a directory only you can open, whatever `store` is set to.
+
+The time in `tools` is that of computing, without loading a task's model, and depends on how many recordings were
+computed at once. It is not a speed test.
+
+{_api.entry("senselab.evaluation.compare", evaluation.compare)}
+### `CompareSettings`
+
+{_api.doc(evaluation.CompareSettings)}
+
+By default nothing is bound, `port` is the one output the metric can take, and `between_tools` is on without
+`references` and off with them.
+
+### `Resampling`
+
+{_api.doc(evaluation.Resampling)}
+
+Defaults: {", ".join(f"`{name}` {value}" for name, value in settings)}.
+
+### `ONE_RECORDING_EACH`
+
+Given as `group`: every recording is of a different person.
+
+### `Tool`
+
+{_api.doc(evaluation.Tool)}
+
+### `Comparison`
+
+{_api.doc(evaluation.Comparison)}
+
+{_api.members(evaluation.Comparison, ("to_dict", "to_frame"))}
+{rows}
+"""
+
+
+def _predictions_text() -> str:
+    """Return the reference of the table, the split check and the classification report."""
+    return f"""## The table
 
 ### `Table`
 
@@ -121,6 +222,17 @@ def evaluation_page() -> str:
 
 {_api.doc(evaluation.LabelScore)}
 """
+
+
+def evaluation_page() -> str:
+    """Return the evaluation reference: comparing tools, then tables of predictions."""
+    return f"""{BADGES["2x"]}
+
+`senselab.evaluation.compare` compares tools on your own recordings. `Table`, `Splits` and `classification_report` judge
+predictions made anywhere.
+
+{_comparison_text()}
+{_predictions_text()}"""
 
 
 def runs_page() -> str:
@@ -308,7 +420,7 @@ def profiles_page() -> str:
     ]
     return f"""{BADGES["2x"]}
 
-An execution profile (`execution-profile@8`) says where and how a plan runs: devices, resource classes, the substrate
+An execution profile (`execution-profile@9`) says where and how a plan runs: devices, resource classes, the substrate
 that starts workers, the pool, calibration, leases and fault budgets. It is recorded with each result and never
 reaches a key, so a plan has one hash under every profile. The packaged profiles are
 {", ".join(f"`{p}`" for p in packaged_profiles())}. `ExecutionProfile.load(name_or_path)` reads one; a mapping or file

@@ -7,24 +7,14 @@ from pathlib import Path
 
 import pytest
 from senselab._api.describe import describe
-from senselab.reference import _api, _render, _specs
+from senselab.evaluation.resampling import rare_failures
+from senselab.reference import _api, _render, _site, _specs
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.profiles import ExecutionProfile
 
 import senselab
 
-PAGES = (
-    "tasks",
-    "models",
-    "datasets",
-    "status",
-    "plans",
-    "runs",
-    "evaluation",
-    "executors",
-    "profiles",
-    "librispeech_example",
-)
+PAGES = ("models", "datasets", "status", "plans", "runs", "evaluation", "executors", "profiles", "librispeech_example")
 
 
 def _tasks() -> list[str]:
@@ -130,8 +120,8 @@ def test_task_state_follows_the_ledger_and_the_registry() -> None:
 @pytest.mark.logic
 def test_backend_table_states_each_backends_supports() -> None:
     """The backend table's Supports column names each declared value, or `every value` for a backend with none."""
-    assert _render._supports({}) == "every value"
-    assert _render._supports({"layers": ["output"], "w": [1, 3]}) == "`layers`: 'output'; `w`: 1, 3"
+    assert _site._supports({}) == "every value"
+    assert _site._supports({"layers": ["output"], "w": [1, 3]}) == "`layers`: 'output'; `w`: 1, 3"
 
 
 @pytest.mark.contract
@@ -151,17 +141,6 @@ def test_each_page_module_documents_itself_with_its_badge(page: str) -> None:
 
 
 @pytest.mark.contract
-def test_tasks_page_has_a_section_per_declared_task_and_every_default_model() -> None:
-    """Tasks page has a section per declared task and every default model."""
-    page = _render.tasks_page()
-    for name in _tasks():
-        assert f"### `{name}`" in page
-    for name in _tasks():
-        default = describe(name)["default_model"]
-        assert default is None or default in page
-
-
-@pytest.mark.contract
 def test_models_page_lists_the_whole_catalogue_by_revision() -> None:
     """Models page lists the whole catalogue by revision."""
     page = _render.models_page()
@@ -175,6 +154,13 @@ def test_evaluation_page_has_an_entry_for_every_exported_name() -> None:
     """Nothing `senselab.evaluation` exports is missing from the page."""
     page = importlib.import_module("senselab.reference.evaluation").__doc__ or ""
     assert not [name for name in senselab.evaluation.__all__ if not re.search(rf"^#+ `.*\b{name}\b.*`$", page, re.M)]
+
+
+@pytest.mark.contract
+def test_evaluation_page_gives_the_limit_of_an_interval_as_a_comparison_does() -> None:
+    """The page and the note of a comparison are one sentence."""
+    page = importlib.import_module("senselab.reference.evaluation").__doc__ or ""
+    assert rare_failures() in " ".join(page.split())
 
 
 @pytest.mark.contract

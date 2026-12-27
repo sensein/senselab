@@ -52,7 +52,7 @@ local: a laptop starts its pool workers as processes on itself. commands: none, 
 
 ### laptop.pool
 
-quantum_items 100 and quantum_s 300 are ceilings: `size` derives each unit's quantum from its measure (sizing.load_share) and holds it to at most a hundred jobs and to the jobs that fit in five minutes after the load (and in the class's time_s), and a pool worker stays on a class for at most that many jobs or seconds, so an older queue waits at most a ceiling quantum. Not measured: the fixed quantum the pool used before sizing; the ladder's per-item cost (Task 20 Step 4) shows whether a ceiling binds. poll_s 1 (route-B S1b): pydra's pool coordinator lists its queues and its workers look for work every poll_s, so it is the latency a local run adds per round; a second keeps a laptop run interactive at one directory listing a second, where the 1.x reproduce controller's 30 s, kept on slurm to spare its controller and file server, would add half a minute per round. A worker whose queues stay empty for idle_polls polls exits. Not measured. admit_threads 8 (Task 20R-7a-0 fix round): the threads that ask the result store which of a plan's jobs it would serve, one `admits` (one `context.json` read) per job. The reads are latency-bound, so a thread count bounds open files and not CPU. Measured on local SSD only: 6.9 ms for 1 job and 0.47 ms per job at 10^2 (empty store, 8 threads); not measured on a network file system, where the ORCD run (T20R-10) sets it. idle_polls 300 (route-B S1b fix round 1, owner ruling): a worker exits after this many polls of poll_s with nothing to claim, so a laptop's workers and their models stay resident for idle_polls × poll_s = 300 s after their last job. The window is what keeps a model loaded from one call to the next in a notebook or script (the process's default session, `default_session`); the ruling sets it at no less than five minutes, the pause between interactive calls a person makes while reading a result. The protocol's floor still holds: a worker must outlast one coordinator gap (one poll), one poll to see the new item and one of margin, so fewer than three would let it exit between a coordinator's reads. Since poll_s is one second here, the window is kept by this count and not by poll_s: lowering poll_s for latency shortens the window unless idle_polls rises with it. The cost of the window is one resident model per class for five minutes after a call, which a closing session ends at once. Not measured. cancel_check_s 0.05: the longest a waiting follower takes to notice a cancel, a human act, so a stated latency (a twentieth of a second is below what a person notices) and not a measurement; its cost is twenty wake-ups a second in the one follower thread of a run, only while it holds an open handle. event_poll_s 0.5: how often `Run.wait` reads the event log of a run another process drives; a stated latency for a person waiting, at one directory read per poll per waiter, which a group on a metadata-limited file system raises. None of the three depends on a resource's speed. execution-profile@6 (fix round 1) dropped first_poll_s, presence_refresh_s and segment_items, which only the deleted senselab pool read. no_progress_s (route-B S1b fix rounds 4 and 5): while a run has jobs in the pool, the driver fails it with `NoProgress` once, for this long, no outcome came back, no job was sent, no worker of a class its jobs wait on was ready or starting (a submitted Slurm worker job that `squeue` still lists counts as starting), and no claim lease of a ticket holding its jobs beat. It names the classes still waiting. Without it a run whose pool never starts a worker waits for ever: ORCD job 30013433 (the S1b GPU tier, a Slurm-substrate pool opened on the node's private /tmp) waited until the test's 700 s timeout ended the process, and the pool's start warnings were lost with it. A job that runs long does not count against the bound while its worker beats its claim, so the bound covers only the time nobody works on the run's jobs: before a worker is ready, or while it is starting. pydra breaks a class whose starts are refused once three have failed and 120 s have passed since the first (its `start_deadline_failures` and `start_deadline_s` defaults, pin `b98cb8a0`), which surfaces as `QueueHeld` naming the start error well inside this bound; the bound catches the silent paths: a pool that starts no worker, a job the pool dropped. start_deadline_s 120 and start_deadline_failures 3 (route-B S1c fix round 1): pydra's own defaults, passed to its `PoolSettings`. A failure is a refused start or a worker that left without a ready mark; a queued Slurm job, or any start still pending, is not one, so a slow queue never breaks a class. Three failures, with their backoff of poll_s · 2^(n-1) between them, separate a broken class from one transient refusal, and 120 s since the first keeps a brief outage (a scheduler restart, a filesystem hiccup) from breaking it; past both, the class's jobs are held with the latest error instead of waiting for `no_progress_s`. A run releases the holds of its plan's classes when it starts, so a break never outlives the run it was seen in. Not measured: a site whose scheduler refuses submissions for longer during routine restarts raises start_deadline_s; nothing here depends on one resource's speed. laptop 1800: a cold env build (10 to 20 minutes for an ASR env, the ORCD step-3 figure) plus the largest model load measured (163 s, `tier_budgets.json`) plus margin, the time before a local worker is ready with nobody yet working. Not measured as a stall.
+quantum_items 100 and quantum_s 300 are ceilings: `size` derives each unit's quantum from its measure (sizing.load_share) and holds it to at most a hundred jobs and to the jobs that fit in five minutes after the load (and in the class's time_s), and a pool worker stays on a class for at most that many jobs or seconds, so an older queue waits at most a ceiling quantum. Not measured: the fixed quantum the pool used before sizing; the ladder's per-item cost (Task 20 Step 4) shows whether a ceiling binds. poll_s 1 (route-B S1b): the longest wait between two polls of pydra's pool coordinator and of an idle worker, so it is the most a local run adds before a round after a pause; a second keeps a laptop run interactive at one directory listing a second, where the 1.x reproduce controller's 30 s, kept on slurm to spare its controller and file server, would add half a minute per round. first_poll_s 0.25 and poll_cost_factor 20 (#844): pydra's defaults. After progress (a ticket claimed and run, written, first seen claimed or settled, or a worker first seen ready) the waits between polls start at a quarter of a second and double up to poll_s, so a wait after progress is about as long as what it waits for and poll_s bounds only an idle one; a wait is at least twenty times the seconds the last poll spent listing, up to poll_s, which holds the listings (the queues' marks and claims, and the outcomes of each ticket that settled more jobs) to about 5 % of a process's time, or more where twenty times one poll's listings exceed poll_s; reading each job's outcome, once, comes on top. Measured on a cluster node, twenty 2 s calls one after the other at poll_s 30: median time from a call's end to its report 16.7 s before and 0.5 s after (ORCD job 34701783). A worker whose queues stay empty for idle_polls polls exits. Not measured. admit_threads 8 (Task 20R-7a-0 fix round): the threads that ask the result store which of a plan's jobs it would serve, one `admits` (one `context.json` read) per job. The reads are latency-bound, so a thread count bounds open files and not CPU. Measured on local SSD only: 6.9 ms for 1 job and 0.47 ms per job at 10^2 (empty store, 8 threads); not measured on a network file system, where the ORCD run (T20R-10) sets it. idle_polls 300 (route-B S1b fix round 1, owner ruling): a worker exits after this many polls of poll_s with nothing to claim, so a laptop's workers and their models stay resident for idle_polls × poll_s = 300 s after their last job. The window is what keeps a model loaded from one call to the next in a notebook or script (the process's default session, `default_session`); the ruling sets it at no less than five minutes, the pause between interactive calls a person makes while reading a result. The protocol's floor still holds: a worker must outlast one coordinator gap (one poll), one poll to see the new item and one of margin, so fewer than three would let it exit between a coordinator's reads. Since poll_s is one second here, the window is kept by this count and not by poll_s: lowering poll_s for latency shortens the window unless idle_polls rises with it. The cost of the window is one resident model per class for five minutes after a call, which a closing session ends at once. Not measured. cancel_check_s 0.05: the longest a waiting follower takes to notice a cancel, a human act, so a stated latency (a twentieth of a second is below what a person notices) and not a measurement; its cost is twenty wake-ups a second in the one follower thread of a run, only while it holds an open handle. event_poll_s 0.5: how often `Run.wait` reads the event log of a run another process drives; a stated latency for a person waiting, at one directory read per poll per waiter, which a group on a metadata-limited file system raises. None of the three depends on a resource's speed. execution-profile@6 (fix round 1) dropped first_poll_s, presence_refresh_s and segment_items, which only the deleted senselab pool read. no_progress_s (route-B S1b fix rounds 4 and 5): while a run has jobs in the pool, the driver fails it with `NoProgress` once, for this long, no outcome came back, no job was sent, no worker of a class its jobs wait on was ready or starting (a submitted Slurm worker job that `squeue` still lists counts as starting), and no claim lease of a ticket holding its jobs beat. It names the classes still waiting. Without it a run whose pool never starts a worker waits for ever: ORCD job 30013433 (the S1b GPU tier, a Slurm-substrate pool opened on the node's private /tmp) waited until the test's 700 s timeout ended the process, and the pool's start warnings were lost with it. A job that runs long does not count against the bound while its worker beats its claim, so the bound covers only the time nobody works on the run's jobs: before a worker is ready, or while it is starting. pydra breaks a class whose starts are refused once three have failed and 120 s have passed since the first (its `start_deadline_failures` and `start_deadline_s` defaults, pin `b98cb8a0`), which surfaces as `QueueHeld` naming the start error well inside this bound; the bound catches the silent paths: a pool that starts no worker, a job the pool dropped. start_deadline_s 120 and start_deadline_failures 3 (route-B S1c fix round 1): pydra's own defaults, passed to its `PoolSettings`. A failure is a refused start or a worker that left without a ready mark; a queued Slurm job, or any start still pending, is not one, so a slow queue never breaks a class. Three failures, with their backoff of poll_s · 2^(n-1) between them, separate a broken class from one transient refusal, and 120 s since the first keeps a brief outage (a scheduler restart, a filesystem hiccup) from breaking it; past both, the class's jobs are held with the latest error instead of waiting for `no_progress_s`. A run releases the holds of its plan's classes when it starts, so a break never outlives the run it was seen in. Not measured: a site whose scheduler refuses submissions for longer during routine restarts raises start_deadline_s; nothing here depends on one resource's speed. laptop 1800: a cold env build (10 to 20 minutes for an ASR env, the ORCD step-3 figure) plus the largest model load measured (163 s, `tier_budgets.json`) plus margin, the time before a local worker is ready with nobody yet working. Not measured as a stall.
 
 ### laptop.sizing
 
@@ -146,7 +146,7 @@ slurm: workers are Slurm jobs submitted per resource class. qos_cpu_cap null: th
 
 ### slurm.pool
 
-quantum_items 100 and quantum_s 300 are ceilings: `size` derives each unit's quantum from its measure (sizing.load_share) and holds it to at most a hundred jobs and to the jobs that fit in five minutes after the load (and in the class's time_s), and a pool worker stays on a class for at most that many jobs or seconds, so an older queue waits at most a ceiling quantum. Not measured: the fixed quantum the pool used before sizing; the ladder's per-item cost (Task 20 Step 4) shows whether a ceiling binds. poll_s 30: the 1.x reproduce controller's poll interval; a worker whose queues stay empty for idle_polls polls exits. admit_threads 8 (Task 20R-7a-0 fix round): the threads that ask the result store which of a plan's jobs it would serve, one `admits` (one `context.json` read) per job. The reads are latency-bound, so a thread count bounds open files and not CPU. Measured on local SSD only: 6.9 ms for 1 job and 0.47 ms per job at 10^2 (empty store, 8 threads); not measured on a network file system, where the ORCD run (T20R-10) sets it. idle_polls 3: a worker exits after this many polls of poll_s with nothing to claim. Derived from the protocol, not measured: a coordinator reads outcomes at most poll_s apart and enqueues the dependents after that read, so a worker that is to still be there for them outlasts one coordinator gap (one poll), one poll to see the new item and one of margin; fewer than two would let a worker exit between a coordinator's reads, and a group that wants workers to linger sets more. cancel_check_s 0.05: the longest a waiting follower takes to notice a cancel, a human act, so a stated latency (a twentieth of a second is below what a person notices) and not a measurement; its cost is twenty wake-ups a second in the one follower thread of a run, only while it holds an open handle. event_poll_s 0.5: how often `Run.wait` reads the event log of a run another process drives; a stated latency for a person waiting, at one directory read per poll per waiter, which a group on a metadata-limited file system raises. None of the three depends on a resource's speed. execution-profile@6 (fix round 1) dropped first_poll_s, presence_refresh_s and segment_items, which only the deleted senselab pool read. no_progress_s (route-B S1b fix rounds 4 and 5): while a run has jobs in the pool, the driver fails it with `NoProgress` once, for this long, no outcome came back, no job was sent, no worker of a class its jobs wait on was ready or starting (a submitted Slurm worker job that `squeue` still lists counts as starting), and no claim lease of a ticket holding its jobs beat. It names the classes still waiting. Without it a run whose pool never starts a worker waits for ever: ORCD job 30013433 (the S1b GPU tier, a Slurm-substrate pool opened on the node's private /tmp) waited until the test's 700 s timeout ended the process, and the pool's start warnings were lost with it. A job that runs long does not count against the bound while its worker beats its claim, so the bound covers only the time nobody works on the run's jobs: before a worker is ready, or while it is starting. pydra breaks a class whose starts are refused once three have failed and 120 s have passed since the first (its `start_deadline_failures` and `start_deadline_s` defaults, pin `b98cb8a0`), which surfaces as `QueueHeld` naming the start error well inside this bound; the bound catches the silent paths: a pool that starts no worker, a job the pool dropped. start_deadline_s 120 and start_deadline_failures 3 (route-B S1c fix round 1): pydra's own defaults, passed to its `PoolSettings`. A failure is a refused start or a worker that left without a ready mark; a queued Slurm job, or any start still pending, is not one, so a slow queue never breaks a class. Three failures, with their backoff of poll_s · 2^(n-1) between them, separate a broken class from one transient refusal, and 120 s since the first keeps a brief outage (a scheduler restart, a filesystem hiccup) from breaking it; past both, the class's jobs are held with the latest error instead of waiting for `no_progress_s`. A run releases the holds of its plan's classes when it starts, so a break never outlives the run it was seen in. Not measured: a site whose scheduler refuses submissions for longer during routine restarts raises start_deadline_s; nothing here depends on one resource's speed. slurm 2700: the laptop's 1800 plus pydra's start budget at poll_s 30 (about 930 s before six refused starts break a class), so a refused start surfaces as `QueueHeld` first. A queued worker job counts as starting, so the queue wait is not in it. A test tier that runs pool jobs under the 700 s `limits` budget sets 600 in its profile copy (`NO_PROGRESS_S`), which holds only when its envs are already built.
+quantum_items 100 and quantum_s 300 are ceilings: `size` derives each unit's quantum from its measure (sizing.load_share) and holds it to at most a hundred jobs and to the jobs that fit in five minutes after the load (and in the class's time_s), and a pool worker stays on a class for at most that many jobs or seconds, so an older queue waits at most a ceiling quantum. Not measured: the fixed quantum the pool used before sizing; the ladder's per-item cost (Task 20 Step 4) shows whether a ceiling binds. poll_s 30: the 1.x reproduce controller's poll interval; a worker whose queues stay empty for idle_polls polls exits. first_poll_s 0.25 and poll_cost_factor 20 (#844): pydra's defaults. After progress (a ticket claimed and run, written, first seen claimed or settled, or a worker first seen ready) the waits between polls start at a quarter of a second and double up to poll_s, so a wait after progress is about as long as what it waits for and poll_s bounds only an idle one; a wait is at least twenty times the seconds the last poll spent listing, up to poll_s, which holds the listings (the queues' marks and claims, and the outcomes of each ticket that settled more jobs) to about 5 % of a process's time, or more where twenty times one poll's listings exceed poll_s; reading each job's outcome, once, comes on top. Measured on a cluster node, twenty 2 s calls one after the other at poll_s 30: median time from a call's end to its report 16.7 s before and 0.5 s after (ORCD job 34701783). admit_threads 8 (Task 20R-7a-0 fix round): the threads that ask the result store which of a plan's jobs it would serve, one `admits` (one `context.json` read) per job. The reads are latency-bound, so a thread count bounds open files and not CPU. Measured on local SSD only: 6.9 ms for 1 job and 0.47 ms per job at 10^2 (empty store, 8 threads); not measured on a network file system, where the ORCD run (T20R-10) sets it. idle_polls 3: a worker exits after this many polls of poll_s with nothing to claim. Derived from the protocol, not measured: a coordinator reads outcomes at most poll_s apart and enqueues the dependents after that read, so a worker that is to still be there for them outlasts one coordinator gap (one poll), one poll to see the new item and one of margin; fewer than two would let a worker exit between a coordinator's reads, and a group that wants workers to linger sets more. cancel_check_s 0.05: the longest a waiting follower takes to notice a cancel, a human act, so a stated latency (a twentieth of a second is below what a person notices) and not a measurement; its cost is twenty wake-ups a second in the one follower thread of a run, only while it holds an open handle. event_poll_s 0.5: how often `Run.wait` reads the event log of a run another process drives; a stated latency for a person waiting, at one directory read per poll per waiter, which a group on a metadata-limited file system raises. None of the three depends on a resource's speed. execution-profile@6 (fix round 1) dropped first_poll_s, presence_refresh_s and segment_items, which only the deleted senselab pool read. no_progress_s (route-B S1b fix rounds 4 and 5): while a run has jobs in the pool, the driver fails it with `NoProgress` once, for this long, no outcome came back, no job was sent, no worker of a class its jobs wait on was ready or starting (a submitted Slurm worker job that `squeue` still lists counts as starting), and no claim lease of a ticket holding its jobs beat. It names the classes still waiting. Without it a run whose pool never starts a worker waits for ever: ORCD job 30013433 (the S1b GPU tier, a Slurm-substrate pool opened on the node's private /tmp) waited until the test's 700 s timeout ended the process, and the pool's start warnings were lost with it. A job that runs long does not count against the bound while its worker beats its claim, so the bound covers only the time nobody works on the run's jobs: before a worker is ready, or while it is starting. pydra breaks a class whose starts are refused once three have failed and 120 s have passed since the first (its `start_deadline_failures` and `start_deadline_s` defaults, pin `b98cb8a0`), which surfaces as `QueueHeld` naming the start error well inside this bound; the bound catches the silent paths: a pool that starts no worker, a job the pool dropped. start_deadline_s 120 and start_deadline_failures 3 (route-B S1c fix round 1): pydra's own defaults, passed to its `PoolSettings`. A failure is a refused start or a worker that left without a ready mark; a queued Slurm job, or any start still pending, is not one, so a slow queue never breaks a class. Three failures, with their backoff of poll_s · 2^(n-1) between them, separate a broken class from one transient refusal, and 120 s since the first keeps a brief outage (a scheduler restart, a filesystem hiccup) from breaking it; past both, the class's jobs are held with the latest error instead of waiting for `no_progress_s`. A run releases the holds of its plan's classes when it starts, so a break never outlives the run it was seen in. Not measured: a site whose scheduler refuses submissions for longer during routine restarts raises start_deadline_s; nothing here depends on one resource's speed. slurm 2700: the laptop's 1800 plus pydra's start budget at poll_s 30 (about 930 s before six refused starts break a class), so a refused start surfaces as `QueueHeld` first. A queued worker job counts as starting, so the queue wait is not in it. A test tier that runs pool jobs under the 700 s `limits` budget sets 600 in its profile copy (`NO_PROGRESS_S`), which holds only when its envs are already built.
 
 ### slurm.sizing
 
@@ -1280,7 +1280,8 @@ it, as the keyframe it lands on may not state it. FFmpeg's program shows the who
 that is refused, since the frames' true rotation is then not one. A change before a seek's landing that is not stated again after it is not seen.
 
 Reading the first frame does not make the decoder work ahead, whatever the number of cores: PyAV decodes with threads within a frame, and the first frame came after 1 packet (3 with B-frames) with 1, 8 and
-32 threads. Threads over frames, which the reader does not ask for, would take about one packet a thread (8 and 32). A clip of 10 frames from a file with a keyframe every 10 frames decodes 12: its own, the one that ends it, and the stream's first.
+32 threads. Threads over frames, which the reader does not ask for, would take about one packet a thread (8 and 32). A clip of 10 frames from a file with a keyframe every 10 frames decodes its own,
+the one that ends it, the stream's first and those from the keyframe before it (#949).
 
 The stored pixels are not turned; only the RGB read from them is. A turned 4:2:2 frame has no 4:2:2 form (FFmpeg gives 4:4:4), so turning the stored planes would
 make the root depend on a conversion. The rotation is named with the pixel layout in the digested stream's header instead, so an upright and a rotated file with equal stored
@@ -1292,6 +1293,36 @@ The reader ignores a pixel aspect ratio other than 1:1, before and after this ch
 
 A refusal does not name `video.standardize` for a frame mirrored top to bottom: FFprobe reports its rotation as 0, so a file that already conforms is copied with its matrix.
 The other refused forms (mirrored left to right, along either diagonal, and turned by 30 degrees) came out upright, or turned by their angle, with no matrix left (FFmpeg on 320x240 clips, conforming and not).
+
+## packages/senselab/src/senselab/multimodal/frames.py (#949)
+
+A container's seek may land after the time asked for. So the reader seeks until a keyframe before the clip's start has decoded, each time from further back: by as much as the last landing was
+late, by at least a tick, and by at least twice the last step. The step has no fixed size, as the distance between keyframes is not known. When the way back passes the stream's first frame, the stream is read from its
+start, and its first frame must be the one that was read when the file was opened.
+
+Measured with PyAV 19.1.0 on 93 generated files of moving scenes, 40 to 90 frames each: MP4, MOV, 3GP, MKV, WebM, FLV, AVI, ASF, MPEG-TS, M2TS and MPEG-PS of H.264, HEVC, MPEG-4, MPEG-2,
+MPEG-1, H.263, VP8, VP9, AV1, WMV and JPEG, with open and closed groups, keyframes every 4 to 100 frames, or none after the first. Clips were taken at, just before and just after each frame and compared with one read of the whole file.
+In the 89 files whose frames have times that ascend, 5740 of 17500 clips were wrong before and none after. By format, before: MPEG-TS, M2TS and MPEG-PS 5182 of 5346; MP4, MOV and 3GP 341 of 5256; FLV 48 of 446;
+AVI 49 of 1908; MKV 120 of 3028, all with intra refresh or two frames at one time; WebM and WMV none.
+
+- **Before the start, not at it.** Two frames may share a time, and the second may be the keyframe. The cost is one more group of frames for a clip that starts at a keyframe.
+- **From a keyframe on.** A decoder may also give frames that lack those they are built from. In H.264 without keyframes after the first (intra refresh) this means a read from the start.
+- **From the start where the file does not state each frame's time.** MPEG-PS and MPEG-TS state a time per packet, and a packet may hold several frames; the demuxer counts the times it does not find. After a seek it can count
+  from another place: 4 of 60 landings in an `.mpg` file gave a keyframe the time of a frame 3 later, with nothing to show it. The demuxer gives such a frame's packet no position, so the reader reads the packets from the
+  landing to the clip's end, without decoding them, and goes to the start if one has none. PyAV's muxer states every time in a `.ts`; the files for this were made by storing MPEG-1 and MPEG-2 streams in packets of 8,000 to 60,000
+  bytes. Of 6333 clips of 57 such files, 155 passed `signal.crop`'s check with a wrong picture before this rule and 925 were refused; after it, all 6333 are right.
+- **Times that do not ascend.** A clip is a run of frames, so a read that meets a time before the last one is refused (H.264 AVI with B-frames, in #828's list). A frame of the span that is stored after one past its end is not
+  met; `signal.crop` finds that by comparing with the timeline. `signal.windows` needs the times alone and still takes such a file.
+
+**Version 4 of `signal.crop`/`pyav`.** In an intact file whose frames each have a stated time, every clip given before has the same root. Two kinds of file differ. A `.ts` with times for some frames gave clips with wrong pictures.
+In a damaged file (H.264, open groups, 40 bytes overwritten), 9 of 93 clips have another root, because decoding starts one group earlier and the decoder hides the damage differently; the reader would refuse a clip stored before.
+
+**A clip of a damaged file** holds what the decoder made of the damage, which depends on where decoding began. In such files 13 of 93 clips differ from a read of the whole file, before and after this change, and nothing marks them; a clip
+can also be refused when it is read again, as its frames then have another root. FFmpeg's mark on a frame it knows to be corrupt was set in one of two such files, so it does not decide this.
+
+**Cost.** A clip decodes the group it lies in and the one before. Read from the start for every clip: `.mpg`, and a `.ts` that does not state each time (14,777 frames for a clip at 590 s of a 10-minute file, 277 at 10 s), so many clips of a
+long file cost the square of its length. H.264 without later keyframes costs up to twice the file (32,809 frames at 590 s), as the ways back decode it once more. A step back that finds nothing is doubled, and does not go straight to the
+start: near the end of an ordinary `.ts` several steps find nothing before one lands, and a read of the whole file would cost more.
 
 ## packages/senselab/src/senselab/multimodal/frames.py (Task 29e)
 
@@ -1596,6 +1627,30 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 ### device_memory_bytes
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
+
+## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
+
+### device_memory_bytes
+
+11.5 GB, what a frame of the default `long_side_px` (896) needs. ORCD job 34669333 (one H100, the sizes under
+`describe_scene.yaml`) measured 9.54 GB allocated and 9.71 GB reserved by PyTorch for a frame sent as 896x504. The margin is 1.8 GB:
+
+- 1.1 GB for the frame's shape. The largest frame at the default is square, 896x896, with 3136 patches against 1792. The memory measured at 1792
+  and 3520 patches, taken to grow with the square of the patches, gives 10.64 GB for it. The same line gives 20.1 GB at 8160 patches, where
+  19.9 GB was measured.
+- 0.7 GB for what the driver and CUDA hold on the card outside PyTorch. This is an allowance: the job did not record it.
+
+It does not cover a repair of an invalid reply near the token limit, which by computation needs 3 GB in the text model beside the weights. A larger
+`long_side_px` needs more, about 20 GB at 1920 for a 16:9 frame and by the same line about 44 GB for a square one, and placement does not check for it (#792). The figure is used only to place on a cuda card:
+a cpu or mps class is not held to it. Where the profile also has a cpu class, a card that is too small is passed over and the task runs on the CPU without a warning (#872), as on
+a host with no card; it is refused only where no other class takes it.
+
+## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers_not_deterministic.yaml
+
+### device_memory_bytes
+
+10.1 GB, the same need with the backend param `deterministic` false: 9.4 GB reserved by PyTorch in the same job for a frame of 3520 patches, more than the 3136 of the largest frame at the default, and
+the same 0.7 GB for what is held outside PyTorch. The memory hardly grows with the frame there: 10.0 GB were reserved at 8160 patches.
 
 ## packages/senselab/tests/data/localize_events_usecase.yaml
 
@@ -1993,14 +2048,53 @@ had 249 tokens. Asked without the schema, the model gave the same description fo
 alone. In that job 17 of the 64 first replies of `transformers` differed when the same items were sent in batches of 2. For those
 compared in detail, the frame, the tokens, the pixel values and the first logits were equal, and the replies part at a token whose two best
 scores differ by at most 0.25. Clearing the position offsets the model keeps (`rope_deltas`) changed nothing. With PyTorch's
-deterministic algorithms 2 of 8 items still differed. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
+deterministic algorithms as warnings only, and the model's own scaled dot-product attention, 2 of 8 items still differed; that is not the setting below, which has eager attention. So it is bfloat16 arithmetic at a near tie, not padding or state. For `vllm`
 0 of 16 differed, and 0 of 64 in job 34666118. That is one model on frames of 16x16 px, so it is not declared invariant on it.
 
-**Repeats.** `transformers` is not reproducible between runs on a GPU. Job 34666118 asked 16 of these frames, chosen to include known
+**Repeats.** Without a deterministic setting `transformers` is not reproducible between runs on a GPU. Job 34666118 asked 16 of these frames, chosen to include known
 near ties, 4 times each, each alone: 3 times in one process and once in another. As shipped, 10 of 16 gave more than one reply. In 6
 only the remark differed; in 4 so did a value of the scene or its tiles, for one even `layout` and `n_tiles`. The share for ordinary frames is
 not measured, and `vllm` was not asked the same way. With PyTorch's deterministic algorithms and either eager or math attention 0 of 16 differed, at a median of 2.99 and 4.09 s
-an item against 1.96 s; that setting is #861.
+an item against 1.96 s.
+
+**Deterministic arithmetic (#861).** On cuda the `transformers` worker calls `torch.use_deterministic_algorithms(True)` and sets the
+model's attention to eager, the faster of the two settings above, around each reply. The call raises on an op without a deterministic version; none did.
+It is the default of the backend param `deterministic`, as a caller cannot see that a reply would change. False is for the memory: at 1920 it allocates 9.7 GB against 19.9, so a 16 GB card holds the
+frame. The mode is a request's, not the worker's: both are put back after each reply. The launch variable stays in both modes, as CUDA reads it once.
+Both are in `senselab.deterministic`, for any generative transformers backend. CUDA's matrix products need `CUBLAS_WORKSPACE_CONFIG`, which it reads when it starts, so the backend's launch sets it. Its value
+`:4096:8` is the larger of the two PyTorch documents. The launch digest holds it, and the backend is version 3 (2 reads a rotated video upright).
+
+**At call-frame sizes.** ORCD job 34669333, one H100 at `bd640ae3c`: 3 synthetic 2x2 galleries per size, each asked 4 times, 3 times in
+one process and once in another. "As shipped" is the same model without the deterministic setting, with PyTorch's scaled dot-product
+attention. No reply was invalid or cut off; they had 248 to 326 tokens. Memory is the device memory PyTorch allocated at its peak in one
+reply, and the most it had reserved once that size had run, the sizes run in the table's order.
+
+| Frame, `long_side_px` | Prompt tokens | Frames that differ, shipped / deterministic | Median s, shipped / deterministic | Allocated GB, shipped / deterministic | Reserved GB, shipped / deterministic |
+|---|---|---|---|---|---|
+| 1280x720, 896 | 864 | 1 of 3 / 0 of 3 | 5.0 / 8.5 | 9.2 / 9.5 | 9.3 / 9.7 |
+| 1920x1080, 896 | 864 | 1 of 3 / 0 of 3 | 5.0 / 8.5 | 9.2 / 9.5 | 9.3 / 9.7 |
+| 1280x720, 1280 | 1296 | 1 of 3 / 0 of 3 | 5.2 / 8.5 | 9.3 / 11.1 | 9.4 / 12.1 |
+| 1920x1080, 1920 | 2456 | 3 of 3 / 0 of 3 | 5.2 / 9.0 | 9.7 / 19.9 | 10.0 / 24.9 |
+
+As shipped, some repeats differed in the tiles, and for one frame in `n_tiles`; the others only in the remark.
+
+*Time.* A deterministic reply takes 1.7 times as long, 27 ms a token against 16. The shipped arm's slowest replies, 26 s at 896 and 98 s at 1280 and
+1920, are the first at a prompt length, in both processes. They are not longer replies. The cost is one of about 0.07 s (896) or 0.3 s (1280 and
+1920) for each sequence length the process has not met: a later reply that is 1 to 4 tokens longer than any before pays it for those
+tokens alone, and a repeat pays nothing. An attention kernel built per shape would do this; the kernel was not identified. Eager attention has no such cost.
+So the first 12 replies of a process took 100 s deterministic and 268 s as shipped, and with these sizes the shipped setting is ahead only after some
+50 more.
+
+*Memory.* Eager attention holds the scores of every pair of tokens, one layer at a time, so it grows with the square of the image's tokens,
+that is with the fourth power of `long_side_px`. The reserved 24.9 GB is PyTorch's cache: it was 9.7 GB until the first frame at 1920 and
+then stayed, though later replies at 896 allocated 9.5 GB again. PyTorch frees that cache before it reports a lack of memory. At 1920 a
+card needs the 19.9 GB allocated and more for what the cache cannot reuse. No smaller card was tried, so
+whether 1920 fits 24 GB is not known. What the backend declares is under `data/device_memory/describe_scene_transformers.yaml`.
+
+Computed, not measured, from the model's config and the attention code of transformers 5.27.1 (8 bytes a pair and head, 16 heads): 1.3 GB beside the
+weights (8.9 GB) for the largest frame at the default, 896x896, and 8.5 GB for 1920x1080, where 11 GB was measured. At the
+processor's own limit, 4096x4096, it is 550 GB, so a `long_side_px` near 3000 does not fit an 80 GB card. Math attention also
+holds every pair, so it was not tried at these sizes.
 
 ## packages/senselab/src/senselab/data/catalogue.yaml (#828)
 
@@ -2039,6 +2133,106 @@ Two differences from 1.x's `change_points`. A row whose value is missing is pass
 sides is reported from the last row before it to the first after it, where 1.x compared neighbours only and reported nothing. And a
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
+
+## packages/senselab/src/senselab/evaluation/data/evaluation.yaml
+
+### confidence
+
+The usual nominal coverage, and the one #645 reports.
+
+### draws
+
+#645's default. The Monte Carlo error of a 2.5 % bound's tail share over 2000 draws is `sqrt(.025 * .975 / 2000)`, 0.35 %.
+
+### seed
+
+Any fixed number: the default makes a comparison repeatable, and the result records it.
+
+### max_undefined
+
+#645's limit: past 5 % the draws with a value are no longer a sample of all draws, and the interval covers too little.
+
+### block_cells
+
+Memory only, never a result. A cell is an 8-byte integer, so a block of draws holds at most about 8 MB, and the sums made from
+it a few times that. A block is never less than one draw.
+
+### min_groups
+
+60, from `benchmarks/evaluation_coverage.py groups`: 5000 simulated datasets of 2000 draws per cell, one seed. Each person has an
+error rate; in one case the people are alike, in the other a few hard speakers carry most of the errors, as with disordered
+speech. Each has 1 or 10 recordings, and the interval is of a tool's value or of the difference between two tools. The table is the
+share of intervals that hold the true value:
+
+| data | 10 groups | 20 | 30 | 40 | 60 | 100 | 200 |
+|---|---|---|---|---|---|---|---|
+| people alike, one recording each, a tool's value | .890 | .926 | .927 | .931 | .941 | .947 | .942 |
+| people alike, ten each, a tool's value | .898 | .920 | .942 | .932 | .944 | .943 | .947 |
+| a few hard speakers, one each, a tool's value | .715 | .814 | .859 | .890 | .911 | .921 | .935 |
+| a few hard speakers, ten each, a tool's value | .723 | .842 | .885 | .902 | .920 | .930 | .940 |
+| a few hard speakers, ten each, a difference | .880 | .880 | .886 | .902 | .924 | .928 | .941 |
+
+The rule, written before the run: the smallest number of groups from which on, in every cell, the coverage less 1.645 standard
+errors is at least .90. 40 misses it (.890) and 60 meets it (.911). Nothing in a small sample tells people who are alike from
+people who are not, so the worst case sets the minimum.
+
+### min_differing
+
+2, from `benchmarks/evaluation_coverage.py differing`: 5000 datasets of 2000 draws per cell. 2 % or 5 % of people fail badly (error
+rate about .8) and nobody else makes an error, so the interval rests on a few people. A group differs when its value is not the most
+common one. The rule, written before the run: the smallest number for which, in every cell, (a) the share of all datasets that get
+an interval and one that misses the true value, plus 1.645 standard errors, is at most .10, and (b) where at least half the datasets
+get an interval, the share of those that hold the true value, less 1.645 standard errors, is at least .90. With 1, six cells fail;
+with 2, none. The coverage of the intervals given with 2, and how many datasets get one:
+
+| data | 60 groups | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|---|
+| 2 % fail, 1 recording each, a tool's value | .990 (34 %) | .978 (60 %) | .953 (81 %) | .946 (91 %) | .920 (98 %) | .930 (100 %) |
+| 2 % fail, 1 recording each, a difference | .981 (50 %) | .958 (76 %) | .923 (93 %) | .916 (97 %) | .910 (100 %) | .928 (100 %) |
+| 2 % fail, 10 recordings each, a tool's value | .993 (35 %) | .990 (61 %) | .991 (79 %) | .980 (92 %) | .942 (98 %) | .936 (100 %) |
+| 2 % fail, 10 recordings each, a difference | .976 (51 %) | .953 (80 %) | .928 (94 %) | .916 (98 %) | .918 (100 %) | .933 (100 %) |
+| 5 % fail, 1 recording each, a tool's value | .963 (81 %) | .930 (96 %) | .922 (100 %) | .938 (100 %) | .935 (100 %) | .939 (100 %) |
+| 5 % fail, 1 recording each, a difference | .936 (92 %) | .912 (99 %) | .919 (100 %) | .924 (100 %) | .941 (100 %) | .944 (100 %) |
+| 5 % fail, 10 recordings each, a tool's value | .989 (81 %) | .953 (97 %) | .938 (100 %) | .935 (100 %) | .940 (100 %) | .940 (100 %) |
+| 5 % fail, 10 recordings each, a difference | .931 (93 %) | .916 (99 %) | .937 (100 %) | .934 (100 %) | .943 (100 %) | .945 (100 %) |
+
+What it cannot see: when everybody else makes a few errors too (rate .03), every group differs and an interval is always given. With
+2 % of people failing, an interval of a tool's value then holds the true value .69 to .71 of the time at 60 groups, .80 to .86 at 100,
+.89 to .90 at 200 and .91 to .93 at 300; with 5 % failing, .86 to .89 at 60 and .90 to .92 at 100. A difference stays at .89 or more
+when the two tools are equally good. When only one of them fails on those people, which is what a comparison is to find, it does
+not. `benchmarks/evaluation_coverage.py alone` (5000 datasets of 2000 draws, everybody else at .03 with both tools, an interval always
+given) has the share of intervals that hold the true difference:
+
+| data | 60 groups | 100 | 150 | 200 | 300 | 500 |
+|---|---|---|---|---|---|---|
+| 2 % fail, 1 recording each | .780 | .824 | .876 | .905 | .917 | .931 |
+| 2 % fail, 10 recordings each | .707 | .851 | .891 | .906 | .928 | .931 |
+| 5 % fail, 1 recording each | .870 | .904 | .927 | .927 | .934 | .952 |
+| 5 % fail, 10 recordings each | .889 | .919 | .930 | .938 | .938 | .945 |
+
+This is a stated limit and sets no minimum: people so rare may not be in the data at all, and no rule on the data can repair that. The
+page states it, and the print shows the part of the errors, and of a difference, that the largest group makes.
+
+### same_value
+
+1e-9 of the largest value, or 1e-9 when that is below 1. A value pooled from recordings has a rounding error of about 1.1e-16 per term, so
+at most 1e-10 over a million of them, and two people's equal values can differ in the last digits. Two rates that really differ are
+further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words of a person.
+
+### better
+
+What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric that is
+not in it, or is a function, is printed without a direction.
+
+### rare_failures
+
+For the note beside every interval and the reference page. The lowest coverage with 60 and with 200 groups over the cells above (see
+`min_differing`) where 2 % of people fail badly and everybody else is at .03: the interval of a tool's value. That of a difference with only
+one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of 10.
+
+### worst_coverage
+
+The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
 
 ## packages/senselab/src/senselab/multimodal/frames.py (#841)
 

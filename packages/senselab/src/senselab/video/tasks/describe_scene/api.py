@@ -64,7 +64,11 @@ class DescribeSceneParams(TaskParams):
         default_factory=lambda: packaged_settings().long_side_px,
         ge=2,
         multiple_of=2,
-        description="The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is.",
+        description="The frame is reduced to this many pixels on its longer side; a smaller frame is sent as it is. "
+        "The GPU memory `transformers` needs beside the weights grows with its fourth power: about 20 GB in all at "
+        "1920 for a 16:9 frame, or 10 with its backend param `deterministic` false; a square frame needs about twice "
+        "that (an estimate). Placement checks a card for the default size only, so a card can pass and still run out "
+        "of memory with a larger frame.",
         examples=[896],
     )
     max_new_tokens: int = Field(
@@ -97,17 +101,22 @@ class DescribeScene:
     described; every row is over that frame's span. `scene` has one row: `n_tiles` as the model counts them,
     `n_camera_on` and `n_people_visible` summed over the tiles it lists, then flags (1 or 0): `other_people_present` in
     any tile, `layout.<value>` and, in any tile, `distraction.<value>`. `tiles` has a row per participant tile,
-    labelled 0 for the largest and on in the model's order: `camera_on`, `n_people_visible`, `other_people_present`,
+    labeled 0 for the largest and on in the model's order: `camera_on`, `n_people_visible`, `other_people_present`,
     `setting.<value>`, `background_type.<value>`, `lighting.<value>`, `head_framing.<value>` and
     `distraction.<value>`. `notes` is the model's remark in one sentence. So the mean of a flag over frames
-    (`signal.summarize`) is the fraction of frames that show it. The values are the model's judgement and carry no
+    (`signal.summarize`) is the fraction of frames that show it. The values are the model's judgment and carry no
     confidence. A reply that is not valid is sent back once for correction, unless it was cut off at `max_new_tokens`
     or lists more tiles than it counts; a frame with no valid reply is `Absent` (`invalid-reply`) in every output,
     never filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`
     `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies are in the result's provenance.
 
-    Outputs of `transformers` on a GPU are not reproducible from run to run: the same frame may get another
-    description.
+    On cuda, `transformers` gives the same reply to the same frame in every run on one kind of GPU with the locked env,
+    alone or in a batch. Another GPU or driver may give another reply. That costs memory and time; its backend param
+    `deterministic: false` gives it up for a smaller card. `vllm`, and `transformers` on mps or cpu, state no such
+    guarantee.
+
+    `transformers` is not placed on a GPU with too little memory for the default frame size. Where the profile also has
+    a CPU class, the task then runs on the CPU, without a warning and much more slowly; elsewhere it is refused.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
     mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.

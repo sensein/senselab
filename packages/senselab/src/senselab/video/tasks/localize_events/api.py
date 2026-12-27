@@ -83,7 +83,7 @@ class LocalizeEventsParams(TaskParams):
     instruction: str = Field(
         min_length=1,
         description="One sentence of what to list, as the prompt states it.",
-        examples=["List every interval in which the child shows one of the behaviours below."],
+        examples=["List every interval in which the child shows one of the behaviors below."],
         json_schema_extra={"contract_probe": "List when a picture is on screen, and the instant it first appears."},
     )
     labels: tuple[Label, ...] = Field(
@@ -174,7 +174,7 @@ class LocalizeEventsParams(TaskParams):
     span_keyed=("video",),
 )
 class LocalizeEvents:
-    """List when the labelled events of a closed set occur in one clip, as a video-language model answers.
+    """List when the labeled events of a closed set occur in one clip, as a video-language model answers.
 
     The item is one clip (a `Video`, or a `Video` with a span) and its source recording's audio (`multimodal.demux` of
     the source), of which the clip's span is taken as `signal.crop` takes it; an `Absent` audio (a video without sound)
@@ -195,11 +195,14 @@ class LocalizeEvents:
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
-    Limits of the default model, measured on made-up clips; a result does not show them, so check times that matter
-    against the video. Without sound, times are mostly right at 640x360, where a reply can still be made up, wrong from
-    960x544 up, and not measured in between. Reduce a larger video first (`video.standardize` with `resolution=640`).
-    In long windows, what is seen late is placed too early: by 1 to 3 s from 29 s on in windows of 58 s at 2 frames a
-    second. The packaged rate and windows (2 a second, 30 s) were not measured for this.
+    Limits of the default model; a result does not show them, so check times that matter against the video. Times
+    are rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can be made
+    up. Portrait video failed at every size measured: most times were wrong by more than a second, and in the larger
+    sizes events were made up. In the one real video measured, with 10 events whose annotated times may be up to a
+    second off, most events had a start or an end more than a second from the annotation at every size. Landscape
+    clips of 7 and 14 s at 960x544 and above got times that did not follow the event, so reduce a larger video first
+    (`video.standardize` with `resolution=640`). In windows of 58 s at 2 frames a second, what is seen late is often
+    placed too early.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
     mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.

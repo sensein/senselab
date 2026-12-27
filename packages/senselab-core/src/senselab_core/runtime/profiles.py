@@ -1,4 +1,4 @@
-"""The execution profile (`execution-profile@8`) and `resolve_execution`, which places a task call under it.
+"""The execution profile (`execution-profile@9`) and `resolve_execution`, which places a task call under it.
 
 A profile holds stack preferences per task, device preference, env roots, the torch index override, the model-source
 allowlist, the model-cache budget, the retry policy, the network policy, the resource classes, the substrate, the
@@ -12,14 +12,14 @@ import json
 import os
 import platform
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
 from pydantic import AfterValidator, Field, PlainSerializer, ValidationError, model_validator
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, refuse_unknown, thawed, value_digest
-from senselab_core.kernel.declare import BackendSpec, Registry, TaskSpec
+from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry, TaskSpec
 from senselab_core.kernel.formats import (
     EXECUTION_PROFILE_FORMAT,
     RETIRED_EXECUTION_PROFILE_FORMATS,
@@ -30,7 +30,7 @@ from senselab_core.kernel.formats import (
 )
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
-from senselab_core.runtime.config import ConfigError, load_yaml
+from senselab_core.runtime.config import ConfigError, invalid, load_yaml
 from senselab_core.runtime.execution_settings import (
     CACHE_ROOT_VARIABLE,
     CalibrationSettings,
@@ -81,7 +81,7 @@ class DeviceTooSmall(NoDevice):
     """The chosen backend declares more device memory than any card of the node has."""
 
 
-_DROPPED_KEYS: Final = {
+_CHANGED_KEYS: Final = {
     "execution-profile@3": "; drop calibration.probe_items and calibration.resolve_s, which are now derived",
     "execution-profile@4": (
         "; add the keys it lacks: lease.{missed_beats,wait_s,poll_s,record_attempts,dir_mode},"
@@ -90,7 +90,7 @@ _DROPPED_KEYS: Final = {
     ),
     "execution-profile@5": (
         "; drop substrate.{start_backoff_first_s,start_backoff_max_s,stop_grace_s} and"
-        " pool.{first_poll_s,presence_refresh_s,segment_items}, which nothing reads since the pool is pydra's"
+        " pool.{presence_refresh_s,segment_items}, which nothing reads since the pool is pydra's"
     ),
     "execution-profile@6": (
         "; it adds `extends`, `resource_classes.<name>.workers_per_device` and exclusion lists that add across layers,"
@@ -100,18 +100,22 @@ _DROPPED_KEYS: Final = {
         "; drop model_cache_budget_bytes: a host backend's state is budgeted by its worker class's memory"
         " (`resource_classes.<name>.mem_bytes`) and the device memory its worker sees"
     ),
+    "execution-profile@8": (
+        "; add pool.first_poll_s: 0.25 and pool.poll_cost_factor: 20, the packaged values, or start the file with"
+        " `extends: slurm:1` (or `laptop:1`), which supplies them"
+    ),
 }
 
 
 class ProfileFormatRetired(ValueError, Refused):
-    """A profile in a retired format; it is rewritten as `execution-profile@8.0`."""
+    """A profile in a retired format; it is rewritten as `execution-profile@9.0`."""
 
     def __init__(self, found: str) -> None:
-        """Name the declared format, and the keys a newer major dropped from it."""
-        dropped = _DROPPED_KEYS.get(found.split(".", maxsplit=1)[0], "")
+        """Name the declared format, and what to change for a newer major."""
+        change = _CHANGED_KEYS.get(found.split(".", maxsplit=1)[0], "")
         super().__init__(
             f"the profile declares the retired format {found}; it is not read. Rewrite it as"
-            f" {EXECUTION_PROFILE_FORMAT}, whose keys `ExecutionProfile` documents{dropped}"
+            f" {EXECUTION_PROFILE_FORMAT}, whose keys `ExecutionProfile` documents{change}"
         )
         self.found = found
 
@@ -136,7 +140,7 @@ class IncompleteProfile(ValueError, Refused):
         """Name the file and the keys it lacks."""
         super().__init__(
             f"{source}: the profile lacks {', '.join(missing)}. To change a few values of a packaged profile,"
-            " start the file with `extends: laptop:1` and `name:`, or pass them as an override:"
+            " start the file with `extends: laptop:1` (or `slurm:1`) and `name:`, or pass them as an override:"
             " `ExecutionProfile.load(name, file)`, or `--override FILE` where a command takes one"
         )
         self.source, self.missing = source, missing
@@ -300,7 +304,11 @@ class ExecutionProfile(Formatted):
         try:
             read = cls.model_validate(expanded).model_dump(mode="json")
         except ValidationError as err:
-            raise ConfigError("execution profile", os.fspath(source), str(err)) from err
+            problems = err.errors(include_url=False)
+            lacks = [".".join(map(str, p["loc"])) for p in problems if p["type"] == "missing"]
+            if len(lacks) == len(problems):
+                raise IncompleteProfile(os.fspath(source), lacks) from err
+            raise ConfigError("execution profile", os.fspath(source), invalid(err)) from err
         written = {
             json.dumps(p): (json.dumps(old), json.dumps(_at(read, p))) for p, old, _ in _changed(merged, expanded)
         }
@@ -426,7 +434,7 @@ def _cards(hardware: HardwareInfo) -> tuple[GpuInfo, ...]:
     return hardware.gpus if hardware.visible is None else hardware.visible
 
 
-def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None = None) -> bool:
+def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None) -> bool:
     if resource.device == "cpu":
         return True
     if resource.device == "mps":
@@ -441,14 +449,14 @@ def _has(resource: ResourceClass, hardware: HardwareInfo, need_bytes: int | None
 
 
 def resource_class(
-    backend: BackendSpec, profile: ExecutionProfile, hardware: HardwareInfo | None, *, sized: bool = True
+    backend: BackendSpec, profile: ExecutionProfile, hardware: HardwareInfo | None, *, need_bytes: int | None
 ) -> tuple[str, ResourceClass] | None:
     """Return the first resource class of `profile` that runs `backend`, by name, or None.
 
     Devices are taken in `profile.devices` order, then `cpu` if it is not listed (every host has one), and classes
     in profile order; a class runs the backend when the backend declares its device and, with `hardware` given, this
     host has that device and the first card `CUDA_VISIBLE_DEVICES` leaves visible, the one the worker runs on, is of
-    that GPU type and, where the backend declares `device_memory_bytes` and `sized` is true, has that much memory.
+    that GPU type and has at least `need_bytes` of memory; None for a need that is not known.
     With `hardware` None the class is not judged against this host, as when a scheduler places the worker. A server
     backend takes a service class (`svc:<id>`) that runs it before any other class, so its consumers share one
     registered server; no other backend is placed on a service class.
@@ -459,8 +467,7 @@ def resource_class(
             if device not in backend.devices:
                 continue
             for name, resource in profile.resource_classes.items():
-                need = backend.device_memory_bytes if sized else None
-                runs = resource.device == device and (hardware is None or _has(resource, hardware, need))
+                runs = resource.device == device and (hardware is None or _has(resource, hardware, need_bytes))
                 if runs and is_service_class(name) == services:
                     return name, resource
     return None
@@ -500,29 +507,37 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     hardware: HardwareInfo | None,
     registry: Registry,
     catalogue: Catalogue,
+    params_of: Callable[[BackendSpec], BackendParams] | None = None,
 ) -> Placement:
     """Return where `task` runs under `profile`: backend (hence stack and env), resource class, device and partition.
 
     The first stack of `profile.stack_preferences[task.name]` with a backend serving `model_entry` wins, or the
     first declared backend when the profile lists none. The resource class is `resource_class`'s, judged against
     `hardware` (None when a scheduler places the worker); the device is the class's. The batch size is 1: `size`
-    sizes it from an estimate where the work runs.
+    sizes it from an estimate where the work runs. `params_of` gives the chosen backend's params (its
+    defaults when None); a card must have the memory they need (`BackendParams.needed_device_memory`).
 
     Raises:
         UnlistedSource: the model's organisation is neither in `model_sources` nor, when that is None, in `catalogue`.
         NoBackend: no backend serves the task and model under the preferences.
         NoDevice: no resource class runs the chosen backend here; names the host, never falls back to another device.
-        DeviceTooSmall: the host has the device, but no card with the device memory the backend declares.
+        DeviceTooSmall: the host has the device, but no card with the device memory the backend's params need.
     """
     if model_entry is not None:
         profile.check_source(model_entry.id, catalogue)
     backend, preferred = _chosen(task, model_entry, profile, registry)
-    chosen = resource_class(backend, profile, hardware)
-    if chosen is None and hardware is not None and resource_class(backend, profile, hardware, sized=False) is not None:
+    params = backend.params() if params_of is None else params_of(backend)
+    need = params.needed_device_memory(backend.device_memory_bytes)
+    chosen = resource_class(backend, profile, hardware, need_bytes=need)
+    if (
+        chosen is None
+        and hardware is not None
+        and resource_class(backend, profile, hardware, need_bytes=None) is not None
+    ):
         seen = _cards(hardware)
         first = seen[0].memory_bytes if seen else 0
         raise DeviceTooSmall(
-            f"backend {backend.name!r} of {task.name!r} needs {backend.device_memory_bytes} bytes of device memory "
+            f"backend {backend.name!r} of {task.name!r} needs {need} bytes of device memory "
             f"and the first visible card of node {platform.node()!r}, which the worker runs on, has {first}"
         )
     if chosen is None:
@@ -537,7 +552,7 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     why = f"stack {backend.stack!r} " + (f"preferred by profile {profile.name!r}" if preferred else "first declared")
     return Placement(
         backend=backend,
-        backend_params=backend.params(),
+        backend_params=params,
         device=resource.device,
         why=f"{why}; resource class {name!r} is the first that runs it",
         resource_class=name,
