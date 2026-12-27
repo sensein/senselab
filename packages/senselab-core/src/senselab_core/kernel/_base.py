@@ -726,7 +726,9 @@ def as_label_array(v: object) -> numpy.ndarray:
     if a.dtype.kind == "U" and not isinstance(v, numpy.ndarray):
         given = cast(Mapping[str, Any], v)["values"] if is_array_form(v) else v
         if any(isinstance(x, str) and x.endswith("\0") for x in cast(Iterable[object], given)):
-            raise ValueError("a label ends in a NUL, which a numpy text array does not hold")
+            raise ValueError(
+                "a label ends in a NUL, which numpy drops: strip it, or pass a numpy array, held without it"
+            )
     if a.ndim != 1 or a.dtype.kind not in LABEL_KINDS or a.dtype.char in "gG":
         raise ValueError(f"labels must be a 1-D bool, number or str array, got {a.ndim}-D {a.dtype}")
     if a.dtype.kind == "U":

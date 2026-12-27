@@ -384,6 +384,26 @@ def test_recompute_commits_over_unserved_environment_entry(tmp_path: Path) -> No
 
 
 @pytest.mark.logic
+def test_a_second_lookup_of_a_job_forgets_what_the_first_noted(tmp_path: Path) -> None:
+    """A result of other identity rules is noted; once it is replaced, a lookup of the same job notes none."""
+    from senselab_core.runtime.execution import portable
+
+    store, task = _store(tmp_path, "s"), _task()
+    job = SimpleNamespace(checksum=CHECKSUM, context=_context([]), task=task)
+    old = _context([])
+    old[portable.JOB] = {
+        **old[portable.JOB],
+        portable.IDENTITY_POLICY: {**old[portable.JOB][portable.IDENTITY_POLICY], "slice": "another"},
+    }
+    store.publish(CHECKSUM, RECORD, old, {f"{PORT}v": 0}, None, None)
+    store.verdict(job)
+    assert portable.ruled_out(task)
+    found = store.find(job)
+    store.publish(CHECKSUM, RECORD, _context([]), {f"{PORT}v": 1}, None, None, replace=True, expected=found.replaces)
+    assert _serves(store) and not portable.ruled_out(task)
+
+
+@pytest.mark.logic
 def test_an_environment_absent_entry_is_replaced_by_the_hook_and_misses_in_the_store(tmp_path: Path) -> None:
     """The hook's verdict on an environment-absent entry is REPLACE, and a plain lookup finds nothing."""
     verdict = pytest.importorskip("senselab_core.vendor.pydra.engine.portable.reuse").Verdict

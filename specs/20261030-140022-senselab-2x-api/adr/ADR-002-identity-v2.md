@@ -417,5 +417,5 @@ Owner decisions 18, 21-25. This restates Decision 1 and supersedes `logical-key@
   `senselab-identity@9`. The lookup of a job notes a stored result that these rules alone keep out: it would be served in the
   job's context, under the run's license and verify rules, but for them. `Plan.explain` gives their number, with the
   reason, for the jobs it can ask. A run names each node when it meets its first one, and logs the total when it ends.
-  Where the workers look up, a node is named when its first such job has ended; the entry it writes records
+  Where the workers look up, a node is named when its first such job has succeeded; the entry it writes records
   `other_rules`.

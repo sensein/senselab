@@ -205,7 +205,9 @@ def test_a_label_that_ends_in_a_nul_is_refused(last: str) -> None:
     form = {"dtype": "<U3", "shape": [2], "values": given}
     for value in (given, form):
         if last.endswith("\0"):
-            with pytest.raises(ValueError, match="ends in a NUL"):
+            with pytest.raises(ValueError, match="strip it, or pass a numpy array"):
                 as_label_array(value)
         else:
             assert as_label_array(value).tolist() == given
+    held, stripped = as_label_array(numpy.array(given)), as_label_array([x.rstrip("\0") for x in given])
+    assert (held.dtype, held.tobytes()) == (stripped.dtype, stripped.tobytes())
