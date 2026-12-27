@@ -73,6 +73,13 @@ import senselab.video.tasks.frame_metrics.pyav_backend
 import senselab.video.tasks.describe_scene.api
 import senselab.video.tasks.describe_scene.transformers_backend
 import senselab.video.tasks.describe_scene.vllm_backend
+import senselab.video.tasks.tiles.api
+import senselab.video.tasks.tiles.opencv_backend
+import senselab.video.tasks.face_landmarks.api
+import senselab.video.tasks.face_landmarks.mediapipe_backend
+import senselab.video.tasks.gaze
+import senselab.video.tasks.facial_affect.api
+import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership
 import senselab.labels.tasks.floor_transfers
 import senselab.labels.tasks.overlaps
@@ -95,7 +102,7 @@ import senselab.text.tasks.valence
 
 from collections.abc import Mapping
 from os import PathLike
-from senselab._api.call import ConfiguredTask, UNSET
+from senselab._api.call import ConfiguredTask, UNSET, with_example
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
@@ -209,7 +216,10 @@ class audio:
         timestamps: Literal["word", "segment", "none"] = "word",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SpeechToText` on the inputs: exactly `audio.SpeechToText(model, **params)(...)`."""
+        """Run `audio.SpeechToText` on the inputs: exactly `audio.SpeechToText(model, **params)(...)`.
+
+        Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is `word`.
+        """
         return _audio_SpeechToText(
             model,
             language=language,
@@ -298,7 +308,10 @@ class audio:
         language: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Align` on the inputs: exactly `audio.Align(model, **params)(...)`."""
+        """Run `audio.Align` on the inputs: exactly `audio.Align(model, **params)(...)`.
+
+        Place the words of a `Transcript` on its audio: each segment divides into words with spans on the model's grid.
+        """
         return _audio_Align(
             model,
             language=language,
@@ -391,7 +404,10 @@ class audio:
         max_speakers: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Diarize` on the inputs: exactly `audio.Diarize(model, **params)(...)`."""
+        """Run `audio.Diarize` on the inputs: exactly `audio.Diarize(model, **params)(...)`.
+
+        Find who speaks when in mono speech: speaker turns as `Intervals`, labeled by speaker, ordered by start.
+        """
         return _audio_Diarize(
             model,
             num_speakers=num_speakers,
@@ -481,7 +497,10 @@ class audio:
         pool: Literal["mean", "none"] = "mean",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Embeddings` on the inputs: exactly `audio.Embeddings(model, **params)(...)`."""
+        """Run `audio.Embeddings` on the inputs: exactly `audio.Embeddings(model, **params)(...)`.
+
+        Embed mono speech in the space of the model that produced it.
+        """
         return _audio_Embeddings(
             model,
             layers=layers,
@@ -570,7 +589,10 @@ class audio:
         hop_length_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Classify` on the inputs: exactly `audio.Classify(model, **params)(...)`."""
+        """Run `audio.Classify` on the inputs: exactly `audio.Classify(model, **params)(...)`.
+
+        Score mono speech against a model's labels: one `Intervals` row per window, a column per label.
+        """
         return _audio_Classify(
             model,
             win_length_s=win_length_s,
@@ -630,6 +652,7 @@ class audio:
                 },
             )
 
+        @with_example("audio.speaker_enrollment")
         def __call__(
             self,
             embeddings: object,
@@ -655,6 +678,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("audio.speaker_enrollment")
     def speaker_enrollment(
         embeddings: object,
         *,
@@ -664,7 +688,10 @@ class audio:
         reject_contamination: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SpeakerEnrollment` on the inputs: exactly `audio.SpeakerEnrollment(model, **params)(...)`."""
+        """Run `audio.SpeakerEnrollment` on the inputs: exactly `audio.SpeakerEnrollment(model, **params)(...)`.
+
+        Pool the embeddings of one speaker's recordings into one enrollment `Embedding` in their space.
+        """
         return _audio_SpeakerEnrollment(
             model,
             aggregate=aggregate,
@@ -746,7 +773,10 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SpeakerSimilarity` on the inputs: exactly `audio.SpeakerSimilarity(model, **params)(...)`."""
+        """Run `audio.SpeakerSimilarity` on the inputs: exactly `audio.SpeakerSimilarity(model, **params)(...)`.
+
+        Score how alike two embeddings of one space are: an `Annotation` labeled `cosine`, scored by their cosine.
+        """
         return _audio_SpeakerSimilarity(
             model,
             backend_params=backend_params,
@@ -789,6 +819,7 @@ class audio:
                 },
             )
 
+        @with_example("audio.embedding_mean")
         def __call__(
             self,
             embeddings: object,
@@ -814,13 +845,17 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("audio.embedding_mean")
     def embedding_mean(
         embeddings: object,
         *,
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.EmbeddingMean` on the inputs: exactly `audio.EmbeddingMean(model, **params)(...)`."""
+        """Run `audio.EmbeddingMean` on the inputs: exactly `audio.EmbeddingMean(model, **params)(...)`.
+
+        Average embeddings of one space, as given and not normalized: the `mean`, at least two of them.
+        """
         return _audio_EmbeddingMean(
             model,
             backend_params=backend_params,
@@ -899,7 +934,10 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.EmbeddingCentre` on the inputs: exactly `audio.EmbeddingCentre(model, **params)(...)`."""
+        """Run `audio.EmbeddingCentre` on the inputs: exactly `audio.EmbeddingCentre(model, **params)(...)`.
+
+        Subtract a `centre` of an embedding's space from it: the `centred` embedding, in the same space.
+        """
         return _audio_EmbeddingCentre(
             model,
             backend_params=backend_params,
@@ -973,7 +1011,10 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Enhance` on the inputs: exactly `audio.Enhance(model, **params)(...)`."""
+        """Run `audio.Enhance` on the inputs: exactly `audio.Enhance(model, **params)(...)`.
+
+        Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock.
+        """
         return _audio_Enhance(
             model,
             backend_params=backend_params,
@@ -1047,7 +1088,10 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`."""
+        """Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`.
+
+        Estimate the speech activity, signal-to-noise ratio and room clarity of mono audio, frame by frame.
+        """
         return _audio_SceneQuality(
             model,
             backend_params=backend_params,
@@ -1149,7 +1193,10 @@ class audio:
         hop_length_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.VoiceFeatures` on the inputs: exactly `audio.VoiceFeatures(model, **params)(...)`."""
+        """Run `audio.VoiceFeatures` on the inputs: exactly `audio.VoiceFeatures(model, **params)(...)`.
+
+        Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column of each.
+        """
         return _audio_VoiceFeatures(
             model,
             features=features,
@@ -1256,7 +1303,10 @@ class audio:
         bleep_hz: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Redact` on the inputs: exactly `audio.Redact(model, **params)(...)`."""
+        """Run `audio.Redact` on the inputs: exactly `audio.Redact(model, **params)(...)`.
+
+        Mask the audio where the words that `spans` touch are spoken, and return where.
+        """
         return _audio_Redact(
             model,
             pad_s=pad_s,
@@ -1346,7 +1396,10 @@ class audio:
         max_s: float = 1.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Backchannels` on the inputs: exactly `audio.Backchannels(model, **params)(...)`."""
+        """Run `audio.Backchannels` on the inputs: exactly `audio.Backchannels(model, **params)(...)`.
+
+        Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker, ordered by start.
+        """
         return _audio_Backchannels(
             model,
             max_s=max_s,
@@ -1429,7 +1482,10 @@ class audio:
         backchannel: bool = True,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.TurnTaking` on the inputs: exactly `audio.TurnTaking(model, **params)(...)`."""
+        """Run `audio.TurnTaking` on the inputs: exactly `audio.TurnTaking(model, **params)(...)`.
+
+        Project who holds the floor next from two speakers' audio, one speaker per channel, named by its channel.
+        """
         return _audio_TurnTaking(
             model,
             backchannel=backchannel,
@@ -1567,7 +1623,10 @@ class audio:
         response_late_s: float = 1.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.TurnTakingEvents` on the inputs: exactly `audio.TurnTakingEvents(model, **params)(...)`."""
+        """Run `audio.TurnTakingEvents` on the inputs: exactly `audio.TurnTakingEvents(model, **params)(...)`.
+
+        Read the frames of `audio.turn_taking` where a dyad's turns, interpausal units and backchannels say to.
+        """
         return _audio_TurnTakingEvents(
             model,
             projection_window_s=projection_window_s,
@@ -1662,7 +1721,10 @@ class labels:
         top_k: int = 1,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.Membership` on the inputs: exactly `labels.Membership(model, **params)(...)`."""
+        """Run `labels.Membership` on the inputs: exactly `labels.Membership(model, **params)(...)`.
+
+        Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept label.
+        """
         return _labels_Membership(
             model,
             top_k=top_k,
@@ -1745,7 +1807,10 @@ class labels:
         no_gap_no_overlap_s: float = 0.05,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.FloorTransfers` on the inputs: exactly `labels.FloorTransfers(model, **params)(...)`."""
+        """Run `labels.FloorTransfers` on the inputs: exactly `labels.FloorTransfers(model, **params)(...)`.
+
+        Measure the gap or overlap at every change of speaker between consecutive turns.
+        """
         return _labels_FloorTransfers(
             model,
             no_gap_no_overlap_s=no_gap_no_overlap_s,
@@ -1833,7 +1898,10 @@ class labels:
         yield_window_s: float = 2.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.Overlaps` on the inputs: exactly `labels.Overlaps(model, **params)(...)`."""
+        """Run `labels.Overlaps` on the inputs: exactly `labels.Overlaps(model, **params)(...)`.
+
+        Find and classify the overlaps between spans of different speakers, such as inter-pausal units.
+        """
         return _labels_Overlaps(
             model,
             terminal_window_s=terminal_window_s,
@@ -1927,7 +1995,10 @@ class labels:
         seed: int = 0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.Entrainment` on the inputs: exactly `labels.Entrainment(model, **params)(...)`."""
+        """Run `labels.Entrainment` on the inputs: exactly `labels.Entrainment(model, **params)(...)`.
+
+        Compare each turn's measurements with those of the turn by another speaker just before it.
+        """
         return _labels_Entrainment(
             model,
             features=features,
@@ -2021,7 +2092,10 @@ class metrics:
         normalise: Literal["open_asr", "none"] = "open_asr",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.Wer` on the inputs: exactly `metrics.Wer(model, **params)(...)`."""
+        """Run `metrics.Wer` on the inputs: exactly `metrics.Wer(model, **params)(...)`.
+
+        Score a hypothesis transcript against a reference: the word error rate, over the reference's words.
+        """
         return _metrics_Wer(
             model,
             normalise=normalise,
@@ -2114,7 +2188,10 @@ class metrics:
         skip_overlap: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.Der` on the inputs: exactly `metrics.Der(model, **params)(...)`."""
+        """Run `metrics.Der` on the inputs: exactly `metrics.Der(model, **params)(...)`.
+
+        Score hypothesis speaker turns against reference turns: the diarization error rate.
+        """
         return _metrics_Der(
             model,
             collar=collar,
@@ -2190,7 +2267,10 @@ class metrics:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.Eer` on the inputs: exactly `metrics.Eer(model, **params)(...)`."""
+        """Run `metrics.Eer` on the inputs: exactly `metrics.Eer(model, **params)(...)`.
+
+        Score speaker-verification trials: the equal error rate of the cosine similarity of each pair.
+        """
         return _metrics_Eer(
             model,
             backend_params=backend_params,
@@ -2269,7 +2349,10 @@ class metrics:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.SpanF1` on the inputs: exactly `metrics.SpanF1(model, **params)(...)`."""
+        """Run `metrics.SpanF1` on the inputs: exactly `metrics.SpanF1(model, **params)(...)`.
+
+        Score hypothesis text spans against reference spans: exact-match micro F1.
+        """
         return _metrics_SpanF1(
             model,
             backend_params=backend_params,
@@ -2366,7 +2449,10 @@ class metrics:
         label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.IntervalDetection` on the inputs: exactly `metrics.IntervalDetection(model, **params)(...)`."""
+        """Run `metrics.IntervalDetection` on the inputs: exactly `metrics.IntervalDetection(model, **params)(...)`.
+
+        Score hypothesis intervals against reference intervals by temporal IoU.
+        """
         return _metrics_IntervalDetection(
             model,
             measure=measure,
@@ -2466,7 +2552,10 @@ class metrics:
         label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.EventDetection` on the inputs: exactly `metrics.EventDetection(model, **params)(...)`."""
+        """Run `metrics.EventDetection` on the inputs: exactly `metrics.EventDetection(model, **params)(...)`.
+
+        Score hypothesis events against reference events by time, within a tolerance of frames.
+        """
         return _metrics_EventDetection(
             model,
             measure=measure,
@@ -2548,7 +2637,10 @@ class metrics:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.ResampleError` on the inputs: exactly `metrics.ResampleError(model, **params)(...)`."""
+        """Run `metrics.ResampleError` on the inputs: exactly `metrics.ResampleError(model, **params)(...)`.
+
+        Score a resampled series against its reference: the relative RMS error.
+        """
         return _metrics_ResampleError(
             model,
             backend_params=backend_params,
@@ -2650,7 +2742,10 @@ class metrics:
         low_confidence_threshold: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.AsrAgreement` on the inputs: exactly `metrics.AsrAgreement(model, **params)(...)`."""
+        """Run `metrics.AsrAgreement` on the inputs: exactly `metrics.AsrAgreement(model, **params)(...)`.
+
+        Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a reference.
+        """
         return _metrics_AsrAgreement(
             model,
             resolution=resolution,
@@ -2739,7 +2834,10 @@ class multimodal:
         stream: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `multimodal.Demux` on the inputs: exactly `multimodal.Demux(model, **params)(...)`."""
+        """Run `multimodal.Demux` on the inputs: exactly `multimodal.Demux(model, **params)(...)`.
+
+        The audio of a video, on the video's clock.
+        """
         return _multimodal_Demux(
             model,
             stream=stream,
@@ -2826,7 +2924,10 @@ class signal:
         target_rate: int,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Resample` on the inputs: exactly `signal.Resample(model, **params)(...)`."""
+        """Run `signal.Resample` on the inputs: exactly `signal.Resample(model, **params)(...)`.
+
+        Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
+        """
         return _signal_Resample(
             model,
             target_rate=target_rate,
@@ -2914,7 +3015,10 @@ class signal:
         channels: tuple[str, ...] = (),
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Channels` on the inputs: exactly `signal.Channels(model, **params)(...)`."""
+        """Run `signal.Channels` on the inputs: exactly `signal.Channels(model, **params)(...)`.
+
+        Apply a channel operation to a regularly sampled series, keeping its rate and class.
+        """
         return _signal_Channels(
             model,
             op=op,
@@ -3013,7 +3117,10 @@ class signal:
         ramp_s: float = 0.05,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.MaskByLabel` on the inputs: exactly `signal.MaskByLabel(model, **params)(...)`."""
+        """Run `signal.MaskByLabel` on the inputs: exactly `signal.MaskByLabel(model, **params)(...)`.
+
+        Give each label of `spans` a channel of a one-channel series: the series inside its spans, silence outside.
+        """
         return _signal_MaskByLabel(
             model,
             labels=labels,
@@ -3108,7 +3215,10 @@ class signal:
         order: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Filter` on the inputs: exactly `signal.Filter(model, **params)(...)`."""
+        """Run `signal.Filter` on the inputs: exactly `signal.Filter(model, **params)(...)`.
+
+        Filter each channel of a regularly sampled series, in zero phase, keeping its rate and class.
+        """
         return _signal_Filter(
             model,
             kind=kind,
@@ -3193,7 +3303,10 @@ class signal:
         to_units: str,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Rescale` on the inputs: exactly `signal.Rescale(model, **params)(...)`."""
+        """Run `signal.Rescale` on the inputs: exactly `signal.Rescale(model, **params)(...)`.
+
+        Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
+        """
         return _signal_Rescale(
             model,
             to_units=to_units,
@@ -3281,7 +3394,10 @@ class signal:
         pad_s: float = 0.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Crop` on the inputs: exactly `signal.Crop(model, **params)(...)`."""
+        """Run `signal.Crop` on the inputs: exactly `signal.Crop(model, **params)(...)`.
+
+        Cut a series or a video at `spans`: one element per interval, in interval order, of the input's class.
+        """
         return _signal_Crop(
             model,
             pad_s=pad_s,
@@ -3327,6 +3443,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.place")
         def __call__(
             self,
             elements: object | Absent,
@@ -3354,6 +3471,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.place")
     def place(
         elements: object | Absent,
         spans: Intervals | str | PathLike[str],
@@ -3361,7 +3479,10 @@ class signal:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Place` on the inputs: exactly `signal.Place(model, **params)(...)`."""
+        """Run `signal.Place` on the inputs: exactly `signal.Place(model, **params)(...)`.
+
+        Join timed results, one per span of `spans`, with each result's times moved by its span's start.
+        """
         return _signal_Place(
             model,
             backend_params=backend_params,
@@ -3417,6 +3538,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.merge_windows")
         def __call__(
             self,
             elements: object | Absent,
@@ -3444,6 +3566,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.merge_windows")
     def merge_windows(
         elements: object | Absent,
         windows: Intervals | str | PathLike[str],
@@ -3453,7 +3576,10 @@ class signal:
         min_duration_s: float = 0.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.MergeWindows` on the inputs: exactly `signal.MergeWindows(model, **params)(...)`."""
+        """Run `signal.MergeWindows` on the inputs: exactly `signal.MergeWindows(model, **params)(...)`.
+
+        Join the intervals or the events found in overlapping windows into one result on the windows' clock.
+        """
         return _signal_MergeWindows(
             model,
             gap_s=gap_s,
@@ -3547,7 +3673,10 @@ class signal:
         units: Literal["linear", "dbfs"] = "linear",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Envelope` on the inputs: exactly `signal.Envelope(model, **params)(...)`."""
+        """Run `signal.Envelope` on the inputs: exactly `signal.Envelope(model, **params)(...)`.
+
+        The amplitude envelope of every channel of a regularly sampled series, at its rate and in its class.
+        """
         return _signal_Envelope(
             model,
             method=method,
@@ -3652,7 +3781,10 @@ class signal:
         align: Literal["time", "frames"] = "time",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Windows` on the inputs: exactly `signal.Windows(model, **params)(...)`."""
+        """Run `signal.Windows` on the inputs: exactly `signal.Windows(model, **params)(...)`.
+
+        Windows of `length_s` every `hop_s` from the start of a series or a video, as intervals on its clock.
+        """
         return _signal_Windows(
             model,
             length_s=length_s,
@@ -3764,7 +3896,10 @@ class signal:
         hop_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Spectrum` on the inputs: exactly `signal.Spectrum(model, **params)(...)`."""
+        """Run `signal.Spectrum` on the inputs: exactly `signal.Spectrum(model, **params)(...)`.
+
+        Spectral measures of each window of a regularly sampled series, as value columns of the windows.
+        """
         return _signal_Spectrum(
             model,
             representation=representation,
@@ -3876,7 +4011,10 @@ class signal:
         min_gap_s: float = 0.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Activity` on the inputs: exactly `signal.Activity(model, **params)(...)`."""
+        """Run `signal.Activity` on the inputs: exactly `signal.Activity(model, **params)(...)`.
+
+        The spans where a one-channel regularly sampled track is up, with hysteresis.
+        """
         return _signal_Activity(
             model,
             on_level=on_level,
@@ -3944,6 +4082,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.spans")
         def __call__(
             self,
             spans: object,
@@ -3969,6 +4108,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.spans")
     def spans(
         spans: object,
         *,
@@ -3979,7 +4119,10 @@ class signal:
         label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Spans` on the inputs: exactly `signal.Spans(model, **params)(...)`."""
+        """Run `signal.Spans` on the inputs: exactly `signal.Spans(model, **params)(...)`.
+
+        Combine, join or filter intervals on one clock, in integer nanoseconds.
+        """
         return _signal_Spans(
             model,
             op=op,
@@ -4090,7 +4233,10 @@ class signal:
         flatline_min_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Qc` on the inputs: exactly `signal.Qc(model, **params)(...)`."""
+        """Run `signal.Qc` on the inputs: exactly `signal.Qc(model, **params)(...)`.
+
+        Where each channel of a regularly sampled series is broken, and per window how much it is, with no verdict.
+        """
         return _signal_Qc(
             model,
             measures=measures,
@@ -4183,7 +4329,10 @@ class signal:
         over: Literal["label"] | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Summarize` on the inputs: exactly `signal.Summarize(model, **params)(...)`."""
+        """Run `signal.Summarize` on the inputs: exactly `signal.Summarize(model, **params)(...)`.
+
+        Statistics of each value column of intervals, over all rows or the rows of each label.
+        """
         return _signal_Summarize(
             model,
             stats=stats,
@@ -4267,7 +4416,10 @@ class signal:
         columns: tuple[str, ...] | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Changes` on the inputs: exactly `signal.Changes(model, **params)(...)`."""
+        """Run `signal.Changes` on the inputs: exactly `signal.Changes(model, **params)(...)`.
+
+        Find where a value column of intervals changes from one row to the next.
+        """
         return _signal_Changes(
             model,
             columns=columns,
@@ -4360,7 +4512,10 @@ class signal:
         max_offset_s: float,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Synchronize` on the inputs: exactly `signal.Synchronize(model, **params)(...)`."""
+        """Run `signal.Synchronize` on the inputs: exactly `signal.Synchronize(model, **params)(...)`.
+
+        The `TimeMap` from the clock of `other` to the clock of `reference`, with its uncertainty.
+        """
         return _signal_Synchronize(
             model,
             window_s=window_s,
@@ -4459,7 +4614,10 @@ class signal:
         by_channel: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Impute` on the inputs: exactly `signal.Impute(model, **params)(...)`."""
+        """Run `signal.Impute` on the inputs: exactly `signal.Impute(model, **params)(...)`.
+
+        A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
+        """
         return _signal_Impute(
             model,
             method=method,
@@ -4549,7 +4707,10 @@ class signal:
         max_gap_s: float,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Regularize` on the inputs: exactly `signal.Regularize(model, **params)(...)`."""
+        """Run `signal.Regularize` on the inputs: exactly `signal.Regularize(model, **params)(...)`.
+
+        The one irregular group of a recording, linearly interpolated onto a grid at `rate` from its first timestamp.
+        """
         return _signal_Regularize(
             model,
             rate=rate,
@@ -4601,6 +4762,7 @@ class signal:
                 },
             )
 
+        @with_example("signal.detect_peaks")
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
@@ -4626,6 +4788,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("signal.detect_peaks")
     def detect_peaks(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -4633,7 +4796,10 @@ class signal:
         profile: str = "ecg_rpeak",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.DetectPeaks` on the inputs: exactly `signal.DetectPeaks(model, **params)(...)`."""
+        """Run `signal.DetectPeaks` on the inputs: exactly `signal.DetectPeaks(model, **params)(...)`.
+
+        The peaks of a one-channel series, with their amplitude and prominence, as two `Events` at the same times.
+        """
         return _signal_DetectPeaks(
             model,
             profile=profile,
@@ -4725,7 +4891,10 @@ class text:
         family: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.PiiSpans` on the inputs: exactly `text.PiiSpans(model, **params)(...)`."""
+        """Run `text.PiiSpans` on the inputs: exactly `text.PiiSpans(model, **params)(...)`.
+
+        Find the spans of a text that identify a person: `TextSpans` labeled by category, each with a score.
+        """
         return _text_PiiSpans(
             model,
             profile=profile,
@@ -4834,7 +5003,10 @@ class text:
         backchannel_window_s: float = 1.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Turns` on the inputs: exactly `text.Turns(model, **params)(...)`."""
+        """Run `text.Turns` on the inputs: exactly `text.Turns(model, **params)(...)`.
+
+        Divide a transcript of timed words into the turns and backchannels of its speakers.
+        """
         return _text_Turns(
             model,
             lexicon=lexicon,
@@ -4931,7 +5103,10 @@ class text:
         substantive_min_words: int = 2,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.DialogueActs` on the inputs: exactly `text.DialogueActs(model, **params)(...)`."""
+        """Run `text.DialogueActs` on the inputs: exactly `text.DialogueActs(model, **params)(...)`.
+
+        Label what each utterance of a conversation does: ask, state, direct, agree, thank and so on.
+        """
         return _text_DialogueActs(
             model,
             lexicon=lexicon,
@@ -5040,7 +5215,10 @@ class text:
         silent_pause_s: float = 0.2,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Disfluencies` on the inputs: exactly `text.Disfluencies(model, **params)(...)`."""
+        """Run `text.Disfluencies` on the inputs: exactly `text.Disfluencies(model, **params)(...)`.
+
+        Find the disfluencies in what each speaker said, over the times of their words.
+        """
         return _text_Disfluencies(
             model,
             lexicon=lexicon,
@@ -5132,7 +5310,10 @@ class text:
         lexicon: dict[str, tuple[str, ...]] = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.TurnMarkers` on the inputs: exactly `text.TurnMarkers(model, **params)(...)`."""
+        """Run `text.TurnMarkers` on the inputs: exactly `text.TurnMarkers(model, **params)(...)`.
+
+        Count the words of each turn that manage the conversation, and those taken up from the other speaker.
+        """
         return _text_TurnMarkers(
             model,
             lexicon=lexicon,
@@ -5220,7 +5401,10 @@ class text:
         overlap_tokens: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Classify` on the inputs: exactly `text.Classify(model, **params)(...)`."""
+        """Run `text.Classify` on the inputs: exactly `text.Classify(model, **params)(...)`.
+
+        Score a text against a model's labels (sentiment or emotion): a probability per label, summing to one.
+        """
         return _text_Classify(
             model,
             long_text=long_text,
@@ -5309,7 +5493,10 @@ class text:
         negative: str = "negative",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Valence` on the inputs: exactly `text.Valence(model, **params)(...)`."""
+        """Run `text.Valence` on the inputs: exactly `text.Valence(model, **params)(...)`.
+
+        Reduce each scored span of a text to one signed number: its positive less its negative score, in [-1, 1].
+        """
         return _text_Valence(
             model,
             positive=positive,
@@ -5427,7 +5614,10 @@ class video:
         audio_channels: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.Standardize` on the inputs: exactly `video.Standardize(model, **params)(...)`."""
+        """Run `video.Standardize` on the inputs: exactly `video.Standardize(model, **params)(...)`.
+
+        Re-encode a video to one seek-friendly H.264 and AAC MP4, keeping its native timestamps.
+        """
         return _video_Standardize(
             model,
             profile=profile,
@@ -5531,7 +5721,10 @@ class video:
         pool: Literal["mean"] = "mean",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.Embeddings` on the inputs: exactly `video.Embeddings(model, **params)(...)`."""
+        """Run `video.Embeddings` on the inputs: exactly `video.Embeddings(model, **params)(...)`.
+
+        Embed one clip of a video in the space of the model that produced it.
+        """
         return _video_Embeddings(
             model,
             fps=fps,
@@ -5667,7 +5860,10 @@ class video:
         audio_tolerance_s: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.LocalizeEvents` on the inputs: exactly `video.LocalizeEvents(model, **params)(...)`."""
+        """Run `video.LocalizeEvents` on the inputs: exactly `video.LocalizeEvents(model, **params)(...)`.
+
+        Experimental, not for event times: a video-language model's list of the labeled events it finds in one clip.
+        """
         return _video_LocalizeEvents(
             model,
             instruction=instruction,
@@ -5784,7 +5980,10 @@ class video:
         comparison: Comparison = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.SampleFrames` on the inputs: exactly `video.SampleFrames(model, **params)(...)`."""
+        """Run `video.SampleFrames` on the inputs: exactly `video.SampleFrames(model, **params)(...)`.
+
+        Choose still frames of a video by content: one at each scene cut, and one per interval between them.
+        """
         return _video_SampleFrames(
             model,
             interval_s=interval_s,
@@ -5897,7 +6096,10 @@ class video:
         camera_off: CameraOff = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.FrameMetrics` on the inputs: exactly `video.FrameMetrics(model, **params)(...)`."""
+        """Run `video.FrameMetrics` on the inputs: exactly `video.FrameMetrics(model, **params)(...)`.
+
+        Measure the light, sharpness, color and dark area of frames of a video; no model.
+        """
         return _video_FrameMetrics(
             model,
             fps=fps,
@@ -6010,7 +6212,10 @@ class video:
         prompt: ScenePrompt = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.DescribeScene` on the inputs: exactly `video.DescribeScene(model, **params)(...)`."""
+        """Run `video.DescribeScene` on the inputs: exactly `video.DescribeScene(model, **params)(...)`.
+
+        Describe the visible environment of a recorded call in one frame, as a vision-language model answers.
+        """
         return _video_DescribeScene(
             model,
             notes=notes,
@@ -6021,6 +6226,393 @@ class video:
             prompt=prompt,
             backend_params=backend_params,
         )(video)
+
+    class Tiles(ConfiguredTask):
+        """The configured, immutable task video.tiles v1 (transform): video -> tiles, layout."""
+
+        name = "video.tiles"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "video.Tiles":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    def tiles(
+        video: Video | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.Tiles` on the inputs: exactly `video.Tiles(model, **params)(...)`.
+
+        Find the fixed participant tiles of a video call recorded in gallery view, and when the layout differs.
+        """
+        return _video_Tiles(
+            model,
+            backend_params=backend_params,
+        )(video)
+
+    class FaceLandmarks(ConfiguredTask):
+        """The configured, immutable task video.face_landmarks v1 (transform): video, tiles -> faces."""
+
+        name = "video.face_landmarks"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            face: Literal["tracked", "largest", "all"] = "tracked",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                    "face": face,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
+            face: Literal["tracked", "largest", "all"] = UNSET,
+        ) -> "video.FaceLandmarks":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                    "face": face,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        @with_example("video.face_landmarks")
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("video.face_landmarks")
+    def face_landmarks(
+        video: Video | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        face: Literal["tracked", "largest", "all"] = "tracked",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.FaceLandmarks` on the inputs: exactly `video.FaceLandmarks(model, **params)(...)`.
+
+        Measure the face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
+        """
+        return _video_FaceLandmarks(
+            model,
+            fps=fps,
+            face=face,
+            backend_params=backend_params,
+        )(video, tiles)
+
+    class Gaze(ConfiguredTask):
+        """The configured, immutable task video.gaze v1 (transform): faces -> gaze."""
+
+        name = "video.gaze"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            eye_gain_deg: float | None = None,
+            eye_vertical_neutral: float | None = None,
+            sigma_deg: float | None = None,
+            target_pitch_deg: float | None = None,
+            target_yaw_deg: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "eye_gain_deg": eye_gain_deg,
+                    "eye_vertical_neutral": eye_vertical_neutral,
+                    "sigma_deg": sigma_deg,
+                    "target_pitch_deg": target_pitch_deg,
+                    "target_yaw_deg": target_yaw_deg,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            eye_gain_deg: float | None = UNSET,
+            eye_vertical_neutral: float | None = UNSET,
+            sigma_deg: float | None = UNSET,
+            target_pitch_deg: float | None = UNSET,
+            target_yaw_deg: float | None = UNSET,
+        ) -> "video.Gaze":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "eye_gain_deg": eye_gain_deg,
+                    "eye_vertical_neutral": eye_vertical_neutral,
+                    "sigma_deg": sigma_deg,
+                    "target_pitch_deg": target_pitch_deg,
+                    "target_yaw_deg": target_yaw_deg,
+                },
+            )
+
+        def call(
+            self,
+            faces: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "faces": faces,
+                },
+            )
+
+        @with_example("video.gaze")
+        def __call__(
+            self,
+            faces: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "faces": faces,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("video.gaze")
+    def gaze(
+        faces: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        eye_gain_deg: float | None = None,
+        eye_vertical_neutral: float | None = None,
+        sigma_deg: float | None = None,
+        target_pitch_deg: float | None = None,
+        target_yaw_deg: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.Gaze` on the inputs: exactly `video.Gaze(model, **params)(...)`.
+
+        Estimate where each face looks, from head pose and iris offset, and score how near that is to the camera.
+        """
+        return _video_Gaze(
+            model,
+            eye_gain_deg=eye_gain_deg,
+            eye_vertical_neutral=eye_vertical_neutral,
+            sigma_deg=sigma_deg,
+            target_pitch_deg=target_pitch_deg,
+            target_yaw_deg=target_yaw_deg,
+            backend_params=backend_params,
+        )(faces)
+
+    class FacialAffect(ConfiguredTask):
+        """The configured, immutable task video.facial_affect v1 (transform): video, tiles -> affect."""
+
+        name = "video.facial_affect"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            face: Literal["largest", "all"] = "largest",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                    "face": face,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
+            face: Literal["largest", "all"] = UNSET,
+        ) -> "video.FacialAffect":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                    "face": face,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        @with_example("video.facial_affect")
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("video.facial_affect")
+    def facial_affect(
+        video: Video | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        face: Literal["largest", "all"] = "largest",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`.
+
+        Score the expression of a face in each tile of a video: emotions, valence, arousal, action units.
+        """
+        return _video_FacialAffect(
+            model,
+            fps=fps,
+            face=face,
+            backend_params=backend_params,
+        )(video, tiles)
 
 
 _audio_Align = audio.Align
@@ -6081,7 +6673,11 @@ _text_Turns = text.Turns
 _text_Valence = text.Valence
 _video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings
+_video_FaceLandmarks = video.FaceLandmarks
+_video_FacialAffect = video.FacialAffect
 _video_FrameMetrics = video.FrameMetrics
+_video_Gaze = video.Gaze
 _video_LocalizeEvents = video.LocalizeEvents
 _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
+_video_Tiles = video.Tiles

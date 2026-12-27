@@ -29,6 +29,7 @@ from senselab.reference import _site, _specs
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
+from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
@@ -134,6 +135,21 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
     return ResultSet([*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)])
 
 
+SAMPLES = {
+    ("video.gaze", "gaze"): Intervals(
+        start_ns=numpy.arange(80, dtype=numpy.int64) * 125_000_000,
+        end_ns=numpy.arange(1, 81, dtype=numpy.int64) * 125_000_000,
+        label=numpy.array(["T0"] * 80),
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
+        value_units=("deg", "deg", "1"),
+        values=numpy.zeros((80, 3)),
+    )
+}
+"""The sample output of a task whose example reads rows and columns that a contract value does not have."""
+
+
 class _Called:
     """A single call's result: a sample value on each output port, on the clock of the call's inputs.
 
@@ -160,7 +176,7 @@ class _Called:
             wire = WIRE_INPUTS[kind]("a", port)
             if clock is not None and isinstance(wire, dict) and "anchor" not in wire:
                 wire = _on_clock(wire, clock)
-            self.outputs[port] = _value(wire)
+            self.outputs[port] = SAMPLES.get((task, port)) or _value(wire)
 
     def __getattr__(self, name: str) -> "_Result":
         return _Result()

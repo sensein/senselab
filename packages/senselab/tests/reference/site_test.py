@@ -20,8 +20,11 @@ from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIO
 from senselab._api.packaged import env_lock, packaged_registry
 from senselab.metrics.tasks import _agreement
 from senselab.reference import _catalog, _site, _specs
+from senselab.video.tasks.face_landmarks import mediapipe
+from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.frame_metrics import pyav as frame_metrics
 from senselab.video.tasks.sample_frames import pyav as sample_frames
+from senselab.video.tasks.tiles import opencv
 from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.envs import lock_file_sha
 
@@ -161,10 +164,14 @@ def test_declared_columns_resolve_to_a_unit_per_column() -> None:
 @pytest.mark.contract
 def test_columns_a_task_declares_in_code_are_the_tables_of_its_outputs() -> None:
     """An output whose columns code declares as names with units shows them from that declaration."""
-    declared = {
+    declared: dict[tuple[str, str, str], Any] = {
         ("video.sample_frames", "frames", "pyav"): sample_frames.COLUMNS,
         ("video.frame_metrics", "measures", "pyav"): frame_metrics.COLUMNS,
         ("video.frame_metrics", "tiles", "pyav"): frame_metrics.TILE_COLUMNS,
+        ("video.tiles", "tiles", "opencv"): opencv.TILE_COLUMNS,
+        ("video.tiles", "layout", "opencv"): opencv.LAYOUT_COLUMNS,
+        ("video.face_landmarks", "faces", "mediapipe"): mediapipe.COLUMNS,
+        ("video.facial_affect", "affect", "pyfeat"): pyfeat.COLUMNS,
         ("metrics.asr_agreement", "recording", "numpy-asr-agreement"): _agreement.MEASURES,
         ("metrics.asr_agreement", "by_span", "numpy-asr-agreement"): _agreement.MEASURES,
     }

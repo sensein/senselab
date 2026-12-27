@@ -90,6 +90,20 @@ def _clip(monkeypatch: pytest.MonkeyPatch, opened: _Opened, start_ms: int, end_m
     return read[0]
 
 
+def _visited_at(monkeypatch: pytest.MonkeyPatch, opened: _Opened, indices: list[int]) -> list[int]:
+    """Return the pixels of the frames at positions of the whole video, through the call that shows them one by one."""
+    fake_av.install(monkeypatch, opened)
+    shown: list[int] = []
+
+    def see(index: int, t: int, frame: Any, early: Fraction) -> bool:  # noqa: ANN401
+        shown.append(int(frames._form(t, frame)[3][0]))
+        return True
+
+    line = frames.timeline_of([t * MS for t in opened.times], None)
+    frames._seen_at(BytesIO(), see, line, numpy.array(indices))
+    return shown
+
+
 LANDINGS: dict[str, Land] = {
     "a keyframe before": _keyframe,
     "the next keyframe": _next_keyframe,
@@ -116,6 +130,51 @@ def test_a_clip_that_starts_where_two_frames_share_a_time_holds_both(monkeypatch
     """The second of them is the keyframe a seek to that time lands on; the first is found all the same."""
     times = [*TIMES[:7], TIMES[8], *TIMES[8:]]
     assert _clip(monkeypatch, _Opened(_keyframe, times), 800, 1000) == [7, 8, 9]
+
+
+@pytest.mark.parametrize("stated", [ALL, range(0, 12, 3), range(6)], ids=["all times", "some times", "early times"])
+@pytest.mark.parametrize("land", LANDINGS)
+def test_the_frame_at_a_position_is_shown_wherever_a_seek_lands(
+    monkeypatch: pytest.MonkeyPatch, land: str, stated: range
+) -> None:
+    """Of two frames that share a time, each is shown at its own position."""
+    times = [*TIMES[:7], TIMES[8], *TIMES[8:]]
+    for wanted in ([0, 5, 11], [7], [8], [7, 8, 9], [9, 11]):
+        assert _visited_at(monkeypatch, _Opened(LANDINGS[land], times, stated), wanted) == wanted
+
+
+def test_positions_from_the_first_whose_time_is_counted_on_are_shown_in_one_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first is sought, at a cost of its own; a read from the start for each of the rest would add up."""
+    opened = _Opened(_keyframe, stated=set(ALL) - {5, 6, 9, 10})
+    assert _visited_at(monkeypatch, opened, [2, 6, 7, 9, 11]) == [2, 6, 7, 9, 11]
+    assert opened.sought.count(frames.EARLIEST_TICKS) == 1 and opened.sought[-1] == frames.EARLIEST_TICKS
+
+
+@pytest.mark.parametrize("missing", [8, 9])
+def test_a_position_is_not_sought_when_a_time_up_to_its_own_is_counted(
+    monkeypatch: pytest.MonkeyPatch, missing: int
+) -> None:
+    """The time of the frame itself counts too: after a seek it may differ, and another frame be shown."""
+    opened = _Opened(_keyframe, stated=set(ALL) - {missing})
+    assert _visited_at(monkeypatch, opened, [9]) == [9] and opened.sought[-1] == frames.EARLIEST_TICKS
+
+
+def test_the_frame_at_a_position_is_sought_when_the_times_up_to_it_are_stated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first frame of a video needs no seek to a time, so a read from the start for it does not end the seeks."""
+    opened = _Opened(_keyframe, stated=set(ALL) - {3, 10})
+    assert _visited_at(monkeypatch, opened, [0, 5, 9]) == [0, 5, 9]
+    assert opened.sought.count(frames.EARLIEST_TICKS) == 1 and opened.sought[-1] == 900
+
+
+def test_a_position_whose_frame_is_not_found_again_is_a_content_fault(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The frame after it is not shown in its place."""
+    opened = _Opened(_keyframe)
+    fake_av.install(monkeypatch, opened)
+    line = frames.timeline_of([0, 250 * MS, 300 * MS], None)
+    with pytest.raises(ContentFault, match="no frame of the stream is at 250000000 ns"):
+        frames._seen_at(BytesIO(), lambda *_: True, line, numpy.array([1]))
 
 
 def test_a_seek_that_fails_is_tried_again_from_further_back(monkeypatch: pytest.MonkeyPatch) -> None:

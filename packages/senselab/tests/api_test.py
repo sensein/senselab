@@ -261,6 +261,16 @@ def test_namespace_packages_list_their_tasks_and_hold_no_module_of_a_task_name()
         assert not submodules & set(expected), (root, sorted(submodules & set(expected)))
 
 
+@pytest.mark.contract
+def test_help_of_a_task_function_gives_the_tasks_summary() -> None:
+    """What a task says first, a warning too, is in the docstring of its function."""
+    from senselab.reference._catalog import catalogue  # noqa: PLC0415
+
+    for task in catalogue()["tasks"]:
+        function = operator.attrgetter(task["function"].removeprefix("senselab."))(senselab)
+        assert task["summary"] in (inspect.getdoc(function) or ""), task["name"]
+
+
 @pytest.mark.logic
 def test_a_port_named_like_its_namespace_does_not_shadow_the_class() -> None:
     """`audio.listen(audio)` calls `audio.Listen`, though its port `audio` hides the namespace inside the function."""
@@ -940,3 +950,17 @@ def test_boxes_from_a_detector_are_given_as_an_array() -> None:
         assert configured(params={"tiles": given}).params == listed
     with pytest.raises(ApiError, match="takes an integer, got True"):
         configured(params={"tiles": numpy.array([[True] * 4])})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("name", ["face_landmarks", "facial_affect"])
+def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str) -> None:
+    """The example runs on a video of one camera first, and on a call by its tiles second."""
+    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as refused:
+        getattr(senselab.video, name)("a.mp4")
+    said = str(refused.value)
+    configured = getattr(senselab.video, "".join(w.capitalize() for w in name.split("_")))()
+    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as also:
+        configured("a.mp4")
+    assert str(also.value) == said
+    assert 0 < said.index("clock_id=video.anchor.clock_id") < said.index("sl.video.tiles(")

@@ -116,3 +116,58 @@ signal.spans: |
   union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
   pipeline.output(spans=union.out.spans)
   results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+video.face_landmarks: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("interview.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  faces = sl.video.face_landmarks(video, whole).outputs["faces"]
+
+  # A recorded call: a tile per participant. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.gaze: |
+  import numpy
+
+  import senselab as sl
+
+  # `faces` is the output of `sl.video.face_landmarks`. T0 is the tile of one person's camera.
+  gaze = sl.video.gaze(faces).outputs["gaze"]
+  mine = gaze.label == "T0"
+
+  # A stretch in which this person is known to look at the camera: here the first 10 seconds.
+  # It must have the same label as the rows that are scored: another tile is another camera and another place.
+  stretch = mine & (gaze.start_ns < 10 * 1_000_000_000)
+  looks = gaze.values[stretch, :2]  # gaze_pitch, gaze_yaw
+  looks = looks[~numpy.isnan(looks).any(axis=1)]
+  if len(looks) < 40:  # 5 seconds at 8 frames a second
+      raise ValueError(f"a face was measured in only {len(looks)} frames of the stretch: choose another stretch")
+  pitch, yaw = numpy.median(looks, axis=0)
+
+  # Looks at the camera from the same place now score near 1. A person who moves needs a new stretch.
+  gaze = sl.video.gaze(faces, target_pitch_deg=float(pitch), target_yaw_deg=float(yaw)).outputs["gaze"]
+  toward_camera = gaze.values[mine, gaze.value_names.index("toward_camera")]
+video.facial_affect: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("interview.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  affect = sl.video.facial_affect(video, whole).outputs["affect"]
+
+  # A recorded call: a tile per participant. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  affect = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]
