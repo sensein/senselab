@@ -53,7 +53,7 @@ class Standardize:
     or no frame (`no-frames`), or whose data is no video (`unreadable`), is an `Absent` output; a file that could not
     be probed in time, or whose codec this build of FFmpeg does not decode, is a fault. An output that fails its check
     (frame count, timestamps within the tolerance, GOP, no B-frames, geometry, audio) is a content fault and leaves no
-    file.
+    file. A clip is refused: standardize the whole video, then cut the result.
     """
 
     inputs = {"video": Video}

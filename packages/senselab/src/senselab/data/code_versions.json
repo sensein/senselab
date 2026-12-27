@@ -185,7 +185,7 @@
         "senselab.video.tasks.sample_frames.pyav": "bd68f356e6c3202b2c6017f3b020f6fd2a858f473b09ad5e4c80fa29ba0546f5",
         "senselab.video.tasks.sample_frames.pyav_backend": "e39a0c7eecd726ad9f6321a575268d848db2af60ba3da846d59931e47e2e27a0",
         "senselab.video.tasks.standardize.api": "bbece1886e38f85f58152095591f03600ddec4ec7044e6674390e63292ccdd65",
-        "senselab.video.tasks.standardize.ffmpeg": "97c546093d0659519af1e16ce3c33b5bc94301d9bbd69e3346858d525d2ed1b4",
+        "senselab.video.tasks.standardize.ffmpeg": "6d52cf62e7cc1284123c78430744474366ca1babda8159c9c14830c49f50a9e6",
         "senselab.video.tasks.standardize.ffmpeg_backend": "39e8b1aacf78aaec73aa63f7848ff4edb95636ca7995e76b0ee48d8b46f383a8",
         "senselab.video.tasks.standardize.settings": "b4b0fd35b99a8720ca200314f733d4070ce644a4dcab4dd16105aee973c23b34",
         "senselab.video.tasks.tiles.api": "cba4d425c089974fa7af72134c77c37d20c7448eb232b1b28b5086781b4e406b",
@@ -3392,7 +3392,7 @@
             ]
         },
         "video.standardize/libx264": {
-            "version": "4",
+            "version": "5",
             "sources": [
                 "senselab.item_faults",
                 "senselab.video.tasks.packaged",
@@ -3411,7 +3411,7 @@
             ]
         },
         "video.standardize/nvenc": {
-            "version": "4",
+            "version": "5",
             "sources": [
                 "senselab.item_faults",
                 "senselab.video.tasks.packaged",
