@@ -24,6 +24,7 @@ _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "maai.py"),
     "senselab.audio.tasks.classify.common": str(_HERE.parent / "classify" / "common.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
+    "senselab.languages": str(_HERE.parents[2] / "languages.py"),
     "senselab.stand_ins": str(_HERE.parents[2] / "stand_ins.py"),
 }
 
@@ -98,6 +99,6 @@ class Maai:
     a CPU with 8 cores. The whole recording is read into memory, so memory grows with its length; the models' own state
     does not.
 
-    The models were trained on English conversations. Audio in another language is projected all the same: nothing
-    checks or warns, and the result does not record the language.
+    The models were trained on English conversations. Audio in another language is projected all the same. Audio
+    names no language, so each run says that English was assumed.
     """

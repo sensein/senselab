@@ -140,7 +140,10 @@ ABOUT: dict[str, About] = {
             "A fraction; 0 is perfect, and it can exceed 1.",
         ),
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
-        limits=('The default normalizer is English; use `normalise="none"` for other languages.',),
+        limits=(
+            "The default normalizer is English: a reference in another language is refused, and one that names no "
+            'language is read as English, which the run says. Use `normalise="none"` for other languages.',
+        ),
         backends={"numpy-wer": _METRIC_ONLY},
     ),
     "metrics.asr_agreement": About(

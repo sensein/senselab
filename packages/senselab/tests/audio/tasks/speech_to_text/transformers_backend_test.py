@@ -361,6 +361,7 @@ def test_a_pipeline_failure_is_isolated_by_rerunning_items_alone() -> None:
 
     class Picky:
         feature_extractor = hf.StubPipeline.feature_extractor
+        model = hf.StubPipeline.model
 
         def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401
             if any(len(i["array"]) == 1700 for i in inputs):
@@ -378,6 +379,7 @@ class _Recording:
     """A pipeline that records the `batch_size` of each call and raises `error` when it is given one."""
 
     feature_extractor = hf.StubPipeline.feature_extractor
+    model = hf.StubPipeline.model
 
     def __init__(self, error: BaseException | None = None) -> None:
         self.batch_sizes: list[int] = []
@@ -664,3 +666,51 @@ def test_a_model_that_is_no_whisper_is_refused_for_its_timestamps_before_its_enc
     with pytest.raises(AttributeError, match="max_source_positions"):
         hf.load({"model": model, "device": "cpu", "dtype": "float32"})
     assert not pipe.model.get_encoder()._forward_pre_hooks
+
+
+class _Windowed:
+    """A pipeline that cuts each input into windows of 1600 samples, as the real one does while it runs."""
+
+    model = hf.StubPipeline.model
+
+    def preprocess(self, item: dict[str, Any]) -> Iterator[Any]:
+        """Give the windows of `item`."""
+        yield from range(0, len(item["array"]), 1600)
+
+    def run(self, *sizes: int) -> None:
+        """Cut inputs of `sizes` samples."""
+        for size in sizes:
+            list(self.preprocess({"array": numpy.zeros(size)}))
+
+
+@pytest.mark.logic
+def test_the_windows_of_a_batch_are_given_back_to_their_recordings() -> None:
+    """Three recordings of three, one and two windows, detected in one call: each has the languages of its own."""
+    pipe = _Windowed()
+    with hf._windows(pipe) as counts:
+        pipe.run(4000, 1600, 3200)
+    assert counts == [3, 1, 2] and "preprocess" not in vars(pipe)
+    windows = [("fr", 0.99), ("en", 0.3), ("fr", 0.98), ("de", 0.9), ("en", 0.95), ("fr", 0.95)]
+    found = hf._detected(pipe, windows, counts, 3)
+    assert [h.language for h in found if h is not None] == ["fr", "de", "und"]
+    assert found[2] is not None and found[2].languages == ("en", "fr")
+    with pytest.raises(InfrastructureFault, match="5 windows with a language"):
+        hf._detected(pipe, windows[:5], counts, 3)
+
+
+@pytest.mark.logic
+def test_a_model_that_detects_no_language_leaves_it_out_unless_it_knows_only_english() -> None:
+    """`is_multilingual` false is an English model; anything else that detected nothing says nothing."""
+    only = SimpleNamespace(model=SimpleNamespace(generation_config=SimpleNamespace(is_multilingual=False)))
+    [english] = hf._detected(only, [], [1], 1)
+    assert english is not None and english.language == "en"
+    unknown = SimpleNamespace(model=SimpleNamespace(generation_config=SimpleNamespace(is_multilingual=True)))
+    assert hf._detected(unknown, [], [1], 1) == [None]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("language", ["fr", "FR"])
+def test_a_given_language_is_the_transcripts_and_needs_no_note(language: str) -> None:
+    """The transcript names it by its lower-case code."""
+    [result] = _run([{"id": "a", "inputs": {"audio": _audio()}}], {**PARAMS, "language": language})
+    assert result["outputs"]["transcript"]["language"] == "fr" and "notes" not in result

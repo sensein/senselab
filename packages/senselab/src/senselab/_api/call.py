@@ -42,6 +42,8 @@ from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartErro
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
 from senselab_worker.faults import FaultClass, ProtocolError
 
+from senselab._api.languages import warn_of_call
+
 
 class _Unset:
     """The value of a parameter the caller did not give."""
@@ -312,9 +314,11 @@ class ConfiguredTask:
             from senselab._api.facade import session  # noqa: PLC0415 - the facade imports this module
 
             current = session()
-            return run_call(task, config=current.config, profile=current.execution, session=current.pool)
+            result = run_call(task, config=current.config, profile=current.execution, session=current.pool)
         except Exception as error:
             reraise(error)
+        warn_of_call(self.name, result.language)
+        return result
 
     def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:
         from senselab._api.facade import map_over  # noqa: PLC0415 - the facade imports this module

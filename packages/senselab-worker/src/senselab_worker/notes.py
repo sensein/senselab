@@ -1,4 +1,4 @@
-"""The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out or repaired, and why."""
+"""The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out, repaired or assumed."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -24,3 +24,11 @@ def validation(
     spans = {str(k): [[int(start), int(end)] for start, end in v] for k, v in (spans_ns or {}).items() if v}
     note: dict[str, Any] = {"backend": backend, "counts": {str(k): int(v) for k, v in counts.items()}}
     return {**note, "spans_ns": spans} if spans else note
+
+
+def language(backend: str, language_from: str, languages: Sequence[str]) -> dict[str, Any]:
+    """Return the note of how the language of an item came about when its call named none.
+
+    `backend` detected `languages` (`language_from` is `detected`) or assumed the one they hold (`assumed`).
+    """
+    return {"backend": backend, "language_from": language_from, "languages": [str(code) for code in languages]}

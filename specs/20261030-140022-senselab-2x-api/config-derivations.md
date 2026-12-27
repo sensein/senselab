@@ -3773,3 +3773,26 @@ only when the caller did not ask for `output_attentions`. So it replaces the hoo
 once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
+
+## packages/senselab/src/senselab/audio/tasks/speech_to_text/heard_language.py (#919)
+
+`window_starts` gives the windows in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on
+each side. The pipeline detects a language in each; `crisperwhisper` detects in the same ones.
+
+`SURE` 0.8 is the probability from which a window counts. Measured on 2026-12-27 (GPU jobs 34829081 and 34830591) on 63 public
+recordings, 917 windows: FLEURS dev in ten languages (en fr ja de es hi zh pt nl ar), each as joined utterances, 20 and
+40 dB quieter, with pauses of 2 to 50 s, and as pieces of 0.5 to 4 s every 30 s; four AMI headset recordings of 14 to 17
+minutes; and nine of the examples. Whisper large-v3 turbo and CrisperWhisper 2.0 turbo with both of its engines each named
+the right language in 660 of the 675 windows with a second of sound or more. Loudness made no difference. Windows with little or no
+speech give a language at random, mostly English at 0.2 to 0.5, and Whisper writes words such as "Thank you." in them, so
+words do not tell them apart; the probability does. Recordings left undetermined, by the least probability that counts:
+
+| Model | 0 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|---|
+| Whisper | 22 | 9 | 8 | 7 | 4 | 3 |
+| CrisperWhisper | 22 | 4 | 4 | 3 | 3 | 2 |
+
+No recording got a wrong language at any of them. At 0.9 five recordings of CrisperWhisper have no window that counts, at 0.8
+one. What is left at 0.8 is Hindi heard as Urdu (up to 0.98), and pieces under 4 s of Dutch heard as English and of Arabic
+heard as Tagalog. The threshold was chosen on the recordings it was measured on; it was not tried on others, nor on people
+who change language.

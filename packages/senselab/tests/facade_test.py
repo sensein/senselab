@@ -9,7 +9,7 @@ import numpy
 import pytest
 import soundfile
 from api_test import _echo_namespace, fake_stack  # noqa: F401 - `fake_stack` is the fixture of the fake stack
-from senselab._api import facade
+from senselab._api import facade, languages
 from senselab._api.call import ApiError
 from senselab._api.facade import PlanKwargs, session
 from senselab_core.kernel._base import FrozenMapping
@@ -17,6 +17,7 @@ from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
+from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import InputsUnavailable, Run
@@ -373,6 +374,37 @@ class _Unreadable:
     def plan(self) -> Plan:
         """Raise the error."""
         raise self.error
+
+
+def _said(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if "no language was given" in r.getMessage()]
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_a_run_that_took_recordings_for_english_says_so_in_one_line(caplog: pytest.LogCaptureFixture) -> None:
+    """One line with the count and what to set, not one per recording; none when each names its language."""
+    segments = (TranscriptNode(text="yes we did"),)
+    for language, lines in ((None, 1), ("en", 0)):
+        caplog.clear()
+        spoken = Transcript(segments=segments, language=language)
+        records = {f"r{i}": {"reference": spoken, "hypothesis": spoken} for i in range(3)}
+        assert len(sl.metrics.Wer().map(sl.Dataset.from_mapping(records))) == 3
+        said = _said(caplog)
+        assert len(said) == lines
+        assert not said or ("3 of metrics.wer" in said[0] and "`language=`" in said[0])
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("fake_stack")
+def test_calls_in_a_loop_say_once_that_english_was_assumed(caplog: pytest.LogCaptureFixture) -> None:
+    """The result holds the note each time, and the process says it once for the task."""
+    languages._SAID.clear()
+    spoken = Transcript(segments=(TranscriptNode(text="yes we did"),))
+    results = [sl.metrics.Wer()(reference=spoken, hypothesis=spoken) for _ in range(3)]
+    assert [r.language.language_from for r in results if r.language is not None] == ["assumed"] * 3
+    [said] = _said(caplog)
+    assert "a call of metrics.wer" in said
 
 
 @pytest.mark.logic

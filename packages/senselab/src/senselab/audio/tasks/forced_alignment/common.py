@@ -15,9 +15,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.item_faults import init_model
-
-DEFAULT_LANGUAGE = "en"
-"""The language of a call that names none."""
+from senselab.languages import assumed_english, spoken
 
 
 @dataclass(frozen=True)
@@ -57,7 +55,7 @@ def samples_of(ns: int, rate: int) -> int:
 def regions(transcript: Any, total: int, rate: int) -> list[Region]:  # noqa: ANN401 - a wire form or a kernel value
     """Return a `Region` per segment of `transcript`: its span's samples, or all `total` when it has no span.
 
-    `transcript` is a `transcript@3.0` wire form or the kernel value. A span is read as time from the start of the
+    `transcript` is a `transcript@3` wire form or the kernel value. A span is read as time from the start of the
     audio, whatever clock it names, and is clipped to the audio.
 
     Raises:
@@ -98,8 +96,9 @@ def aligned(  # noqa: PLR0913 - the regions and their words, the audio's length,
     rate: int,
     clock_id: str,
     step_ns: int,
+    language: str | None = None,
 ) -> dict[str, Any]:
-    """Return the `transcript@3.0` wire form with a segment per region, dividing into its `words`.
+    """Return the `transcript@3` wire form, in `language`, with a segment per region, dividing into its `words`.
 
     A word's samples are relative to its region. A segment spans its region: the span the transcript gave it, or all
     the audio it was placed in when it gave none, and never the hull of the words placed in it, so a word left without
@@ -109,7 +108,7 @@ def aligned(  # noqa: PLR0913 - the regions and their words, the audio's length,
     for region, placed in zip(regions_, words, strict=True):
         whole = _span(0, region.end - region.start, region.start, rate, clock_id) if region.end > region.start else None
         segments.append(node(region.text, whole, None, [_node(w, region.start, rate, clock_id) for w in placed]))
-    return doc(segments, extent=span(0, ns_of(total, rate), clock_id), step_ns=step_ns)
+    return doc(segments, extent=span(0, ns_of(total, rate), clock_id), step_ns=step_ns, language=language)
 
 
 MARGIN_SAMPLES = 8000
@@ -225,8 +224,8 @@ INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 """The keys of the `init` a worker of `audio.align` takes."""
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
 """An item and its injected faults to its mono samples and clock id, or a fault."""
-Place = Callable[[numpy.ndarray, Region], tuple[str, list[Word]]]
-"""All the samples of an item and a region to the text of its segment and its words, in samples of the audio.
+Place = Callable[[numpy.ndarray, Region, str], tuple[str, list[Word]]]
+"""An item's samples, a region and the item's language to the segment's text and its words, in samples of the audio.
 
 A backend decodes the region's `window`, so the words it returns may lie in the margins; `confine` keeps what is the
 segment's."""
@@ -293,8 +292,13 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
     kind: Kind,
     rate: int,
     step_ns: int,
+    language: str | None,
+    takes: Collection[str],
 ) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
+
+    An item is in the call's `language`, else in its transcript's, and then the output holds it. With neither it is
+    taken for English, which a note says. One in another language than the backend `takes` is refused (`spoken`).
 
     Each segment of an item's transcript is placed alone. One that cannot be (a content fault of its own) keeps its
     words with no span, and the item carries a note of it beside its outputs: its index, `backend`, and why. A segment
@@ -305,12 +309,13 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
     for item in items:
         try:
             samples, clock_id = read(item, faults)
-            found, words, notes = [], [], []
+            code, known = spoken(backend, language, item["inputs"]["transcript"], takes)
+            found, words, notes = [], [], [] if known else [assumed_english(backend)]
             first_fault: ContentFault | None = None
             faulted = 0
             for index, region in enumerate(regions(item["inputs"]["transcript"], samples.size, rate)):
                 try:
-                    text, placed = place(samples, region)
+                    text, placed = place(samples, region, code)
                     placed, left = confine(placed, region, kind)
                     if left:
                         notes.append(unplaced(index, backend, ContentFault(left_message(left))))
@@ -325,7 +330,8 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
                 words.append(placed)
             if first_fault is not None and faulted == len(found):
                 raise first_fault
-            outputs: dict[str, Any] = {"transcript": aligned(found, words, samples.size, rate, clock_id, step_ns)}
+            wire = aligned(found, words, samples.size, rate, clock_id, step_ns, known)
+            outputs: dict[str, Any] = {"transcript": wire}
             results.append({"outputs": outputs, **({"notes": notes} if notes else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

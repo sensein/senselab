@@ -151,8 +151,23 @@ class Validation(Frozen):
         return data
 
 
-NOTE: TypeAdapter[Unplaced | EncodeMode | Validation] = TypeAdapter(Unplaced | EncodeMode | Validation)
-"""A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, or reply counts."""
+class LanguageNote(Frozen):
+    """How the language of a job's item came about when its call named none: `detected` by a model, or `assumed`.
+
+    `languages` holds the ISO 639 codes a model detected, more than one when the parts of a recording differ, or the
+    one that was assumed. `backend` is who detected or assumed it.
+    """
+
+    backend: NonEmptyStr
+    language_from: Literal["detected", "assumed"]
+    languages: Annotated[tuple[NonEmptyStr, ...], Field(min_length=1)]
+
+
+NOTE: TypeAdapter[Unplaced | EncodeMode | Validation | LanguageNote] = TypeAdapter(
+    Unplaced | EncodeMode | Validation | LanguageNote
+)
+"""A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, reply counts, or how
+the language of an item came about."""
 
 
 REFUSED_ITEM = "refused-item"
@@ -549,7 +564,8 @@ class ResultRef(Frozen):
     span of each item of a port of recordings, `element_spans_ns` the span on its source's clock of each item of a list
     port (None for an item that is not a clip), and `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
-    `Absent` of each port whose whole value is one, and `notes` each segment its item left unplaced. `port_clocks` and
+    `Absent` of each port whose whole value is one, `notes` each segment its item left unplaced, and `language` how the
+    language of its item came about, None when the call named it or none matters. `port_clocks` and
     `element_clocks` hold the clocks each stored port and item carries. All are taken when the result was given.
     `port_frames` and `element_frames` are the live anchors each port and each item is served on in this run, and
     `unbound_clocks` the clocks the job's inputs bound to two anchors, served canonical: unkeyed, never stored, and a
@@ -591,6 +607,7 @@ class ResultRef(Frozen):
         FrozenMapping({})
     )
     notes: tuple[Unplaced, ...] = ()
+    language: LanguageNote | None = None
     port_clocks: Annotated[Mapping[str, ValueClocks], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         FrozenMapping({})
     )

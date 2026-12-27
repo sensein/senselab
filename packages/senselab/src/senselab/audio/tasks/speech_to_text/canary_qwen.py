@@ -1,7 +1,7 @@
 """Worker of backend `canary-qwen` of `audio.speech_to_text`: NVIDIA Canary-Qwen 2.5B in NeMo, untimed text per item.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds it at once;
-`handle` answers one untimed `transcript@3.0` wire form, or one typed fault, per item, each item alone. Imports are
+`handle` answers one untimed `transcript@3` wire form, or one typed fault, per item, each item alone. Imports are
 stdlib, numpy and `senselab_worker`; `huggingface_hub`, `torch` and NeMo load when the model is built.
 """
 
@@ -20,6 +20,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.item_faults import init_companion, init_model, max_new_tokens_params, mono_samples
+from senselab.languages import assumed_english
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.canary_qwen"
 MODEL_ID = "nvidia/canary-qwen-2.5b"
@@ -145,10 +146,11 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
     `params` holds the task's `language` and `timestamps` and `backend_params` (`max_new_tokens`). The transcript is
-    one untimed segment at every `timestamps` level: the model emits text only.
+    one untimed segment at every `timestamps` level: the model emits text only. It cannot detect a language: with none
+    given the transcript names none, and a note says that English was assumed.
 
     Raises:
         ValueError: on an unknown backend param, a `max_new_tokens` under 1, or a language other than English.
@@ -167,15 +169,16 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     f"{samples.size * NS_PER_S // EXPECTED_RATE}; cut it first"
                 )
             text = state.model.transcribe(samples, tuning["max_new_tokens"])
-            results.append({"outputs": {"transcript": transcript(text)}})
+            notes = {} if params.get("language") else {"notes": [assumed_english("canary-qwen")]}
+            results.append({"outputs": {"transcript": transcript(text, params.get("language"))}, **notes})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results
 
 
-def transcript(text: str) -> dict[str, Any]:
-    """Return the untimed `transcript@3.0` wire form of `text`: one segment, none for empty text."""
-    return doc([node(text, None, None, [])] if text else [], extent=None, step_ns=None)
+def transcript(text: str, language: str | None = None) -> dict[str, Any]:
+    """Return the untimed `transcript@3` wire form of `text` in `language`: one segment, none for empty text."""
+    return doc([node(text, None, None, [])] if text else [], extent=None, step_ns=None, language=language)
 
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:

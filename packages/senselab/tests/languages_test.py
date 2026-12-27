@@ -1,0 +1,61 @@
+"""What an English-only step does about the language of a transcript."""
+
+import importlib
+from typing import Any
+
+import numpy
+import pytest
+import senselab._api.packaged  # noqa: F401 - declares the backends
+from senselab.languages import english_only, language_of
+from senselab_core.kernel.declare import REGISTRY, BackendSpec
+from senselab_core.kernel.results import Transcript, TranscriptNode
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import wire_form
+from senselab_worker.faults import ContentFault
+
+
+@pytest.mark.logic
+def test_english_passes_the_unknown_is_noted_and_another_language_is_refused() -> None:
+    """The refusal names the language and says how to go on."""
+    note = {"backend": "b", "language_from": "assumed", "languages": ["en"]}
+    assert english_only("b", "en", "the list", "give another") == []
+    assert english_only("b", None, "the list", "give another") == [note]
+    assert english_only("b", "und", "the list", "give another") == [note]
+    with pytest.raises(ContentFault, match="the list is for English, and the transcript is in language 'fr'; give an"):
+        english_only("b", "fr", "the list", "give another")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("language", [None, "fr"])
+def test_the_language_is_read_from_a_value_and_from_its_wire_form(language: str | None) -> None:
+    """Workers read wire forms and transforms read values."""
+    value: Any = Transcript(segments=(), language=language)
+    assert language_of(value) == language_of(wire_form(value)) == language
+
+
+TAKES_LANGUAGE = [b for name in ("audio.speech_to_text", "audio.align") for b in REGISTRY.backends(name)]
+
+
+@pytest.mark.logic
+def test_every_task_with_a_language_is_covered_below() -> None:
+    """A new task with a `language` param joins the list of the next test."""
+    assert {b.task for b in TAKES_LANGUAGE} == {
+        spec.name for spec in REGISTRY.tasks() if "language" in spec.params.model_fields
+    }
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("backend", TAKES_LANGUAGE, ids=lambda b: b.name)
+def test_a_call_that_names_no_language_says_which_was_used(backend: BackendSpec) -> None:
+    """The model's detection is in the transcript and a note; where English is assumed only the note says so."""
+    worker = importlib.import_module(backend.worker)
+    state = worker.load({"stub": True, "device": "cpu"})
+    audio = Audio.from_array(numpy.sin(numpy.arange(32000) / 7.0).astype(numpy.float32)[None], 16000)
+    inputs = {"audio": wire_form(audio), "transcript": wire_form(Transcript(segments=(TranscriptNode(text="a b"),)))}
+    timestamps = {"timestamps": "none"} if backend.task == "audio.speech_to_text" else {}
+    [plain] = worker.handle(state, [{"id": "a", "inputs": inputs}], {"language": None, **timestamps})
+    [note] = [n for n in plain["notes"] if "language_from" in n]
+    assert (note["backend"], note["languages"]) == (backend.name, ["en"])
+    assert (note["language_from"] == "detected") == (language_of(plain["outputs"]["transcript"]) == "en")
+    [named] = worker.handle(state, [{"id": "a", "inputs": inputs}], {"language": "en", **timestamps})
+    assert language_of(named["outputs"]["transcript"]) == "en" and "notes" not in named

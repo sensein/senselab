@@ -101,4 +101,5 @@ def call(
         store=Path(run.store().path),
         lineage_digest=found.lineage,
         given=given_records(bound, run_config.identity_policy),
+        language=event.language,
     )

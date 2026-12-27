@@ -1,7 +1,7 @@
 """Worker of backend `qwen-aligner` of `audio.align`: Qwen3-ForcedAligner in the `qwen_asr` library.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds it at once; `handle`
-answers one `transcript@3.0` wire form, or one typed fault, per item, each item alone. Imports are stdlib, numpy and
+answers one `transcript@3` wire form, or one typed fault, per item, each item alone. Imports are stdlib, numpy and
 `senselab_worker`; `huggingface_hub`, `torch` and `qwen_asr` load when the model is built.
 """
 
@@ -15,7 +15,6 @@ from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment.common import (
-    DEFAULT_LANGUAGE,
     INIT_KEYS,
     Region,
     State,
@@ -119,27 +118,28 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`; none is English). A segment is placed in
-    its own span, or in all the audio when it has none; each of its words is the unit the aligner returns.
+    `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`; none is the transcript's). A segment is
+    placed in its own span, or in all the audio when it has none; each of its words is the unit the aligner returns.
 
     Raises:
         ValueError: on a language outside `LANGUAGES` or an unknown backend param.
     """
     if params.get("backend_params"):
         raise ValueError(f"qwen-aligner takes no backend params, got {sorted(params['backend_params'])}")
-    code = params.get("language") or DEFAULT_LANGUAGE
-    if code not in LANGUAGES:
-        raise ValueError(f"qwen-aligner takes language {sorted(LANGUAGES)}, got {code!r}")
+    given = params.get("language")
+    if given is not None and given not in LANGUAGES:
+        raise ValueError(f"qwen-aligner takes language {sorted(LANGUAGES)}, got {given!r}")
 
-    def place(samples: numpy.ndarray, region: Region) -> tuple[str, list[Word]]:
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:
         return region.text, _place(state.model, samples, region, LANGUAGES[code])
 
     def read(item: dict[str, Any], faults: Any) -> tuple[numpy.ndarray, str]:  # noqa: ANN401 - the injected faults
         return mono_samples(item, faults, EXPECTED_RATE, "qwen-aligner", MIN_INPUT_NS)
 
-    return serve(items, injected(params), read, place, "qwen-aligner", "aligner", EXPECTED_RATE, STEP_NS)
+    faults = injected(params)
+    return serve(items, faults, read, place, "qwen-aligner", "aligner", EXPECTED_RATE, STEP_NS, given, LANGUAGES)
 
 
 def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) -> list[Word]:  # noqa: ANN401 - a model

@@ -905,3 +905,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   keys: the evaluation scores of `Trials` whose arrays are not 64-bit, which the scorer gave as bare lists; and a JSON
   list given to a `list[json]` port that holds a mapping of exactly the keys `dtype`, `shape` and `values`, which is
   now bound as its values.
+
+## Amendment 2026-12-27: the language of a transcript (#919)
+
+- `transcript@3.1` adds `language`: an ISO 639 code of two or three lower-case letters, `und` for more than one language or
+  one that could not be told. It is the language the call gave or the model detected. A transcript without one is still
+  written as `transcript@3.0`, without the field, so its identity and the keys that hold it do not change. Two
+  transcripts that differ in `language` alone are two values.
+- `run-event@11.2` adds `language` to the event of a result: which backend detected a language, or assumed English because
+  none was given (`language_from`), and the languages. The stored entry holds it too (`senselab:language`,
+  `senselab-vocab@3.1`), so a result served from the store says it again. An entry stored before says nothing.
+- An assumed language is never in the transcript: a later step would take it for one that was given or detected.

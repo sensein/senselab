@@ -1,11 +1,19 @@
 """Result types: annotations, embeddings, intervals, agreement, events, transcripts, text spans, trials and metrics."""
 
 from collections import Counter
-from collections.abc import Iterator
-from typing import Annotated, ClassVar, Protocol, runtime_checkable
+from collections.abc import Iterator, Mapping
+from typing import Annotated, Any, ClassVar, Protocol, runtime_checkable
 
 import numpy
-from pydantic import BeforeValidator, Field, Strict, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    SerializerFunctionWrapHandler,
+    Strict,
+    StringConstraints,
+    model_serializer,
+    model_validator,
+)
 from senselab_worker.canonical import canonical_text
 
 from senselab_core.kernel._base import (
@@ -353,6 +361,12 @@ class TranscriptNode(Frozen):
             yield from child.nodes()
 
 
+UNDETERMINED = "und"
+"""The ISO 639 code of a transcript in more than one language, or in one that could not be told."""
+LanguageCode = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}$")]
+"""An ISO 639 code of a language: two letters (639-1), or three for a language without one."""
+
+
 class Transcript(Formatted):
     """A tree of transcript nodes: `segments`, in order, each dividing into words, over a recorded `extent`.
 
@@ -361,15 +375,35 @@ class Transcript(Formatted):
     Every span lies inside `extent`, on its clock, at a resolution of `time_step_ns`: the frame step of the model that
     produced the times, or the resolution a person wrote them at; a time need not be a multiple of it. A transcript
     with no span may declare neither.
+
+    `language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in
+    more than one, and None when nobody said. One without a language is written as `transcript@3.0`, without the field.
     """
 
-    format: FormatTag = "transcript@3.0"
+    format: FormatTag = "transcript@3.1"
 
     segments: tuple[TranscriptNode, ...]
     extent: Span | None = None
     time_step_ns: TimeStep | None = None
+    language: LanguageCode | None = None
 
     SEGMENT_SEPARATOR: ClassVar[str] = " "
+
+    @model_validator(mode="before")
+    @classmethod
+    def _format_of_its_fields(cls, data: object) -> object:
+        """Give a transcript that names no format the earliest one that holds its fields."""
+        if isinstance(data, Mapping) and "format" not in data and data.get("language") is None:
+            return {**data, "format": "transcript@3.0"}
+        return data
+
+    @model_serializer(mode="wrap")
+    def _omit_no_language(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Serialize `language` only when there is one, so any other transcript keeps its content identity."""
+        data: dict[str, Any] = handler(self)
+        if data.get("language") is None:
+            data.pop("language", None)
+        return data
 
     @property
     def content(self) -> str:

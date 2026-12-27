@@ -362,14 +362,21 @@ def _current(path: Path, fmt: str) -> dict[str, Any]:
     return raw
 
 
+def _major(tag: object) -> str:
+    """Return `<type>@<major>` of a format leaf: a field added since gives the outputs a later minor."""
+    return str(tag).strip('"').split(".", 1)[0]
+
+
 def compare(expected: Mapping[str, Value], actual: Mapping[str, Value], thresholds: Thresholds) -> list[str]:
     """Return how `actual` differs from `expected` (`compare_fields`), as `<path>: <detail> (<rule>)` lines.
 
     Only the leaves of `actual` whose index-free path `expected` holds are compared: a field 1.x never wrote is not
-    judged, and an extra segment or turn still is.
+    judged, nor is the later minor format it brings, and an extra segment or turn still is.
     """
     held = {index_free(p) for p in expected}
-    found = compare_fields(expected, {p: v for p, v in actual.items() if index_free(p) in held}, thresholds)
+    given = {p: v for p, v in actual.items() if index_free(p) in held}
+    tags = {p: v for p, v in given.items() if p.endswith(".format") and _major(v) == _major(expected.get(p))}
+    found = compare_fields({**expected, **tags}, given, thresholds)
     return [f"{d.path}: {d.detail} ({d.rule}{f' {d.threshold}' if d.threshold else ''})" for d in found.differences]
 
 

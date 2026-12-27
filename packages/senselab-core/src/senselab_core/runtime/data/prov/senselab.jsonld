@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@3.0"
+            "owl:versionInfo": "senselab-vocab@3.1"
         },
         {
             "@id": "senselab:Run",
@@ -234,6 +234,17 @@
                 "@id": "rdf:JSON"
             },
             "rdfs:comment": "What the activity's backend counted while validating its model's reply: the backend and each count by name (items dropped, repaired or refused)."
+        },
+        {
+            "@id": "senselab:language",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "How the language of the activity's item came about when its call named none: the backend, whether it was detected or assumed, and the languages."
         },
         {
             "@id": "senselab:nodeId",

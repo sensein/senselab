@@ -2,7 +2,7 @@
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model) and builds nothing; `handle`
 builds the engine `backend_params["engine"]` names (`ct2` or `transformers`) on first use and answers one
-`transcript@3.0` wire form, or one typed fault, per item. Imports are stdlib, numpy and `senselab_worker`; the library,
+`transcript@3` wire form, or one typed fault, per item. Imports are stdlib, numpy and `senselab_worker`; the library,
 `torch`, `soundfile` and `huggingface_hub` load inside the engine.
 """
 
@@ -24,9 +24,17 @@ from typing import Any, Literal, get_args
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.notes import language as language_note
 from senselab_worker.precision import check_module, check_precision
 from senselab_worker.units import NS_PER_S
 
+from senselab.audio.tasks.speech_to_text.heard_language import (
+    Heard,
+    Window,
+    detections,
+    heard,
+    window_starts,
+)
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     CHUNK_LENGTH_S,
@@ -35,6 +43,7 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model, mono_samples
+from senselab.languages import DETECTED, ENGLISH
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.crisperwhisper"
 MODEL_ID = "nyralabs/CrisperWhisper2.0_turbo"
@@ -44,7 +53,6 @@ DEFAULT_ENGINE: Engine = "transformers"
 MAX_NEW_TOKENS = 256
 EXPECTED_RATE = 16_000
 LONGFORM_STRATEGY = "continuation"
-DEFAULT_LANGUAGE = "en"
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 DIAGNOSTICS_KEY = "_diagnostics"
 """The request param that adds the `diagnostics` output: windows, chunks, the worker's seconds per phase, and how
@@ -76,6 +84,10 @@ class StubModel:
     """The fake stack's model: deterministic words, evenly spaced over the audio, derived from its samples."""
 
     time_step_ns = time_step_ns(CHUNK_LENGTH_S, MAX_SOURCE_POSITIONS)
+
+    def detect(self, samples: numpy.ndarray) -> Heard:  # noqa: ARG002 - the library's arguments
+        """Return English, whatever `samples` holds."""
+        return Heard(ENGLISH, (ENGLISH,), ENGLISH)
 
     def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
         """Return three words spaced over `samples`; `language`, `max_new_tokens` and `confidence` are unused."""
@@ -112,10 +124,11 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `language` and `timestamps` and `backend_params` (`engine`, `max_new_tokens`,
-    `confidence`).
+    The transcript holds the language: the call's, or the one the model detects, which a note says too.
+    A recording in more than one language is decoded in the likeliest. `params` holds the task's `language` and
+    `timestamps` and `backend_params` (`engine`, `max_new_tokens`, `confidence`).
 
     Raises:
         ValueError: on an unknown engine or backend param, or an unknown `timestamps` level.
@@ -124,7 +137,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     timestamps = str(params.get("timestamps", "word"))
     if timestamps not in ("word", "segment", "none"):
         raise ValueError(f"timestamps is word, segment or none, got {timestamps!r}")
-    language = str(params.get("language") or DEFAULT_LANGUAGE)
+    language = params.get("language") or None
     built = time.perf_counter()
     engine = _engine(state, tuning["engine"])
     engine_build_s = time.perf_counter() - built
@@ -133,10 +146,13 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     for item in items:
         try:
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "crisperwhisper", MIN_INPUT_NS)
-            decoded = engine.transcribe(samples, language, tuning["max_new_tokens"], tuning["confidence"])
+            found = engine.detect(samples) if language is None else None
+            decode_in = language if found is None else found.likeliest
+            decoded = engine.transcribe(samples, decode_in, tuning["max_new_tokens"], tuning["confidence"])
             duration_ns = round(samples.size / EXPECTED_RATE * NS_PER_S)
+            spoken = language if found is None else found.language
             outputs: dict[str, Any] = {
-                "transcript": transcript(decoded, timestamps, clock_id, duration_ns, engine.time_step_ns)
+                "transcript": transcript(decoded, timestamps, clock_id, duration_ns, engine.time_step_ns, spoken)
             }
             if params.get(DIAGNOSTICS_KEY):
                 outputs["diagnostics"] = {
@@ -147,7 +163,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     "engine_build_s": engine_build_s,
                     "encode_reused": decoded.encode_reused,
                 }
-            results.append({"outputs": outputs})
+            notes = {} if found is None else {"notes": [language_note("crisperwhisper", DETECTED, found.languages)]}
+            results.append({"outputs": outputs, **notes})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results
@@ -164,14 +181,16 @@ def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
     return tuning
 
 
-def transcript(decoded: Decoded, timestamps: str, clock_id: str, duration_ns: int, step_ns: int) -> dict[str, Any]:
-    """Return the `transcript@3.0` wire form of `decoded` at the `timestamps` level, its times on a `step_ns` grid.
+def transcript(  # noqa: PLR0913 - the decode, its level, the audio's clock and length, the time step and the language
+    decoded: Decoded, timestamps: str, clock_id: str, duration_ns: int, step_ns: int, language: str | None = None
+) -> dict[str, Any]:
+    """Return the `transcript@3` wire form of `decoded` at the `timestamps` level, its times on a `step_ns` grid.
 
     `word` gives one segment spanning the audio and dividing into words, `segment` the same segment without words,
     `none` one untimed segment; no words give no segment. A word missing a time starts where the previous ended;
     spans are integer ns clamped to `duration_ns`.
     """
-    over = functools.partial(doc, extent=_span(0, duration_ns, clock_id), step_ns=step_ns)
+    over = functools.partial(doc, extent=_span(0, duration_ns, clock_id), step_ns=step_ns, language=language)
     text = " ".join(w for w, _, _ in decoded.words).strip()
     if not text:
         return over([])
@@ -233,12 +252,30 @@ class Library:
             check_module(built, dtype, str(model["id"]))
             drop_encoder_attentions(built)
 
+    def detect(self, samples: numpy.ndarray) -> Heard:
+        """Return the language the model hears in `samples`, which the library itself takes for English."""
+        engine = self.model._engine
+        window = CHUNK_LENGTH_S * EXPECTED_RATE
+        cuts = (engine.extract_features(samples[at : at + window]) for at in window_starts(samples.size, window))
+        if self.engine == "ct2":
+            windows = [_ct2_language(engine, features) for features in cuts]
+        else:
+            with detections(engine.model) as windows:
+                for features in cuts:
+                    engine.model.detect_language(input_features=features)
+        found = heard(windows)
+        assert found is not None  # noqa: S101 - any audio has a window
+        return found
+
     def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
         """Return the decode of `samples`, with its mean and word confidences unless `confidence` is false.
 
         Each window's final ids are scored by raw-logit log-probability, excluding the engine's `all_special_ids`:
         on `transformers` from the decode's own logits, on `ct2` from one decoder pass over the decode's own
         encoder output. With `confidence` false no logits are recorded, nothing is scored and every confidence is none.
+
+        Raises:
+            ValueError: the model does not know `language`; the library would decode without one.
         """
         import soundfile  # noqa: PLC0415 - loads in the engine only
 
@@ -259,6 +296,7 @@ class Library:
         )
 
         engine = self.model._engine
+        _check_known(engine, language)
         special = {int(i) for i in engine.all_special_ids} or None
         logits_of_decode = confidence and self.engine == "transformers"
         capture = Capture()
@@ -328,6 +366,24 @@ class Library:
             time.perf_counter() - scoring + capture.scoring_s if confidence else 0.0,
             encode_reused if blocks else 0,
         )
+
+
+def _check_known(engine: Any, language: str) -> None:  # noqa: ANN401 - an engine of the library
+    if engine.get_language_id(language) is None:
+        raise ValueError(f"CrisperWhisper does not know language {language!r}; give an ISO 639-1 code, such as 'en'")
+
+
+def _ct2_language(engine: Any, features: Any) -> Window:  # noqa: ANN401 - a CT2Engine and its features
+    """Return the likeliest language of a window of `features` and its probability among all languages."""
+    import ctranslate2  # noqa: PLC0415 - loads in the engine only
+
+    _, first = engine.model.prefill(features, [engine.sot_id])
+    logits = numpy.array(first.to(ctranslate2.DataType.float32).to_device(ctranslate2.Device.cpu))
+    codes = list(engine._lang_ids)
+    scores = logits.reshape(-1, logits.shape[-1])[-1][[engine._lang_ids[code] for code in codes]].astype(numpy.float64)
+    shares = numpy.exp(scores - scores.max())
+    best = int(shares.argmax())
+    return codes[best], float(shares[best] / shares.sum())
 
 
 def _converted(snapshot: str, identity: str, compute: str) -> str:
