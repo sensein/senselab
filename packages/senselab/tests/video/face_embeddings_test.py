@@ -1,8 +1,11 @@
 """`video.face_embeddings` and its backend `sface`: the faces in each tile, and a vector for each."""
 
+import platform
 from collections.abc import Mapping, Sequence
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
+import faces_per_frame_fixture
 import numpy
 import pytest
 from senselab._api.call import ApiError
@@ -12,13 +15,19 @@ from senselab.video.tasks.face_embeddings import sface as worker
 from senselab.video.tasks.face_embeddings.api import FaceEmbeddings
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry
 from senselab_core.kernel.embedding_space import embedding_purpose
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.call import Packaged, use_packaged
+from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.testing.pools import served
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
+from senselab_core.testing.workers import mit_lock_records
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault
 
@@ -116,15 +125,17 @@ def _own_rows(result: dict[str, Any], side: int) -> list[tuple[str, int, list[in
 
 @logic
 def test_every_vector_is_on_the_row_of_its_face() -> None:
-    """In a batch of two videos, each with two tiles, one on screen from the second frame on, the other until it."""
+    """In a batch of two videos, each with two tiles, one on screen from the second frame on, the other until it.
+
+    In the frame that shows both, the tiles are looked at in the order they are given in.
+    """
     rows = [("T1", (STEP, 3 * STEP), (8, 0, 8, 8)), ("T0", (0, 2 * STEP), (0, 0, 8, 8))]
     a, b, c, d, e, f, g = (_face(0, 0, *size) for size in ((1, 7), (4, 7), (3, 7), (6, 7), (7, 5), (7, 4), (7, 2)))
     model = _Model([a], [b, c], [d], [], [e], [], [c, f], [g])
     first, second = (_own_rows(result, 8) for result in _run([_item(n, rows) for n in ("one", "two")], model))
-    assert [size for *_, size in first] == [[1, 7], [4, 7], [3, 7], [6, 7], []]
-    assert [size for *_, size in second] == [[7, 5], [], [7, 4], [3, 7], [7, 2]]
-    for found in (first, second):
-        assert sorted({(tile, at) for tile, at, _ in found}) == [("T0", 0), ("T0", 1), ("T1", 1), ("T1", 2)]
+    in_first = [("T0", 0, [1, 7]), ("T1", 1, [4, 7]), ("T1", 1, [3, 7]), ("T0", 1, [6, 7]), ("T1", 2, [])]
+    in_second = [("T0", 0, [7, 5]), ("T1", 1, []), ("T0", 1, [7, 4]), ("T0", 1, [3, 7]), ("T1", 2, [7, 2])]
+    assert first == in_first and second == in_second
 
 
 @logic
@@ -325,6 +336,52 @@ def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> Non
     assert companion.role == worker.DETECTOR and companion.model.ref == detector.revision
     assert entry.license.expression == "Apache-2.0" and "non-commercial" in str(entry.unclear)
     assert detector.license.expression == "MIT" and "non-commercial" in str(detector.unclear)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(("face", "n_faces"), [("all", [0, 1, 3, 3, 3]), ("largest", [0, 1, 3])])
+def test_a_direct_call_gives_a_vector_for_every_row(
+    face: Literal["all", "largest"], n_faces: list[int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real worker, through the public call, on frames with no, one and three faces: the rows match one by one."""
+    [real], registry = REGISTRY.backends(TASK), Registry()
+    registry.add_task(REGISTRY.spec(TASK))
+    module = faces_per_frame_fixture.__name__
+    registry.add_backend(
+        BackendSpec(
+            task=TASK,
+            name="counted",
+            version="1",
+            stack="dsp",
+            env=Env.host(),
+            devices=("cpu",),
+            batch_invariant=True,
+            worker=module,
+            load_stub={},
+            params=real.params,
+            reads_clips=True,
+        )
+    )
+    env = EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
+    empty = Catalogue.load("format: catalogue@2.0\nentries: []\n")
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    video = synth_video(scratch_directory() / f"fe-direct-{face}.avi", frames=3)
+    whole = Intervals(start_ns=[0], end_ns=[3 * STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
+    previous = use_packaged(Packaged(empty, lambda *_: env, registry, mit_lock_records))
+    try:
+        with served(tmp_path / "pool") as (session, _), sl.use(pool=session, execution=session.profile):
+            outputs = sl.video.face_embeddings(video, whole, fps=str(AVI_FPS), face=face).outputs
+    finally:
+        use_packaged(previous)
+    faces, embeddings = outputs["faces"], outputs["embeddings"]
+    assert isinstance(faces, Intervals) and isinstance(embeddings, EmbeddingRows)
+    assert _column(faces, "n_faces") == n_faces
+    assert len(embeddings.missing) == len(embeddings.vectors) == len(faces.start_ns) == len(n_faces)
+    assert [m is None for m in embeddings.missing] == [n > 0 for n in n_faces]
+    shown = numpy.array(n_faces) > 0
+    assert faces.values is not None
+    heights = faces.values[shown, NAMES.index("face_height_px")].round().astype(int).tolist()
+    assert embeddings.vectors[shown].argmax(axis=1).tolist() == heights
 
 
 @logic
