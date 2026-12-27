@@ -294,7 +294,7 @@ def node_inputs(placed: Plan, node: str, policy: IdentityPolicy) -> NodeInputs:
     registry = packaged().registry
     call = node_call(placed, node, registry)
     record = placed.placement.nodes[node]
-    placement = placement_of_record(record, call.task, registry)
+    placement = placement_of_record(record, call, registry)
     backend = placement.backend
     formation = formation_class_of(backend, call.task)
     keyed = replace(placement, **request_components(backend, call.task, formation))

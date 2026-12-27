@@ -119,7 +119,7 @@ def unit_of_node(placed: Plan, resolver: UnitResolver) -> Callable[[str], Measur
 
     def of(node: str) -> MeasureUnit | Unresolved:
         call = node_call(placed, node, registry)
-        placement = placement_of_record(placed.placement.nodes[node], call.task, registry)
+        placement = placement_of_record(placed.placement.nodes[node], call, registry)
         decoder = plan_decoder(placed, node)
         return decoder if isinstance(decoder, Unresolved) else resolver.unit(call, placement, decoder)
 
@@ -138,5 +138,5 @@ def node_edges(placed: Plan, node: str, estimate: Estimate) -> tuple[float, ...]
     """Return the bucket edges, in the units of `estimate`, `node`'s jobs are cut on; none unless bucketed."""
     registry = packaged().registry
     call = node_call(placed, node, registry)
-    backend = placement_of_record(placed.placement.nodes[node], call.task, registry).backend
+    backend = placement_of_record(placed.placement.nodes[node], call, registry).backend
     return bucket_edges(backend, call.task, estimate.unit_kind)

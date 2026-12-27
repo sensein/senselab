@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
+from packaged_splitter_fixture import install_splitter, splitter_pinned
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment import qwen_aligner
 from senselab.audio.tasks.forced_alignment.common import State
@@ -36,13 +37,14 @@ HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, p
 PARAMS: dict[str, Any] = {"language": None, "timestamps": "word", "backend_params": {}}
 QWEN = next(b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "qwen-asr")
 COMMIT = "ab" * 20
-[ALIGNER] = QWEN.companions
+ALIGNER = next(c for c in QWEN.companions if c.role == qa.ALIGNER)
 STEP = 80_000_000
 
 
 def _init(model: str = qa.MODEL_ID) -> dict[str, Any]:
     named = {"source": "hf", "id": model, "identity": COMMIT}
-    return {"model": named, "device": "cpu", "dtype": "float32", **companions_init(QWEN)}
+    companions = splitter_pinned(companions_init(QWEN)["companions"])
+    return {"model": named, "device": "cpu", "dtype": "float32", "companions": companions}
 
 
 def _tone(seconds: float = 1.0, rate: int = 16000, channels: int = 1, gain: float = 0.3) -> Audio:
@@ -297,6 +299,7 @@ def fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Fakes:
     """Replace `huggingface_hub` and `qwen_asr` with recorders."""
     pytest.importorskip("torch")
     found = _Fakes(tmp_path)
+    install_splitter(tmp_path / "installed", monkeypatch)
     for name, module in found.modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     return found
@@ -311,6 +314,17 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(fakes:
         ("asr", str(fakes.tmp_path / "drivendata--pasketti-word"), "torch.float32", qa.BATCH_SIZE),
     ]
     assert ("to", "cpu") in fakes.calls and state.model.asr.forced_aligner is None
+
+
+@pytest.mark.logic
+def test_nothing_is_fetched_when_the_packaged_splitter_is_another(
+    fakes: _Fakes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The library loads the splitter when it is imported, so its file is checked before that."""
+    install_splitter(tmp_path / "installed", monkeypatch, b"another model")
+    with pytest.raises(ValueError, match="nagisa_v001.model has sha256"):
+        qa.load(_init())
+    assert fakes.calls == []
 
 
 @pytest.mark.logic

@@ -4,6 +4,7 @@ import dataclasses
 import platform
 from collections.abc import Iterator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -162,6 +163,20 @@ def test_a_placement_written_before_companions_were_recorded_says_so() -> None:
     older = dataclasses.replace(made, placement=made.placement.model_copy(update={"nodes": nodes}))
     with pytest.raises(ValueError, match="companion models not recorded"):
         older.model_refs()
+
+
+@pytest.mark.parametrize("recorded", [None, {}, {"encoder": ENCODER}], ids=["not_recorded", "none", "one_fewer"])
+def test_a_plan_made_before_a_companion_was_declared_is_refused(
+    recorded: dict[str, str] | None, tmp_path: Path
+) -> None:
+    """Its results would name a companion that the plan's own record does not."""
+    made = _plan()
+    nodes = {n: p.model_copy(update={"companions": recorded}) for n, p in made.placement.nodes.items()}
+    older = dataclasses.replace(made, placement=made.placement.model_copy(update={"nodes": nodes}))
+    with pytest.raises(
+        ValueError, match="loads the companion models .*org/aligner.*plan the run again over the same store"
+    ):
+        older.run(store=tmp_path / "store").wait(60)
 
 
 def _with(*companions: Companion) -> None:
