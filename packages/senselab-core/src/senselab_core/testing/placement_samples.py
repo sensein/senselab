@@ -3,8 +3,8 @@
 from collections.abc import Callable, Mapping, Sequence
 
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.declare import Fixed, Offers
 from senselab_core.kernel.license import License, LicenseSet
+from senselab_core.kernel.offers import Fixed, Offers
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.runtime.execution.events import ClassActuals, PlacementRecord
 from senselab_core.runtime.execution_settings import (

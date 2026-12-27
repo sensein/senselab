@@ -7,6 +7,8 @@
 
 #### 🚀 Enhancement
 
+- `video.face_embeddings` (2.x) finds the faces in each tile of a video and gives each a vector to compare, so that `signal.group_embeddings` can group the faces of one person. How well it tells people apart was not tested. Its two models are refused by default, as they point to training data with non-commercial terms: the error has the line that allows them
+  ([#1058](https://github.com/sensein/senselab/pull/1058)).
 - `video.localize_events` (2.x) has a second, experimental backend, `glimmer` (Muse Glimmer 1.5 30B), and the `sweep_events` pipeline asks it window by window. What it adds over guessing is fewer made-up answers, hardly more starts: on 24 short public videos with 59 events it found 32 to 39 starts within a second in four runs, with 12 to 19 of 64 to 70 answers made up; a guess every 4 s finds 35, with 64 of 122 made up, and the default backend 19, with 3 of 31. It hears no sound, and takes about 3.5 GPU minutes for a minute of video, against 6 seconds. The default backend and its results do not change ([#988](https://github.com/sensein/senselab/issues/988)).
 
 - `sl.Dataset.files` (2.x) reads the sound files of a folder at all levels, of a pattern or of a list, one record each, and videos with `kind="video"`. It opens each file to see what it is. A message counts the files left out, `ignored` names them, and a run is refused when one of them may be a recording: a broken sound file, a linked folder, or sound in M4A, which `multimodal.demux` reads and `files` does not yet ([#1051](https://github.com/sensein/senselab/issues/1051)). `Dataset.layout` raises `NoRecordings` when it finds none, where it gave an empty dataset ([#811](https://github.com/sensein/senselab/issues/811)).

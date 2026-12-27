@@ -5,7 +5,8 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.companions import Companion
-from senselab_core.kernel.declare import BackendParams, Env, Fixed, Offers, TaskParams, backend, task
+from senselab_core.kernel.declare import BackendParams, Env, TaskParams, backend, task
+from senselab_core.kernel.offers import Fixed, Offers
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, Recording
 
