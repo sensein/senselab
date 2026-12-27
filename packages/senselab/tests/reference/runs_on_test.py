@@ -93,7 +93,7 @@ def test_the_committed_records_are_read_and_hold_only_the_status_of_a_child() ->
     """Each file is the record of a tool of this build."""
     children = {name for name, what in settings(ROOT)["recordings"]["audio"].items() if what.get("child")}
     held = [r for t in tool_ids() if (r := records.read_record(ROOT / records.RECORDS, t))]
-    assert {r.tool.stem for r in held} == {p.stem for p in (ROOT / records.RECORDS).glob("*.json")}
+    assert held and {r.tool.stem for r in held} == {p.stem for p in (ROOT / records.RECORDS).glob("*.json")}
     assert all(t.status_only for record in held for t in record.tried if t.recording in children)
 
 
