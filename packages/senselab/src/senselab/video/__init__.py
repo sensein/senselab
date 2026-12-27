@@ -12,16 +12,24 @@ from senselab._api.namespaces import generated_attribute
 __all__ = [
     "DescribeScene",
     "Embeddings",
+    "FaceLandmarks",
+    "FacialAffect",
     "FrameMetrics",
+    "Gaze",
     "LocalizeEvents",
     "SampleFrames",
     "Standardize",
+    "Tiles",
     "describe_scene",
     "embeddings",
+    "face_landmarks",
+    "facial_affect",
     "frame_metrics",
+    "gaze",
     "localize_events",
     "sample_frames",
     "standardize",
+    "tiles",
 ]
 
 if TYPE_CHECKING:
@@ -29,16 +37,24 @@ if TYPE_CHECKING:
 
     DescribeScene = _namespace.DescribeScene
     Embeddings = _namespace.Embeddings
+    FaceLandmarks = _namespace.FaceLandmarks
+    FacialAffect = _namespace.FacialAffect
     FrameMetrics = _namespace.FrameMetrics
+    Gaze = _namespace.Gaze
     LocalizeEvents = _namespace.LocalizeEvents
     SampleFrames = _namespace.SampleFrames
     Standardize = _namespace.Standardize
+    Tiles = _namespace.Tiles
     describe_scene = _namespace.describe_scene
     embeddings = _namespace.embeddings
+    face_landmarks = _namespace.face_landmarks
+    facial_affect = _namespace.facial_affect
     frame_metrics = _namespace.frame_metrics
+    gaze = _namespace.gaze
     localize_events = _namespace.localize_events
     sample_frames = _namespace.sample_frames
     standardize = _namespace.standardize
+    tiles = _namespace.tiles
 
 
 def __getattr__(name: str) -> Any:

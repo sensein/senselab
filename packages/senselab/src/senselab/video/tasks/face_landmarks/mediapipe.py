@@ -1,0 +1,353 @@
+"""Worker of backend `mediapipe` of `video.face_landmarks`: an `intervals@3.0` row per tile and analyzed frame.
+
+Each tile is tracked by a landmarker of its own, one for each box it takes, made at the first frame it is seen there and
+closed after the last, so an item's result does not depend on the ones before it. `load` takes the pinned model in
+`init["model"]`, or `"stub": True` for the stub model and frame reader; `handle` takes the settings in
+`params["backend_params"]["settings"]`.
+`mediapipe` and `huggingface_hub` load with the model.
+"""
+
+import contextlib
+import hashlib
+import importlib.metadata
+import zipfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, NamedTuple, Protocol
+
+import numpy
+from senselab_worker.fake import injected
+from senselab_worker.units import NS_PER_S
+
+from senselab.item_faults import init_model, per_item
+from senselab.multimodal.frames import PyAvFrames, StubFrames
+from senselab.video.faces import TRACKED, by_size, several
+from senselab.video.tile_frames import Rows, Sample, Sampling, each
+
+WORKER_MODULE = "senselab.video.tasks.face_landmarks.mediapipe"
+RELEASE = "0.10.33"
+"""The release of `mediapipe` this worker runs on, and no other: later ones report their use to Google."""
+BACKEND = "mediapipe"
+MODEL_ID = "litert-community/MediaPipe-FaceLandmarker"
+MODEL_FILE = "face_landmarker.task"
+DETECTOR_FILE = "face_detector.tflite"
+"""The face detector inside `MODEL_FILE`, which the landmarker looks for faces with."""
+MESH = 478  # invariant: the points of the face mesh, iris included
+EYES = ((468, 33, 133), (473, 362, 263))
+"""The iris center and the corners at the image's left and right of each eye, as points of the mesh."""
+MOUTH = (13, 14, 78, 308)
+"""The inner lips' top, bottom and the corners at the image's left and right, as points of the mesh."""
+BLENDSHAPES = (
+    "_neutral browDownLeft browDownRight browInnerUp browOuterUpLeft browOuterUpRight cheekPuff cheekSquintLeft "
+    "cheekSquintRight eyeBlinkLeft eyeBlinkRight eyeLookDownLeft eyeLookDownRight eyeLookInLeft eyeLookInRight "
+    "eyeLookOutLeft eyeLookOutRight eyeLookUpLeft eyeLookUpRight eyeSquintLeft eyeSquintRight eyeWideLeft eyeWideRight "
+    "jawForward jawLeft jawOpen jawRight mouthClose mouthDimpleLeft mouthDimpleRight mouthFrownLeft mouthFrownRight "
+    "mouthFunnel mouthLeft mouthLowerDownLeft mouthLowerDownRight mouthPressLeft mouthPressRight mouthPucker "
+    "mouthRight mouthRollLower mouthRollUpper mouthShrugLower mouthShrugUpper mouthSmileLeft mouthSmileRight "
+    "mouthStretchLeft mouthStretchRight mouthUpperUpLeft mouthUpperUpRight noseSneerLeft noseSneerRight"
+).split()
+"""The model's expression coefficients, in its order."""
+MEASURES = {
+    **dict.fromkeys(("head_pitch", "head_yaw", "head_roll"), "deg"),
+    **dict.fromkeys(("head_x", "head_y", "head_z"), "cm"),
+    **dict.fromkeys(("face_x", "face_y", "face_width", "face_height"), "1"),
+    **dict.fromkeys(("eye_horizontal", "eye_vertical", "mouth_aspect"), "1"),
+    **dict.fromkeys(BLENDSHAPES, "1"),
+}
+"""The columns measured on a face, and their units."""
+COLUMNS = {**dict.fromkeys(("face_present", "n_faces", "face", "motion_energy"), "1"), **MEASURES}
+"""The columns of `faces` and their units."""
+_INIT_KEYS = frozenset({"stub", "model", "device", "array_dir"})
+Pair = tuple[float, float]
+
+
+class Face(NamedTuple):
+    """One face the landmarker found."""
+
+    points: numpy.ndarray
+    """The mesh, `(478, 3)`, in shares of the image's sides."""
+    pose: numpy.ndarray | None
+    """The `(4, 4)` transform of the canonical face, in cm."""
+    scores: Mapping[str, float]
+    """The coefficient of each blendshape."""
+
+
+class Tracker(Protocol):
+    """Follows the faces of one tile through its frames."""
+
+    def detect(self, pixels: numpy.ndarray, time_ms: int) -> list[Face]:
+        """Return the faces in the RGB `pixels` of the frame at `time_ms`, later than the frame before."""
+        ...
+
+    def count(self, pixels: numpy.ndarray) -> int:
+        """Return how many faces the detector alone finds in the RGB `pixels`, measured or not."""
+        ...
+
+    def close(self) -> None:
+        """Free the tracker."""
+        ...
+
+
+def head_angles(pose: numpy.ndarray) -> numpy.ndarray:
+    """Return pitch (up), yaw (to the person's right) and roll (to their right) in degrees of a `(4, 4)` transform."""
+    r = pose[:3, :3]
+    pitch = -numpy.arctan2(r[2, 1], r[2, 2])
+    yaw = -numpy.arctan2(-r[2, 0], numpy.hypot(r[2, 1], r[2, 2]))
+    return numpy.degrees([pitch, yaw, numpy.arctan2(r[1, 0], r[0, 0])])
+
+
+def eye_offset(points: numpy.ndarray) -> Pair:
+    """Return how far the irises are to the image's right of and below the middle of their eyes, in eye widths.
+
+    `points` are the mesh in pixels. It is the mean over the eyes whose corners are apart; NaN when none are.
+    """
+    found = []
+    for iris, left, right in EYES:
+        width = points[right, 0] - points[left, 0]
+        if width != 0:
+            middle = (points[left, :2] + points[right, :2]) / 2
+            found.append(((points[iris, 0] - points[left, 0]) / width - 0.5, (points[iris, 1] - middle[1]) / width))
+    across, down = numpy.mean(found, axis=0) if found else (numpy.nan, numpy.nan)
+    return float(across), float(down)
+
+
+def mouth_aspect(points: numpy.ndarray) -> float:
+    """Return the inner lips' opening over the width of the mouth, of a mesh in pixels; NaN for a mouth of no width."""
+    top, bottom, left, right = points[list(MOUTH), :2]
+    width = float(numpy.linalg.norm(right - left))
+    return float(numpy.linalg.norm(bottom - top)) / width if width else numpy.nan
+
+
+def thinned(pixels: numpy.ndarray, width: int) -> numpy.ndarray:
+    """Return the brightness, 0 to 1, of every n-th pixel of `pixels`, n the whole stride nearest to `width` across."""
+    stride = max(1, round(pixels.shape[1] / width))
+    return pixels[::stride, ::stride].mean(axis=2) / numpy.iinfo(pixels.dtype).max
+
+
+def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str, size: tuple[int, int]) -> list[list[float]]:
+    """Return the rows of `COLUMNS` of a tile of `size` (width, height) with `faces` measured and `counted` found.
+
+    With `face` `TRACKED` the row is the first face's, without a rank. Else it is `LARGEST` or `ALL`, as `by_size`.
+    With no face measured, the one row has the counts and the motion alone.
+
+    Raises:
+        ValueError: when the model's mesh or blendshapes are not the ones the columns name.
+    """
+    n_faces = float(max(counted, len(faces)))
+    if not faces:
+        return [[0.0, n_faces, numpy.nan, motion] + [numpy.nan] * len(MEASURES)]
+    if face == TRACKED:
+        return [[1.0, n_faces, numpy.nan, motion, *_measures(faces[0], size)]]
+    measured = [_measures(f, size) for f in faces]
+    width, height = (list(MEASURES).index(n) for n in ("face_width", "face_height"))
+    order = by_size([(m[width] * size[0], m[height] * size[1]) for m in measured], face)
+    return [[1.0, n_faces, float(rank), motion, *measured[i]] for rank, i in enumerate(order)]
+
+
+def _measures(face: Face, size: tuple[int, int]) -> list[float]:
+    points, pose, scores = face
+    if points.shape != (MESH, 3) or set(scores) != set(BLENDSHAPES):
+        raise ValueError(f"the model gave a mesh of {points.shape} and the blendshapes {sorted(scores)}")
+    angles, place = (numpy.full(3, numpy.nan),) * 2 if pose is None else (head_angles(pose), pose[:3, 3])
+    corner = points[:, :2].min(axis=0)
+    box = [*corner, *(points[:, :2].max(axis=0) - corner)]
+    pixels = points[:, :2] * size
+    row = [*angles, *place, *box, *eye_offset(pixels), mouth_aspect(pixels), *(scores[n] for n in BLENDSHAPES)]
+    return [float(v) for v in row]
+
+
+class StubTracker:
+    """The fake stack's tracker: one face made from the digest of the pixels, none in a black tile."""
+
+    def detect(self, pixels: numpy.ndarray, time_ms: int) -> list[Face]:  # noqa: ARG002 - a Tracker
+        """Return the face of `pixels`."""
+        if not pixels.any():
+            return []
+        rng = numpy.random.default_rng(int.from_bytes(hashlib.sha256(pixels.tobytes()).digest()[:8], "big"))
+        scores = dict(zip(BLENDSHAPES, rng.random(len(BLENDSHAPES)).tolist(), strict=True))
+        return [Face(rng.random((MESH, 3)), numpy.eye(4), scores)]
+
+    def count(self, pixels: numpy.ndarray) -> int:
+        """Return 1, or 0 for a black tile."""
+        return int(pixels.any())
+
+    def close(self) -> None:
+        """Free nothing."""
+
+
+class StubModel:
+    """The fake stack's model."""
+
+    def tracker(self, settings: Mapping[str, Any]) -> Tracker:  # noqa: ARG002 - as `Landmarker.tracker`
+        """Return a new stub tracker."""
+        return StubTracker()
+
+
+class _LandmarkerTracker:
+    """A Face Landmarker in video mode, and its face detector on its own."""
+
+    def __init__(self, landmarker: Any, detector: Any, image: Any) -> None:  # noqa: ANN401 - mediapipe objects
+        self._landmarker, self._detector, self._image = landmarker, detector, image
+
+    def detect(self, pixels: numpy.ndarray, time_ms: int) -> list[Face]:
+        """Return the faces the landmarker finds."""
+        found = self._landmarker.detect_for_video(self._image(numpy.ascontiguousarray(pixels)), time_ms)
+        poses = found.facial_transformation_matrixes or [None] * len(found.face_landmarks)
+        return [
+            Face(
+                numpy.array([(p.x, p.y, p.z) for p in mesh], dtype=numpy.float64),
+                None if pose is None else numpy.asarray(pose, dtype=numpy.float64),
+                {c.category_name: c.score for c in shapes},
+            )
+            for mesh, pose, shapes in zip(found.face_landmarks, poses, found.face_blendshapes, strict=True)
+        ]
+
+    def count(self, pixels: numpy.ndarray) -> int:
+        """Return how many faces the detector finds."""
+        return len(self._detector.detect(self._image(numpy.ascontiguousarray(pixels))).detections)
+
+    def close(self) -> None:
+        """Free the landmarker and the detector."""
+        self._landmarker.close()
+        self._detector.close()
+
+
+def check_release() -> None:
+    """Refuse any installed `mediapipe` but `RELEASE`.
+
+    Raises:
+        RuntimeError: another release is installed, or none is.
+    """
+    try:
+        found = importlib.metadata.version("mediapipe")
+    except importlib.metadata.PackageNotFoundError:
+        found = "none"
+    if found != RELEASE:
+        raise RuntimeError(
+            f"video.face_landmarks runs on mediapipe {RELEASE} only, and this env has {found}: later releases send "
+            f"usage figures to Google. {RELEASE} has no wheel for Linux on aarch64, so the task does not run there"
+        )
+
+
+class Landmarker:
+    """The Face Landmarker bundle at its pinned commit, from which trackers are made."""
+
+    def __init__(self, model: Mapping[str, Any]) -> None:
+        """Fetch the bundle of the hub model `model` (`id`, `identity` a 40-hex commit).
+
+        Raises:
+            RuntimeError: as `check_release`.
+        """
+        import huggingface_hub  # noqa: PLC0415 - loads with the model
+
+        check_release()
+
+        self._path = huggingface_hub.hf_hub_download(model["id"], MODEL_FILE, revision=model["identity"])
+
+    def tracker(self, settings: Mapping[str, Any]) -> Tracker:
+        """Return a new landmarker in video mode under `settings`; it smooths its values only for `num_faces` 1."""
+        import mediapipe  # noqa: PLC0415 - loads with the model
+        from mediapipe.tasks.python import BaseOptions, vision  # noqa: PLC0415 - as above
+
+        options = vision.FaceLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=self._path),
+            running_mode=vision.RunningMode.VIDEO,
+            num_faces=settings["num_faces"],
+            min_face_detection_confidence=settings["min_face_detection_confidence"],
+            min_face_presence_confidence=settings["min_face_presence_confidence"],
+            min_tracking_confidence=settings["min_tracking_confidence"],
+            output_face_blendshapes=True,
+            output_facial_transformation_matrixes=True,
+        )
+        with zipfile.ZipFile(self._path) as bundle:
+            finder = vision.FaceDetectorOptions(
+                base_options=BaseOptions(model_asset_buffer=bundle.read(DETECTOR_FILE)),
+                min_detection_confidence=settings["min_face_detection_confidence"],
+            )
+
+        def image(pixels: numpy.ndarray) -> Any:  # noqa: ANN401 - a mediapipe image
+            return mediapipe.Image(image_format=mediapipe.ImageFormat.SRGB, data=pixels)
+
+        landmarker = vision.FaceLandmarker.create_from_options(options)
+        return _LandmarkerTracker(landmarker, vision.FaceDetector.create_from_options(finder), image)
+
+
+@dataclass(frozen=True)
+class State:
+    """A loaded backend: the model trackers are made from, and the frame reader."""
+
+    model: Any  # noqa: ANN401 - a StubModel or a Landmarker
+    frames: StubFrames | PyAvFrames
+
+
+def load(init: dict[str, Any]) -> State:
+    """Return the worker's state from `init`: `model`, a pinned hub model, and `device`, or `"stub": True`.
+
+    Raises:
+        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        RuntimeError: `mediapipe` is not the release `RELEASE`.
+    """
+    model = init_model(init, _INIT_KEYS, "mediapipe")
+    return State(StubModel(), StubFrames()) if model is None else State(Landmarker(model), PyAvFrames())
+
+
+class _Tracks:
+    """The trackers of one item, and the row each sample gives."""
+
+    def __init__(self, model: Any, settings: Mapping[str, Any], face: str) -> None:  # noqa: ANN401 - as `State.model`
+        self._model, self._face = model, face
+        self._settings = {**settings, "num_faces": 1} if face == TRACKED else settings
+        self._held: dict[Any, Tracker] = {}
+        self._before: dict[Any, tuple[int, numpy.ndarray]] = {}
+        self._last_ms = -1
+        self._frame_ns = -1
+        self.rows = Rows()
+
+    def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
+        """Measure one tile in one frame; a frame's time is at least 1 ms after the one before."""
+        key = (sample.place.tile, sample.place.box)
+        if key not in self._held:
+            self._held[key] = self._model.tracker(self._settings)
+        if sample.start_ns != self._frame_ns:
+            self._frame_ns = sample.start_ns
+            self._last_ms = max(round(1000 * sample.start_ns / NS_PER_S), self._last_ms + 1)
+        faces = self._held[key].detect(pixels, self._last_ms)
+        counted = self._held[key].count(pixels)
+        size = (pixels.shape[1], pixels.shape[0])
+        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), self._face, size))
+        if sample.last:
+            self._held.pop(key).close()
+            del self._before[key]
+
+    def _motion(self, key: object, at: int, pixels: numpy.ndarray) -> float:
+        """Return the mean absolute change in brightness, 0 to 1, since the frame before; NaN if `key` was not in it."""
+        small = thinned(pixels, self._settings["motion_width"])
+        before, held = self._before.get(key, (None, small))
+        self._before[key] = (at, small)
+        return float(numpy.abs(small - held).mean()) if before == at - 1 else numpy.nan
+
+    def close(self) -> None:
+        """Free every tracker."""
+        for tracker in self._held.values():
+            tracker.close()
+
+
+def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one `{"outputs": {"faces": <intervals@3.0 wire form>}}` per item, or its typed fault.
+
+    With `params["face"]` the task's default, `TRACKED`, an item with several faces in a tile has the note `several`.
+    """
+    settings = params["backend_params"]["settings"]
+    sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
+
+    def measure(item: dict[str, Any]) -> dict[str, Any]:
+        video = item["inputs"]["video"]
+        with contextlib.closing(_Tracks(state.model, settings, params["face"])) as tracks:
+            found = each(state.frames, video, item["inputs"]["tiles"], sampling, tracks.visit)
+        return {"faces": found.wire(COLUMNS, tracks.rows, video["anchor"]["clock_id"])}
+
+    results = per_item(items, injected(params), measure)
+    for result in results:
+        if params["face"] == TRACKED and "outputs" in result and (note := several(BACKEND, result["outputs"]["faces"])):
+            result["notes"] = note
+    return results

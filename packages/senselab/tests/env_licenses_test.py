@@ -72,11 +72,44 @@ def test_every_pixi_lock_has_its_manifest_beside_it() -> None:
 
 
 @pytest.mark.contract
-def test_the_av_env_records_each_library_its_wheel_bundles() -> None:
-    """The run-time records of the `av` env hold every library its wheel bundles, so a run sees their licenses."""
-    declared = lic.load_policy().bundled["av"]
-    recorded = {n.partition(" bundles ")[2]: e for n, e in RECORDS["envs"]["av"].items() if n.startswith("av bundles ")}
-    assert {lib: r.expression for lib, r in declared.items()} == {lib: e["expression"] for lib, e in recorded.items()}
+@pytest.mark.parametrize(
+    ("env", "packages"),
+    [
+        ("av", ["av"]),
+        ("opencv", ["av", "opencv-python-headless"]),
+        ("mediapipe-face", ["av", "mediapipe", "opencv-contrib-python"]),
+        ("pyfeat", ["av", "h5py", "nvidia-nccl-cu13", "pillow", "scikit-learn", "torchcodec", "xgboost"]),
+    ],
+)
+def test_an_env_records_each_library_its_wheels_bundle(env: str, packages: list[str]) -> None:
+    """The run-time records of an env hold every library those wheels bundle, so a run sees their licenses."""
+    declared = {f"{p} bundles {lib}": r.expression for p in packages for lib, r in lic.load_policy().bundled[p].items()}
+    bundled = {n: e["expression"] for n, e in RECORDS["envs"][env].items() if " bundles " in n}
+    assert declared == {n: e for n, e in bundled.items() if n.partition(" bundles ")[0] in packages}
+
+
+REFUSED = {("vllm-video", "torch")}
+"""The records that the policy of their env does not allow yet."""
+
+
+# Reads the `*.txt` locks only: the conda env `ffmpeg` (`*.pixi.lock`) has no entry in the policy and is left out.
+@pytest.mark.contract
+@pytest.mark.parametrize("env", sorted(p.stem for p in LOCKS.glob("*.txt")))
+def test_the_policy_allows_each_record_of_an_env_and_says_the_same(env: str) -> None:
+    """Each license is one that the env's entry of the policy allows, and the one the policy records by hand."""
+    policy = lic.load_policy()
+    refused, differ = set(), set()
+    for name, held in RECORDS["envs"][env].items():
+        package, _, library = name.partition(" bundles ")
+        record = lic.Record(held["expression"], held["verified"]["how"], held["source"])
+        if lic._judge(name, record, {lic.installer_of(env, policy)}, policy, bundled=bool(library)).problem:
+            refused.add((env, name))
+        by_hand = policy.bundled.get(package, {}).get(library) if library else policy.overrides.get(name)
+        by_hand = by_hand or policy.manual.get(name)
+        if by_hand and by_hand.expression.lower() != record.expression.lower():
+            differ.add(name)
+    assert refused == {r for r in REFUSED if r[0] == env}
+    assert not differ
 
 
 @pytest.mark.contract

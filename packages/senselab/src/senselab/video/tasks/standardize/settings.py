@@ -7,7 +7,8 @@ from importlib import resources
 from pydantic import Field, field_validator
 from senselab_core.kernel._base import refuse_unknown
 from senselab_core.kernel.declare import DeclaredParams
-from senselab_core.runtime.config import load_yaml
+
+from senselab.video.tasks.packaged import video_settings
 
 SETTINGS_FORMAT = "standardize-settings@1.0"
 SETTINGS_SOURCE = "video/data/standardize.yaml"
@@ -88,12 +89,6 @@ class StandardizeSettings(DeclaredParams):
 
 @cache
 def packaged_settings() -> StandardizeSettings:
-    """Return the packaged settings.
-
-    Raises:
-        ValueError: the file is not a `standardize-settings@1.0` document of this shape.
-    """
-    raw = load_yaml(resources.files("senselab").joinpath("video", "data", "standardize.yaml"), "standardize settings")
-    if raw.get("format") != SETTINGS_FORMAT:
-        raise ValueError(f"standardize.yaml is not {SETTINGS_FORMAT}: {raw.get('format')!r}")
-    return StandardizeSettings.model_validate({k: v for k, v in raw.items() if k != "format"})
+    """Return the packaged settings."""
+    source = resources.files("senselab").joinpath("video", "data", "standardize.yaml")
+    return video_settings(source, SETTINGS_FORMAT, StandardizeSettings)

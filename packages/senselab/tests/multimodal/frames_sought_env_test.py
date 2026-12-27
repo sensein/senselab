@@ -151,11 +151,14 @@ for start in sorted({t + by for t in times for by in (-1, 0, 1)}):
     clip = {**clip_wire(form, span, root, None), "stamp": form["stamp"]}
     line, held = shown(clip)
     last = numpy.array([len(inside) - 1])
+    placed = []
+    reader.visit_at(clip, lambda i, t, f, _: placed.append(frames.rgb(f)) or True, line, numpy.arange(len(inside)))
     checks = {
         "times": found == [t for t, _ in inside],
         "root": root == expected,
         "timeline": reader.timeline(clip).source_ns.tolist() == line.source_ns.tolist() == [t for t, _ in inside],
         "frames shown": numpy.array_equal([p for *_, p in held], [p for _, p in inside]),
+        "frames at positions": numpy.array_equal(placed, [p for _, p in inside]),
         "one frame": numpy.array_equal(reader.pixels(clip, last)[0], inside[-1][1]),
     }
     if not all(checks.values()):
