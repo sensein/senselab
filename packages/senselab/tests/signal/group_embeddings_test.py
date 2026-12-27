@@ -20,6 +20,9 @@ import senselab as sl
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 GOLDEN = json.loads((Path(__file__).parent / "data" / "embedding_groups_1x.json").read_text())
+CASES = pytest.mark.parametrize(
+    "case", GOLDEN["cases"], ids=lambda c: f"seed {c['seed']}, smallest {c['min_group_fraction']}"
+)
 BAND = [0.4, 0.6]
 
 
@@ -54,7 +57,7 @@ def _partition(found: numpy.ndarray) -> list[int]:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("case", GOLDEN["cases"], ids=lambda c: f"seed {c['seed']}")
+@CASES
 def test_the_clusters_are_those_of_1x(case: dict[str, Any]) -> None:
     """Before an embedding is marked unsure, the groups are the ones 1.x's `cluster_identities` found."""
     raw = _vectors(case["seed"], case["sizes"], case["spread"]).astype(numpy.float64)
@@ -63,6 +66,20 @@ def test_the_clusters_are_those_of_1x(case: dict[str, Any]) -> None:
     sizes = numpy.bincount(found)
     kept = numpy.where(sizes[found] >= case["min_group_fraction"] * len(units), found, -1)
     assert _partition(kept) == case["labels"]
+
+
+@pytest.mark.logic
+@CASES
+def test_a_label_names_the_group_1x_put_the_embedding_in(case: dict[str, Any]) -> None:
+    """With one value as both similarities, only what 1.x labeled without being sure of it has no label."""
+    embeddings = _embeddings(_vectors(case["seed"], case["sizes"], case["spread"]))
+    same = case["same_from"]
+    held = _group(embeddings, band=[same, same], min_group_fraction=case["min_group_fraction"])
+    rows = list(zip(case["labels"], held.label, held.status, strict=True))
+    pairs = {(old, new) for old, new, status in rows if status == "grouped"}
+    assert len(pairs) == len({old for old, _ in pairs}) == len({new for _, new in pairs}) == len(held.sizes)
+    assert {old for old, _ in pairs} == set(case["labels"]) - {-1}
+    assert all((old < 0) == (status == "left_out") for old, _, status in rows)
 
 
 @pytest.mark.logic

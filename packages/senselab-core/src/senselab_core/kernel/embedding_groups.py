@@ -56,12 +56,14 @@ class EmbeddingGroups(Formatted):
     """The group of each of a list of embeddings, a row per embedding in the order given.
 
     `label` is `P0`, `P1`, ... by first appearance, on `grouped` rows alone; a label is local to the list it was made
-    on. An `unsure` or `left_out` row has a `reason` in its place. `nearest` and `second_nearest` are the two most
-    similar groups and `similarity` and `second_similarity` the mean cosine to their members, the embedding itself left
-    out, so that one alone in its group has the closest other group as its second and no nearest. Only `label` says that
-    an embedding is in a group. Embeddings are
-    in `space`, in which two at least `same_from` alike were taken as the same and two under `different_below` as
-    different. `may_be_one` are the pairs of groups at least `different_below` alike.
+    on. An `unsure` or `left_out` row has a `reason` in its place.
+
+    `nearest` and `second_nearest` are the two most similar groups and `similarity` and `second_similarity` the mean
+    cosine to their members, the embedding itself left out, so that one alone in its group has the closest other group
+    as its second and no nearest. Only `label` says that an embedding is in a group.
+
+    The embeddings are in `space`, in which two at least `same_from` alike were taken as the same and two under
+    `different_below` as different. `may_be_one` are the pairs of groups at least `different_below` alike.
     """
 
     format: FormatTag = "embedding-groups@1.0"
