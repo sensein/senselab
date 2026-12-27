@@ -2587,6 +2587,9 @@ The first event under way when a clip starts is a cell of its own, over the same
 **Scores.** The start within 1 s is the main measure: evenly spaced answers get 26 % of the landscape starts within 1 s but 76 % within 5 s, as the videos are short. `USUALLY` (0.70), `MADE_UP` (0.10) and `ABOVE_CHANCE` (0.20) are working choices made before the run, not measured; `--bar` changes the first. The five main comparisons have 99 % intervals, one in twenty for the five together; the
 others are hints. `WRONGLY_FLAGGED` is 2 %, as a warning on right answers would soon be ignored. `SAME_S` is just over the 0.1 s in which the model answers.
 
+**Result** (job 34708084, 836 windows, all answered): not fit for event times. 43 of 140 landscape starts were within 1 s, 31 % (99 % interval 21 to 42), 19 points above evenly spaced answers (10 to 28). #883 has every
+comparison and what was decided.
+
 ## Known limits left for later
 
 A clip stored before the identity `video-frames@7` is rebuilt by `runtime/blobs.py` (`_resolved`) without its identity being compared, so an old clip of a file whose rotation is stated in the stream could take the identity of

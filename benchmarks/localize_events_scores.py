@@ -3,6 +3,12 @@
     python benchmarks/localize_events_scores.py OUT.json [--bar 0.7]
 
 Needs no GPU, video or network. A share's interval resamples whole videos or layouts; a comparison is paired on them.
+
+To score another tool, ask it the clips of `localize_events_times.cells(localize_events_times.public_files("offline"))`
+and write a file of the same form: `model`, `commit`, `gpu`, `complete`, `gap_s` and `cells`. A cell needs its `name`,
+`joined` and `answers`; an answer its clip's fields and `windows`; a window its `span` in the clip, its `rows` as
+[start, end] in seconds from the window's start (an empty list for no event) and `asked`, one entry with its `seconds`
+for each request.
 """
 
 import argparse
