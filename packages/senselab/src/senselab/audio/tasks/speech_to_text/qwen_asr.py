@@ -35,7 +35,7 @@ from senselab.audio.tasks.forced_alignment.common import (
 )
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, SPLITTER, STEP_NS
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
-from senselab.item_faults import check_packaged, init_companion, max_new_tokens_params, mono_samples
+from senselab.item_faults import check_packaged, in_seconds, init_companion, max_new_tokens_params, mono_samples
 from senselab.languages import DETECTED, UNDETERMINED
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.qwen_asr"
@@ -227,8 +227,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "qwen-asr", MIN_INPUT_NS)
             if samples.size > MAX_INPUT_SAMPLES:
                 raise TooLong(
-                    f"qwen-asr takes at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio, "
-                    f"got {samples.size * NS_PER_S // EXPECTED_RATE}"
+                    f"qwen-asr takes at most {in_seconds(MAX_INPUT_SAMPLES * NS_PER_S / EXPECTED_RATE)} of audio, "
+                    f"got {in_seconds(samples.size * NS_PER_S / EXPECTED_RATE)}"
                 )
             decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
             wire, left = transcript(decoded, timestamps, clock_id, samples.size, step, params.get("language"))

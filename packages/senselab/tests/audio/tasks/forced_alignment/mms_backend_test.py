@@ -122,7 +122,7 @@ def test_a_segment_span_over_the_maximum_is_a_content_fault() -> None:
     at = _run([fx.item("a", fx.tone(mms.MAX_INPUT_SAMPLES / mms.EXPECTED_RATE))])[0]
     assert "outputs" in at
     over = _run([fx.item("o", fx.tone(mms.MAX_INPUT_SAMPLES / mms.EXPECTED_RATE + 1.0))])[0]
-    assert isinstance(over["error"], ContentFault) and "at most 60000000000 ns" in str(over["error"])
+    assert isinstance(over["error"], ContentFault) and "at most 60 s" in str(over["error"])
     assert mms.MAX_INPUT_SAMPLES == 960_000
 
 

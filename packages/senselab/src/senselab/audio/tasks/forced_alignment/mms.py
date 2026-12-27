@@ -30,6 +30,7 @@ from senselab.audio.tasks.forced_alignment.common import (
     window,
 )
 from senselab.audio.tasks.item_audio import mono_item_samples
+from senselab.item_faults import in_seconds
 
 WORKER_MODULE = "senselab.audio.tasks.forced_alignment.mms"
 MODEL_ID = "facebook/mms-1b-all"
@@ -185,12 +186,15 @@ def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  #
         raise ContentFault(f"a segment span holds {length} samples, under the {RECEPTIVE_FIELD_SAMPLES} mms needs")
     if length > MAX_INPUT_SAMPLES:
         raise TooLong(
-            f"mms places at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a segment, "
-            f"got {length * NS_PER_S // EXPECTED_RATE}"
+            f"mms places at most {in_seconds(MAX_INPUT_SAMPLES * NS_PER_S / EXPECTED_RATE)} of audio in a segment, "
+            f"got {in_seconds(length * NS_PER_S / EXPECTED_RATE)}"
         )
     words, ranges, target = ctc.targets(region.text, model.vocabulary)
     if not target:
-        raise ContentFault("no character of a segment is in the vocabulary of the language's adapter")
+        raise ContentFault(
+            "no character of a segment is in the vocabulary of the language's adapter; "
+            "check the language of the transcript"
+        )
     around = window(samples, region, padded=False)
     emission = model.emission(around.samples)
     if emission.shape[0] < len(target):

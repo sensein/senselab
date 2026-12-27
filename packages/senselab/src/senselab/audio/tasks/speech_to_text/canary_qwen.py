@@ -19,7 +19,7 @@ from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
-from senselab.item_faults import init_companion, init_model, max_new_tokens_params, mono_samples
+from senselab.item_faults import in_seconds, init_companion, init_model, max_new_tokens_params, mono_samples
 from senselab.languages import assumed_english
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.canary_qwen"
@@ -165,8 +165,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             samples, _ = mono_samples(item, faults, EXPECTED_RATE, "canary-qwen", MIN_INPUT_NS)
             if samples.size > MAX_INPUT_SAMPLES:
                 raise ContentFault(
-                    f"canary-qwen takes at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio, got "
-                    f"{samples.size * NS_PER_S // EXPECTED_RATE}; cut it first"
+                    f"canary-qwen takes at most {in_seconds(MAX_INPUT_SAMPLES * NS_PER_S / EXPECTED_RATE)} of audio, "
+                    f"got {in_seconds(samples.size * NS_PER_S / EXPECTED_RATE)}; cut it first"
                 )
             text = state.model.transcribe(samples, tuning["max_new_tokens"])
             notes = {} if params.get("language") else {"notes": [assumed_english("canary-qwen")]}
