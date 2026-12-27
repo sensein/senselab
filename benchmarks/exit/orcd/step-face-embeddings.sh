@@ -49,6 +49,6 @@ chmod +x "$VIDEO_FACIAL_1X_PYTHON"
 TESTS=(packages/senselab/tests/video/face_embeddings{,_env}_test.py packages/senselab/tests/env_licenses_test.py
   "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_sface]")
 uv run --no-sync pytest "${TESTS[@]}" -m "logic or contract or env or usecase or gpu or model" -p no:cacheprovider \
-  -q -rfEsxP --durations=25 --timeout=1800 --basetemp="$WORK/pytest-face-embeddings" -o log_cli=true \
-  --log-cli-level=WARNING --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
+  -q -rfEsxP --durations=25 --timeout=1800 --basetemp="$WORK/pytest-face-embeddings" \
+  -o log_cli=true --log-cli-level=WARNING --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"
 orcd_driver suite --out "$WORK/verdict.json" --tier cpu --junit "$OUT/junit.xml" --status "${PIPESTATUS[0]}"
