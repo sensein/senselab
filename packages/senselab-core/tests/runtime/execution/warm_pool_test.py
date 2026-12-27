@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +31,7 @@ from senselab_core.runtime.site_placement import PlacementAnswer, PlacementReque
 from senselab_core.testing.pools import NEVER_IDLE, entry_contexts, served
 from senselab_core.testing.pools import POOL_PROFILE as PROFILE
 from senselab_core.testing.waits import until
+from senselab_core.vendor.pydra.workers.pool.substrate import WorkerHandle
 
 pytestmark = pytest.mark.contract
 
@@ -129,21 +130,12 @@ CLUSTER = (
 )
 
 
-@dataclass(frozen=True)
-class _Pending:
-    """A worker handle of a submitted job that stays queued: listed live, never ready."""
-
-    token: str
-    worker_class: str
-    cause: str | None = None
-
-
 class _Queued:
     """A substrate whose every start is a job that stays queued, as a Slurm worker job waiting for a GPU does."""
 
     def __init__(self) -> None:
         """No job submitted yet."""
-        self.handles: list[_Pending] = []
+        self.handles: list[WorkerHandle] = []
 
     def check_root(self, root: object) -> None:
         """Every root is reachable."""
@@ -151,12 +143,12 @@ class _Queued:
     def attach(self, attachment: object) -> None:
         """Nothing to keep."""
 
-    def start(self, cls: Any, n: int) -> list[_Pending]:  # noqa: ANN401 - a pydra worker class
-        made = [_Pending(f"{len(self.handles) + i:032x}", cls.name) for i in range(n)]
+    def start(self, cls: Any, n: int) -> list[WorkerHandle]:  # noqa: ANN401 - a pydra worker class
+        made = [WorkerHandle(f"{len(self.handles) + i:032x}", cls.name) for i in range(n)]
         self.handles += made
         return made
 
-    def live(self) -> list[_Pending]:
+    def live(self) -> list[WorkerHandle]:
         return list(self.handles)
 
     def stop(self, workers: object) -> None:
