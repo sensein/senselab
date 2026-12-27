@@ -28,9 +28,10 @@ from senselab_worker.model_key import ModelKey, check_model_key
 from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import Attestation, ResolvedModel
+from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.hashing import register_identity_digests
-from senselab_core.runtime.execution.services import service_registry
+from senselab_core.runtime.execution.services import ConsumerLease, ServiceLease, ServiceRegistry, service_registry
 from senselab_core.runtime.execution.workers import (
     Server,
     ServerStart,
@@ -44,10 +45,11 @@ from senselab_core.runtime.execution.workers import (
 )
 from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.launch import launch, worker_variables
+from senselab_core.runtime.locks import LeaseTimeout, LeaseUnavailable
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.teardown import run_all
-from senselab_core.runtime.vllm_server import AttestationMismatch
+from senselab_core.runtime.vllm_server import AttestationMismatch, start_wait_s
 from senselab_core.runtime.worker_client import LAUNCHER, ShutdownGraces, WorkerClient, WorkerLost, WorkerOOMKilled
 from senselab_core.vendor.pydra.engine import procgroup
 from senselab_core.vendor.pydra.engine.procgroup import (
@@ -442,27 +444,30 @@ def _settle(pids: list[int], model: Model) -> None:
         logger.error("device memory of worker processes %s still held after %s s", pids, worker.settings.settle_s)
 
 
-def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable[[], None], ...]]:
+def server_of(
+    found: Loader,
+    start: ServerStart,
+    clock: Clock = SystemClock(),  # noqa: B008 - stateless
+) -> tuple[Server, tuple[Callable[[], None], ...]]:
     """Return the server of `found`: a live registered service attesting its expectation, else one started here.
 
     A server started here is registered on the host's registry for other pool workers to consume, and withdrawn once
-    stopped.
+    stopped. While another worker starts this server, it is waited for (`start_wait_s`) on `clock`.
 
     Raises:
         WorkerLoadFailed: the server did not start, or attests other than expected.
-        LeaseTimeout: another worker is starting this server.
+        LeaseTimeout: another worker was still starting this server after that wait.
+        LeaseUnavailable: the registration's lease cannot be taken over.
     """
     if found.model is None or found.expected is None:
         raise WorkerLoadFailed(
             f"backend {found.backend.name!r} is a server backend; its model and attestation are needed"
         )
     model, expected = found.model, found.expected
-    registry = service_registry(found.profile)
-    consumer = registry.consume(expected)
-    if registry.lookup(expected) is not None:
-        return consumer, (consumer.stop,)
-    consumer.stop()
-    service = registry.reserve(expected)
+    registry = service_registry(found.profile, clock=clock)
+    service = _consumed_or_reserved(registry, expected, found.profile)
+    if isinstance(service, ConsumerLease):
+        return service, (service.stop,)
     try:
         server = loaded(lambda: start(found.backend, found.env, model, found.profile))
         if server.attestation != expected:
@@ -481,6 +486,27 @@ def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable
         service.close()
         raise
     return server, (server.stop, service.close)
+
+
+def _consumed_or_reserved(
+    registry: ServiceRegistry, expected: Attestation, profile: ExecutionProfile
+) -> ConsumerLease | ServiceLease:
+    """Return a consumer of the live service of `expected`, else its registration, looking every `vllm.poll_s`."""
+    clock = registry.clock
+    deadline = clock.now() + start_wait_s(profile.vllm, profile.envs.server_start_margin_s, profile.lease)
+    while True:
+        consumer = registry.consume(expected)
+        if registry.lookup(expected) is not None:
+            return consumer
+        consumer.stop()
+        try:
+            return registry.reserve(expected)
+        except LeaseUnavailable:
+            raise
+        except LeaseTimeout:
+            if clock.now() >= deadline:
+                raise
+        clock.sleep(profile.vllm.poll_s)
 
 
 def own_resident_bytes() -> int | None:
