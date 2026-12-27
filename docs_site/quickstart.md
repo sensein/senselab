@@ -81,6 +81,14 @@ which is stored. `results.left_out` lists each such file by record and input, fo
 went without; where a step reads several files of a record and cannot tell which it was, the line says "an input". The
 printed `results` say how many records have such a file.
 
+A wav, mp4, mov, mkv or webm file says in its header how long it is. When one ends before that, as after a copy that
+stopped, its result is of the part that is there: the run warns once, and `results.cut_inputs` lists each such file by
+record and input, with the bytes it states and holds. Not seen are: a cut mpegts, avi or other file, a live webm or a
+streamed wav that states no length, a fragmented mp4 that ends between two parts, and a wav that lacks only a few
+hundred bytes and holds other data before its samples. An mp4 cut before its index cannot be read at all, and is in
+`results.left_out`. A run opened again from its directory looks at the files as they are now, and does not list one that
+is gone, was moved or was replaced: the warning of the run itself is the record.
+
 ```python
 import csv
 from collections.abc import Mapping
