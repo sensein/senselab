@@ -296,7 +296,7 @@ Helps answer: {answers}
 
 {_choosing(entry)}
 
-[The recordings each of them ran on](../runs_on.html#{_robustness.anchor(entry["name"])}).
+[Whether each was run, and on what](../runs_on.html#{_robustness.anchor(entry["name"])}).
 
 ## Example
 
@@ -651,6 +651,7 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
         "backends": lambda: backends_by_device(entries),
         "pipelines": lambda: pipelines_section(found_document),
         "runs_on": lambda: _robustness.runs_on(root),
+        "runs_on_counts": lambda: _robustness.counts(root),
         "from_1x": lambda: from_1x(root, entries),
     }
     asked = {q["id"]: q["question"] for q in found_document["questions"]}

@@ -319,14 +319,14 @@ def test_nothing_is_kept_from_the_end_of_a_job(
 def test_a_tool_that_ran_into_the_end_of_its_job_leaves_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Neither a record nor a part of one."""
+    """Not even the full result."""
     monkeypatch.setattr(script, "seconds_left", lambda: 600.0)
     monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(GIVEN, {}, set()))
     rows = _check(CheckRow("t", "a", "ran"), CheckRow("t", "b", "blocked", FULL))
     monkeypatch.setattr(script, "check_robustness", lambda *_: rows)
     with pytest.raises(script.NotTried, match="its job had 600 s left"):
         script.check(QC, tmp_path)
-    assert not list(tmp_path.rglob("check.json")) and not (tmp_path / "partial").exists()
+    assert not list(tmp_path.rglob("check.json"))
 
 
 @pytest.mark.parametrize("spare", [-1, 1])
@@ -368,26 +368,41 @@ def test_a_lack_of_gpu_memory_has_a_word_of_its_own(device: str) -> None:
     assert {t.status for t in made.tried} == {"out_of_memory" if device == "cuda" else "failed"}
 
 
-def test_what_a_tool_gave_before_the_machine_stopped_it_is_not_computed_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+FIVE = {r.id: r for r in from_records([{"id": i, "inputs": {"recording": i}} for i in "abcde"]).records()}
+
+
+@pytest.mark.parametrize(
+    ("full", "answers", "flags"),
+    [("de", "xxxyz", []), ("cde", "xxxxx", ["same_answer"])],
+    ids=["same at first", "too few at first"],
+)
+def test_a_tool_the_machine_stopped_is_run_whole_again(  # noqa: PLR0913 - what a run is made of
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, full: str, answers: str, flags: list[str]
 ) -> None:
-    """The next run tries the other recordings alone, and its record has all."""
-    asked: list[list[str]] = []
-    answers = iter([{"a": "ran", "b": "blocked"}, {"b": "failed"}])
+    """What is said of all recordings together is of all of them, not of those before the disk was full."""
+    said = dict(zip(FIVE, answers, strict=True))
+    lacking = set(full)
 
-    def checked(_: object, rows: Any, *__: object) -> RobustnessCheck:  # noqa: ANN401 - a RecordSet
-        asked.append([r.id for r in rows.records()])
-        types = {"failed": "JobCrashedWorker"}
-        return _check(*(CheckRow("t", i, s, fault_type=types.get(s)) for i, s in next(answers).items()))  # type: ignore[arg-type]
+    def answer(series: str) -> str:
+        if series in lacking:
+            raise OSError(28, "No space left on device")
+        return f"the answer {said[series]}"
 
-    monkeypatch.setattr(script, "check_robustness", checked)
-    monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(GIVEN, {}, set()))
-    with pytest.raises(script.NotTried, match="kept from 1 recordings"):
+    monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(FIVE, {}, set()))
+    monkeypatch.setattr(script, "_tool", lambda *_: script.Tool(answer))
+    with pytest.raises(script.NotTried, match=f"kept from {len(full)} recordings"):
         script.check(QC, tmp_path)
+    lacking.clear()
     found, _ = script.check(QC, tmp_path)
-    assert asked == [["a", "b"], ["b"]]
-    assert [(i.recording, i.status) for i in found.items] == [("a", "ran"), ("b", "failed")]
-    assert found.tools[0].compute_s == 2.5  # noqa: PLR2004 - both runs
+    assert [(i.recording, i.status) for i in found.items] == [(i, "ran") for i in FIVE]
+    assert [f.kind for f in found.flags if f.recording is None] == flags
+
+
+def test_a_recording_that_ended_the_process_is_named(capsys: pytest.CaptureFixture[str]) -> None:
+    """The host may have run out of memory."""
+    script._say_crashed(
+        QC, _check(CheckRow("t", "a", "ran"), CheckRow("t", "b", "failed", fault_type="JobCrashedWorker"))
+    )
     assert "its process died on b" in capsys.readouterr().out
 
 
@@ -401,6 +416,21 @@ def test_a_run_ends_with_the_tools_that_have_no_record(
     args = script.argparse.Namespace(work=tmp_path, out=tmp_path / "out", profile=None, produce=False)
     assert script._run_all(asked, args) == 1
     assert capsys.readouterr().err == f"not tried: {asked[1].stem}\nbroke: {asked[2].stem}\n"
+
+
+def test_a_run_that_used_up_its_hours_names_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The tool it stopped, those it did not come to, and those that ended without a record before."""
+    codes = iter([script.NOT_TRIED, None])
+    monkeypatch.setattr(script, "bounded", lambda *_: next(codes))
+    asked = [t for t in TOOLS if t.task in ("signal.qc", "signal.filter", "signal.envelope", "signal.spans")]
+    args = script.argparse.Namespace(work=tmp_path, out=tmp_path / "out", profile=None, produce=False)
+    assert script._run_all(asked, args) == 3  # noqa: PLR2004 - its exit code
+    first, second, *rest = (t.stem for t in asked)
+    said = capsys.readouterr().err.splitlines()
+    assert said[-3:] == [f"not tried: {first}", f"stopped: {second}", f"not started: {', '.join(rest)}"]
+    assert "GPU hours are used up" in said[0]
 
 
 def test_a_list_of_embeddings_has_that_of_the_recording_and_that_of_clean() -> None:

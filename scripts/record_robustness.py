@@ -5,10 +5,9 @@ through `senselab.evaluation.check_robustness`, on the generated recordings and 
 ``scripts/data/robustness_records.yaml``, and leaves ``docs_site/robustness_records/<tool>.json``. An input no recording
 gives is made by another tool, once for all runs that share ``--work``. A tool that has a record of this commit is
 skipped, so the same command goes on where a run was stopped. One that was not tried, as this machine, a license or a
-tool that makes an input kept it from that, leaves no record and exits with an error; what it gave for the other
-recordings stays in ``--work``, for the next run. A tool that breaks on everything it is to make an input of is not
-run again before the next commit, not by ``--produce`` either. ``--work`` holds pickles that are read back: keep it
-writable by you alone.
+tool that makes an input kept it from that, leaves no record and exits with an error; the next run tries it on all recordings
+again. A tool that breaks on everything it is to make an input of is not run again before the next commit, not by
+``--produce`` either. ``--work`` holds pickles that are read back: keep it writable by you alone.
 
 Usage::
 
@@ -318,9 +317,6 @@ def check(tool: ToolId, work: Path) -> tuple[RobustnessCheck, Recordings]:
         tried = replace(tried, without=_without(made, tried.given))
     if not rows:
         raise NotTried("the tools that make its inputs gave none for any recording")
-    before = _partial(tool, work)
-    if before is not None:
-        rows = [r for r in rows if r.id not in {i.recording for i in before.items}]
     how = replace(_tool(tool, tools.params_of(ROOT, tool)), bind={port: port for port in ports})
     settings = CheckSettings()
     found = check_robustness({tool.stem: how}, RecordSet(rows), settings, directory)
@@ -328,40 +324,11 @@ def check(tool: ToolId, work: Path) -> tuple[RobustnessCheck, Recordings]:
     [row] = found.tools
     if row.backend is not None and row.backend.partition("@")[0] != tool.backend:
         raise RuntimeError(f"{tool.stem} ran on backend {row.backend}")
-    found = found if before is None else joined(before, found)
     write(directory / "check.json", json.dumps(found.to_dict(), indent=2).encode())
     _say_crashed(tool, found)
     if blocked := [i for i in found.items if i.status == "blocked"]:
-        kept = without_blocked(found)
-        if kept.items:
-            write(_partial_path(tool, work), pickle.dumps(kept))
         raise NotTried(f"it was kept from {len(blocked)} recordings: {blocked[0].reason}")
     return found, tried
-
-
-def _partial_path(tool: ToolId, work: Path) -> Path:
-    return work / "partial" / git(ROOT, "rev-parse", "HEAD") / f"{tool.stem}.pickle"
-
-
-def _partial(tool: ToolId, work: Path) -> RobustnessCheck | None:
-    """Return what an earlier run of this commit found of `tool`, before the machine kept it from a recording."""
-    path = _partial_path(tool, work)
-    return pickle.loads(path.read_bytes()) if path.is_file() else None  # noqa: S301 - this script wrote it
-
-
-def without_blocked(found: RobustnessCheck) -> RobustnessCheck:
-    """Return `found` without the recordings the machine kept its tool from."""
-    return replace(found, items=tuple(i for i in found.items if i.status != "blocked"))
-
-
-def joined(before: RobustnessCheck, after: RobustnessCheck) -> RobustnessCheck:
-    """Return the check of one tool, tried on some recordings in one run and on the others in the next."""
-    [first], [second] = before.tools, after.tools
-    seconds = [t.compute_s for t in (first, second) if t.compute_s is not None]
-    peaks = [t.device_peak_bytes for t in (first, second) if t.device_peak_bytes is not None]
-    ran = replace(second, compute_s=sum(seconds) if seconds else None, device_peak_bytes=max(peaks, default=None))
-    items, flags = (*before.items, *after.items), tuple(dict.fromkeys((*before.flags, *after.flags)))
-    return replace(after, items=items, flags=flags, tools=(ran,))
 
 
 def _say_crashed(tool: ToolId, found: RobustnessCheck) -> None:
@@ -687,15 +654,17 @@ def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
     hours = held["gpu_hours"] if on_gpu else float("inf")
     needed = CheckSettings().time_limit_s + held["tool_s"]
     ledger = args.work / ("gpu-hours" if on_gpu else "cpu-hours")
+    stopped = False
     for job, command in jobs.items():
         name = job.stem if job else "the producers"
-        if (left := seconds_left()) is not None and left < needed:
+        if stopped or ((left := seconds_left()) is not None and left < needed):
             ended.setdefault("not started", []).append(name)
             continue
         code = bounded(command, ledger, hours, held["heartbeat_s"])
         if code is None:
             print(f"{name}: stopped, as the {hours:g} GPU hours are used up", file=sys.stderr)
-            return 3
+            ended["stopped"], stopped = [name], True
+            continue
         print(f"{name}: {ENDS.get(code, f'exit {code}')}", flush=True)
         if code:
             ended.setdefault(ENDS.get(code, "broke"), []).append(name)
@@ -703,7 +672,7 @@ def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
             mark_failed(job, args.out)
     for word, names in ended.items():
         print(f"{word}: {', '.join(names)}", file=sys.stderr)
-    return 1 if ended else 0
+    return 3 if stopped else 1 if ended else 0
 
 
 if __name__ == "__main__":

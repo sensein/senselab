@@ -198,16 +198,18 @@ def anchor(task: str) -> str:
 def runs_on(root: Path) -> str:
     """Return the tables of the page: the recordings, then for each task its tools and what became of each."""
     by_task: dict[str, list[str]] = {}
-    counted: Counter[str] = Counter()
     for tool in tool_ids():
-        said, state = _tool(root, tool)
-        by_task.setdefault(tool.task, []).append(said)
-        counted[state] += 1
-    top = (
+        by_task.setdefault(tool.task, []).append(_tool(root, tool)[0])
+    return "\n\n".join([_recordings(root), "## The tools", *(_task(t, said) for t, said in by_task.items())])
+
+
+def counts(root: Path) -> str:
+    """Return the first line of the page: how many tools were run on recordings, on made-up values, or left out."""
+    counted = Counter(_tool(root, tool)[1] for tool in tool_ids())
+    return (
         f"**{counted['run']} of {counted.total()} tools have been run on recordings so far**, {counted['made up']} on "
         f"made-up values only, and {counted['left out']} are left out."
     )
-    return "\n\n".join([top, _recordings(root), "## The tools", *(_task(t, said) for t, said in by_task.items())])
 
 
 def _recordings(root: Path) -> str:

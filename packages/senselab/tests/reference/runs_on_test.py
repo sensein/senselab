@@ -140,7 +140,7 @@ def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(tmp_path: 
     ):
         assert line in section.splitlines()
     assert records.OUTDATED not in section and "crashed" not in section
-    assert text.startswith(f"**1 of {len(tool_ids())} tools have been run on recordings so far**")
+    assert records.counts(tmp_path).startswith(f"**1 of {len(tool_ids())} tools have been run on recordings so far**")
     assert "not run yet" in _section(text, "signal.crop")
 
 
@@ -204,12 +204,14 @@ def test_a_tool_tried_on_made_up_values_says_so_and_is_counted_apart(tmp_path: P
     tried = [{"recording": "made_up", "status": "ran", "generated": True}]
     changes = {**eer._asdict(), "kind": "made", "versions": records.versions(ROOT, eer), "tried": tried}
     directory = tmp_path / records.RECORDS
-    text = _said(tmp_path)
+    _said(tmp_path)
+    before = records.counts(tmp_path)
     (directory / f"{eer.stem}.json").write_text(Recorded.model_validate(_record(**changes)).model_dump_json(), "utf-8")
-    assert "0 on made-up values only" in text
+    assert "0 on made-up values only" in before
     text = records.runs_on(tmp_path)
     assert "- tried on made-up values only, on no recording: ran" in _section(text, "metrics.eer").splitlines()
-    assert text.startswith(f"**1 of {len(tool_ids())} tools have been run on recordings so far**, 1 on made-up")
+    said = f"**1 of {len(tool_ids())} tools have been run on recordings so far**, 1 on made-up"
+    assert records.counts(tmp_path).startswith(said)
 
 
 def test_a_tool_that_is_not_run_as_the_others_has_a_note() -> None:
@@ -229,6 +231,10 @@ def test_the_page_measures_no_accuracy_and_each_task_page_links_to_its_section()
     found = {p.path: p.markdown for p in pages(ROOT, catalogue())}
     text = found["runs_on.html"]
     assert "It measures no accuracy" in text.split("## The recordings")[0]
+    assert text.index("tools have been run on recordings so far") < text.index("- **ran**")
     for task in {t.task for t in tool_ids()}:
-        assert f"(../runs_on.html#{records.anchor(task)})" in found[f"tasks/{task}.html"]
+        assert (
+            f"[Whether each was run, and on what](../runs_on.html#{records.anchor(task)})"
+            in found[f"tasks/{task}.html"]
+        )
         assert f'<a id="{records.anchor(task)}"></a>' in text
