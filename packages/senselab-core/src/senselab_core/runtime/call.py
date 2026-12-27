@@ -58,7 +58,7 @@ from senselab_core.kernel.identity import (
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
-from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.wire import from_wire_form, holds_array_form
 from senselab_core.runtime import clips, series_io, video_io
 from senselab_core.runtime.audio_io import DECODER, open_audio
 from senselab_core.runtime.calibration import RunCalibration
@@ -533,12 +533,15 @@ def input_model(port_type: str) -> type[BaseModel] | None:
 def _checked_mapping(port: str, port_type: str, value: Mapping[str, Any]) -> object:
     """Return the value a wire mapping holds for a port, bound by its format tag for a `Sequenced` port.
 
+    A mapping with a format tag for a port of a type without a format field, a signal, is bound by its tag too.
+
     Raises:
         InputMismatch: the mapping does not hold the fields of the port's type.
         InputUnreadable: the mapping is no value of a protocol port's type.
     """
     model = input_model(port_type)
-    if model is not None and port_type != "Sequenced":
+    tagged = "format" in value and model is not None and "format" not in model.model_fields
+    if model is not None and port_type != "Sequenced" and not tagged:
         try:
             return model.model_validate(_with_identities(model, value))
         except ValidationError as err:
@@ -633,10 +636,12 @@ def _bind_list(port: str, item: str, value: object) -> tuple[InputIdentity, list
 def bind_shared(port: str, port_type: str, value: object) -> tuple[InputIdentity, object, str | None]:
     """Return `bind_input` of a value given once for every record; a list given as JSON is one value, held as given.
 
+    A list of values `json_form` wrote arrays into is bound as those values.
+
     Raises:
         InputMismatch, InputUnreadable: as `bind_input`.
     """
-    if list_item(port_type) is not None and is_json(value):
+    if list_item(port_type) is not None and is_json(value) and not holds_array_form(value):
         return input_identity(value), value, None
     return bind_input(port, port_type, value)
 

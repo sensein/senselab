@@ -647,6 +647,43 @@ def test_the_token_file_is_exported_as_hf_token_and_never_printed(tmp_path: Path
     assert probe.stdout.strip() == "same" and secret not in probe.stderr
 
 
+def _ffmpeg_links(tmp_path: Path, given: str, missing: str = "") -> subprocess.CompletedProcess[str]:
+    """Run `orcd_ffmpeg_links` on a folder of empty libraries, named `given`, with a stand-in `ldd` on the path."""
+    ffmpeg, stand_in, links = (tmp_path / name for name in ("ffmpeg", "bin", "links"))
+    other = ffmpeg / "python" / "site-packages" / "av.libs"
+    other.mkdir(parents=True)
+    (other / "libavutil-1a2b.so.60").touch()
+    stand_in.mkdir()
+    for name in ("libavutil.so.56", "libswscale.so.5", "libx264.so.157", "libssl.so.3", "libstdc++.so.6"):
+        (ffmpeg / name).touch()
+    needs = ["libx264.so.157", "libstdc++.so.6"]
+    lines = [f"\t{n} => {ffmpeg}/{n} (0x1)" for n in needs] + ["\tlibc.so.6 => /lib64/libc.so.6 (0x1)", missing]
+    (stand_in / "ldd").write_text("#!/bin/sh\ncat <<'END'\n" + "\n".join(lines) + "\nEND\n")
+    (stand_in / "ldd").chmod(0o755)
+    script = f"source {STEPS / 'lib.sh'}; orcd_ffmpeg_links {given} {links}"
+    env = {**os.environ, "PATH": f"{stand_in}:{os.environ['PATH']}"}
+    return subprocess.run(["bash", "-c", script], check=False, env=env, timeout=60, capture_output=True, text=True)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("end", ["", "/"])
+def test_only_ffmpeg_and_what_it_needs_is_put_on_the_library_path(tmp_path: Path, end: str) -> None:
+    """The folder's own libstdc++ is left out, so a job meets the system's, and so are copies in folders below it."""
+    ffmpeg, links = tmp_path / "ffmpeg", tmp_path / "links"
+    done = _ffmpeg_links(tmp_path, f"{ffmpeg}{end}")
+    assert done.returncode == 0, done.stderr
+    assert {p.name for p in links.iterdir()} == {"libavutil.so.56", "libswscale.so.5", "libx264.so.157"}
+    assert all(p.resolve() == (ffmpeg / p.name).resolve() for p in links.iterdir())
+
+
+@pytest.mark.logic
+def test_an_ffmpeg_that_lacks_a_library_is_refused_by_name(tmp_path: Path) -> None:
+    """A library that `ldd` does not find stops the job before it runs, and nothing is linked."""
+    done = _ffmpeg_links(tmp_path, str(tmp_path / "ffmpeg"), missing="\tlibx265.so.199 => not found")
+    assert done.returncode == 2 and "libx265.so.199" in done.stderr
+    assert not (tmp_path / "links").exists()
+
+
 @pytest.mark.logic
 def test_the_brouhaha_golden_stages_the_offline_load_before_the_1x_worker_runs() -> None:
     """1.x stages the gated model by commit and its offline pyannote worker loads `main` from its own cache dir."""

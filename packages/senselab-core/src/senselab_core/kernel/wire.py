@@ -10,7 +10,9 @@ included: a worker reads the file and checks it against the stamp.
 from collections.abc import Mapping
 from typing import Any
 
-from senselab_core.kernel._base import Frozen, FrozenMapping
+import numpy
+
+from senselab_core.kernel._base import Frozen, FrozenMapping, array_form, is_array_form
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
@@ -146,8 +148,47 @@ def _held(group: RegularGroup, reader: SourceReader | None) -> dict[str, Any]:
     return RegularGroup.decoded_from(group, reader).model_dump()
 
 
+def json_form(value: object, reader: SourceReader | None = None) -> Any:  # noqa: ANN401 - a JSON value
+    """Return `value` as JSON that reads back as the same value: a kernel value, its wire form, or a list of them.
+
+    Each array is written as its dtype, shape and values (`array_form`), so its number type is kept. A file-backed
+    regular group is decoded by `reader`.
+
+    Raises:
+        ValueError: as `wire_form`, or an array has no JSON form.
+    """
+    if isinstance(value, Frozen):
+        value = wire_form(value, reader)
+    if isinstance(value, numpy.ndarray):
+        return array_form(value)
+    if isinstance(value, Mapping):
+        return {k: json_form(v, reader) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [json_form(v, reader) for v in value]
+    return value.item() if isinstance(value, numpy.generic) else value
+
+
+_CONTAINERS = (dict, list, tuple)
+"""The types of the JSON values that hold others."""
+
+
+def holds_array_form(value: object) -> bool:
+    """Whether the JSON `value` holds an array written by `json_form`, at any depth."""
+    pending: list[Any] = [value] if isinstance(value, _CONTAINERS) else []
+    while pending:
+        held = pending.pop()
+        if isinstance(held, dict):
+            if is_array_form(held):
+                return True
+            held = held.values()
+        pending += [v for v in held if isinstance(v, _CONTAINERS)]
+    return False
+
+
 def from_wire_form(form: Mapping[str, Any]) -> Frozen:
     """Return the kernel value a wire form holds, read by the registered type of its tag's name and major version.
+
+    An array of the form is an array, its JSON form (`json_form`) or a list, whose numbers are read as numpy reads them.
 
     Raises:
         WireFormatRetired: if `form`'s format is retired.

@@ -1,5 +1,7 @@
 """`video.facial_affect` and its backend `pyfeat`: the expression of the largest face in each tile, frame by frame."""
 
+import importlib.util
+import sys
 from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -290,6 +292,17 @@ def test_each_crop_of_a_batch_gets_its_own_faces() -> None:
     detector._torch, detector._library, detector._detector = MagicMock(), SimpleNamespace(), _Several()
     found = detector.detect([numpy.zeros((4, 4, 3), dtype=numpy.uint8)] * 4, SETTINGS)
     assert [f[:, 0].tolist() for f in found] == [[0, 1], [], [2], [3, 4, 5]]
+
+
+@logic
+def test_py_feat_finds_the_video_decoder_it_imports_and_its_env_does_not_have(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The import that two of its modules start with gives a name, and torchcodec is not in the lock."""
+    monkeypatch.setattr(sys, "modules", {n: m for n, m in sys.modules.items() if n.partition(".")[0] != "torchcodec"})
+    worker.stand_in_for_torchcodec()
+    assert hasattr(importlib.import_module("torchcodec.decoders"), "VideoDecoder")
+    assert importlib.util.find_spec("torchcodec") is not None
+    [backend] = REGISTRY.backends(TASK)
+    assert "torchcodec" not in packaged_lock_records("senselab")(backend)
 
 
 @logic

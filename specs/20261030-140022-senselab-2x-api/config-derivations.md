@@ -2452,16 +2452,23 @@ gaze and head angles do not read the action units. Two runs of one env on one H1
   - No opt-out was found in the package.
   - 0.10.33 has no wheel for Linux on aarch64. The requirement leaves it out there, and the worker refuses to load, as it
     does with any other release.
-- `pyfeat` takes `torchcodec` 0.17.0 in PyTorch's CPU build, by URL on Linux. `py-feat` imports `torchcodec` when it is
-  imported, and the worker never decodes with it. The wheels were read on 2026-12-26 (cp312, Linux):
-  - PyPI's x86_64 wheels from 0.14.0, 1.0.0 included, link CUDA 13 (`libcudart.so.13`, `libnvrtc.so.13`); so do its aarch64
-    wheels of 0.11.1 to 0.13.0. The lock's `torch` 2.11.0 comes from the `cu128` index. With 1.0.0, `import feat` failed on
-    a cluster node.
-  - PyPI's x86_64 wheels of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's shared libraries when it is imported
-    and raises without them. The `cu128` index has nothing after 0.11.1.
-  - The CPU build of 0.17.0 links no CUDA on x86_64 or aarch64, and imports without FFmpeg. The macOS wheel, whose Python
-    files are the same version, was imported with FFmpeg's libraries refused.
-  - TorchCodec's compatibility table gives 0.17 for `torch` 2.11 and later.
+- `pyfeat` leaves out `torchcodec`. `py-feat` 2.1.5 imports `VideoDecoder` from it at the top of `feat/data.py` and
+  `feat/utils/io.py`, which `feat.detector_v2` loads, and uses it only to open a video file. The worker reads videos with
+  `av`, so it puts an empty module in its place (`senselab.stand_ins`, as `maai` does). The module has a `__spec__`: without one,
+  `importlib.util.find_spec("torchcodec")` raises `ValueError`.
+  - No wheel read on 2026-12-26 and 2026-12-27 fits every computer. PyPI's x86_64 wheels from 0.14.0 link CUDA 13, and the lock's
+    `torch` 2.11.0 comes from the `cu128` index. Those of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's libraries
+    when it is imported and raises without them.
+  - The CPU build of 0.17.0, used before, links no CUDA and imports without FFmpeg. Its `libtorchcodec_image.so` needs
+    `std::stringbuf::str() &&`, which libstdc++ has since GCC 11. Rocky Linux 8.10 has the one of GCC 8, so `import feat` failed on its
+    CPU nodes. On a GPU it loaded, since `libtorch.so` of the `cu128` build exports the symbol; that of the CPU build does not.
+  - The other envs with a `torchcodec`, tried on Rocky Linux 8.10: `pyannote`'s (0.17.0 from PyPI) does not load there either, for CPU or
+    `cu128`. `pyannote.audio` catches that, warns, and only cannot open files; the worker gives it the samples. Those of `vllm-server` and
+    `vllm-video` load beside the CUDA build of `torch` that they run on.
+  - The values were compared on ORCD (jobs 34804472 and 34804473) over 70 rows of the drawn call and a repository video. With and without
+    `torchcodec` they were equal, on a CPU and on an H100. Between the CPU and the H100, with the same faces found, the largest
+    differences were 0.657 degrees in gaze (`gaze_yaw`; median 0.01), 0.024 degrees in head pose, 0.021 in an action unit (`AU10`; the next was
+    0.0022), 0.0019 in `valence`, 0.0010 in an emotion, 0.0017 in the face's score and 3e-5 of the tile in a box.
 
 ## packages/senselab/tests/video/facial_rotated_env_test.py
 
@@ -2500,7 +2507,7 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
 - Run on ORCD at `8976c6d5` (jobs 34784865 to 34784869): 111 offline runs answered and were held, with no contact; online, 95 with none
   and 16 with `huggingface.co` alone, of which the four vLLM servers stopped. The kept traces were read again with the parser that
   settles a second connect, with the same result. `pyfeat` on the CPU did not load: the `torchcodec` wheel of its environment needs a
-  newer libstdc++ than Rocky Linux 8 has.
+  newer libstdc++ than Rocky Linux 8 has. Without `torchcodec` it was run alone on a CPU (job 34806318): no contact, offline or online.
 - MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
   `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.
 - `HOLD_S`, 130 s: two periods of OpenTelemetry's 60 s, and some more. Offline only, since no known timer depends on the Hub being
@@ -2662,13 +2669,24 @@ A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames gi
 1.2 times the size of the values is the room a growing `array` may take: CPython adds a sixteenth when it grows, and the rest is
 spare. A list of floats for each row takes 4.1 times.
 
+## benchmarks/exit/orcd/lib.sh
+
+`orcd_ffmpeg_links` links FFmpeg's libraries of `FFMPEG_LIB` and what they need, not the folder itself. A conda folder also has a
+libstdc++ newer than the system's. First in `LD_LIBRARY_PATH`, it hid that `pyfeat` did not start on a CPU node: on Rocky Linux 8.10 the
+old env's `torchcodec` loaded with the whole folder, and failed without it and with the links. 1.x's `torchcodec` 0.11.1 reads an audio
+file with the links and fails without them; the samples are the same with the links and with the folder. `step-parity.sh`
+passed with the links on a CPU (job 34809535: embeddings, and 16 to 8 kHz). A library that `ldd` does not
+find ends the step at once, since 1.x would only fail later. Folders below `FFMPEG_LIB` are not read: conda's Python has other FFmpeg
+copies there, in the wheels of `av` and others.
+
 ## benchmarks/exit/orcd/step-facial-analysis.sh
 
 1.x runs with certifi's root certificates in `SSL_CERT_FILE`, for its process alone: it downloads the landmarker with
 `urllib`, and uv's CPython found no roots on a cluster node (`CERTIFICATE_VERIFY_FAILED`). The workers of this package
 download through `huggingface_hub`, which brings its own. 1.x's `pyfeat` lock holds `torchcodec` 0.17.0 from PyPI, which
-links CUDA 13 beside a `cu128` torch, so the step replaces it in 1.x's env with the CPU build of the same version. 1.x
-does not decode with it either. 1.x's installer takes `torch` 2.11.0 from the index of the host's CUDA and `torchvision`
+links CUDA 13 beside a `cu128` torch. Its CPU build, used before, needs a newer libstdc++ than Rocky Linux 8 has, which the whole
+`FFMPEG_LIB` folder gave. 1.x does not decode with it either, so the step puts an empty package in its place.
+1.x's installer takes `torch` 2.11.0 from the index of the host's CUDA and `torchvision`
 0.26.0 from PyPI, which is the `cu130` build: on a CPU node `import feat` failed with "operator torchvision::nms does
 not exist". The step replaces it with the same version built for the installed `torch`, whose local version names the
 index (`cpu`, `cu126`, `cu128` and `cu130` all hold both). Before the tests it imports what 1.x's affect worker imports
@@ -2710,13 +2728,13 @@ libraries only, as `env-lock/av` does: the three envs hold the same `av` 19.1.0 
 
 ### permissive-other
 
-`MIT-open-group`, `HPND`, `HPND-sell-variant`, `IJG`, `libpng-2.0` and `libtiff` join it for libraries that the OpenCV,
-Pillow and torchcodec wheels bundle. They are notice-only licenses. The three published distributions do not allow this set.
+`MIT-open-group`, `HPND`, `HPND-sell-variant`, `IJG`, `libpng-2.0` and `libtiff` join it for libraries that the OpenCV
+and Pillow wheels bundle. They are notice-only licenses. The three published distributions do not allow this set.
 
 ### bundled_libraries
 
 The records of 2026-12-26 cover every library that `check_licenses.py --site` found in the three envs on Linux x86_64.
-torchcodec's are those of its CPU wheel.
+`pyfeat` has no `torchcodec` since #1021, so those of its CPU wheel are gone.
 
 - Each names the text that was read: the license file in the wheel, or the library's own repository when the wheel has none
   for it. The repository was read at its main branch unless the URL names a tag, so it may differ from the bundled version.
@@ -3682,7 +3700,8 @@ The check sees files. It does not see weights that are compiled into a library o
 of the packages in the env locks no backend has such a model (2026-12-27); the libraries' code was not searched.
 
 One example runs for each model, and one more for each companion that the example does not turn on; what other params load
-is not covered, and the report says so.
+is not covered, and the report says so. What the report lists as `large` or `made` does not fail the run, so a person must
+read it. `video.localize_events` on `glimmer` was not checked yet on 2026-12-27 (job 34812117).
 
 ## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
 
@@ -3702,3 +3721,33 @@ pixels for the model. A picture that could not be read is `unreadable`, and a tu
 
 `embedding-rows@1` compares its `vectors` within `embedding`, as the `vector` of `embedding@1`, and `missing` and `space`
 exactly. It holds content when a vector has a number. `source`, `row` and `absent_source` of `embedding-groups@2` are places and are exact, as is `absent_cause`.
+
+## packages/senselab/src/senselab/audio/tasks/speech_to_text/token_confidence.py (#1028)
+
+`drop_encoder_attentions`: transformers has one flag, `output_attentions`, for the decoder's cross-attentions, from which
+word times are read, and for the encoder's own, which nothing reads. `generate` forces it on for word times and keeps the
+encoder's of each pass: 32 layers of 20 heads over 1500 x 1500 positions, 5.36 GiB in float32 and half that in float16 for
+one recording. A forward pre-hook, torch's public API, asks the encoder for none.
+
+Peak memory with the encoder's attentions and without: of the worker on a CPU in float32, and as torch allocated it on an
+L40S in float16:
+
+| Device | Backend | Input | with | without |
+|---|---|---|---|---|
+| CPU | `transformers` | one recording of speech, 32 to 103 s | 14.8 to 15.1 GiB | 4.2 to 4.3 GiB |
+| CPU | `transformers` | three recordings in one call | 32.2 GiB | 5.3 GiB |
+| CPU | `crisperwhisper`, `transformers` engine | one recording of 32 to 52 s | 14.7 to 14.8 GiB | 4.2 GiB |
+| GPU | `transformers` | one recording of 24 to 103 s | 4.3 to 4.4 GiB | 1.7 GiB |
+| GPU | `transformers` | three recordings in one call | 10.0 GiB | 2.1 GiB |
+| GPU | `crisperwhisper`, `transformers` engine | one recording of 24 to 103 s | 4.3 to 4.5 GiB | 1.7 to 1.8 GiB |
+
+The wire forms (text, words, times, confidences) were identical in every pair. On the CPU:
+eight inputs for `transformers`, among them French, Japanese, silence and the call of three, and four for
+`crisperwhisper`. On the GPU: ten and nine. transformers was
+5.22.1 for `transformers` and 5.18.0 for `crisperwhisper` on the CPU, and 5.16.1 for both on the GPU.
+
+This is a workaround for transformers. huggingface/transformers#51058, open on 2026-12-27, drops the encoder's attentions
+only when the caller did not ask for `output_attentions`. So it replaces the hook for the `transformers` backend alone,
+once the oldest supported release has it: the `transformers` case of
+`test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
+itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.

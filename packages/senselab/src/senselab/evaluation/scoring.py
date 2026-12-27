@@ -7,12 +7,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal, TypeVar, cast
 
-import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.results import Metric, Transcript, TranscriptNode
 from senselab_core.kernel.time import clocks_in, relabelled
-from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.kernel.wire import from_wire_form, json_form
 from senselab_core.runtime.datasets import from_mapping
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import NotRun, Output
@@ -159,7 +158,7 @@ class Scorer:
         assert isinstance(self.metric, ConfiguredTask)
         given = {REFERENCE: reference, OUTPUT: output}
         self.metric.spec.check_inputs(given)
-        return {port: _json(wire_form(cast(Frozen, value))) for port, value in given.items()}
+        return {port: json_form(value) for port, value in given.items()}
 
 
 def kernel_value(value: object) -> object:
@@ -209,12 +208,3 @@ def _metric(given: Output | FaultRecord | NotRun, port: str) -> Metric | FaultRe
     if isinstance(value, Metric):
         return value
     return FaultRecord.gap_of("NoMetric", f"the metric gave a {type(value).__name__}")
-
-
-def _json(value: object) -> object:
-    """Return a wire form with each array as nested lists."""
-    if isinstance(value, numpy.ndarray):
-        return value.tolist()
-    if isinstance(value, Mapping):
-        return {key: _json(held) for key, held in value.items()}
-    return [_json(held) for held in value] if isinstance(value, list | tuple) else value

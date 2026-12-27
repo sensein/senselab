@@ -226,7 +226,12 @@ class Library:
         if engine == "ct2":
             check_precision([built.compute_type], dtype, str(model["id"]))
         else:
+            from senselab.audio.tasks.speech_to_text.token_confidence import (  # noqa: PLC0415 - as above
+                drop_encoder_attentions,
+            )
+
             check_module(built, dtype, str(model["id"]))
+            drop_encoder_attentions(built)
 
     def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
         """Return the decode of `samples`, with its mean and word confidences unless `confidence` is false.
