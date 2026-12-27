@@ -116,15 +116,17 @@ def _own_rows(result: dict[str, Any], side: int) -> list[tuple[str, int, list[in
 
 @logic
 def test_every_vector_is_on_the_row_of_its_face() -> None:
-    """In a batch of two videos, each with two tiles, one on screen from the second frame on, the other until it."""
+    """In a batch of two videos, each with two tiles, one on screen from the second frame on, the other until it.
+
+    In the frame that shows both, the tiles are looked at in the order they are given in.
+    """
     rows = [("T1", (STEP, 3 * STEP), (8, 0, 8, 8)), ("T0", (0, 2 * STEP), (0, 0, 8, 8))]
     a, b, c, d, e, f, g = (_face(0, 0, *size) for size in ((1, 7), (4, 7), (3, 7), (6, 7), (7, 5), (7, 4), (7, 2)))
     model = _Model([a], [b, c], [d], [], [e], [], [c, f], [g])
     first, second = (_own_rows(result, 8) for result in _run([_item(n, rows) for n in ("one", "two")], model))
-    assert [size for *_, size in first] == [[1, 7], [4, 7], [3, 7], [6, 7], []]
-    assert [size for *_, size in second] == [[7, 5], [], [7, 4], [3, 7], [7, 2]]
-    for found in (first, second):
-        assert sorted({(tile, at) for tile, at, _ in found}) == [("T0", 0), ("T0", 1), ("T1", 1), ("T1", 2)]
+    in_first = [("T0", 0, [1, 7]), ("T1", 1, [4, 7]), ("T1", 1, [3, 7]), ("T0", 1, [6, 7]), ("T1", 2, [])]
+    in_second = [("T0", 0, [7, 5]), ("T1", 1, []), ("T0", 1, [7, 4]), ("T0", 1, [3, 7]), ("T1", 2, [7, 2])]
+    assert first == in_first and second == in_second
 
 
 @logic

@@ -305,6 +305,7 @@ video.face_embeddings: |
   # Small and cut faces can end in another person's group, so leave them out first. The two numbers are examples, not
   # recommendations: choose them by looking at faces you know. The height is that in the picture the face was found in: a
   # close face is found in a copy three times smaller and has 160 or more there, so a number above 160 loses close faces.
+  # When no face is left, `kept` is empty and grouping refuses it with "there are no rows": ask for `len(kept)` first.
   measure = {name: faces.values[:, k] for k, name in enumerate(faces.value_names)}
   left, top = measure["face_x"], measure["face_y"]
   right, bottom = left + measure["face_width"], top + measure["face_height"]
