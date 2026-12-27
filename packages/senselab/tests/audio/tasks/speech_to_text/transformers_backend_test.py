@@ -12,6 +12,7 @@ from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
+    drop_encoder_attentions,
     merge_confidence_blocks,
     word_confidences,
 )
@@ -24,6 +25,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault, error_record
 from senselab_worker.serve import call_handle
+from tiny_whisper_fixture import tiny_whisper
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 
@@ -610,3 +612,53 @@ def test_the_step_of_the_pinned_models_config_is_one_whisper_frame() -> None:
 def test_time_step_is_the_loaded_models_timestamp_precision(real_state: Any) -> None:  # noqa: ANN401
     """On the pinned model the step is its processor's window over its encoder positions: one 20 ms frame."""
     assert real_state.time_step_ns == WHISPER_FRAME_NS
+
+
+@pytest.mark.contract
+def test_word_times_are_made_without_the_encoders_attentions() -> None:
+    """The encoder returns no attentions; the ids, the word times and the decoder's cross-attentions stay the same.
+
+    `drop_encoder_attentions` is no longer needed when the first assertion fails: transformers then asks its encoder for
+    none itself (huggingface/transformers#51058).
+    """
+    model = tiny_whisper("en")
+    torch = importlib.import_module("torch")
+    returned: list[Any] = []
+    model.get_encoder().register_forward_hook(lambda _module, _args, output: returned.append(output.attentions))
+    features = torch.randn(1, 80, 16)
+
+    def generate() -> Any:  # noqa: ANN401 - the dict of a Whisper generate
+        with torch.no_grad():
+            return model.generate(
+                features, max_new_tokens=8, return_token_timestamps=True, return_dict_in_generate=True
+            )
+
+    before = generate()
+    assert returned and all(returned)
+    returned.clear()
+    drop_encoder_attentions(model)
+    after = generate()
+    assert returned and not any(returned)
+    assert after["sequences"].numel() and torch.equal(after["sequences"], before["sequences"])
+    assert after["token_timestamps"].numel() and torch.equal(after["token_timestamps"], before["token_timestamps"])
+    crossed = [[layer for step in out["cross_attentions"] for layer in step] for out in (before, after)]
+    assert crossed[0] and all(torch.equal(a, b) for a, b in zip(*crossed, strict=True))
+
+
+@pytest.mark.contract
+def test_a_model_that_is_no_whisper_is_refused_for_its_timestamps_before_its_encoder_is_touched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A CTC model has no `max_source_positions` to read a timestamp step from; its load fails there."""
+    transformers = pytest.importorskip("transformers")
+    config = transformers.Wav2Vec2Config(
+        hidden_size=16, num_hidden_layers=1, num_attention_heads=2, intermediate_size=32, vocab_size=8
+    )
+    pipe = SimpleNamespace(
+        model=transformers.Wav2Vec2ForCTC(config), feature_extractor=transformers.WhisperFeatureExtractor()
+    )
+    monkeypatch.setattr(transformers, "pipeline", lambda *_, **__: pipe)
+    model = {"source": "hf", "id": "m", "identity": "a" * 40}
+    with pytest.raises(AttributeError, match="max_source_positions"):
+        hf.load({"model": model, "device": "cpu", "dtype": "float32"})
+    assert not pipe.model.get_encoder()._forward_pre_hooks

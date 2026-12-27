@@ -3685,3 +3685,29 @@ pixels for the model. A picture that could not be read is `unreadable`, and a tu
 
 `embedding-rows@1` compares its `vectors` within `embedding`, as the `vector` of `embedding@1`, and `missing` and `space`
 exactly. It holds content when a vector has a number. `source`, `row` and `absent_source` of `embedding-groups@2` are places and are exact, as is `absent_cause`.
+
+## packages/senselab/src/senselab/audio/tasks/speech_to_text/token_confidence.py (#1028)
+
+`drop_encoder_attentions`: transformers has one flag, `output_attentions`, for the decoder's cross-attentions, from which
+word times are read, and for the encoder's own, which nothing reads. `generate` forces it on for word times and keeps the
+encoder's of each pass: 32 layers of 20 heads over 1500 x 1500 positions, 5.36 GiB in float32 and half that in float16 for
+one recording. A forward pre-hook, torch's public API, asks the encoder for none.
+
+Peak memory with the encoder's attentions and without: of the worker on a CPU in float32, and as torch allocated it on an
+L40S in float16:
+
+| Device | Backend | Input | with | without |
+|---|---|---|---|---|
+| CPU | `transformers` | one recording of speech, 32 to 103 s | 14.8 to 15.1 GiB | 4.2 to 4.3 GiB |
+| CPU | `transformers` | three recordings in one call | 32.2 GiB | 5.3 GiB |
+| CPU | `crisperwhisper`, `transformers` engine | one recording of 32 to 52 s | 14.7 to 14.8 GiB | 4.2 GiB |
+| GPU | `transformers` | one recording of 24 to 103 s | 4.3 to 4.4 GiB | 1.7 GiB |
+| GPU | `transformers` | three recordings in one call | 10.0 GiB | 2.1 GiB |
+| GPU | `crisperwhisper`, `transformers` engine | one recording of 24 to 103 s | 4.3 to 4.5 GiB | 1.7 to 1.8 GiB |
+
+The wire forms (text, words, times, confidences) were identical in every pair. On the CPU:
+eight inputs for `transformers`, among them French, Japanese, silence and the call of three, and four for
+`crisperwhisper`. On the GPU: ten and nine, with transformers 5.16.1.
+
+This is a workaround for transformers. It goes when the oldest supported release has huggingface/transformers#51058, which
+was open on 2026-12-27; `test_word_times_are_made_without_the_encoders_attentions` fails with a release that has it.
