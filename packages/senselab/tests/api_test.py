@@ -261,6 +261,16 @@ def test_namespace_packages_list_their_tasks_and_hold_no_module_of_a_task_name()
         assert not submodules & set(expected), (root, sorted(submodules & set(expected)))
 
 
+@pytest.mark.contract
+def test_help_of_a_task_function_gives_the_tasks_summary() -> None:
+    """What a task says first, a warning too, is in the docstring of its function."""
+    from senselab.reference._catalog import catalogue  # noqa: PLC0415
+
+    for task in catalogue()["tasks"]:
+        function = operator.attrgetter(task["function"].removeprefix("senselab."))(senselab)
+        assert task["summary"] in (inspect.getdoc(function) or ""), task["name"]
+
+
 @pytest.mark.logic
 def test_a_port_named_like_its_namespace_does_not_shadow_the_class() -> None:
     """`audio.listen(audio)` calls `audio.Listen`, though its port `audio` hides the namespace inside the function."""
