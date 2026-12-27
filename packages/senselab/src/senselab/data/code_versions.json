@@ -164,7 +164,7 @@
         "senselab.video.tasks.face_landmarks.mediapipe_backend": "9bf209624fe3b31424c07f1e541ca05dd660f0250ca00ada81f74488556ac726",
         "senselab.video.tasks.face_landmarks.settings": "e7c92be3af0ca56e18980b27acedeb7f032f94234b8e2f94a2626e05abae020f",
         "senselab.video.tasks.facial_affect.api": "43ae658e713d79f697aedde2218e500a5a801ffa617a73db4994389778274ed5",
-        "senselab.video.tasks.facial_affect.pyfeat": "22a9edd958493012863e763d226ef5fd91e3871b794446b5daff031b1eae9b8d",
+        "senselab.video.tasks.facial_affect.pyfeat": "f2a3c2f91ad29b82260d1b01cce2c4393cd437cb505b3a3b6a08403a225769b0",
         "senselab.video.tasks.facial_affect.pyfeat_backend": "9c41bff2bb51a401c32bdc9ead93797cb4ecd56e5c222cdfa7a8532d12701203",
         "senselab.video.tasks.facial_affect.settings": "0f336b3f8afaa3a846cbdb866c0f77403ee7cb891aa93569fde006ad1b618c3e",
         "senselab.video.tasks.frame_metrics.api": "97db873013077657291b498ffc8e9976babbec2f6c579e9479eb97ea2acdfba0",

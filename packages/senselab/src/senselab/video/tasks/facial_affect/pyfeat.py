@@ -6,6 +6,8 @@ builds it at once beside the face detector, the companion `DETECTOR`; `handle` t
 """
 
 import hashlib
+import sys
+import types
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -49,6 +51,14 @@ COLUMNS = {
 }
 """The columns of `affect` and their units."""
 _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
+
+
+def stand_in_for_torchcodec() -> None:
+    """Give `feat` the name it imports from torchcodec, which the env leaves out: the worker decodes no file with it."""
+    decoders = types.ModuleType("torchcodec.decoders")
+    decoders.__dict__["VideoDecoder"] = None
+    sys.modules.setdefault("torchcodec", types.ModuleType("torchcodec"))
+    sys.modules.setdefault(decoders.__name__, decoders)
 
 
 def check_names(emotions: Sequence[str], action_units: Sequence[str]) -> None:
@@ -110,6 +120,8 @@ class Detector:
             PrecisionMismatch: either model is not in `dtype`.
         """
         import huggingface_hub  # noqa: PLC0415 - loads with the model
+
+        stand_in_for_torchcodec()
         import torch  # noqa: I001, PLC0415 - its OpenMP runtime loads before the one feat's xgboost brings
         from feat import detector_v2  # noqa: PLC0415 - as above
         from feat.face_detectors.Retinaface.Retinaface_test import Retinaface  # noqa: PLC0415 - as above

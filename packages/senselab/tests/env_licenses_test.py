@@ -79,7 +79,7 @@ def test_every_pixi_lock_has_its_manifest_beside_it() -> None:
         ("vllm-glimmer", ["av"]),
         ("opencv", ["av", "opencv-python-headless"]),
         ("mediapipe-face", ["av", "mediapipe", "opencv-contrib-python"]),
-        ("pyfeat", ["av", "h5py", "nvidia-nccl-cu13", "pillow", "scikit-learn", "torchcodec", "xgboost"]),
+        ("pyfeat", ["av", "h5py", "nvidia-nccl-cu13", "pillow", "scikit-learn", "xgboost"]),
     ],
 )
 def test_an_env_records_each_library_its_wheels_bundle(env: str, packages: list[str]) -> None:

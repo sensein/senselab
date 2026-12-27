@@ -648,6 +648,25 @@ def test_the_token_file_is_exported_as_hf_token_and_never_printed(tmp_path: Path
 
 
 @pytest.mark.logic
+def test_only_ffmpeg_and_what_it_needs_is_put_on_the_library_path(tmp_path: Path) -> None:
+    """With a stand-in `ldd` on the path: the folder's own libstdc++ is left out, so a job meets the system's."""
+    ffmpeg, stand_in, links = (tmp_path / name for name in ("ffmpeg", "bin", "links"))
+    ffmpeg.mkdir()
+    stand_in.mkdir()
+    for name in ("libavutil.so.56", "libswscale.so.5", "libx264.so.157", "libssl.so.3", "libstdc++.so.6"):
+        (ffmpeg / name).touch()
+    needs = ["libx264.so.157", "libstdc++.so.6"]
+    lines = [f"\t{n} => {ffmpeg}/{n} (0x1)" for n in needs] + ["\tlibc.so.6 => /lib64/libc.so.6 (0x1)"]
+    (stand_in / "ldd").write_text("#!/bin/sh\ncat <<'END'\n" + "\n".join(lines) + "\nEND\n")
+    (stand_in / "ldd").chmod(0o755)
+    script = f"source {STEPS / 'lib.sh'}; orcd_ffmpeg_links {ffmpeg} {links}"
+    env = {**os.environ, "PATH": f"{stand_in}:{os.environ['PATH']}"}
+    subprocess.run(["bash", "-c", script], check=True, env=env, timeout=60)
+    assert {p.name for p in links.iterdir()} == {"libavutil.so.56", "libswscale.so.5", "libx264.so.157"}
+    assert all(p.resolve() == (ffmpeg / p.name).resolve() for p in links.iterdir())
+
+
+@pytest.mark.logic
 def test_the_brouhaha_golden_stages_the_offline_load_before_the_1x_worker_runs() -> None:
     """1.x stages the gated model by commit and its offline pyannote worker loads `main` from its own cache dir."""
     tree = ast.parse((EXIT.parent / "enhance_scene_golden_1x.py").read_text(encoding="utf-8"))

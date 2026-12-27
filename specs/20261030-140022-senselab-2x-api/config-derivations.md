@@ -2403,16 +2403,18 @@ gaze and head angles do not read the action units. Two runs of one env on one H1
   - No opt-out was found in the package.
   - 0.10.33 has no wheel for Linux on aarch64. The requirement leaves it out there, and the worker refuses to load, as it
     does with any other release.
-- `pyfeat` takes `torchcodec` 0.17.0 in PyTorch's CPU build, by URL on Linux. `py-feat` imports `torchcodec` when it is
-  imported, and the worker never decodes with it. The wheels were read on 2026-12-26 (cp312, Linux):
-  - PyPI's x86_64 wheels from 0.14.0, 1.0.0 included, link CUDA 13 (`libcudart.so.13`, `libnvrtc.so.13`); so do its aarch64
-    wheels of 0.11.1 to 0.13.0. The lock's `torch` 2.11.0 comes from the `cu128` index. With 1.0.0, `import feat` failed on
-    a cluster node.
-  - PyPI's x86_64 wheels of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's shared libraries when it is imported
-    and raises without them. The `cu128` index has nothing after 0.11.1.
-  - The CPU build of 0.17.0 links no CUDA on x86_64 or aarch64, and imports without FFmpeg. The macOS wheel, whose Python
-    files are the same version, was imported with FFmpeg's libraries refused.
-  - TorchCodec's compatibility table gives 0.17 for `torch` 2.11 and later.
+- `pyfeat` leaves out `torchcodec`. `py-feat` 2.1.5 imports `VideoDecoder` from it at the top of `feat/data.py` and
+  `feat/utils/io.py`, which `feat.detector_v2` loads, and uses it only to open a video file. The worker reads videos with
+  `av`, so it puts an empty module in its place (`stand_in_for_torchcodec`).
+  - No wheel read on 2026-12-26 and 2026-12-27 fits every computer. PyPI's x86_64 wheels from 0.14.0 link CUDA 13, and the lock's
+    `torch` 2.11.0 comes from the `cu128` index. Those of 0.11.1 to 0.13.0 link no CUDA, but 0.11.1 loads FFmpeg's libraries
+    when it is imported and raises without them.
+  - The CPU build of 0.17.0, used before, links no CUDA and imports without FFmpeg. Its `libtorchcodec_image.so` needs
+    `std::stringbuf::str() &&`, which libstdc++ has since GCC 11. Rocky Linux 8.10 has the one of GCC 8, so `import feat` failed on its
+    CPU nodes. On a GPU it loaded, since `libtorch.so` of the `cu128` build exports the symbol; that of the CPU build does not.
+  - The other envs with a `torchcodec`, tried on Rocky Linux 8.10: `pyannote`'s (0.17.0 from PyPI) does not load there either, for CPU or
+    `cu128`. `pyannote.audio` catches that, warns, and only cannot open files; the worker gives it the samples. Those of `vllm-server` and
+    `vllm-video` load beside the CUDA build of `torch` that they run on.
 
 ## packages/senselab/tests/video/facial_rotated_env_test.py
 
@@ -2589,6 +2591,13 @@ faces of a set size, frames of the 25 fps synthetic video. The tolerances 1e-6 d
 A rate of at most 8 of 25 frames a second is every fourth frame, so 25 frames give 7; at most 2 is every 13th, so 2.
 1.2 times the size of the values is the room a growing `array` may take: CPython adds a sixteenth when it grows, and the rest is
 spare. A list of floats for each row takes 4.1 times.
+
+## benchmarks/exit/orcd/lib.sh
+
+`orcd_ffmpeg_links` links FFmpeg's libraries of `FFMPEG_LIB` and what they need, not the folder itself. A conda folder also has a
+libstdc++ newer than the system's. First in `LD_LIBRARY_PATH`, it hid that `pyfeat` did not start on a CPU node: on Rocky Linux 8.10 the
+old env's `torchcodec` loaded with the whole folder, and failed without it and with the links. 1.x's `torchcodec` 0.11.1 reads an audio
+file with the links and fails without them; the samples are the same with the links and with the folder.
 
 ## benchmarks/exit/orcd/step-facial-analysis.sh
 
