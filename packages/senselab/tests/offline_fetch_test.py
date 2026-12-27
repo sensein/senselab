@@ -5,7 +5,7 @@ import hashlib
 import shlex
 import threading
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from fnmatch import fnmatch
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +19,7 @@ from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment.mms import ADAPTER_FILES
 from senselab.audio.tasks.turn_taking.maai import stage_url
 from senselab.cli import main
+from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.signals import Audio
@@ -61,9 +62,13 @@ def _recording(tmp_path: Path) -> LayoutDataset:
     return sl.Dataset.layout(tmp_path / "bids")
 
 
-def test_planning_warns_of_what_is_missing_and_running_is_refused(offline: ExecutionProfile, tmp_path: Path) -> None:
+@pytest.mark.parametrize("read", [sl.Dataset.layout, sl.Dataset.files], ids=["layout", "files"])
+def test_planning_warns_of_what_is_missing_and_running_is_refused(
+    read: Callable[[Path], Dataset], offline: ExecutionProfile, tmp_path: Path
+) -> None:
     """Both name the model at its commit, and end with a command that holds no path of the user's."""
-    dataset = _recording(tmp_path)
+    _recording(tmp_path)
+    dataset = read(tmp_path / "bids")
     with pytest.warns(UserWarning, match="it is offline, and this is not on this computer") as said:
         planned = sl.plan(sl.audio.SpeechToText(), dataset)
     assert f"- model {SPEECH} (used by 'call')" in str(said[0].message)

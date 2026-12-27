@@ -29,6 +29,10 @@ from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.storage import publish
 
 
+class NoRecordings(ValueError):
+    """A folder, pattern, list or tree without one file that is a record."""
+
+
 class RecordSet:
     """A `Dataset` over records held in memory, with the `root` its file inputs are relative to."""
 

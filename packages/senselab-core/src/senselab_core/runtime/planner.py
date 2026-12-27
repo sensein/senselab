@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import UNFITTED, Absent
-from senselab_core.kernel.dataset import DATA_LOSS, Dataset, IgnoredReason, InputManifest
+from senselab_core.kernel.dataset import CONTAINER_SOUND, DATA_LOSS, Dataset, IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec, list_item
 from senselab_core.kernel.graph import (
@@ -108,8 +108,10 @@ class IgnoredInputs(ValueError):
         """Name each ignored path with its reason."""
         self.ignored = ignored
         listed = "; ".join(f"{reason}: {', '.join(paths)}" for reason, paths in ignored.items())
+        demux = f'; for {CONTAINER_SOUND}, read Dataset.files(where, kind="video") and run multimodal.demux on it'
         super().__init__(
             f"the dataset has files that are not records ({listed}); pass allow_ignored=True to plan anyway"
+            + (demux if CONTAINER_SOUND in ignored else "")
         )
 
 

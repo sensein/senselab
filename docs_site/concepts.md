@@ -176,8 +176,9 @@ model and environment, whatever `accept` holds.
 
 ## Datasets
 
-senselab reads data as you hold it. `from_records`, `from_mapping`, `from_frame` and `from_hf` read records, a
-mapping, a pandas frame or Hugging Face rows; a list of records over the files of a folder is the plain way in.
+senselab reads data as you hold it. `sl.Dataset.files` takes the sound or video files of a folder, a pattern or a list
+([Quick start](quickstart.html#many-recordings)). `from_records`, `from_mapping`, `from_frame` and `from_hf` read
+records, a mapping, a pandas frame or Hugging Face rows.
 `sl.Dataset.layout(Path(...))` reads a tree laid out like BIDS, where the folders and file names give each file its
-subject, session and task ([Quick start](quickstart.html#many-recordings)). senselab knows nothing about any
+subject, session and task. senselab knows nothing about any
 particular dataset.

@@ -384,9 +384,8 @@ rows:
 - area: Input and output
   1x: get_audio_files_from_directory
   tasks: []
-  in_2x: sl.Dataset.layout and from_records
-  status: partial
-  note: No directory-glob helper.
+  in_2x: sl.Dataset.files
+  status: renamed or merged
 - area: Input and output
   1x: save_audios
   tasks: []

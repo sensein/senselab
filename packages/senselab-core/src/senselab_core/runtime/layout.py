@@ -17,7 +17,7 @@ from typing import Any
 from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.dataset import Dataset, FileInput, IgnoredReason, InputRef, Record
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
-from senselab_core.runtime.datasets import RecordSet, sidecar_fields, view_names
+from senselab_core.runtime.datasets import NoRecordings, RecordSet, sidecar_fields, view_names
 
 _PAIR = re.compile(r"([a-z]+)-([A-Za-z0-9]+)")
 _SUFFIX = re.compile(r"[A-Za-z0-9]+")
@@ -326,6 +326,7 @@ def layout_dataset(
     `groups` return plain datasets with the same `ignored` and no `layers`.
 
     Raises:
+        NoRecordings: if no file is a record.
         LayoutError: if a sidecar, a `participants.tsv` or a profile's entities are invalid, one of those files is a
             link leaving `root` or a broken one, or two files have the same entities.
     """
@@ -342,4 +343,10 @@ def layout_dataset(
         reason: tuple(sorted([*files.ignored.get(reason, []), *refused.get(reason, [])]))
         for reason in sorted({*files.ignored, *refused})
     }
+    if not records:
+        counts = ", ".join(f"{len(paths)} {reason}" for reason, paths in ignored.items()) or "none"
+        raise NoRecordings(
+            f"no file in {root} is laid out as <key>-<label>/.../<datatype>/<name>_<suffix> with one of "
+            f"{', '.join(query.extensions)}; files left out: {counts}. Dataset.files(folder) reads a plain folder"
+        )
     return LayoutDataset(records, root, ignored, layers)
