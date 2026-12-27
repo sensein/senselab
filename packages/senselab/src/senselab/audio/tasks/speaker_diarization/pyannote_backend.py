@@ -4,7 +4,7 @@ from pathlib import Path
 
 from senselab_core.kernel.declare import BackendParams, Env, backend
 
-from senselab.audio.tasks.speaker_diarization.pyannote import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -24,6 +24,8 @@ class PyannoteParams(BackendParams):
     task="audio.diarize",
     name="pyannote",
     version="3",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="pyannote",
     env=Env.isolated("pyannote"),
     models=(MODEL_ID,),

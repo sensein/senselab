@@ -141,7 +141,8 @@ def file_dataset(where: str | Path | Iterable[str | Path], *, kind: Kind = "audi
     `where` is a folder, read at all levels, a pattern such as `"recordings/**/*.wav"`, or a list of files. A record's
     id is the file's path below the folder, the fixed part of the pattern or the folder the listed files share, with
     its suffix; so one more file of another folder in a list may change the ids of all. The one input of a record is
-    named `kind`. A task or pipeline over the dataset binds it.
+    named `kind`. A task or pipeline over the dataset binds it. In a pattern, `**` at the end takes all files below,
+    case and accents must be as on the disk, and hidden names are never read, even when it names them.
 
     A file is taken for its content, not its suffix: sound is what soundfile opens (WAV, FLAC, MP3, OGG, AIFF), video
     a container that begins as one (MP4, MOV, Matroska, WebM, AVI, MPEG, WMV). A video may turn out to have no picture,

@@ -7,22 +7,31 @@ from senselab_core.kernel.declare import BackendParams, Env, backend
 
 from senselab.audio.tasks.speech_to_text.crisperwhisper import (
     DEFAULT_ENGINE,
+    EXPECTED_RATE,
     MAX_NEW_TOKENS,
     MODEL_ID,
     WORKER_MODULE,
     Engine,
 )
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, LanguageProbability
 from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     f"{__package__}.{name}": str(_HERE / f"{name}.py")
-    for name in ("crisperwhisper", "token_confidence", "transcript_wire", "whisper_frontend", "window_confidence")
-} | {"senselab.item_faults": str(_HERE.parents[2] / "item_faults.py")}
+    for name in (
+        "crisperwhisper",
+        "heard_language",
+        "token_confidence",
+        "transcript_wire",
+        "whisper_frontend",
+        "window_confidence",
+    )
+} | {f"senselab.{name}": str(_HERE.parents[2] / f"{name}.py") for name in ("item_faults", "languages")}
 
 
 class CrisperWhisperParams(BackendParams):
-    """Backend params of `crisperwhisper`: `engine`, `max_new_tokens` and `confidence`.
+    """Backend params of `crisperwhisper`: `engine`, `max_new_tokens`, `confidence` and `min_language_probability`.
 
     `confidence` defaults to true; false skips the confidence pass and leaves every confidence none.
     """
@@ -30,12 +39,15 @@ class CrisperWhisperParams(BackendParams):
     engine: Engine = DEFAULT_ENGINE
     max_new_tokens: int = Field(default=MAX_NEW_TOKENS, ge=1)
     confidence: bool = True
+    min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
 
 @backend(
     task="audio.speech_to_text",
     name="crisperwhisper",
-    version="3",
+    version="4",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="crisperwhisper",
     models=(MODEL_ID,),
     worker=WORKER_MODULE,
@@ -46,6 +58,7 @@ class CrisperWhisperParams(BackendParams):
     precision={"cuda": "float16", "mps": "float16", "cpu": "float32"},
     env=Env.isolated("crisperwhisper"),
     params=CrisperWhisperParams,
+    data_sources=(SETTINGS_FILE,),
     min_input_ns=MIN_INPUT_NS,
 )
 class CrisperWhisper:

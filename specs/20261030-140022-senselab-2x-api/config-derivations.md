@@ -3882,6 +3882,57 @@ once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
 
+## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
+
+How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
+in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on each side. The pipeline detects a
+language in each; `crisperwhisper` detects in the same ones. A recording gets the label of its likeliest language, the one
+with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
+at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
+nothing, and one given `und` refuses the recording and says what to set.
+
+Squared, because one French window at 0.99 with three quiet ones heard as English at 0.35 is otherwise decoded in English,
+while five English windows at 0.7 still outweigh one Welsh at 0.81. On all recordings measured below, the plain sum gives the
+same label and the same likeliest language; 420 of them have more than one window.
+
+### min_language_probability
+
+0.8, chosen on 2026-12-27 on 63 public recordings (GPU jobs 34829081 and 34830591), and then tried on 3,960 others (GPU job
+34846187), with Whisper large-v3 turbo and CrisperWhisper 2.0 turbo.
+
+The 63 are FLEURS dev in ten languages (en fr ja de es hi zh pt nl ar), each as joined utterances, 20 and 40 dB quieter, with
+pauses of 2 to 50 s, and as pieces of 0.5 to 4 s every 30 s; four AMI headset recordings of 14 to 17 minutes; and nine of the
+examples. Loudness made no difference. Windows with little or no speech give a language at random, mostly English at 0.2 to
+0.5, and Whisper writes words such as "Thank you." in them, so words do not tell them apart; the probability does. None of
+the 63 got a wrong label. At 0.8 five are `und` with Whisper and four with CrisperWhisper: one without speech, Hindi heard as
+Urdu, and pieces under 4 s of Dutch and of Arabic.
+
+The others are FLEURS test in 29 languages, LibriSpeech dev-clean and dev-other, and speechocean762, English read by native
+speakers of Mandarin, 104 of them children of 6 to 12. No public set of children who are native speakers of English was found.
+"Before" is the rule without a least probability for a label: the likeliest language when no window counts.
+
+| Recordings | n | Whisper: wrong before | wrong | `und` | CrisperWhisper: wrong before | wrong | `und` |
+|---|---|---|---|---|---|---|---|
+| LibriSpeech and FLEURS English, one utterance | 936 | 1 | 0 | 1 | 1 | 1 | 0 |
+| the same, a speaker's utterances joined (1 to 10 min) | 74 | 0 | 0 | 0 | 0 | 0 | 0 |
+| speechocean762, up to 12 years, one utterance (2 to 10 s) | 832 | 69 | 21 | 219 | 14 | 0 | 192 |
+| speechocean762, 13 to 17 years, one utterance | 144 | 1 | 0 | 10 | 0 | 0 | 11 |
+| speechocean762, adults, one utterance | 1,024 | 31 | 3 | 151 | 5 | 0 | 104 |
+| speechocean762, a speaker's 20 utterances joined (1 to 5 min) | 250 | 0 | 0 | 1 | 0 | 0 | 0 |
+| FLEURS in 28 other languages, one utterance | 672 | 58 | 10 | 58 | 61 | 4 | 81 |
+| the same, joined (4 to 10 min) | 28 | 2 | 0 | 3 | 2 | 0 | 3 |
+
+So a recording of a minute or more is labeled rightly, and a single short utterance of a child is `und` about one time in four.
+Wrong labels of English are mostly Icelandic; of other languages, neighbors such as Urdu and Hindi, or Malayalam, Telugu and
+Tamil. Single utterances of children by the least probability, `und` / wrong:
+
+| Model | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 |
+|---|---|---|---|---|---|
+| Whisper | 55 / 44 | 87 / 35 | 146 / 25 | 219 / 21 | 357 / 12 |
+| CrisperWhisper | 41 / 3 | 69 / 2 | 105 / 2 | 192 / 0 | 382 / 0 |
+
+A lower value names more languages and more of them wrongly. Not tried: disordered speech, and people who change language.
+
 ## packages/senselab-core/src/senselab_core/runtime/folder.py (#811)
 
 **Content, not suffix.** Sound is what `open_audio`'s reader opens (libsndfile 1.2.2). On 3,480 files that are no sound
@@ -3919,3 +3970,68 @@ An entry records the span of each clip it holds, and now the source's content wi
 holds one value per content, so clips of equal frames from two places cannot both be its inputs for a task that keys their
 place, and are refused there. For tasks that read pictures only they are one value, as a black screen or a camera that is
 off gives many of them.
+
+## packages/senselab-core/src/senselab_core/runtime/audio_form.py, packages/senselab/src/senselab/_api/convert.py (#915)
+
+**Refused at planning.** A plan opens every file input to take its identity, so channels and rate are known before a
+model starts. The worker's own refusal stays for what planning cannot see: audio another step makes, a list of recordings
+given as one input, a branch of a route, and the rate of a model without a catalogue entry. A file that cannot be opened
+stops the plan with and without `convert=True`.
+
+**Never unasked.** Two channels may be two speakers, whom an average would mix.
+
+**All recordings or none go through the steps.** The identity of a sound read from a file is that of its bytes, and after
+any step that of its samples, so a mono 16 kHz file that has gone through both steps is another input although every
+sample is the same. If none needs a change the plan is the one without `convert=True`. Steps for some recordings only
+would keep the results of the others, and needs a choice per recording at a graph input, which the planner lacks.
+
+**`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `backend_audio_form_test.py` gives each
+worker mono and stereo at two rates. Where the model's publisher states the same:
+
+| Model | Rate | Where |
+| --- | --- | --- |
+| pyannote/speaker-diarization-community-1 | 16 kHz mono | README.md at the pinned revision |
+| nvidia/diar_sortformer_4spk-v1 | 16 kHz mono | README.md |
+| speechbrain/spkrec-ecapa-voxceleb | 16 kHz, one channel | README.md |
+| speechbrain/sepformer-wham16k-enhancement | 16 kHz | hyperparams.yaml, `sample_rate` |
+| pyannote/brouhaha | 16 kHz | config.yaml, `architecture.sincnet.sample_rate` |
+| nvidia/canary-qwen-2.5b | 16 kHz mono | README.md; config.json, `sample_rate` |
+| drivendata/pasketti-word | 16 kHz mono | README.md |
+| Qwen/Qwen3-ASR-1.7B, Qwen/Qwen3-ForcedAligner-0.6B | 16 kHz | `SAMPLE_RATE` of the qwen_asr package |
+| jh4574/yamnet | 16 kHz mono | README of YAMNet in tensorflow/models |
+| maai-kyoto/vap_en_kyoto | 16 kHz, one speaker in each of two channels | readme/vap.md of MaAI |
+| Qwen/Qwen3-Omni-30B-A3B-Instruct | 16 kHz | preprocessor_config.json, `sampling_rate` |
+
+`transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
+which the catalogue states. `opensmile` takes any rate.
+
+**In `evaluation.compare`** a recording in another form fails for that tool alone, as a file that cannot be read does: a
+form one tool takes may be another's. `convert=True` brings the recordings to the form of each tool, so tools may be
+given sound at different rates. The time of a tool is that of its own node, without the steps.
+
+**Of a mixed set, only what cannot be converted is refused.** A model for two speakers takes no mono recording, but a
+stereo one at another rate is resampled.
+
+## packages/senselab/src/senselab/signal/data/channels.yaml
+
+A channel and the same with its sign turned do not add up to exact zero in a file of whole numbers: rounding, and full
+scale having one more negative step, leave up to one step.
+Only sound has a full scale. Channels in another unit cancel at exact zero alone. A bound for channels that cancel in
+part needs measured recordings (#1069).
+
+### silence_peak_fs
+
+One step of 16 bits, 2^-15, the
+coarsest format in common use; it covers 24 bits and float.
+
+### sound_peak_fs
+
+Four such steps, 2^-13, for each channel averaged. Dither of 16 bits peaks at two steps, so two
+channels of dither, which must stay below eight, pass. A single channel with sound among n silent ones has a mean of 1/n
+of its peak; above the bound that is more than four steps, so it is never taken for silence.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/table.py (#915)
+
+One rule from the fields a type declares: an array is a column, a segment of a transcript a row, a single value one row;
+a field in ns is in seconds. Fields that name the clock, the content or the format are left out. An embedding is an array
+too, but its elements are no rows, so the types with rows are listed.

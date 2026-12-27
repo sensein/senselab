@@ -26,6 +26,7 @@ from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
+from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
@@ -41,6 +42,8 @@ from senselab_core.runtime.profiles import NoBackend, NoDevice, UnlistedSource
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartError
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
 from senselab_worker.faults import FaultClass, ProtocolError
+
+from senselab._api.languages import warn_of_call
 
 
 class _Unset:
@@ -119,6 +122,7 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
         "license_refused",
         "see the message for the setting that allows it and for the other backends of the task",
     ),
+    (OtherForm, "other_form", "see the message for the way to bring the recordings to the form it takes"),
     (ValueError, "invalid_call", "see the message for the value to correct"),
 )
 """Each error `calls.call` documents, with its envelope code and fix; the first row an instance matches wins."""
@@ -312,16 +316,18 @@ class ConfiguredTask:
             from senselab._api.facade import session  # noqa: PLC0415 - the facade imports this module
 
             current = session()
-            return run_call(
+            result = run_call(
                 task, config=current.config, profile=current.execution, session=current.pool, store=current.store
             )
         except Exception as error:
             reraise(error)
+        warn_of_call(self.name, result.language)
+        return result
 
-    def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:
+    def _map(self, dataset: Dataset, bind: Mapping[str, str] | None, *, convert: bool = False) -> ResultSet:
         from senselab._api.facade import map_over  # noqa: PLC0415 - the facade imports this module
 
-        return map_over(self, dataset, bind)
+        return map_over(self, dataset, bind, convert=convert)
 
     def _task_call(self) -> TaskCall:
         """Return the call of this task with no inputs, to be bound from a dataset's records."""

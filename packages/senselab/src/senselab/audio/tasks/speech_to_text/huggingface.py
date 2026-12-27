@@ -5,16 +5,18 @@
 `transformers` and `torch` are imported only inside `load` and the confidence engine's scoring.
 """
 
+import contextlib
 import functools
 import hashlib
+import itertools
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import BackendParams, Env, backend
+from senselab_core.kernel.declare import MODEL_RATE, BackendParams, Env, backend
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
@@ -25,6 +27,8 @@ from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
+from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, LanguageProbability
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
@@ -40,15 +44,18 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model
+from senselab.languages import ENGLISH
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
 EXPECTED_RATE = 16_000
+LONGEST_CODE = 3
+"""The letters of the longest code of a language; anything longer is its name."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class TransformersParams(BackendParams):
-    """Backend params of `transformers`: tokens per window, window length in seconds, the pipeline batch.
+    """Backend params of `transformers`: tokens per window, window length in s, the pipeline batch, a language's bar.
 
     `batch_size` given is the pipeline's batch, in windows, unchanged; absent, every item of the request is one batch.
     """
@@ -56,12 +63,15 @@ class TransformersParams(BackendParams):
     max_new_tokens: int = Field(default=128, ge=1)
     chunk_length_s: int = Field(default=30, ge=1)
     batch_size: int | None = Field(default=None, ge=1)
+    min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
 
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="8",
+    version="9",
+    audio_channels=1,
+    audio_rate=MODEL_RATE,
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -73,7 +83,7 @@ class TransformersParams(BackendParams):
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
     params=TransformersParams,
-    data_sources=(SLICE_SOURCE,),
+    data_sources=(SLICE_SOURCE, SETTINGS_FILE),
 )
 class Transformers:
     """The transformers ASR pipeline over the pinned catalogue model it is called with, one model per process."""
@@ -89,7 +99,12 @@ class State:
 
 
 class StubPipeline:
-    """The fake stack's model: deterministic words, evenly spaced over the audio, derived from its samples."""
+    """The fake stack's model: deterministic words, evenly spaced over the audio, derived from its samples.
+
+    It detects the language `detects`.
+    """
+
+    detects = ENGLISH
 
     class _Extractor:
         sampling_rate = EXPECTED_RATE
@@ -164,7 +179,9 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"transcript": <transcript@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
+
+    The transcript holds the language: the call's, or the one the model detects, which a note says too.
 
     Items that pass the checks run in one pipeline call, of the placed batch or of `batch_size` windows when given.
     If it raises a content or unclassified fault, each runs alone so a fault stays with its item; a resource-class
@@ -181,14 +198,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results[index] = {"error": exc}
     try:
-        for (index, _), transcript in zip(ready, _transcribe(state, [p for _, p in ready], task, tuning)):
-            results[index] = {"outputs": {"transcript": transcript}}
+        for (index, _), result in zip(ready, _transcribe(state, [p for _, p in ready], task, tuning)):
+            results[index] = result
     except Exception as batch_fault:  # noqa: BLE001 - re-run each item alone to find the one at fault
         if classify(batch_fault) is FaultClass.RESOURCE:
             raise
         for index, prepared in ready:
             try:
-                results[index] = {"outputs": {"transcript": _transcribe(state, [prepared], task, tuning)[0]}}
+                [results[index]] = _transcribe(state, [prepared], task, tuning)
             except Exception as exc:  # noqa: BLE001 - as above
                 results[index] = {"error": exc}
     return [r for r in results if r is not None]
@@ -221,25 +238,94 @@ def _transcribe(
         kwargs["return_timestamps"] = "word" if task.timestamps == "word" else True
     inputs = [{"array": p.samples, "sampling_rate": state.sampling_rate} for p in prepared]
     special_ids = special_token_ids(state.pipe)
-    with capture_token_confidence(state.pipe, special_token_ids=special_ids) as blocks:
+    with (
+        capture_token_confidence(state.pipe, special_token_ids=special_ids) as blocks,
+        _windows(state.pipe) as counts,
+        detections(state.pipe.model) as windows,
+    ):
         outputs = state.pipe(inputs, **kwargs)
+    given = None if task.language is None else _code(task.language)
+    detected = (
+        [None] * len(prepared)
+        if given
+        else _detected(state.pipe, windows, counts, len(prepared), tuning.min_language_probability)
+    )
     tokenizer = getattr(state.pipe, "tokenizer", None)
     decode = None if tokenizer is None else (lambda token: str(tokenizer.decode([token])))
-    return [
-        wire_form(
-            transcript(
-                out,
-                task.timestamps,
-                p.clock_id,
-                p.duration_ns,
-                _block(blocks, len(prepared), i),
-                decode,
-                special_ids,
-                time_step_ns=state.time_step_ns,
-            )
+    results: list[dict[str, Any]] = []
+    for i, (p, out, found) in enumerate(zip(prepared, outputs, detected, strict=True)):
+        read = transcript(
+            out,
+            task.timestamps,
+            p.clock_id,
+            p.duration_ns,
+            _block(blocks, len(prepared), i),
+            decode,
+            special_ids,
+            time_step_ns=state.time_step_ns,
+            language=given if found is None else found.language,
         )
-        for i, (p, out) in enumerate(zip(prepared, outputs))
-    ]
+        notes = {} if found is None else {"notes": [found.note("transformers")]}
+        results.append({"outputs": {"transcript": wire_form(read)}, **notes})
+    return results
+
+
+def _code(language: str) -> str:
+    """Return the code of a `language` given as a code or, as the pipeline also takes it, by its English name."""
+    name = language.lower()
+    if len(name) <= LONGEST_CODE:
+        return name
+    from transformers.models.whisper.tokenization_whisper import TO_LANGUAGE_CODE  # noqa: PLC0415 - as in `load`
+
+    return str(TO_LANGUAGE_CODE[name])
+
+
+@contextlib.contextmanager
+def _windows(pipe: Any) -> Iterator[list[int]]:  # noqa: ANN401 - a transformers ASR pipeline or the stub
+    """Count, for the block, the windows `pipe` cuts each of its inputs into, in order."""
+    counts: list[int] = []
+    original = getattr(pipe, "preprocess", None)
+    if original is None:
+        yield counts
+        return
+
+    def counting(*args: Any, **kwargs: Any) -> Iterator[Any]:  # noqa: ANN401 - passthrough
+        counts.append(0)
+        for window in original(*args, **kwargs):
+            counts[-1] += 1
+            yield window
+
+    pipe.preprocess = counting
+    try:
+        yield counts
+    finally:
+        del pipe.preprocess
+
+
+def _detected(
+    pipe: Any,  # noqa: ANN401 - as above
+    windows: Sequence[Window],
+    counts: Sequence[int],
+    items: int,
+    least: float,
+) -> list[Heard | None]:
+    """Return the language heard in each item from the `windows` of all of them, `counts` of each.
+
+    A window counts from the probability `least`.
+
+    A model of English alone detects nothing and its items are English; any other model that detects none gives None.
+
+    Raises:
+        InfrastructureFault: the windows with a language are not those the items were cut into.
+    """
+    if not windows:
+        only = getattr(getattr(pipe.model, "generation_config", None), "is_multilingual", None) is False
+        code = ENGLISH if only else getattr(pipe, "detects", None)
+        return [None if code is None else heard([(code, 1.0)], least)] * items
+    if len(counts) != items or sum(counts) != len(windows):
+        raise InfrastructureFault(f"{len(windows)} windows with a language for items of {list(counts)} windows")
+    ends = list(itertools.accumulate(counts))
+    return [heard(windows[end - count : end], least) for end, count in zip(ends, counts, strict=True)]
 
 
 def _block(blocks: Blocks, count: int, index: int) -> dict[str, Any] | None:
@@ -276,6 +362,7 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     special_token_ids: set[int] | None = None,
     *,
     time_step_ns: int,
+    language: str | None = None,
 ) -> Transcript:
     """Return the `Transcript` of one pipeline output at the `timestamps` level, its times on a `time_step_ns` grid.
 
@@ -286,7 +373,7 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     the captured tokens divide into exactly the pipeline's words, and none otherwise.
     """
     extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
-    over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns)
+    over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns, language=language)
     text = str(output.get("text", "")).strip()
     if not text:
         return over(segments=())

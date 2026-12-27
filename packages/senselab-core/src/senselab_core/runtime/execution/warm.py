@@ -49,6 +49,7 @@ from senselab_core.runtime.execution.executor import (
     AllocationTooShort,
     EncodeMode,
     FaultRecord,
+    LanguageNote,
     NoProgress,
     Unplaced,
     Validation,
@@ -281,6 +282,7 @@ def _settled(
     notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
     encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
     validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
+    languages = [n.model_dump(mode="json") for n in given if isinstance(n, LanguageNote)]
     store = worker_store(carry.store, carry.work)
     try:
         wired = as_wire(result["outputs"])
@@ -319,6 +321,7 @@ def _settled(
         notes,
         encodings=encodings,
         validations=validations,
+        languages=languages,
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(outputs),
     )

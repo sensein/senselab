@@ -17,4 +17,9 @@ def hesitant(transcript: Transcript) -> Transcript:
         segments.append(
             TranscriptNode(text=f"{FILLED_PAUSE} {segment.text}", span=segment.span, children=(pause, word, *others))
         )
-    return Transcript(segments=tuple(segments), extent=transcript.extent, time_step_ns=transcript.time_step_ns)
+    return Transcript(
+        segments=tuple(segments),
+        extent=transcript.extent,
+        time_step_ns=transcript.time_step_ns,
+        language=transcript.language,
+    )

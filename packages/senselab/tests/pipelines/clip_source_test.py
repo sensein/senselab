@@ -121,9 +121,16 @@ def test_clips_of_equal_frames_are_refused_as_records_for_a_task_that_reads_thei
     rows = {str(i): {"series": clip, "spans": _span(clip)} for i, clip in enumerate(pair)}
     with pytest.raises(ApiError, match="equal frames from two files or two spans.*in one graph"):
         sl.signal.Crop().map(sl.Dataset.from_mapping(rows))
-    noise = numpy.random.default_rng(0).random((1, 16_000), numpy.float32)
-    sound = Audio.from_array(noise, 16_000).model_copy(update={"anchor": given[0].anchor})
-    heard = {str(i): {"video": clip, "audio": sound} for i, clip in enumerate(_still_windows(given[0]))}
+    noise = numpy.random.default_rng(0)
+    heard = {
+        str(i): {
+            "video": clip,
+            "audio": Audio.from_array(noise.random((1, 16_000), numpy.float32), 16_000).model_copy(
+                update={"anchor": clip.anchor}
+            ),
+        }
+        for i, clip in enumerate(_still_windows(given[0]))
+    }
     task = sl.video.LocalizeEvents(instruction="List each x.", labels=(Label(name="x", definition="a sound"),))
     with pytest.raises(ApiError, match="equal frames from two files or two spans"):
         task.map(sl.Dataset.from_mapping(heard))

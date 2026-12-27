@@ -13,8 +13,10 @@ from senselab.audio.tasks.turn_taking.maai import (
     BACKCHANNEL_MODEL,
     DEFAULT_CHECKPOINT,
     ENCODER,
+    EXPECTED_RATE,
     MIN_INPUT_NS,
     MODEL_ID,
+    SPEAKERS,
     WORKER_MODULE,
     Checkpoint,
 )
@@ -24,6 +26,7 @@ _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "maai.py"),
     "senselab.audio.tasks.classify.common": str(_HERE.parent / "classify" / "common.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
+    "senselab.languages": str(_HERE.parents[2] / "languages.py"),
     "senselab.stand_ins": str(_HERE.parents[2] / "stand_ins.py"),
 }
 
@@ -73,6 +76,8 @@ class MaaiParams(BackendParams):
     task="audio.turn_taking",
     name="maai",
     version="1",
+    audio_channels=SPEAKERS,
+    audio_rate=EXPECTED_RATE,
     stack="maai",
     env=Env.isolated("maai"),
     models=(MODEL_ID,),
@@ -98,6 +103,6 @@ class Maai:
     a CPU with 8 cores. The whole recording is read into memory, so memory grows with its length; the models' own state
     does not.
 
-    The models were trained on English conversations. Audio in another language is projected all the same: nothing
-    checks or warns, and the result does not record the language.
+    The models were trained on English conversations. Audio in another language is projected all the same. The
+    result records that English was assumed.
     """
