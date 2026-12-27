@@ -2502,7 +2502,7 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
 - Run on ORCD at `8976c6d5` (jobs 34784865 to 34784869): 111 offline runs answered and were held, with no contact; online, 95 with none
   and 16 with `huggingface.co` alone, of which the four vLLM servers stopped. The kept traces were read again with the parser that
   settles a second connect, with the same result. `pyfeat` on the CPU did not load: the `torchcodec` wheel of its environment needs a
-  newer libstdc++ than Rocky Linux 8 has.
+  newer libstdc++ than Rocky Linux 8 has. Without `torchcodec` it was run alone on a CPU (job 34806318): no contact, offline or online.
 - MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
   `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.
 - `HOLD_S`, 130 s: two periods of OpenTelemetry's 60 s, and some more. Offline only, since no known timer depends on the Hub being
