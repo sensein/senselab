@@ -328,6 +328,17 @@ def test_a_codec_this_build_cannot_decode_is_a_fault_of_the_file(tmp_path: Path)
     assert worker.decodes(TOOLS, "h264", 60.0) and not worker.decodes(TOOLS, None, 60.0)
 
 
+def test_a_first_sound_track_without_a_decoder_is_named(tmp_path: Path) -> None:
+    """Apple's spatial sound, relabeled from AAC, is refused by name and leaves no file; the video is whole."""
+    src = _make(tmp_path / "src.mp4")
+    before, sound, after = src.read_bytes().partition(b"mp4a")
+    assert sound
+    src.write_bytes(before + b"apac" + after.replace(b"esds", b"dapa", 1))
+    with pytest.raises(ContentFault, match="no decoder for the first sound track"):
+        _standardize(tmp_path, src)
+    assert not list((tmp_path / "out").iterdir())
+
+
 def test_a_scene_cut_does_not_move_a_keyframe(tmp_path: Path) -> None:
     """A hard cut at frame 45 of a 30 fps clip puts no keyframe there: keyframes stay at multiples of the GOP."""
     cut = tmp_path / "cut.mp4"

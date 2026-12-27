@@ -482,8 +482,8 @@ class FfmpegEngine:
         An absent form, when the file has no such value, has no mode.
 
         Raises:
-            ContentFault: the file differs from its stamp, FFmpeg has no decoder for its video, or the encode or its
-                check failed.
+            ContentFault: the file differs from its stamp, FFmpeg has no decoder for its video or sound, or the encode
+                or its check failed.
             ResourceFault, InfrastructureFault: ffprobe did not end in time, or did not start.
         """
         settings = params["backend_params"]["settings"]
@@ -508,6 +508,11 @@ class FfmpegEngine:
             raise EncodeFailed(f"the encode of {src} timed out after {exc.timeout} s") from exc
         if done.returncode != 0 or not out.exists() or out.stat().st_size == 0:
             out.unlink(missing_ok=True)
+            sound = info["audio"]
+            if sound and not decodes(self._tools, sound["codec"], probe_s):
+                raise ContentFault(
+                    f"this build of FFmpeg has no decoder for the first sound track of {src}: {sound['codec']}"
+                )
             tail = done.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or [""]
             raise EncodeFailed(f"ffmpeg exited {done.returncode} on {src}: {tail[0]}")
         expect = {

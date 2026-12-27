@@ -70,7 +70,8 @@ made at that time (`ComputedWithout`). Keep such a result: `results.groups` and 
 other. To take the value in, start the same run again once the cause is gone; only what is missing is computed, and the
 group is computed anew if there is a value now. Two cases are not listed yet, and only the lineage shows them: a step
 before the group that takes an absent value itself and gives a result for the recording, and a second step over the same
-group that takes the first one's absent result.
+group that takes the first one's absent result. A video file that cannot be read as one is not in `results.failures`
+either: its record has an `Absent` output with the cause `unreadable`, and a group names it only by its place.
 
 ```python
 import csv
