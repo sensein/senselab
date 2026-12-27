@@ -28,7 +28,8 @@ def _vectors(seed: int, sizes: list[int], spread: float) -> numpy.ndarray:
     r = numpy.random.default_rng(seed)
     centers = r.normal(size=(len(sizes), 16))
     of = r.permutation(numpy.repeat(numpy.arange(len(sizes)), sizes))
-    return (centers[of] + spread * r.normal(size=(len(of), 16))).astype(numpy.float32)
+    made: numpy.ndarray = (centers[of] + spread * r.normal(size=(len(of), 16))).astype(numpy.float32)
+    return made
 
 
 def _embeddings(vectors: Any, space: str = "s") -> list[Embedding]:  # noqa: ANN401 - rows of numbers

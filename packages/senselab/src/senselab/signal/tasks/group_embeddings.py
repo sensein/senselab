@@ -4,6 +4,7 @@ The backend `numpy` and its worker (`load`, `handle`) are this module; `group` i
 `data/embedding_bands.yaml` the bands known per space.
 """
 
+import heapq
 from collections.abc import Mapping, Sequence
 from importlib import resources
 from itertools import combinations
@@ -75,7 +76,8 @@ class GroupEmbeddings:
 
     They are clustered by average linkage on cosine distance, cut at the upper similarity of `band`. An embedding that
     fits no group clearly is `unsure`, and one of a group that is too small is `left_out`; neither has a label. The
-    order of the embeddings changes only which group is `P0`.
+    order of the embeddings changes only which group is `P0`. The similarity to a group is to all that were clustered
+    in it, the unsure ones included.
 
     Reasons to be unsure are `not-close-enough` (less like its closest group than the upper similarity),
     `nearer-another-group` (than the one it was clustered in), `fits-two-groups`, and `no-sure-group` (no embedding of
@@ -116,7 +118,8 @@ def _units(embeddings: Sequence[Embedding]) -> numpy.ndarray:
     norm = numpy.linalg.norm(raw, axis=1, keepdims=True)
     if not norm.all():
         raise ContentFault(f"embedding {int(norm.argmin())}, counting from 0, is all zeros, so it has no direction")
-    return raw / norm
+    units: numpy.ndarray = raw / norm
+    return units
 
 
 def clusters(units: numpy.ndarray, same_from: float, max_clustered: int) -> numpy.ndarray:
@@ -135,24 +138,31 @@ def clusters(units: numpy.ndarray, same_from: float, max_clustered: int) -> nump
     run = numpy.concatenate([[0], numpy.cumsum(~copies)])
     of_run = numpy.full(run[-1] + 1, -1)
     of_run[run[sample]] = found[sample]
-    found = of_run[run]
-    rest = numpy.flatnonzero(found < 0)
-    if len(rest):
-        similarity = _similarities(units, found)[rest]
+    joined: numpy.ndarray = of_run[run]
+    rest = numpy.flatnonzero(joined < 0)
+    mean = numpy.stack([units[joined == g].mean(axis=0) for g in range(joined.max() + 1)])
+    for start in range(0, len(rest), max_clustered):
+        block = rest[start : start + max_clustered]
+        similarity = units[block] @ mean.T
         best = similarity.argmax(axis=1)
-        found[rest] = numpy.where(similarity[numpy.arange(len(rest)), best] >= same_from, best, -1)
-    return found
+        joined[block] = numpy.where(similarity[numpy.arange(len(block)), best] >= same_from, best, -1)
+    return joined
 
 
 def _similarities(units: numpy.ndarray, group: numpy.ndarray) -> numpy.ndarray:
     """Return each row's mean cosine to the members of each group, itself left out; -inf where none is left."""
-    members = group[:, None] == numpy.arange(group.max(initial=-1) + 1)
-    total = units @ (units.T @ members)
-    own = numpy.einsum("ij,ij->i", units, units)[:, None] * members
-    count = members.sum(axis=0) - members
-    with numpy.errstate(divide="ignore", invalid="ignore"):
-        mean = numpy.clip((total - own) / count, -1.0, 1.0)
-    return numpy.where(count > 0, mean, -numpy.inf)
+    size = numpy.bincount(group[group >= 0])
+    total = numpy.stack([units[group == g].sum(axis=0) for g in range(len(size))]) if len(size) else units[:0]
+    mean: numpy.ndarray = units @ total.T
+    [inside] = numpy.nonzero(group >= 0)
+    own = group[inside]
+    left_out = mean[inside, own] - numpy.einsum("ij,ij->i", units[inside], units[inside])
+    mean /= size
+    others = size[own] - 1
+    mean[inside, own] = numpy.where(others > 0, left_out / numpy.maximum(others, 1), 0.0)
+    numpy.clip(mean, -1.0, 1.0, out=mean)
+    mean[inside[others == 0], own[others == 0]] = -numpy.inf
+    return mean
 
 
 class _Row(NamedTuple):
@@ -180,9 +190,9 @@ def _reason(similarity: numpy.ndarray, own: int, lower: float, upper: float) -> 
 
 def _row(similarity: numpy.ndarray, own: int, reason: str | None) -> _Row:
     """Return the row of an embedding; one alone in its group has no closest group, and the other closest second."""
-    ranked = sorted(range(len(similarity)), key=lambda g: (-similarity[g], g != own))
+    ranked = heapq.nsmallest(2, range(len(similarity)), key=lambda g: (-similarity[g], g != own))
     values = {g: float(similarity[g]) for g in ranked if similarity[g] > -numpy.inf}
-    alone = own >= 0 and own not in values
+    alone = own >= 0 and similarity[own] == -numpy.inf
     first, second = [*([-1] if alone else []), *values, -1, -1][:2]
     return _Row(own, reason, (first, second), (values.get(first, numpy.nan), values.get(second, numpy.nan)))
 
