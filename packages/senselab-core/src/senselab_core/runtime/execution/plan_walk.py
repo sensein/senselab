@@ -6,7 +6,6 @@ store names is settled with that entry's context and `scalar_`/`elements_` membe
 asked in turn. Nothing is served, recorded, built or started, and no `port_` member is read.
 """
 
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -25,9 +24,9 @@ from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, 
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_refs
 from senselab_core.runtime.execution.outcomes import stored_ref, summary_of
 from senselab_core.runtime.execution.plan_reads import carried_tasks
+from senselab_core.runtime.execution.portable import ruled_out
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.reads import Given, upstream_reads
-from senselab_core.runtime.execution.ruled_out import RuledOut
 from senselab_core.runtime.execution.runner import (
     SenselabStore,
     closed_loop,
@@ -59,7 +58,7 @@ class StoreCounts:
     absent, `computed` otherwise, `undetermined` when it cannot be asked before a worker starts or its entry cannot be
     read, for the reasons in `why`. `deferred` names the nodes some of whose jobs are not counted: they wait on a
     result no store entry gives; a loop body's node is deferred while a loop element may run another round. `gated`
-    is pydra's count. `ruled_out` is how many stored results of the jobs not served are of other identity rules.
+    is pydra's count. `ruled_out` is how many counted jobs a stored result would serve but for the identity rules.
     """
 
     jobs: tuple[tuple[str, tuple[int, ...], Outcome], ...] = ()
@@ -94,7 +93,7 @@ class _Asked:
     """One job's answer: the store's verdict and candidate for its carried task, or why it cannot be asked or read.
 
     A `twin` shares its key with a job asked before it, whose result the run reuses; an `absent` job pydra completed
-    absent, never asked.
+    absent, never asked. `ruled_out` is whether the identity rules alone keep a stored result from it.
     """
 
     verdict: Verdict | None = None
@@ -102,6 +101,7 @@ class _Asked:
     task: Any = None
     why: str | None = None
     twin: bool = False
+    ruled_out: bool = False
     absent: bool = False
 
     @property
@@ -207,9 +207,15 @@ class _Walk:
         )
         asking = [Job(task, self.submitter, name=NODE_NAME) for task in carried]
         with ThreadPoolExecutor(max_workers=self.profile.pool.admit_threads) as pool:
-            answers = list(pool.map(self.store.verdict, asking))
-        for element, task, (verdict, candidate) in zip(jobs, carried, answers, strict=True):
-            self.asked[(node, element)] = _Asked(verdict, candidate, task)
+            answers = list(pool.map(self._answer, asking))
+        for element, answer in zip(jobs, answers, strict=True):
+            self.asked[(node, element)] = answer
+
+    def _answer(self, job: Job) -> _Asked:
+        """Return the store's answer for a carried job."""
+        verdict, candidate = self.store.verdict(job)
+        out = ruled_out(job.task) and verdict is not Verdict.SERVE
+        return _Asked(verdict, candidate, job.task, ruled_out=out)
 
     def settle(self, rnd: Round) -> bool:
         """Settle a round's records and select jobs, its absent jobs, its twins of settled jobs and its served jobs.
@@ -286,9 +292,8 @@ class _Walk:
             name = placement[round_of(graph, node)[0]].resource_class
             held = counts.get(name, StoreCounts())
             why = held.why if asked.why is None or asked.why in held.why else (*held.why, asked.why)
-            counts[name] = replace(held, jobs=(*held.jobs, (node, element, asked.outcome)), why=why)
-        for name, count in self._ruled_out().items():
-            counts[name] = replace(counts[name], ruled_out=count)
+            out = held.ruled_out + asked.ruled_out
+            counts[name] = replace(held, jobs=(*held.jobs, (node, element, asked.outcome)), why=why, ruled_out=out)
         pending: dict[str, int | None] = {}
         for entry in planned.nodes:
             enclosing = [name for name, _ in entry.element_path]
@@ -306,14 +311,6 @@ class _Walk:
             held = counts.get(name, StoreCounts())
             counts[name] = replace(held, deferred=(*held.deferred, node))
         return counts
-
-    def _ruled_out(self) -> Counter[str]:
-        """Return how many stored results of the jobs asked and not served are ruled out, by resource class."""
-        unserved = {k: job for k, job in self.keys.items() if self.asked[job].outcome in ("computed", "undetermined")}
-        found = RuledOut(self.store, self.run.identity_policy, self.profile.pool.admit_threads)
-        found.ask(unserved)
-        nodes, graph = self.placed.placement.nodes, self.placed.graph
-        return Counter(nodes[round_of(graph, unserved[k][0])[0]].resource_class for k in found.keys)
 
     def _twin_elements(self) -> None:
         """Count each job of a pipeline element that is the twin of an earlier one as the twin of that one's job.

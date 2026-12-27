@@ -14,7 +14,7 @@ import json
 import logging
 import threading
 import typing
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -148,6 +148,8 @@ STORED_RUN_ATTRIBUTE = "senselab:storedRun"
 """The attribute of a reuse naming the run whose execution made the entry served, as `plan:<hash>`."""
 UNPLACED_ATTRIBUTE = "senselab:unplaced"
 """The attribute of an execution whose item left segments unplaced, listing each with the reason."""
+OTHER_RULES = "other_rules"
+"""The key of `JOB`'s section, true when the identity rules alone kept a stored result from the job (`ruled_out`)."""
 IDENTITY_POLICY = "identity_policy"
 """The key of `JOB`'s section naming the run's identity policy (`policy_record`)."""
 MODEL = "model"
@@ -326,6 +328,7 @@ def stored_context(context: Mapping[str, Any]) -> ExecutionContext:
 
 _RAN: dict[str, dict[str, Any]] = {}
 _VERIFIED: dict[str, str] = {}
+_RULED_OUT: set[tuple[str, str]] = set()
 _RAN_LOCK = threading.Lock()
 
 
@@ -380,6 +383,23 @@ def _verified(checksum: str, evidence: str) -> None:
 def _verifies(checksum: str) -> str | None:
     with _RAN_LOCK:
         return _VERIFIED.pop(checksum, None)
+
+
+def _note_ruled_out(doc: CarriedJob, found: bool) -> None:
+    with _RAN_LOCK:
+        (_RULED_OUT.add if found else _RULED_OUT.discard)((doc.carry.attempt, doc.checksum))
+
+
+def ruled_out(task: object) -> bool:
+    """Return, and forget, whether the last lookup of `task`'s job here met a result the identity rules alone kept out.
+
+    The note is of the job's run attempt, so two runs in one process do not share it.
+    """
+    doc = doc_of(task)
+    with _RAN_LOCK:
+        found = (doc.carry.attempt, doc.checksum) in _RULED_OUT
+        _RULED_OUT.discard((doc.carry.attempt, doc.checksum))
+    return found
 
 
 def noted(checksum: str) -> dict[str, Any]:
@@ -446,6 +466,7 @@ class SenselabIdentity:
         if phase == "lookup":
             return {**doc.carry.context.model_dump(mode="json"), JOB: section}
         section.update(noted(job.checksum), profile=doc.carry.profile.identity_digest())
+        section[OTHER_RULES] = ruled_out(job.task)
         here = doc.execute_context()
         entry = EntryAddress(checksum=job.checksum, fingerprint=here.fingerprint())
         section[LINEAGE] = lineage_digest(entry, doc.reads)
@@ -656,6 +677,7 @@ class SenselabReuse:
     ) -> list[Candidate]:
         """Return the admitted entries for the job in its `lookup_context`."""
         doc = doc_of(task)
+        _note_ruled_out(doc, False)
         return self.admitted(stored, doc.lookup_context(), ReusePolicy(doc.run.reuse), doc.backend, doc.equivalence)
 
     def admitted(
@@ -672,7 +694,8 @@ class SenselabReuse:
     def verdict(self, candidate: Candidate, current: Mapping[str, Any], task: object) -> Verdict:  # noqa: ARG002
         """Return what the run does with `candidate` for the job in its `lookup_context` (`decide`)."""
         doc = doc_of(task)
-        return self.decide(candidate, doc.run, doc.checksum, doc.lookup_context())
+        note = functools.partial(_note_ruled_out, doc, True)
+        return self.decide(candidate, doc.run, doc.checksum, doc.lookup_context(), note)
 
     def _lost_blobs(self, candidate: Candidate) -> bool:
         """Whether the entry names a blob its store no longer holds, or holds at another size: the job runs again."""
@@ -688,12 +711,20 @@ class SenselabReuse:
         """Whether the entry recorded an output in a wire format that is retired: the job runs again."""
         return any(tag.split(".", 1)[0] in RETIRED_WIRE_FORMATS for tag in recorded_formats(candidate.context))
 
-    def decide(self, candidate: Candidate, run: RunConfig, key: str, here: ExecutionContext) -> Verdict:
+    def decide(
+        self,
+        candidate: Candidate,
+        run: RunConfig,
+        key: str,
+        here: ExecutionContext,
+        note: Callable[[], None] = lambda: None,
+    ) -> Verdict:
         """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
         An entry that `refuses` is replaced. One with lost blobs, a retired wire format or a record without
         the `REQUIRED` sections (`unrecorded`) is replaced at the job's own address, else skipped. One recorded under
-        other rules for a type it uses (`other_slice`) is replaced or skipped likewise.
+        other rules for a type it uses (`other_slice`) is replaced or skipped likewise, and `note` is called when it
+        would be served but for that.
         One whose license the run refuses is refused; a sampled hit is verified; any other is served.
         """
         if refuses(candidate.context):
@@ -701,13 +732,15 @@ class SenselabReuse:
         if self._lost_blobs(candidate) or self._retired(candidate) or unrecorded(candidate.context):
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
-        if other_slice(candidate.context, run.identity_policy):
-            own = self._store is not None and str(candidate.entry.root) == self._store.path
-            return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         entry = StoredContext(
             candidate.entry.fingerprint, stored_context(candidate.context), ReusePolicy(candidate.admitted_by)
         )
         said = servable(run, key, here, entry)
+        if other_slice(candidate.context, run.identity_policy):
+            if said is Servable.SERVE:
+                note()
+            own = self._store is not None and str(candidate.entry.root) == self._store.path
+            return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         return {Servable.SERVE: Verdict.SERVE, Servable.VERIFY: Verdict.VERIFY, Servable.REFUSE: Verdict.REFUSE}[said]
 
     def served(

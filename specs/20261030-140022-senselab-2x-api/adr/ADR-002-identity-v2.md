@@ -407,13 +407,15 @@ Owner decisions 18, 21-25. This restates Decision 1 and supersedes `logical-key@
 - **The declared ports decide.** `types` holds every type a value of a declared input or output port may be or hold, at
   any depth: a list port counts as its items, a protocol as each type that implements it, a type as its subclasses and
   the types of its fields, and every port may carry an `Absent`. So a type counts although the job's list was empty,
-  its optional field unset or its value an `Absent`. The values add none. An output that is not of its port's type fails
-  its job. An input's hasher digest is in the key, so a job that reads a value under another rule has another key,
+  its optional field unset or its value an `Absent`. The values add none. An output is hashed by a type's rule only
+  when it is read as a type its port declares; a form that no declared type reads, such as one at a `json` port or a
+  single value at a list port, is hashed exact under every policy. An input's hasher digest is in the key, so a job that reads a value under another rule has another key,
   whatever its port declares.
 - A type hashed exact is in the list too, so an entry is not read after a type it uses goes from exact to quantised, or
   back.
 - An entry that records no `types` is not reused; nothing migrates it, and the store identity stays
-  `senselab-identity@9`. The number of stored results that cannot be used because of these rules, with the reason, is in
-  `Plan.explain` for every key the plan can know. A run logs it when it starts for the jobs that read graph inputs
-  alone, names each later node before its first such job is sent, and logs the total when it ends. It reads the entries
-  of each key once more for this.
+  `senselab-identity@9`. The lookup of a job notes a stored result that these rules alone keep out: it would be served in the
+  job's context, under the run's license and verify rules, but for them. `Plan.explain` gives their number, with the
+  reason, for the jobs it can ask. A run names each node when it meets its first one, and logs the total when it ends.
+  Where the workers look up, a node is named when its first such job has ended; the entry it writes records
+  `other_rules`.

@@ -2,9 +2,12 @@
 
 import dataclasses
 import logging
+from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
+import numpy
 import pytest
 from content_keys_fixture import (
     CHAIN,
@@ -21,19 +24,25 @@ from content_keys_fixture import (
     planned,
     ran,
     terminal,
+    use_lock,
 )
 from senselab_core.kernel.declare import TaskParams, TaskSpec
-from senselab_core.kernel.identity import Grid, IdentityPolicy, TypeHasher
-from senselab_core.kernel.wire import TYPE_TAGS
+from senselab_core.kernel.embedding_groups import EmbeddingGroups
+from senselab_core.kernel.identity import EXACT_SLICE, Grid, IdentityPolicy, TypeHasher
+from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import TYPE_TAGS, wire_form
 from senselab_core.runtime import call
 from senselab_core.runtime.call import use_packaged
-from senselab_core.runtime.execution.absence import ENVIRONMENT
 from senselab_core.runtime.execution.events import read_events
+from senselab_core.runtime.execution.outcomes import RuledOutTally
+from senselab_core.runtime.execution.outputs import decoded, port_identities
 from senselab_core.runtime.execution.port_tags import port_tags
-from senselab_core.runtime.execution.portable import ABSENT_SECTION, IDENTITY_POLICY, JOB, other_slice
+from senselab_core.runtime.execution.portable import IDENTITY_POLICY, JOB, other_slice
 from senselab_core.runtime.execution.records import policy_record
-from senselab_core.runtime.execution.ruled_out import RuledOut
 from senselab_core.runtime.identity_policies import register_identity_policy, unregister_identity_policy
+from senselab_core.runtime.licenses import LicensePolicy
+from senselab_core.testing.values import samples_of
 
 
 def _quantised(field: str, step: float) -> TypeHasher:
@@ -53,6 +62,8 @@ def _entry(policy: IdentityPolicy, spec: TaskSpec) -> dict[str, Any]:
 
 
 AGREEMENT = _spec({"audio": "Audio"}, {"agreement": "RecognizerAgreement"})
+AUDIO = Audio.from_array(numpy.array([0.5, 0.25], dtype=numpy.float32), 8000)
+SAMPLES = _quantised("groups.*.data", 1.0)
 ONE, TWO = _quantised("vector", 1.0), _quantised("vector", 2.0)
 
 
@@ -118,7 +129,7 @@ def _policies(**types: dict[str, TypeHasher]) -> list[IdentityPolicy]:
 def test_a_run_computes_only_what_a_changed_rule_concerns_and_says_how_much(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, here: bool
 ) -> None:
-    """A changed rule of an unused type leaves every entry in use; one of `Embedding` runs its jobs again, said once."""
+    """A changed rule of an unused type leaves every entry in use; one of `Embedding` runs its jobs again."""
     embedded = {"embedding@1": ONE}
     policies = _policies(
         first=embedded, unused={**embedded, "timemap@1": _quantised("drift_ppm", 1.0)}, used={"embedding@1": TWO}
@@ -146,82 +157,122 @@ def test_a_run_computes_only_what_a_changed_rule_concerns_and_says_how_much(
             unregister_identity_policy(policy.name)
     assert found["entry-types-unused"] == ([hits, hits, hits], [])
     ends, said = found["entry-types-used"]
-    assert ends == [hits, hits, new] and len(said) == 1 and said[0].startswith("2 stored results")
+    assert ends == [hits, hits, new] and [s.split(":")[0].split(" ")[:2] for s in said] == [
+        ["node", "e"],
+        ["2", "stored"],
+    ]
 
 
-class _Entries:
-    """A store of recorded contexts by key; `gone` cannot be read."""
-
-    def __init__(self, contexts: dict[str, list[dict[str, Any]]]) -> None:
-        self.contexts = contexts
-
-    def stored(self, checksum: str) -> list[tuple[None, dict[str, Any], str]]:
-        """Return the entries of `checksum` as `PortableStore.stored` does."""
-        if checksum == "gone":
-            raise OSError(checksum)
-        return [(None, context, "") for context in self.contexts.get(checksum, [])]
-
-
-@pytest.mark.logic
-def test_a_key_is_ruled_out_when_all_its_results_are_of_other_rules() -> None:
-    """A key with a result of the same rules, with no result, or with an absence of an environment alone is not."""
-    used = _spec({"map": "TimeMap"}, {"value": "json"})
-    old, new = _entry(_policy(), used), _entry(_policy(timemap=ONE), used)
-    absence = {JOB: {**old[JOB], ABSENT_SECTION: [ENVIRONMENT]}}
-    entries = _Entries({"old": [old], "both": [old, new], "new": [new], "absence": [absence], "mixed": [absence, old]})
-    found = RuledOut(cast(Any, entries), _policy(timemap=ONE), threads=2)
-    found.ask([*entries.contexts, "none", "gone"])
-    assert found.keys == {"old", "mixed"}
+def _queued(events: Sequence[Any]) -> Counter[str]:
+    return Counter(e.node for e in events if e.kind == "queued")
 
 
 class _Said(logging.Handler):
-    """Each warning about identity rules, with the nodes of the jobs that were computed when it was logged."""
+    """Each warning about identity rules, with how often jobs of each node were logged queued before it."""
 
     def __init__(self, run: Path) -> None:
         super().__init__(logging.WARNING)
         self.run, self.said = run, []  # type: ignore[var-annotated]
 
     def emit(self, record: logging.LogRecord) -> None:
-        """Hold the message and the nodes whose jobs finished."""
+        """Hold the message and the counts."""
         if "identity rules" in (text := record.getMessage()):
-            done = {e.node for e in read_events(self.run) if e.kind == "finished"} if self.run.exists() else set()
-            self.said.append((text, done))
+            self.said.append((text, _queued(read_events(self.run))))
 
 
 @pytest.mark.contract
-def test_a_run_says_before_each_step_that_its_stored_results_cannot_be_reused(tmp_path: Path) -> None:
-    """The plan names the number and the reason; the run logs it before a job of the node is computed.
+def test_the_plan_and_the_run_say_which_results_the_identity_rules_alone_keep_out(tmp_path: Path) -> None:
+    """The plan gives the number; the run names a node once, before a job of it is sent, and ends with the total.
 
-    `e` reads the output of `a`, so its keys are known only once `a` was served; `n` reads a graph input.
+    A result of another env lock too, or of a refused license, is out for a second reason: none of it is said.
     """
     use_packaged(dataclasses.replace(call.packaged(), env_built=lambda *_: True, env_read=_this_interpreter))
     policies = _policies(before={"embedding@1": ONE}, after={"embedding@1": TWO})
-    for policy in policies:
-        register_identity_policy(policy)
     edges = [("input.text", "a.text", "map"), ("a.value", "e.number", "plain"), ("input.number", "n.number", "map")]
     graph = graph_of([("a", STEM), ("e", EMBED), ("n", EMBED)], edges, text="list[json]", number="list[json]")
     rows = [{"text": "0.25~1", "number": "5"}, {"text": "3~1", "number": "7"}]
-    store = tmp_path / "first" / "pool" / "store"
     logger = logging.getLogger("senselab")
-    heard = _Said(tmp_path / "second" / "run")
-    logger.addHandler(heard)
+    heard: dict[str, _Said] = {}
+    explained: dict[str, str] = {}
+    queued: dict[str, Counter[str]] = {}
+    node_ends: dict[str, list[tuple[str, str | None]]] = {}
+    for policy in policies:
+        register_identity_policy(policy)
     try:
         first, values = planned(graph, rows, config_of(policies[0].name))
-        ran(first, values, tmp_path / "first")
-        moved = dataclasses.replace(first, config=config_of(policies[1].name))
-        explained = moved.explain(values=values, store=store, root=tmp_path / "runs")
-        assert not heard.said and "identity rules" not in first.explain(values=values, store=store)
-        ran(moved, values, tmp_path / "second", results=store)
+        after = config_of(policies[1].name)
+        refused = dataclasses.replace(after, licenses=LicensePolicy(refuse=frozenset({"MIT"})))
+        for name, config, lock in (("rules", after, "one"), ("lock", after, "two"), ("license", refused, "one")):
+            root = tmp_path / name
+            use_lock("one")
+            ran(first, values, root / "before")
+            use_lock(lock)
+            store, moved = root / "before" / "pool" / "store", dataclasses.replace(first, config=config)
+            explained[name] = moved.explain(values=values, store=store, root=root / "runs")
+            heard[name] = _Said(root / "after" / "run")
+            logger.addHandler(heard[name])
+            _, _, events = ran(moved, values, root / "after", results=store)
+            logger.removeHandler(heard[name])
+            node_ends[name], queued[name] = terminal(events, "n"), _queued(events)
     finally:
-        logger.removeHandler(heard)
+        for handler in heard.values():
+            logger.removeHandler(handler)
         for policy in policies:
             unregister_identity_policy(policy.name)
-    [line] = [text for text in explained.splitlines() if "identity rules" in text]
+    [line] = [text for text in explained["rules"].splitlines() if "identity rules" in text]
     assert "4 stored results cannot be reused" in line
-    [start, node, end] = heard.said
-    assert start[0].startswith("2 stored results") and not start[1]
-    assert node[0].startswith("node e: ") and "e" not in node[1]
-    assert end[0].startswith("4 stored results")
+    *nodes, (total, _) = heard["rules"].said
+    assert sorted(text.split(":")[0] for text, _ in nodes) == ["node e", "node n"]
+    for text, before in nodes:
+        node = text.split(":")[0].removeprefix("node ")
+        assert queued["rules"][node] - before[node] == len(rows)
+    assert total.startswith("4 stored results")
+    assert node_ends["lock"] == node_ends["rules"] == [("finished", None)] * 2
+    assert {n: "identity rules" in explained[n] or bool(heard[n].said) for n in ("lock", "license")} == {
+        "lock": False,
+        "license": False,
+    }
+
+
+@pytest.mark.logic
+def test_a_node_is_named_once_however_many_batches_it_has(caplog: pytest.LogCaptureFixture) -> None:
+    """Two batches of a node, one of them met twice, give one line for the node and a total of keys."""
+    tally = RuledOutTally()
+    with caplog.at_level(logging.WARNING, logger="senselab"), tally:
+        for node, key, out in (("e", "1", True), ("e", "2", True), ("e", "2", True), ("n", "3", False)):
+            tally.add(node, key, out)
+    assert [r.getMessage().split(":")[0] for r in caplog.records] == [
+        "node e",
+        "2 stored results were not reused and are computed again",
+    ]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("declared", "value", "keyed"),
+    [
+        ("list[Embedding]", Embedding(vector=[0.25], space="s"), False),
+        ("json", Embedding(vector=[0.25], space="s"), False),
+        ("list[Embedding]", [Embedding(vector=[0.25], space="s")], True),
+        ("Embedded", Embedding(vector=[0.25], space="s"), True),
+        ("Recording", AUDIO, True),
+        ("RegularSeries", AUDIO, True),
+        ("EmbeddingGroups", samples_of(EmbeddingGroups)[0], True),
+    ],
+    ids=["one-at-a-list-port", "json-port", "list", "protocol", "subclass", "protocol-of-a-subclass", "group"],
+)
+def test_a_rule_reaches_an_output_only_through_a_type_its_port_declares(
+    declared: str, value: object, keyed: bool
+) -> None:
+    """An output read as a kernel type is of a listed type; one its port does not read is hashed exact by any policy."""
+    spec = _spec({"x": "json"}, {"y": declared})
+    types = {"embedding@1": ONE, "audio@3": SAMPLES, "embedding-groups@2": _quantised("similarity", 1.0)}
+    policy = IdentityPolicy(name="p", types=types)
+    form = [wire_form(v) for v in value] if isinstance(value, list) else wire_form(cast(Any, value))
+    hasher = port_identities(decoded(spec, {"y": form}), policy)["y"].hasher
+    assert (hasher != EXACT_SLICE) is keyed
+    if keyed:
+        assert port_tags(spec) & set(types)
 
 
 @pytest.mark.logic

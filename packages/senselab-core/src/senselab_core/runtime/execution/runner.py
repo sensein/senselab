@@ -84,7 +84,7 @@ from senselab_core.runtime.execution.nodes import (
     plan_config,
     plan_keys,
 )
-from senselab_core.runtime.execution.outcomes import ref_of
+from senselab_core.runtime.execution.outcomes import RuledOutTally, ref_of
 from senselab_core.runtime.execution.outputs import HELD_VALUE, JobClocks, framed, held_form
 from senselab_core.runtime.execution.portable import (
     CarriedJob,
@@ -94,12 +94,12 @@ from senselab_core.runtime.execution.portable import (
     read_context,
     record_reuse,
     records,
+    ruled_out,
     stored_context,
 )
 from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.reads import Given, dropped_reads, failed_read, given_by, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
-from senselab_core.runtime.execution.ruled_out import RuledOut
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, fault_jobs, read_held
 from senselab_core.runtime.execution.workers import service_of
@@ -500,7 +500,7 @@ class _Driver:
         self.cancelled: RunCancelled | None = None
         self.withdrawn: set[tuple[str, str]] = set()
         self.ended_cancelled: set[tuple[str, tuple[int, ...]]] = set()
-        self.ruled_out = RuledOut(session.store, run.identity_policy, session.profile.pool.admit_threads)
+        self.ruled_out = RuledOutTally()
         self.completed = 0
 
     def drive(self, task: Any) -> None:  # noqa: ANN401 - a pydra workflow task
@@ -812,7 +812,6 @@ class _Driver:
             self.log("queued", batch.node, element, key=carry.key_digest)
             self.sent[pool_job] = _Sent(batch, element, carry)
             formed.append(pool_job)
-        self.ruled_out.before(batch.node, [self.sent[j].carry.key_digest for j in formed])
         return formed
 
     def _found(self, pool_job: Job, carry: JobCarry) -> ResultRef | None:
@@ -827,6 +826,7 @@ class _Driver:
         summary = self.outputs[self._leaf(carry.job.ref.node)].summary()
         found, complete = find_before_dispatch(self.session.store, pool_job, lookup=True, outputs=summary)
         result = pool_job.accept_found(found, complete=complete)
+        self.ruled_out.add(carry.job.ref.node, carry.key_digest, ruled_out(pool_job.task) and result is None)
         return None if result is None else ref_of(pool_job, carry, result, self.session.store)
 
     def _twin(self, job: Job, carry: JobCarry) -> ResultRef | None:
@@ -845,7 +845,9 @@ class _Driver:
         if not records(context, first.output_identity, first.lineage):
             return None
         self._served(job, carry, context)
-        served = first.model_copy(update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value})
+        served = first.model_copy(
+            update={"job": carry.job.ref, "served": ReusePolicy.EXACT.value, "other_rules": False}
+        )
         return framed(served, carry.job.clocks if isinstance(carry.job.clocks, JobClocks) else JobClocks())
 
     def _served(self, job: Job, carry: JobCarry, context: Mapping[str, Any]) -> None:
@@ -891,6 +893,7 @@ class _Driver:
             except (OSError, ValueError, LookupError) as err:
                 gap = FaultRecord.gap_of("EntryUnreadable", str(err))
                 ref = ResultRef(job=ref.job, key_digest=ref.key_digest, failure=gap)
+        self.ruled_out.add(sent.batch.node, ref.key_digest, ref.other_rules)
         self._given(graph, sent.batch, ref)
 
     def _not_run(self, graph: GraphRunner, sent: _Sent, outcome: NotRun) -> None:
@@ -1166,12 +1169,8 @@ class PydraRunner:
         keys = plan_keys(placed, driver.graph_inputs)
         for node, element in _record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
-        driver.ruled_out.ask(keys.values())
-        driver.ruled_out.tell()
-        try:
+        with driver.ruled_out:
             driver.drive(compile_plan(placed, driver.graph_inputs))
-        finally:
-            driver.ruled_out.tell()
         return _outcome(placed, driver)
 
 
