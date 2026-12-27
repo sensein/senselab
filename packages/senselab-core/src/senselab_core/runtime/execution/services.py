@@ -5,7 +5,8 @@ identity is an `Attestation` is named `svc-<identity digest>`:
 
 - `<name>.json` is its `service-entry@1.0` entry, `{identity, endpoint}`;
 - `<name>.lease` is the lease its server's process holds (`locks.lease`), renewed by pydra's heartbeat; the entry is
-  live while that lease is, so the entry carries no heartbeat;
+  live while that lease is, so the entry carries no heartbeat. It names the process: one that is gone, on this host,
+  holds nothing, whatever the lease's age;
 - `<name>.consumers/<uuid>.lease` is one consumer's lease, renewed the same way.
 
 A `svc:<id>` resource class is served by a pool worker that starts each server it needs, registers it
@@ -56,6 +57,8 @@ class ServiceRegistry:
         lease: The profile's `lease`: every registration and consumer lease is taken under it.
         vllm: The profile's `vllm` section, whose `request_s` bounds a consumer's request; the packaged profile's
             when None.
+        process_probe_s: The profile's `supervisor.start_time_probe_s`, which bounds a read of a holder's process;
+            the packaged profile's when None.
         clock: The clock every lease and every consumed-since reading is timed on.
     """
 
@@ -65,12 +68,16 @@ class ServiceRegistry:
         *,
         lease: JobLease,
         vllm: VllmSettings | None = None,
+        process_probe_s: float | None = None,
         clock: Clock = SystemClock(),  # noqa: B008 - stateless
     ) -> None:
         """Use `root` under `lease`; nothing is made until a lease is taken."""
         self.root = Path(root)
         self.lease, self.clock = lease, clock
         self.vllm = vllm if vllm is not None else ExecutionProfile.packaged().vllm
+        if process_probe_s is None:
+            process_probe_s = ExecutionProfile.packaged().supervisor.start_time_probe_s
+        self.process_probe_s = process_probe_s
 
     @staticmethod
     def name(identity: Attestation) -> str:
@@ -85,6 +92,7 @@ class ServiceRegistry:
             mode=self.lease.mode,
             max_wait=0.0,
             clock=self.clock,
+            process_probe_s=self.process_probe_s,
         )
 
     def _kept(self, resource: Path) -> tuple[locks.DirectoryLease, contextlib.ExitStack]:
@@ -103,7 +111,7 @@ class ServiceRegistry:
         return lease, stack
 
     def _live(self, resource: Path) -> bool:
-        return locks.live(resource, locks.settings(self.lease), clock=self.clock)
+        return locks.live(resource, locks.settings(self.lease), clock=self.clock, process_probe_s=self.process_probe_s)
 
     def reserve(self, identity: Attestation) -> "ServiceLease":
         """Take the registration lease of `identity`, renewed until the `ServiceLease` closes, and publish nothing yet.
@@ -335,7 +343,13 @@ def service_registry(
     servers of each card are registered, and consumed, apart. Its leases are timed on `clock`.
     """
     root = profile.env_root("server") / "services" / host_token() / device_set(environ=environ)
-    return ServiceRegistry(root, lease=profile.lease, vllm=profile.vllm, clock=clock)
+    return ServiceRegistry(
+        root,
+        lease=profile.lease,
+        vllm=profile.vllm,
+        process_probe_s=profile.supervisor.start_time_probe_s,
+        clock=clock,
+    )
 
 
 __all__ = [

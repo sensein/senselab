@@ -3,10 +3,13 @@
 import errno
 import json
 import platform
+import subprocess
+import sys
 import threading
 import urllib.error
 import uuid
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -20,8 +23,15 @@ from senselab_core.kernel.declare import BackendSpec, Env, ServerConfig
 from senselab_core.kernel.identity import Attestation, ModelRef, ResolvedModel
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.providers import Loader, Model, SenselabHost, SenselabWorker, own_resident_bytes
-from senselab_core.runtime.execution.services import ServiceEntry, ServiceRegistry, service_registry
+from senselab_core.runtime.execution.providers import (
+    Loader,
+    Model,
+    SenselabHost,
+    SenselabWorker,
+    own_resident_bytes,
+    server_of,
+)
+from senselab_core.runtime.execution.services import ServiceEntry, ServiceLease, ServiceRegistry, service_registry
 from senselab_core.runtime.hardware import host_token
 from senselab_core.runtime.locks import LeaseTimeout
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -453,6 +463,66 @@ def test_pool_workers_of_one_identity_share_one_registered_server(
         for model in reversed(models):
             model.close()
     assert registry.lookup(IDENTITY) is None and STARTED[0].url is None
+
+
+REGISTER_AND_DIE = """
+import os, sys
+from senselab_core.kernel.identity import Attestation
+from senselab_core.runtime.execution.services import service_registry
+from senselab_core.runtime.profiles import ExecutionProfile
+
+profile = ExecutionProfile.model_validate_json(sys.argv[1])
+service_registry(profile).register(Attestation.model_validate_json(sys.argv[2]), "http://127.0.0.1:1")
+os._exit(0)
+"""
+HANG_S = 60.0
+
+
+def test_two_loads_that_find_a_dead_holders_entry_start_one_server(
+    hosted: tuple[ExecutionProfile, ServiceRegistry], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The load that takes the dead holder's registration starts the server; the other waits for it and consumes it."""
+    profile = hosted[0].model_copy(update={"lease": ExecutionProfile.packaged().lease})
+    registry = service_registry(profile)
+    argv = [sys.executable, "-c", REGISTER_AND_DIE, profile.model_dump_json(), IDENTITY.model_dump_json()]
+    subprocess.run(argv, check=True, timeout=HANG_S)
+    assert (registry.root / f"{registry.name(IDENTITY)}.json").exists() and registry.lookup(IDENTITY) is None
+    refused = threading.Event()
+    reserve = ServiceRegistry.reserve
+
+    def reserved(self: ServiceRegistry, identity: Attestation) -> ServiceLease:
+        try:
+            return reserve(self, identity)
+        except LeaseTimeout:
+            refused.set()
+            raise
+
+    def start(*given: Any) -> StandIn:  # noqa: ANN401 - as a ServerStart
+        assert refused.wait(HANG_S), "the other load never asked for the registration"
+        return _start(*given)
+
+    monkeypatch.setattr(ServiceRegistry, "reserve", reserved)
+    backend = BACKEND.model_copy(update={"worker": "backends.served_backend_fixture"})
+    loader = Loader(backend, ENV, MODEL, "cpu", profile, IDENTITY)
+    with ThreadPoolExecutor(2) as threads:
+        found = [f.result(HANG_S) for f in [threads.submit(server_of, loader, start) for _ in range(2)]]
+    try:
+        assert len(STARTED) == 1
+        assert {server.url for server, _ in found} == {STARTED[0].url}
+        assert sorted(type(server).__name__ for server, _ in found) == ["ConsumerLease", "StandIn"]
+    finally:
+        run_all(*(stop for _, stops in found for stop in stops))
+
+
+def test_the_entry_of_a_live_holder_stays_whatever_its_server_answers(registry: ServiceRegistry) -> None:
+    """A server that refuses requests, as one that is busy or loading, keeps its entry while its process lives."""
+    service = registry.register(IDENTITY, "http://127.0.0.1:1")
+    try:
+        assert registry.lookup(IDENTITY) == service.entry
+        with pytest.raises(LeaseTimeout):
+            registry.reserve(IDENTITY)
+    finally:
+        service.close()
 
 
 def test_a_service_record_holds_no_host_name(tmp_path: Path, hosted: tuple[ExecutionProfile, ServiceRegistry]) -> None:
