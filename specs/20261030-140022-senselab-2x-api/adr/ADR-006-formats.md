@@ -1157,6 +1157,9 @@ is exempt beside the env locks, since both grow with each backend and neither is
 embedding in input order, with a `status` (`grouped`, `unsure`, `left_out`), a `label` exactly when it is grouped, a
 `reason` exactly when it is not, `similarity` and `second_similarity` (its mean cosine to the members of the two most
 similar groups, itself left out), and `nearest` and `second_nearest`, the labels of those groups. Only `label` assigns.
+For a grouped row the first pair is always its own group; an embedding alone in its group has no similarity to it, so
+`similarity` and `nearest` are empty there and the second pair names the closest other group. An empty similarity is NaN,
+as in the other kernel types. The task takes the two limits as one param, `band`, so neither can be given alone.
 The value also holds `space`, `same_from`, `different_below` and `may_be_one` (`first`, `second`, `similarity`).
 
 - `Intervals` does not fit: it needs a label on every row, so an unsure embedding would be counted as a person.
