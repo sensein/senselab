@@ -2,6 +2,7 @@
 
 import platform
 import sys
+import time
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,7 +12,8 @@ import pytest
 from senselab._api.call import ApiError, ConfiguredTask
 from senselab.evaluation import CheckSettings, check_robustness
 from senselab.evaluation.conditions import SETTINGS
-from senselab.evaluation.robustness import _session
+from senselab.evaluation.robustness import _checked, _session
+from senselab.evaluation.tools import Answer, ToolRow
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
@@ -110,6 +112,26 @@ def _recordings(**payloads: dict[str, Any]) -> Any:  # noqa: ANN401 - a Dataset
     return sl.Dataset.from_records(
         {"id": i, "inputs": {"payload": p}, "sidecar": {"duration_s": 2}} for i, p in payloads.items()
     )
+
+
+def test_a_tool_that_a_short_job_kept_from_running_is_not_broken(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a Slurm job with less left than the time limit nothing is tried; the reason says so and what to do."""
+    monkeypatch.setenv("SLURM_JOB_END_TIME", str(time.time() + 600))
+    result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}, b={"do": "say"}))
+    assert [(i.status, i.repeat, i.fault_type) for i in result.items] == [("not_run", None, None)] * 2
+    said = result.items[0].reason
+    assert all(part in said for part in ("900 s", "time_limit_s", "longer job")) and "resume" not in said
+    assert "it broke with an error" not in str(result) and "same on 2nd run: 0 of 2" not in str(result)
+
+
+def test_a_second_run_that_a_short_job_kept_from_running_is_no_difference() -> None:
+    """A recording that ran once and was not tried again says why, and does not count as run twice."""
+    kept = {"a": Answer(value=1)}
+    settings = CheckSettings()
+    row = ToolRow("t", "task")
+    again = {"a": Answer(none="not_run", reason="the job was too short")}
+    _, [item], _ = _checked(row, kept, again, {"a": 1.0}, settings)
+    assert (item.repeat, item.repeat_reason) == (None, "not run again: the job was too short")
 
 
 def test_each_way_a_task_can_end_is_told_apart_on_two_computed_runs(tmp_path: Path) -> None:

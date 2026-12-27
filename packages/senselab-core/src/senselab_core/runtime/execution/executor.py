@@ -5,7 +5,7 @@ import os
 import pwd
 import re
 import socket
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, Literal, TypeVar
 
@@ -731,17 +731,25 @@ class NoProgress(RuntimeError):
 class AllocationTooShort(RuntimeError, Refused):
     """The Slurm job this process runs in has less time left than a worker needs to take work, so none is started.
 
-    What the run finished is kept; `left_s` is the time left, `need_s` the time needed and `setting` what asks for it.
+    What the run finished is kept. `why` is the reason without what to do about it, which depends on the caller.
     """
 
-    def __init__(self, left_s: float, need_s: float, setting: str) -> None:
-        """Name the time left, the time needed, the setting that asks for it and the way on."""
-        super().__init__(
+    def __init__(self, left_s: float, need_s: float, setting: str, died: Sequence[str] = ()) -> None:
+        """Name the time left, the time needed, the setting that asks for it and the way on.
+
+        `died` says how each of the run's workers that ended in the middle of a call did.
+        """
+        self.left_s, self.need_s, self.setting, self.died = left_s, need_s, setting, tuple(died)
+        self.why = (
             f"this Slurm job has {max(left_s, 0):.0f} s left and a worker takes work only with {need_s:.0f} s left"
-            f" ({setting}), so no worker is started; what is finished is kept: resume the run in a job with more time,"
-            f" or lower {setting}"
+            f" ({setting}), so no worker is started"
         )
-        self.left_s, self.need_s, self.setting = left_s, need_s, setting
+        if died:
+            workers = "1 worker" if len(died) == 1 else f"{len(died)} workers"
+            self.why += f"; {workers} died in the middle of a call before that ({'; '.join(sorted(set(died)))})"
+        super().__init__(
+            f"{self.why}; what is finished is kept: resume the run in a job with more time, or lower {setting}"
+        )
 
 
 class RunCancelled(RuntimeError):

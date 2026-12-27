@@ -582,6 +582,11 @@ def _read(row: ToolRow, tried: _Tried, port: str | None, reading: Reading) -> Ra
             answers[name] = Answer(none="not_run", reason=tried.ended)
         elif answer.none == "not_run" and isinstance(error, QueueHeld):
             answers[name] = Answer(none="failed", fault=error.cause, held=error.of_call)
+        elif answer.none == "not_run" and isinstance(error, AllocationTooShort):
+            asks = error.setting
+            if asks == "timeouts.request_s" and reading.time_limit_s is not None:
+                asks = "time_limit_s"
+            answers[name] = Answer(none="not_run", reason=f"{error.why}: use a longer job, or lower {asks}")
         elif answer.none == "not_run" and error is not None:
             answers[name] = Answer(none="failed", fault=FaultRecord.from_exception(error))
         elif answer.fault is not None and answer.fault.type in STOPPED_TYPES:

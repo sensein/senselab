@@ -976,8 +976,8 @@ def _warn_too_short(profile: ExecutionProfile, session: Any) -> None:  # noqa: A
     from senselab_core.runtime.execution.warm import HostWorkers, substrate_of  # noqa: PLC0415 - needs pydra
 
     substrate = substrate_of(profile) if session is None else session.pool.substrate
-    if isinstance(substrate, HostWorkers) and (short := substrate.too_short()) is not None:
-        logger.warning("%s", short)
+    if isinstance(substrate, HostWorkers) and (short := substrate.too_short(again=True)) is not None:
+        logger.warning("%s; run it in a job with more time, or lower %s", short.why, short.setting)
 
 
 def check_storage_roots(profile: ExecutionProfile, session: Any = None) -> None:  # noqa: ANN401 - a PoolSession

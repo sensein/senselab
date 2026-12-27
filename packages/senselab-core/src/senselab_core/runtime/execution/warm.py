@@ -15,6 +15,7 @@ import errno
 import functools
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -48,6 +49,7 @@ from senselab_core.runtime.execution.executor import (
     AllocationTooShort,
     EncodeMode,
     FaultRecord,
+    NoProgress,
     Unplaced,
     Validation,
 )
@@ -120,6 +122,8 @@ CALIBRATION_DIR = "pydra-directory-calibration@1"
 POOLS_DIR = "2x/pools"
 """Under the cache root, the directory each process's default sessions are opened in (`default_session`)."""
 _GRES = re.compile(r"^gpu:(?:(?P<type>[\w.-]+):)?(?P<count>[0-9]+)$")
+JOB_END_VARIABLE = "SLURM_JOB_END_TIME"
+"""Where Slurm tells a job its end, and `HostWorkers` a worker."""
 ALLOC_CONFS = ("PYTORCH_ALLOC_CONF", "PYTORCH_CUDA_ALLOC_CONF")
 """torch's allocator settings variables, in the order it reads them; a cuda worker gets them (`cuda_env`)."""
 EXPANDABLE_SEGMENTS = "expandable_segments:True"
@@ -461,15 +465,18 @@ def worker_classes(
     card's. A cuda class's workers, a service class's aside, run with `cuda_env`.
 
     Raises:
-        ClassTimeTooShort: a Slurm class's time is not above what its workers need to take work (`time_needed`).
+        ClassTimeTooShort: the time Slurm gives the workers of a class in `placements`, `time_s` in whole minutes, is
+            not above what they need to take work (`time_needed`).
     """
     need_s, setting = time_needed(profile)
     found = []
     placed = placements or {}
     for name, given in profile.resource_classes.items():
         resource = placed[name].grant(given) if name in placed else given
-        if profile.substrate.kind == "slurm" and resource.time_s is not None and resource.time_s <= need_s:
-            raise ClassTimeTooShort(name, resource.time_s, need_s, setting)
+        if name in placed and profile.substrate.kind == "slurm" and resource.time_s is not None:
+            granted_s = 60 * max(1, math.ceil(int(resource.time_s) / 60))  # invariant: pydra asks sbatch for minutes
+            if granted_s <= need_s:
+                raise ClassTimeTooShort(name, granted_s, need_s, setting)
         mem = resource.mem_bytes
         env = cuda_env() if resource.device == "cuda" and not is_service_class(name) else {}
         if mem is None and profile.substrate.kind == "local":
@@ -599,32 +606,69 @@ def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
     )
 
 
+class JobEnd:
+    """When the Slurm job this process runs in ends (`at`): None outside one, or when nothing tells."""
+
+    def __init__(self, environ: Mapping[str, str], squeue: Callable[[list[str]], str] | None = None) -> None:
+        """Read it as pydra's `allocation_end` does: from `environ`, else by `squeue`."""
+        self.environ, self.squeue = dict(environ), squeue
+        self.at: float | None = allocation_end(environ, squeue)
+
+    def again(self) -> None:
+        """Ask `squeue` for the end now, as a job can be extended; what was read stays when it does not tell."""
+        told = {k: v for k, v in self.environ.items() if k != JOB_END_VARIABLE}
+        now: float | None = allocation_end(told, self.squeue)
+        self.at = self.at if now is None else now
+
+
+@functools.lru_cache(maxsize=1)
+def _job_end(given: tuple[tuple[str, str], ...]) -> JobEnd:
+    return JobEnd(dict(given))
+
+
+def job_end() -> JobEnd:
+    """Return the end of the job this process runs in, read once in the process."""
+    return _job_end(tuple((k, os.environ[k]) for k in (JOB_END_VARIABLE, "SLURM_JOB_ID") if k in os.environ))
+
+
 class HostWorkers(LocalSubstrate):  # type: ignore[misc]  # pydra is untyped here
     """Worker processes on this host, none started once this process's Slurm job has too little time left for one."""
 
-    def __init__(
-        self, profile: ExecutionProfile, *, ends_at: float | None, clock: Callable[[], float] = time.time
-    ) -> None:
-        """Start workers under `profile`, in a job that ends at `ends_at` on `clock`; None for no end."""
+    def __init__(self, profile: ExecutionProfile, *, job: JobEnd, clock: Callable[[], float] = time.time) -> None:
+        """Start workers under `profile`, in a job that ends as `job` says, on `clock`."""
         super().__init__()
-        self.profile, self.ends_at, self.clock = profile, ends_at, clock
+        self.profile, self.job, self.clock = profile, job, clock
 
-    def too_short(self) -> AllocationTooShort | None:
-        """Return the refusal of a worker started now, None when it could take work."""
-        now, request_s = self.clock(), self.profile.timeouts.request_s
-        if self.ends_at is None or claims_fit(self.ends_at, now, self.profile.pool.quantum_s, request_s):
-            return None
-        return AllocationTooShort(self.ends_at - now, *time_needed(self.profile))
+    def too_short(self, *, again: bool = False, died: Sequence[str] = ()) -> AllocationTooShort | None:
+        """Return the refusal of a worker started now, naming the `died`; None when it could take work.
+
+        With `again` the job's end is read again before a refusal.
+        """
+        for look in range(1 + again):
+            if look:
+                self.job.again()
+            now, ends_at = self.clock(), self.job.at
+            if claims_fit(ends_at, now, self.profile.pool.quantum_s, self.profile.timeouts.request_s):
+                return None
+        assert ends_at is not None
+        return AllocationTooShort(ends_at - now, *time_needed(self.profile), died)
 
     def start(self, cls: WorkerClass, n: int) -> list[WorkerHandle]:
-        """Start up to `n` workers of `cls`; none when they could take no work."""
-        return [] if self.too_short() is not None else list(super().start(cls, n))
+        """Start up to `n` workers of `cls`, each told the job's end; none when they could take no work."""
+        if self.too_short() is not None:
+            return []
+        end = {} if self.job.at is None else {JOB_END_VARIABLE: str(self.job.at)}
+        return list(super().start(attrs.evolve(cls, env={**cls.env, **end}), n))
+
+    def gone(self) -> dict[str, str]:
+        """Return why each worker that ended did, by its token."""
+        return {h.token: h.cause for h in self.handles if h.cause is not None}
 
 
 def substrate_of(profile: ExecutionProfile) -> Substrate:
     """Return the substrate that starts the profile's workers: processes on this host, or one Slurm job each."""
     if profile.substrate.kind == "local":
-        return HostWorkers(profile, ends_at=allocation_end())
+        return HostWorkers(profile, job=job_end())
     commands = profile.substrate.commands
     timeouts = {} if commands is None else {"submit_timeout": commands.timeout_s, "squeue_timeout": commands.timeout_s}
     return SlurmSubstrate(per_user_cpu_cap=profile.substrate.qos_cpu_cap, **timeouts)
@@ -750,10 +794,43 @@ class PoolSession:
         assert self.pool.epoch is not None
         return int(self.pool.epoch)
 
-    def too_short(self) -> AllocationTooShort | None:
-        """Return why no worker is started for want of time (`HostWorkers.too_short`), None when there is time."""
+    def too_short(self, *, again: bool = False, before: Iterable[str] = ()) -> AllocationTooShort | None:
+        """Return why no worker is started for want of time (`HostWorkers.too_short`), None when there is time.
+
+        With `again` the job's end is read again first, and the workers that died in a call are named, but those
+        `before` (`gone`).
+        """
         substrate = self.pool.substrate
-        return substrate.too_short() if isinstance(substrate, HostWorkers) else None
+        if not isinstance(substrate, HostWorkers):
+            return None
+        ended = {t: why for t, why in substrate.gone().items() if t not in set(before)} if again else {}
+        died = [why for token, why in ended.items() if self.pool.pool.in_flight(token) is not None]
+        return substrate.too_short(again=again, died=died)
+
+    def gone(self) -> frozenset[str]:
+        """Return the tokens of the workers on this host that ended."""
+        substrate = self.pool.substrate
+        return frozenset(substrate.gone()) if isinstance(substrate, HostWorkers) else frozenset()
+
+    def stalled(self, quiet_s: float, no_progress_s: float, classes: tuple[str, ...], before: Iterable[str]) -> bool:
+        """Whether a run quiet for `quiet_s` reached its bound, with the pool at work for its `classes` or able to be.
+
+        The bound is `no_progress_s`, or one poll when no worker can be started for want of time in the Slurm job.
+        `before` are the workers that ended before the run (`gone`).
+
+        Raises:
+            NoProgress: the pool is not at work.
+            AllocationTooShort: nor can it start a worker, for want of time in the Slurm job.
+        """
+        short = self.too_short()
+        if quiet_s < (no_progress_s if short is None else self.profile.pool.poll_s):
+            return False
+        if not self.working(classes):
+            if short is None:
+                raise NoProgress(no_progress_s, classes)
+            if (short := self.too_short(again=True, before=before)) is not None:
+                raise short
+        return True
 
     def working(self, classes: Iterable[str]) -> bool:
         """Whether the pool is at work for `classes` since this was last asked.

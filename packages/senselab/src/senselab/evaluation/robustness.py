@@ -35,8 +35,8 @@ Status = Literal["ran", "refused", "absent", "failed", "stopped", "not_run"]
 
 `ran`: it gave an output. `refused`: it said it does not take this recording, senselab could not read the file, or the
 tool cannot run on this host or under this license policy. `absent`: it gave an absent result, or None. `stopped`: the
-time limit ended it. `not_run`: it was not tried, as it was ended before or the condition's file could not be made.
-`failed`: anything else, such as an error that does not say it is a refusal.
+time limit ended it. `not_run`: it was not tried, as it was ended before, the Slurm job had too little time left, or the
+condition's file could not be made. `failed`: anything else, such as an error that does not say it is a refusal.
 """
 
 STATUSES: tuple[Status, ...] = get_args(Status)
@@ -46,7 +46,7 @@ WORDS: Mapping[Status, tuple[str, str]] = {
     "absent": ("absent", "it says that there is no result"),
     "failed": ("failed", "it broke with an error"),
     "stopped": ("too slow", "the time limit of {time_limit_s:g} s passed"),
-    "not_run": ("not tried", "it was given up before, or the file could not be made"),
+    "not_run": ("not tried", "it was given up before, there was no time for it, or the file could not be made"),
 }
 """The word a print has for each status, and its meaning."""
 SAME = "same on 2nd run"
@@ -389,14 +389,19 @@ def _particular(answer: Answer) -> Iterator[str]:
         yield "its output is empty"
 
 
+def _not_repeated(item: CheckRow, first: Answer, second: Answer | None) -> str:
+    """Return why a recording was not run again: what kept its `second` run from being tried, else its first run."""
+    if second is not None:
+        return f"not run again: {second.reason}"
+    ended = "it breaks the tool on its own" if first.held else "it ended the tool's worker"
+    return f"not run again, as {'the time limit stopped it' if item.status == 'stopped' else ended}"
+
+
 def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: CheckSettings) -> CheckRow:
     """Return `item` with what a second run gave beside it, None for no second run."""
-    if second is None:
-        if not settings.repeat or first.none in ("refused", "not_run"):
-            return item
-        ended = "it breaks the tool on its own" if first.held else "it ended the tool's worker"
-        why = "the time limit stopped it" if item.status == "stopped" else ended
-        return replace(item, repeat_reason=f"not run again, as {why}")
+    if second is None or second.none == "not_run":
+        repeats = settings.repeat and first.none not in ("refused", "not_run")
+        return replace(item, repeat_reason=_not_repeated(item, first, second)) if repeats else item
     status, reason = _status(second, settings)
     kind = None if second.fault is None else second.fault.type
     if status != "ran" or item.status != "ran":

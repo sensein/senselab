@@ -60,7 +60,6 @@ from senselab_core.runtime.execution.executor import (
     EntryAddress,
     FaultRecord,
     JobRef,
-    NoProgress,
     PlanFragment,
     QueueHeld,
     ResultRef,
@@ -482,6 +481,7 @@ class _Driver:
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
         self.inputs = HeldInputs(store.cache_root / "inputs")
         self.no_progress_s = no_progress_s
+        self.gone = session.gone()
         registry = packaged().registry
         self.outputs = {n.id: NodeOutputs.of(registry.spec(n.task)) for n in placed.graph.nodes}
         self.hoisted = hoisted_paths(placed)
@@ -595,13 +595,10 @@ class _Driver:
             wait = self.cancel_check_s if rnd.retry_after is None else min(rnd.retry_after, self.cancel_check_s)
             if self._receive(graph, wait):
                 self.moved = time.monotonic()
-            elif self.sent:
-                short = self.session.too_short()
-                bound_s = self.no_progress_s if short is None else self.session.profile.pool.poll_s
-                if time.monotonic() - self.moved >= bound_s:
-                    if not self.session.working(self._waiting()):
-                        raise short or NoProgress(self.no_progress_s, self._waiting())
-                    self.moved = time.monotonic()
+            elif self.sent and self.session.stalled(
+                time.monotonic() - self.moved, self.no_progress_s, self._waiting(), self.gone
+            ):
+                self.moved = time.monotonic()
 
     def _waiting(self) -> tuple[str, ...]:
         """The resource classes the run's open pool jobs were placed on."""
