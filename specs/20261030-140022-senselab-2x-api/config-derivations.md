@@ -3559,8 +3559,26 @@ The companions are also in the execution context of a result (`execution-context
 `packages/senselab/tests/companion_models_test.py` refuses a commit, a digest or a URL of weights written in a worker's
 source, and a repo or revision given to a library's loader other than from init. It reads the sources each env gets and what
 a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.
-`scripts/check_offline_models.py` does: it runs each backend without a network on a cache that holds only its declared
-models, and traces the weights files that are opened.
+`scripts/check_offline_models.py` does: it runs each backend online and offline with a new home directory whose caches hold
+only its declared models, and traces the files that are opened. The online run is there because a library may try to fetch a
+file and go on without it: offline that leaves nothing behind. The home itself is new because a launched worker is given
+`HOME` and not the variables that name a library's cache, so a cache set by `TORCH_HOME` alone stayed in the old home, where
+an earlier run had already put the file.
+
+A weights file that the offline run makes too is no fetch: it was unpacked or converted from a declared model, as NeMo does
+with its `.nemo` archives. Such files are matched by name, so an online fetch of the same name would pass.
+
+Weights are not always known by their suffix: spaCy keeps them in files named `model`. So the check also lists each other
+file of `LARGE_BYTES` (100 kB) or more that is no code, library, font, certificate or package metadata. The smallest file of
+trained weights found in the packages at hand is 147 kB, `au_to_mesh_pls_v4.npz` of py-feat, which the `pyfeat` backend does
+not open (2026-12-27). The list fails nothing, as packages also hold large data that no network was trained into. A smaller
+file with an unknown suffix is not seen.
+
+`DATA` names files with a suffix of weights that a person read and found to be no model, by sha256: scikit-image's two
+`_decompositions.npy` are the structuring elements of its morphology functions.
+
+One example runs for each model, and one more for each companion that the example does not turn on; what other params load
+is not covered, and the report says so.
 
 ## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
 
