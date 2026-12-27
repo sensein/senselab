@@ -1,5 +1,6 @@
 """`video.tiles` and its backend `opencv`: the tiles of synthetic calls, the layout runs, and the declaration."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -218,11 +219,13 @@ def test_the_name_label_is_at_the_bottom_left_of_its_tile() -> None:
 
 
 @logic
-def test_faces_are_found_in_the_pixels_of_the_frame(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A face in a scaled part of the frame is given where it is in the frame."""
+def test_faces_are_found_in_the_pixels_of_the_frame(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A face in a scaled part of the frame is given where it is; the detector is the companion's file, checked."""
+    read: list[str] = []
 
     class Cascade:
-        def __init__(self, _: str) -> None:
+        def __init__(self, path: str) -> None:
+            read.append(path)
             self.shapes: list[tuple[int, ...]] = []
 
         def empty(self) -> bool:
@@ -232,14 +235,26 @@ def test_faces_are_found_in_the_pixels_of_the_frame(monkeypatch: pytest.MonkeyPa
             self.shapes.append(image.shape)
             return [(10, 20, 30, 40)]
 
+    package = tmp_path / "cv2"
+    package.mkdir()
+    (package / "w.xml").write_bytes(b"cascade")
     fake = SimpleNamespace(
-        data=SimpleNamespace(haarcascades=""),
+        __spec__=SimpleNamespace(submodule_search_locations=[str(package)]),
         CascadeClassifier=Cascade,
         INTER_AREA=0,
         resize=lambda image, size, interpolation: numpy.zeros(size[::-1], image.dtype),  # noqa: ARG005
     )
     monkeypatch.setitem(sys.modules, "cv2", fake)
-    held = opencv.HaarFaces()
+    pinned = {"source": "package", "id": "opencv==0/cv2/w.xml", "identity": hashlib.sha256(b"cascade").hexdigest()}
+    for companions, says in (
+        ({}, "opencv loads its faces from the pinned companion"),
+        ({opencv.FACES: pinned | {"identity": "0" * 64}}, "w.xml has sha256"),
+    ):
+        with pytest.raises(ValueError, match=says):
+            opencv.load({"device": "cpu", "companions": companions})
+    assert read == []
+    held = opencv.load({"device": "cpu", "companions": {opencv.FACES: pinned}}).faces
+    assert held is not None and read == [str(package / "w.xml")]
     frames = [numpy.zeros((300, 500), numpy.uint8)]
     found = held.finder({**SETTINGS["split"], "face_width": 100})(frames, (50, 60, 200, 120))
     assert found == [[(70, 100, 60, 80)]]
