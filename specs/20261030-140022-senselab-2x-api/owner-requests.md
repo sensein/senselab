@@ -156,3 +156,8 @@ be a future enhancement. the voice dataset is bids-like."
   pausing the mode with tools until long recordings with labeled events are there. The baseline does not change.
 - On usage reports: "yes" to a pull request for 1.x that turns them off by default. It is not merged without the owner,
   since a merge there makes a release.
+- On rare faults (#1035): "this seems like a corner case and rare, shouldn't an mvp park this through detection and follow
+  up if priorities require that, rather than resolve it (more generally shouldn't this be a rule everywhere)". So for the
+  first release a fault is judged by how likely it is in the driving use cases and whether it is silent. Common: fixed.
+  Rare and silent: the smallest check that refuses or warns and says what to do; the rest is an issue after the release.
+  Rare and visible: an issue. #1035 becomes a refusal; #1029, #1033 and #1034 are parked.
