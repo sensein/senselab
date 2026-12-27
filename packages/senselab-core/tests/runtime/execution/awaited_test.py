@@ -1,18 +1,20 @@
 """A group's result that rests on a value the environment did not give: `failures` names the record and the element."""
 
+import shutil
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import DROPPED, FLAGS, GATE, MAYBE, PARTS, packaged_here
+from elements_fixture import ADMITTED_LISTS, DROPPED, FLAGS, GATE, MAYBE, PARTS, SOME, packaged_here
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
 from senselab_core.runtime.execution.executor import EntryAddress
-from senselab_core.runtime.execution.results import Output, Reader, ResultSet, read_results
+from senselab_core.runtime.execution.results import Output, ResultSet, read_results
 from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.planner import Plan
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.vendor.pydra.engine.portable.layout import cdir_for
 
 pytestmark = pytest.mark.contract
 
@@ -119,22 +121,46 @@ def test_a_member_that_was_dropped_is_named(tmp_path: Path) -> None:
     assert _listed(first) == ["group 'p' was computed without element [2] of 'r1': resource-unavailable; run again"]
 
 
-def test_nothing_is_said_of_an_element_that_is_gone_from_the_store(tmp_path: Path) -> None:
-    """The group's result does not tell what it was, and it is not guessed."""
-    placed = _elements(["yes,no"])
-    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+@pytest.mark.parametrize("held", ["environment,content", "content,environment"])
+def test_one_value_with_absences_of_both_classes_is_named(tmp_path: Path, held: str) -> None:
+    """It is named for the one another run may replace, wherever that one is in the value."""
+    nodes = [task("s", SOME), task("j", ADMITTED_LISTS)]
+    edges = [edge("input.name", "s.some", "map"), edge("s.values", "j.admitted")]
+    first, _ = _runs(tmp_path, _grouped(nodes, edges, ["a", held]), tmp_path / "ready")
+    assert _listed(first) == ["group 'p' was computed without 'r1': resource-unavailable; run again"]
+
+
+def _answered(root: Path, name: str) -> Iterator[Run]:
+    """Yield the finished run of `_elements` over the one record `name`."""
+    placed = _elements([name])
+    with served(root / "pool", POOL_PROFILE) as (session, _):
         run = start(placed, session, values=bind_sources(placed))
         assert run.wait(timeout=120).done
-        results = read_results(placed, run.events(), _without_answers(run), run)
-        [(_, held)] = results.groups["site"]
-    assert isinstance(held, Output) and held.left_out == () and results.failures == []
+        yield run
 
 
-def _without_answers(run: Run) -> Reader:
-    """Return the reader of `run`'s results that finds no entry of an answer."""
+def test_the_members_that_are_wholly_absent_or_present_are_named_without_reading_them(tmp_path: Path) -> None:
+    """What the store records of their absences is enough, as their values may be large."""
+    [run] = _answered(tmp_path, f"yes,review:{tmp_path / 'ready'},unsure")
+    held: list[str] = []
 
     def read(entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
-        held = run._read(entry, identity)  # noqa: SLF001 - the run's own reader
-        return None if held is not None and "ok" in held else held
+        found = run._read(entry, identity)  # noqa: SLF001 - the run's own reader
+        held.extend(found or ())
+        return found
 
-    return read
+    results = read_results(run.plan, run.events(), read, run)
+    assert _listed(results) == ["group 'p' was computed without element [1] of 'r0': awaiting-review; run again"]
+    assert "ok" not in held
+
+
+def test_nothing_is_said_of_an_element_that_is_gone_from_the_store(tmp_path: Path) -> None:
+    """The group's result does not tell what it was, and it is not guessed."""
+    [run] = _answered(tmp_path, f"yes,review:{tmp_path / 'ready'}")
+    for event in run.events():
+        if event.node == "g" and event.entry is not None:
+            address = f"{cdir_for(event.entry.checksum)}/{event.entry.fingerprint}"
+            [stored] = Path(run.store().path).glob(f"**/{address}")
+            shutil.rmtree(stored)
+    [(_, held)] = run.results().groups["site"]
+    assert isinstance(held, Output) and held.left_out == () and run.results().failures == []

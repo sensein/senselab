@@ -12,7 +12,7 @@ refuses a node pydra found absent as a whole.
 
 from collections.abc import Iterator, Mapping
 from functools import cache
-from typing import Any, Self, get_args
+from typing import Any, NamedTuple, Self, get_args
 
 from pydantic import model_validator
 from senselab_worker.faults import ContentFault
@@ -173,6 +173,13 @@ def absences_in(outputs: object) -> Iterator[Absent]:
             pending.extend(item.values())
         elif isinstance(item, (list, tuple)):
             pending.extend(item)
+
+
+class Absences(NamedTuple):
+    """What an entry records of its absences: whether one is of the environment, and each port that is wholly one."""
+
+    environment: bool
+    ports: Mapping[str, Absent]
 
 
 def absent_read(value: PydraAbsent, producer: Producer | None, policy: IdentityPolicy) -> AbsentRead:

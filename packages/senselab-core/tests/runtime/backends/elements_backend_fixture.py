@@ -13,8 +13,8 @@ absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
 `+`-joined, after `<label>:` when a `label` is given, and fails when one is `t:veto`; `flags` gives each flag, or
 `absent:<cause>`, `+`-joined; `maybe` gives `m:<maybe>`, or for `content` and `environment` an absence of that class;
 `kept` gives `k:<kept>` or `absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a
-content absence. `step` (`<n>|<rule>`) gives a loop round's next `<n>|<rule>` on `value` and whether it is the last on
-`done` (`_step`).
+content absence, or for classes (`content,environment`) an absence of each in that order. `step` (`<n>|<rule>`) gives
+a loop round's next `<n>|<rule>` on `value` and whether it is the last on `done` (`_step`).
 """
 
 from pathlib import Path
@@ -71,7 +71,9 @@ def _absence_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
         cause = ABSENT_CAUSES.get(held)
         return {"value": f"m:{held}" if cause is None else Absent(cause_class=held, cause=cause)}
     if "some" in inputs:
-        return {"values": [f"s:{inputs['some']}", Absent(cause_class="content", cause="no-speech")]}
+        classes = [name for name in inputs["some"].split(",") if name in ABSENT_CAUSES]
+        held = [Absent.model_validate({"cause_class": c, "cause": ABSENT_CAUSES[c]}) for c in classes]
+        return {"values": held or [f"s:{inputs['some']}", Absent(cause_class="content", cause="no-speech")]}
     if "kept" in inputs:
         kept = inputs["kept"]
         return {"value": _absent(kept) if isinstance(kept, Absent) else f"k:{kept}"}

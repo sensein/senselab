@@ -27,7 +27,7 @@ from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
-from senselab_core.runtime.execution.absence import ENVIRONMENT, absences_in
+from senselab_core.runtime.execution.absence import ENVIRONMENT, Absences, absences_in
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
@@ -320,23 +320,25 @@ def _matches(pattern: Pattern, element: tuple[int, ...]) -> bool:
 class JobReader:
     """Reads the graph outputs of one record, one group or the run from the terminal event of each job."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - the run, then its two readers of the store
         self,
         graph: LeafGraph,
         events: Sequence[Event],
         read: "Reader",
         groups: Mapping[str, Sequence[Sequence[int]]],
         ids: Sequence[str],
+        absences: Callable[[EntryAddress, str], Absences | None] | None = None,
     ) -> None:
         """Read what `events` says of the jobs of `graph` over the records `ids`, grouped as `groups`.
 
-        Stored outputs are read with `read`.
+        Stored outputs are read with `read`, and what an entry records of its absences with `absences`.
         """
         self.ids = ids
         self.graph = graph
         self.axes = node_splits(graph)
         self.groups = groups
         self.read = read
+        self.absences = absences or (lambda *_: None)
         self.latest = terminal_events(events)
         self.rounds: dict[tuple[str, tuple[int, ...]], list[Event]] = {}
         for (node, element), event in sorted(self.latest.items()):
@@ -508,15 +510,22 @@ class JobReader:
         yield from ((event, port) for event in ended if event is not None)
 
     def _unmade(self, event: Event, port: str) -> Absent | None:
-        """Return the `Absent` that the job of `event` stored on `port`; None for a value, or when it is not stored.
+        """Return an `environment` absence the job of `event` stored on `port`, None when there is none or no entry.
 
-        Only the absences are kept, as the values of every element of a group may not fit in memory.
+        The value is read only where the entry records such an absence and `port` is not wholly absent, or records
+        nothing. Only the absences are kept, as the values of every element of a group may not fit in memory.
         """
         if event.entry is None or event.output is None:
             return None
         if (event.entry, port) not in self.unmade:
-            held = (self.read(event.entry, event.output) or {}).get(port)
-            self.unmade[event.entry, port] = next(absences_in(held), None)
+            noted = self.absences(event.entry, event.output)
+            held: object = None
+            if noted is not None and port in noted.ports:
+                held = noted.ports[port]
+            elif noted is None or noted.environment:
+                held = (self.read(event.entry, event.output) or {}).get(port)
+            found = (absent for absent in absences_in(held) if absent.cause_class == ENVIRONMENT)
+            self.unmade[event.entry, port] = next(found, None)
         return self.unmade[event.entry, port]
 
     def _without(self, scope: _Scope) -> Iterator[LeftOut]:
@@ -672,7 +681,8 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     A graph output is read per record, per group of its node's key or once, as its node runs.
     """
     graph, rows, grouping = placed.graph, placed.manifest.rows, placed.groups
-    reader = JobReader(graph, events, read, grouping, [row.id for row in rows])
+    ids = [row.id for row in rows]
+    reader = JobReader(graph, events, read, grouping, ids, None if run is None else run.absences)
     named: dict[_Scope, list[str]] = {}
     for name in sorted(graph.outputs):
         named.setdefault(reader.kind(split(graph.outputs[name])[0]), []).append(name)

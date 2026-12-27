@@ -8,9 +8,9 @@ one recording, and `HEAR_BUCKETED` too on a backend whose job's length picks its
 `FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding an
 absence; `HEAR_ON` reads a recording that is on the clock of another; `QUIET` gives one segment of the same samples for
 every recording, on its clock; `ECHO` gives its recording back and `FIRST` the first of its list, which `FIRST_ADMITTED`
-does while it accepts absent members; `KEPT` accepts an absent input and `ADMITTED` absent members of its list,
-`DROPPED` drops the absent members of its list and `FILLED` fills one. `STEP` is a loop round: the next value and
-whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
+does while it accepts absent members; `KEPT` accepts an absent input, `ADMITTED` absent members of its list and
+`ADMITTED_LISTS` those of a list of lists, `DROPPED` drops the absent members of its list and `FILLED` fills one.
+`STEP` is a loop round: the next value and whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
 `packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
@@ -71,6 +71,7 @@ FLAGS = _spec("flags", {"flags": "list[bool]"}, {"value": "json"}, {"flags": "ac
 MAYBE = _spec("maybe", {"maybe": "json"}, {"value": "json"})
 SOME = _spec("some", {"some": "json"}, {"values": "list[json]"})
 ADMITTED = _spec("admitted", {"admitted": "list[json]"}, {"value": "json"}, {"admitted": "accept"})
+ADMITTED_LISTS = _spec("admitted_lists", {"admitted": "list[list[json]]"}, {"value": "json"}, {"admitted": "accept"})
 ECHO = _spec("echo", {"echo": "Audio"}, {"audio": "Audio"})
 QUIET = _spec("quiet", {"quiet": "Audio"}, {"segments": "list[Audio]"})
 FIRST = _spec("first", {"first": "list[Audio]"}, {"audio": "Audio"})
@@ -93,6 +94,7 @@ TASKS = (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN,
 for _task in (
     *TASKS,
     ADMITTED,
+    ADMITTED_LISTS,
     COUNTED,
     ECHO,
     FIRST,

@@ -68,8 +68,9 @@ that failed has a fault in place of its output, and `results.failures` lists the
 computed without one of its records, or without one element of it such as a single clip, because a value could not be
 made at that time (`ComputedWithout`). Keep such a result: `results.groups` and `results.outputs` hold it like any
 other. To take the value in, start the same run again once the cause is gone; only what is missing is computed, and the
-group is computed anew if there is a value now. Not listed is a value that is missing further back: when a step before
-the group takes an absent value itself and gives a result for the recording, only the lineage says so.
+group is computed anew if there is a value now. Two cases are not listed yet, and only the lineage shows them: a step
+before the group that takes an absent value itself and gives a result for the recording, and a second step over the same
+group that takes the first one's absent result.
 
 ```python
 import csv
