@@ -9,14 +9,14 @@
         "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
         "model_revision": null,
         "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
-        "setting": "34441fa104695d15a3a90718fca32a004e896198fce9aed9a416d86553217f2c"
+        "setting": "daf0e1a9bd4312669eeb03d32424638d4bb423b523053c7289dd14d43d73626d"
     },
-    "commit": "ae85ee609618adbbd3f61f10bc02f728d75cc2e2",
+    "commit": "dbfbda4f8ca0ee8f108da7c6c237bc6c702184d3",
     "date": "2026-12-27",
     "kind": "video",
     "device": "cpu",
     "inputs": {},
-    "seconds": 8.3,
+    "seconds": 8.0,
     "tried": [
         {
             "recording": "large_frames",
