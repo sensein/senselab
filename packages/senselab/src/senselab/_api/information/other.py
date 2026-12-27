@@ -529,7 +529,7 @@ ABOUT: dict[str, About] = {
                 units=f"{_NS} on the video's clock; shares of the tile's sides and scores without a unit.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
-                columns={"opencv": "senselab.video.tasks.face_embeddings.opencv:COLUMNS"},
+                columns={"sface": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
             ),
             "embeddings": Output(
                 measures="A vector for each row of `faces`, in the same order, that tells people apart: those of one "
@@ -548,15 +548,15 @@ ABOUT: dict[str, About] = {
             "Every face found is embedded, whatever its size and turn; small, turned and blurred ones tell people "
             "apart less well. Leave them out by the columns of `faces`.",
             "By its card the detector finds faces of about 10 to 300 pixels in the reduced frames: with a tile 960 "
-            "pixels wide, a face that takes a third of its width or more can be missed. A smaller `tile_width` finds those, "
-            "and misses more small ones.",
+            "pixels wide, a face that takes a third of its width or more can be missed. A smaller `tile_width` finds "
+            "those, and misses more small ones.",
             "A face on a poster, a screen or a photograph in the room is a face.",
             "No training data are stated for the model. The authors' repository names CASIA-WebFace, VGGFace2 and "
             "MS-Celeb-1M, sets of photographs collected from the web.",
             "The face detector's card says MIT and points to training data with non-commercial terms, so its license "
-            "is taken for unclear.",
+            "counts as unclear.",
         ),
-        backends={"opencv": "The only backend: OpenCV's YuNet and SFace, on the CPU."},
+        backends={"sface": "The only backend: OpenCV's YuNet and SFace, on the CPU."},
         example=CODE_EXAMPLES["video.face_embeddings"],
     ),
     "video.facial_affect": About(

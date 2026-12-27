@@ -416,7 +416,7 @@ entries:
 - id: opencv/face_recognition_sface
   revision: 3d7082438a6e4551e840c9b2bb60b71e8da4b524
   tasks: [video.face_embeddings]
-  backends: [opencv]
+  backends: [sface]
   stacks: [opencv-face]
   default_for: [video.face_embeddings]
   license:

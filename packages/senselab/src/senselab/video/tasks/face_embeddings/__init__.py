@@ -1,1 +1,1 @@
-"""`video.face_embeddings`: the `opencv` backend."""
+"""`video.face_embeddings`: the `sface` backend."""

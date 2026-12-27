@@ -81,7 +81,7 @@ import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.face_embeddings.api
-import senselab.video.tasks.face_embeddings.opencv_backend
+import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership

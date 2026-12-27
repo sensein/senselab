@@ -284,11 +284,22 @@ video.gaze: |
 video.face_embeddings: |
   import numpy
   from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
 
   import senselab as sl
 
-  tiles = sl.video.tiles("call.mp4").outputs["tiles"]  # look at the tiles before you use them
+  # One camera, several people: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  found = sl.video.face_embeddings(video, whole).outputs
+
+  # A recorded call: a tile per camera. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   found = sl.video.face_embeddings("call.mp4", tiles).outputs
+
   faces = found["faces"]
 
   # Which faces are one person's. No `band` is known for this model: `signal.group_embeddings` says how to choose one.

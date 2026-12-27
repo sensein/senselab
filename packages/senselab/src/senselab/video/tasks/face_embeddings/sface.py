@@ -1,4 +1,4 @@
-"""Worker of backend `opencv` of `video.face_embeddings`: a row per face, and its embedding, in each tile and frame.
+"""Worker of backend `sface` of `video.face_embeddings`: a row per face, and its embedding, in each tile and frame.
 
 `load` takes the pinned SFace model in `init["model"]` and the detector YuNet, the companion `DETECTOR`, or
 `"stub": True` for the stub model and frame reader; `handle` takes the settings in
@@ -20,8 +20,8 @@ from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.faces import LARGEST, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
-WORKER_MODULE = "senselab.video.tasks.face_embeddings.opencv"
-BACKEND = "opencv"
+WORKER_MODULE = "senselab.video.tasks.face_embeddings.sface"
+BACKEND = "sface"
 MODEL_ID = "opencv/face_recognition_sface"
 MODEL_FILE = "face_recognition_sface_2021dec.onnx"
 DETECTOR = "face_detector"

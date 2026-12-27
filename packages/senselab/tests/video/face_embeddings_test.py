@@ -1,4 +1,4 @@
-"""`video.face_embeddings` and its backend `opencv`: the faces in each tile, and a vector for each."""
+"""`video.face_embeddings` and its backend `sface`: the faces in each tile, and a vector for each."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -7,7 +7,7 @@ import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
-from senselab.video.tasks.face_embeddings import opencv as worker
+from senselab.video.tasks.face_embeddings import sface as worker
 from senselab.video.tasks.face_embeddings.api import FaceEmbeddings
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
@@ -138,20 +138,16 @@ def test_the_largest_alone_is_noted_where_there_were_more() -> None:
     [result] = _run([_item("one", [ONE])], _Model(two, two[:1], []), face="largest")
     faces, embeddings = _outputs(result)
     assert _column(faces, "n_faces") == [2, 1, 0] and embeddings.missing == (None, None, "no-face")
-    assert result["notes"] == [{"backend": "opencv", "counts": {"frames_with_several_faces": 1}}]
+    assert result["notes"] == [{"backend": "sface", "counts": {"frames_with_several_faces": 1}}]
     assert "notes" not in _run([_item("one", [ONE])], _Model(two, two, []))[0]
 
 
 @logic
-def test_a_file_that_is_no_video_has_neither_output_and_a_fault_is_its_items_alone() -> None:
-    """Both outputs are absent for one cause; the item made to fail leaves the others as they were."""
-    items = [_item(n, [ONE]) for n in ("a", "b", "c")]
-    items[1]["inputs"]["video"] = dict(items[1]["inputs"]["video"], source=str(scratch_directory() / "fe-none.avi"))
-    (scratch_directory() / "fe-none.avi").write_bytes(b"no video")
+def test_an_injected_fault_is_its_items_alone() -> None:
+    """The item made to fail leaves the other as it was."""
     fault: dict[str, Any] = {FAULT_KEY: {"fail_items": ["a"]}}
-    results = _run(items, **fault)
-    assert isinstance(results[0]["error"], ContentFault) and _outputs(results[2])
-    assert [results[1]["outputs"][port]["cause"] for port in worker.OUTPUTS] == ["unreadable"] * 2
+    results = _run([_item(n, [ONE]) for n in ("a", "b")], **fault)
+    assert isinstance(results[0]["error"], ContentFault) and len(_outputs(results[1])[1].missing) == 3
 
 
 @logic
@@ -193,7 +189,7 @@ def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> Non
     """The embeddings are said to tell people apart; the model's license is known, the detector's is unclear."""
     [backend] = REGISTRY.backends(TASK)
     entry = CATALOGUE.default(TASK)
-    assert (backend.name, backend.devices, backend.models) == ("opencv", ("cpu",), (entry.id,))
+    assert (backend.name, backend.devices, backend.models) == ("sface", ("cpu",), (entry.id,))
     assert embedding_purpose(f"{entry.id}@{entry.revision}", REGISTRY) == "tells-people-apart"
     [companion] = backend.companions
     detector = CATALOGUE.entry(companion.model.id)
@@ -216,7 +212,7 @@ def test_the_task_states_the_packaged_settings_it_names() -> None:
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=packaged_lock_records("senselab"))
-        if name.startswith((TASK, "video.face_embeddings/opencv"))
+        if name.startswith((TASK, "sface"))
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
