@@ -16,7 +16,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.embedding_space import centred_space, embedding_purpose
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 
-VOICE, CONTENT, SHARED, UNDECLARED = "org/voice", "org/content", "org/shared", "org/undeclared"
+VOICE, CONTENT, SHARED, UNDECLARED, HALF = "org/voice", "org/content", "org/shared", "org/undeclared", "org/half"
 REVISION, LATER = "a" * 40, "b" * 40
 CENTRE = "c" * 64
 PEOPLE, OTHER, NOT_KNOWN = "tells-people-apart", "other", "not-known"
@@ -55,19 +55,26 @@ def _registry(*backends: BackendSpec) -> Registry:
 
 
 DECLARED = _registry(
-    _backend("content", models=(CONTENT, SHARED), embedding_purpose=OTHER),
+    _backend("content", models=(CONTENT, SHARED, HALF), embedding_purpose=OTHER),
     _backend("voice", models=(VOICE, SHARED), embedding_purpose=PEOPLE),
-    _backend("undeclared", models=(UNDECLARED, CONTENT)),
+    _backend("undeclared", models=(UNDECLARED, HALF, VOICE)),
 )
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
     ("model", "purpose"),
-    [(VOICE, PEOPLE), (CONTENT, OTHER), (SHARED, PEOPLE), (UNDECLARED, NOT_KNOWN), ("org/unlisted", NOT_KNOWN)],
+    [
+        (VOICE, PEOPLE),
+        (CONTENT, OTHER),
+        (SHARED, PEOPLE),
+        (HALF, NOT_KNOWN),
+        (UNDECLARED, NOT_KNOWN),
+        ("org/unlisted", NOT_KNOWN),
+    ],
 )
 def test_a_space_has_the_purpose_the_backends_that_list_its_model_declare(model: str, purpose: str) -> None:
-    """Of backends that differ, telling people apart wins; a model no backend declares a purpose for is not known."""
+    """Of backends that differ, telling people apart wins, then one that states nothing: `other` needs all of them."""
     assert embedding_purpose(f"{model}@{REVISION}", DECLARED) == purpose
 
 

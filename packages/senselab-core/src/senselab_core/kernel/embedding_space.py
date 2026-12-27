@@ -18,10 +18,11 @@ def centred_space(space: str, centre_digest: str) -> str:
 def embedding_purpose(space: str, registry: Registry) -> EmbeddingPurpose:
     """Return what embeddings of `space` are made for, as the backends declared in `registry` state it.
 
-    The answer is that of the backends that list the space's model, at any revision; where they differ,
-    `tells-people-apart` wins over `other`. It depends on what is installed: a space whose backend is not declared
-    here, one written by hand and one of weights from a path or a URL are `not-known`, which is to be treated as
-    `tells-people-apart`.
+    The answer is that of the backends that list the space's model, at any revision. Where they differ,
+    `tells-people-apart` wins, then `not-known`: a model is made for something `other` only when all of them state it.
+
+    It depends on what is installed: a space whose backend is not declared here, one written by hand and one of weights
+    from a path or a URL are `not-known`, which is to be treated as `tells-people-apart`.
     """
     found = _SPACE.fullmatch(space)
     if found is None:
@@ -32,5 +33,5 @@ def embedding_purpose(space: str, registry: Registry) -> EmbeddingPurpose:
         for backend in registry.backends(task.name)
         if found["model"] in backend.models
     }
-    ranked: tuple[EmbeddingPurpose, ...] = ("tells-people-apart", "other")
+    ranked: tuple[EmbeddingPurpose, ...] = ("tells-people-apart", "not-known", "other")
     return next((purpose for purpose in ranked if purpose in stated), "not-known")
