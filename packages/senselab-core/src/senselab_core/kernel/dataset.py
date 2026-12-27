@@ -6,7 +6,7 @@ identity of every input a graph binds; `InputManifest.digest` identifies it and 
 """
 
 from collections.abc import Iterator, Mapping, Sequence
-from typing import Annotated, Any, ClassVar, Literal, Protocol
+from typing import Annotated, Any, ClassVar, Final, Literal, Protocol
 
 from pydantic import (
     AfterValidator,
@@ -28,11 +28,24 @@ MANIFEST_DIGEST_TAG = "input-manifest@1"
 """The identity tag of an input manifest's canonical JSON."""
 
 IgnoredReason = Literal[
-    "outside-layout", "derivative", "symlink-out-of-root", "entity-mismatch", "caseless-collision", "unreadable"
+    "outside-layout",
+    "derivative",
+    "symlink-out-of-root",
+    "entity-mismatch",
+    "caseless-collision",
+    "unreadable",
+    "other-kind",
+    "sound-in-container",
+    "linked-folder",
 ]
-"""Why a file of a requested extension under a tree is not one of its records."""
+"""Why a file of a dataset's source is not one of its records."""
 
-DATA_LOSS: frozenset[IgnoredReason] = frozenset({"symlink-out-of-root", "unreadable", "caseless-collision"})
+CONTAINER_SOUND: Final = "sound-in-container"
+"""The reason of a file with sound that has to be taken out of a container first."""
+
+DATA_LOSS: frozenset[IgnoredReason] = frozenset(
+    {"symlink-out-of-root", "unreadable", "caseless-collision", CONTAINER_SOUND, "linked-folder"}
+)
 """The reasons a file may be data the run silently misses or misattributes; a plan refuses them unless acknowledged."""
 
 RecordId = Annotated[str, StringConstraints(min_length=1)]

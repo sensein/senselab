@@ -3773,3 +3773,28 @@ only when the caller did not ask for `output_attentions`. So it replaces the hoo
 once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
+
+## packages/senselab-core/src/senselab_core/runtime/folder.py (#811)
+
+**Content, not suffix.** Sound is what `open_audio`'s reader opens (libsndfile 1.2.2). On 3,480 files that are no sound
+(this repository, matplotlib, scikit-learn, torch, transformers, Pillow, SciPy) it opened none by mistake, and it opened
+the nine WAV files among them. Core has no video decoder, so a video is told by its first bytes. Made files with real
+encoders were told right: MP4, AVI, MPEG program and transport streams, WebM, M4A.
+
+**Suffixes** only tell a broken recording from another file: a `.wav` that does not open is `unreadable`, a `.txt` is
+`other-kind`. The first stops a plan, the second does not.
+
+**Sound in containers** has its own reason, as such a file is not broken. libsndfile has no AAC. `multimodal.demux`'s own
+code read made files with sound only: M4A from ffmpeg and from Apple's encoder, one with a cover picture, MP4, WebM and
+raw AAC, each 3 s of stereo at 48 kHz (2026-12-27, PyAV 19.1.0). That `files(kind="audio")` takes them itself is #1051.
+
+**Links.** A linked file is read, as in a DataLad or git-annex dataset. A linked folder is not entered, as it may lead
+back to a folder above it, and stops a plan, as it may hold recordings.
+
+**A pattern** is matched on the paths of the same walk, not by `glob.glob`, which enters linked folders: with two links
+back to the top it did not end in 25 s, and it says nothing of a folder it cannot read.
+
+**The log names a suffix only if it is one of sound or video:** what follows the last dot of any other name can be a
+person's name.
+
+**An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.

@@ -13,8 +13,6 @@ resamples it to 16 kHz and transcribes it. `pipeline.map` over a
 list input runs the steps once per record:
 
 ```python
-from pathlib import Path
-
 import senselab as sl
 
 pipeline = sl.Pipeline("transcribe_at_16k")
@@ -24,8 +22,7 @@ rated = pipeline.add(sl.signal.Resample(target_rate=16000), series=mono.out.chan
 asr = pipeline.add(sl.audio.SpeechToText(), audio=rated.out.series)
 pipeline.output(transcript=asr.out.transcript)
 assert not sl.validate(pipeline)
-files = sorted(Path("recordings").glob("*.wav"))
-results = sl.run(pipeline, sl.Dataset.from_records([{"id": p.stem, "inputs": {"audio": str(p)}} for p in files]))
+results = sl.run(pipeline, sl.Dataset.files("recordings"))
 ```
 
 `sl.validate(pipeline)` checks the graph, port types included, without running anything.

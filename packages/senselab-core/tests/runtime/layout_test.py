@@ -10,7 +10,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from layout_tree_fixture import make_tree, write_audio
 from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.runtime.datasets import load_dataset_profile
+from senselab_core.runtime.datasets import NoRecordings, load_dataset_profile
 from senselab_core.runtime.layout import LayoutDataset, LayoutError, layout_dataset
 from senselab_core.testing import synth_cohort
 
@@ -59,7 +59,16 @@ def test_layout_ignores_files_outside_the_layout(tmp_path: Path) -> None:
     assert isinstance(data, LayoutDataset)
     assert dict(data.ignored) == {"outside-layout": ("stray.wav",)}
     assert len(list(data.records())) == 4
-    assert len(list(layout_dataset(tmp_path / "bids", suffix="other").records())) == 0
+
+
+@pytest.mark.logic
+def test_a_layout_without_a_record_is_refused(tmp_path: Path) -> None:
+    """The error counts the files left out by reason and names `Dataset.files` for a plain folder."""
+    _touch(tmp_path, "a.wav", "day1/b.wav")
+    with pytest.raises(NoRecordings, match=r"2 outside-layout.*Dataset\.files"):
+        layout_dataset(tmp_path)
+    with pytest.raises(NoRecordings):
+        layout_dataset(make_tree(tmp_path / "bids"), suffix="other")
 
 
 def _listing(monkeypatch: pytest.MonkeyPatch, root: Path, names: list[str]) -> None:
@@ -84,9 +93,11 @@ def _listing(monkeypatch: pytest.MonkeyPatch, root: Path, names: list[str]) -> N
 )
 def test_layout_caseless_collision_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, names: list[str]) -> None:
     """Names differing only in case or Unicode form are both ignored, on any file system; neither is preferred."""
-    _listing(monkeypatch, tmp_path, names)
+    _touch(tmp_path, "sub-01/audio/sub-01_task-b_audio.wav")
+    _listing(monkeypatch, tmp_path, [*names, "sub-01_task-b_audio.wav"])
     data = layout_dataset(tmp_path)
-    assert isinstance(data, LayoutDataset) and list(data.records()) == []
+    assert isinstance(data, LayoutDataset)
+    assert [r.id for r in data.records()] == ["sub-01/audio/sub-01_task-b_audio.wav"]
     assert data.ignored["caseless-collision"] == tuple(sorted(f"sub-01/audio/{n}" for n in names))
 
 
@@ -248,6 +259,7 @@ MENU = [
 def test_a_tree_of_any_names_partitions_into_records_and_ignored(chosen: list[str]) -> None:
     """Whatever mix of well-formed and hostile names a tree holds, records and ignored paths partition its files."""
     with tempfile.TemporaryDirectory() as made:
+        chosen = sorted({*chosen, MENU[0]})
         _touch(Path(made), *chosen)
         data = layout_dataset(Path(made))
         assert isinstance(data, LayoutDataset)
@@ -285,10 +297,10 @@ def test_fullmatch_names(tmp_path: Path, name: str) -> None:
 )
 def test_filename_entity_must_equal_directory(tmp_path: Path, relative: str) -> None:
     """A name's `sub` and `ses` equal its directories' in value and in presence; otherwise the file is a mismatch."""
-    _touch(tmp_path, relative)
+    _touch(tmp_path, relative, GOOD)
     data = layout_dataset(tmp_path)
     assert isinstance(data, LayoutDataset)
-    assert list(data.records()) == [] and data.ignored["entity-mismatch"] == (relative,)
+    assert [r.id for r in data.records()] == [GOOD] and data.ignored["entity-mismatch"] == (relative,)
 
 
 @pytest.mark.contract
