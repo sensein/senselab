@@ -225,7 +225,7 @@ ABOUT: dict[str, About] = {
                 "recording, in the order of the clips. `print(results.lineage('groups', 'f1'))` lists where each value "
                 "of group `f1` came from. `absent_source` has the place, counted alike, of each value that was "
                 "absent, such as that of a recording without what is asked for, and `absent_cause` why. A recording "
-                "without any clip has no place in the list, so it is not named there.",
+                "whose turns are absent has one place; one with an empty list of turns has none.",
             )
         },
         use="Finding which embeddings are like each other, such as those of one person, and which are in no "
@@ -281,9 +281,8 @@ ABOUT: dict[str, About] = {
             "gathers turns without `over` groups within each recording.",
             "In a pipeline, a recording that fails blocks the group it is in. `results.failures` names it: take it out "
             "of the dataset and run again.",
-            "A recording without any turn does not stop its group. If it has no speech, `left_out` of the group's "
-            "result in `results.groups` names it. If its turns could not be made at that time, "
-            "`results.failures` names it too: run again to take it in.",
+            "If the turns or the embedding of one recording could not be made at that time, its whole group is absent "
+            "with that cause. Run again.",
             "Embeddings that can identify a person are identifying data, and the groups link the recordings of one "
             "person. Labels beside file names show who was where.",
         ),

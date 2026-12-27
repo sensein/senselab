@@ -438,7 +438,6 @@ class JobReader:
         A `gather` into such a node is of one list per record, which its source is split over. An absent one on a port
         that accepts it is a member of what the job read (`joined_ports`), so it is not named.
         """
-        joined = joined_ports(self.graph, node)
         key = group_key(self._splits(node))
         for edge in [] if key is None else edges_into(self.graph, node):
             source = split(edge.source)[0]
@@ -450,7 +449,7 @@ class JobReader:
                 if event is None or event.job is None or self._ended(source, _Scope(row)):
                     continue
                 absent = event.absent or self._absent_port(event, port)
-                if absent is not None and split(edge.target)[1] in joined:
+                if absent is not None and split(edge.target)[1] in joined_ports(self.graph, node):
                     continue
                 made = f"{maker}{list(event.job.element)}.{port}"
                 found = (made,) if absent is None else (absent.source or made, absent.cause_class, absent.cause)

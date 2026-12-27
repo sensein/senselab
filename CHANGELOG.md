@@ -8,7 +8,7 @@
 #### 🐛 Bug Fix
 
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
-- A group's result (2.x) says which records it was computed without, because their list, such as the turns of a recording without speech, was absent. `Output.left_out` and the lineage name each one and its cause; when another run may take the record in, `results.failures` lists it too ([#1011](https://github.com/sensein/senselab/issues/1011)).
+- A group's result (2.x) says which records it was computed without, because their list, such as the turns of a recording without speech, was absent. `Output.left_out` and the lineage name each one and its cause; when another run may take the record in, `results.failures` lists it too. A task that takes absent values itself, such as `signal.group_embeddings`, gets one at the place of that recording ([#1011](https://github.com/sensein/senselab/issues/1011)).
 
 #### 💥 Breaking Change
 

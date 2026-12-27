@@ -600,8 +600,8 @@ class _Level:
                 continue
             over = None if held is None else held.over
             if over is not None and self._joins(node, feed):
-                pair = listed_name(feed.source, feed.source_port, str(over), list(self.compiled.positions))
-                value = self.added[pair].out
+                lists = listed_name(feed.source, feed.source_port, over, list(self.compiled.positions))
+                value, pair = self.added[lists].out, lists
             else:
                 value, pair = self._read(feed, over if over is not None and self._reads_grouped(node, feed) else None)
             if pair is not None:
