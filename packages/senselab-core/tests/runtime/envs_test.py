@@ -263,24 +263,24 @@ def _interpreter(path: Path, script: str) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("script", "mode", "why"),
+    ("bad", "why"),
     [
-        (None, None, "No such file or directory"),
-        ("#!/bin/sh\nprintf 'no GLIBC\\nand more' >&2; exit 1", 0o755, "no GLIBC"),
-        ("#!/bin/sh", 0o644, "Permission denied"),
-        ("of another machine", 0o755, "Exec format error"),
+        (None, "No such file or directory"),
+        (("#!/bin/sh\nprintf 'no GLIBC\\nand more' >&2; exit 1", 0o755), "no GLIBC"),
+        (("#!/bin/sh", 0o644), "Permission denied"),
+        (("of another machine", 0o755), "Exec format error"),
     ],
     ids=["gone", "fails", "not executable", "wrong format"],
 )
 def test_an_env_whose_interpreter_does_not_run_here_is_built_again(
-    script: str | None, mode: int, why: str, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
+    bad: tuple[str, int] | None, why: str, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A restored env links to an interpreter this host may lack; one warning says which build and why, in a line."""
-    bad, lock = tmp_path / "bad", _lock(tmp_path)
-    if script is not None:
-        bad.write_text(script)
-        bad.chmod(mode)
-    first = _swap_interpreter(_ensure(tmp_path, lock, try_s=None).python, bad)
+    link, lock = tmp_path / "bad", _lock(tmp_path)
+    if bad is not None:
+        link.write_text(bad[0])
+        link.chmod(bad[1])
+    first = _swap_interpreter(_ensure(tmp_path, lock, try_s=None).python, link)
     assert _built(tmp_path, lock, TRY_S) is None
     second = _ensure(tmp_path, lock).python
     assert second != str(first)

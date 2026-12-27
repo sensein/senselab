@@ -69,25 +69,32 @@ def find_build(
             continue
         if (record.lock_sha, record.torch_index) != wanted:
             continue
-        directory = root / record.directory
-        if record.directory != path.stem:
-            unfit.append(f"the record {path.name} names {record.directory!r}, not its own build")
-        elif not directory.is_dir():
-            unfit.append(f"the build {directory} is gone")
-        elif try_s is not None and (fault := _fault(python_of(directory), try_s)) is not None:
-            unfit.append(f"the interpreter of the build {directory} does not run on this host: {fault.splitlines()[0]}")
-        else:
-            serving.append(record)
-            if try_s is not None:
-                break
+        if (why := _unfit(root, path, record, try_s)) is not None:
+            unfit.append(why)
+            continue
+        serving.append(record)
+        if try_s is not None:
+            break
     if len(serving) > 1:
         _say_untried(root, stem, tuple(record.directory for record in serving))
     return (serving[0] if serving else None), unfit
 
 
+def _unfit(root: Path, path: Path, record: EnvRecord, try_s: float | None) -> str | None:
+    """Return why the build that `record` at `path` publishes does not serve, None when it does."""
+    directory = root / record.directory
+    if record.directory != path.stem:
+        return f"the record {path.name} names {record.directory!r}, not its own build"
+    if not directory.is_dir():
+        return f"the build {directory} is gone"
+    if try_s is not None and (fault := _fault(python_of(directory), try_s)) is not None:
+        return f"the interpreter of the build {directory} does not run on this host: {fault.splitlines()[0]}"
+    return None
+
+
 @functools.cache
 def _say_untried(root: Path, stem: str, builds: tuple[str, ...]) -> None:
-    """Warn that the first of `builds` is used untried and may be of another host; once per process for the same ones."""
+    """Warn, once per process, that the first of `builds` is used untried and may be of another host."""
     logger.warning(
         "env %s has %d builds in %s and none is tried, as its workers run on other hosts: the newest, %s, is used and "
         "not %s. If a local run built it for itself, the workers may lack its interpreter: give local and cluster runs "
