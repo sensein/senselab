@@ -84,12 +84,16 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def main(label: str, network: str) -> None:
-    """Send one item through the backend `label` names, under the site profile with `network`."""
+    """Send one item through the backend `label` names, under the site profile with `network`.
+
+    An item the backend refuses for its content is answered: `mms` runs its model on it first.
+    """
     from senselab._api.packaged import PACKAGED  # noqa: PLC0415 - read by the child process alone
     from senselab_core.kernel.declare import backend_label  # noqa: PLC0415 - as above
     from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415 - as above
     from senselab_core.testing.contracts import run_first  # noqa: PLC0415 - as above
     from senselab_core.testing.workers import RealWorkers  # noqa: PLC0415 - as above
+    from senselab_worker.faults import FaultClass  # noqa: PLC0415 - as above
     from speech_fixture import speech  # noqa: PLC0415 - as above
 
     registry = PACKAGED.registry
@@ -103,7 +107,7 @@ def main(label: str, network: str) -> None:
             time.sleep(HOLD_S)
     finally:
         workers.close()
-    assert "outputs" in result, result
+    assert "outputs" in result or result["error"]["fault"] == FaultClass.CONTENT, result
 
 
 if __name__ == "__main__":

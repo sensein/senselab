@@ -2483,6 +2483,8 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
   (`launch_test.py`). What a library sends only after an answer does not show in the online run. A backend that cannot go on without
   the Hub may stop there, once it has tried: a vLLM server does, before it would report. The offline run, in which the server
   answers a request, is the one that covers it: `VLLM_NO_USAGE_STATS` is read whether or not the Hub is offline.
+- A content fault is an answer. The contract's transcript has more characters than `mms` has frames for its span, which it finds
+  after running its model.
 - The computer's own name is in the hosts file of the namespace: a vLLM server looks it up, and it is no contact.
 - MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
   `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.
