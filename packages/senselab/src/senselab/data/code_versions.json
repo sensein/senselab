@@ -107,7 +107,7 @@
         "senselab.signal.tasks.group_embeddings": "7e8a58f3398d763c69bc4d6b422f45906a9a2108b59433c5ec09a08bc43ed2aa",
         "senselab.signal.tasks.impute": "ec6be7261cf69024a97083bd206c7e518573e6f889b48f342e31329b5baf2382",
         "senselab.signal.tasks.mask_by_label": "e5d8a1e2b19320a5acf55235bb90f3c19fbf28240f66005bdcbfedb5b55bc978",
-        "senselab.signal.tasks.merge_windows": "b41e426db66430901f6108aed8887458cccc5f8d59274b29bc086ee8615edc6f",
+        "senselab.signal.tasks.merge_windows": "43a439976d5c6b8e32f65569a0153c27a92eb0bc962b610c8a98db9fb64c9a82",
         "senselab.signal.tasks.peaks": "fba2b5b6b9c3c1ff691d6421cf8b4bc1e1979f98c7dc160cb52c14bf83239a34",
         "senselab.signal.tasks.place": "194ca233c7cc09c6721b43d686297a8e1339288cf4b683b44a4689a027826849",
         "senselab.signal.tasks.qc": "292b62e9314a2363d29a2412be990fc24477f8beed69bdb4171c9da8c8ca31f6",
@@ -2074,7 +2074,7 @@
             ]
         },
         "signal.merge_windows": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.merge_windows",
                 "senselab.signal.tasks.place",
@@ -2097,7 +2097,7 @@
             ]
         },
         "signal.merge_windows/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.merge_windows",
                 "senselab.signal.tasks.place",

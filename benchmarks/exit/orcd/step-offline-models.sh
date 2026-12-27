@@ -1,9 +1,9 @@
 #!/bin/bash
-# Step offline-models (issue 868): each packaged backend answers one item with no network and a cache that holds only the
-# models it declares; a weights file it opens that none of them holds fails it (`scripts/check_offline_models.py`).
+# Step offline-models (issue 868): each packaged backend answers one item with new caches that hold only the models it
+# declares, online and with no network; a model it opens or fetches beside them fails it (`scripts/check_offline_models.py`).
 # TIER=cpu, on a CPU node: every backend that runs on the CPU, there. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the
 # orcd-remote allocation guard, run first): the backends that need a GPU. LABELS, space-separated backend labels, takes
-# some of them. The node needs `unshare` and `strace`, and the network for the first run of each backend.
+# some of them. The node needs `unshare` and `strace`, and the network for the first two runs of each backend.
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --dependency=afterok:<prepare job> --partition="$CPU_PARTITION" --cpus-per-task=16 --mem=96G --time=06:00:00 \
 #          --job-name=orcd-offline-models-cpu --output="$WORK_ROOT/orcd-offline-models-cpu-%j.out" \
@@ -13,8 +13,10 @@
 #          --time=02:30:00 --job-name=orcd-offline-models-gpu --output="$WORK_ROOT/orcd-offline-models-gpu-%j.out" \
 #          --export=ALL,TIER=gpu,ALLOC_GUARD=<guard>,SHA=<40-hex>,WORK_ROOT="$WORK_ROOT",SCRIPTS_DIR="$SCRIPTS_DIR",PROFILE_SRC="$PROFILE_SRC"[,LABELS] \
 #          step-offline-models.sh
-# Results in $WORK_ROOT/results/orcd-offline-models-<tier>-<job>/: report.json, what is wrong by backend and model; check.log.
-# PASS: the last line is one JSON verdict with "pass": true, exit 0: every backend asked for ran and nothing was wrong.
+# Results in $WORK_ROOT/results/orcd-offline-models-<tier>-<job>/: report.json, what was found by backend, model and params; check.log.
+# PASS: the last line is one JSON verdict with "pass": true, exit 0: every backend asked for ran and none failed.
+# Exit 3: none failed and one was skipped for lack of a GPU. `to_read` in the verdict is the number of large files,
+# listed at the end of the log and in the report, that a person has to look at.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 TIER="${TIER:?TIER is cpu or gpu}"
@@ -37,5 +39,6 @@ uv run --no-sync python scripts/check_offline_models.py "${ASKED[@]}" --only "$T
 STATUS=${PIPESTATUS[0]}
 PASS=true FAILED=
 [ "$STATUS" = 0 ] || PASS=false FAILED="\"a backend loads other than it declares, or did not run (exit $STATUS)\""
-printf '{"pass": %s, "failed": [%s], "checks": 1}\n' "$PASS" "$FAILED" | tee "$WORK/verdict.json"
+TO_READ=$(orcd_driver get --file "$OUT/report.json" --key to_read_count) || TO_READ=null
+printf '{"pass": %s, "failed": [%s], "checks": 1, "to_read": %s}\n' "$PASS" "$FAILED" "$TO_READ" | tee "$WORK/verdict.json"
 exit "$STATUS"

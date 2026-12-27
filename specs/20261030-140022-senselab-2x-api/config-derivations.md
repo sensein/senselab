@@ -348,6 +348,55 @@ One hour. A collection makes and removes a probe directory to read the storage c
 
 4 MiB. The most one measures file a reader takes; a larger file is malformed (quarantined by its owner, skipped by anyone else), so a group member's oversized file cannot exhaust a coordinator's memory. The largest legitimate file is one probe's observations: at most one observation per request of the derived probe budget (`probe_items(config, pool.quantum_items)`, 613 jobs on slurm and 1006 on the table profile; a request holds at least one job) of under 0.5 KiB each (429 bytes serialised with a cuda `HardwareClass`), about 0.1 MB. The bound is that times forty, headroom for a larger derived budget, longer hardware strings and a later minor's added fields, still far below a size that matters to a process's memory.
 
+## packages/senselab-core/src/senselab_core/runtime/launch.py
+
+### OPT_OUTS
+
+Read from the sources of the locked versions (2026-12-27). Each value is one the readers below take as "off".
+
+| Variable | Read by | Where | What it stops |
+|---|---|---|---|
+| `HF_HUB_DISABLE_TELEMETRY` | `huggingface-hub` 0.23.5 to 2.8.0 | `constants.py` | usage calls; what `huggingface_hub` adds of torch and the agent to the user agent (`transformers` still gives torch's version and a random id of the process, read from a request); from 1.33.0 the daily request for `/api/agent-harnesses` (`utils/_detect_agent.py`), also made when the wanted file is cached |
+| `HF_HUB_DISABLE_TELEMETRY` | `hf-xet` 1.7.0, 1.8.2 | `xet_runtime/src/utils/configuration_utils.rs` | a summary of each transfer to `/v1/telemetry`; 1.6.0 has no such code |
+| `DO_NOT_TRACK` | the same two, and `vllm` 0.31.0 and 0.32.0 | as above; `vllm/envs.py` | the same reports, should a library stop reading its own variable; vLLM takes only `1` |
+| `VLLM_NO_USAGE_STATS` | `vllm` 0.31.0, 0.32.0 | `vllm/envs.py`, `vllm/usage/usage_lib.py` | a report of the hardware and the engine's settings to `stats.vllm.ai` at the start, then one every 10 minutes; takes only `1` |
+| `PYANNOTE_METRICS_ENABLED` | `pyannote.audio` 4.0.7 | `telemetry/metrics.py:156` | the spans below; on by default (`telemetry/config.yaml`). 3.3.0 has none |
+| `OTEL_SDK_DISABLED` | `opentelemetry-sdk` 1.45.0 to 1.46.2 | `opentelemetry/sdk` | everything sent through OpenTelemetry, in six of the environments; for pyannote see below |
+| `WANDB_ERROR_REPORTING` | `wandb` 0.30.0, in the `nemo` environment | `wandb/env.py:168` | reports of its own errors; on by default |
+| `NO_ET` | `etelemetry` 0.3.1 | `client.py:65` | pydra's question whether a newer version exists; any value stops it |
+| `DISABLE_SAFETENSORS_CONVERSION` | `transformers` 4.57.6 to 5.27.1 | `modeling_utils.py` | the requests below; 4.57.6 takes only `true` |
+
+- **pyannote 4.0.7** sends spans to `https://otel.pyannote.ai/v1/traces`. Each holds its version and a random id of the
+  process (`metrics.py:40`). A loaded model adds its origin (`:63`), and a loaded pipeline its origin and name
+  (`:83-84`). Each run of a pipeline adds the recording's duration in seconds, read for the purpose (`:114`, `:130`), and
+  the number of speakers and its bounds as asked for (`:131-133`). `core/pipeline.py:587` calls it on every run, also
+  offline: `HF_HUB_OFFLINE` does not stop it. `PYANNOTE_METRICS_ENABLED=false` stops these spans. In 4.0.4,
+  which 1.x locks, it does not stop the exporter, whose thread starts at import and sends OpenTelemetry's figures about itself to the
+  same host about every 60 s (a traffic capture, #989); 4.0.7 has no such exporter. `OTEL_SDK_DISABLED=true` before the import
+  stops both. Measured on 4.0.4 on ORCD (job 34781078), idle for 130 s with `PYANNOTE_METRICS_ENABLED=false`: a lookup of
+  `otel.pyannote.ai`, and none with `OTEL_SDK_DISABLED=true` as well. So `HOLD_S` is long enough to see this timer. Measured on 4.0.7 on ORCD (job 34774522), idle for 130 s after the import: no
+  contact, whatever the variables; after `track_model_init`, `otel.pyannote.ai`, and none with either variable. A worker has no OpenTelemetry of a user's to keep.
+- **transformers**, loading weights by name from a repository with a `.bin` file and no safetensors, online, starts a thread
+  that asks the Hub about the model and posts its name, whether it is private, and the token `from_pretrained` was given
+  to `https://safetensors-convert.hf.space` (5.18.0, `safetensors_conversion.py:26-48`). senselab gives none there. Of the
+  models of the catalog, `facebook/wav2vec2-base` and `superb/wav2vec2-base-superb-er` are such. This was read in the source,
+  not seen on the wire. 4.57 ignores the variable when `use_safetensors=True` is passed; no backend passes it.
+- They win over the user's own values: they are set last, and a backend that declares one is refused. An ambient
+  `HF_HUB_DISABLE_TELEMETRY=0` would otherwise pass with the `hugging_face` family.
+- They are not in the launch digest, as `ISOLATED` is not: they change what is reported, never what is computed.
+- A pool worker loads the host backends in its own process, which pydra starts, so `worker_classes` sets the same variables
+  on each class. The user's own process is left as it is: it loads no model, and its one request, for a model's commit
+  (`revision.hub_commit`), is made with the hub client's session but not through `HfApi`, whose headers cost the request
+  for the list of agents. No parameter of `HfApi` avoids that.
+- `ultralytics`, which reports to Google Analytics and has no variable for that alone, is in no lock of 2.x (1.x uses it).
+- pydra's version check is on by default in `Submitter`. Every `Submitter` senselab makes passes `telemetry=False`, also in the user's
+  process. The two that do not are in the vendored copy: a pydra task called directly (`compose/base/task.py:256`), which no code of
+  senselab does, and `worker_job` (`workers/pool/codec.py:245`), which nothing calls. `NO_ET` covers both in a worker.
+- Not found to report: `gradio` (reports from its web apps, which only `qwen-asr`'s demo imports), `sentry-sdk` (started only by the
+  FastAPI command line), NeMo's OneLogger (a training callback), OpenTelemetry (needs an endpoint). These were searched for
+  known names of such settings and services in the 514 locked wheels that could be read. torch, TensorFlow, `opencv-contrib-python`,
+  the NVIDIA wheels and a few packages without a wheel were not; of vLLM only the two files above were read.
+
 ## packages/senselab-core/src/senselab_core/runtime/data/launch_environment.yaml
 
 ### linker
@@ -2425,20 +2474,43 @@ as scaling the upright one does. An ordinary phone video has both, shared chroma
 - Boxes within 12 pixels of the drawn ones: `inside_border` insets each edge by 1.2 % of the shorter side, 4 pixels here, so a width is 8
   less, and 4 more are left for where the edges are found.
 
+## packages/senselab/tests/contacts_fixture.py
+
+A command runs in a user, network and mount namespace of its own (`unshare`), which needs no root, under `strace -f`, which sees
+the system calls of every thread and process it starts, from any language. Nothing can leave: the only device is the
+loopback. Every IPv4 address is routed to it with the source 127.0.0.1, so that vLLM, which reads its own address from a
+datagram socket connected to 8.8.8.8, finds one that works. Name lookups go to 127.0.0.1, where nothing answers, so that the
+name can be read from the query; a lookup answered by a daemon (`nscd`) would not show, and the control test would then fail.
+
+- `-s 512`: longer than a DNS query of the longest name (255 bytes).
+- A backend runs three times: once on the network, which builds its environment and fetches its model, then isolated, offline and
+  online. The online run may name the Hub alone: hub clients before 1.33 check a cached commit again, and `transformers` looks for
+  a safetensors file beside a `.bin` one. The two cannot be told from the request for the list of agents, which has a test of its own
+  (`launch_test.py`). What a library sends only after an answer does not show in the online run. A backend that cannot go on without
+  the Hub may stop there, once it has tried: a vLLM server does, before it would report. The offline run, in which the server
+  answers a request, is the one that covers it: `VLLM_NO_USAGE_STATS` is read whether or not the Hub is offline.
+- Only an output is an answer. A worker files a ValueError of any library as a fault of the item, also one from an engine that never
+  started, so a refusal may not count. With speech, the contract's transcript lasts as long as its audio; over 0.1 s, `mms` has
+  fewer frames than the text has characters.
+- A socket connected to port 53 must be seen to send a query, or the run has a contact of its own kind (`UNREAD_LOOKUP`); a
+  second such connect on the descriptor settles the first. A process and its descriptor name the socket, so a resolver that connects on
+  one thread and sends on another gives a false alarm. `write` is not traced: it would record every file and log a process writes.
+- A backend with a server gets `OPT_OUTS` in the test's own process, which holds its client as a pool worker does. `launch` gives them to all others.
+- The computer's own name is in the hosts file of the namespace: a vLLM server looks it up, and it is no contact.
+- Run on ORCD at `8976c6d5` (jobs 34784865 to 34784869): 111 offline runs answered and were held, with no contact; online, 95 with none
+  and 16 with `huggingface.co` alone, of which the four vLLM servers stopped. The kept traces were read again with the parser that
+  settles a second connect, with the same result. `pyfeat` on the CPU did not load: the `torchcodec` wheel of its environment needs a
+  newer libstdc++ than Rocky Linux 8 has.
+- MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
+  `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.
+- `HOLD_S`, 130 s: two periods of OpenTelemetry's 60 s, and some more. Offline only, since no known timer depends on the Hub being
+  offline. vLLM's repeated report has a period of 600 s, and is not outlived; it is started by the same function as its
+  first, sent when the engine starts, which would show.
+- `OWN_ADDRESS`: `vllm/utils/network_utils.py`, `get_ip`. Connecting a datagram socket sends nothing.
+- It replaced a kernel filter for the landmark worker alone (x86_64), which could not be used where a backend needs a
+  loopback socket.
+
 ## packages/senselab/tests/video/facial_analysis_env_test.py
-
-### The connections of the landmark worker
-
-A tracker is held open for 40 s and the process stays 5 s after it closes. MediaPipe 1.1.1 sends when it closes, and its
-captured report had entries near 30 s and 40 s. The kernel kills the process at the first IPv4 or IPv6 socket any of its
-code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. The filter is in place
-before the model loads, because the check of the bundle's dtypes already imports MediaPipe. The bundle is in the hub cache by
-then, and the hub client returns a cached file of a full commit without asking for it. It does ask the Hub once a day for a
-list of agents to name in its user agent, also when the file is cached (huggingface_hub 2.7.0), unless it is offline or its
-telemetry is off, so the test sets senselab's offline variables. MediaPipe does not read them. Sockets that were open before
-the filter are not covered: by then the worker's own module, numpy and the standard library are imported, and neither
-MediaPipe nor the hub client. A second run opens one from C code toward 192.0.2.1, an address reserved for
-documentation, and must be killed: that shows the filter catches one.
 
 ### The call
 
@@ -3496,8 +3568,26 @@ The companions are also in the execution context of a result (`execution-context
 `packages/senselab/tests/companion_models_test.py` refuses a commit, a digest or a URL of weights written in a worker's
 source, and a repo or revision given to a library's loader other than from init. It reads the sources each env gets and what
 a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.
-`scripts/check_offline_models.py` does: it runs each backend without a network on a cache that holds only its declared
-models, and traces the weights files that are opened.
+`scripts/check_offline_models.py` does: it runs each backend online and offline with a new home directory whose caches hold
+only its declared models, and traces the files that are opened. The online run is there because a library may try to fetch a
+file and go on without it: offline that leaves nothing behind. The home itself is new because a launched worker is given
+`HOME` and not the variables that name a library's cache, so a cache set by `TORCH_HOME` alone stayed in the old home, where
+an earlier run had already put the file.
+
+A weights file that the offline run makes too is no fetch: it was unpacked or converted from a declared model, as NeMo does
+with its `.nemo` archives. Such files are matched by name, so an online fetch of the same name would pass.
+
+Weights are not always known by their suffix: spaCy keeps them in files named `model`. So the check also lists each other
+file of `LARGE_BYTES` (100 kB) or more that is no code, library, font, certificate or package metadata. The smallest file of
+trained weights found in the packages at hand is 147 kB, `au_to_mesh_pls_v4.npz` of py-feat, which the `pyfeat` backend does
+not open (2026-12-27). The list fails nothing, as packages also hold large data that no network was trained into. A smaller
+file with an unknown suffix is not seen.
+
+`DATA` names files with a suffix of weights that a person read and found to be no model, by sha256: scikit-image's two
+`_decompositions.npy` are the structuring elements of its morphology functions.
+
+One example runs for each model, and one more for each companion that the example does not turn on; what other params load
+is not covered, and the report says so.
 
 ## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
 

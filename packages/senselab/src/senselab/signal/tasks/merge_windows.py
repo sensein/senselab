@@ -14,7 +14,7 @@ from senselab_core.kernel.results import Events, Intervals, Timed
 from senselab_worker.faults import ContentFault
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.place import place
+from senselab.signal.tasks.place import absent_spans, place
 from senselab.signal.tasks.spans import merged
 
 WORKER_MODULE = "senselab.signal.tasks.merge_windows"
@@ -41,30 +41,33 @@ class MergeWindowsParams(TaskParams):
 
 @task(
     name="signal.merge_windows",
-    version="1",
+    version="2",
     kind="transform",
     absent={"elements": "accept"},
     like={"merged": "elements"},
+    input_forms={"elements": "senselab.signal.tasks.forms:last_absent"},
     by_position=("elements",),
 )
 class MergeWindows:
     """Join the intervals or the events found in overlapping windows into one result on the windows' clock.
 
     `elements` holds one `Intervals` or `Events` per row of `windows` (the `extents` of `signal.crop`), its times from
-    that window's start; an `Absent` element adds nothing, and with every element absent the result is the first's
-    absence. Each element is placed at its window's start (as `signal.place` places it); then the spans of each label
-    that overlap or lie at most `gap_s` apart are chained into one (an event is a span of no length, and a chain of
-    events is one event at its first time), and a chain shorter than `min_duration_s` is dropped. The result has no
+    that window's start. An `Absent` element adds nothing to `merged`, as an element that found nothing adds nothing:
+    `absent` tells them apart, as that of `signal.place` does. It holds the windows whose element is absent, each
+    labeled `<class>:<cause>` (`content:too-long`), and is empty when none is. With every element absent `merged` is the
+    first's absence. Each element is placed at its window's start (as `signal.place` places it); then the spans of each
+    label that overlap or lie at most `gap_s` apart are chained into one (an event is a span of no length, and a chain
+    of events is one event at its first time), and a chain shorter than `min_duration_s` is dropped. `merged` has no
     value columns, is ordered by time and label, and is on the elements' `time_step_ns`; elements of two kinds, on two
     steps, or events with values are refused.
     """
 
     inputs = {"elements": list[Timed], "windows": Intervals}
-    outputs = {"merged": Timed}
+    outputs = {"merged": Timed, "absent": Intervals}
     Params = MergeWindowsParams
 
 
-@series.host_backend("signal.merge_windows", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.merge_windows", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The merge in numpy, in integer ns."""
 
@@ -131,9 +134,9 @@ def _work(inputs: Mapping[str, Any], params: MergeWindowsParams) -> dict[str, An
     elements = [series.series_of(s) for s in inputs["elements"]]
     windows = series.series_of(inputs["windows"])
     gap, shortest = series.seconds_ns(params.gap_s), series.seconds_ns(params.min_duration_s)
-    return {"merged": merge(elements, windows, gap, shortest)}
+    return {"merged": merge(elements, windows, gap, shortest), "absent": absent_spans(elements, windows)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"merged": <wire form>}}` per item, or its error."""
+    """Return one `{"outputs": {"merged": <wire form>, "absent": <wire form>}}` per item, or its error."""
     return series.run_items(items, params, MergeWindowsParams, _work)
