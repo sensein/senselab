@@ -694,3 +694,4 @@ def test_a_field_added_since_the_reference_is_no_difference() -> None:
     assert par.compare(reference, outputs, THRESHOLDS) == []
     other = {**outputs, "transcript.segments[0].text": '"b"'}
     assert len(par.compare(reference, other, THRESHOLDS)) == 1
+    assert len(par.compare(outputs, {**outputs, "transcript.format": '"transcript@3.0"'}, THRESHOLDS)) == 1

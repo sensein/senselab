@@ -1,4 +1,6 @@
-"""The language of a recording from what a Whisper model detects in each of its windows; imports the standard library.
+"""The language of a recording from what a Whisper model detects in each of its windows.
+
+It imports the standard library and the worker.
 
 `detections` records what `detect_language` of a transformers Whisper model finds; `heard` makes one language of it.
 """
@@ -8,10 +10,9 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from senselab.languages import UNDETERMINED
+from senselab_worker.notes import language as language_note
 
-SURE = 0.8
-"""The probability from which the language of a window counts; its measurement is in config-derivations.md (#919)."""
+from senselab.languages import DETECTED, UNDETERMINED
 
 Window = tuple[str, float]
 """The language detected in a window and its probability among all languages."""
@@ -19,11 +20,23 @@ Window = tuple[str, float]
 
 @dataclass(frozen=True)
 class Heard:
-    """What was detected in a recording: its `language`, or `und`, the `languages` found, and the `likeliest` one."""
+    """What was detected in a recording: its `language`, or `und`, and what it rests on.
+
+    `found` holds the languages detected, the likeliest first, each with its greatest probability in a window: the one
+    of the label, or all of them when it is `und`.
+    """
 
     language: str
-    languages: tuple[str, ...]
-    likeliest: str
+    found: tuple[Window, ...]
+
+    @property
+    def likeliest(self) -> str:
+        """The language with the greatest sum of probabilities."""
+        return self.found[0][0]
+
+    def note(self, backend: str) -> dict[str, Any]:
+        """Return the note that `backend` detected the languages `found`."""
+        return language_note(backend, DETECTED, [code for code, _ in self.found], [p for _, p in self.found])
 
 
 def window_starts(total: int, window: int) -> range:
@@ -35,24 +48,24 @@ def window_starts(total: int, window: int) -> range:
     return range(0, max(total - window, 0) + step, step)
 
 
-def heard(windows: Sequence[Window]) -> Heard | None:
+def heard(windows: Sequence[Window], least: float) -> Heard | None:
     """Return the language of a recording from its `windows`, None when it has none.
 
-    A window counts when its language is `SURE`: one with little or no speech gives a language at random, mostly
-    English. When those that count differ, the recording is in more than one language (`und`). When none counts, its
-    language is the one with the greatest sum of probabilities.
+    The likeliest language is the one with the greatest sum of probabilities. The recording is said to be in it when
+    some window has it at the probability `least` or more and no window has another one at that: one with little or no
+    speech gives a language at random, at a low probability. Otherwise the language could not be told (`und`).
     """
     if not windows:
         return None
     sums: dict[str, float] = {}
+    greatest: dict[str, float] = {}
     for code, probability in windows:
         sums[code] = sums.get(code, 0.0) + probability
-    likeliest = max(sums, key=lambda code: sums[code])
-    sure = tuple(dict.fromkeys(code for code, probability in windows if probability >= SURE))
-    if len(sure) > 1:
-        return Heard(UNDETERMINED, sure, likeliest)
-    [language] = sure or (likeliest,)
-    return Heard(language, (language,), language)
+        greatest[code] = max(greatest.get(code, 0.0), probability)
+    found = tuple((code, greatest[code]) for code in sorted(sums, key=lambda code: -sums[code]))
+    if [code for code, probability in found if probability >= least] == [found[0][0]]:
+        return Heard(found[0][0], found[:1])
+    return Heard(UNDETERMINED, found)
 
 
 @contextlib.contextmanager

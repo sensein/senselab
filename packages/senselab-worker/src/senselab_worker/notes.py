@@ -26,9 +26,17 @@ def validation(
     return {**note, "spans_ns": spans} if spans else note
 
 
-def language(backend: str, language_from: str, languages: Sequence[str]) -> dict[str, Any]:
+def language(
+    backend: str, language_from: str, languages: Sequence[str], probabilities: Sequence[float] = ()
+) -> dict[str, Any]:
     """Return the note of how the language of an item came about when its call named none.
 
     `backend` detected `languages` (`language_from` is `detected`) or assumed the one they hold (`assumed`).
+    `probabilities` holds the greatest one of each detected language, when the model gives it.
     """
-    return {"backend": backend, "language_from": language_from, "languages": [str(code) for code in languages]}
+    note: dict[str, Any] = {
+        "backend": backend,
+        "language_from": language_from,
+        "languages": [str(c) for c in languages],
+    }
+    return {**note, "probabilities": [round(float(p), 4) for p in probabilities]} if probabilities else note

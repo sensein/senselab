@@ -46,8 +46,10 @@ ABOUT: dict[str, About] = {
             "disfluencies matter.",
             "Disordered, child or very slow speech is transcribed less accurately.",
             "Whisper models can produce fluent text during silence or noise; check transcripts of quiet stretches.",
-            "With no `language` the model detects it and the transcript holds it; `und` means more than one was heard, "
-            "which can be a wrong guess on a short piece. `canary-qwen` cannot detect: the run says it took English.",
+            "With no `language` the model detects it and the transcript holds it; `und` means it could not be told, or "
+            "more than one was heard. Give `language` for recordings of a few words, for children and for disordered "
+            "speech, and when a recording is cut into short pieces: one piece heard in another language makes the "
+            "joined transcript `und`. `canary-qwen` cannot detect: the run says it took English.",
         ),
         backends={
             "transformers": "Whisper large-v3 turbo, the default: many languages, runs in your own Python.",
@@ -74,7 +76,8 @@ ABOUT: dict[str, About] = {
             "The transcript must match what was said; words that were not spoken are placed anyway.",
             "Each segment is placed within its own span, so a wrong segment span gives wrong word times.",
             "With no `language` the transcript's is used, and English, which the run says, when it names none. A "
-            "transcript in more than one language, or in one the backend does not take, is refused.",
+            "transcript whose language is `und` is refused until `language` is given, and one in a language the "
+            "backend does not take always is.",
             "`pasketti-phonetic` returns the phones it hears, not the given text.",
         ),
         backends={
@@ -335,7 +338,7 @@ ABOUT: dict[str, About] = {
         use="Studying how the two people in a conversation coordinate turns.",
         limits=(
             "The models were trained on English conversations; audio in another language is projected all the same. "
-            "Audio names no language, so each run says that English was assumed.",
+            "The result records that English was assumed.",
             "Needs two channels at 16 kHz, one speaker on each; `signal.resample` changes the rate.",
             "The whole recording is read into memory, so memory grows with its length.",
             "For now no faster on a GPU than on 8 CPU cores ([#874](https://github.com/sensein/senselab/issues/874)).",

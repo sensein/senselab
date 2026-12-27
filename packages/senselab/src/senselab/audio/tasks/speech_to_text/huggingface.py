@@ -22,13 +22,13 @@ from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import FakeFaults, injected, without_fault
 from senselab_worker.faults import FaultClass, InfrastructureFault, classify
-from senselab_worker.notes import language as language_note
 from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS_FILE, LanguageProbability
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
@@ -44,7 +44,7 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model
-from senselab.languages import DETECTED, ENGLISH
+from senselab.languages import ENGLISH
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
@@ -55,7 +55,7 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 class TransformersParams(BackendParams):
-    """Backend params of `transformers`: tokens per window, window length in seconds, the pipeline batch.
+    """Backend params of `transformers`: tokens per window, window length in s, the pipeline batch, a language's bar.
 
     `batch_size` given is the pipeline's batch, in windows, unchanged; absent, every item of the request is one batch.
     """
@@ -63,6 +63,7 @@ class TransformersParams(BackendParams):
     max_new_tokens: int = Field(default=128, ge=1)
     chunk_length_s: int = Field(default=30, ge=1)
     batch_size: int | None = Field(default=None, ge=1)
+    min_language_probability: LanguageProbability
 
 
 @backend(
@@ -80,7 +81,7 @@ class TransformersParams(BackendParams):
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
     params=TransformersParams,
-    data_sources=(SLICE_SOURCE,),
+    data_sources=(SLICE_SOURCE, SETTINGS_FILE),
 )
 class Transformers:
     """The transformers ASR pipeline over the pinned catalogue model it is called with, one model per process."""
@@ -242,7 +243,11 @@ def _transcribe(
     ):
         outputs = state.pipe(inputs, **kwargs)
     given = None if task.language is None else _code(task.language)
-    detected = [None] * len(prepared) if given else _detected(state.pipe, windows, counts, len(prepared))
+    detected = (
+        [None] * len(prepared)
+        if given
+        else _detected(state.pipe, windows, counts, len(prepared), tuning.min_language_probability)
+    )
     tokenizer = getattr(state.pipe, "tokenizer", None)
     decode = None if tokenizer is None else (lambda token: str(tokenizer.decode([token])))
     results: list[dict[str, Any]] = []
@@ -258,7 +263,7 @@ def _transcribe(
             time_step_ns=state.time_step_ns,
             language=given if found is None else found.language,
         )
-        notes = {} if found is None else {"notes": [language_note("transformers", DETECTED, found.languages)]}
+        notes = {} if found is None else {"notes": [found.note("transformers")]}
         results.append({"outputs": {"transcript": wire_form(read)}, **notes})
     return results
 
@@ -295,8 +300,16 @@ def _windows(pipe: Any) -> Iterator[list[int]]:  # noqa: ANN401 - a transformers
         del pipe.preprocess
 
 
-def _detected(pipe: Any, windows: Sequence[Window], counts: Sequence[int], items: int) -> list[Heard | None]:  # noqa: ANN401 - as above
+def _detected(
+    pipe: Any,  # noqa: ANN401 - as above
+    windows: Sequence[Window],
+    counts: Sequence[int],
+    items: int,
+    least: float,
+) -> list[Heard | None]:
     """Return the language heard in each item from the `windows` of all of them, `counts` of each.
+
+    A window counts from the probability `least`.
 
     A model of English alone detects nothing and its items are English; any other model that detects none gives None.
 
@@ -306,11 +319,11 @@ def _detected(pipe: Any, windows: Sequence[Window], counts: Sequence[int], items
     if not windows:
         only = getattr(getattr(pipe.model, "generation_config", None), "is_multilingual", None) is False
         code = ENGLISH if only else getattr(pipe, "detects", None)
-        return [None if code is None else heard([(code, 1.0)])] * items
+        return [None if code is None else heard([(code, 1.0)], least)] * items
     if len(counts) != items or sum(counts) != len(windows):
         raise InfrastructureFault(f"{len(windows)} windows with a language for items of {list(counts)} windows")
     ends = list(itertools.accumulate(counts))
-    return [heard(windows[end - count : end]) for end, count in zip(ends, counts, strict=True)]
+    return [heard(windows[end - count : end], least) for end, count in zip(ends, counts, strict=True)]
 
 
 def _block(blocks: Blocks, count: int, index: int) -> dict[str, Any] | None:

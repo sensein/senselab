@@ -18,7 +18,7 @@ from senselab_core.kernel.declare import REGISTRY, Registry, TaskParams, TaskSpe
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Transcript, TranscriptNode
-from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.executor import FaultRecord, LanguageNote
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import InputsUnavailable, Run
 from senselab_core.runtime.planner import Plan
@@ -377,7 +377,7 @@ class _Unreadable:
 
 
 def _said(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [r.getMessage() for r in caplog.records if "no language was given" in r.getMessage()]
+    return [r.getMessage() for r in caplog.records if "English was assumed" in r.getMessage()]
 
 
 @pytest.mark.contract
@@ -405,6 +405,17 @@ def test_calls_in_a_loop_say_once_that_english_was_assumed(caplog: pytest.LogCap
     assert [r.language.language_from for r in results if r.language is not None] == ["assumed"] * 3
     [said] = _said(caplog)
     assert "a call of metrics.wer" in said
+
+
+@pytest.mark.logic
+def test_a_task_that_takes_no_language_does_not_warn(caplog: pytest.LogCaptureFixture) -> None:
+    """Nothing the caller gives `audio.turn_taking` could name one, so only its result says English was assumed."""
+    languages._SAID.clear()
+    note = LanguageNote(backend="maai", language_from="assumed", languages=("en",))
+    languages.warn_of_call("audio.turn_taking", note)
+    assert _said(caplog) == []
+    languages.warn_of_call("audio.align", note)
+    assert len(_said(caplog)) == 1
 
 
 @pytest.mark.logic

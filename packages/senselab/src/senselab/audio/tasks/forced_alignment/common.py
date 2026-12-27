@@ -309,11 +309,12 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
     for item in items:
         try:
             samples, clock_id = read(item, faults)
+            placeable = regions(item["inputs"]["transcript"], samples.size, rate)
             code, known = spoken(backend, language, item["inputs"]["transcript"], takes)
             found, words, notes = [], [], [] if known else [assumed_english(backend)]
             first_fault: ContentFault | None = None
             faulted = 0
-            for index, region in enumerate(regions(item["inputs"]["transcript"], samples.size, rate)):
+            for index, region in enumerate(placeable):
                 try:
                     text, placed = place(samples, region, code)
                     placed, left = confine(placed, region, kind)

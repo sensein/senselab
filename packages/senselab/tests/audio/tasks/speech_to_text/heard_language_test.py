@@ -3,31 +3,54 @@
 import importlib
 
 import pytest
-from senselab.audio.tasks.speech_to_text.heard_language import SURE, Heard, Window, detections, heard, window_starts
+from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard, window_starts
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS
 from tiny_whisper_fixture import tiny_whisper
+
+LEAST = SETTINGS["min_language_probability"]
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
     ("windows", "found"),
     [
-        ([("fr", 0.99)], Heard("fr", ("fr",), "fr")),
-        ([("fr", 0.99), ("en", 0.4), ("fr", 0.98)], Heard("fr", ("fr",), "fr")),
-        ([("en", 0.4), ("en", 0.4), ("fr", SURE)], Heard("fr", ("fr",), "fr")),
-        ([("fr", 0.99), ("en", 0.95), ("fr", 0.9)], Heard("und", ("fr", "en"), "fr")),
-        ([("en", 0.5), ("nl", 0.7), ("en", 0.4)], Heard("en", ("en",), "en")),
+        ([("fr", LEAST)], Heard("fr", (("fr", LEAST),))),
+        ([("fr", 0.98), ("en", 0.4), ("fr", 0.99)], Heard("fr", (("fr", 0.99),))),
+        ([("fr", 0.99), ("en", 0.95), ("fr", 0.9)], Heard("und", (("fr", 0.99), ("en", 0.95)))),
+        ([("cy", 0.25)], Heard("und", (("cy", 0.25),))),
+        ([("nn", 0.30), ("en", 0.28)], Heard("und", (("nn", 0.30), ("en", 0.28)))),
+        ([("en", 0.7)] * 5 + [("cy", 0.81)], Heard("und", (("en", 0.7), ("cy", 0.81)))),
     ],
-    ids=["one", "a-pause-does-not-count", "mostly-pauses", "two-languages", "none-sure"],
+    ids=["one", "a-pause-does-not-count", "two-languages", "one-unsure", "two-unsure", "sure-against-the-sum"],
 )
-def test_the_language_is_the_one_the_sure_windows_agree_on(windows: list[Window], found: Heard) -> None:
-    """Windows that disagree make it undetermined; with none sure it is the likeliest over all."""
-    assert heard(windows) == found
+def test_a_language_is_named_when_a_sure_window_has_the_likeliest_and_none_another(
+    windows: list[Window], found: Heard
+) -> None:
+    """Otherwise it could not be told, and all that was detected is kept; the likeliest has the greatest sum."""
+    result = heard(windows, LEAST)
+    assert result == found
+    assert (
+        found.likeliest
+        == max({code: sum(p for c, p in windows if c == code) for code, _ in windows}.items(), key=lambda x: x[1])[0]
+    )
+
+
+@pytest.mark.logic
+def test_the_note_of_a_detection_holds_the_probabilities() -> None:
+    """Each language has its greatest probability."""
+    found = heard([("en", 0.7), ("en", 0.6), ("cy", 0.81)], LEAST)
+    assert found is not None and found.note("b") == {
+        "backend": "b",
+        "language_from": "detected",
+        "languages": ["en", "cy"],
+        "probabilities": [0.7, 0.81],
+    }
 
 
 @pytest.mark.logic
 def test_no_window_is_no_language() -> None:
     """Nothing was detected, so nothing is said."""
-    assert heard([]) is None
+    assert heard([], LEAST) is None
 
 
 @pytest.mark.logic

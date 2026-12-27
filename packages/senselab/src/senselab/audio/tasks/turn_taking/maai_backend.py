@@ -99,6 +99,6 @@ class Maai:
     a CPU with 8 cores. The whole recording is read into memory, so memory grows with its length; the models' own state
     does not.
 
-    The models were trained on English conversations. Audio in another language is projected all the same. Audio
-    names no language, so each run says that English was assumed.
+    The models were trained on English conversations. Audio in another language is projected all the same. The
+    result records that English was assumed.
     """

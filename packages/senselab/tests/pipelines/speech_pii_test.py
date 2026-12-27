@@ -346,7 +346,7 @@ def test_the_language_the_asr_detects_is_the_one_the_words_are_aligned_in() -> N
     results = aligner_worker.handle(State(placing), items, {**nodes["align"].params, "backend_params": {}})
     assert set(placing.languages) == {"French", "German"}
     assert [r["outputs"]["transcript"]["language"] if "outputs" in r else None for r in results] == ["fr", None, "de"]
-    assert "more than one was detected in this recording; give `language=`" in str(results[1]["error"])
+    assert "this recording's could not be told" in str(results[1]["error"])
 
 
 @pytest.mark.logic

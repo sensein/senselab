@@ -244,7 +244,7 @@
             "rdfs:range": {
                 "@id": "rdf:JSON"
             },
-            "rdfs:comment": "How the language of the activity's item came about when its call named none: the backend, whether it was detected or assumed, and the languages."
+            "rdfs:comment": "How the language of the activity's item came about when its call named none: the backend, whether it was detected or assumed, the languages, and the greatest probability of each when the backend gives it."
         },
         {
             "@id": "senselab:nodeId",

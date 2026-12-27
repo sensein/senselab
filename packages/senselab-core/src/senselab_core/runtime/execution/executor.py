@@ -154,13 +154,28 @@ class Validation(Frozen):
 class LanguageNote(Frozen):
     """How the language of a job's item came about when its call named none: `detected` by a model, or `assumed`.
 
-    `languages` holds the ISO 639 codes a model detected, more than one when the parts of a recording differ, or the
-    one that was assumed. `backend` is who detected or assumed it.
+    `languages` holds the ISO 639 codes a model detected, more than one when its language could not be told, or the
+    one that was assumed. `probabilities` holds the greatest one each was detected at in a part of the recording; it is
+    serialized only when the backend gives them. `backend` is who detected or assumed the language.
     """
 
     backend: NonEmptyStr
     language_from: Literal["detected", "assumed"]
     languages: Annotated[tuple[NonEmptyStr, ...], Field(min_length=1)]
+    probabilities: tuple[Annotated[float, Field(ge=0, le=1)], ...] = ()
+
+    @model_validator(mode="after")
+    def _one_probability_each(self) -> "LanguageNote":
+        if self.probabilities and len(self.probabilities) != len(self.languages):
+            raise ValueError(f"{len(self.languages)} languages have {len(self.probabilities)} probabilities")
+        return self
+
+    @model_serializer(mode="wrap")
+    def _omit_no_probabilities(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not data.get("probabilities"):
+            data.pop("probabilities", None)
+        return data
 
 
 NOTE: TypeAdapter[Unplaced | EncodeMode | Validation | LanguageNote] = TypeAdapter(

@@ -21,7 +21,7 @@ def test_english_passes_the_unknown_is_noted_and_another_language_is_refused() -
     assert english_only("b", "en", "the list", "give another") == []
     assert english_only("b", None, "the list", "give another") == [note]
     assert english_only("b", "und", "the list", "give another") == [note]
-    with pytest.raises(ContentFault, match="the list is for English, and the transcript is in language 'fr'; give an"):
+    with pytest.raises(ContentFault, match="in language 'fr'; give another, or give `language=` to the speech recog"):
         english_only("b", "fr", "the list", "give another")
 
 
@@ -31,6 +31,16 @@ def test_the_language_is_read_from_a_value_and_from_its_wire_form(language: str 
     """Workers read wire forms and transforms read values."""
     value: Any = Transcript(segments=(), language=language)
     assert language_of(value) == language_of(wire_form(value)) == language
+
+
+@pytest.mark.logic
+def test_a_three_letter_code_is_held_as_the_two_letter_one() -> None:
+    """`eng` is English to every later step; a language without a two-letter code keeps its own, and `und` stays."""
+    held = {code: Transcript(segments=(), language=code).language for code in ("eng", "ger", "deu", "en", "yue", "und")}
+    assert held == {"eng": "en", "ger": "de", "deu": "de", "en": "en", "yue": "yue", "und": "und"}
+    for name in ("audio.speech_to_text", "audio.align"):
+        params = REGISTRY.spec(name).params
+        assert [params(language=x).language for x in ("eng", "english", None)] == ["en", "english", None]  # type: ignore[call-arg, attr-defined]
 
 
 TAKES_LANGUAGE = [b for name in ("audio.speech_to_text", "audio.align") for b in REGISTRY.backends(name)]

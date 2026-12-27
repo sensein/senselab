@@ -362,9 +362,10 @@ def _current(path: Path, fmt: str) -> dict[str, Any]:
     return raw
 
 
-def _major(tag: object) -> str:
-    """Return `<type>@<major>` of a format leaf: a field added since gives the outputs a later minor."""
-    return str(tag).strip('"').split(".", 1)[0]
+def _later_minor(tag: object, than: object) -> bool:
+    """Whether the format leaf `tag` is `than` or a later minor of it: a field added since gives the outputs one."""
+    (major, minor), (held, least) = (str(t).strip('"').partition(".")[::2] for t in (tag, than))
+    return major == held and minor.isdigit() and least.isdigit() and int(minor) >= int(least)
 
 
 def compare(expected: Mapping[str, Value], actual: Mapping[str, Value], thresholds: Thresholds) -> list[str]:
@@ -375,7 +376,7 @@ def compare(expected: Mapping[str, Value], actual: Mapping[str, Value], threshol
     """
     held = {index_free(p) for p in expected}
     given = {p: v for p, v in actual.items() if index_free(p) in held}
-    tags = {p: v for p, v in given.items() if p.endswith(".format") and _major(v) == _major(expected.get(p))}
+    tags = {p: v for p, v in given.items() if p.endswith(".format") and _later_minor(v, expected.get(p))}
     found = compare_fields({**expected, **tags}, given, thresholds)
     return [f"{d.path}: {d.detail} ({d.rule}{f' {d.threshold}' if d.threshold else ''})" for d in found.differences]
 

@@ -24,7 +24,6 @@ from typing import Any, Literal, get_args
 
 import numpy
 from senselab_worker.fake import injected
-from senselab_worker.notes import language as language_note
 from senselab_worker.precision import check_module, check_precision
 from senselab_worker.units import NS_PER_S
 
@@ -43,7 +42,7 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model, mono_samples
-from senselab.languages import DETECTED, ENGLISH
+from senselab.languages import ENGLISH
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.crisperwhisper"
 MODEL_ID = "nyralabs/CrisperWhisper2.0_turbo"
@@ -85,9 +84,9 @@ class StubModel:
 
     time_step_ns = time_step_ns(CHUNK_LENGTH_S, MAX_SOURCE_POSITIONS)
 
-    def detect(self, samples: numpy.ndarray) -> Heard:  # noqa: ARG002 - the library's arguments
+    def detect(self, samples: numpy.ndarray, least: float | None) -> Heard:  # noqa: ARG002 - the library's arguments
         """Return English, whatever `samples` holds."""
-        return Heard(ENGLISH, (ENGLISH,), ENGLISH)
+        return Heard(ENGLISH, ((ENGLISH, 1.0),))
 
     def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
         """Return three words spaced over `samples`; `language`, `max_new_tokens` and `confidence` are unused."""
@@ -127,8 +126,9 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
-    A recording in more than one language is decoded in the likeliest. `params` holds the task's `language` and
-    `timestamps` and `backend_params` (`engine`, `max_new_tokens`, `confidence`).
+    One whose language could not be told is decoded in the likeliest. `params` holds the task's `language` and
+    `timestamps` and `backend_params` (`engine`, `max_new_tokens`, `confidence`,
+    `min_language_probability`).
 
     Raises:
         ValueError: on an unknown engine or backend param, or an unknown `timestamps` level.
@@ -146,7 +146,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     for item in items:
         try:
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "crisperwhisper", MIN_INPUT_NS)
-            found = engine.detect(samples) if language is None else None
+            found = engine.detect(samples, tuning["min_language_probability"]) if language is None else None
             decode_in = language if found is None else found.likeliest
             decoded = engine.transcribe(samples, decode_in, tuning["max_new_tokens"], tuning["confidence"])
             duration_ns = round(samples.size / EXPECTED_RATE * NS_PER_S)
@@ -163,7 +163,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     "engine_build_s": engine_build_s,
                     "encode_reused": decoded.encode_reused,
                 }
-            notes = {} if found is None else {"notes": [language_note("crisperwhisper", DETECTED, found.languages)]}
+            notes = {} if found is None else {"notes": [found.note("crisperwhisper")]}
             results.append({"outputs": outputs, **notes})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
@@ -171,11 +171,12 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
-    known = ["confidence", "engine", "max_new_tokens"]
+    known = ["confidence", "engine", "max_new_tokens", "min_language_probability"]
     unknown = sorted(set(given) - set(known))
     if unknown:
         raise ValueError(f"unknown backend params {unknown}; known: {known}")
-    tuning = {"engine": DEFAULT_ENGINE, "max_new_tokens": MAX_NEW_TOKENS, "confidence": True} | dict(given)
+    defaults = {"engine": DEFAULT_ENGINE, "max_new_tokens": MAX_NEW_TOKENS, "confidence": True}
+    tuning = defaults | {"min_language_probability": None} | dict(given)
     if tuning["engine"] not in ENGINES:
         raise ValueError(f"engine is one of {list(ENGINES)}, got {tuning['engine']!r}")
     return tuning
@@ -252,8 +253,14 @@ class Library:
             check_module(built, dtype, str(model["id"]))
             drop_encoder_attentions(built)
 
-    def detect(self, samples: numpy.ndarray) -> Heard:
-        """Return the language the model hears in `samples`, which the library itself takes for English."""
+    def detect(self, samples: numpy.ndarray, least: float | None) -> Heard:
+        """Return the language the model hears in `samples`, where a window counts from the probability `least`.
+
+        Raises:
+            ValueError: `least` was not given.
+        """
+        if least is None:
+            raise ValueError("detecting a language needs the backend param min_language_probability")
         engine = self.model._engine
         window = CHUNK_LENGTH_S * EXPECTED_RATE
         cuts = (engine.extract_features(samples[at : at + window]) for at in window_starts(samples.size, window))
@@ -263,7 +270,7 @@ class Library:
             with detections(engine.model) as windows:
                 for features in cuts:
                     engine.model.detect_language(input_features=features)
-        found = heard(windows)
+        found = heard(windows, least)
         assert found is not None  # noqa: S101 - any audio has a window
         return found
 

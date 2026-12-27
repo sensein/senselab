@@ -6,6 +6,7 @@ from typing import Annotated, Any, ClassVar, Protocol, runtime_checkable
 
 import numpy
 from pydantic import (
+    AfterValidator,
     BeforeValidator,
     Field,
     SerializerFunctionWrapHandler,
@@ -31,6 +32,7 @@ from senselab_core.kernel._base import (
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.identity import TextIdentity
+from senselab_core.kernel.languages import short_code
 from senselab_core.kernel.signals import PlainText, Text
 from senselab_core.kernel.time import Span, TimeStep
 
@@ -363,8 +365,8 @@ class TranscriptNode(Frozen):
 
 UNDETERMINED = "und"
 """The ISO 639 code of a transcript in more than one language, or in one that could not be told."""
-LanguageCode = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}$")]
-"""An ISO 639 code of a language: two letters (639-1), or three for a language without one."""
+LanguageCode = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}$"), AfterValidator(short_code)]
+"""An ISO 639 code of a language: two letters (639-1), or three for a language without one. `eng` is held as `en`."""
 
 
 class Transcript(Formatted):
@@ -377,7 +379,8 @@ class Transcript(Formatted):
     with no span may declare neither.
 
     `language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in
-    more than one, and None when nobody said. One without a language is written as `transcript@3.0`, without the field.
+    more than one or could not be told, and None when nobody said. One without a language is written as
+    `transcript@3.0`, without the field.
     """
 
     format: FormatTag = "transcript@3.1"

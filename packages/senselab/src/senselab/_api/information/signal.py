@@ -117,6 +117,8 @@ ABOUT: dict[str, About] = {
         use="Analyzing pieces separately and reporting times in the whole recording.",
         limits=(
             "Takes the `extents` of `signal.crop`, in order.",
+            "Transcripts whose languages differ join to one whose language is `und`, which `audio.align` refuses. A "
+            "short clip is easily heard in a wrong language, so give `language` to `audio.speech_to_text`.",
             "A clip without a result adds nothing to `placed`; read `absent` to tell it from a clip where nothing "
             "was found.",
         ),

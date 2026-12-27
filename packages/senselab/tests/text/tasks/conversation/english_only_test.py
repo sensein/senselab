@@ -121,7 +121,10 @@ def test_the_agreement_of_two_recognizers_with_the_packaged_filler_words_is_for_
 
     assert "notes" not in result("en", "en") and "notes" not in result("en", None)
     assert len(_assumed(result(None, None))) == 1
-    assert "filler_words" in str(result("en", "fr")["error"])
+    assert len(_assumed(result("en", "cy"))) == 1 and len(_assumed(result("cy", "en"))) == 1
+    for named in (("fr", "fr"), ("fr", None), ("und", "fr")):
+        refusal = str(result(*named)["error"])
+        assert "filler_words" in refusal and "`language=`" in refusal
     assert AsrAgreementParams().filler_words
     fitted = result("fr", "fr", filler_words=[])
     assert "outputs" in fitted and "notes" not in fitted

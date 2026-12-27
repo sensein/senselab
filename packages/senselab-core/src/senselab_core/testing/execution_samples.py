@@ -509,10 +509,17 @@ def register_ending_samples(register: Register) -> None:
     register(
         LanguageNote,
         lambda: [
-            LanguageNote(backend="transformers", language_from="detected", languages=("fr", "en")),
+            LanguageNote(
+                backend="transformers", language_from="detected", languages=("fr", "en"), probabilities=(0.97, 0.91)
+            ),
             LanguageNote(backend="mms", language_from="assumed", languages=("en",)),
         ],
-        invalid_updates=[{"backend": ""}, {"language_from": "guessed"}, {"languages": ()}],
+        invalid_updates=[
+            {"backend": ""},
+            {"language_from": "guessed"},
+            {"languages": ()},
+            {"probabilities": (0.5, 1.5)},
+        ],
     )
     register(
         EncodeMode,

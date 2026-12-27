@@ -691,21 +691,21 @@ def test_the_windows_of_a_batch_are_given_back_to_their_recordings() -> None:
         pipe.run(4000, 1600, 3200)
     assert counts == [3, 1, 2] and "preprocess" not in vars(pipe)
     windows = [("fr", 0.99), ("en", 0.3), ("fr", 0.98), ("de", 0.9), ("en", 0.95), ("fr", 0.95)]
-    found = hf._detected(pipe, windows, counts, 3)
+    found = hf._detected(pipe, windows, counts, 3, 0.8)
     assert [h.language for h in found if h is not None] == ["fr", "de", "und"]
-    assert found[2] is not None and found[2].languages == ("en", "fr")
+    assert found[2] is not None and [code for code, _ in found[2].found] == ["en", "fr"]
     with pytest.raises(InfrastructureFault, match="5 windows with a language"):
-        hf._detected(pipe, windows[:5], counts, 3)
+        hf._detected(pipe, windows[:5], counts, 3, 0.8)
 
 
 @pytest.mark.logic
 def test_a_model_that_detects_no_language_leaves_it_out_unless_it_knows_only_english() -> None:
     """`is_multilingual` false is an English model; anything else that detected nothing says nothing."""
     only = SimpleNamespace(model=SimpleNamespace(generation_config=SimpleNamespace(is_multilingual=False)))
-    [english] = hf._detected(only, [], [1], 1)
+    [english] = hf._detected(only, [], [1], 1, 0.8)
     assert english is not None and english.language == "en"
     unknown = SimpleNamespace(model=SimpleNamespace(generation_config=SimpleNamespace(is_multilingual=True)))
-    assert hf._detected(unknown, [], [1], 1) == [None]
+    assert hf._detected(unknown, [], [1], 1, 0.8) == [None]
 
 
 @pytest.mark.logic

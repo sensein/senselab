@@ -8,6 +8,7 @@ import numpy
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from senselab.audio.tasks.forced_alignment import mms
 from senselab.audio.tasks.forced_alignment.common import (
     MARGIN_SAMPLES,
     NOISE_RMS,
@@ -440,14 +441,24 @@ def test_an_item_is_aligned_in_the_language_given_else_in_its_transcripts(
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("held", ["und", "ja"])
+def test_a_transcript_with_no_text_is_refused_for_that_and_not_for_its_language(held: str) -> None:
+    """A recording without speech has nothing to align, whatever language was heard in it."""
+    item = fx.item("a", fx.tone())
+    item["inputs"]["transcript"] = {**fx.transcript(), "format": "transcript@3.1", "language": held}
+    [result] = mms.handle(mms.load({"stub": True}), [item], {"language": None})
+    assert "no segment to place" in str(result["error"])
+
+
+@pytest.mark.logic
 @pytest.mark.parametrize(
     ("given", "held", "says"),
     [
-        (None, "und", "more than one was detected in this recording; give `language=`"),
+        (None, "und", "this recording's could not be told: the speech recognition was not sure of one, or heard"),
         (None, "ja", "takes language ['en', 'fr'], and the transcript is in 'ja'"),
         ("en", "fr", "was given language='en', and the transcript is in language 'fr'"),
     ],
-    ids=["mixed", "not-taken", "contradicted"],
+    ids=["undetermined", "not-taken", "contradicted"],
 )
 def test_an_item_that_would_be_aligned_in_a_wrong_language_is_refused(given: str | None, held: str, says: str) -> None:
     """The fault is the item's own, and nothing is placed."""
