@@ -298,7 +298,7 @@ def _session(settings: CheckSettings, store: Path) -> Session:
     """
     current = session()
     profile = current.execution or (current.pool.profile if current.pool is not None else ExecutionProfile.load())
-    faults, pool, lease = profile.faults, profile.pool, profile.lease
+    faults, pool = profile.faults, profile.pool
     replaced = min(faults.infrastructure_replacements, SETTINGS["replacements"])
     changed: dict[str, Frozen] = {
         "timeouts": profile.timeouts.model_copy(update={"request_s": settings.time_limit_s}),
@@ -306,9 +306,7 @@ def _session(settings: CheckSettings, store: Path) -> Session:
     }
     if profile.substrate.kind == "local":
         grace = min(pool.timeout_grace_s or math.inf, SETTINGS["timeout_grace_s"])
-        stale = min(lease.stale_after_s, SETTINGS["lease_stale_s"])
         changed["pool"] = pool.model_copy(update={"timeout_grace_s": grace})
-        changed["lease"] = lease.model_copy(update={"stale_after_s": stale})
     return replace(current, execution=profile.model_copy(update=changed), pool=None, store=store)
 
 

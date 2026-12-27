@@ -29,6 +29,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.execution.workers import companions_init
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.models import WEIGHTS
 from senselab_core.testing.contracts import contract_cases
@@ -43,6 +44,8 @@ MEASURES = ("p_now", "p_future", "vad", "p_bc")
 SHARES_ATOL = 1e-3
 """How far from 1 the two speakers' shares of a projection may sum."""
 MODEL = {"source": "hf", "id": worker.MODEL_ID, "identity": "a" * 40}
+COMPANIONS = companions_init(REGISTRY.backends("audio.turn_taking")[0])["companions"]
+BACKCHANNEL, ENCODER = (COMPANIONS[role] for role in (worker.BACKCHANNEL_MODEL, worker.ENCODER))
 
 
 def _audio(samples: int, names: tuple[str, ...] = ("ann", "bob"), rate: int = RATE, seed: int = 0) -> Audio:
@@ -307,10 +310,9 @@ def test_the_encoder_is_downloaded_by_the_hub_s_client_and_an_http_error_raises(
 
 def _staged(home: Path) -> dict[str, str]:
     """Lay out a hub cache under `home` that holds every checkpoint at its pin, and return each one's path."""
-    backchannel = worker.BACKCHANNEL_MODEL
     pins = [(file, MODEL["id"], MODEL["identity"]) for file in worker.VAP_FILES.values()]
     paths = {}
-    for file, repo, revision in [*pins, (worker.BACKCHANNEL_FILE, backchannel["id"], backchannel["identity"])]:
+    for file, repo, revision in [*pins, (worker.BACKCHANNEL_FILE, BACKCHANNEL["id"], BACKCHANNEL["identity"])]:
         path = home / "hub" / f"models--{repo.replace('/', '--')}" / "snapshots" / revision / file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(BODY)
@@ -318,11 +320,12 @@ def _staged(home: Path) -> dict[str, str]:
     return paths
 
 
+STAGED = (MODEL, BACKCHANNEL, ENCODER)
 STAGING = """
 import json, sys
 from senselab.audio.tasks.turn_taking import maai
 assert "huggingface_hub" not in sys.modules
-maai.staged(json.loads(sys.argv[1]))
+maai.staged(*json.loads(sys.argv[1]))
 """
 
 
@@ -337,10 +340,14 @@ def test_staging_offline_with_the_real_hub_in_a_fresh_process_names_the_missing_
         Path(paths[missing]).unlink()
     environment = {**os.environ, "HF_HOME": str(tmp_path), "HF_HUB_CACHE": str(tmp_path / "hub"), "HF_HUB_OFFLINE": "1"}
     done = subprocess.run(  # noqa: S603 - this interpreter and the text above
-        [sys.executable, "-c", STAGING, json.dumps(MODEL)], env=environment, capture_output=True, text=True, check=False
+        [sys.executable, "-c", STAGING, json.dumps(STAGED)],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     error = done.stderr.strip().splitlines()[-1]
-    encoder = f"FileNotFoundError: {worker.ENCODER['url']} is not staged"
+    encoder = f"FileNotFoundError: {ENCODER['id']} is not staged"
     assert error.startswith(encoder) if missing is None else "LocalEntryNotFoundError" in done.stderr, done.stderr
 
 
@@ -365,12 +372,12 @@ def test_each_model_is_built_once_from_its_staged_files_with_the_hub_closed(
     monkeypatch.setattr(constants, "HF_HOME", str(tmp_path))
     monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
     monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False)
-    encoder = tmp_path / "senselab" / f"{worker.ENCODER['sha256']}.pt"
+    encoder = tmp_path / "senselab" / f"{ENCODER['identity']}.pt"
     encoder.parent.mkdir()
     encoder.write_bytes(BODY)
-    digest = SimpleNamespace(hexdigest=lambda: worker.ENCODER["sha256"])
+    digest = SimpleNamespace(hexdigest=lambda: ENCODER["identity"])
     monkeypatch.setattr(hashlib, "file_digest", lambda file, name: digest)
-    models = worker.Models(*worker.staged(MODEL), "cpu", "float32")
+    models = worker.Models(*worker.staged(*STAGED), "cpu", "float32")
     first = models.build("vap", "multi-condition")
     assert models.build("vap", "multi-condition") is first
     models.build("vap", "standard")
@@ -524,8 +531,8 @@ def test_a_failed_pass_fails_its_item_and_the_next_item_is_projected(tmp_path: P
 
 @pytest.mark.logic
 def test_the_encoder_is_the_one_the_packaged_weights_pin() -> None:
-    """The worker cannot read the package's list, so its digest is held to it here."""
-    assert worker.ENCODER["sha256"] == WEIGHTS["maai-cpc"]
+    """The declared digest is that of the list of weights fetched for every env."""
+    assert ENCODER["identity"] == WEIGHTS["maai-cpc"]
 
 
 @pytest.mark.logic
@@ -612,9 +619,9 @@ def test_backend_serves_the_vap_model_and_every_pinned_model_is_in_the_catalogue
     assert backend.env.kind == "isolated" and backend.env.name == "maai" and backend.min_input_ns == FRAME_NS
     entry = CATALOGUE.entry(worker.MODEL_ID)
     assert CATALOGUE.default("audio.turn_taking").id == worker.MODEL_ID and list(entry.stacks) == [backend.stack]
-    auxiliary = CATALOGUE.entry(worker.BACKCHANNEL_MODEL["id"])
-    assert auxiliary.revision == worker.BACKCHANNEL_MODEL["identity"] and auxiliary.tasks == ()
-    assert {entry.license.commercial_use, auxiliary.license.commercial_use} == {"unknown"}
+    auxiliary, encoder = (CATALOGUE.entry(m["id"]) for m in (BACKCHANNEL, ENCODER))
+    assert auxiliary.tasks == encoder.tasks == ()
+    assert [e.license.commercial_use for e in (entry, auxiliary, encoder)] == ["yes", "yes", "unknown"]
     assert not entry.license.gated and not auxiliary.license.gated
 
 

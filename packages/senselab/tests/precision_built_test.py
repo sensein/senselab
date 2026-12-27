@@ -87,8 +87,12 @@ def _init(dtype: str) -> dict[str, Any]:
     return {"model": MODEL, "device": "cpu", "dtype": dtype}
 
 
+def _qwen(dtype: str) -> None:
+    qwen_asr.load(_init(dtype) | {"companions": {qwen_asr.ALIGNER: MODEL}})
+
+
 def _aligner(dtype: str) -> None:
-    state: Any = SimpleNamespace(device="cpu", dtype=dtype, asr=SimpleNamespace(forced_aligner=None))
+    state: Any = SimpleNamespace(device="cpu", dtype=dtype, _aligner=MODEL, asr=SimpleNamespace(forced_aligner=None))
     qwen_asr.Library.aligner(state)
 
 
@@ -96,7 +100,7 @@ BUILDS: dict[str, Callable[[str], object]] = {
     "whisper": lambda dtype: huggingface.load(_init(dtype)),
     "crisperwhisper ct2": lambda dtype: crisperwhisper.Library(MODEL, "cpu", dtype, "ct2"),
     "crisperwhisper transformers": lambda dtype: crisperwhisper.Library(MODEL, "cpu", dtype, "transformers"),
-    "qwen-asr": lambda dtype: qwen_asr.load(_init(dtype)),
+    "qwen-asr": _qwen,
     "qwen-asr aligner": _aligner,
     "pii transformers": lambda dtype: pii.load(_init(dtype)),
 }
