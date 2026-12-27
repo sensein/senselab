@@ -3348,4 +3348,4 @@ pixels for the model. A picture that could not be read is `unreadable`, and a tu
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (rows of embeddings)
 
 `embedding-rows@1` compares its `vectors` within `embedding`, as the `vector` of `embedding@1`, and `missing` and `space`
-exactly. It holds content when a vector has a number. `source` and `row` of `embedding-groups@2` are places and are exact.
+exactly. It holds content when a vector has a number. `source`, `row` and `absent_source` of `embedding-groups@2` are places and are exact, as is `absent_cause`.

@@ -11,9 +11,11 @@ import pytest
 from senselab._api.call import ApiError
 from senselab._api.describe import describe
 from senselab.signal.tasks import group_embeddings as ge
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import contract_cases
@@ -27,6 +29,7 @@ CASES = pytest.mark.parametrize(
     "case", GOLDEN["cases"], ids=lambda c: f"seed {c['seed']}, smallest {c['min_group_fraction']}"
 )
 BAND = [0.4, 0.6]
+ABSENT = Absent(cause_class="content", cause="unreadable")
 
 
 def _vectors(seed: int, sizes: list[int], spread: float) -> numpy.ndarray:
@@ -48,7 +51,7 @@ def _at(*degrees: float) -> list[Embedding]:
     return _embeddings(numpy.column_stack([numpy.cos(a), numpy.sin(a)]))
 
 
-def _group(embeddings: Sequence[Embedded], **params: object) -> EmbeddingGroups:
+def _group(embeddings: Sequence[Embedded | Absent], **params: object) -> EmbeddingGroups:
     given = {"band": BAND, "min_group_fraction": 0.0, **params}
     return ge.group(embeddings, ge.GroupEmbeddingsParams.model_validate(given))
 
@@ -377,10 +380,55 @@ def test_values_without_any_embedding_are_refused_with_their_causes() -> None:
 @pytest.mark.logic
 def test_a_row_that_does_not_fit_is_refused_with_its_value_and_row() -> None:
     """A vector without a direction is named by both, and a value of another space by its place in the list."""
-    with pytest.raises(ContentFault, match="embedding 1, row 2"):
-        _group([*_at(0), _matrix("no-face", *_at(1), *_embeddings([[0, 0]]))])
+    with pytest.raises(ContentFault, match="embedding 1, row 0"):
+        _group([_matrix("no-face", *_at(1)), *_embeddings([[0, 0]])])
     with pytest.raises(ContentFault, match="embedding 1 of .* space 't'"):
         _group([_matrix(*_at(0, 1, 2)), *_embeddings([[1, 0]], "t")])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("absent", "left"), [((0,), [1, 2, 3]), ((1, 2), [0, 3]), ((3,), [0, 1, 2])])
+@pytest.mark.parametrize("matrix", [False, True])
+def test_an_absent_value_keeps_its_place_and_moves_no_other(
+    absent: tuple[int, ...], left: list[int], matrix: bool
+) -> None:
+    """The first, the middle or the last: the others are grouped as without it, at their true place in the list."""
+    values: list[Embedded] = [_matrix(e) for e in _at(0, 90, 1, 91)] if matrix else list(_at(0, 90, 1, 91))
+    given = [ABSENT if i in absent else value for i, value in enumerate(values)]
+    held = _group(given)
+    assert held.source.tolist() == left and held.absent_source.tolist() == list(absent)
+    assert held.absent_cause == ("unreadable",) * len(absent)
+    place = {"source": held.source, "absent_source": held.absent_source, "absent_cause": held.absent_cause}
+    assert _group([values[i] for i in left]).model_copy(update=place) == held
+
+
+@pytest.mark.logic
+def test_an_absent_value_is_not_taken_for_rows_without_an_embedding() -> None:
+    """Only the value that is absent as a whole is in `absent_source` and in the text's count of absent values."""
+    held = _group([_matrix("no-face", "too-small"), ABSENT, _matrix("no-face", *_at(0))])
+    assert (held.source.tolist(), held.row.tolist()) == ([2], [1])
+    assert (held.absent_source.tolist(), held.absent_cause) == ([1], ("unreadable",))
+    assert "1 of the values given was absent (unreadable 1): place 1, counting from 0" in str(held)
+    assert "no-face" not in str(held)
+
+
+@pytest.mark.logic
+def test_a_misfit_after_an_absent_value_is_refused_at_its_true_place() -> None:
+    """The messages count the absent values in."""
+    with pytest.raises(ContentFault, match="embedding 2 of .* space 't'"):
+        _group([ABSENT, *_at(0), *_embeddings([[1, 0]], "t")])
+    with pytest.raises(ContentFault, match="embedding 2, row 0"):
+        _group([ABSENT, *_at(0), *_embeddings([[0, 0]])])
+
+
+@pytest.mark.logic
+def test_without_a_present_value_or_with_one_the_run_could_not_make_the_result_is_that_absence() -> None:
+    """An absence of the environment is not left out, so that its group is made again once the value is there."""
+    environment = Absent(cause_class="environment", cause="resource-unavailable")
+    for given, wanted in (([ABSENT, ABSENT], ABSENT), ([*_at(0), ABSENT, environment], environment)):
+        item = {"id": "0", "inputs": {"embeddings": [wire_form(value) for value in given]}}
+        [answer] = ge.handle(None, [item], {"band": [0.4, 0.6]})
+        assert from_wire_form(answer["outputs"]["groups"]) == wanted
 
 
 @pytest.mark.logic

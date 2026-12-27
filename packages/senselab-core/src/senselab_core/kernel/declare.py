@@ -323,6 +323,10 @@ DataPath = Annotated[str, AfterValidator(_data_path)]
 """A packaged file's path relative to the declaring module's top-level package, `/`-separated."""
 
 
+ROWED = ("EmbeddingRows", "Intervals")
+"""The types of the output ports `TaskSpec.same_rows` may name."""
+
+
 class TaskSpec(Frozen):
     """A declared task: its name and version, kind, typed ports, params model, constraints and profile slices.
 
@@ -340,7 +344,10 @@ class TaskSpec(Frozen):
     generated for its type, `function(value) -> value` on kernel values: for a port that takes only some values of its
     type, such as audio of two channels, or outputs that hold content only for some, such as gaps. A form returns a
     value of the port's type, deterministically and offline (`testing.contracts.InputFormError`); a list port that
-    accepts absences may hold `Absent` elements.
+    accepts absences may hold `Absent` elements. `by_position` names the list input ports whose elements' positions
+    the task gives in its outputs or reads a meaning from: no `drop` may come before one, in the task or in a graph.
+    `same_rows` names output ports of `ROWED` types whose rows are of the same things, in one order, such as faces and
+    their embeddings: outputs that differ in their number of rows are refused.
     """
 
     name: NonEmptyStr
@@ -358,6 +365,15 @@ class TaskSpec(Frozen):
     bounded_by_input: tuple[NonEmptyStr, ...] = ()
     span_keyed: tuple[NonEmptyStr, ...] = ()
     input_forms: StrMap = FrozenMapping({})
+    by_position: tuple[NonEmptyStr, ...] = ()
+    same_rows: tuple[NonEmptyStr, ...] = ()
+
+    @model_validator(mode="after")
+    def _same_rows_name_outputs_with_rows(self) -> "TaskSpec":
+        wrong = sorted(p for p in self.same_rows if self.outputs.get(p) not in ROWED)
+        if wrong or len(self.same_rows) == 1:
+            raise ValueError(f"{self.name}: same_rows names two or more outputs of {ROWED}, not {self.same_rows}")
+        return self
 
     @model_validator(mode="after")
     def _input_forms_map_inputs_to_functions(self) -> "TaskSpec":
@@ -447,13 +463,29 @@ class TaskSpec(Frozen):
         """The input ports that take an `Absent` as their value."""
         return frozenset(port for port, mode in self.absent.items() if mode == "accept")
 
+    def drop_refusal(self, port: str) -> str | None:
+        """Return why no absent element may be dropped before `port`, None when one may (`by_position`)."""
+        if port not in self.by_position:
+            return None
+        accepts = port in self.accepting
+        return (
+            f"{self.name}: absent {port!r} is drop, but the task tells its elements apart by position, and each one "
+            f"after a dropped one would be taken for another; {'leave drop out' if accepts else 'declare accept'}, as "
+            "the port then takes the absent value itself"
+        )
+
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":
+        wrong = sorted(p for p in self.by_position if list_item(self.inputs.get(p, "")) is None)
+        if wrong:
+            raise ValueError(f"{self.name}: by_position names {wrong}, which are not list input ports")
         for port, mode in self.absent.items():
             if port not in self.inputs:
                 raise ValueError(f"{self.name}: absent names {port!r}, which is not an input port")
             if mode == "propagate":
                 raise ValueError(f"{self.name}: absent {port!r} is propagate, which every port does unless declared")
+            if mode == "drop" and (refusal := self.drop_refusal(port)):
+                raise ValueError(refusal)
             if mode == "fill" and f"fill_{port}" not in self.params.model_fields:
                 raise ValueError(f"{self.name}: absent {port!r} is fill, so params must declare fill_{port}")
         return self
@@ -992,6 +1024,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     bounded_by_input: tuple[str, ...] = (),
     span_keyed: tuple[str, ...] = (),
     input_forms: Mapping[str, str] = FrozenMapping({}),
+    by_position: tuple[str, ...] = (),
+    same_rows: tuple[str, ...] = (),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -1002,7 +1036,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     `data_sources` the packaged files it reads (`TaskSpec.data_sources`); `slice_checks` the plan-time checks of its
     slices (`TaskSpec.slice_checks`); `bounded_by_input` the params bounded by the model's input (`TaskSpec`);
     `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`); `input_forms` the contract harness's
-    form of a port's value (`TaskSpec.input_forms`).
+    form of a port's value (`TaskSpec.input_forms`); `by_position` the list ports read by position and
+    `same_rows` the outputs with a row for each of the same things (`TaskSpec`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -1030,6 +1065,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             bounded_by_input=bounded_by_input,
             span_keyed=span_keyed,
             input_forms=input_forms,
+            by_position=by_position,
+            same_rows=same_rows,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

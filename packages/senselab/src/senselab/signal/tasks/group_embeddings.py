@@ -15,6 +15,7 @@ import numpy
 from pydantic import ConfigDict, Field, field_validator
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.sparse import csr_array
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair, group_label
 from senselab_core.kernel.results import Embedded
@@ -103,15 +104,26 @@ class GroupEmbeddingsParams(TaskParams):
         return band
 
 
-@task(name="signal.group_embeddings", version="2", kind="transform", data_sources=(BANDS_FILE,))
+@task(
+    name="signal.group_embeddings",
+    version="2",
+    kind="transform",
+    data_sources=(BANDS_FILE,),
+    absent={"embeddings": "accept"},
+    input_forms={"embeddings": "senselab.signal.tasks.forms:last_absent"},
+    by_position=("embeddings",),
+)
 class GroupEmbeddings:
     """Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its second on alike.
 
     Each value is one `Embedding` or many as `EmbeddingRows`, all of one space; `source` and `row` of the result say
-    which value and which of its rows each embedding was. The embeddings are clustered by average linkage on cosine
-    distance, cut at the upper similarity of `band`. An embedding that fits no group clearly is `unsure`, and one of a
-    group that is too small is `left_out`; neither has a label. The order of the embeddings changes only which group is
-    `P0`. The similarity to a group is to all that were clustered in it or joined it, the unsure ones included.
+    which value and which of its rows each embedding was. An `Absent` value, such as that of a recording that cannot be
+    read, is named in `absent_source` with its cause, and the others are grouped; with every value absent the result is
+    the first's absence, and with one whose cause is the environment's it is that absence. The embeddings are clustered
+    by average linkage on cosine distance, cut at the upper similarity of `band`. An embedding that fits no group
+    clearly is `unsure`, and one of a group that is too small is `left_out`; neither has a label. The order of the
+    embeddings changes only which group is `P0`. The similarity to a group is to all that were clustered in it or joined
+    it, the unsure ones included.
 
     Reasons to be unsure are `not-close-enough` (less like its closest group than the upper similarity),
     `nearer-another-group` (than its own), `fits-two-groups`, and `no-sure-group` (no embedding of its group is clearly
@@ -314,15 +326,16 @@ def _pairs(
     return tuple(pairs), len(near)
 
 
-def group(embeddings: Sequence[Embedded], params: GroupEmbeddingsParams) -> EmbeddingGroups:
-    """Return the groups of `embeddings`.
+def group(embeddings: Sequence[Embedded | Absent], params: GroupEmbeddingsParams) -> EmbeddingGroups:
+    """Return the groups of `embeddings`, the absent ones named.
 
     Raises:
         ContentFault: there is no embedding, one differs from the first in space or size or has no direction, or there
             is no band for their space.
     """
     vectors, source, row_of_source = rows_of(embeddings, "embeddings to group")
-    space = embeddings[0].space
+    space = next(e.space for e in embeddings if not isinstance(e, Absent))
+    absent = [(i, e.cause) for i, e in enumerate(embeddings) if isinstance(e, Absent)]
     lower, upper = cosines(numpy.array(band_of(space, params))).tolist()
     units = _units(vectors, source, row_of_source)
     order = numpy.lexsort(units.T)
@@ -352,6 +365,8 @@ def group(embeddings: Sequence[Embedded], params: GroupEmbeddingsParams) -> Embe
         lowest_similarity=numpy.array([_lowest(units[sure & (own == g)]) for g in names]),
         may_be_one=pairs,
         may_be_one_count=near,
+        absent_source=numpy.array([i for i, _ in absent], dtype=int),
+        absent_cause=tuple(cause for _, cause in absent),
     )
 
 
@@ -365,7 +380,12 @@ def load(init: dict[str, Any]) -> None:
 
 
 def _work(inputs: Mapping[str, Any], params: GroupEmbeddingsParams) -> dict[str, Any]:
-    return {"groups": group([series.series_of(e) for e in inputs["embeddings"]], params)}
+    embeddings = [series.series_of(e) for e in inputs["embeddings"]]
+    absent = [e for e in embeddings if isinstance(e, Absent)]
+    passing = [e for e in absent if e.cause_class == "environment"]
+    if passing or (absent and len(absent) == len(embeddings)):
+        return {"groups": (passing or absent)[0]}
+    return {"groups": group(embeddings, params)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

@@ -21,7 +21,7 @@ from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.time import ClockFrame, TimeAnchor, clocks_in, relabelled
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
-from senselab_core.runtime.execution.absence import ABSENT_FORMAT, absences_in, check_cause, check_rows
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT, absences_in, check_cause, check_rows, check_same_rows
 from senselab_core.runtime.execution.executor import ResultRef, ValueClocks, scalars_form
 
 
@@ -250,7 +250,8 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
 
     Raises:
         OutputTypeMismatch: an output of a kernel-typed port is not a wire form of its declared type, or an absence
-            anywhere in the outputs is malformed, or it or a row of embeddings has a cause outside the vocabulary.
+            anywhere in the outputs is malformed, or it or a row of embeddings has a cause outside the vocabulary,
+            or outputs declared of the same rows (`TaskSpec.same_rows`) differ in their number.
         WireFormatRetired: a stored output is in a retired wire format.
     """
     out = dict(outputs)
@@ -264,6 +265,10 @@ def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:
             check_rows(value)
     except ValueError as exc:
         raise OutputTypeMismatch(f"an output of {spec.name!r} holds an invalid absence: {exc}") from exc
+    try:
+        check_same_rows(spec, out)
+    except ValueError as exc:
+        raise OutputTypeMismatch(str(exc)) from exc
     return out
 
 

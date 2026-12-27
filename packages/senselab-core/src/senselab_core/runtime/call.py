@@ -31,6 +31,7 @@ from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
+    PORT_PROTOCOLS,
     REGISTRY,
     BackendSpec,
     DuplicateDeclaration,
@@ -41,7 +42,7 @@ from senselab_core.kernel.declare import (
     list_item,
 )
 from senselab_core.kernel.formats import readable
-from senselab_core.kernel.graph import BackendEntries
+from senselab_core.kernel.graph import BackendEntries, _accepts
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
     ExecutionContext,
@@ -559,6 +560,7 @@ class InputMismatch(ValueError):
     @classmethod
     def of_list(cls, port: str, item: str, found: str) -> "InputMismatch":
         """Return the error of a `list[item]` port, naming what it takes and what it was given."""
+        item = takes(item)
         return cls(f"input {port!r} takes a list of {item}, got {found}; give a list of at least one {item}")
 
 
@@ -648,6 +650,15 @@ def is_json(value: object) -> bool:
     return True
 
 
+def takes(port_type: str) -> str:
+    """Return the names of the types a value for a port of `port_type` may have: of a protocol, those that meet it."""
+    known = kernel_types()
+    if known.get(port_type) not in PORT_PROTOCOLS:
+        return port_type
+    *most, last = sorted(n for n, t in known.items() if t not in PORT_PROTOCOLS and _accepts(n, port_type))
+    return f"{', '.join(most)} or {last}"
+
+
 def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity, object, str | None]:
     """Return an input's identity, the value its item carries and the decoder that read it from a path, if one did.
 
@@ -678,7 +689,7 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
         decoder = None if isinstance(value, Video) else named()
     wanted = kernel_types().get(port_type)
     if wanted is not None and not isinstance(value, wanted | Absent):
-        raise InputMismatch(f"input {port!r} takes a value of type {port_type}, got {type(value).__name__}")
+        raise InputMismatch(f"input {port!r} takes a value of type {takes(port_type)}, got {type(value).__name__}")
     try:
         check_rows(value)
     except UnknownCause as err:

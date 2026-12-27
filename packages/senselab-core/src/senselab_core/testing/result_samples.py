@@ -110,6 +110,8 @@ def _register_groups(register: Register) -> None:
                 "second_similarity": [0.31, 0.2, 0.31, 0.2, 0.1],
                 "clustered": 5,
                 "lowest_similarity": [0.7, 0.5],
+                "absent_source": [3],
+                "absent_cause": ("unreadable",),
             }
             | fields
         )
@@ -139,5 +141,6 @@ def _register_groups(register: Register) -> None:
             {"clustered": 6},
             {"lowest_similarity": numpy.array([0.7])},
             {"may_be_one_count": 2},
+            {"absent_cause": ()},
         ],
     )

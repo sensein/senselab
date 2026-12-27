@@ -2,6 +2,7 @@
 
 from typing import cast
 
+import numpy
 import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
@@ -13,6 +14,7 @@ from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
 NAN = float("nan")
 VOICE = "org/voice"
 SPACE = f"{VOICE}@{'a' * 40}"
+NONE_ABSENT: dict[str, object] = {"absent_source": numpy.array([], dtype=int), "absent_cause": ()}
 PAIR = GroupPair(first="P0", second="P1", similarity=0.31)
 
 
@@ -34,6 +36,7 @@ def _groups(**changes: object) -> EmbeddingGroups:
         "may_be_one_count": 1,
         "source": [0, 0, 2, 3, 3],
         "row": [0, 4, 1, 0, 1],
+        **NONE_ABSENT,
     }
     return EmbeddingGroups.model_validate(fields | changes)
 
@@ -66,6 +69,35 @@ def test_each_row_names_one_embedding_in_the_order_given(changes: dict[str, obje
     """`source` and `row` are given for every row, and no two rows name the same embedding or go back."""
     with pytest.raises(ValidationError):
         _groups(**changes)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"absent_source": None},
+        {"absent_source": [1]},
+        {"absent_source": [1], "absent_cause": ("",)},
+        {"absent_source": [4, 1], "absent_cause": ("unreadable", "unreadable")},
+        {"absent_source": [1, 1], "absent_cause": ("unreadable", "unreadable")},
+        {"absent_source": [2], "absent_cause": ("unreadable",)},
+    ],
+)
+def test_an_absent_value_is_named_once_with_its_cause_and_holds_no_row(changes: dict[str, object]) -> None:
+    """Its place is given in order, once, and is the `source` of no row."""
+    with pytest.raises(ValidationError):
+        _groups(**changes)
+
+
+@pytest.mark.logic
+def test_the_text_counts_the_absent_values_by_cause_and_says_where_they_were() -> None:
+    """The line stands apart from the embeddings left out, and is there only when a value was absent."""
+    text = str(_groups(absent_source=[1, 4], absent_cause=("unreadable", "too-long")))
+    assert "2 of the values given were absent (unreadable 1, too-long 1): places 1, 4, counting from 0" in text
+    assert "1 left out (small-group 1)" in text
+    assert "absent" not in str(_groups())
+    many = str(_groups(absent_source=range(10, 40), absent_cause=("unreadable",) * 30))
+    assert "places 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 and 20 more, counting from 0" in many
 
 
 @pytest.mark.logic
@@ -210,6 +242,7 @@ def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
             **{name: [NAN] for name in ("similarity", "second_similarity", "lowest_similarity")},
             "source": [0],
             "row": [0],
+            **NONE_ABSENT,
             "label": ("P0",),
             "status": ("grouped",),
             "clustered": 1,
@@ -260,6 +293,7 @@ def test_the_text_of_many_groups_is_short() -> None:
             "different_below": 0.3,
             "source": range(count + 1),
             "row": [0] * (count + 1),
+            **NONE_ABSENT,
             "label": of_two,
             "status": ["grouped"] * (count + 1),
             "reason": [None] * (count + 1),

@@ -110,6 +110,7 @@ def test_embedding_rows_keep_the_place_of_a_row_without_an_embedding() -> None:
         {"vectors": [[1.0, 0.0], [numpy.nan, numpy.nan], [numpy.inf, 1.0]]},
         {"vectors": [1.0, numpy.nan, 1.0]},
         {"vectors": numpy.zeros((0, 0)), "missing": ()},
+        {"vectors": [[1.0, 0.0], [numpy.nan, numpy.nan], [0.0, 0.0]]},
         {"space": ""},
     ],
 )
@@ -117,6 +118,15 @@ def test_embedding_rows_refuse_a_row_that_is_not_whole_or_not_explained(changes:
     """A row is an embedding, or it is NaN throughout and `missing` names the cause: never both, and never neither."""
     with pytest.raises(ValidationError):
         _rows(**changes)
+
+
+@pytest.mark.logic
+def test_embedding_rows_print_as_one_line() -> None:
+    """The line has the rows, the size, the missing rows by cause and the space, and grows with no row."""
+    assert str(_rows()) == repr(_rows())
+    assert str(_rows()) == "EmbeddingRows: 3 rows of 2 numbers, 1 without an embedding (too-small 1), space 'model@abc'"
+    many = _rows(vectors=numpy.ones((5000, 2)), missing=(None,) * 5000)
+    assert str(many) == "EmbeddingRows: 5000 rows of 2 numbers, 0 without an embedding, space 'model@abc'"
 
 
 @pytest.mark.logic

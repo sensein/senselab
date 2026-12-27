@@ -50,7 +50,8 @@ def _count(n: int, noun: str) -> str:
 
 
 LINES = 10
-"""The most groups, and the most pairs of groups, that the text of an `EmbeddingGroups` has a line for."""
+"""The most groups, and the most pairs of groups, that the text of an `EmbeddingGroups` has a line for, and the most
+absent values whose place it gives."""
 
 
 def _listed(counts: Mapping[str, int]) -> str:
@@ -78,6 +79,9 @@ class EmbeddingGroups(Formatted):
 
     `source` is the place, in the list given, of the value that held the embedding, and `row` its row there: 0 for an
     `Embedding`. A row of `EmbeddingRows` without an embedding is not here.
+
+    `absent_source` is the place of each value of that list that was absent as a whole, and `absent_cause` why: a
+    cause of the content. A value whose every row lacks an embedding is not one of them.
 
     `nearest` and `second_nearest` are the two most similar groups with a label, and `similarity` and
     `second_similarity` the mean cosine to their members, the embedding itself left out. The only one with its label has
@@ -110,6 +114,8 @@ class EmbeddingGroups(Formatted):
     lowest_similarity: CosineArray
     may_be_one: tuple[GroupPair, ...] = ()
     may_be_one_count: Annotated[int, Field(ge=0)] = 0
+    absent_source: PlaceArray
+    absent_cause: tuple[NonEmptyStr, ...]
 
     @model_validator(mode="after")
     def _check_rows(self) -> "EmbeddingGroups":
@@ -129,6 +135,15 @@ class EmbeddingGroups(Formatted):
                 raise ValueError(f"row {i} is {status} with label {label!r} and reason {reason!r}")
         if (labels := list(self.sizes)) != [group_label(i) for i in range(len(labels))]:
             raise ValueError(f"labels are P0, P1, ... by first appearance, got {labels}")
+        return self
+
+    @model_validator(mode="after")
+    def _check_absent(self) -> "EmbeddingGroups":
+        places = self.absent_source.tolist()
+        if len(places) != len(self.absent_cause) or any(a >= b for a, b in itertools.pairwise(places)):
+            raise ValueError("absent_source names each absent value once, in the order given, with one absent_cause")
+        if held := sorted(set(places) & set(self.source.tolist())):
+            raise ValueError(f"the values at {held} are absent and hold an embedding")
         return self
 
     @model_validator(mode="after")
@@ -199,7 +214,7 @@ class EmbeddingGroups(Formatted):
         return lines
 
     def __str__(self) -> str:
-        """Return a line per group, one per pair that may be one, and one each for what is unsure and left out."""
+        """Return a line per group and per pair that may be one, and one each for the unsure, left out and absent."""
         purpose = embedding_purpose(self.space, REGISTRY)
         one = "person" if purpose == "tells-people-apart" else "group"
         rows = len(self.status)
@@ -225,4 +240,10 @@ class EmbeddingGroups(Formatted):
             lines.append(f"{sum(held.values())} unsure ({_listed(held)}){': ' * bool(where)}{where}")
         if held := self.reasons("left_out"):
             lines.append(f"{sum(held.values())} left out ({_listed(held)})")
+        if places := self.absent_source.tolist():
+            shown = ", ".join(map(str, places[:LINES]))
+            shown += f" and {len(places) - LINES} more" if len(places) > LINES else ""
+            were, at = ("was", "place") if len(places) == 1 else ("were", "places")
+            why = _listed(Counter(self.absent_cause))
+            lines.append(f"{len(places)} of the values given {were} absent ({why}): {at} {shown}, counting from 0")
         return "\n".join(lines)

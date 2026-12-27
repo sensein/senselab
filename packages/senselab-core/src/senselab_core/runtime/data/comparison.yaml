@@ -70,6 +70,8 @@ types:
       different_below: exact
       source: exact
       row: exact
+      absent_source: exact
+      absent_cause*: exact
       label*: exact
       status*: exact
       reason*: exact

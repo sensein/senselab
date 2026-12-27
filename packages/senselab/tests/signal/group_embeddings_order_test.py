@@ -8,11 +8,13 @@ from pathlib import Path
 import numpy
 import pytest
 import soundfile
+from level_rows_fixture import UNAVAILABLE, UNREADABLE
 from senselab._api.call import ConfiguredTask
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
-from senselab_core.kernel.pipeline import Gathered, Port
+from senselab_core.kernel.pipeline import Gathered, PipelineError, Port
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
@@ -168,3 +170,43 @@ def test_the_rows_of_each_recordings_matrix_name_their_recording_and_row(recordi
     level = [levels[name][row] for name, row in named]
     assert held.label == tuple("P0" if x == 0.1 else "P1" for x in level)
     assert len(results.lineage("groups", "f1").nodes) >= 1 + len(levels)
+
+
+def _rows_pipeline() -> sl.Pipeline:
+    pipeline = sl.Pipeline("family", registry=TOYS)
+    audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    _grouped(pipeline, pipeline.add(EmbedRows(), audio=audio).out.embeddings)
+    return pipeline
+
+
+def test_an_absent_recording_is_named_and_never_gives_its_name_to_the_next(recordings: Dataset, tmp_path: Path) -> None:
+    """The others are grouped, also when read back from the store. A `drop` would name v3's rows v2: not wired."""
+    family = _family(tmp_path, {"v1": (0.1, 0.0), "v2": (UNREADABLE,), "v3": (0.0, 1.0)})
+    for _ in range(2):
+        results = sl.run(_rows_pipeline(), family)
+        held_by, held = _found(results)
+        places = zip(held.source, held.row, held.label, strict=True)
+        assert [(held_by.records[source], row, label) for source, row, label in places] == [
+            ("v1", 0, "P0"),
+            ("v3", 1, "P1"),
+        ]
+        assert [held_by.records[source] for source in held.absent_source] == ["v2"]
+        assert held.absent_cause == ("unreadable",) and not results.failures
+    dropping = sl.Pipeline("dropped", registry=TOYS)
+    with pytest.raises(PipelineError, match="takes the absent value itself"):
+        dropping.add(
+            sl.signal.GroupEmbeddings(band=(0.8, 0.9)),
+            embeddings=dropping.input("recordings", "list[EmbeddingRows]", absent="drop"),
+        )
+
+
+def test_a_recording_the_run_could_not_embed_now_is_not_left_out(recordings: Dataset, tmp_path: Path) -> None:
+    """The group is that absence of the environment, which is made again and never served from the store."""
+    family = _family(tmp_path, {"v1": (0.1,), "v2": (UNAVAILABLE,), "v3": (1.0,)})
+    made = []
+    for _ in range(2):
+        results = sl.run(_rows_pipeline(), family)
+        held = _held(results.outputs("groups")["f1"])
+        assert isinstance(held, Absent) and (held.cause_class, held.cause) == ("environment", "resource-unavailable")
+        made.append(results.lineage("groups", "f1").nodes)
+    assert made[0] != made[1]

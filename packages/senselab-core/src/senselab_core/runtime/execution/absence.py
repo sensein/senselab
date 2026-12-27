@@ -1,7 +1,8 @@
 """`Absent` at the runtime's edges: the cause vocabulary, pydra's `Absent`, and the classes a job's outputs hold.
 
 `check_cause` refuses a cause outside `data/absent_causes.yaml` where an absence enters the runtime (a backend's
-output, a pydra `Absent`), and `check_rows` that of a row of `EmbeddingRows`. `to_pydra` and `from_pydra` map a kernel
+output, a pydra `Absent`), and `check_rows` that of a row of `EmbeddingRows` or of a value that
+`EmbeddingGroups` names as absent. `to_pydra` and `from_pydra` map a kernel
 `Absent` to pydra's, whose free-text cause is `<class>:<cause>`. `absences_in` finds every absence in a job's outputs
 and `classes_in` their classes, which the job's recorded context notes so that an environment absence is not served.
 `check_accepted` refuses an absence inside a value read for a port that does not accept one, which pydra, reading
@@ -20,9 +21,10 @@ from senselab_core.kernel._base import Frozen, NonEmptyStr
 from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
 from senselab_core.kernel.identity import IdentityPolicy
-from senselab_core.kernel.results import EmbeddingRows
+from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.execution.executor import AbsentRead, Producer
 from senselab_core.runtime.storage import load_policy_values
@@ -96,15 +98,37 @@ def check_cause(absent: Absent) -> Absent:
 
 
 def check_rows(value: object) -> None:
-    """Return when the rows without an embedding of `value`, or of each member of a list, have content causes.
+    """Return when what `value`, or each member of a list, says to be missing has content causes.
+
+    That is the rows without an embedding of `EmbeddingRows`, and the absent values of `EmbeddingGroups`.
 
     Raises:
         UnknownCause: naming the cause and the vocabulary.
     """
     for held in value if isinstance(value, list) else [value]:
+        causes: tuple[str | None, ...] = ()
         if isinstance(held, EmbeddingRows):
-            for cause in sorted({cause for cause in held.missing if cause is not None}):
-                check_cause(Absent(cause_class="content", cause=cause))
+            causes = held.missing
+        elif isinstance(held, EmbeddingGroups):
+            causes = held.absent_cause
+        for cause in sorted({cause for cause in causes if cause is not None}):
+            check_cause(Absent(cause_class="content", cause=cause))
+
+
+def check_same_rows(spec: TaskSpec, outputs: Mapping[str, object]) -> None:
+    """Return when the outputs `spec` declares of the same rows (`same_rows`), the absent ones aside, have as many.
+
+    Raises:
+        ValueError: naming each output and its number of rows.
+    """
+    held = {port: outputs.get(port) for port in spec.same_rows}
+    counts = {
+        port: len(value.missing if isinstance(value, EmbeddingRows) else value.start_ns)
+        for port, value in held.items()
+        if isinstance(value, EmbeddingRows | Intervals)
+    }
+    if len(set(counts.values())) > 1:
+        raise ValueError(f"{spec.name!r} gives different numbers of rows for the same things: {counts}")
 
 
 def to_pydra(absent: Absent) -> PydraAbsent:

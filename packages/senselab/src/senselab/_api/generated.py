@@ -3308,7 +3308,7 @@ class signal:
 
         def call(
             self,
-            embeddings: object,
+            embeddings: object | Absent,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -3320,7 +3320,7 @@ class signal:
         @with_example("signal.group_embeddings")
         def __call__(
             self,
-            embeddings: object,
+            embeddings: object | Absent,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -3346,7 +3346,7 @@ class signal:
     @staticmethod
     @with_example("signal.group_embeddings")
     def group_embeddings(
-        embeddings: object,
+        embeddings: object | Absent,
         *,
         model: ModelRef | str | None = None,
         band: tuple[float, float] | None = None,
