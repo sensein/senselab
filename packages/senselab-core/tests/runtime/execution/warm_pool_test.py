@@ -710,6 +710,23 @@ def test_a_class_broken_in_one_run_is_attempted_afresh_by_the_next_run_on_the_se
     assert status.done and _kinds(run.run_dir) == ["finished"]
 
 
+def test_a_residency_held_in_one_run_is_attempted_afresh_by_the_next_run_on_the_session(
+    tmp_path: Path, planted: Path
+) -> None:
+    """Run 1 is held because the model cannot load; once it can, run 2 on the same session completes."""
+    broken = tmp_path / "broken"
+    broken.write_text("")
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), served(tmp_path, TWO_CLASSES) as (session, _):
+        placed, values = planned(TASK, TWO_CLASSES, ["a"])
+        with pytest.raises(QueueHeld):
+            start(placed, session, values=values).wait(timeout=100)
+        broken.unlink()
+        again, values = planned(TASK, TWO_CLASSES, ["a", "b"])
+        run = start(again, session, values=values)
+        status = run.wait(timeout=100)
+    assert status.done and _kinds(run.run_dir) == ["finished", "finished"]
+
+
 def test_a_failed_listing_at_the_no_progress_check_counts_as_working(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

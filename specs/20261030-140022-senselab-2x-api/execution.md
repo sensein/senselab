@@ -840,6 +840,10 @@ senselab is pinned to pydra `integration/senselab` @`b98cb8a0` (#988, the pool f
   (the default-session key).
 - *Start deadline as profile keys.* `pool.start_deadline_s` (120) and `pool.start_deadline_failures` (3), pydra's
   defaults, are passed to its `PoolSettings` (`execution-profile@6.2`; config-derivations.md, `pool`).
+- *A run is a fresh attempt (#914).* Before a run sends a job it lifts what the pool holds of its classes: a broken class,
+  and the stored hold of a residency whose calls broke, which otherwise held every later run of the process.
+- *Refusals (#914).* A failed event's `refusal` is true when the tool refused the item, or senselab for it because its file
+  cannot be read or is no input the tool declares (`run-event@11.1`; wire-protocol.md, "Errors and faults").
 - `coordinator_live` opens the pool with the public `PoolRoot.open` and `LeaseSettings.from_json` (R-318 closed).
 
 **Fix round 2 (2026-11-22).**

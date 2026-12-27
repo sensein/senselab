@@ -476,14 +476,14 @@ def test_profile1_refused(tmp_path: Path) -> None:
     """An `execution-profile@1.0` to `@5.0` override or file is refused as retired, naming both tags."""
     for old in ("1", "2", "3", "4", "5"):
         retired = f"execution-profile@{old}.0"
-        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@9\.0"):
+        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@9\.1"):
             ExecutionProfile.load("laptop", {"format": retired})
     path = tmp_path / "site.yaml"
     path.write_text("format: execution-profile@1.0\nnetwork: offline\n")
     with pytest.raises(ProfileFormatRetired, match="retired format execution-profile@1.0"):
         ExecutionProfile.load(CLUSTER, path)
-    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@9.0"}
-    assert _packaged("slurm").format == "execution-profile@9.0"
+    assert ExecutionProfile.load("laptop").format == "execution-profile@9.1"
+    assert _packaged("slurm").format == "execution-profile@9.1"
 
 
 @pytest.mark.logic

@@ -503,8 +503,8 @@ class _Driver:
     def drive(self, task: Any) -> None:  # noqa: ANN401 - a pydra workflow task
         """Drive `task`'s `GraphRunner` until no job can progress and no pool job is open.
 
-        The pool's holds of the plan's resource classes are released first (`WarmPool.release_hold`): a run is a
-        fresh attempt, so a class an earlier run saw break is started again.
+        The pool's holds of the plan's resource classes are released first (`PoolSession.release_holds`): a run is a
+        fresh attempt, so a class or a model an earlier run saw break is started again.
 
         Raises:
             Exception: the first error of the run that is no job's failure, or a cancellation.
@@ -516,8 +516,7 @@ class _Driver:
                 held nor cancelled.
         """
         pool = self.session.pool
-        for name in sorted({p.resource_class for p in self.placed.placement.nodes.values()}):
-            pool.release_hold(name)
+        self.session.release_holds(p.resource_class for p in self.placed.placement.nodes.values())
         pool.bind(self._report)
         with Submitter(
             worker="debug", store=self.store, telemetry=False, providers=list(self.session.providers)

@@ -39,7 +39,7 @@ from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import NOTE, EncodeMode, FaultRecord, Unplaced, Validation
+from senselab_core.runtime.execution.executor import NOTE, REFUSED_ITEM, EncodeMode, FaultRecord, Unplaced, Validation
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -95,7 +95,7 @@ from senselab_core.vendor.pydra.workers.pool.faults import FaultBudgets
 from senselab_core.vendor.pydra.workers.pool.faults import FaultRecord as PoolFault
 from senselab_core.vendor.pydra.workers.pool.faults import attach as pool_attach
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
-from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
+from senselab_core.vendor.pydra.workers.pool.pool import WarmPool, release_hold
 from senselab_core.vendor.pydra.workers.pool.pool import _queue_class as queue_class
 from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 from senselab_core.vendor.pydra.workers.pool.storage import HEADER as POOL_HEADER
@@ -202,7 +202,7 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         try:
             clips.refuse_unread(carry.placement.backend, job.values)
         except UnsupportedInput as exc:
-            found[index] = _failed(ItemFailed(FaultRecord.from_exception(exc)))
+            found[index] = _failed(ItemFailed(FaultRecord.from_exception(exc, item=True)))
             continue
         params = request_params(job.call, carry.placement.backend_params.model_dump(mode="json"))
         sent.setdefault(json.dumps(params, sort_keys=True), []).append((index, carry, job))
@@ -339,7 +339,9 @@ def classify(exc: BaseException, phase: str) -> PoolFault:
     if isinstance(exc, InputGap):
         return PoolFault("policy", exc.failure.type, exc.failure.message, phase, gap=True)
     if isinstance(exc, ItemFailed):
-        return _of(exc.failure.fault_class, exc.failure.gap, exc.failure.type, exc.failure.message, phase)
+        failure = exc.failure
+        reason = REFUSED_ITEM if failure.refusal else None
+        return _of(failure.fault_class, failure.gap, failure.type, failure.message, phase, reason)
     if isinstance(exc, LicenseRefused):
         return PoolFault("policy", name, message, phase)
     if isinstance(exc, WorkerLoadFailed) or (isinstance(exc, WorkerFatal) and exc.from_load):
@@ -367,11 +369,14 @@ def _device_unusable(exc: BaseException) -> bool:
     return False
 
 
-def _of(fault: FaultClass, gap: bool, name: str, message: str, phase: str) -> PoolFault:
+def _of(  # noqa: PLR0913 - the parts of a pool fault
+    fault: FaultClass, gap: bool, name: str, message: str, phase: str, reason: str | None = None
+) -> PoolFault:
+    """Return the pool's fault of a senselab class; `reason` is that of a content fault of a call."""
     if fault is FaultClass.RESOURCE:
         return PoolFault("resource", name, message, phase, reason="oom", gap=gap)
     if fault is FaultClass.CONTENT and phase == "call":
-        return PoolFault("content", name, message, phase, gap=gap)
+        return PoolFault("content", name, message, phase, reason=reason, gap=gap)
     return PoolFault("infrastructure", name, message, phase, gap=gap)
 
 
@@ -548,6 +553,7 @@ def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
         poll_cost_factor=profile.pool.poll_cost_factor,
         idle_polls=profile.pool.idle_polls,
         call_timeout=profile.timeouts.request_s,
+        **({} if profile.pool.timeout_grace_s is None else {"timeout_grace": profile.pool.timeout_grace_s}),
         target_wall_s=profile.sizing.target_wall_s,
         unmeasured_workers=profile.calibration.unmeasured_workers,
         recheck_fraction=0.0,
@@ -588,22 +594,27 @@ def calibration_root(profile: ExecutionProfile) -> Path | None:
     return None
 
 
-def claim_leases(pool: Path, classes: Iterable[str]) -> list[Path]:
-    """Return the claim leases of the tickets on the queues of `classes` in the pool at `pool`.
+def _queues(pool: Path, classes: Iterable[str]) -> dict[str, Path]:
+    """Return the directory of each queue of `classes` in the pool at `pool`, by the queue's name.
 
     The paths are pydra's documented pool layout (worker-protocol reference): `queues/<label>/name` holds the queue's
-    name, `<class>` or `<class>#<residency digest>`, and `queues/<label>/claims/<ticket digest>.lease/` each claim.
+    name, `<class>` or `<class>#<residency digest>`.
     """
     wanted = set(classes)
-    found: list[Path] = []
+    found: dict[str, Path] = {}
     for queue in sorted((pool / "queues").glob("*/name")):
         try:
             name = queue.read_text(encoding="utf-8").strip()
         except OSError:
             continue
         if name.split("#", 1)[0] in wanted:
-            found += sorted((queue.parent / "claims").glob("*.lease"))
+            found[name] = queue.parent
     return found
+
+
+def claim_leases(pool: Path, classes: Iterable[str]) -> list[Path]:
+    """Return the claim leases of the tickets on the queues of `classes`: `claims/<ticket digest>.lease/` of each."""
+    return [lease for queue in _queues(pool, classes).values() for lease in sorted((queue / "claims").glob("*.lease"))]
 
 
 class PoolSession:
@@ -682,6 +693,15 @@ class PoolSession:
         """The pool's coordinator epoch."""
         assert self.pool.epoch is not None
         return int(self.pool.epoch)
+
+    def release_holds(self, classes: Iterable[str]) -> None:
+        """Lift what the pool holds of `classes`: a class whose workers did not start, a model whose calls broke."""
+        wanted = set(classes)
+        for name in sorted(wanted):
+            self.pool.release_hold(name)
+        for queue in _queues(self.pool.root, wanted):
+            release_hold(self.pool.root, queue)
+        self.pool._drop_lifted_holds()  # else a job sent before the pool's next look is held again
 
     def working(self, classes: Iterable[str]) -> bool:
         """Whether the pool is at work for `classes` since this was last asked.

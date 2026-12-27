@@ -89,7 +89,7 @@ RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
 )
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
-RUN_EVENT_FORMAT = "run-event@11.0"
+RUN_EVENT_FORMAT = "run-event@11.1"
 RETIRED_RUN_EVENT_FORMATS = frozenset(
     {
         "run-event@2",
@@ -110,7 +110,7 @@ WORKER_READY_FORMAT = "worker-ready@1.0"
 SERVICE_ENTRY_FORMAT = "service-entry@1.0"
 """The format of a service's registry entry, `<registry>/svc-<identity digest>.json`: its identity and endpoint."""
 
-EXECUTION_PROFILE_FORMAT = "execution-profile@9.0"
+EXECUTION_PROFILE_FORMAT = "execution-profile@9.1"
 """The format of an execution profile, `runtime/data/profiles/<name>@<version>.yaml` or a user's file."""
 RETIRED_EXECUTION_PROFILE_FORMATS = frozenset(
     {
