@@ -10,14 +10,17 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 from pydantic import ValidationError
+from senselab._api.call import ApiError
 from senselab._api.declarations import SpeakerEnrollmentParams
 from senselab.audio.tasks.speaker_enrollment import centroid
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Embedding
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.pools import served
 from senselab_worker.faults import ContentFault
 
 import senselab as sl
@@ -360,6 +363,25 @@ def test_defaults_declared_per_member() -> None:
     assert kept.former_defaults["aggregator"] == "'spherical_mean'"
     for name in ("enroll_session", "enroll_participant"):
         assert (members[name].owner, members[name].status) == ("deferred (triage)", "open")
+
+
+@pytest.mark.contract
+def test_one_voice_print_per_person_from_lists_of_recordings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A call on one person's recordings gives their vector; `.map` over people gives each person's, by name."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    people = {name: [_embedding(v) for v in vs] for name, vs in zip(("p02", "p01"), _speakers(2, 3), strict=True)}
+    with served(tmp_path / "pool") as (session, _), sl.use(pool=session, execution=session.profile):
+        [one] = sl.audio.speaker_enrollment(people["p01"]).outputs.values()
+        prints = sl.audio.SpeakerEnrollment().map(
+            sl.Dataset.from_mapping({name: {"embeddings": held} for name, held in people.items()})
+        )
+        found: dict[str, Any] = {r.id: o.outputs["embedding"] for r, o in prints if isinstance(o, Output)}
+        with pytest.raises(ApiError, match="'embeddings' takes a list of Embedding, got an empty list"):
+            sl.audio.speaker_enrollment([])
+    assert list(found) == ["p01", "p02"]
+    for name, held in people.items():
+        assert numpy.allclose(found[name]["vector"], _enrol([e.vector for e in held]).vector)
+    assert isinstance(one, Embedding) and numpy.array_equal(one.vector, found["p01"]["vector"])
 
 
 @pytest.mark.contract

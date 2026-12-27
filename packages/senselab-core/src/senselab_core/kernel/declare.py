@@ -27,12 +27,12 @@ from pydantic.fields import FieldInfo
 from pydantic.json_schema import GenerateJsonSchema
 from senselab_worker.faults import ContentFault
 
-import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
 from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
+from senselab_core.kernel.embedding_purposes import EmbeddingPurpose, check_purpose
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
     SLICE_PART,
@@ -44,21 +44,25 @@ from senselab_core.kernel.identity import (
     ResolvedModel,
     SliceName,
 )
-from senselab_core.kernel.results import EmbeddingPurpose, Timed, gives_embeddings
+from senselab_core.kernel.results import Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 
 TaskKind = Literal["transform", "fit"]
 
 PORT_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 """A kernel port type name, a node id or a graph port name."""
-LIST_PORT = re.compile(rf"^list\[({PORT_NAME})\]$")
-"""A `list[T]` port type; group 1 is `T`."""
+LIST_PORT = re.compile(rf"^list\[({PORT_NAME}|list\[{PORT_NAME}\])\]$")
+"""A `list[T]` port type; group 1 is `T`, itself a list where a graph maps a list port over the records."""
 
 
 def list_item(port_type: str) -> str | None:
     """Return `T` of a `list[T]` port type, None for any other."""
-    found = LIST_PORT.match(port_type)
-    return found[1] if found else None
+    return found[1] if (found := LIST_PORT.match(port_type)) else None
+
+
+def member_type(port_type: str) -> str:
+    """Return the type of what a port holds, out of every list around it."""
+    return member_type(item) if (item := list_item(port_type)) else port_type
 
 
 OUTPUT_AFFECTING: frozenset[str] = frozenset({"batch_formation", "chunk_grid"})
@@ -438,6 +442,11 @@ class TaskSpec(Frozen):
             )
         return value
 
+    @property
+    def accepting(self) -> frozenset[str]:
+        """The input ports that take an `Absent` as their value."""
+        return frozenset(port for port, mode in self.absent.items() if mode == "accept")
+
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":
         for port, mode in self.absent.items():
@@ -629,8 +638,7 @@ class BackendSpec(Frozen):
     must have for it to run (`None` where it declares none), unless its params need another
     (`BackendParams.needed_device_memory`): placement refuses a host none of whose cards has that much.
     `launch_variables` are environment variables its worker's process is started with, over the profile's
-    (`launch.worker_variables`), and so enter the worker's launch digest. `embedding_purpose` is what the embeddings
-    of its `models` are made for, read back from their space by `embedding_space.embedding_purpose`.
+    (`launch.worker_variables`), and so enter the worker's launch digest. `embedding_purpose`: see `embedding_purposes`.
     """
 
     task: NonEmptyStr
@@ -802,10 +810,8 @@ class Registry:
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
-        _check_supports(spec, self._tasks[spec.task])
-        _check_offers(spec, self._tasks[spec.task])
-        _check_input_types(spec, self._tasks[spec.task])
-        _check_embedding_purpose(spec, self._tasks[spec.task])
+        for check in (_check_supports, _check_offers, _check_input_types, check_purpose):
+            check(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]
@@ -886,12 +892,6 @@ def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
     stray = sorted({n for f in backend.offers.fixed for n in f.names} - listed)
     if stray:
         raise ValueError(f"backend {backend.name!r} has fixed values for {stray}, which it does not offer")
-
-
-def _check_embedding_purpose(backend: BackendSpec, task: TaskSpec) -> None:
-    """Refuse a purpose that marks no space: of a backend that lists no model, or of a task that gives no embedding."""
-    if backend.embedding_purpose != "not-known" and not (backend.models and gives_embeddings(task.outputs)):
-        raise ValueError(f"embedding_purpose needs `models` and a task that gives embeddings, unlike {task.name}")
 
 
 def _check_input_types(backend: BackendSpec, task: TaskSpec) -> None:

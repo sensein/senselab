@@ -1,7 +1,7 @@
 """Result types: annotations, embeddings, intervals, agreement, events, transcripts, text spans, trials and metrics."""
 
-from collections.abc import Iterator, Mapping
-from typing import Annotated, ClassVar, Literal, Protocol, runtime_checkable
+from collections.abc import Iterator
+from typing import Annotated, ClassVar, Protocol, runtime_checkable
 
 import numpy
 from pydantic import BeforeValidator, Field, Strict, model_validator
@@ -95,10 +95,6 @@ class Annotation(Formatted):
         return self
 
 
-EmbeddingPurpose = Literal["tells-people-apart", "other", "not-known"]
-"""What a backend's embeddings are made for. One made for another purpose may still carry identity."""
-
-
 class Embedding(Formatted):
     """A finite 1-D `vector` in `space`, the resolved identity of the model that produced it."""
 
@@ -146,12 +142,6 @@ class LayerEmbeddings(Formatted):
         if numpy.any(self.end_ns < self.start_ns) or numpy.any(numpy.diff(self.start_ns) < 0):
             raise ValueError("a frame ends before it starts, or frames are not ordered by start")
         return self
-
-
-def gives_embeddings(outputs: Mapping[str, str]) -> bool:
-    """Whether one of the port types `outputs` is of embeddings: one, a list of them or those of a model's layers."""
-    kinds = {kind.removeprefix("list[").removesuffix("]") for kind in outputs.values()}
-    return not kinds.isdisjoint({Embedding.__name__, LayerEmbeddings.__name__})
 
 
 class Intervals(Formatted):

@@ -55,7 +55,7 @@ from senselab_worker.canonical import canonical_npy_bytes
 import senselab_core.kernel
 import senselab_core.runtime
 from senselab_core.kernel._base import Frozen, FrozenMapping, digest_of
-from senselab_core.kernel.dataset import FileInput, InputManifest, ManifestRow, Record, ValueInput
+from senselab_core.kernel.dataset import FileInput, HeldInput, InputManifest, ManifestRow, Record, ValueInput
 from senselab_core.kernel.declare import (
     BackendSpec,
     Env,
@@ -1142,6 +1142,7 @@ def _register_dataset_samples() -> None:
         lambda: [ValueInput(value=1), ValueInput(value={"k": [1, "x"]})],
         invalid_updates=[{"value": {1, 2}}],
     )
+    register_samples(HeldInput, lambda: [HeldInput(value=(PlainText(content="a"),))], invalid_updates=[{"value": 1}])
     register_samples(
         Record,
         lambda: [

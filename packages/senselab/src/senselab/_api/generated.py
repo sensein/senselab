@@ -203,7 +203,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -295,7 +296,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -390,7 +392,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -484,7 +487,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -576,7 +580,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -673,7 +678,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -761,7 +767,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -840,7 +847,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -922,7 +930,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1000,7 +1009,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1077,7 +1087,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1177,7 +1188,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1287,7 +1299,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1383,7 +1396,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1470,7 +1484,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1600,7 +1615,8 @@ class audio:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1709,7 +1725,8 @@ class labels:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1795,7 +1812,8 @@ class labels:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1885,7 +1903,8 @@ class labels:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -1981,7 +2000,8 @@ class labels:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2079,7 +2099,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2174,7 +2195,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2256,7 +2278,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2337,7 +2360,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2434,7 +2458,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2537,7 +2562,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2625,7 +2651,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2726,7 +2753,8 @@ class metrics:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2822,7 +2850,8 @@ class multimodal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -2912,7 +2941,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3002,7 +3032,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3102,7 +3133,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3201,7 +3233,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3291,7 +3324,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3381,7 +3415,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3466,7 +3501,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3561,7 +3597,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3659,7 +3696,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3765,7 +3803,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3879,7 +3918,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -3994,7 +4034,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4103,7 +4144,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4216,7 +4258,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4316,7 +4359,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4404,7 +4448,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4498,7 +4543,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4599,7 +4645,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4694,7 +4741,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4783,7 +4831,8 @@ class signal:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4878,7 +4927,8 @@ class text:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -4986,7 +5036,8 @@ class text:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5089,7 +5140,8 @@ class text:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5198,7 +5250,8 @@ class text:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5297,7 +5350,8 @@ class text:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5388,7 +5442,8 @@ class text:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5480,7 +5535,8 @@ class text:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5596,7 +5652,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5706,7 +5763,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5838,7 +5896,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -5963,7 +6022,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -6079,7 +6139,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -6195,7 +6256,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -6284,7 +6346,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -6377,7 +6440,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -6484,7 +6548,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 
@@ -6588,7 +6653,8 @@ class video:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
-            records' single input when no other port reads it.
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
             """
             return self._map(dataset, bind)
 

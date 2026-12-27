@@ -37,6 +37,7 @@ from senselab_core.kernel.declare import (
     UnknownTask,
     kernel_types,
     list_item,
+    member_type,
 )
 from senselab_core.kernel.formats import (
     GRAPH_FORMAT,
@@ -70,8 +71,8 @@ PortName = Annotated[str, StringConstraints(pattern=rf"^{_NAME}$")]
 """A graph input's or output's name, of the same form as a node id."""
 PortRef = Annotated[str, StringConstraints(pattern=rf"^{_NAME}\.{_NAME}$")]
 """`<node>.<port>`, or `input.<name>` for a graph input."""
-PortType = Annotated[str, StringConstraints(pattern=rf"^({_NAME}|list\[{_NAME}\])$")]
-"""A kernel port type name, or `list[T]` for a list of them."""
+PortType = Annotated[str, StringConstraints(pattern=rf"^({_NAME}|list\[{_NAME}\]|list\[list\[{_NAME}\]\])$")]
+"""A kernel port type name, `list[T]` for a list of them, or `list[list[T]]` for one list per record."""
 
 LoopStop = Literal["until", "max-rounds", "cycle", "absent"]
 """Why a loop stopped, as pydra reports it: `until` true, `max_rounds` reached, a repeated round or `until` absent."""
@@ -1146,8 +1147,7 @@ def _check_input_types(level: _Level) -> None:
     declared = {t for s in registry.tasks() for t in (*s.inputs.values(), *s.outputs.values())}
     known = set(kernel_types()) | {"bool"} | declared
     for name, port_type in level.graph.inputs.items():
-        listed = LIST_PORT.match(port_type)
-        if (listed[1] if listed else port_type) not in known:
+        if member_type(port_type) not in known:
             level.issue(
                 "type_mismatch", None, name, f"input {name!r}: {port_type} names no kernel or declared port type"
             )
