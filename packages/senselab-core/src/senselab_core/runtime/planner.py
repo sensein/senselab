@@ -71,7 +71,14 @@ from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.manifests import accepting_inputs, bind_manifest
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
-from senselab_core.runtime.placement import check_backend_params, check_licenses, from_store, node_licenses, place_nodes
+from senselab_core.runtime.placement import (
+    check_backend_params,
+    check_licenses,
+    from_store,
+    node_licenses,
+    node_models,
+    place_nodes,
+)
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver, cache_root
 from senselab_core.runtime.site_placement import (
@@ -614,6 +621,16 @@ class Plan:
         """Return the plan's graph with its pipelines inlined (`leaf_graph`): the task nodes it runs, by path."""
         return leaf_graph(self.logical.graph)
 
+    def model_refs(self) -> tuple[ModelRef, ...]:
+        """Return the pinned models the plan's nodes run, companions included, sorted by their text and each once."""
+        registry = packaged().registry
+        backends = {
+            node.id: next(b for b in registry.backends(node.task) if b.name == self.placement.nodes[node.id].backend)
+            for node in self.graph.nodes
+        }
+        found = node_models(self.logical, backends, registry, packaged().catalogue)
+        return tuple(sorted({m.ref for models in found.values() for m in models}, key=str))
+
     def run(self, session: Any = None, *, store: Path | None = None) -> "Run":  # noqa: ANN401 - a PoolSession
         """Start this plan on a warm pool and return its `Run`, which runs in the background (`run.start`).
 
@@ -993,7 +1010,8 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
     placed = place_nodes(logical, profile, hardware, registry, catalogue)
     current = current_values(profile.resource_classes, overrides or {})
     placed = {n: replace(p, partition=current[p.resource_class].partition) for n, p in placed.items()}
-    licenses = node_licenses(logical, placed, env_license)
+    backends = {n: p.backend for n, p in placed.items()}
+    licenses = node_licenses(logical, backends, node_models(logical, backends, registry, catalogue), env_license)
     check_licenses(config.licenses, licenses)
     builds = sorted(
         {

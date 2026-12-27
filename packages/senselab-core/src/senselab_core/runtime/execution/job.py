@@ -19,7 +19,6 @@ from senselab_core.kernel.identity import (
     ExecutionContext,
     IdentityPolicy,
     InputIdentity,
-    ResolvedModel,
     gather_identity,
     is_gather,
 )
@@ -53,6 +52,7 @@ from senselab_core.runtime.hardware import host_token, numerics_class
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.network import network_variables
+from senselab_core.runtime.placement import companion_models
 from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import attested_fields, server_launch, server_variables
@@ -98,10 +98,10 @@ class Job:
 
 
 def code_license(run: RunConfig, placement: Placement, call: Call) -> License | None:
-    """Return the code license of the backend's env, once `run.licenses`, when given, accepts it and the model's.
+    """Return the code license of the backend's env, once `run.licenses`, when given, accepts it and its models'.
 
     Raises:
-        LicenseRefused: the policy refuses the env's or the model's license.
+        LicenseRefused: the policy refuses the license of the env, the model or a companion the call runs.
     """
     backend = placement.backend
     code = env_license(backend)
@@ -109,6 +109,8 @@ def code_license(run: RunConfig, placement: Placement, call: Call) -> License | 
         run.licenses.check(f"the env of backend {backend.name!r}", code)
         if call.model is not None:
             run.licenses.check(f"model {call.model.ref}", call.model.license)
+        for model in companion_models(backend, call.params, packaged().catalogue).values():
+            run.licenses.check(f"model {model.ref}", model.license)
     return code
 
 
@@ -280,13 +282,13 @@ def job_context(  # noqa: PLR0913 - every input a context records
     env: EnvHandle,
     expected: Attestation | None,
     profile: ExecutionProfile,
-    model: ResolvedModel | None,
+    call: Call,
     decoder: str | None,
     code_license: License | None,
     *,
     declared: bool = False,
 ) -> ExecutionContext:
-    """Return the context a job runs in: its env, attestation, network, host token, decoder, model source, license.
+    """Return the context a job runs in: its env, attestation, network, host token, decoder, models, license.
 
     `decoder` reads the job's file-backed inputs (`job_decoder`). The numerics are this host's for the placement's
     device; `declared` gives the device kind and precision alone, for a context built where the job is submitted
@@ -295,7 +297,7 @@ def job_context(  # noqa: PLR0913 - every input a context records
     Raises:
         PrecisionUnknown: as `precision_of`.
     """
-    precision = precision_of(placement.backend, model, placement.device, packaged().catalogue)
+    precision = precision_of(placement.backend, call.model, placement.device, packaged().catalogue)
     numerics = (
         {"device_kind": placement.device.partition(":")[0], "precision": precision}
         if declared
@@ -308,8 +310,9 @@ def job_context(  # noqa: PLR0913 - every input a context records
         decoder=decoder,
         host=host_token(),
         protocol=f"wire@{WIRE_VERSION}",
-        model_source=None if model is None else model.ref.source,
+        model_source=None if call.model is None else call.model.ref.source,
         env_license=code_license,
+        companions={c.role: str(c.model) for c in placement.backend.companions_for(call.params)},
     )
 
 

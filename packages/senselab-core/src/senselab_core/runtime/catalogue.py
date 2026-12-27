@@ -165,7 +165,10 @@ class ModelPrecision(Frozen):
 
 
 class CatalogueEntry(Frozen):
-    """One model: its hub id, pinned identity, the tasks, backends and stacks that serve it, and its license."""
+    """One model: its hub id or URL, pinned identity, the tasks, backends and stacks that serve it, and its license.
+
+    The `revision` of a hub id is a commit or a digest of the weights; that of a URL is the sha256 of what it serves.
+    """
 
     id: NonEmptyStr
     revision: NonEmptyStr
@@ -195,8 +198,13 @@ class CatalogueEntry(Frozen):
 
     @property
     def ref(self) -> ModelRef:
-        """The pinned reference `<id>@<revision>` of this entry."""
-        return ModelRef.parse(f"{self.id}@{self.revision}")
+        """The pinned reference of this entry: `<id>@<revision>`, or `url:<id>#sha256=<revision>` of a URL."""
+        return ModelRef(source="url" if self.at_url else "hf", id=self.id, ref=self.revision)
+
+    @property
+    def at_url(self) -> bool:
+        """Whether the model is at a URL, not on the hub."""
+        return "://" in self.id
 
     @model_validator(mode="after")
     def _check_entry(self) -> "CatalogueEntry":
@@ -317,4 +325,4 @@ class Catalogue(Formatted):
 
     def sources(self) -> tuple[str, ...]:
         """Return the sorted hub organisations of the entries."""
-        return tuple(sorted({e.id.split("/")[0] for e in self.entries if "/" in e.id}))
+        return tuple(sorted({e.id.split("/")[0] for e in self.entries if "/" in e.id and not e.at_url}))

@@ -1,7 +1,8 @@
 """Placing a logical plan: each node's placement under a profile and its license set.
 
 `place_nodes` picks each node's backend, resource class and device (`resolve_execution`) and validates its backend
-params; `node_licenses` gives each node the union of its own licenses and its upstream nodes'.
+params; `companion_models` gives the companions a call runs; `node_licenses` gives each node the union of its own
+licenses and its upstream nodes'.
 """
 
 import functools
@@ -11,7 +12,7 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Any, Final
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import refuse_unknown
@@ -170,10 +171,36 @@ def place_nodes(
     return placed
 
 
+def companion_models(backend: BackendSpec, params: BaseModel, catalogue: Catalogue) -> dict[str, ResolvedModel]:
+    """Return the companions a call of `backend` with `params` runs, by role, each with its catalogue license if any."""
+    found = {}
+    for companion in backend.companions_for(params):
+        pinned = ResolvedModel(ref=companion.model, identity=companion.model.ref)
+        entry = _entry(catalogue, pinned)
+        found[companion.role] = pinned.model_copy(update={"license": None if entry is None else entry.license})
+    return found
+
+
+def node_models(
+    plan: LogicalPlan, backends: Mapping[NodePath, BackendSpec], registry: Registry, catalogue: Catalogue
+) -> dict[NodePath, tuple[ResolvedModel, ...]]:
+    """Return the models each node runs on its backend in `backends`: its own, if any, then its companions."""
+    found = {}
+    for node in leaf_graph(plan.graph).nodes:
+        params = registry.spec(node.task).params.model_validate(dict(node.params))
+        model = plan.models[node.id]
+        companions = companion_models(backends[node.id], params, catalogue).values()
+        found[node.id] = (*(() if model is None else (model,)), *companions)
+    return found
+
+
 def node_licenses(
-    plan: LogicalPlan, placed: Mapping[NodePath, Placement], env_license: Callable[[BackendSpec], License | None]
+    plan: LogicalPlan,
+    backends: Mapping[NodePath, BackendSpec],
+    models: Mapping[NodePath, tuple[ResolvedModel, ...]],
+    env_license: Callable[[BackendSpec], License | None],
 ) -> dict[NodePath, LicenseSet]:
-    """Return each node's license set: its env's and model's records, joined with every upstream node's.
+    """Return each node's license set: its env's record and those of its `models`, joined with every upstream node's.
 
     A subject is `env of backend <task>/<name>` or `model <ref>`; one without a record maps to None.
 
@@ -188,11 +215,9 @@ def node_licenses(
             upstream[target].add(source)
     sets: dict[NodePath, LicenseSet] = {}
     for node_id in graph_order(graph):
-        backend = placed[node_id].backend
+        backend = backends[node_id]
         own: dict[str, License | None] = {f"env of backend {backend.task}/{backend.name}": env_license(backend)}
-        model = plan.models[node_id]
-        if model is not None:
-            own[f"model {model.ref}"] = model.license
+        own |= {f"model {model.ref}": model.license for model in models[node_id]}
         try:
             sets[node_id] = LicenseSet(records=own).union(*(sets[u] for u in sorted(upstream[node_id])))
         except LicenseConflict as err:

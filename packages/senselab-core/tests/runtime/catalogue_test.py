@@ -314,3 +314,11 @@ def test_an_entry_may_declare_its_maximum_input_and_the_digests_of_its_files() -
     ):
         with pytest.raises(ValidationError):
             Catalogue.load(_text(_entry(extra=bad)))
+
+
+@pytest.mark.logic
+def test_an_entry_of_a_url_is_pinned_by_the_digest_of_what_it_serves() -> None:
+    """Its reference is a URL reference, and it adds no hub organisation."""
+    address, digest = "https://example.org/w.pt", "d" * 64
+    catalogue = Catalogue.load(_text(_entry(address, digest)))
+    assert str(catalogue.entry(address).ref) == f"url:{address}#sha256={digest}" and catalogue.sources() == ()

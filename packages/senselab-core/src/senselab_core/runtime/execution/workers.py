@@ -124,7 +124,8 @@ def service_of(backend: BackendSpec, model: ResolvedModel | None) -> Attestation
 def worker_init(backend: BackendSpec, model: ResolvedModel | None, device: str) -> dict[str, Any]:
     """Return a worker's init: the device and, with a model, that model and as `dtype` its `declared_precision`.
 
-    The model is its source, id and identity, and its `precision` when the catalogue records one.
+    The model is its source, id and identity, and its `precision` when the catalogue records one. The
+    companions the backend declares are beside it (`companions_init`).
 
     Raises:
         PrecisionUnknown: as `declared_precision`.
@@ -135,7 +136,14 @@ def worker_init(backend: BackendSpec, model: ResolvedModel | None, device: str) 
     recorded = packaged().catalogue.recorded_precision(model.ref.id, model.identity)
     if recorded is not None:
         named["precision"] = recorded
-    return {"device": device, "dtype": declared_precision(backend, device), "model": named}
+    companions = companions_init(backend)
+    return {"device": device, "dtype": declared_precision(backend, device), "model": named, **companions}
+
+
+def companions_init(backend: BackendSpec) -> dict[str, dict[str, dict[str, str]]]:
+    """Return what `backend`'s companions add to a worker's init: nothing, or under `companions` each by its role."""
+    named = {c.role: {"source": c.model.source, "id": c.model.id, "identity": c.model.ref} for c in backend.companions}
+    return {"companions": named} if named else {}
 
 
 _SERVERS: dict[str, Tally] = {}

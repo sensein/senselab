@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from senselab_core.kernel.absent import AbsentClass
-from senselab_core.kernel.identity import CallIdentity, ExecutionContext
+from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelRef
 from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.lineage import (
     READS_FORM,
@@ -170,7 +170,10 @@ class Lineage:
 
 def _made(node: EntryNode) -> str:
     call = node.call
-    model = "" if call.model is None else f" with {call.model.id}@{call.model.identity[:SHOWN]}"
+    models = [] if call.model is None else [f"{call.model.id}@{call.model.identity[:SHOWN]}"]
+    companions = {role: ModelRef.parse(text) for role, text in node.context.companions.items()}
+    models += [f"{role} {ref.id}@{ref.ref[:SHOWN]}" for role, ref in companions.items()]
+    model = f" with {', '.join(models)}" if models else ""
     at = "" if not node.element else str(list(node.element))
     digest = node.stored.entry.checksum.rpartition("-")[2][:SHOWN]
     return (
