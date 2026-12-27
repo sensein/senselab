@@ -121,9 +121,7 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
 def _audio_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
     """Return the outputs of the input sets that give recordings (`quiet`, `echo`, `first`), None for another."""
     if "quiet" in inputs:
-        held = segment("z", 1)
-        own = TimeAnchor(clock_id=held.identity, absolute_start_ns=held.anchor.absolute_start_ns)
-        return {"segments": [held.model_copy(update={"anchor": own})]}
+        return {"segments": [segment("z", 0).model_copy(update={"anchor": inputs["quiet"].anchor})]}
     if "echo" in inputs:
         return {"audio": inputs["echo"]}
     if "first" in inputs:

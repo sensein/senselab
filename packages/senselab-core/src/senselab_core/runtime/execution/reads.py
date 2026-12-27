@@ -1,6 +1,6 @@
 """What a job reads of upstream results, as pydra resolved each input: `upstream_reads`, `dropped_reads`, `given_by`."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from senselab_core.kernel.declare import TaskSpec
@@ -64,14 +64,13 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     joined = joined_ports(placed.graph, node)
     found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
     for element, job in jobs.items():
-        upstream = graph.upstream(job) if ports else {}
+        named = _named(graph, job, joined) if ports else {}
         read: dict[str, list[Read]] = {}
         for port in ports:
             field = port_input(port)
             resolved = getattr(job.task, field)
             held = resolved if isinstance(resolved, list) else [resolved]
-            named = [job for job, _ in upstream.get(field) or []]
-            givers = _members(graph, named, refs) if port in joined else [refs.get(j) for j in named]
+            givers = [None if other is None else refs.get(other) for other in named.get(field, ())]
             if len(givers) != len(held):
                 givers = [None] * len(held)
             absent = iter(_absents(graph, job, field, refs, [r.cause for r in held if isinstance(r, PydraAbsent)]))
@@ -87,16 +86,26 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     return found
 
 
-def _members(graph: GraphRunner, lists: Sequence[Job], refs: Mapping[Job, ResultRef]) -> list[ResultRef | None]:
-    """Return the result each member of `lists`, a merge per record (`joined_lists`), is of; None for an `Absent` list.
+def _named(graph: GraphRunner, job: Job, joined: Collection[str]) -> dict[str, list[Job | None]]:
+    """Return, by input field, the jobs whose results `job` reads, as `GraphRunner.upstream` names them.
 
-    A record's `Absent` is one member.
+    A port of `joined` (`joined_ports`) reads one merge per record, which stands for the jobs its list is of; for a
+    record's `Absent`, one member that no result is given for, it stands for None.
     """
-    found: list[ResultRef | None] = []
-    for held in lists:
-        absent = isinstance(held.result().get_output_field("out"), PydraAbsent)
-        found += [None] if absent else [refs.get(job) for job, _ in graph.upstream(held).get("value_0", ())]
+    found: dict[str, list[Job | None]] = {}
+    fields = {port_input(port) for port in joined}
+    for name, reads in graph.upstream(job).items():
+        jobs: list[Job | None] = [other for other, _ in reads]
+        if name in fields:
+            jobs = [other for merge in jobs if merge is not None for other in _merged(graph, merge)]
+        found[name] = jobs
     return found
+
+
+def _merged(graph: GraphRunner, merge: Job) -> list[Job | None]:
+    if isinstance(merge.result().get_output_field("out"), PydraAbsent):
+        return [None]
+    return [job for job, _ in graph.upstream(merge).get("value_0", ())]
 
 
 def dropped_reads(
@@ -156,8 +165,9 @@ def failed_read(
     """
     if not any(f.source != "input" for f in feeds(placed, node)):
         return None
-    named = (j for jobs in graph.upstream(job).values() for j, _ in jobs)
-    return next((r.failure for j in named if (r := refs.get(j)) is not None and r.failure is not None), None)
+    named = _named(graph, job, joined_ports(placed.graph, node))
+    read = (refs.get(j) for jobs in named.values() for j in jobs if j is not None)
+    return next((r.failure for r in read if r is not None and r.failure is not None), None)
 
 
 def read_given(given: Mapping[JobRef, ResultRef], port: str, item: int | None) -> UpstreamRef:

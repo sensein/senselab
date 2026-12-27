@@ -5,10 +5,11 @@ one recording, and `HEAR_BUCKETED` too on a backend whose job's length picks its
 `OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool`.
 `TITLE`, `TAG`, `BOTH`, `JOIN` and `LISTED` combine what they read into a string; `NESTED` takes a list of lists and
 `FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding an
-absence; `QUIET` gives the same one segment of any recording, a second in; `ECHO` gives its recording back and `FIRST`
-the first of its list, which `FIRST_ADMITTED` does while it accepts absent members; `KEPT` accepts an absent input and
-`ADMITTED` absent members of its list, `DROPPED` drops the absent members of its list and `FILLED` fills one. `STEP` is
-a loop round: the next value and whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
+absence; `HEAR_ON` reads a recording that is on the clock of another; `QUIET` gives one segment of the same samples for
+every recording, on its clock; `ECHO` gives its recording back and `FIRST` the first of its list, which `FIRST_ADMITTED`
+does while it accepts absent members; `KEPT` accepts an absent input and `ADMITTED` absent members of its list,
+`DROPPED` drops the absent members of its list and `FILLED` fills one. `STEP` is a loop round: the next value and
+whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
 `packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
@@ -18,7 +19,7 @@ from collections.abc import Iterator, Mapping, Sequence
 
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset import Record, ValueInput
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import BackendSpec, Env, InputsAgree, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
@@ -77,6 +78,12 @@ DROPPED = _spec("dropped", {"items": "list[json]"}, {"value": "json"}, {"items":
 FILLED = _spec("filled", {"filled": "json"}, {"value": "json"}, {"filled": "fill"})
 STEP = _spec("step", {"step": "json"}, {"value": "json", "done": "bool"})
 _FITTED = {"profile_slices": ("dataset.fitted.threshold",)}
+HEAR_ON = TaskSpec.model_validate(
+    {
+        **dict(_spec("hear_on", {"audio": "Audio", "on": "Audio"}, {"value": "json"})),
+        "constraints": (InputsAgree(ports=("audio", "on"), property="clock_id"),),
+    }
+)
 THRESHOLDED = TaskSpec.model_validate({**dict(_spec("thresholded", {"level": "json"}, {"value": "json"})), **_FITTED})
 OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
@@ -88,6 +95,7 @@ for _task in (
     ECHO,
     FIRST,
     QUIET,
+    HEAR_ON,
     FIRST_ADMITTED,
     MAYBE,
     SOME,

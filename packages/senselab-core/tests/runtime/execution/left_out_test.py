@@ -1,25 +1,21 @@
 """A record whose list is absent or empty is left out of its group: the result, the failures and the lineage name it."""
 
-from collections.abc import Iterator, Sequence
+import time
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-import soundfile
-from backends.elements_backend_fixture import NS_PER_SPAN, RATE, samples
-from elements_fixture import ADMITTED, COUNTED, ECHO, FIRST, FIRST_ADMITTED, HEAR, JOIN, QUIET, SPLIT, packaged_here
+from elements_fixture import ADMITTED, COUNTED, FRAGILE, HEAR, JOIN, SPLIT, packaged_here
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
-from senselab_core.kernel.dataset import FileInput, Record
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.kernel.graph import Graph
-from senselab_core.kernel.identity import InputIdentity
-from senselab_core.kernel.signals import Audio
-from senselab_core.kernel.time import TimeAnchor
-from senselab_core.runtime.call import RunConfig, bind_input
-from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution.results import Group, LeftOut, Output, ResultSet
-from senselab_core.runtime.execution.run import bind_sources, start
-from senselab_core.runtime.planner import Plan, plan
+from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.execution.executor import EntryAddress
+from senselab_core.runtime.execution.plan_walk import store_counts
+from senselab_core.runtime.execution.provenance_check import check_provenance
+from senselab_core.runtime.execution.results import Group, LeftOut, NotRun, Output, Reader, ResultSet, read_results
+from senselab_core.runtime.execution.run import Run, bind_sources, start
+from senselab_core.runtime.planner import Plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
@@ -144,15 +140,20 @@ def test_the_order_of_the_runs_does_not_matter(tmp_path: Path) -> None:
     assert _given(whole)[1].left_out == () and _given(without)[1].left_out == (_absent("r1", 1),)
 
 
-def _accepting(spans: Sequence[str]) -> Plan:
-    """Join what was heard of all records by a task that accepts an absent member of its list."""
-    nodes = [task("s", SPLIT), task("h", HEAR), {**task("j", ADMITTED), "over": "site"}]
+def _heard(spans: Sequence[str], reader: TaskSpec, hear: TaskSpec = HEAR) -> Plan:
+    """Read by `reader` what `hear` heard in each segment of all records, in one group."""
+    nodes = [task("s", SPLIT), task("h", hear), {**task("j", reader), "over": "site"}]
     edges = [
         edge("input.name", "s.spans", "map"),
-        edge("s.segments", "h.audio", "map"),
-        edge("h.value", "j.admitted", "gather"),
+        edge("s.segments", f"h.{next(iter(hear.inputs))}", "map"),
+        edge("h.value", f"j.{next(iter(reader.inputs))}", "gather"),
     ]
     return lineage_plan(nodes, edges, spans, outputs=OUTPUTS, groups=["p"] * len(spans))
+
+
+def _accepting(spans: Sequence[str]) -> Plan:
+    """Join what was heard of all records by a task that accepts an absent member of its list."""
+    return _heard(spans, ADMITTED)
 
 
 @pytest.mark.parametrize("at", [0, 1, 2])
@@ -182,12 +183,16 @@ def test_an_accepted_environment_absence_is_replaced_by_the_records_elements_in_
     ready = tmp_path / "ready"
     placed = _accepting(["b", f"review:{ready}", "c"])
     with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
-        found = []
+        found, listed = [], []
         for _ in range(2):
             run = start(placed, session, values=bind_sources(placed))
             run.wait(timeout=120)
-            found.append(str(_given(run.results())[1].outputs["joined"]).split("+"))
+            results = run.results()
+            found.append(str(_given(results)[1].outputs["joined"]).split("+"))
+            listed.append([(of, fault.type, fault.message) for of, fault in results.failures])
             ready.touch()
+    message = "group 'p' was computed without 'r1': awaiting-review; run again"
+    assert listed == [[(_given(results)[0], "ComputedWithout", message)], []]
     assert found[0][1] == "absent:awaiting-review" and not found[1][1].startswith("absent")
     assert [found[0][i] for i in (0, 2)] == [found[1][i] for i in (0, 2)]
 
@@ -200,32 +205,75 @@ def test_the_lineage_leads_from_each_member_to_its_record(tmp_path: Path) -> Non
     assert all(f"input 'name' of record 'r{i}'" in shown for i in range(3))
 
 
-@pytest.mark.parametrize("reader", [FIRST, FIRST_ADMITTED], ids=["propagates", "accepts"])
-def test_a_group_reads_an_entry_two_groups_share_at_its_own_records_time(tmp_path: Path, reader: TaskSpec) -> None:
-    """Two recordings hold the same second of sound, so its result is one entry, and each group has its own time."""
-    starts = {"p": 1000 * NS_PER_SPAN, "q": 5000 * NS_PER_SPAN}
-    values: dict[InputIdentity, object] = {}
-    records = []
-    for site, start_ns in starts.items():
-        path = tmp_path / f"{site}.wav"
-        soundfile.write(path, samples(site), RATE, subtype="FLOAT")
-        identity, held, *_ = bind_input("recording", "Audio", str(path))
-        assert isinstance(held, Audio)
-        values[identity] = held.model_copy(update={"anchor": TimeAnchor(clock_id="day", absolute_start_ns=start_ns)})
-        records.append(Record(id=site, inputs={"recording": FileInput(path=str(path))}, entities={"site": site}))
-    document = {
-        "inputs": {"recording": "list[Audio]"},
-        "nodes": [task("s", QUIET), task("e", ECHO), {**task("j", reader), "over": "site"}],
-        "edges": [
-            edge("input.recording", "s.quiet", "map"),
-            edge("s.segments", "e.echo", "map"),
-            edge("e.audio", "j.first", "gather"),
-        ],
-        "outputs": {"first": "j.audio"},
-    }
-    placed = plan(Graph.model_validate(document), RecordSet(records), config=RunConfig(), execution=POOL_PROFILE)
+@pytest.mark.parametrize("split", [SPLIT, COUNTED], ids=["its only output", "one of two outputs"])
+def test_a_list_that_is_gone_from_the_store_is_not_called_empty(tmp_path: Path, split: TaskSpec) -> None:
+    """The group's result is kept, and it is not told whether the record had no segment or was absent."""
+    placed = _plan(["b", ""], split=split)
     with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
-        run = start(placed, session, values=values)
-        assert run.wait(timeout=120).done
-        found = {site: held["anchor"]["absolute_start_ns"] for site, held in run.results().outputs("first").items()}
-    assert found == {site: start_ns + NS_PER_SPAN for site, start_ns in starts.items()}
+        run = start(placed, session, values=bind_sources(placed))
+        run.wait(timeout=120)
+        results = read_results(placed, run.events(), _without_segments(run), run)
+    [gone] = _given(results)[1].left_out
+    assert (gone.record, gone.gone, gone.cause) == ("r1", True, None)
+    assert "is not known" in str(gone) and "empty" not in str(gone)
+    assert results.failures == []
+
+
+def _without_segments(run: Run) -> Reader:
+    """Return the reader of `run`'s results that finds no entry of a list of segments."""
+
+    def read(entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
+        held = run._read(entry, identity)  # noqa: SLF001 - the run's own reader
+        return None if held is not None and "segments" in held else held
+
+    return read
+
+
+def _events(run: Run, node: str) -> list[tuple[str, tuple[str, ...]]]:
+    return [(e.kind, e.upstream) for e in run.events() if e.node == node and e.kind in ("blocked", "cancelled")]
+
+
+@pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
+def test_a_group_blocked_by_a_member_names_its_node_and_its_fault(tmp_path: Path, reader: TaskSpec) -> None:
+    """One member fails, so the group is not computed; what it reads is named by its node of the graph."""
+    placed = _heard(["b,a", "c"], reader, FRAGILE)
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        run = start(placed, session, values=bind_sources(placed))
+        run.wait(timeout=120)
+        [(_, held)] = run.results().groups["site"]
+    assert _events(run, "j") == [("blocked", ("h",))]
+    assert isinstance(held, NotRun) and held.kind == "blocked" and held.because is not None
+
+
+@pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
+def test_a_run_that_was_cancelled_is_completed_by_the_next(tmp_path: Path, reader: TaskSpec) -> None:
+    """The cancelled group names what it reads; the next run serves what was done and gives the whole group."""
+    letters = [f"{chr(0x4E00 + 2 * i)},{chr(0x4E01 + 2 * i)}" for i in range(12)]
+    placed = _heard(["content", *letters], reader)
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        first = start(placed, session, values=bind_sources(placed))
+        deadline = time.monotonic() + 60
+        while not any(e.kind == "finished" and e.node == "h" for e in first.events()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        first.cancel()
+        assert first.wait(timeout=120).cancelled
+        assert [upstream for kind, upstream in _events(first, "j") if kind == "cancelled"] == [("h",)]
+        second = start(placed, session, values=bind_sources(placed))
+        assert second.wait(timeout=120).done
+        joined = str(_given(second.results())[1].outputs["joined"]).split("+")
+        report = check_provenance(second.run_dir)
+    assert len(joined) == 2 * len(letters) + (reader is ADMITTED) and not report.problems
+
+
+@pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
+def test_the_plan_of_the_next_run_finds_the_groups_result_in_the_store(tmp_path: Path, reader: TaskSpec) -> None:
+    """The plan follows the group's members as the run does, so it asks the store for the same key."""
+    placed = _heard(["b", "content", "c", "b"], reader)
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        values = bind_sources(placed)
+        assert start(placed, session, values=values).wait(timeout=120).done
+        counted = store_counts(
+            placed, values, store=session.store, work=tmp_path / "work", run=RunConfig(), profile=POOL_PROFILE
+        )
+    found = {(node, element): outcome for held in counted.values() for node, element, outcome in held.jobs}
+    assert found["j", (0,)] == "servable" and "computed" not in found.values()

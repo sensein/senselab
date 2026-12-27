@@ -245,9 +245,9 @@ def graph_node(names: Sequence[str], *, copies: bool = False) -> str | None:
     """Return the graph node (its path) of the pydra node at `names`: its enclosing workflow nodes', then its own.
 
     A loop round's node keeps its name, `r<k>`. None for the `records` node, and for a gather's or an `over` node's
-    copy unless `copies`.
+    copy, or its lists per record, unless `copies`.
     """
-    prefixes = (NODE, GATHERED, GROUPED) if copies else (NODE,)
+    prefixes = (NODE, GATHERED, GROUPED, LISTED) if copies else (NODE,)
     parts = []
     for name in names:
         found = next((p for p in prefixes if name.startswith(p)), None)
@@ -256,7 +256,8 @@ def graph_node(names: Sequence[str], *, copies: bool = False) -> str | None:
             continue
         if found is None:
             return None
-        held = name[len(found) :].split(HOISTED, 1)[1] if found == GROUPED else name[len(found) :]
+        held = name[len(found) :].split(HOISTED, 1)[1] if found in (GROUPED, LISTED) else name[len(found) :]
+        held = held.rsplit(HOISTED, 1)[0] if found == LISTED else held
         parts.append(held.replace(HOISTED, PATH_SEPARATOR))
     return PATH_SEPARATOR.join(parts)
 
