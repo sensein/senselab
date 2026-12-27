@@ -19,12 +19,12 @@ from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
-from senselab.item_faults import init_model, max_new_tokens_params, mono_samples
+from senselab.item_faults import init_companion, init_model, max_new_tokens_params, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.canary_qwen"
 MODEL_ID = "nvidia/canary-qwen-2.5b"
-TOKENIZER = {"id": "Qwen/Qwen3-1.7B", "identity": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"}
-"""The repository whose tokenizer and language-model config the checkpoint's own `config.json` names, pinned."""
+TOKENIZER = "tokenizer"
+"""The companion whose tokenizer and language-model config the checkpoint's own `config.json` names."""
 TOKENIZER_FILES = ("merges.txt", "tokenizer.json", "tokenizer_config.json", "vocab.json")
 CHECKPOINT_FILES = ("config.json", "model.safetensors")
 BACKBONE_DIR = "llm_backbone"
@@ -38,7 +38,7 @@ MIN_INPUT_NS = ENCODER_FRAME_NS
 MAX_NEW_TOKENS = 512
 PROMPT = "Transcribe the following:"
 LANGUAGES = (None, "en")
-_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
 
 
 def decode_ids(ids: Sequence[int], eos_id: int, limit: int, to_text: Callable[[list[int]], str]) -> str:
@@ -90,14 +90,14 @@ class StubModel:
 class Model:
     """Canary-Qwen restored from a staged copy of the pinned commit onto one device."""
 
-    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
+    def __init__(self, model: Mapping[str, Any], tokenizer: Mapping[str, str], device: str, dtype: str) -> None:
         """Stage the checkpoint and tokenizer at their pinned commits, close the hub, and load them from the stage."""
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
         from nemo.collections.speechlm2.models import SALM  # noqa: PLC0415 - as above
 
         self._staging = tempfile.TemporaryDirectory(prefix="senselab-canary-qwen-")
-        path = stage(model, TOKENIZER, Path(self._staging.name), huggingface_hub.snapshot_download)
+        path = stage(model, tokenizer, Path(self._staging.name), huggingface_hub.snapshot_download)
         huggingface_hub.constants.HF_HUB_OFFLINE = True
         self.device = torch.device(device)
         self.model = SALM.from_pretrained(str(path)).to(self.device).eval()
@@ -130,16 +130,18 @@ class State:
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), `device` and `dtype`, or
-    `"stub": True`; it may hold `array_dir`.
+    `init` holds `model` (`{"source": "hf", "id", "identity"}`, `identity` a 40-hex commit), the companion `TOKENIZER`,
+    `device` and `dtype`, or `"stub": True`; it may hold `array_dir`.
 
     Raises:
-        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        ValueError: on an unknown key, a model or companion that is not pinned, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, "canary-qwen")
     if model is None:
         return State(StubModel())
-    return State(Model(model, str(init.get("device", "cpu")), str(init["dtype"])))
+    return State(
+        Model(model, init_companion(init, TOKENIZER, "canary-qwen"), str(init.get("device", "cpu")), str(init["dtype"]))
+    )
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

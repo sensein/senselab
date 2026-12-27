@@ -19,6 +19,7 @@ from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment.common import (
+    INIT_KEYS,
     Region,
     State,
     TooLong,
@@ -33,12 +34,12 @@ from senselab.audio.tasks.forced_alignment.common import (
 )
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, STEP_NS
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
-from senselab.item_faults import max_new_tokens_params, mono_samples
+from senselab.item_faults import init_companion, max_new_tokens_params, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.qwen_asr"
 MODEL_ID = "Qwen/Qwen3-ASR-1.7B"
-ALIGNER = {"id": "Qwen/Qwen3-ForcedAligner-0.6B", "identity": "c7cbfc2048c462b0d63a45797104fc9db3ad62b7"}
-"""The companion that times the words, pinned; the catalogue holds the same commit."""
+ALIGNER = "aligner"
+"""The companion that times the words."""
 EXPECTED_RATE = 16_000
 MAX_NEW_TOKENS = 512
 """The library's own limit on the generated tokens."""
@@ -103,13 +104,13 @@ class StubModel:
 class Library:
     """Qwen3-ASR from a pinned snapshot, and its aligner built when first asked for, on one device and in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
-        """Download the model at its commit and load it from that local snapshot."""
+    def __init__(self, model: Mapping[str, Any], aligner: Mapping[str, str], device: str, dtype: str) -> None:
+        """Download the model at its commit and load it from that local snapshot; hold which model aligns."""
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
         from qwen_asr import Qwen3ASRModel  # noqa: PLC0415 - as above
 
-        self.device, self.dtype = device, dtype
+        self.device, self.dtype, self._aligner = device, dtype, aligner
         self.asr = Qwen3ASRModel.from_pretrained(
             huggingface_hub.snapshot_download(str(model["id"]), revision=str(model["identity"])),
             dtype=getattr(torch, dtype),
@@ -132,10 +133,10 @@ class Library:
             import torch  # noqa: PLC0415 - as above
             from qwen_asr import Qwen3ForcedAligner  # noqa: PLC0415 - as above
 
-            path = huggingface_hub.snapshot_download(ALIGNER["id"], revision=ALIGNER["identity"])
+            path = huggingface_hub.snapshot_download(self._aligner["id"], revision=self._aligner["identity"])
             found = Qwen3ForcedAligner.from_pretrained(path, dtype=getattr(torch, self.dtype))
             found.model = found.model.to(self.device).eval()
-            check_module(found.model, self.dtype, ALIGNER["id"])
+            check_module(found.model, self.dtype, self._aligner["id"])
             self.asr.forced_aligner = found
         return self.asr.forced_aligner
 
@@ -177,7 +178,11 @@ def load(init: dict[str, Any]) -> State:
     Raises:
         ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
     """
-    return loaded(init, "qwen-asr", StubModel, Library)
+
+    def build(model: Mapping[str, Any], device: str, dtype: str) -> Library:
+        return Library(model, init_companion(init, ALIGNER, "qwen-asr"), device, dtype)
+
+    return loaded(init, "qwen-asr", StubModel, build, INIT_KEYS | {"companions"})
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

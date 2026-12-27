@@ -1,4 +1,4 @@
-"""The placement `placement@4.0`: where each node of a logical plan runs and the licenses it carries.
+"""The placement `placement@4.1`: where each node of a logical plan runs and the licenses it carries.
 
 A placement is never part of an identity: a plan placed on another site keeps its hash.
 """
@@ -8,7 +8,7 @@ from typing import Annotated, ClassVar
 
 from pydantic import AfterValidator, Field, PlainSerializer, StringConstraints, model_validator
 
-from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
+from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, thawed
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.graph import NodePath
 from senselab_core.kernel.identity import Params
@@ -26,7 +26,8 @@ class NodePlacement(Frozen):
     """Where one node runs: its backend and params, stack, env, device, batch size, resource class and partition.
 
     `env` is `host` or `<kind>:<name>`, built under the directory the worker's own profile gives; `partition` is the
-    partition as the profile names it (None off a scheduler); `why` is the reason for the choice.
+    partition as the profile names it (None off a scheduler); `why` is the reason for the choice. `companions` are the
+    companion models the node runs, by role, each as its reference's text, or None in a record that does not say.
     """
 
     backend: NonEmptyStr
@@ -39,10 +40,11 @@ class NodePlacement(Frozen):
     resource_class: ResourceClassName
     partition: NonEmptyStr | None = None
     why: str = ""
+    companions: StrMap | None = None
 
 
 class PlanPlacement(Formatted):
-    """A `placement@4.0` document: each node's placement and license set and the envs to build.
+    """A `placement@4.1` document: each node's placement and license set and the envs to build.
 
     `profile_digest` is the canonical digest of the execution profile placed under; `nodes` and `licenses` name the
     same node ids; `env_builds` names the envs, as `<kind>:<name>`, not yet built.

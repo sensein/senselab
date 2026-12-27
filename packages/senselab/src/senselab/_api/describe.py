@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 from senselab_core.kernel._base import FrozenJsonSchema, closest
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
@@ -201,6 +202,16 @@ def _model(entry: CatalogueEntry) -> dict[str, Any]:
     }
 
 
+def _companion(companion: Companion, catalogue: Catalogue) -> dict[str, Any]:
+    record = catalogue.license_of(companion.resolved)
+    return {
+        "role": companion.role,
+        "model": str(companion.model),
+        "when": {name: list(values) for name, values in companion.when.items()},
+        "license": None if record is None else record.model_dump(mode="json"),
+    }
+
+
 def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[dict[str, Any]]:
     """Return the catalogue's models as `{id, revision, tasks, backends, stacks, license}`, in catalogue order.
 
@@ -215,13 +226,13 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
 
     The result holds `task`, `version`, `kind`, `call` (the call envelope), the schemas `inputs`, `params`,
     `backend_params` and `outputs` (each port says how a call gives it and, of a kernel type, links to that type's
-    format schema in its `$defs`), `backends` as `{name, version, stack, devices, license}` (`license` the code license
-    of the backend's env from its lock's license records, `env_license`; None when no records are packaged), the
-    sorted `stacks` and `devices`
-    they cover, `callable`, the generated `{class, function}` names, `models` (as `models(name)` gives them, licenses
-    included) and `constraints` (the relations between inputs or between params that a call must satisfy, as data) and
-    `default_model`, the catalogue default as `id@revision` (None for a task with none). `catalogue` is
-    the packaged one when None.
+    format schema in its `$defs`), `backends` as `{name, version, stack, devices, license, companions}` (`license` the
+    code license of the backend's env from its lock's license records, `env_license`; None when no records are packaged;
+    `companions` the models it loads that a call does not name, each with its license), the sorted `stacks` and
+    `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as `models(name)` gives them,
+    licenses included) and `constraints` (the relations between inputs or between params that a call must satisfy, as
+    data) and `default_model`, the catalogue default as `id@revision` (None for a task with none). `catalogue` is the
+    packaged one when None.
 
     The function and the class run the task on the inputs, given as positional data in the form each port's
     description states (an object, a file path or the text itself; a port that is not a kernel type takes a JSON
@@ -236,7 +247,8 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     schema = json_schema(spec, registry)
     backends = registry.backends(name)
     model_list = models(name, catalogue)
-    default = _default_model(name, catalogue or packaged().catalogue)
+    found = catalogue or packaged().catalogue
+    default = _default_model(name, found)
     return {
         "task": spec.name,
         "version": spec.version,
@@ -254,6 +266,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
                 "devices": list(b.devices),
                 "license": None if (code := env_license(b)) is None else code.model_dump(mode="json"),
                 "supports": {name: list(values) for name, values in b.supports.items()},
+                "companions": [_companion(c, found) for c in b.companions],
                 "offers": None if b.offers is None else b.offers.model_dump(mode="json"),
             }
             for b in backends

@@ -22,7 +22,7 @@ from senselab_core.kernel.declare import (
     UnsupportedParams,
 )
 from senselab_core.kernel.graph import Graph, task_nodes
-from senselab_core.kernel.identity import ReusePolicy
+from senselab_core.kernel.identity import ModelRef, ReusePolicy
 from senselab_core.kernel.license import License
 from senselab_core.kernel.plan import plan_hash, slice_identity
 from senselab_core.runtime import planner
@@ -462,8 +462,8 @@ def test_refused_source_raises_before_any_lookup(tmp_path: Path) -> None:
     """`admit` sees each hub model before it is resolved; a refusal raises and the hub is never asked."""
     seen: list[tuple[str, str]] = []
 
-    def admit(model_id: str) -> None:
-        raise PermissionError(f"{model_id} is not an allowed source")
+    def admit(ref: ModelRef) -> None:
+        raise PermissionError(f"{ref.id} is not an allowed source")
 
     with pytest.raises(PermissionError, match="otherorg/m"):
         resolve(

@@ -41,12 +41,16 @@ def table(header: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
 def models_page(catalogue: Catalogue | None = None) -> str:
     """Return the model reference: each catalogue entry with its pinned revision, backends and license."""
     entries = (catalogue or CATALOGUE).entries
+    companion_of: dict[str, list[str]] = {}
+    for backend in (b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)):
+        for companion in backend.companions:
+            companion_of.setdefault(companion.model.id, []).append(f"{backend.task}/{backend.name}")
     rows = [
         (
             f"`{e.id}`",
             f"`{e.revision[:12]}`",
             ", ".join(e.tasks),
-            ", ".join(e.backends),
+            ", ".join([*e.backends, *(f"{b} (companion)" for b in companion_of.get(e.id, ()))]),
             ", ".join(e.default_for) or "-",
             e.license.expression,
             e.license.commercial_use,
@@ -58,9 +62,10 @@ def models_page(catalogue: Catalogue | None = None) -> str:
     header = ["Model", "Revision", "Tasks", "Backends", "Default for", "License", "Commercial use", "Copyleft", "Gated"]
     return f"""{BADGES["2x"]}
 
-The packaged catalogue. A model is a catalogue entry, data and not code: a hub id, the commit its weights are
-loaded at, the tasks and backends that serve it, and its license record. Every load passes the commit. Check a
-model's terms before using it on clinical or commercial work; a gated model needs its terms accepted on the hub.
+The packaged catalogue. A model is a catalogue entry, data and not code: a hub id, a URL or a file of a package, the
+commit or sha256 its weights are loaded at, the tasks and backends that serve it, and its license record. Every load
+passes the commit or checks the sha256. Check a model's terms before using it on clinical or commercial work; a gated
+model needs its terms accepted on the hub.
 
 {table(header, rows)}
 """

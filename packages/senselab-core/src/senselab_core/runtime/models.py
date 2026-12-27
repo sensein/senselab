@@ -176,11 +176,12 @@ def resolve(ref: ModelRef, *, token: str | None = None, resolver: Resolver = PRO
       (symlinks followed), rooted at it. Every file counts, including editor and download metadata, except those
       under a version-control directory (`VCS_DIRS`). It is hashed once per state of those files (real path, size,
       mtime in ns) and kept under the resolver's cache root (`LOCAL_IDENTITIES_DIR`).
+    - package: refused; only a companion of a backend is a file of a package.
     - url: the hash declared in the reference (`url:<url>#sha256=<hex>`); nothing is downloaded.
       `verify_model` checks the downloaded bytes against it at load.
 
     Raises:
-        ValueError: for a url reference with no declared hash.
+        ValueError: for a url reference with no declared hash, and for a package reference.
         ModelResolutionError: for a missing local path, an empty directory, or an entry `_files_under` refuses.
     """
     if ref.source == "hf":
@@ -188,6 +189,8 @@ def resolve(ref: ModelRef, *, token: str | None = None, resolver: Resolver = PRO
     if ref.source == "local":
         memo = resolver.cache_root if resolver.cache_root is not None else cache_root()
         return ResolvedModel(ref=ref, identity=_local_identity(Path(ref.id), memo))
+    if ref.source == "package":
+        raise ValueError(f"{ref} is a file of a package, which a backend loads by itself; a call cannot name it")
     if not ref.ref:
         raise ValueError(f"url model {ref.id!r} needs a declared hash: 'url:{ref.id}#sha256=<64 hex>'")
     return ResolvedModel(ref=ref, identity=ref.ref)

@@ -66,7 +66,7 @@ def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and wha
             expected=expected,
             profile=profile,
             code_license=code,
-            context=job_context(keyed, env, expected, profile, job.call.model, decoder, code),
+            context=job_context(keyed, env, expected, profile, job.call, decoder, code),
             run=run,
             attempt=PLANNED,
             reads=read_records(job, (), run.identity_policy),
