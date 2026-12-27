@@ -2394,10 +2394,18 @@ Inherited from 1.x's face identity pass and unfitted.
 whole frame is read as in 1.x. By its card YuNet finds faces of about 10 to 300 pixels, so a face of a third of a tile
 this wide or more can be missed. That was not measured yet.
 
-### score_threshold, face_overlap, max_candidates
+### score_threshold
 
-0.6, 0.3 and 50, 1.x's values, with no reason given. The demo beside the detector's weights has 0.9, 0.3 and 5000. The last
-bounds the boxes that are joined into faces, several of which can be of one face.
+0.6, 1.x's value, with no reason given. The demo beside the detector's weights has 0.9.
+
+### face_overlap
+
+0.3, 1.x's value and that of the demo.
+
+### max_candidates
+
+50, 1.x's value, with no reason given. The demo has 5000. It bounds the boxes that are joined into faces, several of which
+can be of one face, so in a tile with many people some can be missed.
 
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 

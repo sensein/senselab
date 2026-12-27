@@ -97,6 +97,7 @@ def _found(
         for out in _outputs(real_worker, TASK, given, fps=str(FPS))
     )
     assert isinstance(faces, Intervals) and isinstance(embeddings, EmbeddingRows)
+    assert isinstance(other, Intervals) and isinstance(twin, EmbeddingRows)
     numpy.testing.assert_array_equal(faces.values, other.values)
     numpy.testing.assert_array_equal(embeddings.vectors, twin.vectors)
     return faces, embeddings

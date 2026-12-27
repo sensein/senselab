@@ -142,7 +142,7 @@ def rows_of(faces: Sequence[Face], shape: Sequence[int], face: str) -> tuple[lis
     """
     if not faces:
         return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)], []
-    taken = [faces[i] for i in by_size([f.placed[2:4] for f in faces], face)]
+    taken = [faces[i] for i in by_size([f.placed[2:4].tolist() for f in faces], face)]
     sides = numpy.tile([shape[1], shape[0]], len(_BOX) // 2 + len(_POINTS))
     rows = [
         [1.0, float(len(faces)), float(rank), f.score, *(f.placed.astype(numpy.float64) / sides).tolist()]
