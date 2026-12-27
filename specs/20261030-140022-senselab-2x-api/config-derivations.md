@@ -412,7 +412,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-groups@1`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -1398,7 +1398,7 @@ The task has no param. 1.x `verify_speaker` is the cosine of two embeddings; its
 
 The aggregators break ties by input order (the stable sort, the first minimum of the medoid, whose own angle is set to 0); 1.x's default sort may order exact ties otherwise, and its medoid depends on the rounding of each row's angle to itself.
 
-## packages/senselab/src/senselab/audio/tasks/embedding_checks.py (Task 20c)
+## packages/senselab/src/senselab/signal/tasks/embedding_checks.py (Task 20c)
 
 `MIN_EMBEDDINGS` 2: 1.x refused fewer than two non-zero vectors in `describe_embedding_distribution`, and its trimmed mean fell back to the plain mean when trimming would leave fewer than two; the mean of one embedding centres it to zero. `ROUNDING` is the float32 machine epsilon, the relative error of an embedding's components: a sum of unit directions no longer than that times their count, or an embedding within it of its centre, is rounding noise and has no direction, where an exact zero test passes the noise on as one.
 
@@ -3211,6 +3211,55 @@ Two MEVA videos of one door stand for longer video. An event runs from the door'
 the space between two. Answers are not joined, as some events lie 1 s apart: joining cost the default model of `video.localize_events` 6 of its 49 starts. That model's results are in #883.
 
 **The blind tools.** Evenly spaced answers are not the best guess without looking: events come early and few come at the end, so answers placed there score above 0. `BLIND` has two: one at 1.5 s, and one every 4 s from 1 s to 3 s before the end. They get 9 % and 12 % of the landscape starts less chance, and the default model of `video.localize_events` 18 %. So a score is read against the better of the two, on the same videos. Both were chosen after seeing where the events lie, so they are a hard baseline.
+
+## packages/senselab/src/senselab/signal/data/embedding_bands.yaml
+
+### format
+
+The version of the file's layout; not a chosen value.
+
+### bands
+
+Empty: no pair of similarities has been measured for a model senselab packages, so a call without `band` is refused. For the
+default speaker model, SpeechBrain's 0.25 is the default argument of a generic pair-verification function; neither the
+model's card nor its training configuration gives a threshold. 1.x used 0.25 for a pair and 0.45, 0.5 and 0.75 for
+groups, none with a derivation. The face model's 0.363 is OpenCV's value for that model alone. An entry needs the
+similarities within and between known people in that space, a centered space being one of its own.
+
+## packages/senselab/src/senselab/signal/tasks/group_embeddings.py
+
+`min_group_fraction` 0.05 and `max_clustered` 2000 are 1.x's defaults for faces (`cluster_identities`), inherited and not
+fitted. The first drops tracks of false detections and, with them, a person who appears briefly, which the param's
+description says. The second bounds the pairwise distances to 2 million, 16 MB; the time grows with its square.
+`max_pairs` 100 is a stated bound on how much is read by hand: n groups have n(n - 1) / 2 pairs, so all pairs of 14 groups
+are listed, and 2,000 groups of noise, with 2 million pairs, stay a small value. All are counted in `may_be_one_count`.
+
+The text of a result has a line for 10 groups and 10 pairs at most (`LINES` in `kernel/embedding_groups.py`), a bound on what
+is read at a glance and not fitted; the others are counted there and are all in the fields.
+
+`lowest_similarity` is said because average linkage chains: a group can hold two members that are less alike than the lower
+similarity. On the seven sets of the golden, with nothing left out and one value t for both similarities, 8 of 20 groups of
+two or more held such a pair. With a band from t - 0.1 to t + 0.1, or 0.2 to each side, none of 20 and none of 21 did, while
+one of them still held two of the made-up people. So the line is a sign, and that there is none says nothing.
+
+Differences from 1.x's `cluster_identities`:
+
+- With no more than `max_clustered` embeddings the clusters are the same (`tests/signal/data/embedding_groups_1x.json`). 1.x
+  then labeled every member; here a member is `unsure` when another cluster is more like it, two are at least the upper
+  similarity like it, its own is less like it than that, or no member of its cluster is clearly in it.
+- With more, 1.x clustered an evenly spaced sample of the order given and compared the others with each cluster's
+  normalized mean. Here the sample is evenly spaced over the embeddings sorted by value, and the others are compared by the
+  mean similarity to the members, which is what average linkage cuts at. So the order given does not change the groups.
+  The others join until none is at least the upper similarity like a group as it then is, so a reason agrees with the
+  similarities given.
+- A cluster that is left out for its size makes an embedding of another unsure only when it is nearer than its own. When
+  each one that was alike enough counted, noise hid good rows: in 25 made-up families of 179 embeddings of 192 numbers,
+  three in ten noisy, 19 had a label on average, against 132 now. It is no protection against a wrong merge.
+- Ties of the linkage are broken in the sorted order too.
+- Cosines are held to 9 decimals: below the precision of float32 components and above the rounding of float64 sums, so a
+  similarity that equals a value of `band` is not under it by a last digit.
+
+The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.
 
 ## scripts/data/robustness_records.yaml
 

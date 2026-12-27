@@ -3,6 +3,7 @@
 #### Known Limits
 
 - `video.localize_events` and the `localize_events` pipeline (2.x) are experimental, not for event times. With the default model, in 54 public landscape clips with 140 events, 54 events had no answer. The task put 49 starts (35 %) within a second and 24 of its 98 answers were made up; the pipeline, which joins answers up to 1 s apart, 43 starts (31 %) and 7 of 66 ([#883](https://github.com/sensein/senselab/issues/883))
+- `signal.group_embeddings` (2.x) has no recommended `band` for any model, and was tested on made-up vectors only: nothing was measured on real voices or faces ([#972](https://github.com/sensein/senselab/pull/972))
 
 #### 💥 Breaking Change
 
