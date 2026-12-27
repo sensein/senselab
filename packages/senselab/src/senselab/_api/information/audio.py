@@ -200,7 +200,11 @@ ABOUT: dict[str, About] = {
         questions=("who-is-speaking-and-when",),
         outputs={"centred": _vector("The embedding with the center subtracted.")},
         use="Removing what all recordings share (microphone, room, model bias) before comparing voices.",
-        limits=("The center must come from the same model as the embedding.",),
+        limits=(
+            "The center must come from the same model as the embedding.",
+            "A centered vector can be compared only with vectors centered on the same center, not with vectors that "
+            "were not centered.",
+        ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),
     "audio.enhance": About(
