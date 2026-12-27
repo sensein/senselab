@@ -678,8 +678,10 @@ def _item(items: tuple[V, ...], index: int, default: V) -> V:
     return items[index] if index < len(items) else default
 
 
-_LATEST = re.compile(r"; the latest, at (\w+): (\w+): (.*)", re.DOTALL)
+_LATEST = re.compile(r"; the latest, at (\w+): ([^:]+): (.*)", re.DOTALL)
 """Where the pool's reason for holding a residency names the phase, type and message of the latest error."""
+_BROKEN = re.compile(r"worker class '[^']*' is broken: ")
+"""How the pool's reason begins when no worker of a class started."""
 
 
 class QueueHeld(RuntimeError, Refused):
@@ -688,25 +690,25 @@ class QueueHeld(RuntimeError, Refused):
     The pool holds a job when its residency failed past the infrastructure budget, or when its worker class broke
     because no worker of it became ready; `reason` is the pool's, naming the latest load or start error. The jobs
     are not failed: a later run, or a retry once the cause is fixed, runs them.
+
+    `of_call` is whether the latest error was of a call, whose jobs may be the cause, and not of a load or a start.
+    `own` is false for a call, or for a reason that cannot be read, not known to be of this run alone: `reason` then has
+    at most the type of its error and not its message.
     """
 
-    def __init__(self, resource_class: str, jobs: int, reason: str) -> None:
-        """Name the class, how many jobs were held and the pool's reason."""
+    def __init__(self, resource_class: str, jobs: int, reason: str, *, own: bool = True) -> None:
+        """Name the class, how many jobs were held, the pool's reason and whether its latest error was the run's own."""
+        latest = _LATEST.search(reason)
+        self.of_call = latest is not None and latest[1] == "call"
+        self.own = own or (latest[1] != "call" if latest else _BROKEN.match(reason) is not None)
+        kind, message = latest.groups()[1:] if latest else (type(self).__name__, reason)
+        if not self.own:
+            said = f"{reason[: latest.start()]}; the latest error, {kind}," if latest else "the latest error"
+            reason = message = f"{said} may come from another run of the same model; run it by itself to see the error"
+        self.cause = FaultRecord.gap_of(kind, message)
+        """The latest error that made the pool hold the jobs, as its reason names it, else the reason."""
         super().__init__(f"the pool held {jobs} job(s) on resource class {resource_class!r}: {reason}")
         self.resource_class, self.jobs, self.reason = resource_class, jobs, reason
-
-    @property
-    def of_call(self) -> bool:
-        """Whether the latest error was of a call, whose jobs may be the cause, and not of a load or a start."""
-        latest = _LATEST.search(self.reason)
-        return latest is not None and latest[1] == "call"
-
-    @property
-    def cause(self) -> FaultRecord:
-        """The latest error that made the pool hold the jobs, as its reason names it, else the reason."""
-        latest = _LATEST.search(self.reason)
-        kind, message = latest.groups()[1:] if latest else (type(self).__name__, self.reason)
-        return FaultRecord.gap_of(kind, message)
 
 
 class NoProgress(RuntimeError):

@@ -157,6 +157,8 @@ def run_status(args: argparse.Namespace) -> int:
         print(f"quarantined event lines: {status.quarantined}")
     for message in status.unplaceable:
         print(f"unplaceable: {' '.join(message.split())}")
+    if status.held:
+        print(f"ended held: {' '.join(status.held.split())}")
     for hold in status.holds:
         print(f"held on {hold.queue}: residency {hold.residency} since epoch {hold.epoch}")
     for node, counts in status.nodes.items():
