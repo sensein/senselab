@@ -132,6 +132,16 @@ def test_ports_of_the_same_rows_are_two_or_more_outputs_with_rows() -> None:
 
 
 @pytest.mark.logic
+def test_a_task_that_gives_rows_and_embeddings_says_whether_they_are_of_the_same_things() -> None:
+    """Left out, it is refused with what to write; a task of only one of the two need not say."""
+    outputs = {"faces": "Intervals", "embeddings": "EmbeddingRows"}
+    with pytest.raises(ValidationError, match=r"t\.measure: .*'faces', 'embeddings'.*same_rows=\(\)"):
+        _task(outputs=outputs)
+    assert _task(outputs=outputs, same_rows=()).same_rows == ()
+    assert [_task(outputs={p: k}).same_rows for p, k in outputs.items()] == [None, None]
+
+
+@pytest.mark.logic
 def test_tasks_of_one_signature_are_admitted() -> None:
     """Tasks of one kind and ports are distinct while their names differ: what a task does is not its signature."""
     registry = Registry()

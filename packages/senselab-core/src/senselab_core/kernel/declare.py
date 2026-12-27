@@ -348,7 +348,8 @@ class TaskSpec(Frozen):
     accepts absences may hold `Absent` elements. `by_position` names the list input ports whose elements' positions
     the task gives in its outputs or reads a meaning from: no `drop` may come before one, in the task or in a graph.
     `same_rows` names output ports of `ROWED` types whose rows are of the same things, in one order, such as faces and
-    their embeddings: outputs that differ in their number of rows are refused.
+    their embeddings: outputs that differ in their number of rows are refused. A task with an output of each of these
+    types has to say it, or `()` when their rows are of different things.
     """
 
     name: NonEmptyStr
@@ -367,10 +368,18 @@ class TaskSpec(Frozen):
     span_keyed: tuple[NonEmptyStr, ...] = ()
     input_forms: StrMap = FrozenMapping({})
     by_position: tuple[NonEmptyStr, ...] = ()
-    same_rows: tuple[NonEmptyStr, ...] = ()
+    same_rows: tuple[NonEmptyStr, ...] | None = None
 
     @model_validator(mode="after")
     def _same_rows_name_outputs_with_rows(self) -> "TaskSpec":
+        if self.same_rows is None:
+            rowed = [p for p, kind in self.outputs.items() if kind in ROWED]
+            if {self.outputs[p] for p in rowed} == set(ROWED):
+                raise ValueError(
+                    f"{self.name}: name the outputs of {rowed} whose rows are of the same things in same_rows, or say "
+                    "that none are with same_rows=()"
+                )
+            return self
         wrong = sorted(p for p in self.same_rows if self.outputs.get(p) not in ROWED)
         if wrong or len(self.same_rows) == 1:
             raise ValueError(f"{self.name}: same_rows names two or more outputs of {ROWED}, not {self.same_rows}")
@@ -955,7 +964,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     span_keyed: tuple[str, ...] = (),
     input_forms: Mapping[str, str] = FrozenMapping({}),
     by_position: tuple[str, ...] = (),
-    same_rows: tuple[str, ...] = (),
+    same_rows: tuple[str, ...] | None = None,
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.

@@ -154,7 +154,7 @@ def test_the_groups_name_an_absent_value_by_a_content_cause_of_the_vocabulary() 
 @pytest.mark.logic
 def test_outputs_declared_of_the_same_rows_have_as_many() -> None:
     """Three faces with two embeddings would give a later face another one's time; an absent output is not counted."""
-    spec = SPEC.model_copy(update={"outputs": {"faces": "Intervals", "rows": "EmbeddingRows"}})
+    spec = SPEC.model_copy(update={"outputs": {"faces": "Intervals", "rows": "EmbeddingRows"}, "same_rows": ()})
     paired = TaskSpec.model_validate(spec.model_copy(update={"same_rows": ("faces", "rows")}).model_dump())
 
     def faces(count: int) -> dict[str, Any]:
