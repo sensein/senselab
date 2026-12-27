@@ -365,7 +365,8 @@ def test_the_robustness_check_runs_the_task_and_tells_its_refusal(laptop: None) 
     """Two runs agree, and embeddings of two spaces are refused, not broken on."""
     recordings = sl.Dataset.from_mapping({"two": {"embeddings": _at(0, 90)}, "mixed": {"embeddings": MIXED}})
     checked = sl.evaluation.check_robustness({"groups": sl.signal.GroupEmbeddings(band=(0.4, 0.6))}, recordings)
-    assert {i.recording: (i.status, i.repeat) for i in checked.items} == {"two": ("ran", "same"), "mixed": ("refused", "same")}
+    rows = {i.recording: (i.status, i.repeat) for i in checked.items}
+    assert rows == {"two": ("ran", "same"), "mixed": ("refused", "same")}
 
 
 @pytest.mark.contract

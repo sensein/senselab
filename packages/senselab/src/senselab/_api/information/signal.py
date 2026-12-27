@@ -225,10 +225,10 @@ ABOUT: dict[str, About] = {
         use="Finding which embeddings are like each other, such as those of one person, and which are in no group "
         "clearly. The number of groups is the one at your `band`, not the number of people.",
         limits=(
-            "Set `band`, two similarities, for your model; no model has a packaged value yet. Take recordings of people "
-            "you know and compute the similarities of pairs. Find the value that few pairs of one person are under, "
-            "and the one that few pairs of two people are over. The smaller of the two is the first number of `band`, "
-            "whichever it is. If it is the one of one person, the two kinds overlap between the numbers, and what "
+            "Set `band`, two similarities, for your model; no model has a packaged value yet. Take recordings of "
+            "people you know and compute the similarities of pairs. Find the value that few pairs of one person are "
+            "under, and the one that few pairs of two people are over. The smaller of the two is the first number of "
+            "`band`, whichever it is. If it is the one of one person, the two kinds overlap between the numbers, and what "
             "falls there is `unsure`; with a wide overlap the model does not tell these people apart well. `band` is "
             "applied to the mean similarity to a group, not to pairs, so check the groups on other recordings.",
             "A value is for one model. Centered embeddings and those of another model need their own.",

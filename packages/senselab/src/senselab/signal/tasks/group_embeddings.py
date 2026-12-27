@@ -95,9 +95,9 @@ class GroupEmbeddings:
     """Sort `embeddings` into `groups` of like ones by `band`, which you give: the similarities of unlike and of like.
 
     The embeddings are of one space. They are clustered by average linkage on cosine distance, cut at the upper
-    similarity of `band`. An embedding that fits no group clearly is `unsure`, and one of a group that is too small is `left_out`; neither has a label. The
-    order of the embeddings changes only which group is `P0`. The similarity to a group is to all that were clustered
-    in it or joined it, the unsure ones included.
+    similarity of `band`. An embedding that fits no group clearly is `unsure`, and one of a group that is too small
+    is `left_out`; neither has a label. The order of the embeddings changes only which group is `P0`. The similarity to
+    a group is to all that were clustered in it or joined it, the unsure ones included.
 
     Reasons to be unsure are `not-close-enough` (less like its closest group than the upper similarity),
     `nearer-another-group` (than its own), `fits-two-groups`, and `no-sure-group` (no embedding of its group is clearly
@@ -241,14 +241,15 @@ def _rows(units: numpy.ndarray, found: numpy.ndarray, band: tuple[float, float],
     sure = Counter(own for own, reason in zip(found.tolist(), reasons, strict=True) if reason is None and kept[own])
     named = sorted(sure)
     rows = []
-    for row, own, reason in zip(similarity, found.tolist(), reasons, strict=True):
-        if own >= 0 and own not in sure:
-            reason = "no-sure-group" if kept[own] else "small-group"
+    for row, own, found_reason in zip(similarity, found.tolist(), reasons, strict=True):
+        unnamed = own >= 0 and own not in sure
+        reason = ("no-sure-group" if kept[own] else "small-group") if unnamed else found_reason
         alone = reason is None and sure[own] == 1
         others = [g for g in named if not (alone and g == own)]
         ranked = heapq.nsmallest(2, others, key=lambda g: (-row[g], g != own))
         values = [(g, float(row[g])) for g in ranked]
-        first, second, *_ = [*([(-1, numpy.nan)] if alone else []), *values, (-1, numpy.nan), (-1, numpy.nan)]
+        none = (-1, float("nan"))
+        first, second = ([none] * alone + values + [none, none])[:2]
         rows.append(_Row(own, reason, (first[0], second[0]), (first[1], second[1])))
     return rows
 

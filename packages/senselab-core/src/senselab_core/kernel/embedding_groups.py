@@ -114,8 +114,8 @@ class EmbeddingGroups(Formatted):
                     raise ValueError(f"row {i} names group {name!r} for a similarity of {values[i]}")
         if numpy.any(self.second_similarity > self.similarity):
             raise ValueError("second_similarity is at most similarity")
-        values = zip(self.similarity.tolist(), self.second_similarity.tolist(), strict=True)
-        rows = zip(self.label, self.nearest, self.second_nearest, values, strict=True)
+        pairs = zip(self.similarity.tolist(), self.second_similarity.tolist(), strict=True)
+        rows = zip(self.label, self.nearest, self.second_nearest, pairs, strict=True)
         for i, (label, first, second, (similarity, second_similarity)) in enumerate(rows):
             alone = label is not None and sizes[label] == 1
             if (first is None) != (alone or not sizes) or (label is not None and first not in (None, label)):
