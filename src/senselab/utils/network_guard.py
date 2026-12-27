@@ -77,8 +77,8 @@ def disable_usage_reports() -> None:
     """Turn usage reports off in the current process, including in libraries that are already imported.
 
     A variable the user has set keeps its value. The exception is ``PYANNOTE_METRICS_ENABLED`` once pyannote's
-    telemetry module is loaded, because that module sets it too; call pyannote's ``set_telemetry_metrics(True)``
-    after importing senselab to turn those reports on.
+    telemetry module is loaded, because that module sets it too. To keep pyannote's reports, set the variable to
+    ``true`` and import senselab before pyannote.
     """
     hub = sys.modules.get("huggingface_hub.constants")
     if hub is not None and "HF_HUB_DISABLE_TELEMETRY" not in os.environ:
@@ -87,6 +87,21 @@ def disable_usage_reports() -> None:
         os.environ.pop("PYANNOTE_METRICS_ENABLED", None)
     for name, value in NO_USAGE_REPORTS_ENV.items():
         os.environ.setdefault(name, value)
+    stop_pyannote_exporter()
+
+
+def stop_pyannote_exporter() -> None:
+    """Stop the exporter that pyannote starts when it is imported; call this after each import of ``pyannote.audio``.
+
+    Data not sent yet is dropped. Nothing happens when ``PYANNOTE_METRICS_ENABLED`` is ``true``. Once stopped, the
+    exporter stays stopped: ``set_telemetry_metrics(True)`` does not start it again.
+    """
+    telemetry = sys.modules.get("pyannote.audio.telemetry.metrics")
+    if telemetry is None or telemetry.is_metrics_enabled() or getattr(telemetry, "senselab_stopped", False):
+        return
+    setattr(telemetry, "senselab_stopped", True)
+    telemetry.exporter.shutdown()  # first, because the provider's shutdown exports once more
+    telemetry.provider.shutdown()
 
 
 def apply_network_guard(env: MutableMapping[str, str]) -> MutableMapping[str, str]:

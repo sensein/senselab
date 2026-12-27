@@ -330,7 +330,9 @@ def _pyannote_separator(device: Optional[DeviceType]) -> Any:  # noqa: ANN401
     from senselab.utils.data_structures import _select_device_and_dtype
     from senselab.utils.data_structures.model import get_huggingface_token
     from senselab.utils.dependencies import resolve_model, retry_on_transient_error
+    from senselab.utils.network_guard import stop_pyannote_exporter
 
+    stop_pyannote_exporter()
     token = get_huggingface_token()
     sha, _ = resolve_model(PYANNOTE_SEPARATION_MODEL, PYANNOTE_SEPARATION_REVISION, token=token)
     pipeline = retry_on_transient_error(

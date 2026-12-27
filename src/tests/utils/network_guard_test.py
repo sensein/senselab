@@ -107,16 +107,26 @@ def _fresh(code: str, **env: str) -> dict:
 
 
 _REPORT = """
-import json, os
+import json, os, threading
 from huggingface_hub import constants
-from pyannote.audio.telemetry.metrics import is_metrics_enabled
+from pyannote.audio.telemetry import metrics as telemetry
 print(json.dumps({
-    "pyannote": is_metrics_enabled(),
+    "pyannote": telemetry.is_metrics_enabled(),
+    "exporter_closed": telemetry.exporter._shutdown,
+    "exporter_thread": any("PeriodicExportingMetricReader" in t.name for t in threading.enumerate()),
+    "exports": globals().get("exports", []),
     "hub_reports_off": constants.HF_HUB_DISABLE_TELEMETRY,
     "hub_offline": constants.HF_HUB_OFFLINE,
     "connects": connects,
     "env": dict(os.environ),
 }))
+"""
+
+_RECORD_USE = """
+from pyannote.audio.telemetry import metrics as telemetry
+exports = []
+telemetry.exporter._export = lambda data, *args: exports.append(len(data))
+telemetry.model_init_counter.add(1)
 """
 
 _RECORD_CONNECTS = """
@@ -146,13 +156,21 @@ def _unavailable(*args: object, **kwargs: object) -> None:
     raise OSError("not cached")
 
 
-@pytest.mark.parametrize("senselab_first", [True, False])
-def test_importing_senselab_turns_usage_reports_off(senselab_first: bool) -> None:
-    """In the user's process reports are off whichever is imported first, and the Hub stays online."""
-    libraries = "import huggingface_hub, pyannote.audio.telemetry.metrics\n"
-    order = ["import senselab\n", libraries] if senselab_first else [libraries, "import senselab\n"]
-    out = _fresh(_RECORD_CONNECTS + "".join(order) + _REPORT)
+@pytest.mark.parametrize(
+    "imports",
+    [
+        "import senselab.audio.tasks.speaker_diarization\n",
+        "import huggingface_hub\n" + _RECORD_USE + "import senselab\n",
+    ],
+    ids=["senselab_first", "libraries_first"],
+)
+def test_senselab_turns_usage_reports_off(imports: str) -> None:
+    """Reports are off and pyannote's exporter is stopped, unsent data included; the Hub stays online."""
+    out = _fresh(_RECORD_CONNECTS + imports + _REPORT)
     assert out["pyannote"] is False
+    assert out["exporter_closed"] is True
+    assert out["exporter_thread"] is False
+    assert out["exports"] == []
     assert out["hub_reports_off"] is True
     assert out["hub_offline"] is False
     assert out["connects"] == []
@@ -161,9 +179,11 @@ def test_importing_senselab_turns_usage_reports_off(senselab_first: bool) -> Non
 
 def test_explicit_user_values_stay_in_the_users_process() -> None:
     """A value the user set before importing senselab is kept."""
-    code = _RECORD_CONNECTS + "import huggingface_hub, senselab\n" + _REPORT
+    code = _RECORD_CONNECTS + "import huggingface_hub, senselab.audio.tasks.speaker_diarization\n" + _REPORT
     out = _fresh(code, PYANNOTE_METRICS_ENABLED="true", HF_HUB_DISABLE_TELEMETRY="0")
     assert out["pyannote"] is True
+    assert out["exporter_closed"] is False
+    assert out["exporter_thread"] is True
     assert out["hub_reports_off"] is False
     assert out["env"]["HF_HUB_DISABLE_TELEMETRY"] == "0"
 

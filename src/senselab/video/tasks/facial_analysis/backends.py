@@ -26,7 +26,7 @@ from senselab.video.tasks.facial_analysis.results import GalleryLayout
 _HERE = Path(__file__).resolve().parent
 
 MEDIAPIPE_VENV = "mediapipe-face"
-MEDIAPIPE_REQUIREMENTS = ["mediapipe==1.1.1", "av>=15", "numpy"]
+MEDIAPIPE_REQUIREMENTS = ["mediapipe==0.10.33", "av>=15", "numpy"]
 MEDIAPIPE_PYTHON = "3.12"
 MEDIAPIPE_MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"

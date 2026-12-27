@@ -11,11 +11,13 @@ from senselab.utils.data_structures import DeviceType, PyannoteAudioModel, Scrip
 from senselab.utils.data_structures.logging import logger
 from senselab.utils.data_structures.model import get_huggingface_token
 from senselab.utils.dependencies import resolve_model, retry_on_transient_error
+from senselab.utils.network_guard import stop_pyannote_exporter
 
 try:
     from pyannote.audio import Pipeline
     from pyannote.core import Annotation
 
+    stop_pyannote_exporter()
     PYANNOTEAUDIO_AVAILABLE = True
 except ModuleNotFoundError:
     PYANNOTEAUDIO_AVAILABLE = False

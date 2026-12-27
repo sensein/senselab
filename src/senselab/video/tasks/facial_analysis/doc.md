@@ -118,6 +118,7 @@ worker's CPU threads on a shared host. Throughput is measured by `scripts/bench_
 
 ## Limitations
 
+- `extract_face_geometry` does not run on Linux aarch64: the pinned MediaPipe 0.10.33 has no wheel for it.
 - The gaze proxy is uncalibrated (no screen or camera geometry).
 - Blinks need about 16 fps; at the default 8 fps, rates are lower bounds. Blendshape blinks are weak
   behind glasses and on low-resolution video.

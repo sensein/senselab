@@ -1,6 +1,6 @@
 # MediaPipe
 
-This image provides a minimal Python 3.11 environment with MediaPipe (\~0.10), OpenCV (headless, \~4.10), and NumPy (\<3) pre-installed.
+This image provides a minimal Python 3.11 environment with MediaPipe (\~0.10, below 0.10.30), OpenCV (headless, \~4.10), and NumPy (\<3) pre-installed.
 It is intended for running MediaPipe inference without installing it into your host environment.
 
 ## Usage:

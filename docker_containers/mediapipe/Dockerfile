@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     rm -rf /var/lib/apt/lists/*
 
 RUN pip install --no-cache-dir \
-    "mediapipe~=0.10" \
+    "mediapipe~=0.10,<0.10.30" \
     "opencv-python-headless~=4.12" \
     "numpy>1,<3"
 
