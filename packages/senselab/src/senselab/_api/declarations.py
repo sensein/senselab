@@ -335,7 +335,11 @@ class EmbeddingMean:
 
 @task(name="audio.embedding_centre", version="1", kind="transform", data_sources=_PROFILE)
 class EmbeddingCentre:
-    """Subtract a `centre` of an embedding's space from it: the `centred` embedding, in the same space."""
+    """Subtract a `centre` of an embedding's space from it: the `centred` embedding, in a space of its own.
+
+    The space names the center, so a centered embedding is compared only with others centered on the same one, never
+    with one that was not centered.
+    """
 
     inputs = {"embedding": Embedding, "centre": Embedding}
     outputs = {"centred": Embedding}
