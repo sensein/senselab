@@ -37,13 +37,25 @@ with `SENSELAB_BLOCK_NETWORK=1`.
 - The workers that hold pyannote (`brouhaha`, `diarizen`) lock older code without the telemetry module; neither lock
   holds OpenTelemetry.
 - MediaPipe is pinned to 0.10.33 in the `mediapipe-face` worker. PyPI wheels from 0.10.21 to 0.10.33 have no logging
-  client. On macOS, 300 frames gave the same landmarks and blendshapes as 1.1.1, and head matrices within 9e-5 (#834,
-  #856). It has no Linux aarch64 wheel, so face geometry no longer runs there. The results are not cached and have no
-  stage version; they record `mediapipe_version`. The lock's date moved by five days because PyAV 19.0.1 was yanked.
+  client. Its results differ slightly from those of 1.1.1 (table below). It has no Linux aarch64 wheel, so face geometry
+  no longer runs there. The results are not cached and have no stage version; they record `mediapipe_version`. The lock's date moved by five days because PyAV 19.0.1 was yanked.
 - The pose Docker image is bounded below 0.10.30, not pinned to 0.10.33: from 0.10.30 on MediaPipe has no
   `mediapipe.solutions`, which the visualization worker uses. The published image predates 0.10.30.
 - Ultralytics keeps its choice in a settings file shared by all its users on the machine. senselab does not write that
   file; it disables the in-process sender when it builds a YOLO estimator.
+
+## MediaPipe 0.10.33 against 1.1.1
+
+Largest difference on Linux x86_64, with the median in parentheses. Each version repeats itself exactly.
+
+| Measure | Video mode | Image mode |
+|---|---|---|
+| Landmarks, share of the picture size | 7.9e-4 (1.2e-5) | 3.3e-5 |
+| Blendshapes | 0.015 (9e-5) | 0.0012 |
+| Head translation | 0.04 (0.0012) | not given |
+
+Through `extract_face_geometry` the largest differences were 0.018 in a blendshape, 0.09 degrees in head angle and 0.18
+degrees in gaze, with the same faces, tiles and missing values.
 
 ## Not covered
 

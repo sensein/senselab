@@ -266,8 +266,10 @@ whether it is online.
 
 In your own process, a value you set yourself for `PYANNOTE_METRICS_ENABLED`, `HF_HUB_DISABLE_TELEMETRY`,
 `VLLM_NO_USAGE_STATS` or `DISABLE_SAFETENSORS_CONVERSION` before you import senselab is kept. For pyannote, also import
-senselab before pyannote; calling its `set_telemetry_metrics(True)` later does not turn the reports on again. The
-separate worker processes that senselab starts always have the reports off.
+senselab before pyannote. Its `set_telemetry_metrics(True)` turns the reports on only if you call it before importing a
+senselab module that uses pyannote. If you import pyannote after senselab and use no such module, pyannote still sends
+its request without content about once a minute. The separate worker processes that senselab starts always have the
+reports off.
 
 ### Released vs pre-release
 
