@@ -633,14 +633,34 @@ def array_form(a: numpy.ndarray) -> dict[str, object]:
 
 def is_array_form(v: object) -> bool:
     """Whether `v` is a mapping of the keys of an array's JSON form."""
-    return isinstance(v, Mapping) and set(v) == set(ARRAY_FORM_KEYS)
+    return isinstance(v, Mapping) and len(v) == len(ARRAY_FORM_KEYS) and all(k in v for k in ARRAY_FORM_KEYS)
+
+
+def _held_floats(values: Sequence[int | float], dtype: numpy.dtype) -> numpy.ndarray:
+    """Return `values` as an array of the float `dtype`, a decimal fraction as the nearest number it holds.
+
+    Raises:
+        ValueError: on an integer `dtype` does not hold exactly, or a finite number beyond its range.
+    """
+    refusal = f"a value does not fit {dtype}"
+    try:
+        with numpy.errstate(over="ignore"):
+            held = numpy.array(values, dtype=dtype)
+    except OverflowError as err:
+        raise ValueError(refusal) from err
+    beyond = numpy.flatnonzero(numpy.isinf(held)).tolist()
+    rounded = any(type(v) is int and int(x) != v for v, x in zip(values, held.tolist(), strict=True) if x - x == 0)
+    if rounded or any(not math.isinf(values[i]) for i in beyond):
+        raise ValueError(refusal)
+    return held
 
 
 def _read_array(form: Mapping[str, Any]) -> numpy.ndarray:
     """Return the array a JSON form holds (`array_form`).
 
     Raises:
-        ValueError: if its dtype has no JSON form, or its values are not of that dtype or do not fill its shape.
+        ValueError: if its dtype has no JSON form, its shape is not one, or its values are not of that dtype, do not
+            fit it (`_held_floats`) or do not fill the shape.
     """
     named, shape, values = (form[k] for k in ARRAY_FORM_KEYS)
     try:
@@ -655,10 +675,14 @@ def _read_array(form: Mapping[str, Any]) -> numpy.ndarray:
         values = [NOT_IN_JSON.get(v, v) if isinstance(v, str) else v for v in values]
     if wrong := {type(v) for v in values}.difference(_KIND_TYPES[dtype.kind]):
         raise ValueError(f"an array of {dtype} holds {' and '.join(sorted(t.__name__ for t in wrong))} values")
+    if any(type(n) is not int or n < 0 for n in shape) or math.prod(shape) != len(values):
+        raise ValueError(f"an array of {len(values)} values has not the shape {list(shape)}")
     if dtype.kind in "iu" and values:
         bounds = numpy.iinfo(dtype)
         if min(values) < bounds.min or max(values) > bounds.max:
             raise ValueError(f"a value does not fit {dtype}")
+    if dtype.kind == "f":
+        return _held_floats(values, dtype).reshape(shape)
     return numpy.array(values, dtype=str if dtype.kind == "U" else dtype).reshape(shape)
 
 

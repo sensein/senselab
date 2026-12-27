@@ -168,11 +168,21 @@ def json_form(value: object, reader: SourceReader | None = None) -> Any:  # noqa
     return value.item() if isinstance(value, numpy.generic) else value
 
 
+_CONTAINERS = (dict, list, tuple)
+"""The types of the JSON values that hold others."""
+
+
 def holds_array_form(value: object) -> bool:
     """Whether the JSON `value` holds an array written by `json_form`, at any depth."""
-    if isinstance(value, Mapping):
-        return is_array_form(value) or any(map(holds_array_form, value.values()))
-    return isinstance(value, list | tuple) and any(map(holds_array_form, value))
+    pending: list[Any] = [value] if isinstance(value, _CONTAINERS) else []
+    while pending:
+        held = pending.pop()
+        if isinstance(held, dict):
+            if is_array_form(held):
+                return True
+            held = held.values()
+        pending += [v for v in held if isinstance(v, _CONTAINERS)]
+    return False
 
 
 def from_wire_form(form: Mapping[str, Any]) -> Frozen:

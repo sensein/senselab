@@ -891,4 +891,9 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - Cost, measured on float32: 5.2 bytes of compact JSON per byte of the array, 6.7 in a run directory's indented
   `inputs` file; about 0.35 s to write and 0.3 s to read per million numbers. Above about a million numbers a signal or
   a video is better given as its file, and any other value by a pipeline that also holds the task that makes it.
-- No wire format, content digest or key of a stored entry changes.
+- A form is refused when its shape is not a list of non-negative integers, when an integer is not exact in its float
+  dtype, or when a finite number is beyond the dtype's range. A decimal fraction is read as the nearest number.
+- No wire format or content digest changes, nor the key of a value, a path or a bare list. Two kinds of input get new
+  keys: the evaluation scores of `Trials` whose arrays are not 64-bit, which the scorer gave as bare lists; and a JSON
+  list given to a `list[json]` port that holds a mapping of exactly the keys `dtype`, `shape` and `values`, which is
+  now bound as its values.
