@@ -1,6 +1,7 @@
 """Hints that an output cannot be right, read from what its type declares and never from which tool gave it."""
 
 import functools
+import itertools
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -19,8 +20,18 @@ from senselab.evaluation.scoring import guarded, kernel_value
 
 NS = 1_000_000_000
 """Nanoseconds in a second."""
+COUNT = "count"
+"""The unit of a number of things."""
 
-FlagKind = Literal["time_outside_recording", "value_outside_range", "no_value", "same_answer", "no_reason", "unchecked"]
+FlagKind = Literal[
+    "time_outside_recording",
+    "value_outside_range",
+    "no_value",
+    "never_measured",
+    "same_answer",
+    "no_reason",
+    "unchecked",
+]
 """What a flag points at. `unchecked`: the output could not be read for the others."""
 
 Ranges = Mapping[str, tuple[float | None, float | None]]
@@ -124,18 +135,28 @@ def _without_value(held: Sequence[Column]) -> str | None:
     return f"NaN or an infinity in {listed(broken)}, with no reason given" if broken else None
 
 
-def unmeasured(value: object) -> str:
-    """Return the columns of `value` whose every value is given as missing, empty for none.
+def _missing(column: Column) -> bool:
+    return column.may_miss and bool(column.values.size) and bool(numpy.isnan(column.values).all())
+
+
+def unmeasured(value: object) -> tuple[str, ...]:
+    """Return the columns of `value` whose every value is given as missing.
 
     It is no flag: a recording may not allow a measure, such as one of a kind of row it has none of.
     """
-    return listed(c.name for c in columns(value) if c.may_miss and c.values.size and numpy.isnan(c.values).all())
+    return tuple(dict.fromkeys(c.name for c in columns(value) if _missing(c)))
+
+
+def never_measured(values: Sequence[object], fewest: int) -> bool:
+    """Whether at least `fewest` of `values` have numbers, and every one of them is missing in all of those."""
+    held = [found for value in values if (found := [c for c in columns(value) if c.values.size])]
+    return len(held) >= fewest and all(map(_missing, itertools.chain(*held)))
 
 
 def same_answer(values: Sequence[object], fewest: int) -> bool:
     """Whether at least `fewest` outputs are all the same, but for what they say of their recording.
 
-    An answer that can well be right for a whole set is none: nothing found, a table of zeros, or one label, as of a
+    An answer that can well be right for a whole set is none: nothing found, a count of 0, or one label, as of a
     language.
     """
     if len(values) < fewest or _may_hold_for_all(values[0]):
@@ -144,13 +165,15 @@ def same_answer(values: Sequence[object], fewest: int) -> bool:
 
 
 def _may_hold_for_all(value: object) -> bool:
-    """Whether `value` is nothing, zero, a yes or no, or a label, alone or as every part of a mapping or list."""
+    """Whether `value` is nothing, a count of 0, a yes or no, or a label, alone or as each part of a mapping or list."""
     if isinstance(value, Mapping | list | tuple):
         held = value.values() if isinstance(value, Mapping) else value
         return all(_may_hold_for_all(part) for part in held)
-    value = value.value if isinstance(value, Metric) else value
+    if isinstance(value, Metric):
+        return value.unit == COUNT and value.value == 0
     if isinstance(value, str):
         return len(value.split()) <= 1
     if isinstance(value, Intervals) and value.values is not None and value.values.size:
-        return not numpy.nan_to_num(value.values).any()
-    return isinstance(value, bool | numpy.bool_ | Absent) or is_empty(value) or (numpy.isscalar(value) and value == 0)
+        return all(_missing(c) or c.unit == COUNT and not numpy.nan_to_num(c.values).any() for c in columns(value))
+    counted = isinstance(value, int | numpy.integer) and value == 0
+    return counted or isinstance(value, bool | numpy.bool_ | Absent) or is_empty(value)

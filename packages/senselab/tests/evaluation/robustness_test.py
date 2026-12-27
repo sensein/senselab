@@ -131,6 +131,19 @@ def test_one_answer_to_every_recording_is_flagged_whatever_it_says_of_the_record
     assert not _check(lambda text: text, ONCE).flags
 
 
+def test_a_tool_that_never_measures_anything_is_flagged() -> None:
+    """Every value it gives says missing."""
+
+    def reads(text: str) -> Events:
+        rows = numpy.arange(len(text))
+        missing = numpy.full(rows.size, numpy.nan)
+        return Events(time_ns=rows, label=rows.astype(str), value=missing, clock_id="c", time_step_ns=1)
+
+    given = sl.Dataset.from_mapping({t: {"text": t} for t in ("a", "to", "the")})
+    [flag] = check_robustness({"mine": reads}, given, ONCE).flags
+    assert (flag.recording, flag.kind) == (None, "never_measured")
+
+
 def test_a_tool_runs_over_the_generated_sounds_and_the_result_reads_well() -> None:
     """Each condition is a row with what it is; the reasons are printed, and the result says it is not accuracy."""
 
@@ -197,7 +210,7 @@ def test_an_output_that_cannot_be_copied_has_run_and_is_not_checked() -> None:
 def test_an_empty_output_and_one_without_times_are_remarked_on() -> None:
     """Neither is a flag."""
     result = _check(lambda text: "" if text == "one" else text, ONCE)
-    assert [i.reason for i in result.items] == ["its output is empty", "", ""]
+    assert [(i.reason, i.empty) for i in result.items] == [("its output is empty", True), ("", False), ("", False)]
     assert not result.flags and any("no output of mine holds times" in note for note in result.notes)
 
 

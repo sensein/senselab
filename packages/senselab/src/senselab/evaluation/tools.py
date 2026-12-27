@@ -2,8 +2,10 @@
 
 import contextlib
 import copy
+import errno
 import functools
 import inspect
+import re
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -27,7 +29,8 @@ from senselab_core.runtime.execution.run import start as start_run
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, UnlistedSource
-from senselab_core.runtime.worker_client import WorkerTimeout
+from senselab_core.runtime.vllm_server import ServerFailed, ServiceUnavailable
+from senselab_core.runtime.worker_client import WorkerOOMKilled, WorkerTimeout
 
 from senselab._api.call import ConfiguredTask, reraise
 from senselab._api.facade import Session, plan_map, session
@@ -46,6 +49,27 @@ NoValue = Literal["failed", "refused", "absent", "not_run", "missing"]
 
 REFUSALS = (LicenseRefused, LicenseConflict, NoBackend, NoDevice, UnlistedSource)
 """The errors that say this host, profile or license policy cannot run a tool that is itself rightly given."""
+MACHINE_TYPES = frozenset({"MemoryError", "StoreUnavailable", "EventWriteFailed", "Unplaceable"}) | {
+    c.__name__ for c in (WorkerOOMKilled, ServiceUnavailable, ServerFailed)
+}
+"""The types of faults of the machine a tool runs on: its memory, its disk, a server the tool needs."""
+MACHINE_ERRORS = frozenset(
+    {errno.ENOSPC, errno.EDQUOT, errno.ENOMEM, errno.EMFILE, errno.ENFILE, errno.EIO, errno.ESTALE}
+)
+"""The numbers of system errors that say the same."""
+_ERRNO = re.compile(r"\[Errno (\d+)\]")
+_HOST_MEMORY = re.compile(
+    r"^(?!.*CUDA).*(killed for memory|MemoryError|unable to allocate|cannot allocate memory|bad_alloc|CPUAllocator)",
+    re.IGNORECASE | re.DOTALL,
+)
+"""What a message says when the host's memory is used up, and not a GPU's."""
+
+
+def of_machine(fault: FaultRecord) -> bool:
+    """Whether `fault` is of the machine or of the tool's start, and says nothing of the tool on a recording."""
+    said = _ERRNO.search(fault.message)
+    memory = fault.type == "ResourceExhausted" and _HOST_MEMORY.search(fault.message) is not None
+    return fault.load or memory or fault.type in MACHINE_TYPES or bool(said and int(said[1]) in MACHINE_ERRORS)
 
 
 @dataclass(frozen=True)
@@ -98,7 +122,8 @@ class Answer:
     `seconds` is the time of the call that gave it, shared by the `batch` recordings of that call. It is None where
     nothing was computed, or the run keeps no time, as for a task that failed. `note` says what is particular about an
     output there is; one that could not be copied is `unread`, and its `value` None. `stopped` marks a call the time
-    limit ended, `held` an error of a call that ended the pool's work for the tool.
+    limit ended, `held` an error of a call that ended the pool's work for the tool, and `unasked` an error before the
+    tool was given the record.
     """
 
     value: object = None
@@ -111,6 +136,7 @@ class Answer:
     unread: bool = False
     stopped: bool = False
     held: bool = False
+    unasked: bool = False
 
 
 @dataclass(frozen=True)
@@ -125,6 +151,7 @@ class ToolRow:
         weights: What identifies the weights that ran: the commit of a hub model, else their digest.
         params: The task's params, as given or by default.
         backend: The backend and version that ran it.
+        device: The kind of device it was placed on, such as `cpu` or `cuda`.
         run: The run's id, the name of its directory.
         refusal: Why the whole tool could not run here.
         reused: How many recordings were read from the result store, not computed again.
@@ -142,6 +169,7 @@ class ToolRow:
     weights: str | None = None
     params: Mapping[str, object] = field(default_factory=dict)
     backend: str | None = None
+    device: str | None = None
     run: str | None = None
     refusal: str | None = None
     reused: int = 0
@@ -449,6 +477,7 @@ def _planned(row: ToolRow, planned: Plan) -> ToolRow:
     return replace(
         row,
         backend=f"{node.backend}@{node.backend_version}",
+        device=node.device,
         model=None if model is None else str(model.ref),
         weights=None if model is None else model.identity,
         run=planned.hash,
@@ -548,7 +577,7 @@ class _Attempts:
             raise
         except BaseException as error:  # noqa: BLE001 - these recordings' error stops no others
             fault = FaultRecord.from_exception(error)
-            self.answers |= {r.id: Answer(none="failed", fault=fault) for r in records}
+            self.answers |= {r.id: Answer(none="failed", fault=fault, unasked=True) for r in records}
 
 
 def _run_task(attempts: _Attempts, planned: Plan) -> Ran:
@@ -562,7 +591,7 @@ def _run_task(attempts: _Attempts, planned: Plan) -> Ran:
         return _refused(attempts.row, _message(error), attempts.reading)
     except BaseException as error:  # noqa: BLE001 - this tool's run stops no other tool
         fault = FaultRecord.from_exception(error)
-        return attempts.row, {r.id: Answer(none="failed", fault=fault) for r in records}
+        return attempts.row, {r.id: Answer(none="failed", fault=fault, unasked=True) for r in records}
     return attempts.row, attempts.answers
 
 
@@ -575,9 +604,9 @@ def _read(row: ToolRow, tried: _Tried, port: str | None, reading: Reading) -> Ra
         if answer.none == "not_run" and tried.ended:
             answers[name] = Answer(none="not_run", reason=tried.ended)
         elif answer.none == "not_run" and isinstance(error, QueueHeld):
-            answers[name] = Answer(none="failed", fault=error.cause, held=error.of_call)
+            answers[name] = Answer(none="failed", fault=error.cause, held=error.of_call, unasked=not error.of_call)
         elif answer.none == "not_run" and error is not None:
-            answers[name] = Answer(none="failed", fault=FaultRecord.from_exception(error))
+            answers[name] = Answer(none="failed", fault=FaultRecord.from_exception(error), unasked=True)
         elif answer.fault is not None and answer.fault.type in STOPPED_TYPES:
             answers[name] = replace(answer, stopped=True)
     return _with_time(

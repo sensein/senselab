@@ -21,7 +21,7 @@ from senselab.evaluation.outputs import (
     is_empty,
     times,
 )
-from senselab.evaluation.plausibility import implausible, same_answer, unmeasured
+from senselab.evaluation.plausibility import implausible, never_measured, same_answer, unmeasured
 from senselab.evaluation.robustness import CheckRow
 from senselab_core.kernel.declare import kernel_types, member_type
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
@@ -182,16 +182,25 @@ def _table(**columns: list[float]) -> Intervals:
     )
 
 
-def test_a_table_of_zeros_is_nothing_found() -> None:
-    """The faults counted in a clean recording; other numbers are an answer."""
-    assert not same_answer([_table(clipped=[0.0, 0.0], late=[0.0, math.nan])] * 5, 3)
-    assert same_answer([_table(clipped=[0.0, 0.0], late=[0.0, 0.1])] * 5, 3)
+def test_a_table_of_zero_counts_is_nothing_found() -> None:
+    """The faults counted in a clean recording; a score of 0 and other counts are an answer."""
+    zeros = _table(clipped=[0.0, 0.0], late=[0.0, math.nan])
+    assert not same_answer([zeros.model_copy(update={"value_units": ("count",) * 2})] * 5, 3)
+    assert same_answer([zeros] * 5, 3) and same_answer([_table(late=[0.0, 0.1])] * 5, 3) and same_answer([0.0] * 5, 3)
+
+
+def test_a_tool_that_measured_nothing_at_all_is_told_from_one_that_did_once() -> None:
+    """Every value of every column is missing; outputs without a row count for neither."""
+    nothing, one = _table(f0=[math.nan] * 2, hnr=[math.nan] * 2), _table(f0=[math.nan] * 2, hnr=[math.nan, 1.0])
+    assert never_measured([{"track": nothing}, *[nothing] * 2, []], 3)
+    assert not never_measured([nothing, nothing, one], 3) and not never_measured([nothing, nothing, []], 3)
+    assert not never_measured(["a"] * 3, 3) and not never_measured([{"n": 3, "f0": nothing}] * 3, 3)
 
 
 def test_a_column_given_as_missing_is_named_and_no_sign() -> None:
     """A measure the input does not allow, such as one of confidences that were not given."""
     given = _table(wer=[0.5, math.nan], confidence=[math.nan] * 2)
-    assert (implausible(given, 5.0, {}, 0), unmeasured(given)) == ({}, "confidence")
+    assert (implausible(given, 5.0, {}, 0), unmeasured(given)) == ({}, ("confidence",))
     assert set(implausible({"level": math.nan}, 5.0, {}, 0)) == {"no_value"}
 
 
