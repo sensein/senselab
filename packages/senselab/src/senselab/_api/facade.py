@@ -243,6 +243,8 @@ def resume(
         NoRun, ValueError, InputChanged, InputsUnavailable: as `resume`; a run whose inputs were
             held in memory raises `InputsUnavailable`.
         QueueHeld: the pool held jobs of the run.
+        AllocationTooShort: the Slurm job this process runs in has too little time left to start a worker. The time a
+            worker's model server needs to start is not counted, so a large model may be cut off while it loads.
     """
     plan_hash = target if isinstance(target, str) else target.run_dir.name if isinstance(target, Run) else target.hash
     current = session()

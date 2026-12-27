@@ -11,6 +11,7 @@
 
 #### 🐛 Bug Fix
 
+- A run in a Slurm job with too little time left no longer starts one worker after another that can take no work (2.x). It ends with the time left, the time needed and the setting that asks for it, and can be resumed in a longer job; `plan` warns. A plan on a Slurm resource class whose `time_s` is too short for any work is refused ([#1012](https://github.com/sensein/senselab/issues/1012)).
 - `audio.speech_to_text` (2.x) takes much less memory for word times: for one recording, 4.3 GiB instead of 15 on a CPU and 1.7 GiB instead of 4.4 on a GPU. This holds for the `transformers` backend and for `crisperwhisper` with its `transformers` engine. Text, words, times and confidences are the same, and stored results stay valid ([#1028](https://github.com/sensein/senselab/issues/1028)).
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
 - A group's result (2.x) says which records it was computed without, because their list, such as the turns of a recording without speech, was absent. `Output.left_out` and the lineage name each one and its cause; when another run may take the record in, or a single element of it such as one clip, `results.failures` lists that too. A task that takes absent values itself, such as `signal.group_embeddings`, gets one at the place of that recording ([#1011](https://github.com/sensein/senselab/issues/1011)).
