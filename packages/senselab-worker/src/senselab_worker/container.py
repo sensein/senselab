@@ -12,12 +12,14 @@ from typing import Any, BinaryIO, NamedTuple
 
 import numpy
 
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.units import NS_PER_S
 
 __all__ = [
     "Decoded",
+    "MissingDecoder",
     "NotAContainer",
+    "UnreadableContainer",
     "decode_audio",
     "jitter_ns",
     "library_version",
@@ -32,6 +34,14 @@ __all__ = [
 
 class NotAContainer(ContentFault):
     """The file is not a container PyAV opens."""
+
+
+class UnreadableContainer(NotAContainer):
+    """The file's bytes are no container: FFmpeg found invalid data when it opened them."""
+
+
+class MissingDecoder(InfrastructureFault):
+    """This build of FFmpeg has no decoder for a stream; the file may be fine."""
 
 
 class Decoded(NamedTuple):
@@ -85,16 +95,27 @@ def open_container(av: Any, source: BinaryIO) -> Any:  # noqa: ANN401 - an av co
     """Return the container `av` opens on `source`.
 
     Raises:
-        NotAContainer: if PyAV cannot open it.
+        UnreadableContainer: if its bytes are no container.
+        NotAContainer: if PyAV cannot open it for another cause.
     """
     try:
         return av.open(source)
+    except av.error.InvalidDataError as exc:
+        raise UnreadableContainer(f"not a container: {exc}") from exc
     except av.error.FFmpegError as exc:
         raise NotAContainer(f"not a container PyAV opens: {exc}") from exc
 
 
 def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
-    """Return the plain form of stream `s`, or None for a kind a video does not hold."""
+    """Return the plain form of stream `s`, or None for a kind a video does not hold.
+
+    Raises:
+        MissingDecoder: if PyAV has no decoder for a stream of the other kinds.
+    """
+    if s.type not in {"video", "audio"}:
+        return None
+    if s.codec_context is None:
+        raise MissingDecoder(f"stream {s.index}, of kind {s.type}, has a codec that this build of FFmpeg cannot decode")
     start = ticks_ns(s.start_time, s.time_base) or 0
     base = {
         "index": s.index,
@@ -114,14 +135,12 @@ def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
             "frame_rate": rate,
             "frames": s.frames or None,
         }
-    if s.type == "audio":
-        return {
-            **base,
-            "kind": "audio",
-            "sampling_rate": float(context.sample_rate),
-            "channels": context.layout.nb_channels,
-        }
-    return None
+    return {
+        **base,
+        "kind": "audio",
+        "sampling_rate": float(context.sample_rate),
+        "channels": context.layout.nb_channels,
+    }
 
 
 _TURNS = {(0, 0, 0, 0): 0, (1, 0, 0, 1): 0, (0, -1, 1, 0): 90, (-1, 0, 0, -1): 180, (0, 1, -1, 0): 270}
@@ -208,6 +227,9 @@ def streams_of(opened: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - an av con
 
     A stream with no start time starts at zero. A video stream's `stored_width` and `stored_height` are those of its
     frames as stored, before any rotation the file states.
+
+    Raises:
+        MissingDecoder: if a stream has no decoder in this build of FFmpeg.
     """
     return [found for s in opened.streams if (found := _stream(s)) is not None]
 

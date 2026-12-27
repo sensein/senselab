@@ -716,6 +716,8 @@ class StubFrames:
     @staticmethod
     def read(data: bytes) -> tuple[Timeline, list[numpy.ndarray]]:
         """Return the timeline and the `(height, width, 3)` frames of the AVI in `data`."""
+        if b"avih" not in data:
+            raise container.UnreadableContainer("not the AVI of `synth_video`")
         main = data.index(b"avih") + 8
         (micros,) = struct.unpack_from("<I", data, main)
         width, height = struct.unpack_from("<II", data, main + 32)

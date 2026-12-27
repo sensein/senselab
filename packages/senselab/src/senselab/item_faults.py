@@ -1,21 +1,25 @@
 """Injected per-item faults and audio checks shared by the isolated backends; imports numpy and `senselab_worker`."""
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 import numpy
+from senselab_worker.container import UnreadableContainer
 from senselab_worker.digest import COMMIT_HEX, SHA256_HEX
 from senselab_worker.fake import FakeFaults
 from senselab_worker.faults import ContentFault, ResourceFault
 from senselab_worker.units import NS_PER_S
 
-NOT_REQUESTED: dict[str, Any] = {
-    "format": "absent@1.0",
-    "cause_class": "content",
-    "cause": "not-requested",
-    "source": None,
-}
+
+def absent(cause: str) -> dict[str, Any]:
+    """Return the wire form of an output the input cannot give, for the content `cause`."""
+    return {"format": "absent@1.0", "cause_class": "content", "cause": cause, "source": None}
+
+
+NOT_REQUESTED = absent("not-requested")
 """The wire form of an output the call did not ask for: one of a task's outputs that a param chooses between."""
+UNREADABLE = absent("unreadable")
+"""The wire form of each output of an item whose file is no video (`per_item`)."""
 
 
 def clamp_ns(start_s: float | None, end_s: float | None, floor_ns: int, duration_ns: int) -> tuple[int, int]:
@@ -37,14 +41,23 @@ def raise_injected(item_id: str, faults: FakeFaults) -> None:
 
 
 def per_item(
-    items: list[dict[str, Any]], faults: FakeFaults, outputs: Callable[[dict[str, Any]], dict[str, Any]]
+    items: list[dict[str, Any]],
+    faults: FakeFaults,
+    outputs: Callable[[dict[str, Any]], dict[str, Any]],
+    of_file: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
-    """Return one `{"outputs": outputs(item)}` per item, or its `{"error": exception}`; faults are injected first."""
+    """Return one `{"outputs": outputs(item)}` per item, or its `{"error": exception}`; faults are injected first.
+
+    A task that reads a container names its output ports in `of_file`. Each is `UNREADABLE` for an item whose file is
+    none (`UnreadableContainer`), which is a result and not a failure.
+    """
     results: list[dict[str, Any]] = []
     for item in items:
         try:
             raise_injected(item["id"], faults)
             results.append({"outputs": outputs(item)})
+        except UnreadableContainer as exc:
+            results.append({"outputs": dict.fromkeys(of_file, UNREADABLE)} if of_file else {"error": exc})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

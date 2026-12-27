@@ -75,7 +75,8 @@ the audio are times in the video.
 
 ## Absent values
 
-Sometimes a value cannot be computed: a recording has no speech to transcribe, or a GPU is not available.
+Sometimes a value cannot be computed: a recording has no speech to transcribe, a file is no video, or a GPU is not
+available.
 senselab returns an **`Absent`** value instead of failing the whole run or inventing a number. Each `Absent` says
 why, and whether the cause is in the **content** (the recording cannot have the value; this is a result, stored
 and reused) or in the **environment** (the run could not compute it now; it is never reused, so the next run tries

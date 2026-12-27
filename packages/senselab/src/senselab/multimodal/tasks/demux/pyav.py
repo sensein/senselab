@@ -18,7 +18,7 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
-from senselab.item_faults import per_item
+from senselab.item_faults import absent, per_item
 from senselab.multimodal.frames import check_init
 
 WORKER_MODULE = "senselab.multimodal.tasks.demux.pyav"
@@ -68,7 +68,7 @@ class NoAudioStream(ContentFault):
     """The video has no audio stream: its audio is `Absent` (`no-audio`), a result, not a failure of the call."""
 
 
-NO_AUDIO: dict[str, Any] = {"format": "absent@1.0", "cause_class": "content", "cause": "no-audio", "source": None}
+NO_AUDIO = absent("no-audio")
 """The wire form of the audio of a video with no audio stream."""
 
 
@@ -169,4 +169,4 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             return {"audio": NO_AUDIO}
         return {"audio": audio_wire(on_video_clock(placed), placed.sampling_rate, video["anchor"])}
 
-    return per_item(items, injected(params), audio)
+    return per_item(items, injected(params), audio, ("audio",))

@@ -20,7 +20,7 @@ from senselab.video.tasks.standardize.settings import packaged_settings
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.files import OUTPUT_DIR_KEY
 
 BIN = os.environ.get("SENSELAB_FFMPEG_BIN")
@@ -299,8 +299,8 @@ def test_failed_check_leaves_no_output(tmp_path: Path) -> None:
     assert not list((tmp_path / "out").iterdir())
 
 
-def test_a_file_that_is_no_video_is_absent_and_an_empty_one_a_content_fault(tmp_path: Path) -> None:
-    """A file with no video stream, or none readable, is an absent output; a 0-byte file is a content fault."""
+def test_a_file_that_is_no_video_is_absent(tmp_path: Path) -> None:
+    """A file with no video stream, other data, no data, and a clip cut before its index each give an absent output."""
     audio_only = tmp_path / "a.wav"
     subprocess.run(
         [str(FFMPEG), "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=d=1", str(audio_only)],
@@ -311,10 +311,21 @@ def test_a_file_that_is_no_video_is_absent_and_an_empty_one_a_content_fault(tmp_
     garbage.write_bytes(b"not a container " * 8)
     empty = tmp_path / "e.mp4"
     empty.write_bytes(b"")
-    causes = {p.name: _standardize(tmp_path, p, name=p.name)[0]["cause"] for p in (audio_only, garbage)}
-    assert causes == {"a.wav": "no-video", "g.mp4": "unreadable"}
-    with pytest.raises(ContentFault, match="empty"):
-        _standardize(tmp_path, empty)
+    cut = tmp_path / "c.mp4"
+    whole = _make(tmp_path / "src.mp4").read_bytes()
+    assert whole.index(b"moov") > len(whole) // 2
+    cut.write_bytes(whole[: len(whole) // 2])
+    causes = {p.name: _standardize(tmp_path, p, name=p.name)[0]["cause"] for p in (audio_only, garbage, empty, cut)}
+    assert causes == {"a.wav": "no-video", "g.mp4": "unreadable", "e.mp4": "unreadable", "c.mp4": "unreadable"}
+
+
+def test_a_codec_this_build_cannot_decode_is_a_fault_of_the_env(tmp_path: Path) -> None:
+    """The frames are there, so the file is neither unreadable nor without frames."""
+    src = _make(tmp_path / "src.mp4")
+    src.write_bytes(src.read_bytes().replace(b"avc1", b"zzz1"))
+    with pytest.raises(InfrastructureFault, match="no decoder"):
+        _standardize(tmp_path, src)
+    assert worker.decodes(TOOLS, "h264", 60.0) and not worker.decodes(TOOLS, None, 60.0)
 
 
 def test_a_scene_cut_does_not_move_a_keyframe(tmp_path: Path) -> None:

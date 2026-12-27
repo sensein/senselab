@@ -9,7 +9,7 @@ import numpy
 import pytest
 from senselab_worker import container, fake_av
 from senselab_worker.fake_av import BLOCK, RATE, Container, Frame, Picture, Resampler, Stream, install
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault
 
 pytestmark = pytest.mark.logic
 
@@ -157,6 +157,36 @@ def test_a_file_av_cannot_open_is_not_a_container(monkeypatch: pytest.MonkeyPatc
     assert isinstance(raised.value, ContentFault)
     with pytest.raises(container.NotAContainer):
         container.decode_audio(io.BytesIO(), 0)
+
+
+def test_only_data_that_is_no_container_is_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FFmpeg's "invalid data" at the open says so of the bytes; another error does not, nor does a read that failed."""
+    install(monkeypatch, None, fake_av.InvalidDataError("Invalid data found when processing input"))
+    with pytest.raises(container.UnreadableContainer):
+        container.streams(io.BytesIO())
+    install(monkeypatch, None, fake_av.Error("Input/output error"))
+    with pytest.raises(container.NotAContainer) as raised:
+        container.streams(io.BytesIO())
+    assert not isinstance(raised.value, container.UnreadableContainer)
+    install(monkeypatch, None, OSError("the disk is gone"))
+    with pytest.raises(OSError, match="the disk is gone"):
+        container.streams(io.BytesIO())
+
+
+@pytest.mark.parametrize("kind", ["video", "audio"])
+def test_a_stream_without_a_decoder_is_a_fault_of_the_env(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """PyAV gives such a stream no codec context; the video itself may be fine."""
+    install(monkeypatch, Container([Stream(0, kind, codec=None)], []))
+    with pytest.raises(container.MissingDecoder, match="stream 0") as raised:
+        container.streams(io.BytesIO())
+    assert isinstance(raised.value, InfrastructureFault)
+
+
+def test_a_track_of_other_data_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A camera's timecode track has no codec context either, and is no stream of a video."""
+    streams = [Stream(0, "audio", sample_rate=RATE), Stream(1, "data", codec=None)]
+    install(monkeypatch, Container(streams, []))
+    assert [s["index"] for s in container.streams(io.BytesIO())] == [0]
 
 
 def test_decoding_joins_the_frames_as_float32_in_the_streams_rate(monkeypatch: pytest.MonkeyPatch) -> None:
