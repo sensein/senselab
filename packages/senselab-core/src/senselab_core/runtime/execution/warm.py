@@ -810,7 +810,7 @@ def default_session(
             _LIVE[id(found)] = _LIVE.get(id(found), 0) + 1
     finally:
         for held in idle:
-            _close(held)
+            _remove(held)
     return found
 
 
@@ -832,18 +832,25 @@ def release_default(found: PoolSession, *, held: bool = False) -> None:
         if retired:
             _RETIRED[:] = [held for held in _RETIRED if held is not found]
     if retired:
-        _close(found)
+        _remove(found)
 
 
-def _close(found: PoolSession, *, delete: bool = True) -> None:
-    """Close a default session and, with `delete`, remove its directory, whose results are in the store."""
+def _close(found: PoolSession) -> bool:
+    """Close a default session, and return whether that worked."""
     try:
         found.close()
     except Exception as err:  # noqa: BLE001 - a failed close must not keep the next session from opening
         logger.warning("closing the default pool session at %s failed: %s", found.root, err)
-        return
-    if delete:
+        return False
+    return True
+
+
+def _remove(found: PoolSession) -> None:
+    """Close a default session whose every run has ended and delete its directory; the results are in the store."""
+    if _close(found):
         shutil.rmtree(found.root, ignore_errors=True)
+        if found.root.exists():
+            logger.warning("the directory of the closed pool session at %s could not be deleted", found.root)
 
 
 def close_default_sessions() -> None:
@@ -851,14 +858,12 @@ def close_default_sessions() -> None:
     with _DEFAULTS_LOCK:
         if _OPENER != [os.getpid()]:
             return
-        current, retired = [*_DEFAULTS.values()], [*_RETIRED]
+        opened = [*_DEFAULTS.values(), *_RETIRED]
         _DEFAULTS.clear()
         _RETIRED.clear()
         _LIVE.clear()
         _OPENER.clear()
-    for found in current:
-        _close(found, delete=False)
-    for found in retired:
+    for found in opened:
         _close(found)
 
 
@@ -913,7 +918,7 @@ def fault_jobs(root: Path, reason: str) -> frozenset[str]:
         with PoolRoot.open(root, settings, create=False, probe=False) as pool:
             faults = pool.path / "queues" / queue_label(queue) / "faults" / f"{epoch}-{label}"
             ticket = pool.ticket(queue, json.loads((faults / str(count - 1)).read_bytes())["ticket"])
-    except (OSError, ValueError, KeyError) as err:
+    except (OSError, ValueError, KeyError, TypeError) as err:
         logger.warning("the fault that held jobs of the pool at %s cannot be read: %s", root, err)
         return frozenset()
     return frozenset() if ticket is None else frozenset(job.checksum for job in ticket.jobs)

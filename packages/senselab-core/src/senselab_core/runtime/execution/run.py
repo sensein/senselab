@@ -3,8 +3,9 @@
 A run lives in `<cache root>/2x/runs/<plan hash>/`: `plan.json` (the logical plan and its input manifest, written
 once), `inputs.json` (what each record's inputs are read from, merged across attempts), `manifest.json` (the plan hash,
 the result store and the pool the latest attempt used), `placements/<attempt>.json` (one per attempt, never
-overwritten), `attempts/<n>` (the attempt id claimed `n`-th), `events/<writer>.jsonl` (`EventLog`) and `prov/` (the
-provenance documents). A run given no session runs on the process's default one, under `<cache root>/2x/pools/`.
+overwritten), `<attempt>.ended` (that the attempt is over, and why its pool held its jobs), `attempts/<n>` (the
+attempt id claimed `n`-th), `events/<writer>.jsonl` (`EventLog`) and `prov/` (the provenance documents).
+A run given no session runs on the process's default one, under `<cache root>/2x/pools/`.
 A `Run` over a directory derives its status and its results from the events and the result store,
 and binds its input values from `inputs.json`, so it works from a run another process started, unless an input was
 held in memory by the process that planned it.
@@ -37,6 +38,7 @@ from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
+    PoolHold,
     RunStatus,
     read_events,
     run_dir_of,
@@ -59,6 +61,8 @@ from senselab_core.runtime.storage import PRIVATE_DIR, private_dir, publish, wri
 PLAN_FILE = "plan.json"
 IGNORED_SUFFIX = ".ignored"
 """The suffix of the file beside an attempt's placement holding the ignored files its plan acknowledged."""
+ENDED_SUFFIX = ".ended"
+"""The suffix of the end mark of an attempt, in the run's private directory: its pool may be gone once it is there."""
 INPUTS_FILE = f"{PRIVATE_DIR}/inputs.json"
 MANIFEST_FILE = f"{PRIVATE_DIR}/manifest.json"
 PLACEMENTS_DIR = f"{PRIVATE_DIR}/placements"
@@ -456,12 +460,16 @@ class Run:
         """Return the status derived from the run's events, the lines refused and the holds of its pool (`pool_holds`).
 
         The latest attempt of a job wins. The holds are those of the queues of the run's resource classes in the pool's
-        newest epoch; a run of another account, or with no claimed attempt, reads without them.
+        newest epoch, or where the pool is not visible those the latest attempt ended with; a run of another account, or
+        with no claimed attempt, reads without them.
         """
         scan = scan_events(self.run_dir)
         status = status_from(scan.events, quarantined=len(scan.quarantined))
         try:
-            pool = self._pool_root()
+            pool, end = self._pool_root(), self._end()
+            if end is not None:
+                holds = tuple(PoolHold.model_validate(h) for h in end["holds"])
+                status = dataclasses.replace(status, held=end["held"], holds=holds)
             if pool is None:
                 return status
             classes = {n.resource_class for n in latest_placement(self.run_dir).nodes.values()}
@@ -473,21 +481,31 @@ class Run:
         return dataclasses.replace(status, holds=holds)
 
     def _pool_root(self) -> Path | None:
-        """Return the root of the pool the run's latest attempt opened, None when it has none yet."""
-        pool = self._pool_named()
-        return pool if pool is not None and (pool / "pool.json").is_file() else None
-
-    def _pool_named(self) -> Path | None:
+        """Return the root of the pool the run's latest attempt opened, None when none is visible here."""
         pool = self.manifest().get("pool")
-        return Path(pool) if isinstance(pool, str) else None
+        return Path(pool) if isinstance(pool, str) and (Path(pool) / "pool.json").is_file() else None
+
+    def _end(self) -> dict[str, Any] | None:
+        """Return the end mark of the run's latest attempt (`mark_ended`), None while it has none."""
+        try:
+            return _parsed(_end_file(self.run_dir, latest_attempt(self.run_dir)), _end_mark)
+        except FileNotFoundError:
+            return None
+
+    def mark_ended(self) -> None:
+        """Write that the attempt started here is over, with the holds of its pool when they ended it."""
+        holds = [h.model_dump(mode="json") for h in self.status().holds] if self.held else []
+        mark = {"held": str(self._error) if self.held else None, "holds": holds}
+        _write(_end_file(self.run_dir, cast(str, self.attempt)), mark)
 
     def wait(self, timeout: float | None = None, *, poll: float | None = None) -> RunStatus:
         """Wait up to `timeout` seconds for the run to be done and return its status.
 
         A run started here is waited on through its thread; any run is then polled, reading the event log every `poll`
         seconds (`pool.event_poll_s` by default), until its events say it is done, so a run another process drives
-        can be waited for. While no thread of this `Run` is alive, a run whose pool has no live coordinator
-        (`coordinator_live`) is not waited for further: its status is returned with `interrupted` set.
+        can be waited for. While no thread of this `Run` is alive, a run whose latest attempt has its end mark, or whose
+        pool has no live coordinator (`coordinator_live`), is not waited for further: its status is returned with
+        `interrupted` set. A pool that is not visible here says nothing.
 
         Raises:
             BaseException: the error that stopped a run started here, other than its cancellation.
@@ -505,17 +523,17 @@ class Run:
         status = self.status()
         while not status.done and (deadline is None or self._clock.now() < deadline):
             if (thread is None or not thread.is_alive()) and self._stopped():
-                return dataclasses.replace(self.status(), interrupted=True)
+                status = self.status()
+                return dataclasses.replace(status, interrupted=not status.done)
             self._clock.sleep(poll if deadline is None else max(0.0, min(poll, deadline - self._clock.now())))
             status = self.status()
         return status
 
     def _stopped(self) -> bool:
-        """Return whether the pool the run's latest attempt opened has no live coordinator; one not named yet has.
-
-        A pool that is gone was the default session's, which is retired and deleted once its last run has ended.
-        """
-        pool = self._pool_named()
+        """Return whether the run's latest attempt has its end mark, or its pool is visible with no live coordinator."""
+        pool = self._pool_root()
+        if self._end() is not None:
+            return True
         if pool is None:
             return False
         from senselab_core.runtime.execution.warm import coordinator_live  # noqa: PLC0415 - needs pydra
@@ -588,6 +606,15 @@ class Run:
         found = [e for e in self.events() if e.key == key and e.kind in {"finished", "cache_hit"}]
         latest = max(found, key=lambda e: (e.ordinal, e.seq), default=None)
         return None if latest is None or latest.reuse is None else ReusePolicy(latest.reuse)
+
+
+def _end_file(run_dir: Path, attempt: str) -> Path:
+    return run_dir / PRIVATE_DIR / f"{attempt}{ENDED_SUFFIX}"
+
+
+def _end_mark(document: Any) -> dict[str, Any]:  # noqa: ANN401 - any JSON value
+    """Return the end mark `document` is, refused by a KeyError or TypeError when it is none."""
+    return {"held": document["held"], "holds": list(document["holds"])}
 
 
 def results_root(named: object = None) -> Path:
@@ -890,6 +917,16 @@ def _hand_back(default: Any) -> Callable[[bool], None]:  # noqa: ANN401 - a Pool
     return lambda held: release_default(default, held=held)
 
 
+def _over(run: Run, hand_back: Callable[[bool], None]) -> None:
+    """Write the end mark of `run`, then hand back its session, whose pool may then be deleted."""
+    try:
+        run.mark_ended()
+    except Exception as err:  # noqa: BLE001 - held for `wait`
+        run.fail(err)
+    finally:
+        hand_back(run.held)
+
+
 def start(
     placed: Plan,
     session: Any = None,  # noqa: ANN401 - a PoolSession; pydra is imported only once a run starts
@@ -964,7 +1001,7 @@ def start(
         except Exception as err:  # noqa: BLE001 - held for `wait`
             run.fail(err)
         finally:
-            hand_back(run.held)
+            _over(run, hand_back)
 
     run.launch(threading.Thread(target=body, name=f"senselab-run-{placed.hash[:8]}", daemon=True))
     return run

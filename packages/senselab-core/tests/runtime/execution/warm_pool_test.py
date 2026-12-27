@@ -19,10 +19,10 @@ from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.calls import call
-from senselab_core.runtime.execution.events import read_events
+from senselab_core.runtime.execution.events import read_events, run_dir_of
 from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
 from senselab_core.runtime.execution.results import NotRun
-from senselab_core.runtime.execution.run import Run, start
+from senselab_core.runtime.execution.run import Run, prepare, start
 from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -763,14 +763,84 @@ def test_a_run_held_for_the_error_of_another_says_so_without_its_text(tmp_path: 
             run.wait(timeout=HANG_S)
     assert first.value.own and "the call is broken" in str(first.value)
     assert second.value.of_call and not second.value.own
-    assert "another run of the same model" in str(second.value) and "run again" in str(second.value)
+    assert "RuntimeError, may come from another run" in str(second.value) and "by itself" in str(second.value)
     for text in (str(second.value), second.value.reason, second.value.cause.message):
         assert "the call is broken" not in text
-    assert second.value.cause.type == "QueueHeld"
+    assert second.value.cause.type == "RuntimeError"
 
 
-def test_a_run_whose_pool_is_deleted_is_interrupted(tmp_path: Path, planted: Path) -> None:
-    """Someone else who waits for a held run, whose retired pool is gone, is not kept waiting."""
+def test_a_call_with_the_jobs_of_two_runs_is_not_a_runs_own(tmp_path: Path, planted: Path) -> None:
+    """The second run has one of the two jobs of the ticket that broke."""
+    with (
+        packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"),
+        PoolSession(TWO_CLASSES, tmp_path / "session", tmp_path / "store") as session,
+    ):
+        both, given = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-a", f"{BROKEN_CALL}-b"])
+        with pytest.raises(QueueHeld) as first:
+            start(both, session, values=given).wait(timeout=HANG_S)
+        assert len(warm.fault_jobs(session.root / "pool", first.value.reason)) == 2 and first.value.own
+        one, values = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-a"])
+        with pytest.raises(QueueHeld) as second:
+            start(one, session, values=values).wait(timeout=HANG_S)
+    assert second.value.of_call and not second.value.own and "the call is broken" not in str(second.value)
+
+
+@pytest.mark.parametrize("record", ["null", "[]", "{}", "not json"])
+def test_a_fault_record_that_is_none_names_no_job(tmp_path: Path, planted: Path, record: str) -> None:
+    """The hold is then not taken for the run's own."""
+    with (
+        packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"),
+        PoolSession(TWO_CLASSES, tmp_path / "session", tmp_path / "store") as session,
+    ):
+        placed, values = planned(TASK, TWO_CLASSES, [BROKEN_CALL])
+        with pytest.raises(QueueHeld) as held:
+            start(placed, session, values=values).wait(timeout=HANG_S)
+        root = session.root / "pool"
+        assert warm.fault_jobs(root, held.value.reason)
+        for path in root.glob("queues/*/faults/*/*"):
+            path.unlink()
+            path.write_text(record)
+        assert warm.fault_jobs(root, held.value.reason) == frozenset()
+
+
+def test_a_run_whose_pool_is_not_visible_here_is_not_over(tmp_path: Path) -> None:
+    """The pool of a run on a shared folder may be on another machine's own disk."""
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        placed, _ = planned(TASK, TWO_CLASSES, ["a"])
+        run_dir = run_dir_of(placed.hash)
+        attempt, _ = prepare(placed, run_dir, tmp_path / "store", tmp_path / "elsewhere" / "pool")
+        watched = Run(run_dir)
+        assert not watched.wait(timeout=0.1, poll=0.01).interrupted
+        ended = Run(run_dir)
+        ended.attempt = attempt
+        ended.mark_ended()
+        status = watched.wait(timeout=HANG_S)
+        assert status.interrupted and status.held is None and status.holds == ()
+        prepare(placed, run_dir, tmp_path / "store", tmp_path / "elsewhere" / "pool")
+        assert not watched.wait(timeout=0.1, poll=0.01).interrupted
+
+
+def test_a_pool_directory_that_cannot_be_deleted_is_logged(
+    tmp_path: Path, planted: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The run still ends as it would."""
+    removed, pools = shutil.rmtree, tmp_path / "cache" / warm.POOLS_DIR
+
+    def stuck(path: Any, *given: Any, **how: Any) -> None:  # noqa: ANN401 - as `shutil.rmtree`
+        if Path(path).parent != pools:
+            removed(path, *given, **how)
+
+    monkeypatch.setattr(shutil, "rmtree", stuck)
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        placed, values = planned(TASK, TWO_CLASSES, [BROKEN_CALL])
+        run = start(placed, values=values)
+        with pytest.raises(QueueHeld):
+            run.wait(timeout=HANG_S)
+    assert [r.getMessage() for r in caplog.records if "could not be deleted" in r.getMessage()]
+
+
+def test_a_run_whose_pool_is_deleted_reads_as_held(tmp_path: Path, planted: Path) -> None:
+    """Someone else who waits for a held run, whose retired pool is gone, is told so."""
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
         placed, values = planned(TASK, TWO_CLASSES, [BROKEN_CALL])
         held = start(placed, values=values)
@@ -778,6 +848,7 @@ def test_a_run_whose_pool_is_deleted_is_interrupted(tmp_path: Path, planted: Pat
             held.wait(timeout=HANG_S)
         status = Run(held.run_dir).wait(timeout=HANG_S)
     assert status.interrupted and not status.done
+    assert "the call is broken" in str(status.held) and [h.residency for h in status.holds]
 
 
 def test_runs_beside_one_that_is_held_all_end(tmp_path: Path, planted: Path) -> None:

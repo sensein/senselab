@@ -651,7 +651,8 @@ class QueueHeld(RuntimeError, Refused):
     are not failed: a later run, or a retry once the cause is fixed, runs them.
 
     `of_call` is whether the latest error was of a call, whose jobs may be the cause, and not of a load or a start.
-    `own` is false for a call that is not known to be of this run alone: `reason` then leaves its error out.
+    `own` is false for a call that is not known to be of this run alone: `reason` then has the type of its error and
+    not its message.
     """
 
     def __init__(self, resource_class: str, jobs: int, reason: str, *, own: bool = True) -> None:
@@ -659,17 +660,16 @@ class QueueHeld(RuntimeError, Refused):
         latest = _LATEST.search(reason)
         self.of_call = latest is not None and latest[1] == "call"
         self.own = own or not self.of_call
+        kind, message = latest.groups()[1:] if latest else (type(self).__name__, reason)
         if latest is not None and not self.own:
-            reason = f"{reason[: latest.start()]}; the latest may come from another run of the same model: run again"
+            reason = message = (
+                f"{reason[: latest.start()]}; the latest error, {kind}, may come from another run of the same model; "
+                "run it by itself to see the error"
+            )
+        self.cause = FaultRecord.gap_of(kind, message)
+        """The latest error that made the pool hold the jobs, as its reason names it, else the reason."""
         super().__init__(f"the pool held {jobs} job(s) on resource class {resource_class!r}: {reason}")
         self.resource_class, self.jobs, self.reason = resource_class, jobs, reason
-
-    @property
-    def cause(self) -> FaultRecord:
-        """The latest error that made the pool hold the jobs, as its reason names it, else the reason."""
-        latest = _LATEST.search(self.reason)
-        kind, message = latest.groups()[1:] if latest else (type(self).__name__, self.reason)
-        return FaultRecord.gap_of(kind, message)
 
 
 class NoProgress(RuntimeError):
