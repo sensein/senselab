@@ -70,7 +70,7 @@ from senselab_core.runtime.explain import (
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.license_gate import Refusal, plan_refusals, refusal_text, refuse
-from senselab_core.runtime.licenses import LicensePolicy, laxer_than
+from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.manifests import accepting_inputs, bind_manifest
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import (
@@ -640,22 +640,22 @@ class Plan:
         return leaf_graph(self.logical.graph)
 
     @property
-    def _license_policy(self) -> LicensePolicy:
-        return (self.config if self.config is not None else RunConfig()).license_policy
+    def _run_config(self) -> RunConfig:
+        return self.config if self.config is not None else RunConfig()
 
     @functools.cached_property
     def refusals(self) -> tuple[Refusal, ...]:
         """What the plan's license policy refuses, so that running it raises `LicenseRefused`; empty when nothing is."""
-        return plan_refusals(self._license_policy, self.logical, self.placement)
+        return plan_refusals(self._run_config.license_policy, self.logical, self.placement)
 
     @property
     def refusal_text(self) -> str:
         """What the plan's license policy refuses, a line each, then the setting that allows it; else empty."""
-        return refusal_text(self._license_policy, self.refusals)
+        return refusal_text(self._run_config, self.refusals)
 
     def refuse_unlicensed(self) -> None:
         """Raise `LicenseRefused` when the plan's license policy refuses a model or tool it uses."""
-        refuse(self._license_policy, self.refusals)
+        refuse(self._run_config, self.refusals)
 
     def model_refs(self) -> tuple["PlannedModel", ...]:
         """Return each pinned model each node runs, in graph order: its own, if any, then its backend's companions.

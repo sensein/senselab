@@ -1,17 +1,20 @@
 """The models and tools a run refuses for their license, the setting that allows them, and what the results record."""
 
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import numpy
 import pytest
 import soundfile
+from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
 from senselab.reference._catalog import task_entry
 from senselab.reference._render import models_page
 from senselab.reference._site import task_page
 from senselab_core.kernel.declare import REGISTRY, BackendSpec
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
+from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.catalogue import CatalogueEntry
 from senselab_core.runtime.layout import LayoutDataset
 from senselab_core.runtime.license_gate import judge, refusal_text
@@ -122,7 +125,7 @@ def test_a_model_without_a_record_is_refused_and_allowed_with_one_line() -> None
     backend, _ = _use_of("pyannote/brouhaha")
     own = ResolvedModel(ref=ModelRef.parse(f"me/mine@{'a' * 40}"), identity="a" * 40, license=None)
     refused = judge(LicensePolicy(), backend, REGISTRY.spec(backend.task).params(), own, CATALOGUE).refused
-    text = refusal_text(LicensePolicy(), refused)
+    text = refusal_text(sl.RunConfig(), refused)
     assert "senselab has no license record of it" in text and 'LicensePolicy(accept={"me/mine"})' in text
     assert not _refused(_policy("me/mine"), backend, own)
 
@@ -133,7 +136,55 @@ def test_the_line_to_copy_names_all_that_is_refused_beside_what_is_accepted() ->
     policy = _policy("pyannote/brouhaha")
     refused = judge(policy, backend, REGISTRY.spec(backend.task).params(), model, CATALOGUE).refused
     line = '{"py-feat/face_multitask_v2", "py-feat/retinaface_r34", "pyannote/brouhaha"}'
-    assert line in refusal_text(policy, refused)
+    assert line in refusal_text(sl.RunConfig(licenses=policy), refused)
+
+
+def _refusal_line(config: sl.RunConfig) -> str:
+    """Return the last line of what refuses the Brouhaha model under `config`."""
+    backend, model = _use_of("pyannote/brouhaha")
+    params = REGISTRY.spec(backend.task).params()
+    refused = judge(config.license_policy, backend, params, model, CATALOGUE).refused
+    return refusal_text(config, refused).splitlines()[-1]
+
+
+def test_the_line_pasted_under_the_default_config_only_allows_what_was_refused() -> None:
+    """It is a whole line; the config it sets differs from the default in `accept` alone."""
+    with sl.use(config=sl.RunConfig()):
+        line = _refusal_line(sl.RunConfig())
+        found = eval(line, {"sl": sl}).session.config  # noqa: S307 - the line a user is told to paste
+    assert found.licenses == _policy("pyannote/brouhaha")
+    assert replace(found, licenses=None) == sl.RunConfig()
+
+
+@pytest.mark.parametrize("setting", ["verify", "identity_policy", "refuse", "unlicensed_hits"])
+def test_the_line_for_a_config_of_the_users_own_is_accept_alone(setting: str) -> None:
+    """Set in the user's own policy it allows the model, and every other setting stays."""
+    with sl.use(config=sl.RunConfig()):
+        own = {
+            "verify": sl.RunConfig(verify=0.5),
+            "identity_policy": sl.use(identity_policy="bytes").session.config,
+            "refuse": sl.RunConfig(
+                licenses=LicensePolicy(refuse=frozenset({"GPL-3.0-only"}), accept=frozenset({"o/m"}))
+            ),
+            "unlicensed_hits": sl.RunConfig(licenses=LicensePolicy(allow_unlicensed_hits=True)),
+        }[setting]
+    assert own is not None
+    line = _refusal_line(own)
+    assert line.startswith("accept={")
+    changed = eval(f"dict({line})", {})  # noqa: S307 - the part a user is told to set
+    policy = replace(own.license_policy, **changed)
+    assert policy.accept == own.license_policy.accept | {"pyannote/brouhaha"}
+    assert replace(policy, accept=own.license_policy.accept) == own.license_policy
+    backend, model = _use_of("pyannote/brouhaha")
+    assert "pyannote/brouhaha" not in _refused(policy, backend, model)
+
+
+def test_a_call_that_is_refused_keeps_the_line_to_copy_on_its_own() -> None:
+    """The envelope of a call joins the lines of other errors, not of this one."""
+    with pytest.raises(ApiError) as raised:
+        sl.audio.scene_quality(Audio.from_array(numpy.zeros((1, 16000), dtype=numpy.float32), 16000))
+    assert raised.value.envelope.code == "license_refused"
+    assert str(raised.value).splitlines()[-1] == _refusal_line(sl.RunConfig())
 
 
 def test_a_text_is_not_a_set_of_names() -> None:

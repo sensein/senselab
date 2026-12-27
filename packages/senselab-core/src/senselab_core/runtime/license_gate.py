@@ -7,7 +7,7 @@ commercial use.
 """
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pydantic import BaseModel
 
@@ -16,7 +16,7 @@ from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
-from senselab_core.runtime.call import env_license, packaged
+from senselab_core.runtime.call import RunConfig, env_license, packaged
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.licenses import (
     NON_COMMERCIAL,
@@ -158,23 +158,36 @@ def plan_refusals(policy: LicensePolicy, logical: LogicalPlan, placement: PlanPl
     return tuple(found)
 
 
-def refusal_text(policy: LicensePolicy, refusals: Iterable[Refusal]) -> str:
-    """Return the refusals as text, one a line, and the setting that allows them."""
+def refusal_text(run: RunConfig, refusals: Iterable[Refusal]) -> str:
+    """Return what the license policy of `run` refuses as text, one a line, and the setting that allows it.
+
+    The setting is a whole `sl.use` line when `run` is the default but for what it accepts, else `accept` alone, so that
+    it changes no other setting.
+    """
     found = tuple(refusals)
-    names = {r.name for r in found if r.name is not None}
     lines = [f"- {r.why}" for r in found]
-    if names:
-        lines.append(
-            f"If your use meets the terms, allow it for what follows with\n  {allow_line(policy, names)}\n"
-            "or give the same `config=` to one `sl.run`."
-        )
+    if names := {r.name for r in found if r.name is not None}:
+        policy = run.license_policy
+        names |= policy.accept
+        if replace(run, licenses=None) == RunConfig() and replace(policy, accept=frozenset()) == LicensePolicy():
+            lines += [
+                "If your use meets the terms, allow it for what follows with this line, or give its `config=` to one "
+                "`sl.run`:",
+                allow_line(names),
+            ]
+        else:
+            lines += [
+                "If your use meets the terms, set this in the `LicensePolicy` of your own run config, and keep the "
+                "other settings of both:",
+                allow_line(names, run_config=False),
+            ]
     return "\n".join(lines)
 
 
-def refuse(policy: LicensePolicy, refusals: Iterable[Refusal]) -> None:
+def refuse(run: RunConfig, refusals: Iterable[Refusal]) -> None:
     """Raise `LicenseRefused` with every one of `refusals`; do nothing when there is none."""
     if found := tuple(refusals):
-        raise LicenseRefused(f"refused by the run's license policy:\n{refusal_text(policy, found)}")
+        raise LicenseRefused(f"refused by the run's license policy:\n{refusal_text(run, found)}")
 
 
 __all__ = [
