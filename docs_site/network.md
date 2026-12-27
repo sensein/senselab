@@ -1,7 +1,7 @@
 # What senselab sends and downloads
 
-senselab sends no reports about you, your recordings or your use of it. It uses the network to download what a call
-needs. Your recordings and results stay on the computers you run it on.
+senselab turns off every report we know of about you, your recordings or your use of it. It uses the network to
+download what a call needs. Your recordings and results stay on the computers you run it on.
 
 ## What is downloaded, and when
 
@@ -11,14 +11,16 @@ needs. Your recordings and results stay on the computers you run it on.
 | The files of a model | The Hugging Face Hub, or the site the model's page names | The first time the model is used |
 | The commit of a model you named by branch or tag | The Hugging Face Hub | Once per run, when it is not in your cache |
 
-**What these sites see** besides your network address and what you download. This was read from the requests themselves
-(uv 0.11, pixi 0.49, huggingface_hub 2.4); other versions may differ.
+**What these sites see** besides your network address and what you download. The rows for uv, pixi and the Hub were
+measured: the requests of uv 0.11, pixi 0.49 and huggingface_hub 2.4 were sent to a server of our own from a Mac, and
+read there. Other versions and systems may differ. The last row was read in the code.
 
 | Program | Sites | What it says about you and your computer |
 |---|---|---|
 | uv | PyPI, the PyTorch index, GitHub | Its version and the command; the version of Python; the name and version of the operating system and its kernel; on Linux, the C library; the type of processor; whether it runs in a continuous integration service. It has fields for the versions of OpenSSL, setuptools and Rust, which were empty |
 | pixi | conda-forge | Its version |
 | huggingface_hub, transformers | The Hugging Face Hub | The versions of both, of Python and of PyTorch; a random number for each request, and one for each process; your token, if you have set one, so the Hub knows your account |
+| senselab, for the audio encoder of MaAI | `dl.fbaipublicfiles.com` | The version of its HTTP library; a random number for each request |
 
 **The name of a model reaches the Hub, also when the model is private.** If a name must stay secret, do not load that
 model from the Hub.
@@ -66,6 +68,8 @@ runs only on request, such as the aligner that Qwen's speech recognition loads f
 - A report first sent more than 130 seconds after a backend's answer would not show in the check.
 - The online check ends with the answer; it does not wait the 130 seconds.
 - A report that a library sends only after another request succeeds would not show in the online check, because no
-  request succeeds there. The backends that start a vLLM server stop at that request. For this we rely on the offline check and on reading
-  the libraries' code.
+  request succeeds there. The backends that start a vLLM server stop at that request. For this we rely on the offline
+  check and on reading the libraries' code.
+- We searched the code of the libraries for reports, but not all of it. Not read: PyTorch, TensorFlow, the NVIDIA
+  libraries, `opencv-contrib-python`, a few packages that come only as source code, and most of vLLM.
 - Code of your own, and other libraries you use in the same Python, are not covered.

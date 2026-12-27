@@ -57,6 +57,8 @@ def contacts(trace: str) -> set[str]:
         on = call.groups() if call else None
         for port, text in ADDRESS.findall(line):
             if port == "53" and " connect(" in line:
+                if on in asking:
+                    found.add(UNREAD_LOOKUP)
                 asking.add(on)
             address = ipaddress.ip_address(_plain(text).decode())
             address = getattr(address, "ipv4_mapped", None) or address
@@ -79,6 +81,12 @@ class Run(NamedTuple):
     outcome: str
     output: str
     contacts: set[str]
+
+
+def summary(network: str, done: Run, own: set[str]) -> str:
+    """Return what became of an isolated run of `main` under `network`, and its contacts other than `own`."""
+    held = f", then held {HOLD_S:g} s" if network == "offline" and done.outcome == "answered" else ""
+    return f"{network} {done.outcome}{held}, {done.contacts - own or 'no contact'}"
 
 
 def run(argv: list[str], env: Mapping[str, str] | None = None) -> Run:
@@ -120,7 +128,7 @@ def main(label: str, network: str) -> None:
     workers = RealWorkers(ExecutionProfile.load(Path(os.environ["SENSELAB_TEST_PROFILE"]), {"network": network}))
     try:
         result = run_first(task, backend, workers(task.name, backend.name), speech())
-        if network == "offline":
+        if network == "offline" and exit_code(result) == 0:
             time.sleep(HOLD_S)
     finally:
         workers.close()

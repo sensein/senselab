@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 import contacts_fixture
 import pytest
-from contacts_fixture import HOLD_S, UNREAD_LOOKUP, contacts, exit_code, run, run_isolated
+from contacts_fixture import HOLD_S, UNREAD_LOOKUP, Run, contacts, exit_code, run, run_isolated, summary
 from huggingface_hub import constants
 from senselab._api.packaged import PACKAGED
 from senselab_core.kernel.declare import BackendSpec, backend_label
@@ -72,6 +72,8 @@ def test_the_names_and_outside_addresses_of_a_trace_are_read() -> None:
     ]
     assert contacts("\n".join(lines)) == {"stats.vllm.ai", "2001:db8::1:443", "192.0.2.1:80"}
     assert contacts(lines[0]) == {UNREAD_LOOKUP}
+    assert contacts("\n".join([lines[0], *lines[:2]])) == {"stats.vllm.ai", UNREAD_LOOKUP}
+    assert contacts("\n".join(lines[:2] * 2)) == {"stats.vllm.ai"}
 
 
 @pytest.mark.logic
@@ -87,6 +89,16 @@ def test_only_an_output_is_an_answer(result: dict[str, object], outcome: str) ->
     """A fault of the item is a refusal, since a model that never loaded is filed as one too."""
     done = run([sys.executable, "-c", f"import sys; sys.exit({exit_code(result)})"])
     assert done.outcome == outcome
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("network", "outcome", "held"),
+    [("offline", "answered", True), ("offline", "stopped", False), ("online", "answered", False)],
+)
+def test_a_run_is_said_to_be_held_only_when_it_was(network: str, outcome: str, held: bool) -> None:
+    """An offline run that answered."""
+    assert (f"then held {HOLD_S:g} s" in summary(network, Run(outcome, "", set()), set())) == held
 
 
 @pytest.mark.env
@@ -112,7 +124,11 @@ def test_a_contact_from_any_code_is_recorded(tmp_path: Path) -> None:
 def test_a_backend_reaches_for_nothing_but_the_hub(
     backend: BackendSpec, request: pytest.FixtureRequest, site_profile: object, tmp_path: Path
 ) -> None:
-    """Its worker, or its server, and all they start, with what it needs already on this computer."""
+    """Its worker, or its server, and all they start, with what it needs already on this computer.
+
+    A resolver that connects on one thread and sends on another also gives `UNREAD_LOOKUP`, a false alarm: look for
+    that first, in the trace.
+    """
     label = request.node.callspec.id
     own = OWN_ADDRESS if (backend.env.name or "").startswith("vllm") else set()
     command = [sys.executable, contacts_fixture.__file__, label]
@@ -120,8 +136,7 @@ def test_a_backend_reaches_for_nothing_but_the_hub(
     fetched = run([*command, "online"], env)
     assert fetched.outcome == "answered", fetched.output
     offline, online = (run_isolated([*command, n], tmp_path / n, env) for n in ("offline", "online"))
-    print(f"{label}: offline {offline.outcome}, then held {HOLD_S:g} s, {offline.contacts - own or 'no contact'};")
-    print(f"{label}: online {online.outcome}, not held, {online.contacts - own or 'no contact'}")
+    print(f"{label}: {summary('offline', offline, own)}; {summary('online', online, own)}")
     assert offline.outcome == "answered", offline.output
     assert not offline.contacts - own
     assert online.contacts - own <= {urlsplit(constants.ENDPOINT).hostname}

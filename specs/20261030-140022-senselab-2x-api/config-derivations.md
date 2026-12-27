@@ -2492,8 +2492,9 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
 - Only an output is an answer. A worker files a ValueError of any library as a fault of the item, also one from an engine that never
   started, so a refusal may not count. With speech, the contract's transcript lasts as long as its audio; over 0.1 s, `mms` has
   fewer frames than the text has characters.
-- A socket connected to port 53 must be seen to send a query, or the run has a contact of its own kind (`UNREAD_LOOKUP`). `write` is not
-  traced: it would record every file and log a process writes.
+- A socket connected to port 53 must be seen to send a query, or the run has a contact of its own kind (`UNREAD_LOOKUP`); a
+  second such connect on the descriptor settles the first. A process and its descriptor name the socket, so a resolver that connects on
+  one thread and sends on another gives a false alarm. `write` is not traced: it would record every file and log a process writes.
 - A backend with a server gets `OPT_OUTS` in the test's own process, which holds its client as a pool worker does. `launch` gives them to all others.
 - The computer's own name is in the hosts file of the namespace: a vLLM server looks it up, and it is no contact.
 - MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
