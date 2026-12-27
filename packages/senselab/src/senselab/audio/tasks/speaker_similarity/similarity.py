@@ -13,8 +13,8 @@ from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.time import Span
 from senselab_worker.faults import ContentFault
 
-from senselab.audio.tasks.embedding_checks import one_space
 from senselab.signal.tasks import series
+from senselab.signal.tasks.embedding_checks import one_space
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 from senselab.untimed import UNTIMED
 

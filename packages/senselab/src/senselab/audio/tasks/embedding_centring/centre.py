@@ -13,8 +13,8 @@ from senselab_core.kernel.results import Embedding
 from senselab_worker.digest import npy_digest
 from senselab_worker.faults import ContentFault
 
-from senselab.audio.tasks.embedding_checks import ROUNDING, one_space
 from senselab.signal.tasks import series
+from senselab.signal.tasks.embedding_checks import ROUNDING, one_space
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 DIGEST_TAG = "npy@1"

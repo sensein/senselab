@@ -105,10 +105,9 @@ def _text_identity_schema(prop: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _params_note(spec: TaskSpec) -> str:
+def _params_note(params: dict[str, Any]) -> str:
     """Return how a call gives `params`: omittable when every param has a default, else naming those it must give."""
-    required = sorted(n for n, f in spec.params.model_fields.items() if f.is_required())
-    if required:
+    if required := sorted(params.get("required", ())):
         return f"the `params` schema; {required} must be given, any other param takes its default"
     return "the `params` schema; every param has a default, so `params` may be omitted or {}"
 
@@ -139,7 +138,7 @@ def _envelope(
             "task": f"the task name, {spec.name!r}",
             "task_version": f"optional; the declared version, {spec.version!r}",
             "inputs": "one value per input port, as each port's description says",
-            "params": _params_note(spec),
+            "params": _params_note(schema["params"]),
             "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes "
             "`default_model`",
             "backend_params": "optional; backend name to that backend's params, only those that change, "

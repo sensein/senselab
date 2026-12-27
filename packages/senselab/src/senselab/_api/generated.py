@@ -10,6 +10,7 @@ import senselab.signal.tasks.resample
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
+import senselab.signal.tasks.group_embeddings
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.crop_pyav_backend
@@ -3260,6 +3261,113 @@ class signal:
             order=order,
             backend_params=backend_params,
         )(series)
+
+    class GroupEmbeddings(ConfiguredTask):
+        """The configured, immutable task signal.group_embeddings v1 (transform): embeddings -> groups."""
+
+        name = "signal.group_embeddings"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            band: tuple[float, float] | None = None,
+            min_group_fraction: float = 0.05,
+            max_clustered: int = 2000,
+            max_pairs: int = 100,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "band": band,
+                    "min_group_fraction": min_group_fraction,
+                    "max_clustered": max_clustered,
+                    "max_pairs": max_pairs,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            band: tuple[float, float] | None = UNSET,
+            min_group_fraction: float = UNSET,
+            max_clustered: int = UNSET,
+            max_pairs: int = UNSET,
+        ) -> "signal.GroupEmbeddings":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "band": band,
+                    "min_group_fraction": min_group_fraction,
+                    "max_clustered": max_clustered,
+                    "max_pairs": max_pairs,
+                },
+            )
+
+        def call(
+            self,
+            embeddings: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        @with_example("signal.group_embeddings")
+        def __call__(
+            self,
+            embeddings: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("signal.group_embeddings")
+    def group_embeddings(
+        embeddings: object,
+        *,
+        model: ModelRef | str | None = None,
+        band: tuple[float, float] | None = None,
+        min_group_fraction: float = 0.05,
+        max_clustered: int = 2000,
+        max_pairs: int = 100,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.GroupEmbeddings` on the inputs: exactly `signal.GroupEmbeddings(model, **params)(...)`.
+
+        Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its second on alike.
+        """
+        return _signal_GroupEmbeddings(
+            model,
+            band=band,
+            min_group_fraction=min_group_fraction,
+            max_clustered=max_clustered,
+            max_pairs=max_pairs,
+            backend_params=backend_params,
+        )(embeddings)
 
     class Rescale(ConfiguredTask):
         """The configured, immutable task signal.rescale v1 (transform): series -> rescaled."""
@@ -6718,6 +6826,7 @@ _signal_Crop = signal.Crop
 _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
+_signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows

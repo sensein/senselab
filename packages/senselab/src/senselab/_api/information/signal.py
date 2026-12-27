@@ -207,6 +207,72 @@ ABOUT: dict[str, About] = {
         ),
         backends=_NO_MODEL,
     ),
+    "signal.group_embeddings": About(
+        questions=("who-is-speaking-and-when",),
+        outputs={
+            "groups": Output(
+                measures="The group of each embedding, such as one per person: `label` where it is clearly in one, "
+                "else a `status` of `unsure` or `left_out` with its `reason`. `nearest` and `second_nearest` name the "
+                "two closest groups and do not say that the embedding is in them.",
+                units="`label` is P0, P1, ... in order of first appearance; `similarity`, `second_similarity` and "
+                "those of `may_be_one` are mean cosine similarities, from -1 to 1. `lowest_similarity`, one per group, "
+                "is the lowest cosine between two of its members.",
+                resolution="One row per embedding. In a call, in the order of your list. In a pipeline that groups "
+                "over records, in the order of the record ids sorted as text, `visit10` before `visit2`, and within a "
+                "recording in the order of its clips. A row does not name its recording or time; "
+                "`print(results.lineage('groups', 'f1'))` lists where each embedding of group `f1` came from, in the "
+                "order of the rows.",
+            )
+        },
+        use="Finding which embeddings are like each other, such as those of one person, and which are in no "
+        "group clearly. The number of groups is the one at your `band`, not the number of people: two people are "
+        "normally in one group, without a warning, when the mean similarity between their recordings is above "
+        "its second number, and more recordings of them do not change that. So listen to a few turns of each "
+        "group, enroll the people you know (`audio.speaker_enrollment`) and compare with them, and try a higher "
+        "second number, which leaves more embeddings out.",
+        limits=(
+            "Set `band`, two similarities, for your model; no model has a packaged value yet. Take recordings of "
+            "people you know and compute the similarities of pairs. Find the value that few pairs of one person are "
+            "under, and the one that few pairs of two people are over. The smaller of the two is the first number of "
+            "`band`, whichever it is. If it is the one of one person, the two kinds overlap between the numbers, and "
+            "what falls there is `unsure`; with a wide overlap the model does not tell these people apart well. "
+            "`band` is applied to the mean similarity to a group, not to pairs, so check the groups on other "
+            "recordings.",
+            "A `band` that is too low merges people into one group. One that is too high splits a person or leaves "
+            "many embeddings out as `small-group`, which does not mean that the recordings are bad.",
+            "The end of the example computes the two numbers with 5 % as few, a rough start. 5 % of 20 pairs is one "
+            "pair, so have 20 pairs of each kind at the least. Pairs that share a recording count for less: take "
+            "several people and several recordings of each.",
+            "A value is for one model. Centered embeddings and those of another model need their own.",
+            "The task was tested on made-up vectors only. Nothing was measured on real voices or faces, of adults or "
+            "of children.",
+            "People who look or sound alike, such as parents, children and siblings, can end in one group, and no line "
+            "says so. A `lowest_similarity` under the first number of `band` says that two members are unlike. That "
+            "there is none does not mean one person: on made-up vectors, with a band around the threshold, it missed "
+            "the one mixed group.",
+            "On made-up vectors, two people were in one group at a band of 0.4 to 0.6 when the mean similarity "
+            "between their recordings was 0.64, against 0.80 between those of one person, with 6, 20 or 50 turns "
+            "alike. At 0.4 to 0.7 they were not. Where three in ten turns were noisy, the mean was 0.54, and they "
+            "were normally in one group all the same. A person with 6 of 185 turns whose recordings were 0.48 like "
+            "another's was `left_out`, not merged; with 20 turns they had a group.",
+            "`may_be_one` lists the closest pairs of groups. Listen to or look at both; do not merge automatically.",
+            "A child's voice and face change. One child can become two groups, or join a sibling; this was not tested. "
+            "Group recordings of about one age, and check by hand.",
+            "Small groups are often short or noisy samples, but also people who appear briefly. `min_group_fraction` "
+            "leaves them out; with 0, each counts as a group.",
+            "`label` is empty for the rows that are `unsure` or `left_out`, and `sizes` does not count them.",
+            "One embedding of a recording with several speakers is a mixture of them. Cut the recording into turns "
+            "first, as the second example does.",
+            "Labels are local to one list: P0 of one family, or of one call, is not P0 of another. A pipeline that "
+            "gathers turns without `over` groups within each recording.",
+            "In a pipeline, a recording that fails blocks the group it is in. `results.failures` names it: take it out "
+            "of the dataset and run again.",
+            "Embeddings that can identify a person are identifying data, and the groups link the recordings of one "
+            "person. Labels beside file names show who was where.",
+        ),
+        backends={"numpy": "The only backend: plain clustering, no model."},
+        example=CODE_EXAMPLES["signal.group_embeddings"],
+    ),
     "signal.summarize": About(
         questions=("preparing-recordings", "how-the-voice-sounds"),
         outputs={
