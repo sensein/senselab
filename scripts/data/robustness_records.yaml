@@ -52,7 +52,7 @@ producers:
   sound_scores: {task: audio.classify, output: scores}
   turn_taking: {task: audio.turn_taking, output: frames}
   backchannels: {task: audio.backchannels, output: backchannels}
-  tracks: {task: audio.voice_features, output: tracks}
+  tracks: {task: audio.voice_features, params: {output: track}, output: tracks}
   windows: {task: signal.windows, output: windows}
   filtered: {task: signal.filter, output: filtered}
   gaps: {task: signal.qc, output: gaps}

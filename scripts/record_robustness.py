@@ -75,11 +75,11 @@ class NotTried(Exception):  # noqa: N818 - it says what became of a tool
 ENDS = {0: "done", NOT_TRIED: "not tried"}
 
 
-def configured(tool: ToolId) -> ConfiguredTask:
-    """Return the task of `tool` with its model and params."""
+def configured(tool: ToolId, params: Mapping[str, Any]) -> ConfiguredTask:
+    """Return the task of `tool` with its model and `params`."""
     found, held = operator.attrgetter(callable_names(tools.spec(tool.task))[0])(senselab), tools.entry(tool)
     model = None if held is None else f"{held.id}@{held.revision}"
-    return cast(ConfiguredTask, found.from_mapping(model=model, params=tools.params_of(ROOT, tool)))
+    return cast(ConfiguredTask, found.from_mapping(model=model, params=params))
 
 
 @cache
@@ -242,7 +242,7 @@ def _made(name: str, output: str, rows: Sequence[Record], ports: Mapping[str, st
         run_root=work / "producers" / "runs",
     )
     try:
-        ran, answers = prepare(name, Tool(configured(maker)), reading)()
+        ran, answers = prepare(name, Tool(configured(maker, tools.producer_params(ROOT, name))), reading)()
     except (ApiError, OSError) as error:
         raise NotTried(f"{maker.task}, which makes {name}, could not start: {error}") from error
     if ran.refusal:
@@ -287,7 +287,7 @@ def check(tool: ToolId, work: Path, settings: CheckSettings | None = None) -> tu
         tried = replace(tried, without=_without(ports, made, tried.given))
     if not rows:
         raise NotTried("the tools that make its inputs gave none for any recording")
-    how = Tool(configured(tool), stack=tool.backend, bind={port: port for port in ports})
+    how = Tool(configured(tool, tools.params_of(ROOT, tool)), stack=tool.backend, bind={port: port for port in ports})
     found = check_robustness({tool.stem: how}, RecordSet(rows), settings, directory)
     [row] = found.tools
     if row.backend is not None and row.backend.partition("@")[0] != tool.backend:

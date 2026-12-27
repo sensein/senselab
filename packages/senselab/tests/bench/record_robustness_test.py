@@ -8,6 +8,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from senselab._api.call import ConfiguredTask
 from senselab._api.facade import plan_on, session
 from senselab.evaluation.robustness import CheckRow, RobustnessCheck
 from senselab.evaluation.tools import Answer, ToolRow, _session_of
@@ -59,15 +60,14 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
         else:
             assert source in (tools.RECORDING, tools.MADE)
     for name in tools.needed(ROOT, tool):
-        script.configured(tools.maker(ROOT, name))
-    assert script.configured(tool).name == tool.task
+        script.configured(tools.maker(ROOT, name), tools.producer_params(ROOT, name))
+    assert script.configured(tool, tools.params_of(ROOT, tool)).name == tool.task
     assert tools.recordings_for(ROOT, tool) or tools.kind_of(ROOT, tool) == "made"
 
 
-def _placed(tool: ToolId, hardware: HardwareInfo) -> BackendSpec:
-    """Return the backend `tool` is planned on, on a host with `hardware`."""
-    task, spec = script.configured(tool), tools.spec(tool.task)
-    [item] = contract_items(spec, ids=("a",), backend=tool.declared() if tool.backend else None)
+def _placed(tool: ToolId, task: ConfiguredTask, hardware: HardwareInfo) -> BackendSpec:
+    """Return the backend that `task`, configured for `tool`, is planned on, on a host with `hardware`."""
+    [item] = contract_items(tools.spec(tool.task), ids=("a",), backend=tool.declared() if tool.backend else None)
     graph = one_node_graph(task._task_call(), task.registry, every_port=True)
     current = _session_of(task, tool.backend or None, session())
     planned = plan_on(current, graph, from_records([item]), hardware=hardware)
@@ -83,13 +83,15 @@ def test_every_tool_and_what_makes_its_inputs_is_planned_on_the_backend_asked_fo
 ) -> None:
     """On a host with a GPU, and without one if a backend runs there."""
     host = HardwareInfo(**HOST, gpus=cards)
-    for used in [tool, *(tools.maker(ROOT, name) for name in tools.needed(ROOT, tool))]:
-        backends = [b for b in script.configured(used).registry.backends(used.task) if used.backend in ("", b.name)]
+    used_by = {tools.maker(ROOT, name): tools.producer_params(ROOT, name) for name in tools.needed(ROOT, tool)}
+    for used, params in [(tool, tools.params_of(ROOT, tool)), *used_by.items()]:
+        task = script.configured(used, params)
+        backends = [b for b in task.registry.backends(used.task) if used.backend in ("", b.name)]
         if not cards and not any("cpu" in b.devices for b in backends):
             with pytest.raises(NoDevice):
-                _placed(used, host)
+                _placed(used, task, host)
         else:
-            assert _placed(used, host).name == used.backend or not used.backend
+            assert _placed(used, task, host).name == used.backend or not used.backend
 
 
 def test_every_setting_of_a_source_names_something() -> None:
@@ -223,6 +225,20 @@ def test_what_a_producer_gave_is_read_by_the_next_tool_and_the_next_run(
     assert (made["a"].status, made["a"].value, made["b"].status, made["b"].value) == ("ran", 7, "failed", None)
     assert producer.runs == 1
     assert script._without({"spans": "windows"}, {"windows": made}, GIVEN) == {"b": "signal.windows"}
+
+
+def test_a_producer_is_asked_for_what_its_dependents_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`audio.voice_features` gives tracks only when asked."""
+    asked: list[Any] = []
+
+    def prepare(_: str, tool: Any, __: object) -> None:  # noqa: ANN401 - a Tool
+        asked.append(tool.task)
+        raise script.NotTried("enough")
+
+    monkeypatch.setattr(script, "prepare", prepare)
+    with pytest.raises(script.NotTried, match="enough"):
+        script.produced(["tracks"], GIVEN, tmp_path)
+    assert asked[0].params.output == "track"
 
 
 def test_a_producer_that_breaks_on_everything_is_named_and_not_run_again(
