@@ -3211,3 +3211,67 @@ Two MEVA videos of one door stand for longer video. An event runs from the door'
 the space between two. Answers are not joined, as some events lie 1 s apart: joining cost the default model of `video.localize_events` 6 of its 49 starts. That model's results are in #883.
 
 **The blind tools.** Evenly spaced answers are not the best guess without looking: events come early and few come at the end, so answers placed there score above 0. `BLIND` has two: one at 1.5 s, and one every 4 s from 1 s to 3 s before the end. They get 9 % and 12 % of the landscape starts less chance, and the default model of `video.localize_events` 18 %. So a score is read against the better of the two, on the same videos. Both were chosen after seeing where the events lie, so they are a hard baseline.
+
+## packages/senselab/src/senselab/video/data/localize_events_glimmer.yaml
+
+Every value is that of the sweep in the trial of #982 (added by #988): 24 public Perception Test videos, 59 events, one run, seed 0. The
+trial found 36 starts within a second, with 65 answers of which 10 were made up, at 61 GPU seconds a minute of video.
+
+The videos, in the trial's order: 90, 741, 109, 1674, 3992, 9286, 3664, 2716, 126, 754, 129, 2255, 5021, 10396, 3666, 3282,
+134, 881, 174, 2265, 5866, 4235, 4173, 136 (`video_<n>`). One label each, in turn: showing, opening, putting on top,
+lifting, covering, pouring, turning on, taking out; then again, leaving pouring out the third time, and showing once more.
+
+What differs from the trial, on purpose:
+
+- **Engine.** The trial ran a development build of SGLang with a JSON schema that the reply had to follow. This backend runs
+  vLLM and checks the reply instead: a grammar can turn a confused reply into a valid one.
+- **Edges.** 4 of the trial's 95 answers start 0.01 to 0.02 s before their window, as its first picture was on screen
+  before the edge. A time counts as in the window up to the edge as the prompt writes it, to the hundredth; any other time
+  outside makes the reply invalid. Clips here hold only frames in the window, so no picture's time is before the edge.
+- **Pictures.** The trial sent JPEG pictures that fit 640x360 and took the frame on screen at each instant. This backend sends
+  the frames as they are, scaled to a longer side of 640, and takes the baseline's frame, the first at or after each instant.
+  Only the 4:3 videos, 129 and 5866, become larger by this: 640x480 instead of 480x360.
+
+### request
+
+- `long_side_px`, `reasoning_effort`, `temperature`, `top_p`, `top_k`, `seed`, `max_reply_tokens`: the trial's.
+- `current_date`: the model's chat template writes the date of the day into every prompt, so a result could not be made again
+  the next day. The value is the trial's day.
+- `prompt`: the trial's wording, with the labels as `video.localize_events` takes them. The example's times are fixed shares of
+  the window (5/28 and 3/7), which are the trial's 2.5 and 6 s in 14 s. `points` is new and not measured.
+
+### sweep
+
+The trial's windows of 14 s that tile, the last one ending at the video's end, at 4 pictures a second. `gap_s` 0: only answers
+that touch or overlap are joined, as the trial did, since some events lie less than a second apart.
+
+## packages/senselab/src/senselab/data/server_settings/localize_events_glimmer.yaml
+
+### settings
+
+- `limit_mm_per_prompt`: 56 pictures are 14 s at 4 a second. The model takes no sound; video is sent as pictures.
+- `max_model_len` 49152: the trial's prompts of 16:9 videos have about 17 500 tokens, and a 4:3 picture of 640x480 needs
+  more than a 640x360 one; with 12 000 for the reply this leaves room for 56 pictures of any shape at 640.
+- `max_num_seqs` 12: the trial's number of requests at once.
+- The other keys: as derived for `localize_events_vllm.yaml`.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (vllm-glimmer, #988)
+
+- `vllm` is the wheel vLLM's own index holds for commit `db427dc2d`. No release reads the model's `use_ij_pos_encoding`:
+  0.36.0 loads the model and swaps height and width in every picture without an error, so the worker refuses such a build
+  (`check_picture_order`). The first release that holds the commit takes the wheel's place.
+- `max_cuda` 13.2: this vLLM pins torch 2.14.0, torchaudio 2.11.1 and torchvision 0.29.2, which only the `cu132` index holds
+  together. The last two are one wheel for every Python 3 (`py3-none`), which the lock's index check takes as served.
+- `excluded`: `humming-kernels` also requires `cuda-toolkit`, so the resolution on PyPI, whose torch is the `cu130` build, would
+  write CUDA 13.0 libraries over the 13.2 ones that torch brings from its own index.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Muse Glimmer 1.5, #988)
+
+The model's license is Apache-2.0, and its README asks users to follow a use policy as well. A license record has no
+place for such a policy (#758), so `source` names its file and commit.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#988)
+
+A pool worker in a process of its own had no registered digest for an accepted `Absent`, so the check of a job's inputs
+gave another digest than the submission and held every such job: a video without sound could not be asked about. A load
+registers them now. The tests before ran the pool in the submitting process, which had them.
