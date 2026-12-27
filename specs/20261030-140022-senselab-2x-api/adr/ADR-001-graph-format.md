@@ -207,6 +207,13 @@ the 2026-11-05 amendment on nested fan-outs and on the Phase 3 limit on a map ov
   - `gather_into_split`: a gather into a node still split over what it gathers;
   - `over_fed_per_element`: an `over` node fed below the records.
   - `over_without_records`: an `over` node that no per-record or per-group read reaches (amended 2026-12-19).
+- **Absent members of a gather** *(amended 2026-12-27, #1011).* A gather over records reads the elements of each record in
+  the order of the record ids. A record whose list is absent has no element: a port that accepts absent values gets that
+  absence at the record's place; for any other port the result is computed over the others and names the record. An empty
+  list adds nothing and is never an absence. When an absence is of the environment, the group's result is listed in
+  `results.failures` as `ComputedWithout`, with the record, and the element if it is one of several, because another run
+  may take it in. An absence by content is only in the value and the lineage. Not listed yet: a step before the group
+  that takes the absence itself, and a second step over the group that reads the first one's absent result (#1033).
   - `output_per_element`: a root graph output of a node split per element, which has no value per record or group;
     reported when a plan is made, not by `validate` (amended 2026-12-20; execution.md amendment 2026-12-20).
 
