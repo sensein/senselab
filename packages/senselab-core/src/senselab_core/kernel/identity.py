@@ -68,7 +68,9 @@ def text_identity_fields(model: type[BaseModel]) -> tuple[str, ...]:
 OutputIdentity = Annotated[str, StringConstraints(pattern=r"^output:[0-9a-f]{64}$")]
 """The identity of a stored result's outputs: `output:` and a 64-hex digest."""
 
-GatherIdentity = Annotated[str, StringConstraints(pattern=r"^gather:[0-9a-f]{64}$")]
+GATHER = "gather:"
+"""The prefix of a gathered input's identity."""
+GatherIdentity = Annotated[str, StringConstraints(pattern=rf"^{GATHER}[0-9a-f]{{64}}$")]
 """The identity of a gathered input: `gather:` and the digest of its elements' content identities, in element order."""
 
 InputIdentity = ContentIdentity | GatherIdentity
@@ -77,7 +79,12 @@ InputIdentity = ContentIdentity | GatherIdentity
 
 def gather_identity(elements: Sequence[str]) -> GatherIdentity:
     """Return the identity of a gathered input over `elements`, content identities in element order."""
-    return "gather:" + identity_digest("port-gather@1", list(elements))
+    return GATHER + identity_digest("port-gather@1", list(elements))
+
+
+def is_gather(identity: str) -> bool:
+    """Whether `identity` is that of a gathered input (`gather_identity`)."""
+    return identity.startswith(GATHER)
 
 
 ProfileSliceIdentity = Annotated[str, StringConstraints(pattern=r"^profile:[0-9a-f]{64}$")]

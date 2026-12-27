@@ -51,14 +51,18 @@ TaskKind = Literal["transform", "fit"]
 
 PORT_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 """A kernel port type name, a node id or a graph port name."""
-LIST_PORT = re.compile(rf"^list\[({PORT_NAME})\]$")
-"""A `list[T]` port type; group 1 is `T`."""
+LIST_PORT = re.compile(rf"^list\[({PORT_NAME}|list\[{PORT_NAME}\])\]$")
+"""A `list[T]` port type; group 1 is `T`, itself a list where a graph maps a list port over the records."""
 
 
 def list_item(port_type: str) -> str | None:
     """Return `T` of a `list[T]` port type, None for any other."""
-    found = LIST_PORT.match(port_type)
-    return found[1] if found else None
+    return found[1] if (found := LIST_PORT.match(port_type)) else None
+
+
+def member_type(port_type: str) -> str:
+    """Return the type of what a port holds, out of every list around it."""
+    return member_type(item) if (item := list_item(port_type)) else port_type
 
 
 OUTPUT_AFFECTING: frozenset[str] = frozenset({"batch_formation", "chunk_grid"})
@@ -437,6 +441,11 @@ class TaskSpec(Frozen):
                 " key of a path"
             )
         return value
+
+    @property
+    def accepting(self) -> frozenset[str]:
+        """The input ports that take an `Absent` as their value."""
+        return frozenset(port for port, mode in self.absent.items() if mode == "accept")
 
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":

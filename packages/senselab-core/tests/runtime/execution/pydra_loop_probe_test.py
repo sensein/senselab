@@ -32,7 +32,7 @@ def _stall(x: int, cap: int) -> tuple[int, bool]:
 
 
 def _unknown(x: int, cap: int) -> tuple[int, bool | Absent]:
-    return x + 1, Absent("no-speech") if x + 1 >= cap else False
+    return x + 1, Absent("content:no-speech") if x + 1 >= cap else False
 
 
 Step = python.define(_step, version="1", outputs=ROUND, name="Step")

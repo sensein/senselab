@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 from senselab_core.kernel._base import FrozenJsonSchema, closest
-from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types
+from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, json_schema, kernel_types, list_item
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
@@ -43,6 +43,7 @@ PORT_FORMS = {
 }
 STRING_FORMS = {"path": "path to a local file", "text": "the text itself"}
 JSON_FORM = "a JSON value"
+LIST_FORM = "a list of {item}, at least one"
 
 
 def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bool) -> dict[str, Any]:
@@ -56,7 +57,9 @@ def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bo
     for port, prop in ports["properties"].items():
         model = input_model(declared[port])
         if model is None:
-            properties[port] = {**prop, "description": JSON_FORM}
+            item = list_item(declared[port])
+            form = JSON_FORM if item is None else LIST_FORM.format(item=item) if given else declared[port]
+            properties[port] = {**prop, "description": form}
             continue
         schema = _format_schema(model)
         for field in text_identity_fields(model) if given else ():
