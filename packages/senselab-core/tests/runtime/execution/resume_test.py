@@ -220,6 +220,33 @@ def test_a_stored_value_no_longer_taken_is_planned_again_and_its_results_are_reu
     assert again.run_dir.name != stored.hash and _kinds(_latest(again)) == ["cache_hit"] * 2
 
 
+def test_a_run_of_a_task_that_changed_since_is_planned_again_and_the_other_results_are_reused(tmp_path: Path) -> None:
+    """Resuming it says how to go on; planned again over the same store, only the changed task computes."""
+    store = tmp_path / "store"
+    steady = SCORE.model_copy(update={"name": "resume_test.steady"})
+
+    def declared(version: str) -> Graph:
+        registry = Registry()
+        for task in (SCORE.model_copy(update={"version": version}), steady):
+            registry.add_task(task)
+            registry.add_backend(_backend(task, "dsp"))
+        use_packaged(dataclasses.replace(packaged_now(), registry=registry))
+        nodes = {"a": (SCORE.name, version), "b": (steady.name, "1")}
+        return Graph(
+            inputs={"text": "list[json]"},
+            nodes=tuple(TaskNode(id=n, task=task, task_version=v) for n, (task, v) in nodes.items()),
+            edges=tuple(Edge(source="input.text", target=f"{n}.text", kind="map") for n in nodes),
+            outputs={n: f"{n}.value" for n in nodes},
+        )
+
+    old = _ran(_plan(2, graph=declared("1")), store)
+    changed = declared("2")
+    with pytest.raises(ValueError, match="version '2', not '1'.*plan the run again over the same store.*are reused"):
+        resume(old.run_dir.name, execution=PROFILE, store=store).wait(60)
+    again = _ran(_plan(2, graph=changed), store)
+    assert _kinds(_latest(again)) == ["cache_hit"] * 2 + ["finished"] * 2
+
+
 def test_resume_never_reresolves_ref(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Planned through a ref, the run resumes offline with an empty hub cache: any resolution would raise."""
     store, seen = tmp_path / "store", list[str]()

@@ -12,6 +12,7 @@ from senselab.signal.tasks import resample as resample_worker
 from senselab.video.tasks.localize_events import vllm as localize_worker
 from senselab.video.tasks.localize_events.api import packaged_settings
 from senselab.video.tasks.localize_events.vllm_backend import VllmParams
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals
@@ -22,6 +23,7 @@ from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import synth
 from senselab_core.testing.synth_video import scratch_directory, synth_video
+from senselab_worker.units import NS_PER_S
 from silent_run_fixture import run_silent
 from silent_video_fixture import demuxed_silent, reached
 
@@ -235,13 +237,22 @@ def test_a_video_with_no_audio_stream_is_localized_from_its_frames_alone() -> No
 
 
 @pytest.mark.logic
-def test_a_silent_video_runs_through_the_pool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The model's step takes the missing sound in a pool worker's own process, and its answers come back joined."""
+@pytest.mark.parametrize(("fps", "failed"), [("5", []), ("25", [(0, NS_PER_S), (NS_PER_S, 2 * NS_PER_S)])])
+def test_a_silent_video_runs_through_the_pool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fps: str, failed: list[tuple[int, int]]
+) -> None:
+    """The model's step takes the missing sound in a pool worker's own process, and its answers come back joined.
+
+    At 25 pictures a second the stub engine refuses every window as too long, and `failed` holds them.
+    """
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     model = {"models": (localize_worker.QWEN3_OMNI,), "params": VllmParams, "precision": {"cpu": "float32"}}
     named = {"name": "vllm", "stack": "vllm", "reads_clips": True}
     canned = {**canned_events_fixture.STEPS, "video.standardize": {}, "video.localize_events": {**model, **named}}
-    built = localize_events.build(_config(length_s=1.0, fps="5"))
+    built = localize_events.build(_config(length_s=1.0, hop_s=1.0, fps=fps))
     found = run_silent(built, ("segments", "failed"), tmp_path, canned_events_fixture.__name__, canned)
-    assert isinstance(found["segments"], Intervals) and found["segments"].start_ns.size > 0
-    assert isinstance(found["failed"], Intervals) and found["failed"].start_ns.size == 0
+    segments, missing = found["segments"], found["failed"]
+    assert isinstance(missing, Intervals)
+    assert list(zip(missing.start_ns.tolist(), missing.end_ns.tolist(), strict=True)) == failed
+    assert missing.label.tolist() == ["content:too-long"] * len(failed)
+    assert isinstance(segments, Absent) if failed else isinstance(segments, Intervals) and segments.start_ns.size > 0

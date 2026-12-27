@@ -71,6 +71,7 @@ _GLIMMER_NEEDS = (
     "(580 or later; tested with 620 only). A smaller GPU is refused. It uses a development build of vLLM; if its "
     "environment can no longer be built, see [#995](https://github.com/sensein/senselab/issues/995)."
 )
+_ACROSS = "A segment can span a window in `failed` when `gap_s` is wider than the hole the window leaves."
 _GLIMMER_POLICY = (
     "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."
 )
@@ -613,7 +614,7 @@ PIPELINES: dict[str, PipelineAbout] = {
             "failed": Output(
                 measures="The windows without a result, each labeled with why, such as a clip too long for the model; "
                 "empty when every window has one. A window whose answer could not be read is not in it: its events "
-                "are missing, and only the count `unparsed` of its validation note says so.",
+                "are missing, and only the count `unparsed` of its validation note says so. " + _ACROSS,
                 units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
                 resolution="The windows as cut.",
             ),
@@ -655,7 +656,7 @@ PIPELINES: dict[str, PipelineAbout] = {
             ),
             "failed": Output(
                 measures="The windows without a valid answer, each labeled with the cause. Nothing is known about "
-                "events in them.",
+                "events in them. " + _ACROSS,
                 units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
                 resolution="One window.",
             ),
