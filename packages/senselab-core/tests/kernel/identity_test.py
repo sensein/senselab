@@ -395,9 +395,10 @@ def test_every_policy_member_is_dispatched(policy: ReusePolicy) -> None:
 def test_fingerprint_is_the_context_tagged_digest() -> None:
     """The fingerprint is `identity_digest("context@5", ...)` over all but the recorded-only fields, plus `licensed`."""
     c = _ctx()
-    recorded_only = {"host", "protocol", "model_source", "env_license", "companions"}
+    recorded_only = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses"}
     fields = {**c.model_dump(exclude=recorded_only), "licensed": c.env_license is not None}
     assert c.fingerprint() == identity_digest("context@5", fields)
+    assert c.model_copy(update={"accepted_licenses": {"o/m": "unknown"}}).fingerprint() == c.fingerprint()
 
 
 @pytest.mark.logic

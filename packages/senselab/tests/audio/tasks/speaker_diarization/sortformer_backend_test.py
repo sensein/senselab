@@ -435,17 +435,20 @@ def subprocess_run(argv: list[str]) -> Any:  # noqa: ANN401 - a completed proces
 
 
 @pytest.mark.logic
-def test_a_policy_refusing_non_commercial_use_refuses_sortformer_at_plan_time_and_not_pyannote(tmp_path: Path) -> None:
-    """A run that cannot use a non-commercial model plans the default diarizer and is refused Sortformer unrun."""
+def test_sortformer_is_refused_until_it_is_accepted_and_the_default_diarizer_is_not(tmp_path: Path) -> None:
+    """The refusal of the non-commercial model names the default diarizer as allowed."""
     path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
     path.parent.mkdir(parents=True)
     soundfile.write(path, numpy.zeros(16000, dtype=numpy.float32), 16000)
     dataset = sl.Dataset.layout(tmp_path / "bids")
-    refusing = RunConfig(licenses=LicensePolicy(refuse=frozenset({"CC-BY-NC-4.0"})))
-    assert sl.plan(sl.audio.Diarize(), dataset, config=refusing) is not None
+    sortformer = sl.audio.Diarize(f"{sf.MODEL_ID}@{CATALOGUE.entry(sf.MODEL_ID).revision}")
+    assert not sl.plan(sl.audio.Diarize(), dataset).refusals
+    with pytest.warns(UserWarning, match="CC-BY-NC-4.0.*Allowed for audio.diarize: pyannote/"):
+        planned = sl.plan(sortformer, dataset)
     with pytest.raises(LicenseRefused, match="CC-BY-NC-4.0"):
-        sl.plan(sl.audio.Diarize(f"{sf.MODEL_ID}@{CATALOGUE.entry(sf.MODEL_ID).revision}"), dataset, config=refusing)
-    assert sl.plan(sl.audio.Diarize(f"{sf.MODEL_ID}@{CATALOGUE.entry(sf.MODEL_ID).revision}"), dataset) is not None
+        planned.refuse_unlicensed()
+    accepting = RunConfig(licenses=LicensePolicy(accept=frozenset({sf.MODEL_ID})))
+    assert not sl.plan(sortformer, dataset, config=accepting).refusals
 
 
 @pytest.mark.logic

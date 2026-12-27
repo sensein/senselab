@@ -18,6 +18,7 @@ Usage::
 
 ``--work`` holds the recordings, the outputs and the full results; those of the recordings marked ``status_only`` stay
 there. Tools that can use a GPU are recorded on one. ``--profile`` gives the execution profile to run on.
+Every license is accepted for these runs, and each result says which model or tool that was for.
 """
 
 import argparse
@@ -45,7 +46,9 @@ from typing import Any, cast
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.runtime.datasets import RecordSet, from_records
+from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.fetch import FetchError, fetch
+from senselab_core.runtime.licenses import ALL, LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import contract_items
 from senselab_core.vendor.pydra.workers.pool.worker import allocation_end
@@ -64,6 +67,9 @@ from senselab.reference._robustness_tools import MADE, RECORDING, ToolId
 from senselab.reference._site import git
 
 import senselab
+
+ANY_LICENSE = RunConfig(licenses=LicensePolicy(accept=frozenset({ALL})))
+"""The run config of every run here, which accepts every license."""
 
 ROOT = Path(__file__).resolve().parents[1]
 MADE_UP = "made-up values"
@@ -535,7 +541,7 @@ def _one(tool: ToolId, args: argparse.Namespace) -> None:
     """
     if model := tools.gated(ROOT, tool, terms_accepted):
         raise NotTried(f"the terms of {model} are not accepted for the account of this run")
-    with use(execution=args.profile and ExecutionProfile.load(args.profile)):
+    with use(execution=args.profile and ExecutionProfile.load(args.profile), config=ANY_LICENSE):
         found, tried = check(tool, args.work.resolve())
     _write(record(tool, found, tried, gpu_name() or "cpu"), args.out)
 
@@ -607,7 +613,7 @@ def main(argv: list[str] | None = None) -> int:
 def _child(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
     """Make the inputs of `asked`, or record the one there is, in this process, and return the exit code."""
     if args.produce:
-        with use(execution=args.profile and ExecutionProfile.load(args.profile)):
+        with use(execution=args.profile and ExecutionProfile.load(args.profile), config=ANY_LICENSE):
             return make_all(asked, args.work.resolve())
     [tool] = asked
     try:

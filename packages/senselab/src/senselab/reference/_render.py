@@ -6,10 +6,12 @@ from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.declare import REGISTRY, Registry
-from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.fetch import DataManifest
 from senselab_core.runtime.layers import packaged_file
+from senselab_core.runtime.license_gate import noncommercial_tools
+from senselab_core.runtime.licenses import NON_COMMERCIAL, allow_line, license_class
 from senselab_core.runtime.profiles import packaged_profiles
 
 from senselab._api.packaged import CATALOGUE
@@ -52,14 +54,16 @@ def models_page(catalogue: Catalogue | None = None) -> str:
             ", ".join(e.tasks),
             ", ".join([*e.backends, *(f"{b} (companion)" for b in companion_of.get(e.id, ()))]),
             ", ".join(e.default_for) or "-",
-            e.license.expression,
+            "; ".join(filter(None, (e.license.expression, e.unclear))),
             e.license.commercial_use,
+            f"no: {kind}" if (kind := license_class(e.license, e.unclear)) else "yes",
             e.license.copyleft,
             "yes" if e.license.gated else "no",
         )
         for e in entries
     ]
-    header = ["Model", "Revision", "Tasks", "Backends", "Default for", "License", "Commercial use", "Copyleft", "Gated"]
+    header = ["Model", "Revision", "Tasks", "Backends", "Default for", "License", "Commercial use", "Runs by default"]
+    header += ["Copyleft", "Gated"]
     return f"""{BADGES["2x"]}
 
 The packaged catalogue. A model is a catalogue entry, data and not code: a hub id, a URL or a file of a package, the
@@ -68,7 +72,32 @@ passes the commit or checks the sha256. Check a model's terms before using it on
 model needs its terms accepted on the hub.
 
 {table(header, rows)}
+
+## Refused by default
+
+These models and tools ship with senselab, and a run that uses one is refused until you allow it
+([Licenses](../concepts.html#licenses) says why). The line allows it for what follows; the same `config=` allows it for
+one `sl.run`. A backend that uses two of them needs both names in one line, which the refusal gives.
+
+{refused_table(entries, companion_of)}
 """
+
+
+def refused_table(entries: Sequence[CatalogueEntry], companion_of: Mapping[str, Sequence[str]]) -> str:
+    """Return the models of `entries` and the backends a run refuses by default, with why and the line to allow each."""
+    rows = []
+    for e in entries:
+        if kind := license_class(e.license, e.unclear):
+            used = [*(f"{t}/{b}" for t in e.tasks for b in e.backends), *companion_of.get(e.id, ())]
+            why = f"{e.license.expression}; {e.unclear or e.license.source}"
+            rows.append((f"`{e.id}`", ", ".join(used), kind, why, f"`{allow_line({e.id})}`"))
+    for backend in (b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)):
+        tools = noncommercial_tools(backend)
+        if tools:
+            line = f"`{allow_line({backend.name})}`"
+            label = f"{backend.task}/{backend.name}"
+            rows.append((f"`{backend.name}` (a tool)", label, NON_COMMERCIAL, "; ".join(tools), line))
+    return table(["Model or tool", "Used by", "Class", "License", "To allow it"], rows)
 
 
 UNAVAILABLE = "Page unavailable:"

@@ -360,7 +360,7 @@ per-item differences and the digest of the thresholds it was made under); `sense
 
 Restates the **Data formats** list of the 2026-10-31 amendment, which this supersedes: `equivalence@3.0`,
 `equivalence-evidence@3.0`, `retry-policy@1.0`, `catalogue@1.0`, `spdx-licenses@1.0`, `comparison@1.0`,
-`run-config@1.0`, and `execution-context@4.1` (was `@4.0`, #868; `@3.0`, `@3.1` by Task 20R-S1; Task 20R-S2) in a store entry's `context.json`; `env-record@1.0`, an env root's
+`run-config@1.0`, and `execution-context@4.2` (was `@4.1`, #758; `@4.0`, #868; `@3.0`, `@3.1` by Task 20R-S1; Task 20R-S2) in a store entry's `context.json`; `env-record@1.0`, an env root's
 `<name>[-<tag>].json`; `senselab-vocab@1.3`, a vocabulary document's `owl:versionInfo` (ADR-010). The tolerance
 profile formats (`tolerance@`, `tolerance-observations@`, `tolerance-coverage@`) are retired and not listed.
 
@@ -874,6 +874,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `execution-context@4.1`, `placement@4.1` and `plan-fragment@12.1` add `companions`, the models a backend loads by itself, by
   role. It is null when the document does not say, as in one written before, and empty when there were none.
 - A model reference has a fourth source, `package:<name>==<version>/<path>#sha256=<64 hex>`, a file of an installed package.
+
+## Amendment 2026-12-27: what a license policy accepts (#758)
+
+- `execution-context@4.2` adds `accepted_licenses`: the models and tools that are refused by default and that the run's
+  policy accepted, each with the entry of the policy that accepts it. It is null when the document does not say.
+- `catalogue@2.4` adds an entry's `unclear`, why the terms of a model are unclear although its license is known.
+- `run-licenses@1` may hold `accept`, written only when it is not empty, so older documents keep their digest.
 
 ## Amendment 2026-12-27: the JSON form of a value keeps each array's number type (#978)
 

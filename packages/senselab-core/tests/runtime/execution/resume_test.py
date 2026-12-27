@@ -251,7 +251,8 @@ def test_resume_never_reresolves_ref(tmp_path: Path, monkeypatch: pytest.MonkeyP
     """Planned through a ref, the run resumes offline with an empty hub cache: any resolution would raise."""
     store, seen = tmp_path / "store", list[str]()
     resolver = Resolver(cache_dir=tmp_path / "hf-hub", hub=_hub({"main": PIN}, seen), cache_root=tmp_path / "pins")
-    placed = _plan(2, graph=_graph(model="toyorg/m@main"), resolver=resolver)
+    allowed = RunConfig(licenses=LicensePolicy(accept=frozenset({"toyorg/m"})))
+    placed = _plan(2, graph=_graph(model="toyorg/m@main"), resolver=resolver, config=allowed)
     assert seen == ["toyorg/m@main"]
     _ran(placed, store)
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "empty-hub"))
@@ -260,6 +261,22 @@ def test_resume_never_reresolves_ref(tmp_path: Path, monkeypatch: pytest.MonkeyP
     model = resumed.plan.logical.models["a"]
     assert model is not None and model.identity == PIN and model.ref.ref == PIN and resumed.plan.hash == placed.hash
     assert _placement(resumed)["profile_digest"] == OFFLINE.identity_digest()
+
+
+def test_a_stored_result_of_a_refused_model_is_served_only_when_it_is_allowed(tmp_path: Path) -> None:
+    """The result holds what was accepted for it; without that setting the same plan writes and serves nothing."""
+    store, graph = tmp_path / "store", _graph(model=f"toyorg/m@{PIN}")
+    placed = _plan(1, graph=graph, config=RunConfig(licenses=LicensePolicy(accept=frozenset({"toyorg/m"}))))
+    run = _ran(placed, store)
+    contexts = [json.loads(p.read_text())["context"] for p in store.rglob("context.json")]
+    assert contexts and all(c["accepted_licenses"] == {"toyorg/m": "toyorg/m"} for c in contexts)
+    before, refused = _tree(run.run_dir), _plan(1, graph=graph)
+    assert refused.hash == placed.hash
+    with pytest.raises(LicenseRefused, match="toyorg/m"):
+        refused.run(store=store)
+    assert _tree(run.run_dir) == before
+    wider = _plan(1, graph=graph, config=RunConfig(licenses=LicensePolicy(accept=frozenset({"unknown"}))))
+    assert _kinds(_latest(_ran(wider, store))) == ["cache_hit"]
 
 
 def test_resume_and_place_name_no_resolver() -> None:

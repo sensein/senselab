@@ -587,7 +587,10 @@ typed error at the boundary naming the attribute path and the type (H-R29, H-R30
   transitive ones included (from PEP 639, the `License` field or classifiers; a harvested record
   counts), datasets (in the dataset profile), and senselab itself (Apache-2.0).
 - **Derived artifacts** inherit the join of their sources' licenses (I-9).
-- **Policy.** One schema: `license_policy: {allow: [license sets], on_missing: raise | warn}`.
+- **Policy.** Amended 2026-12-27 (owner, #758): non-commercial models and tools, and models whose terms are unknown, are
+  refused by default, and `LicensePolicy(accept=...)` allows them by name, by class or all. This replaces the default and
+  `on_missing` below; see `config-derivations.md`, "The license gate". First design:
+  one schema: `license_policy: {allow: [license sets], on_missing: raise | warn}`.
   - License sets are named, versioned data: `permissive`, `weak-copyleft-ok`, `copyleft-ok`,
     `non-commercial-ok`, `gated-ok`. User-defined sets combined by union or intersection are
     deferred (§6.4).

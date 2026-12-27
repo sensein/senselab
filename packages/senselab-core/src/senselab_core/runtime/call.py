@@ -170,9 +170,9 @@ class RunConfig:
 
     `config` is the run config file (`RunConfigFile.load`, the packaged one unless a user's is merged over it), whose
     sections are `thresholds`, `calibration` and `identity`. `verify` is the fraction of cross-context hits recomputed
-    and compared under `thresholds`. `licenses` is the user's license policy; with None no call is refused for its
-    license. `settings` holds the values tasks read, from which a task's `run.<path>` profile slices are cut
-    (`keys.profile_slices`).
+    and compared under `thresholds`. `licenses` is the user's license policy; None is `LicensePolicy()`, under which a
+    model or tool that is non-commercial or whose terms are unknown is refused (`license_policy`). `settings` holds the
+    values tasks read, from which a task's `run.<path>` profile slices are cut (`keys.profile_slices`).
     """
 
     reuse: ReusePolicy = DEFAULT_REUSE_POLICY
@@ -187,6 +187,11 @@ class RunConfig:
             raise ValueError(f"verify is a fraction in [0, 1], got {self.verify}")
         object.__setattr__(self, "settings", FrozenMapping(dict(self.settings)))
         self.identity_policy  # noqa: B018 - built here so a bad `identity` section fails with the config
+
+    @property
+    def license_policy(self) -> LicensePolicy:
+        """The license policy the run is under: `licenses`, or the default one."""
+        return self.licenses if self.licenses is not None else LicensePolicy()
 
     @property
     def thresholds(self) -> Thresholds:

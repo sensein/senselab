@@ -73,7 +73,7 @@ from senselab_core.runtime.execution.fragments import (
     node_call,
     node_fragment,
 )
-from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale
+from senselab_core.runtime.execution.job import job_context, job_decoder, licenses_of, read_held_input, stale
 from senselab_core.runtime.execution.lineage import DroppedRead, read_records
 from senselab_core.runtime.execution.nodes import (
     ENVIRONMENT,
@@ -1054,7 +1054,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     profile = session.profile
     jobs, placement = fragment_jobs(fragment, placed, values)
     backend, call = placement.backend, jobs[0].call
-    licensed = code_license(run, placement, call)
+    licensed = licenses_of(run, placement, call)
     try:
         env = packaged().open_env(backend, profile, placement.device)
     except Exception as error:
@@ -1075,7 +1075,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             made.append(failure)
             continue
         decoder = job_decoder(job)
-        context = job_context(keyed, env, expected, profile, job.call, decoder, licensed, declared=not session.here)
+        context = job_context(keyed, env, expected, profile, job.call, decoder, *licensed, declared=not session.here)
         carry = JobCarry(
             job=replace(job, values={}),
             key_digest=node.checksum,
@@ -1083,7 +1083,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             env=env,
             expected=expected,
             profile=profile,
-            code_license=licensed,
+            code_license=licensed[0],
             context=context,
             run=run,
             reads=read_records(job, missing, run.identity_policy),

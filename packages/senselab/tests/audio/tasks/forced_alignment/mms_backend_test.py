@@ -296,15 +296,18 @@ def test_the_backend_docstring_says_the_model_is_not_for_commercial_use() -> Non
 
 
 @pytest.mark.logic
-def test_a_policy_refusing_non_commercial_use_refuses_mms_at_plan_time() -> None:
-    """A run that cannot use a non-commercial model is refused MMS before anything runs, and may use it otherwise."""
+def test_mms_is_refused_before_it_runs_until_it_is_accepted() -> None:
+    """The plan warns of the non-commercial model, running it is refused, and accepting it by its id allows it."""
     audio = Audio.from_array(numpy.zeros((1, 16000), dtype=numpy.float32), 16000)
     span = Span(start_ns=0, end_ns=fx.NS, clock_id="c")
     transcript = Transcript(segments=(TranscriptNode(text="a b", span=span),), extent=span, time_step_ns=1)
     call = sl.audio.Align(f"{mms.MODEL_ID}@{CATALOGUE.entry(mms.MODEL_ID).revision}").call(audio, transcript)
+    with pytest.warns(UserWarning, match="CC-BY-NC-4.0"):
+        planned = sl.plan(call)
     with pytest.raises(LicenseRefused, match="CC-BY-NC-4.0"):
-        sl.plan(call, config=RunConfig(licenses=LicensePolicy(refuse=frozenset({"CC-BY-NC-4.0"}))))
-    assert sl.plan(call) is not None
+        planned.refuse_unlicensed()
+    accepting = RunConfig(licenses=LicensePolicy(accept=frozenset({mms.MODEL_ID})))
+    assert not sl.plan(call, config=accepting).refusals
 
 
 @pytest.mark.contract
@@ -484,7 +487,8 @@ def test_the_reason_a_segment_was_not_placed_is_an_event_of_the_planned_run(
             segments=segments, extent=Span(start_ns=0, end_ns=3 * fx.NS, clock_id=audio.anchor.clock_id), time_step_ns=1
         )
         call = sl.audio.Align(f"{mms.MODEL_ID}@{CATALOGUE.entry(mms.MODEL_ID).revision}").call(audio, transcript)
-        placed = sl.plan(call)
+        accepting = RunConfig(licenses=LicensePolicy(accept=frozenset({mms.MODEL_ID})))
+        placed = sl.plan(call, config=accepting)
         run = placed.run()
         assert run.wait(120).done
         [event] = [e for e in run.events() if e.kind == "unplaced"]

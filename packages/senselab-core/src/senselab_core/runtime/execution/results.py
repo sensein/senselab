@@ -5,17 +5,19 @@
 """
 
 import functools
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
 from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
     LeafGraph,
+    _accepts,
     element_axis,
     group_key,
     node_splits,
@@ -25,14 +27,15 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import ClockFrame
-from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
-from senselab_core.runtime.execution.absence import ENVIRONMENT, Absences, absences_in
+from senselab_core.runtime.execution.absence import ENVIRONMENT, UNREADABLE, Absences, absences_in
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
-from senselab_core.runtime.execution.outputs import served_form
+from senselab_core.runtime.execution.outputs import as_stored, served_form
 from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.store import output_identity
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
@@ -57,7 +60,10 @@ class LeftOut:
     `source` is the output that is absent or empty, `<node>[<element>].<port>`. `cause_class` and `cause` are None for
     an empty list, and for one of which the store no longer holds what it was (`gone`). `element` is `()` for the
     record's whole list or its one value. On a port that accepts an `Absent`, only one of an `environment` cause is
-    named: the job read that in the place of the value.
+    named, or one whose file is `unreadable`: the job read that in the place of the value.
+
+    With `unread` it is a file of the record itself that could not be read, by the step whose input `port` is. `input`
+    names the record's input, None where that step has several and does not say which it was.
     """
 
     record: str
@@ -67,9 +73,14 @@ class LeftOut:
     cause: str | None = None
     gone: bool = False
     element: tuple[int, ...] = ()
+    unread: bool = False
+    input: str | None = None
 
     def __str__(self) -> str:
         """Return the record or its element, why it was not read and the output that says so."""
+        if self.unread:
+            which = "an input" if self.input is None else f"input {self.input!r}"
+            return f"{which} of {self.record!r}: {self.cause} ({self.source})"
         untold = "why is not known, the store no longer has its list" if self.gone else "its list is empty"
         return f"{self.without}: {self.cause or untold} ({self.source})"
 
@@ -77,6 +88,11 @@ class LeftOut:
     def without(self) -> str:
         """What was not read, as `computed without <record or element>`."""
         return f"computed without {f'element {list(self.element)} of ' if self.element else ''}{self.record!r}"
+
+    @property
+    def step(self) -> str:
+        """The job whose output `source` is, `<node>[<element>]`."""
+        return self.source.rpartition(".")[0]
 
 
 @dataclass(frozen=True)
@@ -147,8 +163,12 @@ class ResultSet:
         once_failed: Sequence[tuple[OnceJob, FaultRecord]] = (),
         run: "Run | None" = None,
         traced: "Callable[[str, _Scope], Lineage] | None" = None,
+        unread: Callable[[], Iterable[LeftOut]] = tuple,
     ) -> None:
-        """Hold `entries` in the order given; `traced` gives the lineage of a graph output in a scope."""
+        """Hold `entries` in the order given.
+
+        `traced` gives the lineage of a graph output in a scope and `unread` the input files that could not be read.
+        """
         self._entries = list(entries)
         self._shared = dict(shared or {})
         self._groups = {key: list(held) for key, (_, held) in (groups or {}).items()}
@@ -156,6 +176,13 @@ class ResultSet:
         self._once_failed = list(once_failed)
         self.run = run
         self._traced = traced
+        self._unread = unread
+
+    def __repr__(self) -> str:
+        """Return the number of records and, when there are any, of those with a file that could not be read."""
+        unread = len({gone.record for gone in self._unread()})
+        size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
+        return f"<results of {size}{f', {unread} unreadable: see results.left_out' if unread else ''}>"
 
     def _given(self, index: int) -> Item:
         record, held = self._entries[index]
@@ -212,6 +239,25 @@ class ResultSet:
             if gone.cause_class == "environment"
         ]
         return [*failed, *without, *self._once_failed]
+
+    @property
+    def left_out(self) -> list[LeftOut]:
+        """What the run did without, each once: the input files it could not read, then what each group went without.
+
+        A file is named by its record and input, however many steps read it, also where no group did. Where a step has
+        several inputs and does not say which it was, the line has the record and the step. What a group went without
+        is in its `Output.left_out`.
+        """
+        groups = (held for items in self.groups.values() for _, held in items if isinstance(held, Output))
+        files, notes = list(self._unread()), [gone for held in groups for gone in held.left_out]
+        said = {(gone.record, gone.step, gone.cause) for gone in files}
+        found: dict[tuple[object, ...], LeftOut] = {}
+        for gone in files:
+            found.setdefault((gone.record, gone.input or (gone.step,)), gone)
+        for gone in notes:
+            if (step := (gone.record, gone.step, gone.cause)) not in said:
+                found.setdefault(step, gone)
+        return list(found.values())
 
     def outputs(self, port: str) -> dict[str, object]:
         """Return output `port` of each record by its id, or of each group by its key value, as `port` runs.
@@ -315,6 +361,17 @@ def _parents(graph: LeafGraph) -> dict[str, set[str]]:
 
 def _matches(pattern: Pattern, element: tuple[int, ...]) -> bool:
     return all(want is None or want == at for want, at in zip(pattern, element, strict=False))
+
+
+def _unreadable_outputs(spec: TaskSpec) -> str:
+    """Return the output identity of a job of `spec` whose every output is `UNREADABLE`."""
+    absent = wire_form(Absent(cause_class="content", cause=UNREADABLE))
+    return output_identity(as_stored(spec, dict.fromkeys(spec.outputs, absent))[1])
+
+
+def _told(absent: Absent) -> bool:
+    """Whether `absent` says nothing of the recording: a value another run may have, or a file that is not readable."""
+    return absent.cause_class == ENVIRONMENT or absent.cause == UNREADABLE
 
 
 class JobReader:
@@ -476,9 +533,9 @@ class JobReader:
                 yield named
 
     def awaited(self, node: str, element: tuple[int, ...]) -> Iterator[LeftOut]:
-        """Yield each `environment` absence that the group's job `element` of `node` read, by port and record.
+        """Yield each absence of `_told` that the group's job `element` of `node` read, by port and record.
 
-        They are those on the ports that do not propagate an `Absent`. Another run may have the value.
+        They are those on the ports that do not propagate an `Absent`.
         """
         key = group_key(self._splits(node))
         for edge in [] if key is None else edges_into(self.graph, node):
@@ -488,15 +545,46 @@ class JobReader:
             for row in self.groups[str(key)][element[0]]:
                 for event, given in self._of_record(source, port, row):
                     absent = event.absent or self._unmade(event, given)
-                    if event.job is None or absent is None or absent.cause_class != ENVIRONMENT:
+                    if event.job is None or absent is None or not _told(absent):
                         continue
                     made = absent.source or f"{event.job.node}{list(event.job.element)}.{given}"
                     held = absent.cause_class, absent.cause
                     yield LeftOut(self.ids[row], into, made, *held, element=event.job.element[1:])
 
+    def unread(self) -> Iterator[LeftOut]:
+        """Yield each record's input file that is `UNREADABLE`, as the events of the steps that read the inputs say.
+
+        Such a step gives nothing but that absence, whose output identity its event holds, so nothing is read from the
+        store. The input is the only one of the step, or the only one that can be a `Video`, the one type whose file a
+        step is the first to decode; otherwise it is not named.
+        """
+        for node in order(self.graph):
+            given = [e for e in edges_into(self.graph, node) if split(e.source)[0] == INPUT]
+            if not given or self.kind(node) != _Scope(0):
+                continue
+            single = len(edges_into(self.graph, node)) == 1
+            files = given if single else [e for e in given if self._may_be_video(split(e.source)[1])]
+            read = (files if len(files) == 1 else given)[0]
+            into, name = split(read.target)[1], split(read.source)[1] if len(files) == 1 else None
+            port, told = next(iter(self._spec(node).outputs)), _unreadable_outputs(self._spec(node))
+            for row, record in enumerate(self.ids):
+                for event in filter(None, self._ended(node, _Scope(row))):
+                    if event.job is not None and event.output == told:
+                        made = f"{event.job.node}{list(event.job.element)}.{port}"
+                        yield LeftOut(record, into, made, "content", UNREADABLE, unread=True, input=name)
+
+    def _may_be_video(self, name: str) -> bool:
+        """Whether graph input `name` is of a type that a `Video` is one of."""
+        declared = self.graph.inputs[name]
+        return _accepts("Video", list_item(declared) or declared)
+
+    def _spec(self, node: str) -> TaskSpec:
+        """Return the task of `node`."""
+        return packaged().registry.spec(next(n.task for n in self.graph.nodes if n.id == node))
+
     def _modes(self, node: str) -> Mapping[str, AbsentMode]:
         """Return what the task of `node` does with an `Absent`, by port."""
-        return packaged().registry.spec(next(n.task for n in self.graph.nodes if n.id == node)).absent
+        return self._spec(node).absent
 
     def _of_record(self, source: str, port: str, row: int) -> Iterator[tuple[Event, str]]:
         """Yield the terminal event of each job of `source` for record `row`, and the port of it that is read.
@@ -510,7 +598,7 @@ class JobReader:
         yield from ((event, port) for event in ended if event is not None)
 
     def _unmade(self, event: Event, port: str) -> Absent | None:
-        """Return an `environment` absence the job of `event` stored on `port`, None when there is none or no entry.
+        """Return an absence of `_told` the job of `event` stored on `port`, None when there is none or no entry.
 
         The value is read only where the entry records such an absence and `port` is not wholly absent, or records
         nothing. Only the absences are kept, as the values of every element of a group may not fit in memory.
@@ -524,7 +612,7 @@ class JobReader:
                 held = noted.ports[port]
             elif noted is None or noted.environment:
                 held = (self.read(event.entry, event.output) or {}).get(port)
-            found = (absent for absent in absences_in(held) if absent.cause_class == ENVIRONMENT)
+            found = (absent for absent in absences_in(held) if _told(absent))
             self.unmade[event.entry, port] = next(found, None)
         return self.unmade[event.entry, port]
 
@@ -711,4 +799,4 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     }
     once = [(OnceJob(node, element), fault) for node, element, fault in reader.failed if reader.kind(node) == _Scope()]
     traced = None if run is None else _tracer(placed, reader, run)
-    return ResultSet(entries, shared, groups, once_failed=once, run=run, traced=traced)
+    return ResultSet(entries, shared, groups, once_failed=once, run=run, traced=traced, unread=reader.unread)

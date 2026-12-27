@@ -74,8 +74,12 @@ made at that time (`ComputedWithout`). Keep such a result: `results.groups` and 
 other. To take the value in, start the same run again once the cause is gone; only what is missing is computed, and the
 group is computed anew if there is a value now. Two cases are not listed yet, and only the lineage shows them: a step
 before the group that takes an absent value itself and gives a result for the recording, and a second step over the same
-group that takes the first one's absent result. A video file that cannot be read as one is not in `results.failures`
-either: its record has an `Absent` output with the cause `unreadable`, and a group names it only by its place.
+group that takes the first one's absent result.
+
+A video file that cannot be read as one is no failure: its record has an `Absent` output with the cause `unreadable`,
+which is stored. `results.left_out` lists each such file by record and input, for any pipeline, with what each group
+went without; where a step reads several files of a record and cannot tell which it was, the line says "an input". The
+printed `results` say how many records have such a file.
 
 ```python
 import csv
@@ -110,6 +114,8 @@ for failed, fault in results.failures:
         print(fault.message)
     else:  # a record, or a group that has none
         print("failed", getattr(failed, "id", failed), fault.message)
+for gone in results.left_out:  # such as "input 'video' of 'visit1': unreadable (tiles[0].tiles)"
+    print(gone)
 ```
 
 Next: the [task list](tasks.html), or [Concepts](concepts.html) for what happens underneath.

@@ -199,6 +199,7 @@ def _model(entry: CatalogueEntry) -> dict[str, Any]:
         "backends": list(entry.backends),
         "stacks": list(entry.stacks),
         "license": entry.license.model_dump(mode="json"),
+        "unclear": entry.unclear,
     }
 
 
@@ -213,7 +214,7 @@ def _companion(companion: Companion, catalogue: Catalogue) -> dict[str, Any]:
 
 
 def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[dict[str, Any]]:
-    """Return the catalogue's models as `{id, revision, tasks, backends, stacks, license}`, in catalogue order.
+    """Return the catalogue's models as `{id, revision, tasks, backends, stacks, license, unclear}`, in catalogue order.
 
     With `task`, only the models serving it. `catalogue` is the packaged one when None.
     """
