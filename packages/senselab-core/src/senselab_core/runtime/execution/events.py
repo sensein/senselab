@@ -15,9 +15,10 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import AfterValidator, Field, PlainSerializer, StringConstraints, model_validator
 
@@ -551,6 +552,33 @@ class EventLog:
 def runs_root(root: Path | None = None) -> Path:
     """Return the directory holding every run: `<cache root>/2x/runs`."""
     return (cache_root() if root is None else Path(root)) / NAMESPACE / "runs"
+
+
+CHOSEN_STORE: ContextVar[Path | None] = ContextVar("senselab_chosen_store", default=None)
+"""The root of the result store chosen for the plans made in this context (`senselab.use`), None for the cache's."""
+
+
+def chosen_roots(
+    store: Path | None = None,
+    run_root: Path | None = None,
+    session: Any = None,  # noqa: ANN401 - a PoolSession
+) -> tuple[Path | None, Path | None]:
+    """Return the roots of a run's result store and of its run directory, each None for the cache's.
+
+    They are `session`'s; with none, the ones given, made absolute, and a store given alone holds the run directory as
+    well.
+
+    Raises:
+        ValueError: `store` or `run_root` is not the session's.
+    """
+    if session is None:
+        held = None if store is None else Path(store).absolute()
+        return held, held if run_root is None else Path(run_root).absolute()
+    if run_root is not None and Path(run_root).absolute() != session.run_root:
+        raise ValueError(f"the session keeps its runs under {session.run_root}, not {run_root}")
+    if store is not None and Path(store).absolute() != Path(session.store.path):
+        raise ValueError(f"the session stores its results in {session.store.path}, not {store}")
+    return Path(session.store.path), session.run_root
 
 
 def _lines(path: Path, quarantined: list[Quarantined]) -> Iterator[Event]:

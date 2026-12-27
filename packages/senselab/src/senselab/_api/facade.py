@@ -17,6 +17,7 @@ from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
+from senselab_core.runtime.execution.events import CHOSEN_STORE
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.hardware import HardwareInfo
@@ -54,7 +55,8 @@ class Session:
 
     `pool` is a `PoolSession` its caller owns and closes, whose workers and models stay resident from one run to the
     next; with none, runs and calls use the process's default session, opened on first use and closed at exit.
-    `store` is the root of the result store runs write and read.
+    `store` is the root of the result store plans, runs and calls write and read. Without a pool it holds their run
+    directories and work files too.
     """
 
     execution: ExecutionProfile | None = None
@@ -114,8 +116,9 @@ class use:  # noqa: N801 - a context manager used as a function
     """Set the session defaults for the context it is used in; as a `with` block, restore them on exit.
 
     `execution` is a profile or the name of a packaged one; a default not given keeps the one in force. `pool` is a
-    `PoolSession`, whose store is the session's. `identity_policy` names a packaged or registered
-    (`register_identity_policy`) identity policy, set in the session's run config.
+    `PoolSession`, whose store is the session's. A relative `store` is read in the present working directory.
+    `identity_policy` names a packaged or registered (`register_identity_policy`) identity policy, set in the session's
+    run config.
     """
 
     def __init__(  # noqa: PLR0913 - one keyword per session default
@@ -141,9 +144,11 @@ class use:  # noqa: N801 - a context manager used as a function
             execution=profile if profile is not None else current.execution,
             config=chosen,
             pool=pool if pool is not None else current.pool,
-            store=store if store is not None else None if pool is not None else current.store,
+            store=Path(store).absolute() if store is not None else None if pool is not None else current.store,
         )
         self._token = _SESSION.set(self.session)
+        held = self.session.pool
+        self._store = CHOSEN_STORE.set(self.session.store if held is None else Path(held.store.path))
 
     def __enter__(self) -> Session:
         """Return the session in force."""
@@ -154,6 +159,7 @@ class use:  # noqa: N801 - a context manager used as a function
     ) -> None:
         """Restore the defaults in force before `use`."""
         _SESSION.reset(self._token)
+        CHOSEN_STORE.reset(self._store)
 
 
 class Dataset:
@@ -187,6 +193,7 @@ class PlanKwargs(TypedDict, total=False):
     hardware: HardwareInfo | None
     placement: Mapping[str, Any] | Path | str | None
     placement_hook: PlacementHook | str | None
+    store: Path | None
     allow_ignored: bool
 
 
@@ -219,12 +226,13 @@ def plan_on(
     """Return `plan` with `current` as the session's defaults."""
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
+    plan_kwargs.setdefault("store", current.store)
     return plan_runtime(_target(target), dataset, session=current.pool, **plan_kwargs)
 
 
 def results_on(current: Session, planned: Plan) -> ResultSet:
-    """Run `planned` on the pool and store of `current`, wait and return its results."""
-    return _ended(planned.run(current.pool, store=current.store))
+    """Run `planned` on the pool of `current` and the store it was planned on, wait and return its results."""
+    return _ended(planned.run(current.pool, store=planned.store))
 
 
 def _ended(started: Run) -> ResultSet:

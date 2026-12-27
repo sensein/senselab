@@ -58,6 +58,38 @@ file, and other values by putting the task that makes them in the same pipeline.
 profile submits them as Slurm jobs. `sl.use(execution="slurm")` sets the profile for the code that follows. Results
 do not depend on the profile, so a plan has the same hash under both.
 
+## Where your data is written
+
+`sl.use(store=Path("/secure/study"))` chooses the folder for what senselab writes about your data. It holds for `sl.run`,
+`sl.resume`, `.map` and single calls, and a plan keeps the folder it was made with, also for `plan.run()` and
+`plan.explain()`. Without it, the same files are in the cache root, the results under `2x/results/`.
+
+| In the chosen folder | What it holds of your data |
+|---|---|
+| The results (all but `2x/`) | The outputs of each job, such as the words of a transcript or a new recording |
+| `2x/runs/<plan hash>/` | The names of the records, the paths of input files, and copies of the inputs given as values, such as a text; its `private` folder can be opened by your account only |
+| `2x/pools/` | The queue and the logs of the workers; messages of errors can quote an input |
+
+The cache root still holds what says nothing about the content of your data: models, environments, measured times and
+the hashes of video clips.
+
+**Temporary files.** While a worker runs, it hands arrays and copies of recordings over in the system's temporary folder,
+and deletes them after. A worker that is killed can leave some there. For data that must stay on one disk, also set
+`TMPDIR` to a folder on it before you start Python.
+
+**To remove a run**, delete `2x/runs/<plan hash>/`; it can then not be resumed. Its results stay, as other runs may use
+them. To remove everything, delete the chosen folder. End the Python processes that used it first: their workers wait in
+it for more work. A later call in such a process makes the folder anew.
+
+A plan made outside `sl.use(store=...)` writes to the cache root, also when it is run inside; a warning then names both
+folders. Make the plan inside, or give `plan.run(store=...)`.
+
+`sl.resume(plan_hash)` looks for the run in the folder chosen when you call it. Runs made with `store=` before this
+version have their run folder, with their inputs, in the cache root. `resume` finds them only when no store is chosen,
+and goes on with the store they were made with, while the inputs stay in the cache root. To have all in the chosen
+folder, run the plan again there; finished jobs are read from it. The command line finds a run by its hash in the cache
+root only: give it the run's folder for a run in a chosen store.
+
 ## Caching
 
 Every value has an **identity** derived from its content: a recording's comes from its samples and sampling rate,

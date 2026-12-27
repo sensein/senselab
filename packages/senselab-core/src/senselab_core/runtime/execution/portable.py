@@ -985,7 +985,8 @@ def open_store(
         found = _header_identity(Path(root))
         raise StoreIdentityMismatch(
             "identity",
-            f"the results root {root} is a {found} store, not {IDENTITY}: use a new results root, or remove that one",
+            f"the results root {root} is a {found} store, not {IDENTITY}: choose another folder with "
+            "sl.use(store=...), or remove that one",
         ) from err
 
 
