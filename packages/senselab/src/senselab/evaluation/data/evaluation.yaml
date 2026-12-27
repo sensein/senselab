@@ -41,3 +41,14 @@ worst_coverage:
   25: 0.853
   30: 0.859
   40: 0.890
+# What choose_band suggests a `band` from.
+band:
+  # The part of the known embeddings that is at least as like its own person as `held` says.
+  held_share: 0.95
+  # How far the second number of the band is at least above the similarity at which two known people are joined.
+  margin: 0.04
+  # The fewest people with that many recordings each a band is suggested from.
+  min_people: 3
+  min_recordings: 2
+  # The most people printed one by one; the others are counted.
+  max_rows: 10

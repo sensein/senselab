@@ -1,5 +1,6 @@
-"""Evaluate tools and models on your own data: compare tools, check that they run, check a split, score a classifier."""
+"""Evaluate tools on your own data: compare and check them, check a split, score classifiers, choose a band."""
 
+from senselab.evaluation.bands import BandChoice, KnownPerson, choose_band
 from senselab.evaluation.classification import ClassificationReport, LabelScore, Score, classification_report
 from senselab.evaluation.comparison import ONE_RECORDING_EACH, CompareSettings, compare
 from senselab.evaluation.conditions import Condition, PictureRecipe, SoundRecipe, conditions
@@ -12,12 +13,14 @@ from senselab.evaluation.tools import Tool
 
 __all__ = [
     "ONE_RECORDING_EACH",
+    "BandChoice",
     "CheckSettings",
     "ClassificationReport",
     "CompareSettings",
     "Comparison",
     "Condition",
     "LabelScore",
+    "KnownPerson",
     "PictureRecipe",
     "Resampling",
     "RobustnessCheck",
@@ -28,6 +31,7 @@ __all__ = [
     "Table",
     "Tool",
     "check_robustness",
+    "choose_band",
     "classification_report",
     "compare",
     "conditions",

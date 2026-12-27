@@ -315,16 +315,36 @@ def _predictions_text() -> str:
 """
 
 
+def _band_text() -> str:
+    """Return the reference of the band suggested for `signal.group_embeddings`."""
+    return f"""## The band of a grouping
+
+{_api.entry("senselab.evaluation.choose_band", evaluation.choose_band)}
+### `BandChoice`
+
+{_api.doc(evaluation.BandChoice)}
+
+{_api.properties(evaluation.BandChoice, ("reason", "notes"))}
+
+{_api.members(evaluation.BandChoice, ("to_dict", "to_frame"))}
+### `KnownPerson`
+
+{_api.doc(evaluation.KnownPerson)}
+"""
+
+
 def evaluation_page() -> str:
-    """Return the evaluation reference: comparing tools, checking that they run, then tables of predictions."""
+    """Return the evaluation reference: comparing and checking tools, tables of predictions, then a grouping's band."""
     return f"""{BADGES["2x"]}
 
 `senselab.evaluation.compare` compares tools on your own recordings, and `check_robustness` says whether they run at
 all on recordings of many kinds. `Table`, `Splits` and `classification_report` judge predictions made anywhere.
+`choose_band` suggests the setting of `signal.group_embeddings` from people you know.
 
 {_comparison_text()}
 {_robustness_text()}
-{_predictions_text()}"""
+{_predictions_text()}
+{_band_text()}"""
 
 
 def runs_page() -> str:

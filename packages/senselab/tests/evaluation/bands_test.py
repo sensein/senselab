@@ -1,0 +1,246 @@
+"""`choose_band`: the band it gives, when it gives none, what it always says, and what it refuses."""
+
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+import numpy
+import pytest
+from senselab.evaluation import BandChoice, choose_band
+from senselab.evaluation.bands import DEFAULTS, MOST
+from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, clusters, group, unit_vectors
+from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.wire import wire_form
+from senselab_worker.faults import ContentFault
+
+pytestmark = pytest.mark.logic
+
+TESTED = json.loads((Path(__file__).parent / "data" / "choose_band.json").read_text())["sets"]
+"""Made-up sets with what the script of the simulation gave for them."""
+ANGLES = {"ada": (0, 10, 4, 14), "ben": (60, 70, 64, 74), "cleo": (180, 190, 184, 194)}
+"""Three people in a plane, in degrees: the first two values are of one recording, the others of a second."""
+
+
+def _embedding(degrees: float, space: str = "made-up") -> Embedding:
+    return Embedding(vector=[numpy.cos(numpy.radians(degrees)), numpy.sin(numpy.radians(degrees))], space=space)
+
+
+def _mean_cosine(*degrees: float) -> float:
+    return float(numpy.mean(numpy.cos(numpy.radians(degrees))))
+
+
+def _known(angles: Mapping[str, tuple[float, ...]] = ANGLES) -> dict[str, Any]:
+    """Return the arguments for `angles`, two embeddings per recording."""
+    turns = {f"{who}-{i}": (who, i, at) for who, held in angles.items() for i, at in enumerate(held)}
+    return {
+        "embeddings": {turn: _embedding(at) for turn, (_, _, at) in turns.items()},
+        "people": {turn: who for turn, (who, _, _) in turns.items()},
+        "recordings": {turn: f"{who}-{i // 2}" for turn, (who, i, _) in turns.items()},
+    }
+
+
+def _tested(case: Mapping[str, Any], *, recordings: bool) -> BandChoice:
+    vectors = [Embedding(vector=numpy.array(row.split(), dtype=float), space="made-up") for row in case["vectors"]]
+    people, of = case["person"].split(), case["recording"].split()
+    return choose_band(
+        {str(i): vector for i, vector in enumerate(vectors)},
+        {str(i): person for i, person in enumerate(people)},
+        {str(i): recording for i, recording in enumerate(of)} if recordings else None,
+    )
+
+
+@pytest.mark.parametrize("case", TESTED, ids=[case["what"] for case in TESTED])
+def test_the_bands_are_those_of_the_simulation(case: Mapping[str, Any]) -> None:
+    """The numbers known about the rule are of a script, so what ships gives the same bands."""
+    chosen = _tested(case, recordings=True)
+    assert (chosen.joined, chosen.held) == pytest.approx((case["joined"], case["held"]), abs=1e-8)
+    for given, band in ((True, case["band_with_recordings"]), (False, case["band_without"])):
+        assert _tested(case, recordings=given).band == (None if band is None else pytest.approx(tuple(band), abs=1e-8))
+
+
+def test_the_tested_sets_hold_one_without_a_band() -> None:
+    """Both ways to the second number and an overlap are among the sets."""
+    chosen = [_tested(case, recordings=True) for case in TESTED]
+    assert [c.band is None for c in chosen].count(True) == 1
+    second = [(c.band[1] > c.held + 1e-9) for c in chosen if c.band]
+    assert True in second and False in second
+
+
+def test_both_numbers_on_angles() -> None:
+    """Ada and Ben are 60 degrees apart; the band runs from where they are joined to what the recordings hold."""
+    chosen = choose_band(**_known())
+    assert chosen.most_alike == ("ada", "ben")
+    assert chosen.joined == pytest.approx(
+        _mean_cosine(*(b - a for a in ANGLES["ada"] for b in ANGLES["ben"])), abs=1e-8
+    )
+    own = [_mean_cosine(4, 14), _mean_cosine(6, 4), _mean_cosine(4, 6), _mean_cosine(14, 4)] * 3
+    assert chosen.held == pytest.approx(numpy.quantile(own, 0.05), abs=1e-8)
+    assert chosen.band == pytest.approx((chosen.joined, chosen.held), abs=1e-9)
+    assert (chosen.embeddings, chosen.same_recording, chosen.overlap) == (12, 6, 0.0)
+
+
+def test_the_band_groups_the_known_people_apart() -> None:
+    """The band goes into the grouping as it is, and `joined` is where the grouping joins the two people."""
+    known = _known()
+    chosen = choose_band(**known)
+    embeddings, people = list(known["embeddings"].values()), list(known["people"].values())
+    assert chosen.band is not None
+    result = group(embeddings, GroupEmbeddingsParams(band=chosen.band))
+    pairs = {(label, who) for label, who in zip(result.label, people, strict=True) if label}
+    assert len(pairs) == len({label for label, _ in pairs}) and {who for _, who in pairs} == set(ANGLES)
+    units = unit_vectors(embeddings)
+    apart, joined = (clusters(units, chosen.joined + step, MOST) for step in (1e-6, -1e-6))
+    assert (len(set(apart)), len(set(joined))) == (3, 2)
+
+
+def test_a_margin_moves_the_second_number_alone() -> None:
+    """The margin counts where it is more than the embeddings hold, up to a cosine of 1."""
+    known = _known()
+    plain = choose_band(**known, margin=0)
+    wide = choose_band(**known, margin=0.499)
+    assert plain.band == pytest.approx((plain.joined, plain.held), abs=1e-9)
+    assert wide.band == pytest.approx((plain.joined, plain.joined + 0.499))
+    assert choose_band(**known, margin=1).band == (plain.joined, 1.0)
+    assert choose_band(**known).margin == DEFAULTS["margin"]
+
+
+def test_people_who_overlap_get_no_band_but_the_report() -> None:
+    """There is nothing to pass on; who overlaps, both similarities and what to do are said."""
+    chosen = choose_band(**_known(ANGLES | {"ben": (5, 40, 45, 12)}))
+    assert chosen.band is None and chosen.joined >= chosen.held and chosen.overlap > 0
+    assert chosen.reason is not None
+    for said in ("ada and ben", f"{chosen.joined:.3f}", "Add recordings", "listen", "by hand", "`band` yourself"):
+        assert said in chosen.reason
+    shown = str(chosen)
+    assert shown.startswith("no band") and chosen.reason in " ".join(shown.split()) and f"{chosen.held:.3f}" in shown
+    assert "band=" not in shown
+    assert chosen.to_dict()["band"] is None and chosen.to_dict()["reason"] == chosen.reason
+
+
+@pytest.mark.parametrize("ben", [ANGLES["ben"], (5, 40, 45, 12)], ids=["a band", "no band"])
+def test_the_most_alike_and_the_warning_are_always_printed(ben: tuple[float, ...]) -> None:
+    """A reader who knows only strangers cannot miss what the band does not cover."""
+    chosen = choose_band(**_known(ANGLES | {"ben": ben}))
+    shown = str(chosen)
+    assert (
+        f"The most alike are ada and ben: the grouping joins them at similarities up to {chosen.joined:.3f}." in shown
+    )
+    assert "People more alike than these two may be merged. Include relatives if you study families." in shown
+
+
+def test_recordings_leave_out_pairs_of_one_recording() -> None:
+    """Turns of one recording are more alike, so without `recordings` more seems to be held, and a note says so."""
+    known = _known({who: (at, at, at + 40, at + 40) for who, at in (("ada", 0), ("ben", 120), ("cleo", 240))})
+    given = choose_band(**known)
+    known["recordings"] = None
+    without = choose_band(**known)
+    assert given.held == pytest.approx(numpy.cos(numpy.radians(40))) and without.held > given.held
+    assert (given.same_recording, without.same_recording) == (6, 0)
+    assert "No recordings= was given" in str(without) and "No recordings= was given" not in str(given)
+
+
+def test_a_person_with_one_recording_counts_only_for_joining() -> None:
+    """They have nothing to be compared with, but can be one of the two most alike."""
+    known = _known(ANGLES | {"dan": (20, 22)})
+    chosen = choose_band(**known)
+    assert "dan" in chosen.most_alike
+    assert chosen.people["dan"].own is None and chosen.people["dan"].recordings == 1
+    assert chosen.held == choose_band(**_known()).held
+
+
+def test_names_of_recordings_are_within_a_person() -> None:
+    """`visit1` of two people is two recordings."""
+    known = _known()
+    same: dict[str, Any] = known | {
+        "recordings": {turn: name.split("-")[1] for turn, name in known["recordings"].items()}
+    }
+    assert choose_band(**same) == choose_band(**known)
+
+
+def test_the_order_and_the_names_change_nothing() -> None:
+    """The keys say who is who, in whatever order the mappings are."""
+    known = _known()
+    turned: dict[str, Any] = {what: dict(reversed(held.items())) for what, held in known.items()}
+    renamed = known | {
+        "people": {turn: {"ada": "z", "ben": "y"}.get(who, who) for turn, who in known["people"].items()}
+    }
+    chosen = choose_band(**known)
+    other = choose_band(**turned)
+    assert (other.joined, other.held) == pytest.approx((chosen.joined, chosen.held), abs=1e-8)
+    assert other.most_alike == chosen.most_alike and list(other.people) == list(chosen.people)
+    assert choose_band(**renamed).band == chosen.band and choose_band(**renamed).most_alike == ("y", "z")
+
+
+def test_wire_forms_are_taken_as_a_run_gives_them() -> None:
+    """`results.outputs("embedding")` holds wire forms."""
+    known = _known()
+    wired: dict[str, Any] = known | {"embeddings": {turn: wire_form(e) for turn, e in known["embeddings"].items()}}
+    assert choose_band(**wired) == choose_band(**known)
+
+
+def test_the_people_are_a_table() -> None:
+    """Each person's similarity to their own recordings and to the nearest other person, the most alike first."""
+    chosen = choose_band(**_known())
+    ada = chosen.people["ada"]
+    assert (ada.embeddings, ada.recordings, ada.nearest) == (4, 2, "ben")
+    assert ada.own is not None and ada.own > ada.nearest_similarity == pytest.approx(chosen.joined)
+    assert str(chosen).index("\ncleo") > max(str(chosen).index("\nada"), str(chosen).index("\nben"))
+    frame = chosen.to_frame("people")
+    assert list(frame["person"]) == ["ada", "ben", "cleo"] and "nearest_similarity" in frame.columns
+    json.dumps(chosen.to_dict(), allow_nan=False)
+
+
+def test_many_people_are_printed_in_part() -> None:
+    """The table has the most alike; the others are counted."""
+    count = DEFAULTS["max_rows"] + 3
+    chosen = choose_band(**_known({f"p{i:02}": (i * 25, i * 25 + 1, i * 25, i * 25 + 1) for i in range(count)}))
+    assert "and 3 more" in str(chosen) and len(chosen.people) == count
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda k: k["people"].popitem(), "people= must have the keys .* 1 of these"),
+        (lambda k: k["recordings"].update(other="r"), "recordings= must have the keys .* 1 of its keys"),
+        (lambda k: k["people"].update({"ada-0": None}), "1 of 12 names in people= are missing"),
+        (lambda k: k.update(margin=-0.1), "margin"),
+        (lambda k: k.update(margin=float("nan")), "margin"),
+        (lambda k: k.update(recordings=k["people"]), "0 of 3 people have 2 or more recordings; .* 3 such people"),
+    ],
+    ids=["no person", "no embedding", "no name", "negative margin", "nan margin", "one recording each"],
+)
+def test_a_call_that_does_not_fit_is_refused(change: Any, message: str) -> None:  # noqa: ANN401 - a change of the arguments
+    """Each refusal says what is missing."""
+    known = _known()
+    change(known)
+    with pytest.raises(ValueError, match=message):
+        choose_band(**known)
+
+
+def test_fewer_than_three_people_are_refused() -> None:
+    """Two people say little about others; so do three of whom one has a single recording."""
+    two = {who: ANGLES[who] for who in ("ada", "ben")}
+    for angles in (two, two | {"cleo": (180, 190)}):
+        with pytest.raises(ValueError, match=f"2 of {len(angles)} people have 2 or more"):
+            choose_band(**_known(angles))
+
+
+def test_too_many_embeddings_are_refused() -> None:
+    """The grouping would cluster a sample of them, joining people elsewhere than all of them do."""
+    known = {str(i): _embedding(i) for i in range(MOST + 1)}
+    with pytest.raises(ValueError, match=f"give at most {MOST}"):
+        choose_band(known, dict.fromkeys(known, "ada"))
+
+
+def test_other_values_and_spaces_are_refused() -> None:
+    """A value that is no embedding, two spaces, and an embedding without a direction."""
+    known = _known()
+    with pytest.raises(TypeError, match="holds a str"):
+        choose_band(**known | {"embeddings": known["embeddings"] | {"ada-0": "ada.wav"}})
+    with pytest.raises(ContentFault, match="give one space"):
+        choose_band(**known | {"embeddings": known["embeddings"] | {"ben-0": _embedding(0, "another")}})
+    with pytest.raises(ContentFault, match="no direction"):
+        choose_band(
+            **known | {"embeddings": known["embeddings"] | {"ben-0": Embedding(vector=[0, 0], space="made-up")}}
+        )

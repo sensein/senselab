@@ -126,14 +126,17 @@ signal.group_embeddings: |
       print(family, groups)
       print(dict(zip(visits, groups.label, strict=True)))
 
-  # Choose a `band`: group recordings of people you know, and take one at which no two people share a label.
-  people = {"visit1": "parent", "visit2": "parent", "visit10": "child"}
-  known = [visit for visit in people if visit in embeddings]
-  for upper in (0.8, 0.7, 0.6, 0.5):
-      trial = sl.signal.GroupEmbeddings(band=(0.4, upper), min_group_fraction=0)
-      groups = trial([embeddings[visit] for visit in known]).outputs["groups"]
-      for visit, label, reason in zip(known, groups.label, groups.reason, strict=True):
-          print(upper, people[visit], visit, label or reason)
+  # Choose a `band` from people you know, three or more, with two or more recordings of each.
+  people = {"visit1": "parent", "visit2": "parent", "visit10": "child"}  # and so on for the others
+  known = {visit: embeddings[visit] for visit in people if visit in embeddings}
+  recordings = {visit: visit for visit in known}  # of turns, the recording that each is from
+  try:
+      choice = sl.evaluation.choose_band(known, {visit: people[visit] for visit in known}, recordings)
+      print(choice)  # who is most alike, and why there is no band when there is none
+      if choice.band:
+          task = sl.signal.GroupEmbeddings(band=choice.band)  # try it on recordings you kept back
+  except ValueError as refused:
+      print(refused)  # such as too few people
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile
