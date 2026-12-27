@@ -2,7 +2,6 @@
 
 from typing import cast
 
-import numpy
 import pytest
 from pydantic import ValidationError
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
@@ -71,6 +70,11 @@ def test_counts_are_read_from_the_rows() -> None:
         {"nearest": ("P0", None, "P7", "P0", "P0")},
         {"nearest": ("P1", None, "P1", "P0", "P0")},
         {"similarity": [1.8, NAN, 0.35, 0.8, 0.1]},
+        {"nearest": (None, None, "P1", "P0", "P0"), "similarity": [NAN, NAN, 0.35, 0.8, 0.1]},
+        {"nearest": ("P0", None, None, "P0", "P0"), "similarity": [0.8, NAN, NAN, 0.8, 0.1]},
+        {"second_similarity": [0.31, 0.31, 0.36, 0.31, 0.0]},
+        {"second_nearest": ("P1", "P1", "P0", "P1", "P1")},
+        {"second_nearest": ("P1", "P0", "P1", "P1", "P1")},
         {"different_below": 0.5},
         {"may_be_one": (GroupPair(first="P1", second="P0", similarity=0.3),)},
         {"may_be_one": (GroupPair(first="P0", second="P0", similarity=0.3),)},
@@ -91,6 +95,11 @@ def test_counts_are_read_from_the_rows() -> None:
         "nearest to an unknown label",
         "in one group and nearest to another",
         "not a cosine",
+        "no similarity to a group with others",
+        "a second group without a first",
+        "second more similar",
+        "alone and second in its own group",
+        "both groups the same",
         "band turned over",
         "pair turned over",
         "pair of one",
@@ -116,7 +125,7 @@ def test_groups_compare_by_their_rows() -> None:
     assert agree(_groups(similarity=[0.8 + 1e-9, NAN, 0.35, 0.8, 0.1]))
     assert not agree(_groups(similarity=[0.7, NAN, 0.35, 0.8, 0.1]))
     assert not agree(_groups(reason=(None, None, "between-groups", None, "small-group")))
-    assert not agree(_groups(nearest=("P0", None, "P0", "P0", "P0")))
+    assert not agree(_groups(nearest=("P0", None, "P0", "P0", "P0"), second_nearest=("P1", "P0", "P1", "P1", "P1")))
     assert not agree(_groups(same_from=0.41))
     assert not agree(_groups(may_be_one=()))
 
@@ -129,8 +138,17 @@ def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
         "P0: 2",
         "P1: 1",
         "P0 and P1 may be one group (similarity 0.31)",
-        "1 unsure (near-a-group 1); 1 left out (small-group 1)",
+        "1 unsure (near-a-group 1): 1 closest to P1, then P0",
+        "1 left out (small-group 1)",
     ]
+    alone = _groups(
+        **{name: getattr(_groups(), name)[1:2] for name in ("status", "reason", "nearest", "similarity")},
+        label=("P0",),
+        second_nearest=(None,),
+        second_similarity=[NAN],
+        may_be_one=(),
+    )
+    assert str(alone).splitlines() == ["1 group of 1 embedding. Labels are local to this list.", "P0: 1"]
 
 
 @pytest.mark.logic

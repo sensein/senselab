@@ -21,10 +21,11 @@ def one_space(embeddings: Sequence[Embedding], what: str) -> str:
     """
     if not embeddings:
         raise ContentFault(f"no embedding in the {what}")
-    spaces = sorted({e.space for e in embeddings})
-    if len(spaces) > 1:
-        raise ContentFault(f"the {what} are in {len(spaces)} spaces {spaces}; give embeddings of one space")
-    sizes = sorted({len(e.vector) for e in embeddings})
-    if len(sizes) > 1:
-        raise ContentFault(f"the {what} have sizes {sizes}; give embeddings of one size")
-    return spaces[0]
+    first = embeddings[0]
+    for i, e in enumerate(embeddings):
+        where = f"embedding {i} of the {what}, counting from 0,"
+        if e.space != first.space:
+            raise ContentFault(f"{where} is in the space {e.space!r}, the first in {first.space!r}; give one space")
+        if len(e.vector) != len(first.vector):
+            raise ContentFault(f"{where} has size {len(e.vector)}, the first {len(first.vector)}; give one size")
+    return first.space

@@ -31,6 +31,14 @@ CosineArray = Annotated[
 ]
 
 
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'s' * (n != 1)}"
+
+
+def _listed(counts: Mapping[str, int]) -> str:
+    return ", ".join(f"{name} {n}" for name, n in counts.items())
+
+
 def group_label(index: int) -> str:
     """Return the label of the group that is the `index`-th to appear, from 0."""
     return f"P{index}"
@@ -50,7 +58,8 @@ class EmbeddingGroups(Formatted):
     `label` is `P0`, `P1`, ... by first appearance, on `grouped` rows alone; a label is local to the list it was made
     on. An `unsure` or `left_out` row has a `reason` in its place. `nearest` and `second_nearest` are the two most
     similar groups and `similarity` and `second_similarity` the mean cosine to their members, the embedding itself left
-    out; only `label` says that an embedding is in a group. Embeddings are
+    out, so that one alone in its group has the closest other group as its second and no nearest. Only `label` says that
+    an embedding is in a group. Embeddings are
     in `space`, in which two at least `same_from` alike were taken as the same and two under `different_below` as
     different. `may_be_one` are the pairs of groups at least `different_below` alike.
     """
@@ -85,14 +94,20 @@ class EmbeddingGroups(Formatted):
 
     @model_validator(mode="after")
     def _check_nearest(self) -> "EmbeddingGroups":
-        labels = self.sizes
+        sizes = self.sizes
         for names, values in ((self.nearest, self.similarity), (self.second_nearest, self.second_similarity)):
             for i, (name, missing) in enumerate(zip(names, numpy.isnan(values).tolist(), strict=True)):
-                if (name is None) != missing or (name is not None and name not in labels):
+                if (name is None) != missing or (name is not None and name not in sizes):
                     raise ValueError(f"row {i} names group {name!r} for a similarity of {values[i]}")
-        for i, (label, nearest) in enumerate(zip(self.label, self.nearest, strict=True)):
-            if label is not None and nearest not in (label, None):
-                raise ValueError(f"row {i} is in {label} and nearest to {nearest}")
+        if numpy.any(self.second_similarity > self.similarity):
+            raise ValueError("second_similarity is at most similarity")
+        for i, (label, first, second) in enumerate(zip(self.label, self.nearest, self.second_nearest, strict=True)):
+            alone = label is not None and sizes[label] == 1
+            expected = first is not None or second is None if label is None else first == label
+            if not (expected or (alone and first is None)):
+                raise ValueError(f"row {i} with label {label!r} has {first!r} as its nearest group")
+            if second is not None and second in (first, label):
+                raise ValueError(f"row {i} names group {second!r} twice")
         return self
 
     @model_validator(mode="after")
@@ -114,19 +129,22 @@ class EmbeddingGroups(Formatted):
         return Counter(reason for found, reason in held if found == status and reason is not None)
 
     def __str__(self) -> str:
-        """Return a line per group, one per pair that may be one, and one for the embeddings in no group."""
+        """Return a line per group, one per pair that may be one, and one each for what is unsure and left out."""
         people = embedding_purpose(self.space, REGISTRY) == "tells-people-apart"
         lines = [
-            f"{len(self.sizes)} groups of {len(self.status)} embeddings. Labels are local to this list.",
+            f"{_count(len(self.sizes), 'group')} of {_count(len(self.status), 'embedding')}. Labels are local to this "
+            "list.",
             *(f"{label}: {size}" for label, size in self.sizes.items()),
             *(
                 f"{p.first} and {p.second} may be one {'person' if people else 'group'} (similarity {p.similarity:.2f})"
                 for p in self.may_be_one
             ),
         ]
-        rest = [
-            f"{sum(held.values())} {status.replace('_', ' ')} ({', '.join(f'{r} {n}' for r, n in held.items())})"
-            for status in ("unsure", "left_out")
-            if (held := self.reasons(status))
-        ]
-        return "\n".join([*lines, *(["; ".join(rest)] if rest else [])])
+        if held := self.reasons("unsure"):
+            rows = zip(self.status, self.nearest, self.second_nearest, strict=True)
+            near = Counter(", then ".join(filter(None, names)) for status, *names in rows if status == "unsure")
+            where = ", ".join(f"{n} closest to {names}" for names, n in near.items() if names)
+            lines.append(f"{sum(held.values())} unsure ({_listed(held)}){': ' * bool(where)}{where}")
+        if held := self.reasons("left_out"):
+            lines.append(f"{sum(held.values())} left out ({_listed(held)})")
+        return "\n".join(lines)

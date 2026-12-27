@@ -1398,7 +1398,7 @@ The task has no param. 1.x `verify_speaker` is the cosine of two embeddings; its
 
 The aggregators break ties by input order (the stable sort, the first minimum of the medoid, whose own angle is set to 0); 1.x's default sort may order exact ties otherwise, and its medoid depends on the rounding of each row's angle to itself.
 
-## packages/senselab/src/senselab/audio/tasks/embedding_checks.py (Task 20c)
+## packages/senselab/src/senselab/signal/tasks/embedding_checks.py (Task 20c)
 
 `MIN_EMBEDDINGS` 2: 1.x refused fewer than two non-zero vectors in `describe_embedding_distribution`, and its trimmed mean fell back to the plain mean when trimming would leave fewer than two; the mean of one embedding centres it to zero. `ROUNDING` is the float32 machine epsilon, the relative error of an embedding's components: a sum of unit directions no longer than that times their count, or an embedding within it of its centre, is rounding noise and has no direction, where an exact zero test passes the noise on as one.
 
@@ -3092,3 +3092,35 @@ gives the holder 0.9 and the other 0.1, on either side of both 0.5 thresholds, s
 ms pause, longer than `min_pause_s`, a tenth of the span plus half the first turn in: from 0.15 to 0.55 s, so it always
 ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
 at its shortest, so there is a backchannel. All are constructed, none is fitted.
+
+## packages/senselab/src/senselab/signal/data/embedding_bands.yaml
+
+### format
+
+The version of the file's layout; not a chosen value.
+
+### bands
+
+Empty: no pair of similarities has been measured for a model senselab packages, so a call without `band` is refused. For the
+default speaker model, SpeechBrain's 0.25 is the default argument of a generic pair-verification function; neither the
+model's card nor its training configuration gives a threshold. 1.x used 0.25 for a pair and 0.45, 0.5 and 0.75 for
+groups, none with a derivation. The face model's 0.363 is OpenCV's value for that model alone. An entry needs the
+similarities within and between known people in that space, a centered space being one of its own.
+
+## packages/senselab/src/senselab/signal/tasks/group_embeddings.py
+
+`min_group_fraction` 0.05 and `max_clustered` 2000 are 1.x's defaults for faces (`cluster_identities`), inherited and not
+fitted. The first drops tracks of false detections and, with them, a person who appears briefly, which the param's
+description says. The second bounds the pairwise distances to 2 million, 16 MB; the time grows with its square.
+
+Differences from 1.x's `cluster_identities`:
+
+- With no more than `max_clustered` embeddings the clusters are the same (`tests/signal/data/embedding_groups_1x.json`). 1.x
+  then labeled every member; here a member is `unsure` when another cluster is more like it, two are at least the upper
+  similarity like it, its own is less like it than that, or no member of its cluster is clearly in it.
+- With more, 1.x clustered an evenly spaced sample of the order given and compared the others with each cluster's
+  normalized mean. Here the sample is evenly spaced over the embeddings sorted by value, and the others are compared by the
+  mean similarity to the members, which is what average linkage cuts at. So the order given does not change the groups.
+- Ties of the linkage are broken in the sorted order too.
+
+The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.

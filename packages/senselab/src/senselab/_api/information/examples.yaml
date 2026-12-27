@@ -54,6 +54,18 @@ packaged_pipeline: |
   dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"$port": str(p)}} for p in files])
   results = sl.run(batch, dataset)
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
+signal.group_embeddings: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("group")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  embedded = pipeline.add(sl.audio.Embeddings(), audio=audio)
+  task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
+  grouped = pipeline.add(task, embeddings=pipeline.gather(embedded.out.embedding))
+  pipeline.output(groups=grouped.out.groups)
+  paths = ["rec1.wav", "rec2.wav", "rec3.wav"]  # recordings of one speaker each
+  dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+  results = sl.run(pipeline, dataset)
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile

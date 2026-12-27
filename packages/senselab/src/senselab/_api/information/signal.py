@@ -207,6 +207,36 @@ ABOUT: dict[str, About] = {
         ),
         backends=_NO_MODEL,
     ),
+    "signal.group_embeddings": About(
+        questions=("who-is-speaking-and-when",),
+        outputs={
+            "groups": Output(
+                measures="The group of each embedding, such as one per person: `label` where it is clearly in one, "
+                "else a `status` of `unsure` or `left_out` with its `reason`. `nearest` and `second_nearest` name the "
+                "two closest groups and do not say that the embedding is in them.",
+                units="`label` is P0, P1, ... in order of first appearance; `similarity`, `second_similarity` and "
+                "those of `may_be_one` are mean cosine similarities, from -1 to 1.",
+                resolution="One row per embedding, in the order given.",
+            )
+        },
+        use="Finding how many people a set of embeddings is of, and which embeddings are of the same person.",
+        limits=(
+            "Set `band`, two similarities, for your model; no model has a packaged value yet. Take a few recordings of "
+            "people you know, look at the similarities within each person and between people, and choose the lower "
+            "one so that few pairs of one person are under it, and the upper one so that few pairs of two people "
+            "are over it.",
+            "A value is for one model. Centered embeddings and those of another model need their own.",
+            "Labels are local to one call: P0 of one recording is not P0 of another.",
+            "People who look or sound alike, such as members of one family, can end in one group. `may_be_one` lists "
+            "groups that are close to each other, but a wrong merge is not marked.",
+            "`min_group_fraction` leaves out small groups, so it drops a person who appears briefly; set it to 0 to "
+            "keep everyone.",
+            "Embeddings that can identify a person are identifying data, and the groups link the recordings of one "
+            "person.",
+        ),
+        backends={"numpy": "The only backend: plain clustering, no model."},
+        example=CODE_EXAMPLES["signal.group_embeddings"],
+    ),
     "signal.summarize": About(
         questions=("preparing-recordings", "how-the-voice-sounds"),
         outputs={

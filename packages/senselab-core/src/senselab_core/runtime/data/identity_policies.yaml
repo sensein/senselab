@@ -13,6 +13,8 @@ policies:
       canonical: quantised
     embedding@1:
       canonical: quantised
+    embedding-groups@1:
+      canonical: quantised
     events@2:
       canonical: quantised
     intervals@3:

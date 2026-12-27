@@ -80,13 +80,13 @@ def _register_groups(register: Register) -> None:
                 "space": space,
                 "same_from": 0.4,
                 "different_below": 0.3,
-                "label": ("P0", "P1", None),
-                "status": ("grouped", "grouped", "unsure"),
-                "reason": (None, None, "near-a-group"),
-                "nearest": (None, "P1", "P0"),
-                "similarity": [numpy.nan, 0.5, 0.35],
-                "second_nearest": ("P1", "P0", "P1"),
-                "second_similarity": [0.31, 0.2, 0.1],
+                "label": ("P0", "P0", "P1", "P1", None),
+                "status": ("grouped",) * 4 + ("unsure",),
+                "reason": (None,) * 4 + ("near-a-group",),
+                "nearest": ("P0", "P0", "P1", "P1", "P0"),
+                "similarity": [0.7, 0.7, 0.5, 0.5, 0.35],
+                "second_nearest": ("P1", "P1", "P0", "P0", "P1"),
+                "second_similarity": [0.31, 0.2, 0.31, 0.2, 0.1],
             }
             | fields
         )
@@ -106,9 +106,9 @@ def _register_groups(register: Register) -> None:
             sample("t", same_from=0.5),
         ],
         invalid_updates=[
-            {"label": ("P0", "P1", "P0")},
-            {"status": ("grouped", "grouped", "grouped")},
-            {"reason": (None, None, None)},
+            {"label": ("P0", "P0", "P1", "P1", "P0")},
+            {"status": ("grouped",) * 5},
+            {"reason": (None,) * 5},
             {"different_below": 0.6},
             {"similarity": numpy.array([0.1])},
         ],
