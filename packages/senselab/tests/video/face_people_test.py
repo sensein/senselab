@@ -279,7 +279,7 @@ def _file(directory: Path, picture: Picture, kind: str) -> Path:
 
 
 def _faces(
-    real_worker: RealWorkers, items: Sequence[dict[str, Any]], face: str
+    real_worker: RealWorkers, items: list[dict[str, Any]], face: str
 ) -> list[tuple[dict[str, numpy.ndarray], numpy.ndarray]]:
     """The measures and the vectors of the faces in the first frame of each item, NaN for a face without a vector."""
     params = {**_params(TASK), "fps": str(FPS), "face": face}

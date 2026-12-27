@@ -548,10 +548,10 @@ ABOUT: dict[str, About] = {
             "Nothing was measured on children, whose faces change quickly, or on relatives, who look alike: they can "
             "end in one group, and nothing says so.",
             "People were compared on 30 photographs of ten adults only, mostly posed and well lit. The median cosine "
-            "was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people. The two "
-            "overlap: 0.23 to 0.86 for one person, -0.16 to 0.36 for different people. The smallest face, 70 pixels "
-            "high, was in the two lowest pairs of one person. This does not say how often two people are taken for "
-            "one, or one for two, and gives no value to use as a limit or as a `band`.",
+            "was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people. The "
+            "two overlap: 0.23 to 0.86 for one person, -0.16 to 0.36 for different people. The smallest face, 70 "
+            "pixels high, was in the two lowest pairs of one person. This does not say how often two people are taken "
+            "for one, or one for two, and gives no value to use as a limit or as a `band`.",
             "The ten people were chosen to differ, and to include pairs alike by sex, age and appearance, but so few "
             "show no difference between groups. The pictures were photographs, not frames of a moving, compressed "
             "video, and of people in public life, whom the model may have seen in its training.",

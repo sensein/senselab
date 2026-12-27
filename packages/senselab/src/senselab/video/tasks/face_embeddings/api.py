@@ -69,8 +69,8 @@ class FaceEmbeddings:
     median cosine was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people.
     The two overlap: from 0.23 to 0.86 for one person, and from -0.16 to 0.36 for different people. The smallest face,
     70 pixels high, was in the two lowest pairs of one person. This does not say how often two people are taken for one,
-    or one for two, and gives no value to use as a limit. The people were chosen to differ, and to include pairs alike by
-    sex, age and appearance, but ten people show no difference between groups. They were photographs, not frames of a
+    or one for two, and gives no value to use as a limit. The people were chosen to differ, and to include pairs alike
+    by sex, age and appearance, but ten people show no difference between groups. They were photographs, not frames of a
     moving, compressed video, and of people in public life, whom the model may have seen in its training.
 
     Limit: the cards of both models point to training data with non-commercial terms, so both are refused until you
