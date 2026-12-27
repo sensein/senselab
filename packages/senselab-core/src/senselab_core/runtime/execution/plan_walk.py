@@ -6,6 +6,7 @@ store names is settled with that entry's context and `scalar_`/`elements_` membe
 asked in turn. Nothing is served, recorded, built or started, and no `port_` member is read.
 """
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -26,6 +27,7 @@ from senselab_core.runtime.execution.outcomes import stored_ref, summary_of
 from senselab_core.runtime.execution.plan_reads import carried_tasks
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.reads import Given, upstream_reads
+from senselab_core.runtime.execution.ruled_out import RuledOut
 from senselab_core.runtime.execution.runner import (
     SenselabStore,
     closed_loop,
@@ -57,13 +59,14 @@ class StoreCounts:
     absent, `computed` otherwise, `undetermined` when it cannot be asked before a worker starts or its entry cannot be
     read, for the reasons in `why`. `deferred` names the nodes some of whose jobs are not counted: they wait on a
     result no store entry gives; a loop body's node is deferred while a loop element may run another round. `gated`
-    is pydra's count.
+    is pydra's count. `ruled_out` is how many stored results of the jobs not served are of other identity rules.
     """
 
     jobs: tuple[tuple[str, tuple[int, ...], Outcome], ...] = ()
     why: tuple[str, ...] = ()
     deferred: tuple[str, ...] = ()
     gated: int = 0
+    ruled_out: int = 0
 
     @property
     def absent(self) -> int:
@@ -284,6 +287,8 @@ class _Walk:
             held = counts.get(name, StoreCounts())
             why = held.why if asked.why is None or asked.why in held.why else (*held.why, asked.why)
             counts[name] = replace(held, jobs=(*held.jobs, (node, element, asked.outcome)), why=why)
+        for name, count in self._ruled_out().items():
+            counts[name] = replace(counts[name], ruled_out=count)
         pending: dict[str, int | None] = {}
         for entry in planned.nodes:
             enclosing = [name for name, _ in entry.element_path]
@@ -301,6 +306,14 @@ class _Walk:
             held = counts.get(name, StoreCounts())
             counts[name] = replace(held, deferred=(*held.deferred, node))
         return counts
+
+    def _ruled_out(self) -> Counter[str]:
+        """Return how many stored results of the jobs asked and not served are ruled out, by resource class."""
+        unserved = {k: job for k, job in self.keys.items() if self.asked[job].outcome in ("computed", "undetermined")}
+        found = RuledOut(self.store, self.run.identity_policy, self.profile.pool.admit_threads)
+        found.ask(unserved)
+        nodes, graph = self.placed.placement.nodes, self.placed.graph
+        return Counter(nodes[round_of(graph, unserved[k][0])[0]].resource_class for k in found.keys)
 
     def _twin_elements(self) -> None:
         """Count each job of a pipeline element that is the twin of an earlier one as the twin of that one's job.

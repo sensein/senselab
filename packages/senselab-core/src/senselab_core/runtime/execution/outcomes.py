@@ -1,6 +1,5 @@
 """A pool job's outcome as the `ResultRef` the coordinator holds: `ref_of`, `stored_ref`, and its failures."""
 
-import logging
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -25,10 +24,8 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
-    JOB,
     LENGTHS,
     LINEAGE,
-    OTHER_RULES,
     PORT_CLOCKS,
     PORT_SPANS,
     JobCarry,
@@ -41,8 +38,6 @@ from senselab_core.vendor.pydra.engine.portable.store import Committed, Portable
 from senselab_core.vendor.pydra.engine.result import Result
 from senselab_core.vendor.pydra.engine.runner import Failed, result_error
 from senselab_core.vendor.pydra.workers.pool.pool import UnplaceableJob
-
-logger = logging.getLogger("senselab")
 
 
 def ref_of(pool_job: Job, carry: JobCarry, outcome: object, store: PortableStore) -> ResultRef:  # noqa: PLR0911
@@ -111,7 +106,6 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         output_identity=output,
         lineage=recorded[LINEAGE],
         served=served,
-        other_rules=served is None and result.context[JOB].get(OTHER_RULES) is True,
         port_identities={p: k["identity"] for p, k in recorded[PORTS].items()},
         port_hashers={p: k["hasher"] for p, k in recorded[PORTS].items()},
         element_identities={p: tuple(k["identity"] for k in items) for p, items in elements.items()},
@@ -134,16 +128,6 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
             p: tuple(ValueClocks.model_validate(c) for c in items) for p, items in recorded[ELEMENT_CLOCKS].items()
         },
     )
-
-
-def tell_ruled_out(count: int) -> None:
-    """Log that `count` stored results of a run were of other identity rules (`ruled_out`); nothing for none."""
-    if count:
-        logger.warning(
-            "%d stored results were not reused and are computed again: the identity rules of a type they use changed, "
-            "or they were stored without the types they use",
-            count,
-        )
 
 
 def summary_of(task: object) -> tuple[str, ...]:

@@ -551,7 +551,7 @@ class ResultRef(Frozen):
     `element_clocks` hold the clocks each stored port and item carries. All are taken when the result was given.
     `port_frames` and `element_frames` are the live anchors each port and each item is served on in this run, and
     `unbound_clocks` the clocks the job's inputs bound to two anchors, served canonical: unkeyed, never stored, and a
-    twin's own. `other_rules` is whether the job ran because its stored result was of other identity rules.
+    twin's own.
     """
 
     job: JobRef
@@ -561,7 +561,6 @@ class ResultRef(Frozen):
     lineage: Hex64 | None = None
     failure: FaultRecord | None = None
     served: ReuseName | None = None
-    other_rules: bool = False
     port_identities: Annotated[Mapping[str, ContentIdentity], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         FrozenMapping({})
     )
