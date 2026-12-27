@@ -169,3 +169,7 @@ be a future enhancement. the voice dataset is bids-like."
 - On the sorted list of 33 faults: "yes" to applying it. Nine move to after the first release (#838, #845, #853, #858,
   #863, #869, #878, #881, #916); fourteen get the smallest check (scope written on each issue); ten are fixed. Moving
   #863 changes the earlier line that 2.x must not be slower than 1.x, for very short texts.
+- On a proposal to move 17 tools to after the first release: "the b2aiprep pipeline uses a lot of those, so b2ai releases
+  would break"; the analysis of home videos uses movement measures and SAM 3; verdicts, many quality measures and
+  transcript accuracy are part of triage. The proposal is withdrawn. The projects that build on senselab are searched
+  before a tool is called unused, and what they use comes first.
