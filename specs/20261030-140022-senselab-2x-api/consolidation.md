@@ -23,6 +23,12 @@ ceiling and ids stay dense, and that every member's source is the one recorded: 
 (its owner reruns parity, then updates the mark and digest). When the triage stack merges, Task 1 Step 4 moves the `T`
 members to the merged head.
 
+**Exception for a change that cannot alter an output** (2026-12-26). A member whose source is in this tree
+(`mark: tree`) keeps its parity without a rerun when only docstrings, comments or declarations that enter no key changed,
+and the call digests of the member's configurations are shown equal to the base. Its digest is then recorded anew, and
+the PR names the change and how equality was shown. `declarations.py` holds many members, so without this a corrected
+sentence of one task would ask for the parity run of all of them.
+
 **Identity.** Every replacement is a new task name or a new version, so every key of every member changes and no old
 entry is served (P-14). The four shipped tasks re-key once, in the rename commit (Task 1b Step 5, with C-1 and
 `signal.resample`@2).
