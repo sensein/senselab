@@ -24,6 +24,7 @@ import attrs
 from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel import prov as kprov
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import (
     NO_EQUIVALENCE,
     Attestation,
@@ -49,7 +50,7 @@ from senselab_core.runtime.equivalence import (
     read_evidence,
 )
 from senselab_core.runtime.equivalence import split as split_class
-from senselab_core.runtime.execution.absence import ENVIRONMENT
+from senselab_core.runtime.execution.absence import ENVIRONMENT, Absences
 from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, Stored
 from senselab_core.runtime.execution.job import Job, job_context
@@ -1112,6 +1113,16 @@ def read_entry(store: PortableStore, entry: EntryAddress, identity: str) -> Held
     if recorded_output(found.context) != identity:
         return None
     return HeldEntry(held, stored_context(found.context), recorded_sections(found.context)[LINEAGE])
+
+
+def read_absences(store: PortableStore, entry: EntryAddress, identity: str) -> Absences | None:
+    """Return what the context of `entry` records of its absences, without its outputs, or None as `read_entry`."""
+    try:
+        context = read_context(store, entry)
+        ports = {port: Absent.model_validate(form) for port, form in recorded_sections(context)[ABSENT_PORTS].items()}
+    except (OSError, ValueError, LookupError):
+        return None
+    return Absences(refuses(context), ports) if recorded_output(context) == identity else None
 
 
 def held_outputs(result: "Result") -> dict[str, object]:

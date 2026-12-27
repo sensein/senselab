@@ -400,6 +400,17 @@ entries:
     source: litert-community/MediaPipe-FaceLandmarker README.md at cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1 (license apache-2.0, stated as the license of the bundled Google model cards; the repository ships no license file)
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
+- id: opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalface_default.xml
+  revision: 0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0
+  tasks: []
+  backends: []
+  stacks: [opencv]
+  default_for: []
+  license:
+    expression: LicenseRef-Intel-OpenCV
+    source: the head of the file itself, "Intel License Agreement For Open Source Computer Vision Library", Copyright (C) 2000, Intel Corporation; it names Rainer Lienhart as the author and no training data
+    verified: {date: 2026-12-27, how: manual}
+    gated: false
 - id: py-feat/face_multitask_v2
   revision: d710b6f48edfed379ba422953ee2f123e250e698
   tasks: [video.facial_affect]

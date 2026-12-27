@@ -3,7 +3,9 @@
 # declares, online and with no network; a model it opens or fetches beside them fails it (`scripts/check_offline_models.py`).
 # TIER=cpu, on a CPU node: every backend that runs on the CPU, there. TIER=gpu, on a typed H100 node (ALLOC_GUARD, the
 # orcd-remote allocation guard, run first): the backends that need a GPU. LABELS, space-separated backend labels, takes
-# some of them. The node needs `unshare` and `strace`, and the network for the first two runs of each backend.
+# some of them. `nvenc` fails on an H100, which has no video encoder: name the other backends in LABELS there, and run it
+# alone on a card that has one, with GPU_NAME as `nvidia-smi -L` gives it (LABELS=nvenc,GPU_NAME=L40S). The node needs
+# `unshare` and `strace`, and the network for the first two runs of each backend.
 # Submit after step-prepare.sh (placeholders, P-28):
 #   sbatch --dependency=afterok:<prepare job> --partition="$CPU_PARTITION" --cpus-per-task=16 --mem=96G --time=06:00:00 \
 #          --job-name=orcd-offline-models-cpu --output="$WORK_ROOT/orcd-offline-models-cpu-%j.out" \
@@ -25,12 +27,16 @@ case "$TIER" in
   gpu)
     orcd_need ALLOC_GUARD
     "$HOME/.local/bin/uv" run --quiet "$ALLOC_GUARD" || exit 1
-    nvidia-smi -L | grep -q H100 || { echo "this allocation has no H100" >&2; exit 2; }
-    orcd_setup offline-models-gpu "gpu:h100,svc:h100" local
+    GPU_NAME="${GPU_NAME:-H100}"
+    nvidia-smi -L | grep -q "$GPU_NAME" || { echo "this allocation has no $GPU_NAME" >&2; exit 2; }
+    CLASSES="gpu:h100,svc:h100"
+    [ "$GPU_NAME" = H100 ] || CLASSES=""
+    orcd_setup offline-models-gpu "$CLASSES" local
     ;;
   *) echo "TIER is cpu or gpu" >&2; exit 2 ;;
 esac
 export SENSELAB_CACHE="$WORK/cache"
+orcd_pixi
 for tool in strace unshare; do command -v "$tool" >/dev/null || { echo "this node has no $tool" >&2; exit 2; }; done
 set +e
 read -ra ASKED <<<"${LABELS:-}"

@@ -59,7 +59,6 @@ from senselab_core.runtime.execution.executor import (
     EntryAddress,
     FaultRecord,
     JobRef,
-    NoProgress,
     PlanFragment,
     QueueHeld,
     ResultRef,
@@ -458,7 +457,7 @@ class _Driver:
     pydra marks its readers unrunnable. Each terminal event comes from a record: a result, a failure, a cancellation
     or pydra's `Unrunnable`; a job in flight when the run aborts gets none. While jobs are in the pool,
     `no_progress_s` with no outcome, no job sent and the pool not working for them (`PoolSession.working`) raises
-    `NoProgress`.
+    `NoProgress`; a poll of that with too little time left in the Slurm job raises `AllocationTooShort`.
     """
 
     def __init__(  # noqa: PLR0913 - the run's parts
@@ -478,7 +477,7 @@ class _Driver:
         self.graph_inputs = input_refs(placed, values)
         self.store, self.events, self.cancel, self.cancel_check_s = store, events, cancel, cancel_check_s
         self.inputs = HeldInputs(store.cache_root / "inputs")
-        self.no_progress_s = no_progress_s
+        self.no_progress_s, self.gone = no_progress_s, session.gone()
         registry = packaged().registry
         self.outputs = {n.id: NodeOutputs.of(registry.spec(n.task)) for n in placed.graph.nodes}
         self.hoisted = hoisted_paths(placed)
@@ -514,6 +513,7 @@ class _Driver:
             QueueHeld: the pool held jobs of the run; they have no terminal event.
             NoProgress: jobs were in the pool, and none gave an outcome, none was sent and the pool was not working
                 for them, for `no_progress_s`.
+            AllocationTooShort: as `NoProgress`, but this process's Slurm job has too little time for a new worker.
             WorkflowError: pydra holds an error the driver did not report (`foreign_errors`).
             RuntimeError: nothing can progress, but the run is not done; or pydra holds a job not run that was neither
                 held nor cancelled.
@@ -591,14 +591,14 @@ class _Driver:
             wait = self.cancel_check_s if rnd.retry_after is None else min(rnd.retry_after, self.cancel_check_s)
             if self._receive(graph, wait):
                 self.moved = time.monotonic()
-            elif self.sent and time.monotonic() - self.moved >= self.no_progress_s:
-                if not self.session.working(self._waiting()):
-                    raise NoProgress(self.no_progress_s, self._waiting())
+            elif self.sent and self.session.stalled(
+                time.monotonic() - self.moved, self.no_progress_s, self._waiting(), self.gone
+            ):
                 self.moved = time.monotonic()
 
-    def _waiting(self) -> tuple[str, ...]:
-        """The resource classes the run's open pool jobs were placed on."""
-        return tuple(sorted({s.carry.placement.resource_class for s in self.sent.values()}))
+    def _waiting(self) -> dict[str, str]:
+        """The resource class each of the run's open pool jobs was placed on, by the job's key."""
+        return {s.carry.key_digest: s.carry.placement.resource_class for s in self.sent.values()}
 
     def _check_cancel(self) -> None:
         """Once `cancel` is set, record the run's cancellation and withdraw its jobs still open in the pool."""
@@ -1138,6 +1138,7 @@ class PydraRunner:
             RunCancelled: `cancel` was set before every job ran.
             QueueHeld: the pool held jobs of the run; they have no terminal event.
             NoProgress: the pool was not working for the run's open jobs for `pool.no_progress_s`.
+            AllocationTooShort: the Slurm job this process runs in has too little time left to start a worker.
             WorkflowError: pydra errored a job no pool job failed.
             Exception: the first other error forming a node's jobs raised, after the run.
         """
