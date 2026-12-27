@@ -156,6 +156,14 @@ def test_the_line_pasted_under_the_default_config_only_allows_what_was_refused()
     assert replace(found, licenses=None) == sl.RunConfig()
 
 
+def test_the_whole_line_comes_with_what_to_do_when_a_run_config_is_set() -> None:
+    """A run given the default config in a session with its own prints the whole line, which would replace that one."""
+    backend, model = _use_of("pyannote/brouhaha")
+    refused = judge(LicensePolicy(), backend, REGISTRY.spec(backend.task).params(), model, CATALOGUE).refused
+    said = refusal_text(sl.RunConfig(), refused).splitlines()[-2]
+    assert "if you have set a run config, add this `accept` to its `LicensePolicy` instead" in said
+
+
 @pytest.mark.parametrize("setting", ["verify", "identity_policy", "refuse", "unlicensed_hits"])
 def test_the_line_for_a_config_of_the_users_own_is_accept_alone(setting: str) -> None:
     """Set in the user's own policy it allows the model, and every other setting stays."""

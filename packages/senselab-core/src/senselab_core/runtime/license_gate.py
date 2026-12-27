@@ -172,7 +172,7 @@ def refusal_text(run: RunConfig, refusals: Iterable[Refusal]) -> str:
         if replace(run, licenses=None) == RunConfig() and replace(policy, accept=frozenset()) == LicensePolicy():
             lines += [
                 "If your use meets the terms, allow it for what follows with this line, or give its `config=` to one "
-                "`sl.run`:",
+                "`sl.run`; if you have set a run config, add this `accept` to its `LicensePolicy` instead:",
                 allow_line(names),
             ]
         else:
