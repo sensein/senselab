@@ -1144,3 +1144,9 @@ ADR-002 amendment of this date. **State: designed, not built,** except the corre
   key is pydra's record of its compiled node, whose values digest under `senselab_call@1`, `senselab_content@1`,
   `senselab_scope@1`, `senselab_env@1` and `senselab_worker@1`. The registry is `IDENTITY_TAGS` and `BLOB_TAGS` in
   `senselab_worker.digest`; `DIGEST_TAGS` in earlier text means these.
+
+## Amendment 2026-12-26: `fixture-budget@3.0` (#834)
+
+`fixture-budget@3.0` replaces `@2.0`: `exempt_prefix` (one path prefix) becomes `exempt`, a list of paths. An entry that
+ends in `/` is a folder, any other is that one file; an empty list or entry is refused. The generated code-version record
+is exempt beside the env locks, since both grow with each backend and neither is a fixture.
