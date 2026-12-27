@@ -3377,3 +3377,9 @@ source, and a repo or revision given to a library's loader other than from init.
 a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.
 `scripts/check_offline_models.py` does: it runs each backend without a network on a cache that holds only its declared
 models, and traces the weights files that are opened.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
+
+A pool worker in a process of its own had no registered digest for an accepted `Absent`, so the check of a job's inputs
+gave another digest than the submission and failed every such job. A load registers the digests now. The keys are made
+at submission and do not change. The tests before ran the pool in the submitting process, which had the digests.
