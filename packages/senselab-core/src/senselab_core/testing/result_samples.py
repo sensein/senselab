@@ -87,6 +87,8 @@ def _register_groups(register: Register) -> None:
                 "similarity": [0.7, 0.7, 0.5, 0.5, 0.35],
                 "second_nearest": ("P1", "P1", "P0", "P0", "P1"),
                 "second_similarity": [0.31, 0.2, 0.31, 0.2, 0.1],
+                "clustered": 5,
+                "lowest_similarity": [0.7, 0.5],
             }
             | fields
         )
@@ -102,7 +104,7 @@ def _register_groups(register: Register) -> None:
     register(
         EmbeddingGroups,
         lambda: [
-            sample("s", may_be_one=(GroupPair(first="P0", second="P1", similarity=0.31),)),
+            sample("s", may_be_one=(GroupPair(first="P0", second="P1", similarity=0.31),), may_be_one_count=1),
             sample("t", same_from=0.5),
         ],
         invalid_updates=[
@@ -111,5 +113,8 @@ def _register_groups(register: Register) -> None:
             {"reason": (None,) * 5},
             {"different_below": 0.6},
             {"similarity": numpy.array([0.1])},
+            {"clustered": 6},
+            {"lowest_similarity": numpy.array([0.7])},
+            {"may_be_one_count": 2},
         ],
     )

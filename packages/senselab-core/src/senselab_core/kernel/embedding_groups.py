@@ -1,5 +1,6 @@
 """The groups found among embeddings of one space, one row per embedding."""
 
+import math
 from collections import Counter
 from collections.abc import Mapping
 from typing import Annotated, Literal
@@ -27,7 +28,7 @@ def _cosines(v: object) -> numpy.ndarray:
 CosineArray = Annotated[
     numpy.ndarray,
     BeforeValidator(_cosines),
-    ArrayForm(("number",), 1, None, "One cosine per embedding, from -1 to 1; a NaN is a missing one."),
+    ArrayForm(("number",), 1, None, "One cosine per embedding or per group, from -1 to 1; a NaN is a missing one."),
 ]
 
 
@@ -59,11 +60,16 @@ class EmbeddingGroups(Formatted):
     on. An `unsure` or `left_out` row has a `reason` in its place.
 
     `nearest` and `second_nearest` are the two most similar groups and `similarity` and `second_similarity` the mean
-    cosine to their members, the embedding itself left out, so that one alone in its group has the closest other group
-    as its second and no nearest. Only `label` says that an embedding is in a group.
+    cosine to their members, the embedding itself left out. The only one with its label has no nearest, and the closest
+    other group as its second. Only `label` says that an embedding is in a group.
 
     The embeddings are in `space`, in which two at least `same_from` alike were taken as the same and two under
-    `different_below` as different. `may_be_one` are the pairs of groups at least `different_below` alike.
+    `different_below` as different. `clustered` is how many were compared with one another: of more, a sample was, and
+    the others joined the groups found in it.
+
+    `lowest_similarity` holds, per group in the order of the labels, the lowest cosine between two embeddings with its
+    label, a NaN for a group of one. `may_be_one` are the closest pairs of groups at least `different_below` alike,
+    the most alike first, and `may_be_one_count` how many such pairs there are.
     """
 
     format: FormatTag = "embedding-groups@1.0"
@@ -78,13 +84,18 @@ class EmbeddingGroups(Formatted):
     similarity: CosineArray
     second_nearest: tuple[NonEmptyStr | None, ...]
     second_similarity: CosineArray
+    clustered: Annotated[int, Field(ge=1)]
+    lowest_similarity: CosineArray
     may_be_one: tuple[GroupPair, ...] = ()
+    may_be_one_count: Annotated[int, Field(ge=0)] = 0
 
     @model_validator(mode="after")
     def _check_rows(self) -> "EmbeddingGroups":
         columns = (self.label, self.reason, self.nearest, self.similarity, self.second_nearest, self.second_similarity)
         if {len(column) for column in columns} != {len(self.status)}:
             raise ValueError("columns differ in length")
+        if self.clustered > len(self.status):
+            raise ValueError(f"clustered {self.clustered} of {len(self.status)} embeddings")
         if self.different_below > self.same_from:
             raise ValueError(f"different_below {self.different_below} is over same_from {self.same_from}")
         for i, (label, status, reason) in enumerate(zip(self.label, self.status, self.reason, strict=True)):
@@ -103,21 +114,32 @@ class EmbeddingGroups(Formatted):
                     raise ValueError(f"row {i} names group {name!r} for a similarity of {values[i]}")
         if numpy.any(self.second_similarity > self.similarity):
             raise ValueError("second_similarity is at most similarity")
-        for i, (label, first, second) in enumerate(zip(self.label, self.nearest, self.second_nearest, strict=True)):
+        values = zip(self.similarity.tolist(), self.second_similarity.tolist(), strict=True)
+        rows = zip(self.label, self.nearest, self.second_nearest, values, strict=True)
+        for i, (label, first, second, (similarity, second_similarity)) in enumerate(rows):
             alone = label is not None and sizes[label] == 1
-            expected = first is not None or second is None if label is None else first == label
-            if not (expected or (alone and first is None)):
+            if (first is None) != (alone or not sizes) or (label is not None and first not in (None, label)):
                 raise ValueError(f"row {i} with label {label!r} has {first!r} as its nearest group")
-            if second is not None and second in (first, label):
-                raise ValueError(f"row {i} names group {second!r} twice")
+            if (second is None) != (len(sizes) <= 1) or (second is not None and second in (first, label)):
+                raise ValueError(f"row {i} has {second!r} as its second group, of {len(sizes)}")
+            if label is not None and (similarity < self.same_from or second_similarity >= self.same_from):
+                raise ValueError(f"row {i} is in {label!r} at {similarity}, and at {second_similarity} to the second")
         return self
 
     @model_validator(mode="after")
-    def _check_pairs(self) -> "EmbeddingGroups":
-        order = {label: i for i, label in enumerate(self.sizes)}
+    def _check_groups(self) -> "EmbeddingGroups":
+        sizes = self.sizes
+        if numpy.isnan(self.lowest_similarity).tolist() != [size == 1 for size in sizes.values()]:
+            raise ValueError("lowest_similarity holds one value per group, a NaN for a group of one")
+        order = {label: i for i, label in enumerate(sizes)}
         pairs = [(order.get(p.first, -1), order.get(p.second, -1)) for p in self.may_be_one]
         if any(not 0 <= first < second for first, second in pairs) or len(set(pairs)) != len(pairs):
             raise ValueError("may_be_one holds each pair of labels once, the first to appear first")
+        alike = [p.similarity for p in self.may_be_one]
+        if alike != sorted(alike, reverse=True) or (alike and alike[-1] < self.different_below):
+            raise ValueError("may_be_one holds pairs at least different_below alike, the most alike first")
+        if not len(pairs) <= self.may_be_one_count <= math.comb(len(sizes), 2):
+            raise ValueError(f"may_be_one_count {self.may_be_one_count} for {len(pairs)} pairs of {len(sizes)} groups")
         return self
 
     @property
@@ -130,21 +152,41 @@ class EmbeddingGroups(Formatted):
         held = zip(self.status, self.reason, strict=True)
         return Counter(reason for found, reason in held if found == status and reason is not None)
 
+    def _group_lines(self) -> list[str]:
+        unsure = Counter(near for near, status in zip(self.nearest, self.status, strict=True) if status == "unsure")
+        lines = []
+        for (label, size), lowest in zip(self.sizes.items(), self.lowest_similarity.tolist(), strict=True):
+            line = f"{label}: {_count(size, 'embedding')}"
+            if unsure[label]:
+                line += f", and {unsure[label]} unsure nearest to it"
+            if lowest < self.different_below:
+                line += f"; two members are less alike ({lowest:.2f}) than `different_below`"
+            elif size > 1:
+                line += f"; lowest similarity between two members {lowest:.2f}"
+            lines.append(line)
+        return lines
+
     def __str__(self) -> str:
         """Return a line per group, one per pair that may be one, and one each for what is unsure and left out."""
         people = embedding_purpose(self.space, REGISTRY) == "tells-people-apart"
-        lines = [
-            f"{_count(len(self.sizes), 'group')} of {_count(len(self.status), 'embedding')}. Labels are local to this "
-            "list.",
-            *(f"{label}: {size}" for label, size in self.sizes.items()),
-            *(
-                f"{p.first} and {p.second} may be one {'person' if people else 'group'} (similarity {p.similarity:.2f})"
-                for p in self.may_be_one
-            ),
+        rows = len(self.status)
+        first = f"{_count(len(self.sizes), 'group')} of {_count(rows, 'embedding')}. Labels are local to this list."
+        lines = [first + " A group can hold more than one person." * people]
+        if self.clustered < rows:
+            lines.append(
+                f"{self.clustered} of the {rows} were clustered; the others joined the group they were most like, "
+                "if any."
+            )
+        lines += self._group_lines()
+        lines += [
+            f"{p.first} and {p.second} may be one {'person' if people else 'group'} (similarity {p.similarity:.2f})"
+            for p in self.may_be_one
         ]
+        if more := self.may_be_one_count - len(self.may_be_one):
+            lines.append(f"{_count(more, 'more pair')} may be one, none more alike")
         if held := self.reasons("unsure"):
-            rows = zip(self.status, self.nearest, self.second_nearest, strict=True)
-            near = Counter(", then ".join(filter(None, names)) for status, *names in rows if status == "unsure")
+            columns = zip(self.status, self.nearest, self.second_nearest, strict=True)
+            near = Counter(", then ".join(filter(None, names)) for status, *names in columns if status == "unsure")
             where = ", ".join(f"{n} closest to {names}" for names, n in near.items() if names)
             lines.append(f"{sum(held.values())} unsure ({_listed(held)}){': ' * bool(where)}{where}")
         if held := self.reasons("left_out"):

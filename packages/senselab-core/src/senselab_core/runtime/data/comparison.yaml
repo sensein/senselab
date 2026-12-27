@@ -68,8 +68,11 @@ types:
       second_nearest*: exact
       similarity: {close: score}
       second_similarity: {close: score}
+      clustered: exact
+      lowest_similarity: {close: score}
       may_be_one*similarity: {close: score}
       may_be_one*: exact
+      may_be_one_count: exact
   events@2:
     holds: time_ns
     fields:

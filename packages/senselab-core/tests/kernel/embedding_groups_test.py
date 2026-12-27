@@ -27,7 +27,10 @@ def _groups(**changes: object) -> EmbeddingGroups:
         "similarity": [0.8, NAN, 0.35, 0.8, 0.1],
         "second_nearest": ("P1", "P0", "P0", "P1", "P1"),
         "second_similarity": [0.31, 0.31, 0.2, 0.31, 0.0],
+        "clustered": 5,
+        "lowest_similarity": [0.8, NAN],
         "may_be_one": (PAIR,),
+        "may_be_one_count": 1,
     }
     return EmbeddingGroups.model_validate(fields | changes)
 
@@ -79,7 +82,21 @@ def test_counts_are_read_from_the_rows() -> None:
         {"may_be_one": (GroupPair(first="P1", second="P0", similarity=0.3),)},
         {"may_be_one": (GroupPair(first="P0", second="P0", similarity=0.3),)},
         {"may_be_one": (GroupPair(first="P0", second="P7", similarity=0.3),)},
-        {"may_be_one": (PAIR, PAIR)},
+        {"may_be_one": (PAIR, PAIR), "may_be_one_count": 2},
+        {"nearest": ("P0", "P1", "P1", "P0", "P0"), "similarity": [0.8, 0.9, 0.35, 0.8, 0.1]},
+        {"may_be_one": (GroupPair(first="P0", second="P1", similarity=0.29),)},
+        {"similarity": [0.39, NAN, 0.35, 0.8, 0.1]},
+        {"second_similarity": [0.4, 0.31, 0.2, 0.31, 0.0]},
+        {"second_similarity": [0.31, 0.4, 0.2, 0.31, 0.0]},
+        {"second_nearest": (None, "P0", "P0", "P1", "P1"), "second_similarity": [NAN, 0.31, 0.2, 0.31, 0.0]},
+        {"second_nearest": ("P1", "P0", None, "P1", "P1"), "second_similarity": [0.31, 0.31, NAN, 0.31, 0.0]},
+        {"may_be_one_count": 0},
+        {"may_be_one_count": 2},
+        {"clustered": 6},
+        {"clustered": 0},
+        {"lowest_similarity": [0.8]},
+        {"lowest_similarity": [0.8, 0.9]},
+        {"lowest_similarity": [NAN, NAN]},
     ],
     ids=[
         "label on unsure",
@@ -105,6 +122,20 @@ def test_counts_are_read_from_the_rows() -> None:
         "pair of one",
         "pair of an unknown label",
         "pair twice",
+        "alone and nearest to its own group",
+        "pair less alike than the band",
+        "in a group and less like it than the band",
+        "in a group and as like a second",
+        "alone and as like a second",
+        "in a group without the second there is",
+        "unsure without the second there is",
+        "fewer pairs than held",
+        "more pairs than there can be",
+        "more clustered than there are",
+        "none clustered",
+        "a group without its lowest similarity",
+        "a lowest similarity of one member",
+        "no lowest similarity of two members",
     ],
 )
 def test_rows_that_contradict_each_other_are_refused(changes: dict[str, object]) -> None:
@@ -128,6 +159,8 @@ def test_groups_compare_by_their_rows() -> None:
     assert not agree(_groups(nearest=("P0", None, "P0", "P0", "P0"), second_nearest=("P1", "P0", "P1", "P1", "P1")))
     assert not agree(_groups(same_from=0.41))
     assert not agree(_groups(may_be_one=()))
+    assert not agree(_groups(clustered=4))
+    assert not agree(_groups(lowest_similarity=[0.7, NAN]))
 
 
 @pytest.mark.logic
@@ -135,20 +168,41 @@ def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
     """The first line says how far a label holds; a pair is one group where the space's purpose is not known."""
     assert str(_groups()).splitlines() == [
         "2 groups of 5 embeddings. Labels are local to this list.",
-        "P0: 2",
-        "P1: 1",
+        "P0: 2 embeddings; lowest similarity between two members 0.80",
+        "P1: 1 embedding, and 1 unsure nearest to it",
         "P0 and P1 may be one group (similarity 0.31)",
         "1 unsure (near-a-group 1): 1 closest to P1, then P0",
         "1 left out (small-group 1)",
     ]
-    alone = _groups(
-        **{name: getattr(_groups(), name)[1:2] for name in ("status", "reason", "nearest", "similarity")},
-        label=("P0",),
-        second_nearest=(None,),
-        second_similarity=[NAN],
-        may_be_one=(),
+    alone = EmbeddingGroups.model_validate(
+        {
+            **{name: getattr(_groups(), name) for name in ("space", "same_from", "different_below")},
+            **{name: (None,) for name in ("reason", "nearest", "second_nearest")},
+            **{name: [NAN] for name in ("similarity", "second_similarity", "lowest_similarity")},
+            "label": ("P0",),
+            "status": ("grouped",),
+            "clustered": 1,
+        }
     )
-    assert str(alone).splitlines() == ["1 group of 1 embedding. Labels are local to this list.", "P0: 1"]
+    assert str(alone).splitlines() == ["1 group of 1 embedding. Labels are local to this list.", "P0: 1 embedding"]
+
+
+@pytest.mark.logic
+def test_the_text_says_what_was_not_compared_and_what_is_less_alike_than_the_band() -> None:
+    """A sample, two unlike members and pairs that are not held are each said, with their numbers."""
+    three = {
+        "label": ("P0", "P1", "P2", "P0", None),
+        "status": ("grouped", "grouped", "grouped", "grouped", "left_out"),
+        "reason": (None, None, None, None, "small-group"),
+        "nearest": ("P0", None, None, "P0", "P0"),
+        "similarity": [0.8, NAN, NAN, 0.8, 0.1],
+        "lowest_similarity": [0.29, NAN, NAN],
+    }
+    lines = str(_groups(**three, clustered=3, may_be_one_count=3)).splitlines()
+    assert lines[1] == "3 of the 5 were clustered; the others joined the group they were most like, if any."
+    assert lines[2] == "P0: 2 embeddings; two members are less alike (0.29) than `different_below`"
+    assert lines[5:7] == ["P0 and P1 may be one group (similarity 0.31)", "2 more pairs may be one, none more alike"]
+    assert "two members are less alike" not in str(_groups(lowest_similarity=[0.3, NAN]))
 
 
 @pytest.mark.logic
@@ -181,6 +235,8 @@ def test_a_pair_may_be_one_person_only_in_a_space_that_tells_people_apart() -> N
                 embedding_purpose="tells-people-apart",
             )
         )
-        assert "P0 and P1 may be one person (similarity 0.31)" in str(_groups())
+        text = str(_groups())
+        assert "P0 and P1 may be one person (similarity 0.31)" in text
+        assert text.splitlines()[0].endswith("A group can hold more than one person.")
     finally:
         REGISTRY.restore(taken)
