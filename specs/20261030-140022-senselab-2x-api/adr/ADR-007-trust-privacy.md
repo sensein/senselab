@@ -150,6 +150,8 @@ is scientifically useful.
   differ, the stricter answer wins: tells people apart, then not known, then another purpose.
 - **Not known is treated as identifying.** A space no backend declares, or one written by hand, is left out of an export
   and named like a declared one, unless the data owner's policy allows it.
+- **Many embeddings in one value.** The rule holds for the rows of an `EmbeddingRows` as for an `Embedding` (#1006). The
+  check goes by the value's `space`, not by the type or a list of tasks.
 - **State.** The declaration (`BackendSpec.embedding_purpose`) and the lookup from the space
   (`kernel/embedding_space.py`) are built (#970). `export` copies only a run's provenance documents today; the check that
   no document or export holds such a value is not built yet.

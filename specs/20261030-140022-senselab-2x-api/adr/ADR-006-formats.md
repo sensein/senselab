@@ -1208,3 +1208,13 @@ This replaces the state "designed, not built" of the amendment of 2026-12-26 and
   `same_from`, however many recordings there are. Noisy recordings lower that mean and do not prevent the merge. No rule
   that was compared avoids this. All of it was measured on made-up vectors; no real voice or face was.
 - The type is hashed exactly under `close`: its values have no comparison threshold.
+
+## Amendment 2026-12-27: `embedding-rows@1.0` and `embedding-groups@2.0` (#1006)
+
+- **`embedding-rows@1.0`** (`EmbeddingRows`): many embeddings as one value. `vectors` has a row for each thing embedded,
+  `space` names the model they came from, and `missing` holds a cause for each row without an embedding. Such a row
+  keeps its place and is NaN throughout. There may be no rows.
+- **`embedding-groups@2.0`** replaces 1.0 without a migration, since nothing with 1.0 was released: version 1 is
+  refused. A task that groups embeddings takes `Embedding` and `EmbeddingRows` values in one list and says for each row
+  which value it came from (`source`). A value that was absent as a whole is named by its place (`absent_source`) and
+  its cause (`absent_cause`).
