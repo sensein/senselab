@@ -160,7 +160,6 @@ def test_a_record_of_something_else_says_so(tmp_path: Path, field: str) -> None:
     "path",
     [
         ("producers", "other_transcript", "model"),
-        ("producers", "other_transcript", "params"),
         ("params", "metrics.wer"),
         ("ports", "metrics.wer.hypothesis"),
     ],
@@ -173,7 +172,6 @@ def test_what_a_tool_is_run_with_is_part_of_its_versions(tmp_path: Path, path: t
     into = functools.reduce(lambda inner, key: inner[key], path[:-1], held)
     into[path[-1]] = {
         "model": "openai/whisper-large-v3-turbo",
-        "params": {"other": 1},
         "metrics.wer": {"numpy-wer": {"other": 1}},
         "metrics.wer.hypothesis": "transcript",
     }[path[-1]]

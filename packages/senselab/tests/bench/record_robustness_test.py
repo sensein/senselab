@@ -60,7 +60,7 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
         else:
             assert source in (tools.RECORDING, tools.MADE)
     for name in tools.needed(ROOT, tool):
-        script.configured(tools.maker(ROOT, name), tools.producer_params(ROOT, name))
+        script.configured(tools.maker(ROOT, name), tools.params_of(ROOT, tools.maker(ROOT, name)))
     assert script.configured(tool, tools.params_of(ROOT, tool)).name == tool.task
     assert tools.recordings_for(ROOT, tool) or tools.kind_of(ROOT, tool) == "made"
 
@@ -83,9 +83,8 @@ def test_every_tool_and_what_makes_its_inputs_is_planned_on_the_backend_asked_fo
 ) -> None:
     """On a host with a GPU, and without one if a backend runs there."""
     host = HardwareInfo(**HOST, gpus=cards)
-    used_by = {tools.maker(ROOT, name): tools.producer_params(ROOT, name) for name in tools.needed(ROOT, tool)}
-    for used, params in [(tool, tools.params_of(ROOT, tool)), *used_by.items()]:
-        task = script.configured(used, params)
+    for used in [tool, *(tools.maker(ROOT, name) for name in tools.needed(ROOT, tool))]:
+        task = script.configured(used, tools.params_of(ROOT, used))
         backends = [b for b in task.registry.backends(used.task) if used.backend in ("", b.name)]
         if not cards and not any("cpu" in b.devices for b in backends):
             with pytest.raises(NoDevice):
@@ -101,7 +100,7 @@ def test_a_tool_that_makes_an_input_reads_the_recordings_it_is_given(name: str) 
     used = tools.maker(ROOT, name)
     given = {tools.kind_of(ROOT, t) for t in TOOLS if name in tools.needed(ROOT, t)} - {"made"}
     host = HardwareInfo(**HOST, gpus=(CARD,))
-    placed = _placed(used, script.configured(used, tools.producer_params(ROOT, name)), host)
+    placed = _placed(used, script.configured(used, tools.params_of(ROOT, used)), host)
     types = tools.types_of(ToolId(used.task, placed.name, used.model))
     read = {types[port] for port, source in tools.producer_sources(ROOT, name).items() if source == tools.RECORDING}
     assert not read or all(("Video" in read) == (kind == "video") for kind in given)
@@ -240,20 +239,6 @@ def test_what_a_producer_gave_is_read_by_the_next_tool_and_the_next_run(
     assert (made["a"].status, made["a"].value, made["b"].status, made["b"].value) == ("ran", 7, "failed", None)
     assert producer.runs == 1
     assert script._without({"spans": "windows"}, {"windows": made}, GIVEN) == {"b": "signal.windows"}
-
-
-def test_a_producer_is_asked_for_what_its_dependents_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`audio.voice_features` gives tracks only when asked."""
-    asked: list[Any] = []
-
-    def prepare(_: str, tool: Any, __: object) -> None:  # noqa: ANN401 - a Tool
-        asked.append(tool.task)
-        raise script.NotTried("enough")
-
-    monkeypatch.setattr(script, "prepare", prepare)
-    with pytest.raises(script.NotTried, match="enough"):
-        script.produced(["tracks"], GIVEN, tmp_path)
-    assert asked[0].params.output == "track"
 
 
 def test_a_producer_that_breaks_on_everything_is_named_and_not_run_again(

@@ -9,7 +9,7 @@ heartbeat_s: 30
 unstated_licenses: [LicenseRef-none-stated]
 # The tasks that may be given a recording marked `child`, as they neither tell speakers apart nor describe one. A tool is
 # kept from it when it, or one that makes an input of it, is of another task. Every task tried on sound is in one list.
-for_children: [audio.align, audio.classify, audio.enhance, audio.redact, audio.scene_quality, audio.speech_to_text, audio.voice_features, labels.membership, metrics.resample_error, metrics.wer, signal.activity, signal.changes, signal.channels, signal.crop, signal.detect_peaks, signal.envelope, signal.filter, signal.impute, signal.qc, signal.regularize, signal.resample, signal.spans, signal.spectrum, signal.summarize, signal.synchronize, signal.windows, text.pii_spans]
+for_children: [audio.align, audio.classify, audio.enhance, audio.redact, audio.scene_quality, audio.speech_to_text, audio.voice_features, labels.membership, metrics.resample_error, metrics.wer, signal.activity, signal.channels, signal.crop, signal.detect_peaks, signal.envelope, signal.filter, signal.impute, signal.qc, signal.resample, signal.spans, signal.spectrum, signal.summarize, signal.synchronize, signal.windows, text.pii_spans]
 not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, audio.embeddings, audio.speaker_similarity, audio.turn_taking, audio.turn_taking_events, labels.floor_transfers, labels.overlaps, metrics.asr_agreement, metrics.der, metrics.interval_detection, signal.mask_by_label, text.dialogue_acts, text.disfluencies, text.turn_markers, text.turns]
 
 # The params of a backend, where those of its task's example do not fit it or the recordings.
@@ -54,7 +54,6 @@ producers:
   sound_scores: {task: audio.classify, output: scores}
   turn_taking: {task: audio.turn_taking, output: frames}
   backchannels: {task: audio.backchannels, output: backchannels}
-  tracks: {task: audio.voice_features, params: {output: track}, output: tracks}
   windows: {task: signal.windows, output: windows}
   video_windows: {task: signal.windows, backend: pyav, output: windows}
   filtered: {task: signal.filter, output: filtered}
@@ -82,7 +81,7 @@ types:
   list[Intervals]: turns
   TextSpans: text_scores
   Events: made
-  Recording: tracks
+  Recording: made
 ports:
   audio.speaker_similarity.right: clean_embedding
   audio.embedding_centre.centre: clean_embedding
@@ -102,7 +101,7 @@ ports:
   signal.merge_windows.elements: made
   signal.merge_windows.windows: made
   signal.summarize.measures: measures
-  signal.changes.measures: measures
+  signal.changes.measures: made
   signal.synchronize.other: recording
   signal.impute.gaps: gaps
   metrics.wer.hypothesis: other_transcript

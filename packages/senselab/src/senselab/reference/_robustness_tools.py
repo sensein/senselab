@@ -96,12 +96,6 @@ def params_of(root: Path, tool: ToolId) -> dict[str, Any]:
     return {**example(tool.task)["params"], **own}
 
 
-def producer_params(root: Path, producer: str) -> dict[str, Any]:
-    """Return the params the tool of `producer` is run with: those of its example, but for the producer's own."""
-    own = settings(root)["producers"][producer].get("params", {})
-    return {**params_of(root, maker(root, producer)), **own}
-
-
 def entry(tool: ToolId) -> CatalogueEntry | None:
     """Return the entry of the model of `tool`, or of the example of its task; None for a task without one."""
     wanted = tool.model or example(tool.task)["model"]
@@ -232,7 +226,7 @@ def _version(tool: ToolId) -> dict[str, Any]:
 def setting_digest(root: Path, tool: ToolId) -> str:
     """Return a digest of how `tool` is run: its params, the check's settings, and the tools that make its inputs."""
     made = {
-        name: (settings(root)["producers"][name], producer_params(root, name), _version(by))
+        name: (settings(root)["producers"][name], params_of(root, by), _version(by))
         for name in needed(root, tool)
         for by in [maker(root, name)]
     }

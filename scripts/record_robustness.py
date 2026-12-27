@@ -247,7 +247,7 @@ def _made(name: str, output: str, rows: Sequence[Record], ports: Mapping[str, st
         run_root=work / "producers" / "runs",
     )
     try:
-        ran, answers = prepare(name, _tool(maker, tools.producer_params(ROOT, name)), reading)()
+        ran, answers = prepare(name, _tool(maker, tools.params_of(ROOT, maker)), reading)()
     except (ApiError, OSError) as error:
         raise NotTried(f"{maker.task}, which makes {name}, could not start: {error}") from error
     if ran.refusal:
