@@ -1,6 +1,7 @@
 """FCPE as the pitch of `audio.voice_features`: its voicing, its f0 summary, and the f0 range it gives Praat."""
 
 import hashlib
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -243,7 +244,34 @@ def test_the_bundled_weights_are_checked_against_their_sha256(tmp_path: Path) ->
     pr.verify_weights(weights, hashlib.sha256(b"weights").hexdigest())
     with pytest.raises(ValueError, match="sha256"):
         pr.verify_weights(weights, hashlib.sha256(b"other").hexdigest())
-    assert len(pr.FCPE_WEIGHTS_SHA256) == 64 and int(pr.FCPE_WEIGHTS_SHA256, 16) >= 0
+
+
+@pytest.mark.logic
+def test_fcpe_checks_the_file_and_the_digest_its_companion_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is found beside the installed package; one of another digest is refused before the model is built."""
+    package = tmp_path / "torchfcpe"
+    package.mkdir()
+    (package / "w.pt").write_bytes(b"weights")
+    built: list[str] = []
+    library = SimpleNamespace(
+        __file__=str(package / "__init__.py"),
+        spawn_bundled_infer_model=lambda device: (
+            built.append(device)
+            or SimpleNamespace(get_mel_config=lambda: {"hop_size": 160}, get_model_sr=lambda: pr.EXPECTED_RATE)
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "torchfcpe", library)
+    companion = {"id": "torchfcpe==0/torchfcpe/w.pt", "identity": hashlib.sha256(b"other").hexdigest()}
+    with pytest.raises(ValueError, match=r"w\.pt has sha256"):
+        pr.TorchFcpe(companion)
+    assert built == []
+    pr.TorchFcpe({**companion, "identity": hashlib.sha256(b"weights").hexdigest()})
+    assert built == ["cpu"]
+    with pytest.raises(ValueError, match="praat loads its pitch from the pinned companion"):
+        pr.load({"device": "cpu"})
 
 
 @pytest.mark.logic

@@ -1,15 +1,14 @@
 """The companion models senselab's backends declare: catalogued, described, planned, and named nowhere in a worker."""
 
-import ast
-import importlib.util
 import re
-from collections.abc import Iterator
 from pathlib import Path
 
 import numpy
 import pytest
-from senselab._api.packaged import CATALOGUE
+from named_models_fixture import imported_files, named_models
+from senselab._api.packaged import CATALOGUE, env_lock
 from senselab.item_faults import init_companion
+from senselab.reference import _catalog, _site
 from senselab_core.kernel.declare import REGISTRY, BackendSpec
 from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.call import RunConfig, TaskCall
@@ -19,33 +18,58 @@ import senselab as sl
 
 BACKENDS = [b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)]
 WITH_COMPANIONS = [b for b in BACKENDS if b.companions]
-WEIGHTS = re.compile(r"(\S*\b)?[0-9a-f]{40}(\b\S*)?|\w+://\S+")
-"""What names weights in a source: a hub commit, alone or in a reference, or a URL."""
+COMMIT = "a" * 40
 
 
-def named_weights(source: str) -> set[str]:
-    """Return each string of `source` that is a commit, a reference at one or a URL, and nothing else."""
-    texts = (n.value for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Constant) and isinstance(n.value, str))
-    return {t for t in texts if WEIGHTS.fullmatch(t)}
+def _sources() -> dict[str, Path]:
+    """The modules that load models: each worker env's sources, and each host worker with the senselab it imports."""
+    placed = {module: Path(path) for b in BACKENDS for module, path in b.worker_sources.items()}
+    return {**imported_files({b.worker for b in BACKENDS if not b.worker_sources}, "senselab"), **placed}
 
 
-def _sources() -> Iterator[Path]:
-    for backend in BACKENDS:
-        if backend.worker_sources:
-            yield from map(Path, backend.worker_sources.values())
-        elif (found := importlib.util.find_spec(backend.worker)) is not None and found.origin is not None:
-            yield Path(found.origin)
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "line",
+    [
+        f'M = "{COMMIT}"',
+        f'M = ("role", "o/m@{COMMIT}")',
+        f'SHA = "{"b" * 64}"',
+        'raise ValueError("see https://example.org/w.pt for the file")',
+        'get("hf.co/o/w.pt")',
+        'snapshot_download("o/hidden")',
+        'hub.snapshot_download(repo_id="o/hidden")',
+        'AutoModel.from_pretrained(path, revision="main")',
+        'REPO = "o/hidden"\nAutoModel.from_pretrained(REPO)',
+        'def f():\n    ref: str = "v1"\n    AutoModel.from_pretrained(path, revision=ref)',
+    ],
+)
+def test_what_a_source_may_not_name(line: str) -> None:
+    """Pinned weights anywhere in a string, and a repo or a revision given to a loader, by name too."""
+    assert named_models(line)
+
+
+@pytest.mark.logic
+def test_what_a_source_may_name() -> None:
+    """Documentation, a repo no loader is given, a file of the model given and what init names."""
+    source = (
+        f'"""See https://example.org and {COMMIT}."""\nKIND = "audio/wav"\n'
+        'model = AutoModel.from_pretrained(str(root), revision=init["identity"], subfolder="unet")\n'
+        'hf_hub_download(init["id"], "weights.pt", revision=init["identity"])\n'
+    )
+    assert named_models(source) == set()
 
 
 @pytest.mark.contract
 def test_no_worker_names_the_weights_it_loads() -> None:
-    """A worker is given each model by its init, so what it loads is what its backend declares."""
-    commit, address = "a" * 40, "https://example.org/w.pt"
-    source = f'"""See {address}."""\nM = ("o/m", "{commit}", "o/m@{commit}")\nU = "{address}"\nD = "{"b" * 64}"\n'
-    assert named_weights(source) == {commit, f"o/m@{commit}", address}
-    sources = set(_sources())
-    assert sources
-    assert not {str(p): found for p in sources if (found := named_weights(p.read_text("utf-8")))}
+    """A worker is given each model by its init, so what it loads is what its backend declares.
+
+    It may hold the sha256 of a file of its call's model, which the catalogue holds too.
+    """
+    files = {digest for entry in CATALOGUE.entries for digest in entry.files.values()}
+    sources = _sources()
+    assert {"senselab.audio.tasks.voice_features.praat", "senselab.item_faults"} <= set(sources)
+    named = {module: named_models(path.read_text("utf-8")) - files for module, path in sources.items()}
+    assert not {module: found for module, found in named.items() if found}
 
 
 @pytest.mark.contract
@@ -56,9 +80,42 @@ def test_a_companion_is_an_entry_of_the_catalogue_at_the_commit_declared(backend
         assert CATALOGUE.entry(companion.model.id).ref == companion.model
     [described] = [b for b in sl.describe(backend.task)["backends"] if b["name"] == backend.name]
     assert described["companions"] == [
-        {"role": c.role, "model": str(c.model), "when": {n: list(v) for n, v in c.when.items()}}
+        {
+            "role": c.role,
+            "model": str(c.model),
+            "when": {n: list(v) for n, v in c.when.items()},
+            "license": CATALOGUE.entry(c.model.id).license.model_dump(mode="json"),
+        }
         for c in backend.companions
     ]
+
+
+@pytest.mark.contract
+def test_a_companion_in_a_package_is_of_the_version_the_env_locks() -> None:
+    """The version its reference names is the one its backend's env installs."""
+    packaged = [
+        (b, c.model.id.split("/")[0]) for b in WITH_COMPANIONS for c in b.companions if c.model.source == "package"
+    ]
+    assert packaged
+    for backend, requirement in packaged:
+        lock = env_lock(backend)
+        assert lock is not None and re.search(rf"^{re.escape(requirement)} ", lock.read_text("utf-8"), re.M)
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("backend", WITH_COMPANIONS, ids=lambda b: f"{b.task}/{b.name}")
+def test_a_task_page_lists_the_companions_and_counts_their_licenses(backend: BackendSpec) -> None:
+    """Commercial use is over the models a call names and those a backend loads by itself."""
+    entry = _catalog.task_entry(backend.task)
+    page = _site.task_page(entry)
+    row = next(line for line in page.splitlines() if line.startswith(f"| `{backend.name}`"))
+    uses = {m["license"]["commercial_use"] for m in entry["models"] if backend.name in m["backends"]}
+    for companion in backend.companions:
+        found = CATALOGUE.entry(companion.model.id).license
+        uses.add(found.commercial_use)
+        assert re.search(rf"\| `{re.escape(str(companion.model))}` \| {backend.name} \| .*{found.expression}", page)
+    assert row.rstrip(" |").endswith(", ".join(sorted(uses)))
+    assert "loads no model" not in page
 
 
 def _audio(channels: int) -> Audio:
@@ -67,18 +124,20 @@ def _audio(channels: int) -> Audio:
 
 @pytest.mark.contract
 def test_a_plan_names_the_companions_its_params_need() -> None:
-    """Qwen's aligner is a model of the plan when times are asked for, and MaAI's backchannel model when those are."""
+    """Qwen's aligner is a model of the plan when times are asked for; MaAI's worker loads its companions always."""
 
     def names(call: TaskCall) -> set[str]:
-        return {ref.id for ref in sl.plan(call).model_refs()}
+        return {m.ref.id for m in sl.plan(call).model_refs()}
 
     qwen = CATALOGUE.entry("Qwen/Qwen3-ASR-1.7B")
-    aligner, backchannel = "Qwen/Qwen3-ForcedAligner-0.6B", "maai-kyoto/vap_bc_en"
+    aligner = "Qwen/Qwen3-ForcedAligner-0.6B"
     timed = sl.audio.SpeechToText(str(qwen.ref), timestamps="word").call(_audio(1))
     untimed = sl.audio.SpeechToText(str(qwen.ref), timestamps="none").call(_audio(1))
     assert names(timed) == {qwen.id, aligner} and names(untimed) == {qwen.id}
-    assert backchannel in names(sl.audio.TurnTaking().call(_audio(2)))
-    assert backchannel not in names(sl.audio.TurnTaking(backchannel=False).call(_audio(2)))
+    asked, silent = (names(sl.audio.TurnTaking(**given).call(_audio(2))) for given in ({}, {"backchannel": False}))
+    assert "maai-kyoto/vap_bc_en" in asked and asked == silent
+    voice = sl.plan(sl.audio.VoiceFeatures().call(_audio(1))).model_refs()
+    assert [(m.role, m.backend, m.ref.source) for m in voice] == [("pitch", "praat", "package")]
 
 
 @pytest.mark.contract
@@ -86,7 +145,7 @@ def test_a_policy_refusing_a_companions_license_refuses_the_plan() -> None:
     """MaAI's own models are MIT; the encoder under them states no license, and that is what is refused."""
     stated = "LicenseRef-none-stated"
     call = sl.audio.TurnTaking().call(_audio(2))
-    with pytest.raises(LicenseRefused, match=f"librilight.*{stated}"):
+    with pytest.raises(LicenseRefused, match=f"'encoder', a companion model backend 'maai' .*librilight.*{stated}"):
         sl.plan(call, config=RunConfig(licenses=LicensePolicy(refuse=frozenset({stated}))))
 
 

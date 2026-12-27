@@ -76,11 +76,7 @@ class MaaiParams(BackendParams):
     env=Env.isolated("maai"),
     models=(MODEL_ID,),
     companions=(
-        Companion(
-            role=BACKCHANNEL_MODEL,
-            model="maai-kyoto/vap_bc_en@3ff203ce14de279045eb1b145a1dd24caa8f1c9d",
-            when={"backchannel": (True,)},
-        ),
+        Companion(role=BACKCHANNEL_MODEL, model="maai-kyoto/vap_bc_en@3ff203ce14de279045eb1b145a1dd24caa8f1c9d"),
         Companion(
             role=ENCODER,
             model="url:https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"

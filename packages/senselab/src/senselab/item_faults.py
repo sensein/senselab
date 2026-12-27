@@ -119,7 +119,7 @@ def init_companion(init: Mapping[str, Any], role: str, who: str) -> Mapping[str,
         ValueError: it names none for `role`, or one that is not pinned.
     """
     found = init.get("companions", {}).get(role)
-    pin = {"hf": COMMIT_HEX, "url": SHA256_HEX}.get(found["source"]) if found else None
+    pin = {"hf": COMMIT_HEX, "url": SHA256_HEX, "package": SHA256_HEX}.get(found["source"]) if found else None
     if not found or pin is None or not pin.fullmatch(str(found.get("identity"))):
         raise ValueError(f"{who} loads its {role} from the pinned companion init names, got {found!r}")
     return {"id": str(found["id"]), "identity": str(found["identity"])}

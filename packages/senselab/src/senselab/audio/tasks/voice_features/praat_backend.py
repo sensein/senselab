@@ -3,10 +3,11 @@
 from pathlib import Path
 
 from pydantic import Field, model_validator
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Fixed
 
 from senselab.audio.tasks.voice_features.declaration import voice_backend
-from senselab.audio.tasks.voice_features.praat import OFFERED, WORKER_MODULE
+from senselab.audio.tasks.voice_features.praat import OFFERED, PITCH_MODEL, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -87,7 +88,23 @@ _F0_STEP = Fixed(
 )
 
 
-@voice_backend("praat", "5", WORKER_MODULE, _WORKER_SOURCES, OFFERED, params=PraatParams, fixed=(_F0_STEP,))
+_FCPE = Companion(
+    role=PITCH_MODEL,
+    model="package:torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt"
+    "#sha256=b9aeaeb673436eeda50ceafd632aa681aa63417e52eae4207503d180c9b10015",
+)
+
+
+@voice_backend(
+    "praat",
+    "5",
+    WORKER_MODULE,
+    _WORKER_SOURCES,
+    OFFERED,
+    params=PraatParams,
+    fixed=(_F0_STEP,),
+    companions=(_FCPE,),
+)
 class Praat:
     """FCPE's f0 and Praat's intensity, harmonicity, spectral, formant, jitter and shimmer of mono 16 kHz audio.
 

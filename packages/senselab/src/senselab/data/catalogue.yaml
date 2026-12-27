@@ -197,6 +197,17 @@ entries:
     source: the README of https://github.com/facebookresearch/libri-light, which gives the MIT license to the code and states none for the weights
     verified: {date: 2026-12-27, how: manual}
     gated: false
+- id: torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt
+  revision: b9aeaeb673436eeda50ceafd632aa681aa63417e52eae4207503d180c9b10015
+  tasks: []
+  backends: []
+  stacks: [praat]
+  default_for: []
+  license:
+    expression: MIT
+    source: LICENSE and README of https://github.com/CNChTu/FCPE, which holds the weights as fcpe_c_v001.pt and names no training data for them
+    verified: {date: 2026-12-27, how: manual}
+    gated: false
 - id: nvidia/diar_sortformer_4spk-v1
   revision: 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996
   tasks: [audio.diarize]
