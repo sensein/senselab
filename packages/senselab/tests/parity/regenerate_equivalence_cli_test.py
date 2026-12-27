@@ -17,8 +17,9 @@ RUNNER = """
 import dataclasses, importlib, runpy, sys
 import senselab_core.runtime.call as call
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.testing.interpreter import source_tree_python
 
-host = EnvHandle(sys.executable, "3", "0" * 64, "0" * 64, None)
+host = EnvHandle(source_tree_python(), "3", "0" * 64, "0" * 64, None)
 declare = call.use_packaged
 
 
