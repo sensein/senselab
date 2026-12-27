@@ -69,3 +69,30 @@ def test_a_limit_that_is_not_a_positive_integer_is_refused(tmp_path: Path, value
         budget.load_budget(path)
     path.write_text(f"format: {budget.BUDGET_FORMAT}\nfile_max_bytes: 2000000\ndata_total_max_bytes: 2000000\n")
     assert budget.load_budget(path) == {"file_max_bytes": 2000000, "data_total_max_bytes": 2000000}
+
+
+RECORD = "packages/senselab/src/senselab/data/code_versions.json"
+
+
+def test_the_env_locks_and_the_code_version_record_are_not_counted() -> None:
+    """Neither limit applies to a file in the locks' folder or to the record itself."""
+    lock = "packages/senselab/src/senselab/data/env_locks/x.txt"
+    assert budget.check([_obj(path, budget.DATA_TOTAL_MAX_BYTES + 1) for path in (lock, RECORD)]) == []
+
+
+@pytest.mark.parametrize("neighbor", ["packages/senselab/src/senselab/data/other.json", RECORD + ".old", RECORD + "/x"])
+def test_a_neighbor_of_the_record_counts(neighbor: str) -> None:
+    """The record is exempt by its exact path: a file beside it, or one whose path starts with it, is refused."""
+    (message,) = budget.check([_obj(neighbor, budget.FILE_MAX_BYTES + 1)])
+    assert neighbor in message
+
+
+@pytest.mark.parametrize("value", ["", "packages/a/", "[]", "['']", "[packages/a/, '']", "[packages/a/, 3]"])
+def test_an_exemption_that_names_no_path_is_refused(tmp_path: Path, value: str) -> None:
+    """The exemptions are a list of paths; an empty entry would exempt every file."""
+    path = tmp_path / "budget.yaml"
+    path.write_text(f"exempt: {value}\n")
+    with pytest.raises(ValueError, match="exempt"):
+        budget.load_exempt(path)
+    path.write_text("exempt: [packages/a/, packages/b.json]\n")
+    assert budget.load_exempt(path) == ("packages/a/", "packages/b.json")

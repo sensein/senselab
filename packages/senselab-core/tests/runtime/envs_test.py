@@ -569,6 +569,9 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "nemo",
         "video-transformers",
         "vllm-video",
+        "opencv",
+        "mediapipe-face",
+        "pyfeat",
         "qwen-asr",
         "maai",
     }
