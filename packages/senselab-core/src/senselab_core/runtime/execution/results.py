@@ -6,7 +6,7 @@
 
 import functools
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -458,8 +458,12 @@ class JobReader:
                 if absent is not None and accepted and absent.cause_class == "content":
                     continue
                 made = f"{maker}{list(event.job.element)}.{port}"
-                found = (made,) if absent is None else (absent.source or made, absent.cause_class, absent.cause)
-                yield LeftOut(self.ids[row], split(edge.target)[1], *found, gone=value is None)
+                named = LeftOut(self.ids[row], split(edge.target)[1], made, gone=value is None)
+                if absent is not None:
+                    named = replace(
+                        named, source=absent.source or made, cause_class=absent.cause_class, cause=absent.cause
+                    )
+                yield named
 
     def _without(self, scope: _Scope) -> Iterator[LeftOut]:
         """Yield what each node that ran for the group `scope` is did without (`left_out`), in graph order."""
