@@ -11,7 +11,6 @@ import pytest
 from senselab._api.call import ApiError
 from senselab._api.describe import describe
 from senselab.signal.tasks import group_embeddings as ge
-from senselab.signal.tasks.embedding_checks import rows_of
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows
@@ -280,7 +279,7 @@ def test_a_group_shows_its_two_least_alike_members() -> None:
     assert held.label == ("P0",) * 8
     assert held.lowest_similarity[0] == pytest.approx(numpy.cos(numpy.radians(85)), abs=1e-6)
     assert "two members are less alike (0.09) than the first number of `band`" in str(held)
-    many = ge._units(*rows_of(_at(*[10] * ge.BLOCK, 0, 50), "embeddings"))
+    many = ge.unit_vectors(_at(*[10] * ge.BLOCK, 0, 50))
     assert ge._lowest(many) == pytest.approx(numpy.cos(numpy.radians(50)), abs=1e-6)
 
 

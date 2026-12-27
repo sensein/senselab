@@ -2,6 +2,7 @@
 
 import ast
 import gc
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -127,6 +128,22 @@ def test_a_state_holding_a_model_needs_its_modules_state_bytes() -> None:
     provider = SenselabHost()
     worker = provider.load({"host": {"module": STATELESS, "key": key, "model": None}}, None).worker
     assert isinstance(worker, host_worker.HostWorker) and worker.state_bytes() == 0
+
+
+@pytest.mark.parametrize("provider", ["SenselabHost", "SenselabWorker"])
+def test_a_load_registers_the_digests_a_job_is_checked_by(provider: str) -> None:
+    """In a pool worker's own process a load registers them, so an accepted `Absent` keeps its submitted digest."""
+    code = f"""
+import contextlib
+from senselab_core.runtime.execution import providers
+from senselab_core.vendor.pydra.engine.absent import Absent
+from senselab_core.vendor.pydra.utils.digest import digest
+with contextlib.suppress(ValueError):
+    providers.{provider}().load({{}}, None)
+print(digest(Absent("content:no-audio")))
+"""
+    ran = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True)
+    assert ran.stdout.startswith("senselab_content@1:")
 
 
 def test_one_state_serves_every_task_and_profile_on_one_backend_code_model_and_device() -> None:
