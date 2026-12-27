@@ -1155,7 +1155,9 @@ is exempt beside the env locks, since both grow with each backend and neither is
 
 **State: designed, not built.** The output of grouping embeddings of one space (`signal.group_embeddings`): one row per
 embedding in input order, with a `status` (`grouped`, `unsure`, `left_out`), a `label` exactly when it is grouped, a
-`reason` exactly when it is not, and its similarity to the best and second-best group.
+`reason` exactly when it is not, `similarity` and `second_similarity` (its mean cosine to the members of the two most
+similar groups, itself left out), and `nearest` and `second_nearest`, the labels of those groups. Only `label` assigns.
+The value also holds `space`, `same_from`, `different_below` and `may_be_one` (`first`, `second`, `similarity`).
 
 - `Intervals` does not fit: it needs a label on every row, so an unsure embedding would be counted as a person.
 - The value holds the space and the bands it was made with, since a similarity cannot be read without them, and the pairs
