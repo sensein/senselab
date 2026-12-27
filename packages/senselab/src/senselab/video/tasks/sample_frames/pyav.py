@@ -132,4 +132,4 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
         )
         return {"frames": wire}
 
-    return per_item(items, injected(params), sample)
+    return per_item(items, injected(params), sample, ("frames",))

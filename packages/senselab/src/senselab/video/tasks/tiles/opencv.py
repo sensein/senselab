@@ -224,4 +224,4 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             "layout": rows_wire(labels, spans, LAYOUT_COLUMNS, runs, clock, spacing),
         }
 
-    return per_item(items, injected(params), find)
+    return per_item(items, injected(params), find, ("tiles", "layout"))

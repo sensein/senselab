@@ -366,7 +366,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             found = each(state.frames, video, item["inputs"]["tiles"], sampling, tracks.visit)
         return {"faces": found.wire(COLUMNS, tracks.rows, video["anchor"]["clock_id"])}
 
-    results = per_item(items, injected(params), measure)
+    results = per_item(items, injected(params), measure, ("faces",))
     for result in results:
         if params["face"] == TRACKED and "outputs" in result and (note := several(BACKEND, result["outputs"]["faces"])):
             result["notes"] = note
