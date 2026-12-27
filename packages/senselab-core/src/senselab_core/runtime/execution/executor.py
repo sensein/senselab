@@ -167,7 +167,8 @@ class FaultRecord(Frozen):
 
     Only a content fault that is not a gap is charged against the item's retry budget; a resource or infrastructure
     fault re-places the job, and a gap fault, one the fallback table classified, is never charged. `load` is true for a
-    fault stated while a worker started, loaded or reloaded its model: it is the environment's, not an item's.
+    fault stated while the job's env was built, or while a worker started, loaded or reloaded its model: it is the
+    environment's, not an item's.
     `refusal` is true for a content fault a backend raised about its item, or senselab before it gave the item to one;
     no failure of the pool, of a worker or of an output is one.
     """
@@ -227,7 +228,7 @@ class FaultRecord(Frozen):
 
     @classmethod
     def from_pool(cls, fault: Mapping[str, Any], name: str) -> "FaultRecord":
-        """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`).
+        """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`, `phase`).
 
         A `policy` fault is content, or infrastructure when it is a gap. `name` is the type when the fault names none,
         a call that passed its time limit is `TIMED_OUT`, and a refusal has the reason `REFUSED_ITEM`.
@@ -241,6 +242,7 @@ class FaultRecord(Frozen):
                 "message": str(fault.get("message", "")),
                 "fault": kind or FaultClass.INFRASTRUCTURE.value,
                 "gap": gap,
+                "load": fault.get("phase") == "load",
                 "refusal": fault.get("reason") == REFUSED_ITEM,
             }
         )

@@ -1,0 +1,25 @@
+format: data-manifest@2.0
+name: ami-es2004a
+version: amicorpus-mirror-2026-12
+license:
+  expression: CC-BY-4.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://groups.inf.ed.ac.uk/ami/corpus/license.shtml
+  verified: {date: '2026-12-26', how: manual}
+terms: >-
+  Meeting ES2004a of the AMI Meeting Corpus, CC BY 4.0 with attribution: seventeen minutes of four people around a
+  table, from the first microphone of the array on the table (16 kHz, mono) and from the camera in a corner of the room
+  (352x288, 25 frames a second, no sound). Cite Carletta (2006), "Announcing the AMI Meeting Corpus". The server answers
+  503 at times.
+files:
+- path: ES2004a.Array1-01.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Array1-01.wav
+  sha256: 6936edac5d0904fc5c4ab175546c5cc5366601fdc1b1e5183a6ea2c10f05d150
+  size: 33579394
+- path: ES2004a.Corner.avi
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/video/ES2004a.Corner.avi
+  sha256: 543a25c1868ee97a36988f792edad9ae28c1d5d2a56120e3e83d7e5c7517453c
+  size: 43775950

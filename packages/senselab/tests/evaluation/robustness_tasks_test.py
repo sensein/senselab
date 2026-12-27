@@ -191,6 +191,48 @@ def test_a_worker_that_dies_has_failed_and_not_refused() -> None:
     assert [(i.status, i.fault_type) for i in result.items] == [("ran", None), ("failed", "JobCrashedWorker")]
 
 
+@pytest.mark.parametrize("do", ["full", "lost"])
+def test_a_fault_of_the_machine_is_no_answer_of_the_tool(do: str) -> None:
+    """A full disk and a lack of memory leave their recording untried."""
+    given = _recordings(a={"do": "say"}, b={"do": do})
+    result = check_robustness({"fickle": Fickle()}, given)
+    assert [(i.status, i.repeat) for i in result.items] == [("ran", "same"), ("blocked", None)]
+    assert "cannot run here" in str(result)
+
+
+def test_a_tool_that_does_not_start_is_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It was not given a recording."""
+    monkeypatch.setenv("FICKLE_START", "breaks")
+    result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}))
+    assert [i.status for i in result.items] == ["blocked"] and "no weights" in result.items[0].reason
+
+
+def test_a_tool_whose_environment_cannot_be_built_is_blocked() -> None:
+    """A host without the program that builds it says nothing of the tool."""
+
+    def unbuilt(*_: object) -> EnvHandle:
+        raise FileNotFoundError("no program builds environments here")
+
+    use_packaged(Packaged(Catalogue(entries=()), unbuilt, TOYS, mit_lock_records))
+    result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}, b={"do": "say"}))
+    assert [i.status for i in result.items] == ["blocked"] * 2
+    assert "no program builds environments" in result.items[0].reason
+
+
+def test_another_error_before_a_call_is_not_of_the_environment() -> None:
+    """Only the building of the environment and the start of the worker are."""
+
+    class Unreadable:
+        """An env that was built and cannot be described."""
+
+        def __getattr__(self, name: str) -> object:
+            raise ValueError(f"no {name}")
+
+    use_packaged(Packaged(Catalogue(entries=()), lambda *_: Unreadable(), TOYS, mit_lock_records))  # type: ignore[arg-type]
+    result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}), CheckSettings(repeat=False))
+    assert [(i.status, i.fault_type) for i in result.items] == [("failed", "ValueError")]
+
+
 def test_errors_on_the_first_recordings_keep_no_later_one_from_being_tried() -> None:
     """More errors than `end_after`, then recordings the tool takes: each has its own end."""
     given = _recordings(**{f"r{n}": {"do": "untyped" if n < 3 else "say", "n": n} for n in range(5)})
@@ -240,7 +282,7 @@ def test_the_check_gives_up_a_worker_sooner_only_on_this_host() -> None:
 
 
 def test_an_impossible_output_of_a_task_is_flagged() -> None:
-    """A time past the end, a value outside its unit's range and a missing value are each flagged by the types alone."""
+    """A time past the end, a value outside its unit's range are flagged by the types alone; a missing value is said."""
     given = _recordings(
         fine={"do": "say", "end_s": 2.01},
         late={"do": "say", "end_s": 3},
@@ -251,15 +293,19 @@ def test_an_impossible_output_of_a_task_is_flagged() -> None:
     assert {(f.recording, f.kind) for f in result.flags} == {
         ("late", "time_outside_recording"),
         ("sure", "value_outside_range"),
-        ("empty", "no_value"),
     }
+    assert [i.recording for i in result.items if "no row has a value of" in i.reason] == ["empty"]
+    assert {i.recording: i.missing for i in result.items if i.missing} == {"empty": ("sure",)} and not any(
+        i.empty for i in result.items
+    )
 
 
-def test_a_tool_this_host_cannot_run_is_refused_and_the_others_go_on() -> None:
+def test_a_tool_this_host_cannot_run_is_blocked_and_the_others_go_on() -> None:
     """Its reason is printed once, for the whole tool."""
     given = _recordings(a={"do": "say"}, b={"do": "say", "text": "elm"})
     result = check_robustness({"gpu": GpuFickle(), "cpu": Fickle()}, given, CheckSettings(repeat=False))
-    assert [i.status for i in result.items] == ["refused", "refused", "ran", "ran"]
+    assert [i.status for i in result.items] == ["blocked", "blocked", "ran", "ran"]
+    assert [t.device for t in result.tools] == [None, "cpu"]
     assert str(result).count("gpu cannot run here") == 1 and "cuda" in str(result)
 
 
