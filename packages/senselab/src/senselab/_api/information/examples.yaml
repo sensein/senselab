@@ -68,7 +68,6 @@ packaged_pipeline: |
   results = sl.run(batch, dataset)
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
 signal.group_embeddings: |
-  import numpy
   import senselab as sl
   from senselab_core.kernel.wire import from_wire_form
 
@@ -127,18 +126,14 @@ signal.group_embeddings: |
       print(family, groups)
       print(dict(zip(visits, groups.label, strict=True)))
 
-  # A `band` to start from: the similarities of pairs of recordings of people you know.
+  # Choose a `band`: group recordings of people you know, and take one at which no two people share a label.
   people = {"visit1": "parent", "visit2": "parent", "visit10": "child"}
   known = [visit for visit in people if visit in embeddings]
-  vectors = numpy.array([from_wire_form(embeddings[visit]).vector for visit in known])
-  vectors /= numpy.linalg.norm(vectors, axis=1, keepdims=True)
-  first, second = numpy.triu_indices(len(known), 1)
-  similarity = (vectors @ vectors.T)[first, second]
-  person = numpy.array([people[visit] for visit in known])
-  same = person[first] == person[second]
-  if same.any() and not same.all():  # it takes pairs of one person and pairs of two
-      low, high = sorted([numpy.quantile(similarity[same], 0.05), numpy.quantile(similarity[~same], 0.95)])
-      print(f"band=({low:.2f}, {high:.2f})")
+  for upper in (0.8, 0.7, 0.6, 0.5):
+      trial = sl.signal.GroupEmbeddings(band=(0.4, upper), min_group_fraction=0)
+      groups = trial([embeddings[visit] for visit in known]).outputs["groups"]
+      for visit, label, reason in zip(known, groups.label, groups.reason, strict=True):
+          print(upper, people[visit], visit, label or reason)
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile
