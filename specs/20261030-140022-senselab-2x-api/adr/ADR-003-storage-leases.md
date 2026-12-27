@@ -525,7 +525,10 @@ set in both packaged profiles, each with its derivation in config-derivations.md
 
 - **Local pools.** The coordinator marks a worker process it started on this host as ended once the process, its group and
   its providers' groups are gone, and `attribute_delay` has passed since. A claim whose worker is marked is taken over by
-  the usual rename, whatever its age. The delay is 0 on the laptop profile, or the one measured on its storage.
+  the usual rename, whatever its age. The delay is 0 on the laptop profile, or the one measured on its storage. The
+  measurement is made on one host, so a pool root shared by several computers needs `attribute_delay_s` 60.
+- **A closed pool marks nothing.** The claim of a worker that is killed because its pool closes is held until it is
+  `stale_after_s` old, so a pool reopened at the same root waits for it.
 - **Slurm pools keep the old rule.** Their workers are not the coordinator's processes: a claim is held until it is
   `stale_after_s` old, 300 s on the packaged profile, also when its job was killed. So is that of any worker on
   another host.
