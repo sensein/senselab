@@ -87,6 +87,8 @@ ABOUT: dict[str, About] = {
             "Arabic, Spanish, Vietnamese, Ukrainian, Hindi and Russian. Do not rely on `mms` for redaction in these "
             "languages. Giving each sentence as a segment of its own, with its span, helps; distrust words with a "
             "confidence near 0.",
+            "A word of `mms` lasts until the next one starts, in all languages, so a pause inside a segment measures "
+            "almost nothing. Do not measure pauses from the word ends of `mms`; the starts are not affected.",
             "In very quiet recordings the word times of `mms` still depend a little on the level.",
             "`pasketti-phonetic` returns the phones it hears, not the given text.",
         ),
