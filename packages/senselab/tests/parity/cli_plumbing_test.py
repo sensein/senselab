@@ -25,10 +25,18 @@ import senselab
 import senselab_core.runtime.fake_backend
 from senselab_core.runtime.call import packaged, use_packaged
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.testing.interpreter import source_tree_python
 
 real = packaged()
-host = EnvHandle(sys.executable, "3", "0" * 64, "0" * 64, None)
-use_packaged(dataclasses.replace(real, open_env=lambda b, p, d: host if b.name == "fake" else real.open_env(b, p, d)))
+host = EnvHandle(source_tree_python(), "3", "0" * 64, "0" * 64, None)
+
+
+def open_env(backend, profile, device):
+    env = host if backend.name == "fake" else real.open_env(backend, profile, device)
+    return dataclasses.replace(env, python=host.python) if env.python == sys.executable else env
+
+
+use_packaged(dataclasses.replace(real, open_env=open_env))
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """

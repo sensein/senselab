@@ -1,7 +1,6 @@
 """`check_robustness` with a tool that runs as a task on the pool."""
 
 import platform
-import sys
 import time
 from collections import Counter
 from collections.abc import Iterator
@@ -20,6 +19,7 @@ from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
@@ -97,7 +97,7 @@ class Read(Fickle):
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
-    return EnvHandle(sys.executable, platform.python_version(), "1" * 64, "2" * 64, None)
+    return EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
 
 
 @pytest.fixture(autouse=True)
