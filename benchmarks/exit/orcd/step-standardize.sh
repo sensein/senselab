@@ -18,20 +18,11 @@
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 TIER="${TIER:?TIER is not set: cpu or gpu}"
 source "$SCRIPTS_DIR/lib.sh"
-PIXI_VERSION="${PIXI_VERSION:-0.49.0}"
-PIXI_SHA256="${PIXI_SHA256:-a9ca484f187a006f1ac850bea1ce465dd0941c73a8b9f0458787a5557e665a2c}"
 MARK_1X="${MARK_1X:-4e2a823766190d43a848b0b79f74aea76cc9efc4}"
 export SYNC_ARGS="${SYNC_ARGS:---locked --group dev --group benchmarks --group test}"
 orcd_setup standardize "" local
 export SENSELAB_CACHE="$WORK/cache"
-PIXI_DIR="$WORK/pixi"
-mkdir -p "$PIXI_DIR"
-uv run --no-sync python -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
-  "https://github.com/prefix-dev/pixi/releases/download/v$PIXI_VERSION/pixi-x86_64-unknown-linux-musl.tar.gz" "$PIXI_DIR/pixi.tgz"
-echo "$PIXI_SHA256  $PIXI_DIR/pixi.tgz" | sha256sum -c -
-tar -xzf "$PIXI_DIR/pixi.tgz" -C "$PIXI_DIR"
-export PATH="$PIXI_DIR:$PATH" PIXI_CACHE_DIR="$WORK_ROOT/pixi-cache"
-pixi --version | tee "$OUT/pixi.txt"
+orcd_pixi
 LOCKS="packages/senselab/src/senselab/data/env_locks"
 mkdir -p "$WORK/ffmpeg-env"
 cp "$LOCKS/ffmpeg.pixi.toml" "$WORK/ffmpeg-env/pixi.toml"

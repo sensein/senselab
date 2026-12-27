@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 from senselab_worker.canonical import jcs_dumps
 from senselab_worker.digest import COMMIT_HEX
@@ -398,10 +399,24 @@ def get_cached_commit_hash(repo_id: str, revision: str = "main", *, cache_dir: O
 
 
 def hub_commit(repo_id: str, ref: str, token: Optional[str]) -> object:
-    """Return the commit SHA the Hub's `model_info` reports for `repo_id@ref`."""
-    from huggingface_hub import HfApi  # noqa: PLC0415 - keeps the Hub client out of import
+    """Return the commit SHA the Hub reports for `repo_id@ref`, asked with `token`, else the user's.
 
-    return HfApi(token=token).model_info(repo_id=repo_id, revision=ref).sha
+    The request carries no header of `HfApi`, which asks the Hub for its list of agents to write one.
+    """
+    from huggingface_hub import constants, get_session, get_token  # noqa: PLC0415 - keeps the Hub client out of import
+    from huggingface_hub.utils import (  # type: ignore[attr-defined]  # noqa: PLC0415 - as above; both documented there
+        hf_raise_for_status,
+        validate_repo_id,
+    )
+
+    validate_repo_id(repo_id)
+    sent = token or (None if constants.HF_HUB_DISABLE_IMPLICIT_TOKEN else get_token())
+    reply = get_session().get(
+        f"{constants.ENDPOINT}/api/models/{repo_id}/revision/{quote(ref, safe='')}",
+        headers={"authorization": f"Bearer {sent}"} if sent else {},
+    )
+    hf_raise_for_status(reply)
+    return reply.json().get("sha")
 
 
 @dataclass(frozen=True)

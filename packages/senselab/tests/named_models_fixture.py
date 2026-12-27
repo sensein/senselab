@@ -18,6 +18,7 @@ LOADERS = frozenset(
         "hf_hub_url",
         "cached_file",
         "pipeline",
+        "create_model",
         "load_url",
         "load_state_dict_from_url",
         "download_url_to_file",
@@ -38,7 +39,11 @@ def _strings(node: ast.AST) -> Iterator[ast.Constant]:
 
 
 def _loader(call: ast.Call) -> bool:
-    return getattr(call.func, "attr", getattr(call.func, "id", None)) in LOADERS
+    return ast.unparse(call.func).endswith("hub.load") or _called(call) in LOADERS
+
+
+def _called(call: ast.Call) -> str | None:
+    return getattr(call.func, "attr", getattr(call.func, "id", None))
 
 
 def named_models(source: str) -> set[str]:
@@ -59,7 +64,9 @@ def named_models(source: str) -> set[str]:
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call) and _loader(n)):
         for name, value in [(None, a) for a in call.args] + [(k.arg, k.value) for k in call.keywords]:
             text = value.value if isinstance(value, ast.Constant) else given.get(getattr(value, "id", ""))
-            if isinstance(text, str) and (name == "revision" or REPO.fullmatch(text)):
+            if isinstance(text, str) and (
+                name == "revision" or REPO.fullmatch(text) or _called(call) == "create_model"
+            ):
                 found.add(text)
     return found
 

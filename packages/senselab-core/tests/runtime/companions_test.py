@@ -1,5 +1,6 @@
 """What reads a backend's companions: a worker's init, a plan and its licenses, a result's record and its lineage."""
 
+import dataclasses
 import platform
 from collections.abc import Iterator
 from datetime import datetime, timezone
@@ -152,6 +153,15 @@ def test_a_plan_names_the_companions_its_calls_run_with_their_licenses() -> None
     ]
     assert [m.role for m in plain.model_refs()] == [None, "encoder"]
     assert {(m.node, m.task, m.backend) for m in timed.model_refs()} == {(CALL_NODE, TASK.name, "b")}
+
+
+def test_a_placement_written_before_companions_were_recorded_says_so() -> None:
+    """A list of its models would leave out those it does not know of."""
+    made = _plan()
+    nodes = {n: p.model_copy(update={"companions": None}) for n, p in made.placement.nodes.items()}
+    older = dataclasses.replace(made, placement=made.placement.model_copy(update={"nodes": nodes}))
+    with pytest.raises(ValueError, match="companion models not recorded"):
+        older.model_refs()
 
 
 def _with(*companions: Companion) -> None:
