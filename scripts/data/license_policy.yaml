@@ -53,6 +53,9 @@ distributions:
   env-lock/vllm-video:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
+  env-lock/vllm-glimmer:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
+    allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
   env-lock/praat:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
   env-lock/opensmile:
@@ -112,6 +115,7 @@ manual:
 - {package: quack-kernels, expression: Apache-2.0, source: quack_kernels 0.6.5 wheel licenses/LICENSE, verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: nvtx, expression: Apache-2.0 WITH LLVM-exception, source: nvtx 0.2.15 wheel METADATA License-Expression, verified: {date: '2026-11-01', how: manual}, reason: The PyPI release JSON omits the wheel's License-Expression; the wheel METADATA carries it.}
 - {package: supervisor, expression: LicenseRef-repoze-bsd-derived, source: supervisor 4.3.0 wheel LICENSES.txt (License field BSD-derived), verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
+- {package: vllm, expression: Apache-2.0, source: vllm 0.36.0rc1.dev463+gdb427dc2d wheel METADATA License-Expression, verified: {date: '2026-12-27', how: manual}, reason: A development wheel that PyPI does not hold.}
 - {package: tiktoken, expression: MIT, source: 'tiktoken 0.14.0 License field text: MIT License, Copyright (c) 2022 OpenAI', verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: tokenspeed-mla, expression: MIT, source: 'tokenspeed-mla 0.1.8 License field text: MIT License, Copyright (c) 2026 LightSeek Foundation', verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: instanttensor, expression: Apache-2.0, source: 'instanttensor 0.2.1 License field text: Apache License Version 2.0', verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}

@@ -358,6 +358,7 @@ ENV_IMPORTS = {
     "qwen-asr": ("isolated", ["torch", "qwen_asr"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),
     "video-transformers": ("isolated", ["torch", "torchvision", "transformers", "av"]),
+    "vllm-glimmer": ("isolated", ["vllm", "av"]),
     "vllm-server": ("server", ["vllm"]),
     "vllm-video": ("isolated", ["vllm", "av"]),
     "yamnet": ("isolated", ["tensorflow", "huggingface_hub"]),
