@@ -10,6 +10,7 @@ from senselab.audio.tasks.embedding_centring import mean as mean_worker
 from senselab.audio.tasks.speaker_enrollment import centroid as enrol_worker
 from senselab.audio.tasks.speaker_similarity import similarity as similarity_worker
 from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.embedding_space import embedding_purpose
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -128,6 +129,25 @@ def _enrolment_error(embeddings: list[Embedding]) -> Any:  # noqa: ANN401 - the 
     inputs = {"embeddings": [wire_form(e) for e in embeddings]}
     [result] = enrol_worker.handle(None, [{"id": "a", "inputs": inputs}], {"backend_params": {}})
     return result.get("error")
+
+
+@pytest.mark.logic
+def test_what_a_speaker_embedding_is_made_for_is_read_from_every_embedding_made_of_it() -> None:
+    """The mean, the enrolment and a centred vector of speaker embeddings keep a space that says they tell people apart.
+
+    So the packaged declarations mark both inputs of a similarity.
+    """
+    pool = _pool()
+    mean = _mean(list(pool))
+    [enrolled] = enrol_worker.handle(
+        None, [{"id": "a", "inputs": {"embeddings": [wire_form(_embedding(v)) for v in pool]}}], {"backend_params": {}}
+    )
+    enrolment = from_wire_form(enrolled["outputs"]["embedding"])
+    assert isinstance(enrolment, Embedding)
+    made = {"raw": _embedding(pool[0]), "mean": mean, "enrolment": enrolment, "centred": _centred(pool[0], mean)}
+    assert {k: embedding_purpose(e.space, REGISTRY) for k, e in made.items()} == dict.fromkeys(
+        made, "tells-people-apart"
+    )
 
 
 @pytest.mark.logic

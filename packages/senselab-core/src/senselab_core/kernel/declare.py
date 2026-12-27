@@ -27,12 +27,12 @@ from pydantic.fields import FieldInfo
 from pydantic.json_schema import GenerateJsonSchema
 from senselab_worker.faults import ContentFault
 
-import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
 from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
+from senselab_core.kernel.embedding_purposes import EmbeddingPurpose, check_purpose
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.identity import (
     SLICE_PART,
@@ -638,7 +638,7 @@ class BackendSpec(Frozen):
     must have for it to run (`None` where it declares none), unless its params need another
     (`BackendParams.needed_device_memory`): placement refuses a host none of whose cards has that much.
     `launch_variables` are environment variables its worker's process is started with, over the profile's
-    (`launch.worker_variables`), and so enter the worker's launch digest.
+    (`launch.worker_variables`), and so enter the worker's launch digest. `embedding_purpose`: see `embedding_purposes`.
     """
 
     task: NonEmptyStr
@@ -668,6 +668,7 @@ class BackendSpec(Frozen):
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
     device_memory_bytes: int | None = Field(default=None, gt=0)
+    embedding_purpose: EmbeddingPurpose = "not-known"
 
     @field_validator("launch_variables")
     @classmethod
@@ -809,9 +810,8 @@ class Registry:
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
-        _check_supports(spec, self._tasks[spec.task])
-        _check_offers(spec, self._tasks[spec.task])
-        _check_input_types(spec, self._tasks[spec.task])
+        for check in (_check_supports, _check_offers, _check_input_types, check_purpose):
+            check(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
                 f"backend {spec.name!r} of task {spec.task!r} is already declared", backends[spec.name]

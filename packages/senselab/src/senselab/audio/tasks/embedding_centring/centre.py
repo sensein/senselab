@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy
 from senselab_core.kernel.declare import TaskParams
+from senselab_core.kernel.embedding_space import centred_space
 from senselab_core.kernel.results import Embedding
 from senselab_worker.digest import npy_digest
 from senselab_worker.faults import ContentFault
@@ -51,7 +52,7 @@ def centred(embedding: Embedding, centre: Embedding) -> Embedding:
     scale = max(numpy.linalg.norm(values), numpy.linalg.norm(centre.vector))
     if numpy.linalg.norm(moved) <= ROUNDING * scale:
         raise ContentFault("the embedding is the centre, so it has no direction from the centre")
-    return Embedding(vector=moved, space=f"{space}-centred@{npy_digest(DIGEST_TAG, centre_values)}")
+    return Embedding(vector=moved, space=centred_space(space, npy_digest(DIGEST_TAG, centre_values)))
 
 
 def _work(inputs: Mapping[str, Any], params: TaskParams) -> dict[str, Any]:
