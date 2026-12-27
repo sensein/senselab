@@ -8,7 +8,8 @@ companion models; and with the same where nothing outside the computer can be re
 these is a failure: a weights file that no declaration names, opened or fetched, also when it is deleted after; a repo
 fetched beside those declared; a declared model of which nothing is opened; an example the backend refuses. A weights
 file that the run without a network makes too, as an unpacked or converted model, is `made` and no failure. The other
-large files that are opened are listed once at the end, with their size and backends, for a person to read. The item
+large files that are opened are listed once at the end, with their size and backends, for a person to read, who then adds
+what each is to `READ`: the next run lists it no more, and fails one that is a model and that no backend declares. The item
 runs with the example's params, and again with those that turn a companion on; other params are not covered.
 
 Linux with `unshare` and `strace`. A backend that needs a GPU is skipped, and named, where there is none. Exits 1 when a
@@ -50,11 +51,36 @@ PACKAGES = frozenset({"site-packages", "dist-packages"})
 """The directories packages are installed in, where a `.pth` file is a list of paths."""
 ARRAYS = "senselab-arrays-"
 """The start of the name of a temporary directory senselab hands arrays to a worker in."""
-DATA = {
-    "4f9eb51f361fd7d7d22d342dec7bb98178a21aa9c944507f25898b8ca213e54d": "scikit-image, morphology/ball_decompositions.npy: structuring elements",
-    "769739e7b3d8c7061993682cdf45a0c048940952fb78e31b172d830f7e78e7ee": "scikit-image, morphology/disk_decompositions.npy: structuring elements",
+MODEL = "model"
+"""What `READ` says of a file that is a model, which a backend must declare."""
+READ = {
+    "4f9eb51f361fd7d7d22d342dec7bb98178a21aa9c944507f25898b8ca213e54d": (
+        "scikit-image, morphology/ball_decompositions.npy",
+        "structuring elements",
+    ),
+    "769739e7b3d8c7061993682cdf45a0c048940952fb78e31b172d830f7e78e7ee": (
+        "scikit-image, morphology/disk_decompositions.npy",
+        "structuring elements",
+    ),
+    "968ac9e6c7a53051ef24d8561673dd31de81b2feb9b5bff01b1d3b6b2473113c": ("nagisa, data/nagisa_v001.dict", "word list"),
+    "cc157a9ab78f92bf11ed98a69b285768d6627cf5cd57a581e6c06693effce37d": (
+        "qwen-asr, inference/assets/korean_dict_jieba.dict",
+        "word list",
+    ),
+    "7cd25c3ceec031ef84fe84fc7e3702e09db08aa853eff5cd5a27556b240fd429": (
+        "iso639-lang, data/iso-639.json",
+        "language codes",
+    ),
+    "d13599b358f9fba8b70b56ded1715177b89c19b87c8043d33a4a5b564b58a90c": (
+        "iso639-lang, data/iso-639_deprecated.json",
+        "language codes",
+    ),
+    "0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0": (
+        "opencv-python-headless, data/haarcascade_frontalface_default.xml",
+        MODEL,
+    ),
 }
-"""The files with a suffix of `WEIGHTS` that were read and are no model, by sha256."""
+"""The files a person read, by sha256: the package and path, and what each is. A file with another digest is new."""
 CACHE_VARIABLES = frozenset(
     "HF_ASSETS_CACHE HF_HUB_CACHE HF_MODULES_CACHE HF_XET_CACHE HUGGINGFACE_HUB_CACHE TORCH_HOME TRANSFORMERS_CACHE "
     "XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME".split()
@@ -66,7 +92,8 @@ NOT_COVERED = (
     "Each case ran one example item with the params it names; what other params load is not covered. "
     "A backend that declares no model of its own ran the default model of its task; a model of a user's is not covered. "
     f"A file under {LARGE_BYTES} bytes is seen only with a suffix weights have. A file fetched online under the name of "
-    "one that is unpacked or converted offline too is taken for that one."
+    "one that is unpacked or converted offline too is taken for that one. Weights compiled into a library or written in "
+    "its code are not seen."
 )
 ASKED = re.compile(r'"([^"]*)"')
 """The path a call asks for, which the line of a call resumed after another does not hold."""
@@ -140,7 +167,8 @@ def judged(files: Mapping[Path, str], refs: Sequence[ModelRef], home: Path) -> d
     """Return what `files`, opened by a run with the new home `home`, are beside the models `refs`.
 
     `undeclared` are the weights files that no model holds, there or gone since, `not_opened` the models none of the
-    files is of, `made` the weights files under `home`, and `large` the sizes of the other large files.
+    files is of, `made` the weights files under `home`, and `large` the sizes of the other large files that nobody read.
+    A file somebody read and found to be a model (`READ`) is a weights file, whatever its suffix.
     """
     held = {path: ref for ref in refs for path in _files(ref, home / "hf")}
     digests = {ref.ref: ref for ref in refs if ref.source == "package"}
@@ -150,13 +178,13 @@ def judged(files: Mapping[Path, str], refs: Sequence[ModelRef], home: Path) -> d
         holder = held.get(path)
         if holder is None and suffix and path.is_relative_to(home.resolve()):
             made.append(_under(path, home))
-        elif holder is None and suffix:
+        elif holder is None and (suffix or _large(path)):
             digest = _sha256(path)
-            holder = digests.get(digest)
-            if holder is None and digest not in DATA:
+            holder, verdict = digests.get(digest), READ.get(digest, ("", ""))[1]
+            if holder is None and (verdict == MODEL or (suffix and not verdict)):
                 undeclared.append(str(path) if path.is_file() else f"{path} (deleted since)")
-        elif holder is None and (size := _large(path)):
-            large[_under(path, home)] = size
+            elif holder is None and not verdict:
+                large[_under(path, home)] = _large(path)
         if holder is not None:
             seen.add(holder)
     idle = [str(ref) for ref in refs if ref not in seen]
