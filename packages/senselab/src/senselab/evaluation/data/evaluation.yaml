@@ -52,3 +52,5 @@ band:
   min_recordings: 2
   # The most people printed one by one; the others are counted.
   max_rows: 10
+  # The most recordings to listen to, copies and names printed in one list; the others are counted.
+  max_listed: 5

@@ -1,6 +1,6 @@
 """Evaluate tools on your own data: compare and check them, check a split, score classifiers, choose a band."""
 
-from senselab.evaluation.bands import BandChoice, KnownPerson, choose_band
+from senselab.evaluation.bands import BandChoice, KnownPerson, ToCheck, choose_band
 from senselab.evaluation.classification import ClassificationReport, LabelScore, Score, classification_report
 from senselab.evaluation.comparison import ONE_RECORDING_EACH, CompareSettings, compare
 from senselab.evaluation.conditions import Condition, PictureRecipe, SoundRecipe, conditions
@@ -29,6 +29,7 @@ __all__ = [
     "SplitViolation",
     "Splits",
     "Table",
+    "ToCheck",
     "Tool",
     "check_robustness",
     "choose_band",

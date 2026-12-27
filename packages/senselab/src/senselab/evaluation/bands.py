@@ -1,6 +1,7 @@
 """The `band` of `signal.group_embeddings`, suggested from embeddings of people one knows."""
 
 import math
+import textwrap
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, fields
 from typing import Any
@@ -10,7 +11,7 @@ from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.results import Embedding
 
 from senselab.evaluation._codes import codes
-from senselab.evaluation._output import bullets, data_frame, plain, text_table
+from senselab.evaluation._output import WIDTH, bullets, data_frame, plain, text_table
 from senselab.evaluation.resampling import DEFAULTS as SETTINGS
 from senselab.evaluation.scoring import kernel_value
 from senselab.evaluation.table import as_name, ordered
@@ -24,9 +25,17 @@ from senselab.signal.tasks.group_embeddings import (
 )
 
 DEFAULTS: Mapping[str, Any] = SETTINGS["band"]
+NO_RECORDINGS = (
+    "No recordings= was given, so each embedding counts as a recording of its own. If several are from one recording, "
+    "give it: otherwise the band is too strict, and one person ends up in several groups."
+)
 MOST = GroupEmbeddingsParams.model_fields["max_clustered"].default
 """The most embeddings taken: as many as the grouping clusters with one another by default."""
-RELATIVES = "People more alike than these two may be merged. Include relatives if you study families."
+RELATIVES = (
+    "People more alike than these two may be merged: this says nothing about them. Include relatives if you study "
+    "families. With only strangers known, families were merged in 26.7 % of simulated runs."
+)
+"""What a reader who knows only strangers must not miss; the runs are under `band` in the derivations."""
 
 
 @dataclass(frozen=True)
@@ -49,16 +58,41 @@ class KnownPerson:
 
 
 @dataclass(frozen=True)
-class BandChoice:
-    """What `choose_band` found: print it, or take `to_dict()` or `to_frame("people")`.
+class ToCheck:
+    """A recording to listen to, and mean cosine similarities.
 
     Attributes:
-        band: The two similarities to give `signal.group_embeddings`, None when these people overlap.
+        person: The person it is filed under.
+        recording: Its name in `recordings`, or the key of its embedding without them.
+        own: How alike it is to the other recordings of that person, None if there are none.
+        like: The other person whom it is the most like.
+        similarity: How alike it is to that person's recordings.
+        embedding: The key of its embedding that is the most like that person.
+    """
+
+    person: str
+    recording: str
+    own: float | None
+    like: str
+    similarity: float
+    embedding: str
+
+
+@dataclass(frozen=True)
+class BandChoice:
+    """What `choose_band` found: print it, or take `to_dict()`, `to_frame("people")` or `to_frame("to_check")`.
+
+    Attributes:
+        band: The two similarities to give `signal.group_embeddings`, None when these people overlap, or are so alike
+            that no second number under 1 is `margin` above `joined`.
         most_alike: The two known people whom the grouping joins first.
         joined: The highest similarity at which it joins them. A second number of `band` above it keeps all known
             people apart, one at or below it does not.
         held: The mean similarity to the other recordings of their own person that 95 % of the embeddings reach.
         overlap: The share of the embeddings that are no more like their own person than `joined`.
+        to_check: The recordings more like another person than like the other recordings of their own, the clearest
+            first: a name may be wrong, or these people are too alike. If there are none and no band either, the two
+            recordings with the most alike embeddings of the two most alike people.
         people: Each known person.
         embeddings: How many embeddings were given.
         same_recording: Pairs of embeddings of one person that were left out of `held`, being of one recording.
@@ -72,6 +106,7 @@ class BandChoice:
     joined: float
     held: float
     overlap: float
+    to_check: tuple[ToCheck, ...]
     people: Mapping[str, KnownPerson]
     embeddings: int
     same_recording: int
@@ -85,11 +120,18 @@ class BandChoice:
         if self.band is not None:
             return None
         first, second = self.most_alike
+        joined = f"{first} and {second} are joined at {self.joined:.3f}"
+        why = (
+            f"These people overlap: {joined}, and {self.overlap:.0%} of the embeddings are no more than that like "
+            "their own person."
+            if self.held <= self.joined
+            else f"There is no room for a band: {joined}, and no number under 1 is {self.margin} above that."
+        )
         return (
-            f"These people overlap: {first} and {second} are joined at {self.joined:.3f}, and {self.overlap:.0%} of "
-            f"the embeddings are no more than that like their own person. Add recordings of {first} and {second}, "
-            "listen to them, or group these people by hand. You can also give a `band` yourself, knowing that these "
-            "two may be merged."
+            f"{why} First check that the recordings to listen to are filed under the right person: one wrong name or "
+            f"one odd turn is enough. Then add recordings of {first} and {second}, or group these people by hand. You "
+            "can also give a `band` yourself, knowing that these two may be merged: this rule finds none in about a "
+            "third of the simulated cases where one could work."
         )
 
     @property
@@ -103,39 +145,75 @@ class BandChoice:
         return found | {"reason": self.reason, "notes": list(self.notes)}
 
     def to_frame(self, name: str) -> Any:  # noqa: ANN401 - a pandas data frame
-        """Return the table `people` as a data frame, with a row per person.
+        """Return the table `people`, a row per person, or `to_check`, a row per recording, as a data frame.
 
         Raises:
             ValueError: `name` is another.
             MissingExtra: pandas is not installed.
         """
-        columns = ("person", *(f.name for f in fields(KnownPerson)))
-        return data_frame(
-            name, {"people": (columns, ({"person": person} | plain(row) for person, row in self.people.items()))}
-        )
+        people = ({"person": person} | plain(row) for person, row in self.people.items())
+        tables = {
+            "people": (("person", *(f.name for f in fields(KnownPerson))), people),
+            "to_check": (tuple(f.name for f in fields(ToCheck)), map(plain, self.to_check)),
+        }
+        return data_frame(name, tables)
+
+    def _shown_people(self) -> list[tuple[str, KnownPerson]]:
+        """Return at most `max_rows` people: the two most alike, the one of the lowest `own`, and the closest."""
+        rows = sorted(self.people.items(), key=lambda item: -item[1].nearest_similarity)
+        lowest = min(rows, key=lambda item: math.inf if item[1].own is None else item[1].own)[0]
+        first = {*self.most_alike, lowest}
+        kept = {name for name, _ in sorted(rows, key=lambda item: item[0] not in first)[: DEFAULTS["max_rows"]]}
+        return [item for item in rows if item[0] in kept]
 
     def __str__(self) -> str:
-        """Return the band or that there is none, the two most alike people, the people as a table, and the notes."""
+        """Return the band or that there is none, who is most alike, what to listen to, the people, and the notes."""
         first, second = self.most_alike
         band = "no band" if self.band is None else f"band=({self.band[0]:.3f}, {self.band[1]:.3f})"
-        rows = sorted(self.people.items(), key=lambda item: -item[1].nearest_similarity)
-        shown = [
-            (person, _shown(row.own), row.nearest, _shown(row.nearest_similarity))
-            for person, row in rows[: DEFAULTS["max_rows"]]
-        ]
-        more = len(rows) - len(shown)
-        recordings = f" in {sum(row.recordings for _, row in rows)} recordings" if self.recordings_given else ""
+        rows = self._shown_people()
+        table = [(name, _shown(row.own), row.nearest, _shown(row.nearest_similarity)) for name, row in rows]
+        more = len(self.people) - len(rows)
+        within = (
+            f" in {sum(row.recordings for row in self.people.values())} recordings" if self.recordings_given else ""
+        )
         parts = [
-            f"{band}, from {self.embeddings} embeddings of {len(rows)} people{recordings}",
-            f"The most alike are {first} and {second}: the grouping joins them at similarities up to {self.joined:.3f}."
-            f"\n{RELATIVES}",
-            f"{DEFAULTS['held_share']:.0%} of the embeddings are at least {self.held:.3f} like their own person, on "
-            "average over that person's other recordings.",
+            f"{band}, from {self.embeddings} embeddings of {len(self.people)} people{within}"
+            + ("" if self.recordings_given else f"\n{_paragraph(NO_RECORDINGS)}"),
+            _paragraph(
+                f"The most alike are {first} and {second}: the grouping joins them when the second number of `band` is "
+                f"{self.joined:.3f} or lower. {RELATIVES}"
+            ),
+            _paragraph(
+                f"{DEFAULTS['held_share']:.0%} of the embeddings are at least {self.held:.3f} like their own person, "
+                f"on average over that person's other {'recordings' if self.recordings_given else 'embeddings'}."
+            ),
             bullets("Why there is no band", [self.reason] if self.reason else []),
-            text_table(("person", "own", "nearest", "similarity"), shown) + (f"\nand {more} more" if more else ""),
+            bullets("Listen to these: a name may be wrong, or these people are too alike", _some(self._listed())),
+            text_table(("person", "own", "nearest", "similarity"), table)
+            + (f'\nand {more} more, all in `to_frame("people")`' if more else ""),
             bullets("Notes", self.notes),
         ]
         return "\n\n".join(part for part in parts if part)
+
+    def _listed(self) -> list[str]:
+        others = "recordings" if self.recordings_given else "embeddings"
+        return [
+            f"{row.recording} of {row.person}: "
+            + (f"no other {others} of theirs" if row.own is None else f"{row.own:.3f} like their other {others}")
+            + f", {row.similarity:.3f} like {row.like}"
+            + (f", the most in {row.embedding}" if self.recordings_given and row.embedding != row.recording else "")
+            for row in self.to_check
+        ]
+
+
+def _paragraph(text: str) -> str:
+    return textwrap.fill(text, WIDTH, break_on_hyphens=False, break_long_words=False)
+
+
+def _some(found: Sequence[str]) -> list[str]:
+    """Return the first `max_listed` of `found` and how many more there are."""
+    most = DEFAULTS["max_listed"]
+    return [*found[:most], *([f"and {len(found) - most} more"] if len(found) > most else [])]
 
 
 def _shown(value: float | None) -> str:
@@ -143,20 +221,19 @@ def _shown(value: float | None) -> str:
 
 
 def _notes(choice: BandChoice) -> Iterator[str]:
-    if choice.recordings_given:
-        yield (
-            f"{choice.same_recording} pairs of embeddings of one person in one recording were left out of the "
-            "similarity to the own person: they are alike for the recording's sake too."
-        )
-    else:
-        yield (
-            "No recordings= was given, so each embedding counts as a recording of its own. If several are from one "
-            "recording, give it: otherwise the band is too strict, and one person ends up in several groups."
+    yield (
+        "Tested on made-up vectors only, never on real voices or faces. Check the groups on recordings that you kept "
+        "back."
+    )
+    if choice.band is not None:
+        upper = choice.band[1]
+        under = {name: row.own for name, row in choice.people.items() if row.own is not None and row.own < upper}
+        yield "One person can still end up as two groups: look at `may_be_one` of the grouping." + (
+            f" The likeliest are those whose `own` is under the second number: {', '.join(_some(list(under)))}."
+            if under
+            else ""
         )
     yield "The similarities in the table are means. People can be joined at a higher one, so take no band from them."
-    if choice.band is not None:
-        yield "One person can still end up as two groups: look at `may_be_one` of the grouping."
-        yield "Check the groups on recordings that you kept back."
 
 
 def _names(given: Mapping[str, object], embeddings: Mapping[str, object], what: str) -> list[str]:
@@ -200,12 +277,36 @@ def _refuse_few(recordings: numpy.ndarray, given: bool) -> None:
         ValueError: they are too few.
     """
     people, each = DEFAULTS["min_people"], DEFAULTS["min_recordings"]
+    of = "recordings" if given else "embeddings"
+    if len(recordings) < people:
+        raise ValueError(
+            f"{len(recordings)} people; give at least {people}, with {each} or more {of} each: fewer say little about "
+            "how alike others are"
+        )
     enough = int((recordings >= each).sum())
     if enough < people:
-        of = "recordings" if given else "embeddings"
         raise ValueError(
             f"{enough} of {len(recordings)} people have {each} or more {of}; a band is suggested from {people} such "
             f"people or more. With one recording of a person, nothing says how alike their recordings are."
+        )
+
+
+def _refuse_copies(units: numpy.ndarray, recording: numpy.ndarray, keys: Sequence[str]) -> None:
+    """Refuse equal embeddings of different recordings: a copy is as alike as can be and raises the band.
+
+    Raises:
+        ValueError: there are such embeddings.
+    """
+    first: dict[bytes, int] = {}
+    copies = [
+        f"{keys[at]} and {keys[i]}"
+        for i, row in enumerate(units + 0.0)
+        if recording[at := first.setdefault(row.tobytes(), i)] != recording[i]
+    ]
+    if copies:
+        raise ValueError(
+            f"embeddings filed under different recordings are equal: {', '.join(_some(copies))}. Keep one of each "
+            "copy, or give both the same person and recording if they are from one"
         )
 
 
@@ -232,6 +333,42 @@ def _to_own(units: numpy.ndarray, person: numpy.ndarray, recording: numpy.ndarra
     return numpy.where(others > 0, cosines(similarity / numpy.maximum(others, 1)), numpy.nan)
 
 
+def _to_check(
+    units: numpy.ndarray, person: numpy.ndarray, recording: numpy.ndarray, closest: tuple[int, int] | None
+) -> list[tuple[int, float, int, float, int]]:
+    """Return the recordings that are more like another person than like the others of their own, the clearest first.
+
+    Without any, those of the two most alike embeddings of the two people `closest`, if these are given. A row is the
+    recording, its mean cosine to the other recordings of its person (NaN without any), the person it is the most like,
+    its mean cosine to theirs, and the row of its embedding that is the most like them.
+    """
+    count = int(recording.max()) + 1
+    of = numpy.zeros(count, dtype=int)
+    of[recording] = person
+    whole, in_person = group_sums(units, person, int(person.max()) + 1)
+    part, in_recording = group_sums(units, recording, count)
+    others = in_person[of] - in_recording
+    inner = numpy.einsum("ij,ij->i", part, whole[of] - part) / numpy.maximum(in_recording * others, 1)
+    own = numpy.where(others > 0, cosines(inner), numpy.nan)
+    between = cosines(part @ whole.T / numpy.outer(in_recording, in_person))
+    between[numpy.arange(count), of] = -numpy.inf
+    like = between.argmax(axis=1)
+    excess = between.max(axis=1) - own
+    found = [int(i) for i in numpy.argsort(-excess, kind="stable") if excess[i] > 0]
+    to_like = numpy.einsum("ij,ij->i", units, whole[like[recording]])
+    turns = [max(numpy.flatnonzero(recording == i).tolist(), key=to_like.__getitem__) for i in found]
+    if not found and closest:
+        rows, columns = (numpy.flatnonzero(person == who) for who in closest)
+        pairs = cosines(units[rows] @ units[columns].T)
+        row, column = numpy.unravel_index(pairs.argmax(), pairs.shape)
+        turns = [int(rows[row]), int(columns[column])]
+        found = recording[turns].tolist()
+        like[found] = closest[::-1]
+    return [
+        (i, float(own[i]), int(like[i]), float(between[i, like[i]]), turn) for i, turn in zip(found, turns, strict=True)
+    ]
+
+
 def choose_band(
     embeddings: Mapping[str, Embedding | Mapping[str, object]],
     people: Mapping[str, object],
@@ -243,14 +380,15 @@ def choose_band(
 
     The first number is the highest similarity at which the grouping joins two of these people. The second is the mean
     similarity to their own person that 95 % of the embeddings reach, or `margin` above the first where that is higher.
-    When the first is not below that mean similarity, these people overlap: there is no band, and the result says who
-    and what to do.
+    When the first is not below that mean similarity, these people overlap: there is no band, and the result says who,
+    which recordings to listen to and what to do.
 
-    People more alike than the two most alike known ones may be merged. Include relatives if you study families: with
-    only strangers known, more than 2 % of the turns went to another person in 26.7 % of the runs of a simulation, no
-    better than with a fixed band of 0.4 to 0.6. With relatives known it was 2.1 %, one person had two groups in
-    9.8 %, and there was no band in about a third of the cases where one could work. These were made-up vectors, not
-    real voices or faces.
+    People more alike than the two most alike known ones may be merged. Include relatives if you study families. In a
+    simulation, more than 2 % of the turns went to another person in 26.7 % of the runs with only strangers known, no
+    better than with a fixed band of 0.4 to 0.6. With relatives known it was 2.1 %, when the new people were about as
+    alike as the known ones; more alike ones are merged far more often. One person had two groups in 9.8 %, and there
+    was no band in about a third of the cases where one could work. These were made-up vectors, not real voices or
+    faces.
 
     ```python
     choice = sl.evaluation.choose_band(embeddings, people, recordings)
@@ -261,19 +399,24 @@ def choose_band(
 
     Args:
         embeddings: An embedding for each key, such as a recording's id or a turn's, all of one space.
-        people: Who each of them is of, by the same keys: three people or more with two recordings each.
+        people: Who each of them is of, by the same keys: three people or more with two recordings each. One name for
+            each person, such as `f1_parent`, and not for a role: the parents of two families are two people.
         recordings: Which recording each of them is from, by the same keys. Embeddings of one recording are alike for
             the recording's sake too, so they are not compared with each other. Without it each counts as a recording.
         margin: The least distance of the second number above the similarity at which two known people are joined.
 
     Raises:
         ValueError: the keys differ, a name is missing, `margin` is not between 0 and 1, there are too few people with
-            several recordings, or there are more embeddings than the grouping clusters.
-        TypeError: a value of `embeddings` is not an embedding.
+            several recordings, embeddings of different recordings are equal, or there are more embeddings than the
+            grouping clusters.
+        TypeError: an argument is not a mapping, or a value of `embeddings` is not an embedding.
         ContentFault: the embeddings differ in space or size, or one is all zeros.
     """
     if not (math.isfinite(margin) and 0 <= margin <= 1):
         raise ValueError(f"margin is a distance between two similarities, from 0 to 1, got {margin}")
+    for what, given in (("embeddings", embeddings), ("people", people), ("recordings", recordings or {})):
+        if not isinstance(given, Mapping):
+            raise TypeError(f"{what}= is a {type(given).__name__}; give a mapping by recording or turn, such as a dict")
     of = _names(people, embeddings, "people")
     within = list(embeddings) if recordings is None else _names(recordings, embeddings, "recordings")
     vectors = _vectors(embeddings)
@@ -286,16 +429,24 @@ def choose_band(
     each = numpy.bincount(codes([name for name, _ in held_in], names))
     _refuse_few(each, recordings is not None)
     units = unit_vectors(vectors)
+    keys = list(embeddings)
+    _refuse_copies(units, recording, keys)
     first, second, joined = _first_joined(units, person)
     own = _to_own(units, person, recording)
     held = float(numpy.nanquantile(own, 1 - DEFAULTS["held_share"]))
-    band = (joined, float(cosines(numpy.array(max(held, joined + margin))))) if held > joined else None
+    second_number = float(cosines(numpy.array(max(held, joined + margin))))
+    band = (joined, second_number) if held > joined and second_number < 1 else None
+    to_check = _to_check(units, person, recording, None if band else (first, second))
     return BandChoice(
         band=band,
         most_alike=(names[first], names[second]),
         joined=joined,
         held=held,
         overlap=float(numpy.mean(own[~numpy.isnan(own)] <= joined)),
+        to_check=tuple(
+            ToCheck(*held_in[i], None if math.isnan(mean) else mean, names[like], similarity, keys[turn])
+            for i, mean, like, similarity, turn in to_check
+        ),
         people=FrozenMapping(_people(names, units, person, own, each)),
         embeddings=len(vectors),
         same_recording=int((in_recording * (in_recording - 1) // 2).sum()),

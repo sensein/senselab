@@ -330,6 +330,10 @@ def _band_text() -> str:
 ### `KnownPerson`
 
 {_api.doc(evaluation.KnownPerson)}
+
+### `ToCheck`
+
+{_api.doc(evaluation.ToCheck)}
 """
 
 

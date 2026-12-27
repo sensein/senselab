@@ -2766,7 +2766,7 @@ The lowest coverage over the cells of the same run, for the note beside an inter
 What `choose_band` suggests a `band` of `signal.group_embeddings` from. *Joined* is the highest similarity at which the
 grouping's clustering joins two known people. *Held* is the mean similarity to the other recordings of their own person that
 95 % of the embeddings reach. The band is (joined, the larger of held and joined + `margin`), and there is none when held is not
-above joined. All of this was chosen and tested on made-up vectors, never on real voices or faces.
+above joined, or when the second number would be 1, at which only copies are joined. All of this was chosen and tested on made-up vectors, never on real voices or faces.
 
 `margin` 0.04: chosen on one set of simulations and confirmed on another. In the first, which gave a band to people who
 overlap too, 0.02 and 0.04 were compared on a family of three kept back, 180 runs each with three in ten turns noisy. At a
@@ -2779,7 +2779,7 @@ second is the test below.
 embeddings each (2 to 24) had merges in at most 4.4 % of the runs. Fewer were not tried: with one recording of a person,
 nothing says how alike their recordings are, and two people say little about others.
 
-`max_rows` 10: a bound on what is read at a glance; all people are in the result.
+`max_rows` 10 and `max_listed` 5: bounds on what is read at a glance; all people and recordings are in the result.
 
 The test is 12,000 runs, seeds 100000 to 111999. Its rules, settings and marks were written down on 2026-12-27 at 08:01:42 UTC,
 before the first run. The script has the sha256 895f4113e4b8d34e343e62c3e8a4933f4e58f70ff4ba464b37db840b936a239e, and
@@ -2810,6 +2810,24 @@ last was missed.** That a person can be in two groups was not among the marks.
 
 With only strangers known (2,665 runs), this rule merged people of the new family in 26.7 % of the runs, and 0.4 and 0.6 in
 27.2 %.
+
+The known and the new relatives had one likeness in each run, so 2.1 % is for new people about as alike as the known ones. A
+small check, not part of the test: 120 sets each, seeds 810000 to 810119, 192 dimensions, three known relatives with 2
+recordings of 4 turns and a new family of three. Sets with a merge, of those with a band, by the likeness of the new family; the
+mean similarity measured between recordings of its members is beside it:
+
+| Known people | New people | Noise 1.0 on three in ten turns, shift 0.3 | Noise, shift, recordings and turns drawn as in the test |
+|---|---|---|---|
+| 0.7 | 0.7 | 1 of 116 (measured 0.46) | 1 of 118 (0.49) |
+| 0.7 | 0.8 | 50 of 116 (0.53) | 15 of 118 (0.56) |
+| 0.7 | 0.9 | 115 of 116 (0.60) | 46 of 118 (0.63) |
+| 0.5 | 0.8 | 61 of 120 (0.53) | 17 of 120 (0.56) |
+
+The recordings to listen to are those more like another person than like the others of their own. In 100 made-up sets at each
+likeness of 0.4, 0.6, 0.8 and 0.9, with one recording of three filed under a relative's name, that one came first in all 400;
+without a wrong name none was named in the 300 sets up to 0.8. A single odd turn does not make its recording more like another
+person, so without such a recording the two most alike turns of the two people are taken: with one turn in which both speak, its
+recording was named in all 373 sets without a band.
 
 ## packages/senselab/src/senselab/evaluation/data/robustness.yaml
 

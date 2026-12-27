@@ -95,13 +95,14 @@ def test_the_band_groups_the_known_people_apart() -> None:
 
 
 def test_a_margin_moves_the_second_number_alone() -> None:
-    """The margin counts where it is more than the embeddings hold, up to a cosine of 1."""
+    """The margin counts where it is more than the embeddings hold; at a cosine of 1 only copies would be joined."""
     known = _known()
     plain = choose_band(**known, margin=0)
     wide = choose_band(**known, margin=0.499)
     assert plain.band == pytest.approx((plain.joined, plain.held), abs=1e-9)
     assert wide.band == pytest.approx((plain.joined, plain.joined + 0.499))
-    assert choose_band(**known, margin=1).band == (plain.joined, 1.0)
+    full = choose_band(**known, margin=1)
+    assert full.band is None and "no number under 1 is 1 above that" in str(full)
     assert choose_band(**known).margin == DEFAULTS["margin"]
 
 
@@ -110,7 +111,7 @@ def test_people_who_overlap_get_no_band_but_the_report() -> None:
     chosen = choose_band(**_known(ANGLES | {"ben": (5, 40, 45, 12)}))
     assert chosen.band is None and chosen.joined >= chosen.held and chosen.overlap > 0
     assert chosen.reason is not None
-    for said in ("ada and ben", f"{chosen.joined:.3f}", "Add recordings", "listen", "by hand", "`band` yourself"):
+    for said in ("ada and ben", f"{chosen.joined:.3f}", "add recordings", "right person", "by hand", "`band` yourself"):
         assert said in chosen.reason
     shown = str(chosen)
     assert shown.startswith("no band") and chosen.reason in " ".join(shown.split()) and f"{chosen.held:.3f}" in shown
@@ -123,21 +124,106 @@ def test_the_most_alike_and_the_warning_are_always_printed(ben: tuple[float, ...
     """A reader who knows only strangers cannot miss what the band does not cover."""
     chosen = choose_band(**_known(ANGLES | {"ben": ben}))
     shown = str(chosen)
-    assert (
-        f"The most alike are ada and ben: the grouping joins them at similarities up to {chosen.joined:.3f}." in shown
+    said = " ".join(shown.split())
+    assert f"are ada and ben: the grouping joins them when the second number of `band` is {chosen.joined:.3f}" in said
+    assert "People more alike than these two may be merged: this says nothing about them." in said
+    assert "Include relatives if you study families. With only strangers known" in said
+    assert "never on real voices or faces" in said
+
+
+def test_a_recording_under_a_wrong_name_is_the_one_to_listen_to() -> None:
+    """One of ben's recordings is filed under ada."""
+    chosen = choose_band(**_known(ANGLES | {"ada": (0, 10, 4, 14, 62, 65)}))
+    assert chosen.band is None and chosen.most_alike == ("ada", "ben")
+    (found,) = chosen.to_check
+    assert (found.person, found.recording, found.like, found.embedding) == ("ada", "ada-2", "ben", "ada-5")
+    assert found.own == pytest.approx(_mean_cosine(62, 52, 58, 48, 65, 55, 61, 51))
+    assert found.similarity == pytest.approx(_mean_cosine(2, 8, 2, 12, 5, 5, 1, 9))
+    assert f"- ada-2 of ada: {found.own:.3f} like their other recordings, " in str(chosen)
+    assert f"{found.similarity:.3f} like ben, the most in ada-5" in str(chosen)
+    assert list(chosen.to_frame("to_check")["recording"]) == ["ada-2"]
+
+
+def test_a_recording_to_listen_to_is_named_beside_a_band_too() -> None:
+    """One of 21 recordings is more like cleo: 95 % of the embeddings still hold together, so there is a band."""
+    ada = tuple(turn for i in range(20) for turn in (i / 10, i / 10 + 0.05))
+    chosen = choose_band(**_known({"ada": (*ada, 100, 101), "ben": (240, 241, 242, 243), "cleo": (180, 181, 182, 183)}))
+    assert chosen.band is not None and [row.recording for row in chosen.to_check] == ["ada-20"]
+    assert "Listen to these: a name may be wrong, or these people are too alike" in str(chosen)
+    assert choose_band(**_known()).to_check == () and "Listen" not in str(choose_band(**_known()))
+
+
+def test_the_recordings_of_the_two_most_alike_turns_are_named_when_no_other_is() -> None:
+    """One turn each of ada and ben are alike, their recordings are not."""
+    chosen = choose_band(**_known({"ada": (0, 1, 3, 40), "ben": (80, 81, 78, 42), "cleo": (180, 190, 184, 194)}))
+    assert chosen.band is None
+    assert [(row.recording, row.like, row.embedding) for row in chosen.to_check] == [
+        ("ada-1", "ben", "ada-3"),
+        ("ben-1", "ada", "ben-3"),
+    ]
+    assert all(row.own is not None and row.own > row.similarity for row in chosen.to_check)
+    single = choose_band(
+        **_known({"ada": (0, 1, 3, 40), "ben": (78, 42), "cleo": (180, 190, 184, 194), "dan": (270, 271, 272, 273)})
     )
-    assert "People more alike than these two may be merged. Include relatives if you study families." in shown
+    assert single.to_check[1].own is None and "ben-0 of ben: no other recordings of theirs" in str(single)
+
+
+def test_a_long_list_is_printed_in_part() -> None:
+    """Every recording of two people who are one is to be listened to."""
+    angles = {who: tuple(i + at for i in range(0, 80, 5)) for who, at in (("ada", 0), ("ben", 0.5), ("cleo", 180))}
+    chosen = choose_band(**_known(angles))
+    more = len(chosen.to_check) - DEFAULTS["max_listed"]
+    assert more > 0 and f"- and {more} more" in str(chosen)
+    assert str(chosen).count("like their other recordings") == DEFAULTS["max_listed"]
+    clearest = [row.similarity - (row.own or 0) for row in chosen.to_check]
+    assert clearest == sorted(clearest, reverse=True) and clearest[0] > clearest[-1]
+
+
+def test_who_may_be_split_is_named() -> None:
+    """Few embeddings of cleo are among the 5 % that hold together less."""
+    many = {who: tuple(at + i / 10 for i in range(40)) for who, at in (("ada", 0), ("ben", 90))}
+    chosen = choose_band(**_known(many | {"cleo": (180, 180.5, 220, 220.5)}))
+    assert chosen.band is not None and (chosen.people["cleo"].own or 1) < chosen.band[1]
+    assert "`own` is under the second number: cleo." in " ".join(str(chosen).split())
+    assert "under the second number" not in str(choose_band(**_known()))
+
+
+def test_nothing_held_is_no_band() -> None:
+    """Where *held* is just *joined* there is no room: here every cosine is 0."""
+    known = _known({who: (0, 0, 0, 0) for who in ANGLES})
+    turns = [turn for i, turn in enumerate(known["embeddings"]) if i % 2]
+    axes = {turn: Embedding(vector=row, space="made-up") for turn, row in zip(turns, numpy.eye(6), strict=True)}
+    chosen = choose_band(axes, {turn: known["people"][turn] for turn in turns})
+    assert (chosen.joined, chosen.held, chosen.overlap, chosen.band) == (0.0, 0.0, 1.0, None)
+
+
+def test_copies_are_refused_by_name() -> None:
+    """A copy under another id is as alike as can be and would raise the band; within a recording it does not count."""
+    known = _known()
+    known["embeddings"]["ben-2"] = known["embeddings"]["ada-1"]
+    with pytest.raises(ValueError, match="different recordings are equal: ada-1 and ben-2"):
+        choose_band(**known)
+    choose_band(**_known(ANGLES | {"ada": (0, 0, 4, 14)}))
+
+
+@pytest.mark.parametrize("what", ["embeddings", "people", "recordings"])
+def test_a_list_is_refused(what: str) -> None:
+    """The message says what to give."""
+    known = _known()
+    with pytest.raises(TypeError, match=f"{what}= is a list; give a mapping by recording or turn"):
+        choose_band(**known | {what: list(known[what].values())})
 
 
 def test_recordings_leave_out_pairs_of_one_recording() -> None:
     """Turns of one recording are more alike, so without `recordings` more seems to be held, and a note says so."""
-    known = _known({who: (at, at, at + 40, at + 40) for who, at in (("ada", 0), ("ben", 120), ("cleo", 240))})
+    known = _known({who: (at, at + 1, at + 40, at + 41) for who, at in (("ada", 0), ("ben", 120), ("cleo", 240))})
     given = choose_band(**known)
     known["recordings"] = None
     without = choose_band(**known)
-    assert given.held == pytest.approx(numpy.cos(numpy.radians(40))) and without.held > given.held
+    assert given.held == pytest.approx(_mean_cosine(40, 41)) and without.held > given.held
     assert (given.same_recording, without.same_recording) == (6, 0)
-    assert "No recordings= was given" in str(without) and "No recordings= was given" not in str(given)
+    assert str(without).splitlines()[1].startswith("No recordings= was given") and "No recordings=" not in str(given)
+    assert "person's other recordings" in str(given) and "person's other recordings" not in str(without)
 
 
 def test_a_person_with_one_recording_counts_only_for_joining() -> None:
@@ -192,10 +278,14 @@ def test_the_people_are_a_table() -> None:
 
 
 def test_many_people_are_printed_in_part() -> None:
-    """The table has the most alike; the others are counted."""
-    count = DEFAULTS["max_rows"] + 3
-    chosen = choose_band(**_known({f"p{i:02}": (i * 25, i * 25 + 1, i * 25, i * 25 + 1) for i in range(count)}))
-    assert "and 3 more" in str(chosen) and len(chosen.people) == count
+    """The table always has the two whom the grouping joins first and the one least like themselves."""
+    most = DEFAULTS["max_rows"]
+    angles = {f"p{i:02}": (i * 25, i * 25 + 1, i * 25 + 2, i * 25 + 3) for i in range(most + 3)}
+    chosen = choose_band(**_known(angles))
+    assert 'and 3 more, all in `to_frame("people")`' in str(chosen) and len(chosen.people) == most + 3
+    lowest = {f"near{i}": (i, i + 0.1, i + 0.2, i + 0.3) for i in range(most + 1)} | {"far": (180, 181, 215, 216)}
+    shown = str(choose_band(**_known(lowest)))
+    assert "\nfar " in shown and "and 2 more" in shown
 
 
 @pytest.mark.parametrize(
@@ -221,16 +311,18 @@ def test_a_call_that_does_not_fit_is_refused(change: Any, message: str) -> None:
 def test_fewer_than_three_people_are_refused() -> None:
     """Two people say little about others; so do three of whom one has a single recording."""
     two = {who: ANGLES[who] for who in ("ada", "ben")}
-    for angles in (two, two | {"cleo": (180, 190)}):
-        with pytest.raises(ValueError, match=f"2 of {len(angles)} people have 2 or more"):
+    for angles, message in ((two, "2 people; give at least 3"), (two | {"cleo": (180, 190)}, "2 of 3 people have 2")):
+        with pytest.raises(ValueError, match=message):
             choose_band(**_known(angles))
 
 
 def test_too_many_embeddings_are_refused() -> None:
     """The grouping would cluster a sample of them, joining people elsewhere than all of them do."""
-    known = {str(i): _embedding(i) for i in range(MOST + 1)}
+    known = {str(i): _embedding(i * 360 / (MOST + 1)) for i in range(MOST + 1)}
     with pytest.raises(ValueError, match=f"give at most {MOST}"):
         choose_band(known, dict.fromkeys(known, "ada"))
+    known.popitem()
+    assert choose_band(known, {turn: int(turn) * 3 // MOST for turn in known}).embeddings == MOST
 
 
 def test_other_values_and_spaces_are_refused() -> None:

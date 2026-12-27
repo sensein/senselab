@@ -127,12 +127,14 @@ signal.group_embeddings: |
       print(dict(zip(visits, groups.label, strict=True)))
 
   # Choose a `band` from people you know, three or more, with two or more recordings of each.
-  people = {"visit1": "parent", "visit2": "parent", "visit10": "child"}  # and so on for the others
+  # One name for each person, not for a role: the parents of two families are two people.
+  people = {"visit1": "f1_parent", "visit2": "f1_parent", "visit10": "f2_child"}  # and so on for the others
   known = {visit: embeddings[visit] for visit in people if visit in embeddings}
-  recordings = {visit: visit for visit in known}  # of turns, the recording that each is from
+  recordings = {visit: visit for visit in known}
+  # of turns, with keys such as "visit1/3": recordings = {turn: turn.split("/")[0] for turn in known}
   try:
       choice = sl.evaluation.choose_band(known, {visit: people[visit] for visit in known}, recordings)
-      print(choice)  # who is most alike, and why there is no band when there is none
+      print(choice)  # who is most alike, what to listen to, and why there is no band when there is none
       if choice.band:
           task = sl.signal.GroupEmbeddings(band=choice.band)  # try it on recordings you kept back
   except ValueError as refused:
