@@ -17,6 +17,7 @@ from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.providers import HostState, Loader, SenselabHost
 from senselab_core.runtime.execution.warm import ALLOC_CONFS
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
+from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import pools
 from senselab_core.testing.pools import Served, served
@@ -367,6 +368,14 @@ def test_a_local_class_without_memory_budgets_the_hosts() -> None:
     host = host_hardware(PROFILE.sizing.device_query_s).memory_bytes
     assert {c.name: c.mem for c in warm.worker_classes(PROFILE)}["cpu"] == host
     assert {c.name: c.mem for c in warm.worker_classes(stated)}["cpu"] == 2**30
+
+
+@pytest.mark.parametrize("where", ["laptop", "cluster"])
+def test_every_pool_worker_runs_with_usage_reports_off(where: str) -> None:
+    """A pool worker loads the host backends in its own process, so each class sets the variables, local or Slurm."""
+    profile = PROFILE if where == "laptop" else ExecutionProfile.load(CLUSTER)
+    classes = warm.worker_classes(profile)
+    assert classes and all(OPT_OUTS.items() <= c.env.items() for c in classes)
 
 
 def test_a_gpu_class_budgets_the_device_memory_its_worker_sees() -> None:

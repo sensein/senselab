@@ -26,6 +26,15 @@ DEVICE_ORDER = {"CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
 ISOLATED = {"PYTHONNOUSERSITE": "1", "PYTHONSAFEPATH": "1"}
 """Set on every launch: a console script, which runs without `-I`, gets no user site and no script directory."""
 
+OPT_OUTS = {
+    "HF_HUB_DISABLE_TELEMETRY": "1",
+    "DO_NOT_TRACK": "1",
+    "VLLM_NO_USAGE_STATS": "1",
+    "PYANNOTE_METRICS_ENABLED": "false",
+    "DISABLE_SAFETENSORS_CONVERSION": "true",
+}
+"""Set on every launch and every pool worker, over any other value: the usage reports of the libraries, turned off."""
+
 
 @dataclass(frozen=True)
 class Family:
@@ -71,7 +80,8 @@ class Launch:
 
     Attributes:
         python: The interpreter.
-        variables: The process's whole environment: the ambient variables of a family, `ISOLATED` and the declared.
+        variables: The process's whole environment: the ambient variables of a family, `ISOLATED`, the declared
+            and `OPT_OUTS`.
         cwd: Its working directory, the interpreter's directory.
         digest: `identity_digest(LAUNCH_TAG, ...)` of its recorded ambient variables and its declared variables.
         measured: Its variables, ambient or declared, that a family names `measured`: what a measure unit holds.
@@ -111,13 +121,13 @@ def launch(python: str | os.PathLike[str], declared: Mapping[str, str] | None = 
     """Return the launch of `python` with `declared` set over the ambient variables its families pass.
 
     Raises:
-        ValueError: a declared variable is reserved (`reserved_variable`, which holds every `ISOLATED` key) or one
-            the launch never passes.
+        ValueError: a declared variable is reserved (`reserved_variable`, which holds every `ISOLATED` key), in
+            `OPT_OUTS` or one the launch never passes.
     """
     _, never = launch_environment()
-    refused = sorted(n for n in declared or {} if reserved_variable(n) or never.holds(n))
+    refused = sorted(n for n in declared or {} if reserved_variable(n) or n in OPT_OUTS or never.holds(n))
     if refused:
-        raise ValueError(f"declared launch variables {refused} would undo the launch's isolation; they are reserved")
+        raise ValueError(f"declared launch variables {refused} are reserved: senselab alone sets them, or none may")
     families, never = launch_environment()
     passed: dict[str, str] = {}
     ambient: dict[str, str] = {}
@@ -132,7 +142,7 @@ def launch(python: str | os.PathLike[str], declared: Mapping[str, str] | None = 
     python = os.path.abspath(python)
     return Launch(
         python=python,
-        variables={**passed, **ISOLATED, **recorded},
+        variables={**passed, **ISOLATED, **recorded, **OPT_OUTS},
         cwd=Path(python).parent,
         digest=identity_digest(LAUNCH_TAG, sorted([k, v] for k, v in recorded.items())),
         measured={k: v for k, v in recorded.items() if any(k in f.measured for f in families.values())},

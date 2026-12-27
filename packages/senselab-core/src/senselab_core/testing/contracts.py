@@ -520,6 +520,18 @@ def started_by(workers: Callable[[str, str], Any]) -> Start:
     return start
 
 
+def run_first(
+    task: TaskSpec,
+    backend: BackendSpec,
+    worker: Any,  # noqa: ANN401 - as `Start`
+    speech: numpy.ndarray | None = None,
+) -> dict[str, Any]:
+    """Return what `worker`, a started worker of `backend`, answers for the first item of its batch-invariance case."""
+    [result] = worker.run(_batch_items(task, 1, speech, backend.min_frame_px, backend), probe_request(task, backend))
+    found: dict[str, Any] = result
+    return found
+
+
 def _batch_items(
     task: TaskSpec,
     count: int,

@@ -1,10 +1,12 @@
 """`launch`: a launched process inherits the declared families of ambient variables, never the Python-path ones."""
 
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from senselab_core.kernel.declare import BackendSpec, Env, reserved_variable
-from senselab_core.runtime.launch import ISOLATED, launch, launch_environment, worker_variables
+from senselab_core.runtime.launch import ISOLATED, OPT_OUTS, launch, launch_environment, worker_variables
 
 pytestmark = pytest.mark.logic
 
@@ -119,3 +121,47 @@ def test_a_launch_numbers_the_cards_by_pci_bus_whatever_the_ambient_order(monkey
     monkeypatch.setenv("CUDA_DEVICE_ORDER", "FASTEST_FIRST")
     other = launch(sys.executable)
     assert other.variables["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID" and other.digest == plain.digest
+
+
+@pytest.mark.parametrize("name", sorted(OPT_OUTS))
+def test_every_launch_turns_usage_reports_off_whatever_the_user_set(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An ambient value does not reach the process, a declared one is refused, and the digest is as without them."""
+    plain = launch("/env/bin/python")
+    monkeypatch.setenv(name, "0")
+    started = launch("/env/bin/python")
+    assert started.variables[name] == OPT_OUTS[name] and started.digest == plain.digest
+    assert name not in started.measured
+    with pytest.raises(ValueError, match=name):
+        launch("/env/bin/python", {name: "0"})
+
+
+HEADERS = """
+import huggingface_hub
+from huggingface_hub.utils import build_hf_headers
+
+asked = []
+
+
+def client():
+    asked.append(1)
+    raise OSError("no network in this test")
+
+
+huggingface_hub.set_client_factory(client)
+build_hf_headers(token=False)
+print(len(asked))
+"""
+"""Prints how many times the hub client wanted a connection to build the headers of a request."""
+
+
+@pytest.mark.parametrize(("removed", "wanted"), [((), "0"), (("HF_HUB_DISABLE_TELEMETRY", "DO_NOT_TRACK"), "1")])
+def test_the_hub_client_of_a_worker_asks_for_no_list_of_agents(
+    removed: tuple[str, ...], wanted: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It asks the Hub for one without the opt-outs."""
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    started = launch(sys.executable)
+    env = {k: v for k, v in started.variables.items() if k not in removed}
+    done = subprocess.run([sys.executable, "-I", "-c", HEADERS], env=env, capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == wanted
