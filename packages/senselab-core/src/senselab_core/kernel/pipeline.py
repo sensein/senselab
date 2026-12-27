@@ -381,6 +381,7 @@ class Pipeline:
             inputs=built.inputs,
             outputs=typed_outputs(built, self.registry)[0],
             params=TaskParams,
+            same_rows=(),
         )
 
     @property

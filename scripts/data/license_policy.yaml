@@ -65,6 +65,9 @@ distributions:
   env-lock/opencv:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
+  env-lock/opencv-face:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok]
+    allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
   env-lock/mediapipe-face:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]

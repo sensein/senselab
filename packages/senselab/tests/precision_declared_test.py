@@ -48,6 +48,7 @@ DECLARED = {
     "video.describe_scene/vllm": {"cuda": "bfloat16"},
     "video.facial_affect/pyfeat": CONV,
     "video.face_landmarks/mediapipe": {"cpu": FULL},
+    "video.face_embeddings/sface": {"cpu": FULL},
 }
 """What each backend runs its model in: a change here changes results, and needs a new backend version."""
 

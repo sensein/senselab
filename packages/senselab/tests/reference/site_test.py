@@ -20,6 +20,7 @@ from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIO
 from senselab._api.packaged import env_lock, packaged_registry
 from senselab.metrics.tasks import _agreement
 from senselab.reference import _catalog, _site, _specs
+from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.face_landmarks import mediapipe
 from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.frame_metrics import pyav as frame_metrics
@@ -171,6 +172,7 @@ def test_columns_a_task_declares_in_code_are_the_tables_of_its_outputs() -> None
         ("video.frame_metrics", "tiles", "pyav"): frame_metrics.TILE_COLUMNS,
         ("video.tiles", "tiles", "opencv"): opencv.TILE_COLUMNS,
         ("video.tiles", "layout", "opencv"): opencv.LAYOUT_COLUMNS,
+        ("video.face_embeddings", "faces", "sface"): sface.COLUMNS,
         ("video.face_landmarks", "faces", "mediapipe"): mediapipe.COLUMNS,
         ("video.facial_affect", "affect", "pyfeat"): pyfeat.COLUMNS,
         ("metrics.asr_agreement", "recording", "numpy-asr-agreement"): _agreement.MEASURES,

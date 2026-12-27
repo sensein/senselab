@@ -28,6 +28,8 @@ FACE_MODELS = (
     "litert-community/MediaPipe-FaceLandmarker",
     "py-feat/face_multitask_v2",
     "py-feat/retinaface_r34",
+    "opencv/face_detection_yunet",
+    "opencv/face_recognition_sface",
 )
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
@@ -98,6 +100,7 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.entry("Qwen/Qwen3-ASR-1.7B").license.commercial_use == "yes"
     assert catalogue.entry("drivendata/pasketti-word").license.commercial_use == "unknown"
     assert catalogue.entry("facebook/mms-1b-all").license.commercial_use == "no"
+    assert catalogue.default("video.face_embeddings").id == "opencv/face_recognition_sface"
     assert catalogue.default("audio.diarize").id == "pyannote/speaker-diarization-community-1"
     assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
     assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)
@@ -117,6 +120,7 @@ def test_packaged_catalogue_loads() -> None:
         "nvidia",
         "nyralabs",
         "openai",
+        "opencv",
         "py-feat",
         "pyannote",
         "speechbrain",

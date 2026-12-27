@@ -281,6 +281,59 @@ video.gaze: |
   # Looks at the camera from the same place now score near 1. A person who moves needs a new stretch.
   gaze = sl.video.gaze(faces, target_pitch_deg=float(pitch), target_yaw_deg=float(yaw)).outputs["gaze"]
   toward_camera = gaze.values[mine, gaze.value_names.index("toward_camera")]
+video.face_embeddings: |
+  import numpy
+  from senselab_core.kernel.results import EmbeddingRows, Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One camera, several people: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  found = sl.video.face_embeddings(video, whole).outputs
+
+  # A recorded call: a tile per camera. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  found = sl.video.face_embeddings("call.mp4", tiles).outputs
+
+  faces = found["faces"]
+
+  # Small and cut faces can end in another person's group, so leave them out first. The two numbers are examples, not
+  # recommendations: choose them by looking at faces you know. The height is that in the picture the face was found in: a
+  # close face is found in a copy three times smaller and has 160 or more there, so a number above 160 loses close faces.
+  # When no face is left, `kept` is empty and grouping refuses it with "there are no rows": ask for `len(kept)` first.
+  measure = {name: faces.values[:, k] for k, name in enumerate(faces.value_names)}
+  left, top = measure["face_x"], measure["face_y"]
+  right, bottom = left + measure["face_width"], top + measure["face_height"]
+  not_cut = numpy.min([left, top, 1 - right, 1 - bottom], axis=0) > 0.01  # leaves out a face that fills the tile, too
+  kept = numpy.flatnonzero((measure["face_height_px"] >= 80) & not_cut)
+  every = found["embeddings"]
+  chosen = EmbeddingRows(
+      vectors=every.vectors[kept], missing=tuple(every.missing[k] for k in kept), space=every.space
+  )
+
+  # Which faces are one person's. No `band` is known for this model: `signal.group_embeddings` says how to choose one.
+  groups = sl.signal.GroupEmbeddings(band=(0.4, 0.6))([chosen]).outputs["groups"]
+  rows = {}
+  for row, person in zip(groups.row, groups.label, strict=True):
+      if person:  # not one that was unsure or left out
+          rows.setdefault(person, []).append(kept[row])
+
+  # How long each person is in view.
+  for person, mine in rows.items():
+      seen = Intervals(
+          start_ns=faces.start_ns[mine],
+          end_ns=faces.end_ns[mine],
+          label=numpy.full(len(mine), person),
+          clock_id=faces.clock_id,
+          time_step_ns=faces.time_step_ns,
+      )
+      spans = sl.signal.spans([seen], op="union").outputs["spans"]
+      print(person, (spans.end_ns - spans.start_ns).sum() / 1e9, "s, in", len(spans.start_ns), "stretches")
 video.facial_affect: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video
