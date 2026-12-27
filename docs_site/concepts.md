@@ -23,7 +23,7 @@ Each task is available three ways:
 
 The model picks the backend: `model=` takes an id and commit as a task page's model table writes them, and runs on a
 backend that serves it. Where several serve one model, the first listed runs, unless the execution profile's
-`stack_preferences` name another by its stack:
+`stack_preferences` name another by its stack, or by its own name:
 
 ```python
 import senselab as sl

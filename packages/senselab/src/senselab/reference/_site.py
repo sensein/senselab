@@ -22,6 +22,7 @@ from senselab_core.runtime.envs import lock_file_sha
 from senselab._api.information import EXAMPLE_DATASET
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import env_lock
+from senselab.reference import _robustness
 from senselab.reference._catalog import MODALITIES, catalogue
 from senselab.reference._render import table
 
@@ -44,7 +45,7 @@ FROM_1X_STATUSES = ("same", "renamed or merged", "partial", "planned", "not plan
 """The statuses a row of `FROM_1X` may have."""
 _FROM_1X_KEYS = frozenset({"area", "1x", "tasks", "in_2x", "status", "note"})
 
-HAND_WRITTEN = ("index", "install", "quickstart", "concepts", "pipelines", "tasks", "network", "from_1x")
+HAND_WRITTEN = ("index", "install", "quickstart", "concepts", "pipelines", "tasks", "runs_on", "network", "from_1x")
 """The hand-written pages, by file stem, in navigation order."""
 
 _INCLUDE = re.compile(r"<!-- generated: ([a-z_0-9]+) -->")
@@ -294,6 +295,8 @@ Helps answer: {answers}
 ## Choosing a backend
 
 {_choosing(entry)}
+
+[Whether each was run, and on what](../runs_on.html#{_robustness.anchor(entry["name"])}).
 
 ## Example
 
@@ -647,6 +650,8 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
         "tasks": lambda: tasks_index(entries),
         "backends": lambda: backends_by_device(entries),
         "pipelines": lambda: pipelines_section(found_document),
+        "runs_on": lambda: _robustness.runs_on(root),
+        "runs_on_counts": lambda: _robustness.counts(root),
         "from_1x": lambda: from_1x(root, entries),
     }
     asked = {q["id"]: q["question"] for q in found_document["questions"]}

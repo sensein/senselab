@@ -124,6 +124,17 @@ def test_stack_preference_picks_backend() -> None:
 
 
 @pytest.mark.logic
+def test_a_preference_can_name_one_of_the_backends_that_share_a_stack() -> None:
+    """The stack alone gives the first of them."""
+    registry = _registry(_backend("b1", "one"), _backend("b2", "one"))
+    picked = {
+        name: resolve_execution(TASK, _entry(), _profile(stack_preferences={"t": [name]}), NO_GPU, registry, CAT)
+        for name in ("one", "b2")
+    }
+    assert picked["one"].backend.name == "b1" and picked["b2"].backend.name == "b2"
+
+
+@pytest.mark.logic
 def test_profile_digest_not_in_key() -> None:
     """Two profiles that differ give different digests and placements that build the same key."""
     registry = _registry(_backend("b1", "one"))

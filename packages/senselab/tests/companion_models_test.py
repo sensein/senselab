@@ -1,5 +1,6 @@
 """The companion models senselab's backends declare: catalogued, described, planned, and named nowhere in a worker."""
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import numpy
 import pytest
 from named_models_fixture import imported_files, named_models
 from senselab._api.packaged import CATALOGUE, env_lock
-from senselab.item_faults import init_companion
+from senselab.item_faults import check_packaged, init_companion
 from senselab.reference import _catalog, _site
 from senselab_core.kernel.declare import REGISTRY, BackendSpec
 from senselab_core.kernel.signals import Audio
@@ -126,7 +127,7 @@ def _audio(channels: int) -> Audio:
 
 @pytest.mark.contract
 def test_a_plan_names_the_companions_its_params_need() -> None:
-    """Qwen's aligner is a model of the plan when times are asked for; MaAI's worker loads its companions always."""
+    """Qwen's aligner is in the plan when times are asked for; what a worker loads for every call is there always."""
 
     def names(call: TaskCall) -> set[str]:
         return {m.ref.id for m in sl.plan(call).model_refs()}
@@ -135,7 +136,8 @@ def test_a_plan_names_the_companions_its_params_need() -> None:
     aligner = "Qwen/Qwen3-ForcedAligner-0.6B"
     timed = sl.audio.SpeechToText(str(qwen.ref), timestamps="word").call(_audio(1))
     untimed = sl.audio.SpeechToText(str(qwen.ref), timestamps="none").call(_audio(1))
-    assert names(timed) == {qwen.id, aligner} and names(untimed) == {qwen.id}
+    splitter = "nagisa==0.2.11/nagisa/data/nagisa_v001.model"
+    assert names(timed) == {qwen.id, aligner, splitter} and names(untimed) == {qwen.id, splitter}
     asked = names(sl.audio.TurnTaking().call(_audio(2)))
     silent = names(sl.audio.TurnTaking(backchannel=False).call(_audio(2)))
     assert "maai-kyoto/vap_bc_en" in asked and asked == silent
@@ -173,3 +175,25 @@ def test_a_worker_refuses_a_companion_that_is_missing_or_not_pinned(companions: 
         "id": "o/m",
         "identity": "a" * 40,
     }
+
+
+@pytest.mark.logic
+def test_a_packaged_companion_is_checked_without_importing_its_package(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file of another sha256 is refused, naming both digests, and so is one that no package holds."""
+    package = tmp_path / "packaged_model"
+    (package / "data").mkdir(parents=True)
+    (package / "__init__.py").write_text("raise AssertionError('imported')")
+    (package / "data" / "w.model").write_bytes(b"weights")
+    monkeypatch.syspath_prepend(tmp_path)
+    found, other = (hashlib.sha256(content).hexdigest() for content in (b"weights", b"other"))
+    named = {"id": "packaged-model==1/packaged_model/data/w.model", "identity": found}
+    check_packaged(named)
+    with pytest.raises(ValueError, match=rf"w\.model has sha256 {found}, not the pinned {other}"):
+        check_packaged(named | {"identity": other})
+    (package / "__init__.py").unlink()
+    check_packaged(named)
+    for absent in ("absent==1/absent_model/w.model", "packaged-model==1/packaged_model/w.model"):
+        with pytest.raises(ValueError, match=f"no installed package holds {absent}"):
+            check_packaged({"id": absent, "identity": found})
