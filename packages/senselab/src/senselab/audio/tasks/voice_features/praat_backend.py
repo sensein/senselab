@@ -4,7 +4,8 @@ from pathlib import Path
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.companions import Companion
-from senselab_core.kernel.declare import BackendParams, Fixed
+from senselab_core.kernel.declare import BackendParams
+from senselab_core.kernel.offers import Fixed
 
 from senselab.audio.tasks.voice_features.declaration import voice_backend
 from senselab.audio.tasks.voice_features.praat import OFFERED, PITCH_MODEL, WORKER_MODULE

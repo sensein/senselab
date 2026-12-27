@@ -12,6 +12,7 @@ from senselab._api.namespaces import generated_attribute
 __all__ = [
     "DescribeScene",
     "Embeddings",
+    "FaceEmbeddings",
     "FaceLandmarks",
     "FacialAffect",
     "FrameMetrics",
@@ -22,6 +23,7 @@ __all__ = [
     "Tiles",
     "describe_scene",
     "embeddings",
+    "face_embeddings",
     "face_landmarks",
     "facial_affect",
     "frame_metrics",
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
 
     DescribeScene = _namespace.DescribeScene
     Embeddings = _namespace.Embeddings
+    FaceEmbeddings = _namespace.FaceEmbeddings
     FaceLandmarks = _namespace.FaceLandmarks
     FacialAffect = _namespace.FacialAffect
     FrameMetrics = _namespace.FrameMetrics
@@ -47,6 +50,7 @@ if TYPE_CHECKING:
     Tiles = _namespace.Tiles
     describe_scene = _namespace.describe_scene
     embeddings = _namespace.embeddings
+    face_embeddings = _namespace.face_embeddings
     face_landmarks = _namespace.face_landmarks
     facial_affect = _namespace.facial_affect
     frame_metrics = _namespace.frame_metrics

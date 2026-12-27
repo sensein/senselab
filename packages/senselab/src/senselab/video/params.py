@@ -39,3 +39,13 @@ class AffectParams(TileParams):
         description="The face measured in a tile: `largest`, the largest in each frame; `all`, a row for each.",
         examples=["all"],
     )
+
+
+class FaceEmbeddingsParams(TileParams):
+    """Params of `video.face_embeddings`."""
+
+    face: Literal["all", "largest"] = Field(
+        default="all",
+        description="The faces embedded in a tile: `all`, a row for each; `largest`, the largest in each frame.",
+        examples=["largest"],
+    )

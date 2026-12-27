@@ -123,7 +123,7 @@ def check_same_rows(spec: TaskSpec, outputs: Mapping[str, object]) -> None:
     Raises:
         ValueError: naming each output and its number of rows.
     """
-    held = {port: outputs.get(port) for port in spec.same_rows}
+    held = {port: outputs.get(port) for port in spec.same_rows or ()}
     counts = {
         port: len(value.missing if isinstance(value, EmbeddingRows) else value.start_ns)
         for port, value in held.items()
