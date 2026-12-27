@@ -46,6 +46,7 @@ def test_envs_crisperwhisper_lock_builds_and_round_trips_every_wire_type(tmp_pat
         settings=Envs(server_start_margin_s=60),
         lease=ExecutionProfile.load().lease,
         device="cpu",
+        try_s=ExecutionProfile.load().worker.hello_s,
         uv=Uv.find(),
     )
     assert handle.python_version and handle.lock_sha and handle.wheel_set

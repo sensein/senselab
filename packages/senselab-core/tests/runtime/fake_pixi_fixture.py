@@ -19,7 +19,7 @@ def _install(args: list[str]) -> int:
     manifest = Path(args[args.index("--manifest-path") + 1])
     prefix = manifest.parent / ".pixi" / "envs" / "default"
     (prefix / "bin").mkdir(parents=True)
-    (prefix / "bin" / "python").write_text("")
+    (prefix / "bin" / "python").symlink_to(sys.executable)
     (prefix / "lib" / "python3.12" / "site-packages").mkdir(parents=True)
     (prefix / "lib" / "python3").symlink_to("python3.12")
     (prefix / "conda-meta").mkdir()

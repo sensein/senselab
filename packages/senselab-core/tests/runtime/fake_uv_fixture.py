@@ -4,8 +4,8 @@
 Behaviour comes from the environment: `FAKE_UV_LOG` (each call's argv appended as a JSON line),
 `FAKE_UV_UNMANAGED` (`venv` fails as uv does with no managed interpreter), `FAKE_UV_VENV_FAIL` (`venv`
 fails for another reason), `FAKE_UV_NO_WHEEL` (an index install
-fails as uv does when no wheel matches), `FAKE_UV_DELAY` (seconds each `pip install` takes) and
-`FAKE_UV_PYTHON_DIR` (what `python dir` prints).
+fails as uv does when no wheel matches), `FAKE_UV_DELAY` (seconds each `pip install` takes),
+`FAKE_UV_PYTHON_DIR` (what `python dir` prints) and `FAKE_UV_INTERPRETER` (what a venv's `python` links to).
 """
 
 import json
@@ -35,7 +35,7 @@ def _venv(args: list[str]) -> int:
         return 2
     target = Path(args[-1])
     (target / "bin").mkdir(parents=True)
-    (target / "bin" / "python").write_text("")
+    (target / "bin" / "python").symlink_to(os.environ.get("FAKE_UV_INTERPRETER", sys.executable))
     (target / "lib" / f"python{version}" / "site-packages").mkdir(parents=True)
     (target / "pyvenv.cfg").write_text(f"version_info = {version.rstrip('t')}.4\n")
     return 0

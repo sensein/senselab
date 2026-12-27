@@ -35,7 +35,7 @@ steps = {
     "resolve": lambda: Resolver(cache_dir=tmp / "hf", network=profile.network).lookup("org/model", "main"),
     "fetch": lambda: fetch(manifest, cache_root=tmp / "data", network=profile.network),
     "build": lambda: ensure_env(Env.isolated("demo"), lock, tmp / "envs", settings=profile.envs, lease=profile.lease,
-        uv=Uv((sys.executable, str(fake_uv))), device="cuda", network=profile.network),
+        uv=Uv((sys.executable, str(fake_uv))), device="cuda", try_s=None, network=profile.network),
 }
 refused = {}
 for name, step in steps.items():
