@@ -59,7 +59,7 @@ VETO = "t:veto"
 ABSENT_CAUSES = {"content": "no-speech", "environment": "resource-unavailable"}
 """The cause of the absence `maybe` gives for each class."""
 UNREADABLE = "unreadable"
-"""What `maybe` and `spans` give a content absence of this cause for."""
+"""What `maybe`, `spans`, `right` and `about` give a content absence of this cause for."""
 
 
 def _absent(value: object) -> object:
@@ -111,6 +111,8 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
         return {"value": f"t:{inputs['title']}"}
     if "segment" in inputs:
         return {"value": f"{inputs['label']}/{_sum(inputs['segment'])}"}
+    if UNREADABLE in (inputs.get("right"), inputs.get("about")):
+        return {"value": Absent(cause_class="content", cause=UNREADABLE)}
     if "left" in inputs:
         return {"value": f"{inputs['left']}&{inputs['right']}"}
     if "values" in inputs:

@@ -2,15 +2,15 @@
 
 `SPLIT` gives a list of recordings, `COUNTED` that and its length, and `CUT` a list of its input recording; `HEAR` reads
 one recording, and `HEAR_BUCKETED` too on a backend whose job's length picks its formation and whose env is locked under
-`OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool` and
-`PARTS` a list of answers for it.
-`TITLE`, `TAG`, `BOTH`, `JOIN` and `LISTED` combine what they read into a string; `NESTED` takes a list of lists and
-`FLAGS` names each of its flags, accepting an absent one. `MAYBE` gives a value or an absence, `SOME` a list holding an
-absence; `HEAR_ON` reads a recording that is on the clock of another; `QUIET` gives one segment of the same samples for
-every recording, on its clock; `ECHO` gives its recording back and `FIRST` the first of its list, which `FIRST_ADMITTED`
-does while it accepts absent members; `KEPT` accepts an absent input, `ADMITTED` absent members of its list and
-`ADMITTED_LISTS` those of a list of lists, `DROPPED` drops the absent members of its list and `FILLED` fills one.
-`STEP` is a loop round: the next value and whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
+`OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool` and `PARTS` a
+list of answers for it. `TITLE`, `TAG`, `BOTH`, `JOIN` and `LISTED` combine what they read into a string; `NESTED` takes
+a list of lists and `FLAGS` names each of its flags, accepting an absent one. `FILMED` reads a video and a value about
+it, and gives as `BOTH` does. `MAYBE` gives a value or an absence, `SOME` a list holding an absence; `HEAR_ON` reads a
+recording that is on the clock of another; `QUIET` gives one segment of the same samples for every recording, on its
+clock; `ECHO` gives its recording back and `FIRST` the first of its list, which `FIRST_ADMITTED` does while it accepts
+absent members; `KEPT` accepts an absent input, `ADMITTED` absent members of its list and `ADMITTED_LISTS` those of a
+list of lists, `DROPPED` drops the absent members of its list and `FILLED` fills one. `STEP` is a loop round: the next
+value and whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
 `packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
@@ -68,6 +68,7 @@ JOIN = _spec("join", {"values": "list[json]"}, {"value": "json"})
 LISTED = _spec("listed", {"values": "list[json]", "label": "json"}, {"value": "json"})
 NESTED = _spec("nested", {"lists": "list[list[json]]"}, {"value": "json"})
 FLAGS = _spec("flags", {"flags": "list[bool]"}, {"value": "json"}, {"flags": "accept"})
+FILMED = _spec("filmed", {"film": "Video", "about": "json"}, {"value": "json"})
 MAYBE = _spec("maybe", {"maybe": "json"}, {"value": "json"})
 SOME = _spec("some", {"some": "json"}, {"values": "list[json]"})
 ADMITTED = _spec("admitted", {"admitted": "list[json]"}, {"value": "json"}, {"admitted": "accept"})
@@ -102,6 +103,7 @@ for _task in (
     HEAR_ON,
     FIRST_ADMITTED,
     MAYBE,
+    FILMED,
     PARTS,
     SOME,
     KEPT,

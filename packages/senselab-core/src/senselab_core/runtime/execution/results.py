@@ -12,11 +12,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
 from senselab_core.kernel.dataset import Record
-from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
     LeafGraph,
+    _accepts,
     element_axis,
     group_key,
     node_splits,
@@ -61,8 +62,8 @@ class LeftOut:
     record's whole list or its one value. On a port that accepts an `Absent`, only one of an `environment` cause is
     named, or one whose file is `unreadable`: the job read that in the place of the value.
 
-    With `input` set it is the record's own input file of that name that could not be read, by the step whose input
-    `port` is.
+    With `unread` it is a file of the record itself that could not be read, by the step whose input `port` is. `input`
+    names the record's input, None where that step has several and does not say which it was.
     """
 
     record: str
@@ -72,12 +73,14 @@ class LeftOut:
     cause: str | None = None
     gone: bool = False
     element: tuple[int, ...] = ()
+    unread: bool = False
     input: str | None = None
 
     def __str__(self) -> str:
         """Return the record or its element, why it was not read and the output that says so."""
-        if self.input is not None:
-            return f"input {self.input!r} of {self.record!r}: {self.cause} ({self.source})"
+        if self.unread:
+            which = "an input" if self.input is None else f"input {self.input!r}"
+            return f"{which} of {self.record!r}: {self.cause} ({self.source})"
         untold = "why is not known, the store no longer has its list" if self.gone else "its list is empty"
         return f"{self.without}: {self.cause or untold} ({self.source})"
 
@@ -85,6 +88,11 @@ class LeftOut:
     def without(self) -> str:
         """What was not read, as `computed without <record or element>`."""
         return f"computed without {f'element {list(self.element)} of ' if self.element else ''}{self.record!r}"
+
+    @property
+    def step(self) -> str:
+        """The job whose output `source` is, `<node>[<element>]`."""
+        return self.source.rpartition(".")[0]
 
 
 @dataclass(frozen=True)
@@ -173,7 +181,8 @@ class ResultSet:
     def __repr__(self) -> str:
         """Return the number of records and, when there are any, of those with a file that could not be read."""
         unread = len({gone.record for gone in self._unread()})
-        return f"<results of {len(self)} records{f', {unread} unreadable: see results.left_out' if unread else ''}>"
+        size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
+        return f"<results of {size}{f', {unread} unreadable: see results.left_out' if unread else ''}>"
 
     def _given(self, index: int) -> Item:
         record, held = self._entries[index]
@@ -235,13 +244,19 @@ class ResultSet:
     def left_out(self) -> list[LeftOut]:
         """What the run did without, each once: the input files it could not read, then what each group went without.
 
-        A file is named by its record and input, whichever steps came after, also where no group read it. What a group
-        went without is in its `Output.left_out`.
+        A file is named by its record and input, however many steps read it, also where no group did. Where a step has
+        several inputs and does not say which it was, the line has the record and the step. What a group went without
+        is in its `Output.left_out`.
         """
         groups = (held for items in self.groups.values() for _, held in items if isinstance(held, Output))
+        files, notes = list(self._unread()), [gone for held in groups for gone in held.left_out]
+        said = {(gone.record, gone.step, gone.cause) for gone in files}
         found: dict[tuple[object, ...], LeftOut] = {}
-        for gone in (*self._unread(), *(gone for held in groups for gone in held.left_out)):
-            found.setdefault((gone.record, gone.source.rpartition(".")[0], gone.cause), gone)
+        for gone in files:
+            found.setdefault((gone.record, gone.input or (gone.step,)), gone)
+        for gone in notes:
+            if (step := (gone.record, gone.step, gone.cause)) not in said:
+                found.setdefault(step, gone)
         return list(found.values())
 
     def outputs(self, port: str) -> dict[str, object]:
@@ -540,19 +555,28 @@ class JobReader:
         """Yield each record's input file that is `UNREADABLE`, as the events of the steps that read the inputs say.
 
         Such a step gives nothing but that absence, whose output identity its event holds, so nothing is read from the
-        store. A step with several inputs does not say which file it is: its line has no `input`.
+        store. The input is the only one of the step, or the only one that can be a `Video`, the one type whose file a
+        step is the first to decode; otherwise it is not named.
         """
         for node in order(self.graph):
             given = [e for e in edges_into(self.graph, node) if split(e.source)[0] == INPUT]
             if not given or self.kind(node) != _Scope(0):
                 continue
-            into, name = split(given[0].target)[1], split(given[0].source)[1] if len(given) == 1 else None
+            single = len(edges_into(self.graph, node)) == 1
+            files = given if single else [e for e in given if self._may_be_video(split(e.source)[1])]
+            read = (files if len(files) == 1 else given)[0]
+            into, name = split(read.target)[1], split(read.source)[1] if len(files) == 1 else None
             port, told = next(iter(self._spec(node).outputs)), _unreadable_outputs(self._spec(node))
             for row, record in enumerate(self.ids):
                 for event in filter(None, self._ended(node, _Scope(row))):
                     if event.job is not None and event.output == told:
                         made = f"{event.job.node}{list(event.job.element)}.{port}"
-                        yield LeftOut(record, into, made, "content", UNREADABLE, input=name)
+                        yield LeftOut(record, into, made, "content", UNREADABLE, unread=True, input=name)
+
+    def _may_be_video(self, name: str) -> bool:
+        """Whether graph input `name` is of a type that a `Video` is one of."""
+        declared = self.graph.inputs[name]
+        return _accepts("Video", list_item(declared) or declared)
 
     def _spec(self, node: str) -> TaskSpec:
         """Return the task of `node`."""
