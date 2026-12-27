@@ -20,8 +20,9 @@ import re
 import secrets
 import shutil
 import threading
+import time
 import typing
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -34,13 +35,22 @@ from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, Unsu
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
 from senselab_core.kernel.media import Video
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
-from senselab_core.runtime.execution.executor import NOTE, REFUSED_ITEM, EncodeMode, FaultRecord, Unplaced, Validation
+from senselab_core.runtime.execution.executor import (
+    NOTE,
+    REFUSED_ITEM,
+    AllocationTooShort,
+    EncodeMode,
+    FaultRecord,
+    Unplaced,
+    Validation,
+)
 from senselab_core.runtime.execution.job import Job, read_inputs
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
@@ -100,7 +110,8 @@ from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
 from senselab_core.vendor.pydra.workers.pool.pool import _queue_class as queue_class
 from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 from senselab_core.vendor.pydra.workers.pool.storage import HEADER as POOL_HEADER
-from senselab_core.vendor.pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substrate
+from senselab_core.vendor.pydra.workers.pool.substrate import LocalSubstrate, SlurmSubstrate, Substrate, WorkerHandle
+from senselab_core.vendor.pydra.workers.pool.worker import allocation_end, claims_fit
 
 logger = logging.getLogger("senselab")
 
@@ -415,6 +426,25 @@ def cuda_env() -> dict[str, str]:
     return {name: f"{given},{EXPANDABLE_SEGMENTS}"}
 
 
+class ClassTimeTooShort(ValueError, Refused):
+    """A Slurm resource class whose `time_s` leaves its workers no time in which they take work."""
+
+    def __init__(self, resource_class: str, time_s: float, need_s: float, setting: str) -> None:
+        """Name the class, its time, the time a worker needs and the setting that asks for it."""
+        super().__init__(
+            f"resource class {resource_class!r} gives a worker {time_s:g} s, and a worker takes work only with"
+            f" {need_s:g} s left ({setting}): raise its time_s above that, or lower {setting}"
+        )
+
+
+def time_needed(profile: ExecutionProfile) -> tuple[float, str]:
+    """Return the seconds a worker's Slurm job must have left for it to take work, and the setting that asks for them.
+
+    It is the larger of `pool.quantum_s` and `timeouts.request_s`, as pydra's `claims_fit` judges.
+    """
+    return max((profile.pool.quantum_s, "pool.quantum_s"), (profile.timeouts.request_s or 0, "timeouts.request_s"))
+
+
 def worker_classes(
     profile: ExecutionProfile, placements: Mapping[str, ClassPlacement] | None = None
 ) -> list[WorkerClass]:
@@ -429,11 +459,17 @@ def worker_classes(
     class's `memory_cap_bytes` is each worker's device grant, so its device memory is the cap times
     `workers_per_device`; without a cap, the worker reads its
     card's. A cuda class's workers, a service class's aside, run with `cuda_env`.
+
+    Raises:
+        ClassTimeTooShort: a Slurm class's time is not above what its workers need to take work (`time_needed`).
     """
+    need_s, setting = time_needed(profile)
     found = []
     placed = placements or {}
     for name, given in profile.resource_classes.items():
         resource = placed[name].grant(given) if name in placed else given
+        if profile.substrate.kind == "slurm" and resource.time_s is not None and resource.time_s <= need_s:
+            raise ClassTimeTooShort(name, resource.time_s, need_s, setting)
         mem = resource.mem_bytes
         env = cuda_env() if resource.device == "cuda" and not is_service_class(name) else {}
         if mem is None and profile.substrate.kind == "local":
@@ -563,10 +599,32 @@ def settings(profile: ExecutionProfile, measured: float) -> PoolSettings:
     )
 
 
+class HostWorkers(LocalSubstrate):  # type: ignore[misc]  # pydra is untyped here
+    """Worker processes on this host, none started once this process's Slurm job has too little time left for one."""
+
+    def __init__(
+        self, profile: ExecutionProfile, *, ends_at: float | None, clock: Callable[[], float] = time.time
+    ) -> None:
+        """Start workers under `profile`, in a job that ends at `ends_at` on `clock`; None for no end."""
+        super().__init__()
+        self.profile, self.ends_at, self.clock = profile, ends_at, clock
+
+    def too_short(self) -> AllocationTooShort | None:
+        """Return the refusal of a worker started now, None when it could take work."""
+        now, request_s = self.clock(), self.profile.timeouts.request_s
+        if self.ends_at is None or claims_fit(self.ends_at, now, self.profile.pool.quantum_s, request_s):
+            return None
+        return AllocationTooShort(self.ends_at - now, *time_needed(self.profile))
+
+    def start(self, cls: WorkerClass, n: int) -> list[WorkerHandle]:
+        """Start up to `n` workers of `cls`; none when they could take no work."""
+        return [] if self.too_short() is not None else list(super().start(cls, n))
+
+
 def substrate_of(profile: ExecutionProfile) -> Substrate:
     """Return the substrate that starts the profile's workers: processes on this host, or one Slurm job each."""
     if profile.substrate.kind == "local":
-        return LocalSubstrate()
+        return HostWorkers(profile, ends_at=allocation_end())
     commands = profile.substrate.commands
     timeouts = {} if commands is None else {"submit_timeout": commands.timeout_s, "squeue_timeout": commands.timeout_s}
     return SlurmSubstrate(per_user_cpu_cap=profile.substrate.qos_cpu_cap, **timeouts)
@@ -691,6 +749,11 @@ class PoolSession:
         """The pool's coordinator epoch."""
         assert self.pool.epoch is not None
         return int(self.pool.epoch)
+
+    def too_short(self) -> AllocationTooShort | None:
+        """Return why no worker is started for want of time (`HostWorkers.too_short`), None when there is time."""
+        substrate = self.pool.substrate
+        return substrate.too_short() if isinstance(substrate, HostWorkers) else None
 
     def working(self, classes: Iterable[str]) -> bool:
         """Whether the pool is at work for `classes` since this was last asked.

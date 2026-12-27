@@ -1063,3 +1063,20 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   least `pool.poll_cost_factor` times their last listing. A call's outcome is reported within about the time the call
   took. An idle worker still looks for work every `poll_s`, so the first call after a pause longer than that may wait up
   to `poll_s` for its claim.
+
+## Amendment 2026-12-27: a job with too little time left (#1012)
+
+- **The fault.** A pool worker takes work only while its Slurm job has at least the larger of `pool.quantum_s` and
+  `timeouts.request_s` left (pydra's `claims_fit`); with less it stops at once. The pool then saw work without a
+  worker and started the next. A 15 minute job with `request_s` 900 started more than 160 workers in about 5 minutes,
+  did no work and gave no reason.
+- **On this host.** Workers of the `local` substrate end with the job of the run that starts them, so senselab asks the
+  same question before a start (`warm.HostWorkers`). No worker is started with too little time left. Jobs stay queued,
+  a worker still at work finishes its call, and one poll (`pool.poll_s`) after the last one is gone the run ends with
+  `AllocationTooShort`: the time left, the time needed, the setting that asks for it, and that the run can be resumed.
+  A plan made in such a job logs the same text. A worker that starts with just enough time can still find too little
+  once it is up; it stops, and no other follows.
+- **Slurm workers.** Each has a job of its own of the class's `time_s`. A class whose time is not above the time needed
+  could never take work, so it is refused before anything is submitted (`ClassTimeTooShort`).
+- **Why not in the substrate's `can_start`.** Placement asks it too, and a class that cannot start makes a job
+  `Unplaceable`, a failure of the job. Here the jobs have not failed.

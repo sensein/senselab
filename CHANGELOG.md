@@ -7,6 +7,7 @@
 
 #### 🐛 Bug Fix
 
+- A run in a Slurm job with too little time left no longer starts one worker after another that can take no work (2.x). It ends with the time left, the time needed and the setting that asks for it, and can be resumed in a longer job; `plan` warns. A Slurm resource class whose `time_s` is too short for any work is refused ([#1012](https://github.com/sensein/senselab/issues/1012)).
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
 
 #### 💥 Breaking Change

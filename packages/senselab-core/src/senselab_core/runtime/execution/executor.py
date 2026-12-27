@@ -728,5 +728,21 @@ class NoProgress(RuntimeError):
         self.bound_s, self.classes = bound_s, classes
 
 
+class AllocationTooShort(RuntimeError, Refused):
+    """The Slurm job this process runs in has less time left than a worker needs to take work, so none is started.
+
+    What the run finished is kept; `left_s` is the time left, `need_s` the time needed and `setting` what asks for it.
+    """
+
+    def __init__(self, left_s: float, need_s: float, setting: str) -> None:
+        """Name the time left, the time needed, the setting that asks for it and the way on."""
+        super().__init__(
+            f"this Slurm job has {max(left_s, 0):.0f} s left and a worker takes work only with {need_s:.0f} s left"
+            f" ({setting}), so no worker is started; what is finished is kept: resume the run in a job with more time,"
+            f" or lower {setting}"
+        )
+        self.left_s, self.need_s, self.setting = left_s, need_s, setting
+
+
 class RunCancelled(RuntimeError):
     """The run was cancelled: a job not yet sent to the executor was not sent."""

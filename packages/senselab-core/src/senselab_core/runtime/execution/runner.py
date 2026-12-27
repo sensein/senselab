@@ -460,7 +460,8 @@ class _Driver:
     pydra marks its readers unrunnable. Each terminal event comes from a record: a result, a failure, a cancellation
     or pydra's `Unrunnable`; a job in flight when the run aborts gets none. While jobs are in the pool,
     `no_progress_s` with no outcome, no job sent and the pool not working for them (`PoolSession.working`) raises
-    `NoProgress`.
+    `NoProgress`; when no worker can be started for want of time in the Slurm job, a poll of that raises
+    `AllocationTooShort`.
     """
 
     def __init__(  # noqa: PLR0913 - the run's parts
@@ -515,6 +516,8 @@ class _Driver:
             QueueHeld: the pool held jobs of the run; they have no terminal event.
             NoProgress: jobs were in the pool, and none gave an outcome, none was sent and the pool was not working
                 for them, for `no_progress_s`.
+            AllocationTooShort: jobs were in the pool, none of its workers was at work, and this process's Slurm job
+                has too little time left to start one.
             WorkflowError: pydra holds an error the driver did not report (`foreign_errors`).
             RuntimeError: nothing can progress, but the run is not done; or pydra holds a job not run that was neither
                 held nor cancelled.
@@ -592,10 +595,13 @@ class _Driver:
             wait = self.cancel_check_s if rnd.retry_after is None else min(rnd.retry_after, self.cancel_check_s)
             if self._receive(graph, wait):
                 self.moved = time.monotonic()
-            elif self.sent and time.monotonic() - self.moved >= self.no_progress_s:
-                if not self.session.working(self._waiting()):
-                    raise NoProgress(self.no_progress_s, self._waiting())
-                self.moved = time.monotonic()
+            elif self.sent:
+                short = self.session.too_short()
+                bound_s = self.no_progress_s if short is None else self.session.profile.pool.poll_s
+                if time.monotonic() - self.moved >= bound_s:
+                    if not self.session.working(self._waiting()):
+                        raise short or NoProgress(self.no_progress_s, self._waiting())
+                    self.moved = time.monotonic()
 
     def _waiting(self) -> tuple[str, ...]:
         """The resource classes the run's open pool jobs were placed on."""
@@ -1131,6 +1137,7 @@ class PydraRunner:
             RunCancelled: `cancel` was set before every job ran.
             QueueHeld: the pool held jobs of the run; they have no terminal event.
             NoProgress: the pool was not working for the run's open jobs for `pool.no_progress_s`.
+            AllocationTooShort: the Slurm job this process runs in has too little time left to start a worker.
             WorkflowError: pydra errored a job no pool job failed.
             Exception: the first other error forming a node's jobs raised, after the run.
         """

@@ -20,7 +20,14 @@ from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.events import Event, terminal_events
-from senselab_core.runtime.execution.executor import TIMED_OUT, EntryAddress, FaultRecord, QueueHeld, RunCancelled
+from senselab_core.runtime.execution.executor import (
+    TIMED_OUT,
+    AllocationTooShort,
+    EntryAddress,
+    FaultRecord,
+    QueueHeld,
+    RunCancelled,
+)
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.execution.run import start as start_run
@@ -496,7 +503,7 @@ def _tried(planned: Plan, current: Session, reading: Reading) -> _Tried:
     except KeyboardInterrupt:
         raise
     except BaseException as error:  # noqa: BLE001 - what the run finished is kept
-        if isinstance(error, (*REFUSALS, Refused)) and not isinstance(error, QueueHeld):
+        if isinstance(error, (*REFUSALS, Refused)) and not isinstance(error, (QueueHeld, AllocationTooShort)):
             raise
         return _Tried(run.results(own=True), error)
     return _Tried(run.results(own=True), ended=ended)

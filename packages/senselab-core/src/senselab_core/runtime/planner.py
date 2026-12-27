@@ -6,6 +6,7 @@ logical plan under an execution profile on this host (`runtime.placement`), givi
 """
 
 import functools
+import logging
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -93,6 +94,8 @@ from senselab_core.runtime.site_placement import (
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.run import Run
     from senselab_core.runtime.units import Unresolved
+
+logger = logging.getLogger("senselab")
 
 CALL_NODE = "call"
 """The id of the one node a task call is planned as."""
@@ -913,6 +916,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     checked instead of the cache's (`check_storage_roots`), held by the plan, and the root of the default resolver's
     run manifest and model identities. `allow_ignored` acknowledges the files of the dataset's source that may be
     data and are not records (`DATA_LOSS`); the plan holds every ignored file (`Plan.ignored`), outside its identity.
+    A warning is logged when the Slurm job this process runs in already has too little time left to start a worker.
 
     Raises:
         IgnoredInputs, InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as
@@ -948,6 +952,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         [node] = placed.nodes.values()
         [backend] = [b for b in packaged().registry.backends(target.task) if b.name == node.backend]
         clips.refuse_unread(backend, target.inputs)
+    _warn_too_short(profile, session)
     return Plan(
         logical=found.logical,
         manifest=found.manifest,
@@ -964,6 +969,15 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         run_root=root,
         ignored={} if dataset is None else dict(dataset.ignored),
     )
+
+
+def _warn_too_short(profile: ExecutionProfile, session: Any) -> None:  # noqa: ANN401 - a PoolSession
+    """Log a warning when this process's Slurm job already has too little time left to start a worker."""
+    from senselab_core.runtime.execution.warm import HostWorkers, substrate_of  # noqa: PLC0415 - needs pydra
+
+    substrate = substrate_of(profile) if session is None else session.pool.substrate
+    if isinstance(substrate, HostWorkers) and (short := substrate.too_short()) is not None:
+        logger.warning("%s", short)
 
 
 def check_storage_roots(profile: ExecutionProfile, session: Any = None) -> None:  # noqa: ANN401 - a PoolSession
