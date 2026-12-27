@@ -76,13 +76,13 @@ LOGICAL_PLAN_FORMAT = "logical-plan@2.0"
 RETIRED_LOGICAL_PLAN_FORMATS = frozenset({"logical-plan@1"})
 """Logical-plan formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLACEMENT_FORMAT = "placement@4.0"
+PLACEMENT_FORMAT = "placement@4.1"
 """The format of a plan's placement: each node's backend, env, device, batch, resource class and licenses."""
 
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2", "placement@3"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@12.0"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@12.1"
 """The format of a plan fragment: jobs of one node of a plan, their input identities and the placement."""
 RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
     {
@@ -115,8 +115,8 @@ RETIRED_RUN_EVENT_FORMATS = frozenset(
 WORKER_READY_FORMAT = "worker-ready@1.0"
 """The format of one run event, a line of `<run>/events/<writer>.jsonl`: a job's state change and its fault."""
 
-SERVICE_ENTRY_FORMAT = "service-entry@1.0"
-"""The format of a service's registry entry, `<registry>/svc-<identity digest>.json`: its identity and endpoint."""
+SERVICE_ENTRY_FORMAT = "service-entry@2.0"
+"""The format of a service's entry, `<registry>/svc-<identity digest>.json`: its identity, endpoint and lease token."""
 
 EXECUTION_PROFILE_FORMAT = "execution-profile@9.1"
 """The format of an execution profile, `runtime/data/profiles/<name>@<version>.yaml` or a user's file."""

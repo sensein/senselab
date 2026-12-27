@@ -1,7 +1,7 @@
 """Worker of backend `pyfeat` of `video.facial_affect`: an `intervals@3.0` row per tile and analyzed frame.
 
 `load` takes the pinned multitask model in `init["model"]`, or `"stub": True` for the stub model and frame reader, and
-builds it at once beside the pinned face detector `DETECTOR`; `handle` takes the settings in
+builds it at once beside the face detector, the companion `DETECTOR`; `handle` takes the settings in
 `params["backend_params"]["settings"]`. `torch`, `feat` and `huggingface_hub` load with the model.
 """
 
@@ -14,7 +14,7 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.precision import check_module
 
-from senselab.item_faults import init_model, per_item
+from senselab.item_faults import init_companion, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.faces import LARGEST, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
@@ -23,8 +23,8 @@ WORKER_MODULE = "senselab.video.tasks.facial_affect.pyfeat"
 BACKEND = "pyfeat"
 MODEL_ID = "py-feat/face_multitask_v2"
 MODEL_FILE = "face_multitask_v28.safetensors"
-DETECTOR = {"id": "py-feat/retinaface_r34", "identity": "15191e03665fbf49e7610a1aee8d643f8a9119ca"}
-"""The repository of the face detector's weights, pinned."""
+DETECTOR = "face_detector"
+"""The companion that finds the faces."""
 DETECTOR_FILE = "model.safetensors"
 EMOTIONS = ("Neutral", "Happy", "Sad", "Surprise", "Fear", "Disgust", "Anger")
 """The model's emotions, in its order; their columns are in lower case."""
@@ -48,7 +48,7 @@ COLUMNS = {
     **dict.fromkeys((*(e.lower() for e in EMOTIONS), "valence", "arousal", *ACTION_UNITS), "1"),
 }
 """The columns of `affect` and their units."""
-_INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
+_INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
 
 
 def check_names(emotions: Sequence[str], action_units: Sequence[str]) -> None:
@@ -100,8 +100,8 @@ class StubModel:
 class Detector:
     """py-feat's `Detectorv2`: RetinaFace and the multitask model at their pinned commits, with no identity model."""
 
-    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
-        """Fetch the weights of `model` (`id`, `identity` a 40-hex commit) and of `DETECTOR`, and load them.
+    def __init__(self, model: Mapping[str, Any], detector: Mapping[str, str], device: str, dtype: str) -> None:
+        """Fetch the weights of `model` and of `detector`, each an `id` and its 40-hex commit `identity`, and load them.
 
         py-feat's own constructor fetches its weights by ref and loads an identity model, so its parts are put
         together here.
@@ -118,7 +118,7 @@ class Detector:
 
         fetch = huggingface_hub.hf_hub_download
         weights = fetch(model["id"], MODEL_FILE, revision=model["identity"])
-        faces = fetch(DETECTOR["id"], DETECTOR_FILE, revision=DETECTOR["identity"])
+        faces = fetch(detector["id"], DETECTOR_FILE, revision=detector["identity"])
         self._torch, on = torch, torch.device(device)
         self._library = detector_v2
         built = detector_v2.Detectorv2.__new__(detector_v2.Detectorv2)
@@ -128,7 +128,7 @@ class Detector:
         built.face_detector.net.load_state_dict(load_file(faces), strict=True)
         built.face_detector.net.to(on).eval()
         built.multitask = MultitaskModel(device=on, weights_path=weights, amp=False)
-        check_module(built.face_detector.net, dtype, DETECTOR["id"])
+        check_module(built.face_detector.net, dtype, detector["id"])
         check_module(built.multitask.model, dtype, str(model["id"]))
         built.identity_detector = None
         built._idx68 = _DLIB68_IDX.to(on)
@@ -164,15 +164,19 @@ class State:
 
 
 def load(init: dict[str, Any]) -> State:
-    """Return the worker's state from `init`: `model`, a pinned hub model, `device` and `dtype`, or `"stub": True`.
+    """Return the worker's state from `init`.
+
+    `init` holds `model`, a pinned hub model, the companion `DETECTOR`, `device` and `dtype`, or `"stub": True`.
 
     Raises:
-        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        ValueError: on an unknown key, a model or companion that is not pinned, or both `stub` and `model`.
     """
     model = init_model(init, _INIT_KEYS, "pyfeat")
     if model is None:
         return State(StubModel(), StubFrames())
-    return State(Detector(model, str(init["device"]), str(init["dtype"])), PyAvFrames())
+    return State(
+        Detector(model, init_companion(init, DETECTOR, BACKEND), str(init["device"]), str(init["dtype"])), PyAvFrames()
+    )
 
 
 class _Batches:

@@ -25,6 +25,7 @@ from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.frame_metrics import pyav as frame_metrics
 from senselab.video.tasks.sample_frames import pyav as sample_frames
 from senselab.video.tasks.tiles import opencv
+from senselab_core.kernel.schemas import json_schema
 from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.envs import lock_file_sha
 
@@ -59,13 +60,13 @@ def test_each_entry_carries_the_declared_ports_backends_and_param_defaults() -> 
         assert {p: v["type"] for p, v in entry["inputs"].items()} == dict(spec.inputs)
         assert {p: v["type"] for p, v in entry["outputs"].items()} == dict(spec.outputs)
         assert [b["name"] for b in entry["backends"]] == [b.name for b in PACKAGED_REGISTRY.backends(spec.name)]
-        fields = spec.params.model_fields
+        fields, required = spec.params.model_fields, json_schema(spec)["params"].get("required", ())
         assert list(entry["params"]) == list(fields)
         for name, field in fields.items():
             param = entry["params"][name]
-            assert param["required"] is field.is_required()
+            assert param["required"] is (name in required) and param["required"] >= field.is_required()
             default = field.get_default(call_default_factory=True)
-            assert field.is_required() or param["default"] == TypeAdapter(Any).dump_python(default, mode="json")
+            assert name in required or param["default"] == TypeAdapter(Any).dump_python(default, mode="json")
 
 
 @pytest.mark.contract
@@ -627,6 +628,9 @@ def test_each_backend_row_says_whether_its_code_and_its_models_allow_commercial_
         assert "| Code: commercial use | Models: commercial use |" in page
         for backend in entry["backends"]:
             uses = {m["license"]["commercial_use"] for m in entry["models"] if backend["name"] in m["backends"]}
+            uses |= {
+                "unknown" if (c["license"] is None) else c["license"]["commercial_use"] for c in backend["companions"]
+            }
             row = _row(page, f"`{backend['name']}`")
             assert row[-1] == (", ".join(sorted(uses)) or "-"), (entry["name"], backend["name"])
 

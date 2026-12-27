@@ -222,9 +222,10 @@ bytes, as the format numbers each stream at random.
 
 A tool refuses a recording when its error says so: a function does it by raising
 `senselab_worker.faults.ContentFault("why")`. Any other error is `failed`. When one recording breaks a task for the
-others, they are run again without it, on a new worker, so they keep their results. Errors never end a tool early; one
-that runs into the time limit, or whose worker dies, `end_after` times is given up. The print says `too slow` for the
-status `stopped` and `not tried` for `not_run`.
+others, they are run again without it, on a new worker, so they keep their results. The recording is found by halves,
+and each new worker loads the model again: about 6 times for one such recording in 16, and 30 when most are. Errors
+never end a tool early; one that runs into the time limit, or whose worker dies, `end_after` times is given up. The
+print says `too slow` for the status `stopped` and `not tried` for `not_run`.
 
 Every tool runs twice, and the second run computes everything again, but for recordings that were stopped or broke the
 worker. `differs` is no fault in a tool that draws random numbers. Two outputs whose numbers are within `same_rel` of
@@ -314,16 +315,40 @@ def _predictions_text() -> str:
 """
 
 
+def _band_text() -> str:
+    """Return the reference of the band suggested for `signal.group_embeddings`."""
+    return f"""## The band of a grouping
+
+{_api.entry("senselab.evaluation.choose_band", evaluation.choose_band)}
+### `BandChoice`
+
+{_api.doc(evaluation.BandChoice)}
+
+{_api.properties(evaluation.BandChoice, ("reason", "notes"))}
+
+{_api.members(evaluation.BandChoice, ("to_dict", "to_frame"))}
+### `KnownPerson`
+
+{_api.doc(evaluation.KnownPerson)}
+
+### `ToCheck`
+
+{_api.doc(evaluation.ToCheck)}
+"""
+
+
 def evaluation_page() -> str:
-    """Return the evaluation reference: comparing tools, checking that they run, then tables of predictions."""
+    """Return the evaluation reference: comparing and checking tools, tables of predictions, then a grouping's band."""
     return f"""{BADGES["2x"]}
 
 `senselab.evaluation.compare` compares tools on your own recordings, and `check_robustness` says whether they run at
 all on recordings of many kinds. `Table`, `Splits` and `classification_report` judge predictions made anywhere.
+`choose_band` suggests the setting of `signal.group_embeddings` from people you know.
 
 {_comparison_text()}
 {_robustness_text()}
-{_predictions_text()}"""
+{_predictions_text()}
+{_band_text()}"""
 
 
 def runs_page() -> str:

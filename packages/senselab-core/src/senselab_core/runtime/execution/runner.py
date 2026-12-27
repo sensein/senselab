@@ -101,7 +101,7 @@ from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.reads import Given, dropped_reads, failed_read, given_by, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
-from senselab_core.runtime.execution.warm import PoolSession, read_held
+from senselab_core.runtime.execution.warm import PoolSession, fault_jobs, read_held
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
@@ -493,6 +493,7 @@ class _Driver:
         self.errors: list[BaseException] = []
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
+        self.checksums: set[str] = set()
         self.refs: dict[Job, ResultRef] = {}
         self.given = Given()
         self.first: dict[tuple[str, str], ResultRef] = {}
@@ -506,8 +507,8 @@ class _Driver:
     def drive(self, task: Any) -> None:  # noqa: ANN401 - a pydra workflow task
         """Drive `task`'s `GraphRunner` until no job can progress and no pool job is open.
 
-        The pool's holds of the plan's resource classes are released first (`WarmPool.release_hold`): a run is a
-        fresh attempt, so a class an earlier run saw break is started again.
+        The pool's holds of the plan's resource classes are released first (`_release_holds`): a run is a fresh
+        attempt, so a class an earlier run saw break is started again.
 
         Raises:
             Exception: the first error of the run that is no job's failure, or a cancellation.
@@ -519,8 +520,7 @@ class _Driver:
                 held nor cancelled.
         """
         pool = self.session.pool
-        for name in sorted({p.resource_class for p in self.placed.placement.nodes.values()}):
-            pool.release_hold(name)
+        self._release_holds()
         pool.bind(self._report)
         with Submitter(
             worker="debug", store=self.store, telemetry=False, providers=list(self.session.providers)
@@ -544,7 +544,9 @@ class _Driver:
             raise self.errors[0]
         if self.held:
             resource_class, reason = self.held[0]
-            raise QueueHeld(resource_class, sum(c == resource_class for c, _ in self.held), reason)
+            faulted = fault_jobs(self.session.root / "pool", reason)
+            own = bool(faulted) and faulted <= self.checksums
+            raise QueueHeld(resource_class, sum(c == resource_class for c, _ in self.held), reason, own=own)
         if unsettled:
             raise RuntimeError(f"the pool did not run {', '.join(unsettled)}, which was neither held nor cancelled")
         if foreign:
@@ -554,6 +556,20 @@ class _Driver:
             raise WorkflowError(
                 f"pydra errored jobs no pool job failed:\n{listed}", [e.message for e in foreign], foreign
             )
+
+    def _release_holds(self) -> None:
+        """Release the holds of the plan's resource classes, looking every `pool.poll_s` while one stays.
+
+        One stays while a worker or another run has a job of the held model. After `lease.stale_after_s`, by when the
+        claim of a worker that died is free too, or once the run is cancelled, the run goes on with it.
+        """
+        profile = self.session.profile
+        names = {p.resource_class for p in self.placed.placement.nodes.values()}
+        deadline = time.monotonic() + profile.lease.stale_after_s
+        while names := {n for n in sorted(names) if not self.session.pool.release_hold(n)}:
+            if time.monotonic() >= deadline or self.cancel.wait(profile.pool.poll_s):
+                return
+        self.moved = time.monotonic()
 
     def _report(self, job: object, outcome: object) -> None:
         """The pool's report callable, called on its follower thread: hand the outcome to the driver."""
@@ -710,10 +726,11 @@ class _Driver:
             for node, served in twins.items():
                 for element in served:
                     self._cancelled(node, element)
-        pool_jobs: list[object] = []
+        pool_jobs: list[Job] = []
         for batch in sends:
             pool_jobs += self._formed(graph, batch)
         if pool_jobs:
+            self.checksums.update(job.checksum for job in pool_jobs)
             self.handles.append(self.session.pool.submit(pool_jobs))
             self.moved = time.monotonic()
         return settled or self.completed != before
@@ -1051,8 +1068,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             made.append(failure)
             continue
         decoder = job_decoder(job)
-        model = job.call.model
-        context = job_context(keyed, env, expected, profile, model, decoder, licensed, declared=not session.here)
+        context = job_context(keyed, env, expected, profile, job.call, decoder, licensed, declared=not session.here)
         carry = JobCarry(
             job=replace(job, values={}),
             key_digest=node.checksum,

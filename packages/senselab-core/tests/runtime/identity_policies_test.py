@@ -82,7 +82,16 @@ def _grid_of(rule: Rule) -> Grid | FrameGrid:
     return Grid(step=bound.atol, relative=bound.rtol)
 
 
-EXACT_UNDER_CLOSE = {"embedding@1", "layer-embeddings@1", "trials@1", "metric@2", "recording@3", "regular-group@3"}
+EXACT_UNDER_CLOSE = {
+    "embedding@1",
+    "embedding-groups@2",
+    "embedding-rows@1",
+    "layer-embeddings@1",
+    "trials@1",
+    "metric@2",
+    "recording@3",
+    "regular-group@3",
+}
 """The types `close` hashes exact though their comparison has a tolerance: their values have no known scale."""
 
 

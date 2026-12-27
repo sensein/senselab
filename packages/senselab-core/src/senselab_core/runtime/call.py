@@ -31,6 +31,7 @@ from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
+    PORT_PROTOCOLS,
     REGISTRY,
     BackendSpec,
     DuplicateDeclaration,
@@ -41,7 +42,7 @@ from senselab_core.kernel.declare import (
     list_item,
 )
 from senselab_core.kernel.formats import readable
-from senselab_core.kernel.graph import BackendEntries
+from senselab_core.kernel.graph import BackendEntries, _accepts
 from senselab_core.kernel.identity import (
     DEFAULT_REUSE_POLICY,
     ExecutionContext,
@@ -64,7 +65,7 @@ from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 from senselab_core.runtime.compare import RunConfigFile, Thresholds
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.absence import ABSENT_FORMAT
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT, UnknownCause, check_rows
 from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.hardware import HardwareInfo, probe_hardware, with_visible
 from senselab_core.runtime.identity_policies import config_policy
@@ -452,7 +453,7 @@ def _resolve_model(
         ref,
         catalogue,
         resolver=replace(PROCESS_RESOLVER, network=profile.network),
-        admit=lambda model_id: profile.check_source(model_id, catalogue),
+        admit=lambda ref: profile.check_source(ref, catalogue),
     )
 
 
@@ -462,13 +463,13 @@ def pin_model(
     catalogue: Catalogue,
     *,
     resolver: Resolver = PROCESS_RESOLVER,
-    admit: Callable[[str], None] | None = None,
+    admit: Callable[[ModelRef], None] | None = None,
 ) -> tuple[ResolvedModel | None, CatalogueEntry | None]:
     """Return the model `ref` resolves to and the catalogue entry of that `(id, revision)`, None off every pin.
 
     A catalogue model at its catalogue revision is the catalogue's pin, with no lookup; any other is `resolve()`d
-    through `resolver`, and a hub model's id is first given to `admit`, which raises to refuse it. With `ref` None the
-    task's catalogue default is used, and a task without one has no model.
+    through `resolver`, and a hub model's reference is first given to `admit`, which raises to refuse it. With `ref`
+    None the task's catalogue default is used, and a task without one has no model.
     """
     if ref is None:
         try:
@@ -480,7 +481,7 @@ def pin_model(
     if entry is not None and ref.ref == entry.revision:
         return ResolvedModel(ref=ref, identity=entry.revision, license=entry.license), entry
     if ref.source == "hf" and admit is not None:
-        admit(ref.id)
+        admit(ref)
     resolved = resolve(ref, resolver=resolver)
     if entry is None or resolved.identity != entry.revision:
         return resolved, None
@@ -559,6 +560,7 @@ class InputMismatch(ValueError):
     @classmethod
     def of_list(cls, port: str, item: str, found: str) -> "InputMismatch":
         """Return the error of a `list[item]` port, naming what it takes and what it was given."""
+        item = takes(item)
         return cls(f"input {port!r} takes a list of {item}, got {found}; give a list of at least one {item}")
 
 
@@ -648,6 +650,15 @@ def is_json(value: object) -> bool:
     return True
 
 
+def takes(port_type: str) -> str:
+    """Return the names of the types a value for a port of `port_type` may have: of a protocol, those that meet it."""
+    known = kernel_types()
+    if known.get(port_type) not in PORT_PROTOCOLS:
+        return port_type
+    *most, last = sorted(n for n, t in known.items() if t not in PORT_PROTOCOLS and _accepts(n, port_type))
+    return f"{', '.join(most)} or {last}"
+
+
 def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity, object, str | None]:
     """Return an input's identity, the value its item carries and the decoder that read it from a path, if one did.
 
@@ -656,7 +667,8 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
     gather of its members.
 
     Raises:
-        InputMismatch: a value is not of the port's type, or a `list[T]` port is given no list or an empty one.
+        InputMismatch: a value is not of the port's type or has a row with an unknown cause, or a `list[T]` port is
+            given no list or an empty one.
         InputUnreadable: a path's file cannot be read or decoded by its port type's reader, for any cause, a wire
             mapping is not what its port takes, or a clip's root is not the one recorded for its span (`clips`).
     """
@@ -677,7 +689,11 @@ def bind_input(port: str, port_type: str, value: object) -> tuple[InputIdentity,
         decoder = None if isinstance(value, Video) else named()
     wanted = kernel_types().get(port_type)
     if wanted is not None and not isinstance(value, wanted | Absent):
-        raise InputMismatch(f"input {port!r} takes a value of type {port_type}, got {type(value).__name__}")
+        raise InputMismatch(f"input {port!r} takes a value of type {takes(port_type)}, got {type(value).__name__}")
+    try:
+        check_rows(value)
+    except UnknownCause as err:
+        raise InputMismatch(f"input {port!r}: {err}") from err
     if isinstance(value, Video) and value.span is not None:
         span = (value.span.start_ns, value.span.end_ns)
         if value.frames_root is None or not clips.recorded(value.stamp.content, span, value.frames_root):

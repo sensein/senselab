@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 from senselab_core.kernel._base import FrozenJsonSchema, closest
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
@@ -16,7 +17,7 @@ from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import json_schema
-from senselab_core.runtime.call import env_license, input_binding, input_model, packaged
+from senselab_core.runtime.call import env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 from senselab_core.runtime.layers import load_profile
 
@@ -59,7 +60,7 @@ def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bo
         model = input_model(declared[port])
         if model is None:
             item = list_item(declared[port])
-            form = JSON_FORM if item is None else LIST_FORM.format(item=item) if given else declared[port]
+            form = JSON_FORM if item is None else LIST_FORM.format(item=takes(item)) if given else declared[port]
             properties[port] = {**prop, "description": form}
             continue
         schema = _format_schema(model)
@@ -70,7 +71,7 @@ def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bo
         if not given:
             properties[port] = {**prop, "$ref": f"#/$defs/{model.__name__}"}
             continue
-        form = PORT_FORMS[input_binding(declared[port])].format(type=declared[port])
+        form = PORT_FORMS[input_binding(declared[port])].format(type=takes(declared[port]))
         by_str = STRING_FORMS.get(input_binding(declared[port]))
         ref = {"$ref": f"#/$defs/{model.__name__}"}
         properties[port] = (
@@ -105,10 +106,9 @@ def _text_identity_schema(prop: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _params_note(spec: TaskSpec) -> str:
+def _params_note(params: dict[str, Any]) -> str:
     """Return how a call gives `params`: omittable when every param has a default, else naming those it must give."""
-    required = sorted(n for n, f in spec.params.model_fields.items() if f.is_required())
-    if required:
+    if required := sorted(params.get("required", ())):
         return f"the `params` schema; {required} must be given, any other param takes its default"
     return "the `params` schema; every param has a default, so `params` may be omitted or {}"
 
@@ -139,7 +139,7 @@ def _envelope(
             "task": f"the task name, {spec.name!r}",
             "task_version": f"optional; the declared version, {spec.version!r}",
             "inputs": "one value per input port, as each port's description says",
-            "params": _params_note(spec),
+            "params": _params_note(schema["params"]),
             "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes "
             "`default_model`",
             "backend_params": "optional; backend name to that backend's params, only those that change, "
@@ -202,6 +202,16 @@ def _model(entry: CatalogueEntry) -> dict[str, Any]:
     }
 
 
+def _companion(companion: Companion, catalogue: Catalogue) -> dict[str, Any]:
+    record = catalogue.license_of(companion.resolved)
+    return {
+        "role": companion.role,
+        "model": str(companion.model),
+        "when": {name: list(values) for name, values in companion.when.items()},
+        "license": None if record is None else record.model_dump(mode="json"),
+    }
+
+
 def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[dict[str, Any]]:
     """Return the catalogue's models as `{id, revision, tasks, backends, stacks, license}`, in catalogue order.
 
@@ -216,13 +226,13 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
 
     The result holds `task`, `version`, `kind`, `call` (the call envelope), the schemas `inputs`, `params`,
     `backend_params` and `outputs` (each port says how a call gives it and, of a kernel type, links to that type's
-    format schema in its `$defs`), `backends` as `{name, version, stack, devices, license}` (`license` the code license
-    of the backend's env from its lock's license records, `env_license`; None when no records are packaged), the
-    sorted `stacks` and `devices`
-    they cover, `callable`, the generated `{class, function}` names, `models` (as `models(name)` gives them, licenses
-    included) and `constraints` (the relations between inputs or between params that a call must satisfy, as data) and
-    `default_model`, the catalogue default as `id@revision` (None for a task with none). `catalogue` is
-    the packaged one when None.
+    format schema in its `$defs`), `backends` as `{name, version, stack, devices, license, companions}` (`license` the
+    code license of the backend's env from its lock's license records, `env_license`; None when no records are packaged;
+    `companions` the models it loads that a call does not name, each with its license), the sorted `stacks` and
+    `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as `models(name)` gives them,
+    licenses included) and `constraints` (the relations between inputs or between params that a call must satisfy, as
+    data) and `default_model`, the catalogue default as `id@revision` (None for a task with none). `catalogue` is the
+    packaged one when None.
 
     The function and the class run the task on the inputs, given as positional data in the form each port's
     description states (an object, a file path or the text itself; a port that is not a kernel type takes a JSON
@@ -237,7 +247,8 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     schema = json_schema(spec, registry)
     backends = registry.backends(name)
     model_list = models(name, catalogue)
-    default = _default_model(name, catalogue or packaged().catalogue)
+    found = catalogue or packaged().catalogue
+    default = _default_model(name, found)
     return {
         "task": spec.name,
         "version": spec.version,
@@ -255,6 +266,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
                 "devices": list(b.devices),
                 "license": None if (code := env_license(b)) is None else code.model_dump(mode="json"),
                 "supports": {name: list(values) for name, values in b.supports.items()},
+                "companions": [_companion(c, found) for c in b.companions],
                 "offers": None if b.offers is None else b.offers.model_dump(mode="json"),
             }
             for b in backends

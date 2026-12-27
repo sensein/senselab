@@ -22,6 +22,7 @@ from senselab_core.runtime.hardware import (
     numerics_class,
     probe_hardware,
     process_tree,
+    read_start_time,
     visible_devices,
 )
 
@@ -310,3 +311,14 @@ def test_memory_without_a_readable_cgroup_has_no_current_figure(tmp_path: Path) 
     """With no cgroup v2 to read, the current memory is None and only the high-water is given."""
     current, peak = memory_bytes(tmp_path / "absent-cgroup")
     assert current is None and peak > 0
+
+
+@pytest.mark.logic
+def test_the_start_time_ps_gives_is_the_same_in_every_time_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two processes with other `TZ` settings read one start time for one process, where `ps` gives it."""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    read = set()
+    for zone in ("UTC0", "EST5", "JST-9"):
+        monkeypatch.setenv("TZ", zone)
+        read.add(read_start_time(os.getpid(), 5.0))
+    assert len(read) == 1 and None not in read

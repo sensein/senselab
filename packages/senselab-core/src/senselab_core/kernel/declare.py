@@ -17,8 +17,6 @@ from pydantic import (
     Field,
     PlainSerializer,
     StringConstraints,
-    TypeAdapter,
-    ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -29,8 +27,10 @@ from senselab_worker.faults import ContentFault
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
 from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
+from senselab_core.kernel._param_values import ParamValue, ParamValues, check_values, non_empty, one_of
 from senselab_core.kernel._precision import check_declared
 from senselab_core.kernel.absent import AbsentMode
+from senselab_core.kernel.companions import Companion, check_companions
 from senselab_core.kernel.dataset_profile import ARTIFACT_SLICE, SECTIONS
 from senselab_core.kernel.embedding_purposes import EmbeddingPurpose, check_purpose
 from senselab_core.kernel.formats import Formatted
@@ -44,7 +44,7 @@ from senselab_core.kernel.identity import (
     ResolvedModel,
     SliceName,
 )
-from senselab_core.kernel.results import Timed
+from senselab_core.kernel.results import Embedded, Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 
 TaskKind = Literal["transform", "fit"]
@@ -323,6 +323,10 @@ DataPath = Annotated[str, AfterValidator(_data_path)]
 """A packaged file's path relative to the declaring module's top-level package, `/`-separated."""
 
 
+ROWED = ("EmbeddingRows", "Intervals")
+"""The types of the output ports `TaskSpec.same_rows` may name."""
+
+
 class TaskSpec(Frozen):
     """A declared task: its name and version, kind, typed ports, params model, constraints and profile slices.
 
@@ -340,7 +344,10 @@ class TaskSpec(Frozen):
     generated for its type, `function(value) -> value` on kernel values: for a port that takes only some values of its
     type, such as audio of two channels, or outputs that hold content only for some, such as gaps. A form returns a
     value of the port's type, deterministically and offline (`testing.contracts.InputFormError`); a list port that
-    accepts absences may hold `Absent` elements.
+    accepts absences may hold `Absent` elements. `by_position` names the list input ports whose elements' positions
+    the task gives in its outputs or reads a meaning from: no `drop` may come before one, in the task or in a graph.
+    `same_rows` names output ports of `ROWED` types whose rows are of the same things, in one order, such as faces and
+    their embeddings: outputs that differ in their number of rows are refused.
     """
 
     name: NonEmptyStr
@@ -358,6 +365,15 @@ class TaskSpec(Frozen):
     bounded_by_input: tuple[NonEmptyStr, ...] = ()
     span_keyed: tuple[NonEmptyStr, ...] = ()
     input_forms: StrMap = FrozenMapping({})
+    by_position: tuple[NonEmptyStr, ...] = ()
+    same_rows: tuple[NonEmptyStr, ...] = ()
+
+    @model_validator(mode="after")
+    def _same_rows_name_outputs_with_rows(self) -> "TaskSpec":
+        wrong = sorted(p for p in self.same_rows if self.outputs.get(p) not in ROWED)
+        if wrong or len(self.same_rows) == 1:
+            raise ValueError(f"{self.name}: same_rows names two or more outputs of {ROWED}, not {self.same_rows}")
+        return self
 
     @model_validator(mode="after")
     def _input_forms_map_inputs_to_functions(self) -> "TaskSpec":
@@ -447,13 +463,29 @@ class TaskSpec(Frozen):
         """The input ports that take an `Absent` as their value."""
         return frozenset(port for port, mode in self.absent.items() if mode == "accept")
 
+    def drop_refusal(self, port: str) -> str | None:
+        """Return why no absent element may be dropped before `port`, None when one may (`by_position`)."""
+        if port not in self.by_position:
+            return None
+        accepts = port in self.accepting
+        return (
+            f"{self.name}: absent {port!r} is drop, but the task tells its elements apart by position, and each one "
+            f"after a dropped one would be taken for another; {'leave drop out' if accepts else 'declare accept'}, as "
+            "the port then takes the absent value itself"
+        )
+
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":
+        wrong = sorted(p for p in self.by_position if list_item(self.inputs.get(p, "")) is None)
+        if wrong:
+            raise ValueError(f"{self.name}: by_position names {wrong}, which are not list input ports")
         for port, mode in self.absent.items():
             if port not in self.inputs:
                 raise ValueError(f"{self.name}: absent names {port!r}, which is not an input port")
             if mode == "propagate":
                 raise ValueError(f"{self.name}: absent {port!r} is propagate, which every port does unless declared")
+            if mode == "drop" and (refusal := self.drop_refusal(port)):
+                raise ValueError(refusal)
             if mode == "fill" and f"fill_{port}" not in self.params.model_fields:
                 raise ValueError(f"{self.name}: absent {port!r} is fill, so params must declare fill_{port}")
         return self
@@ -542,18 +574,15 @@ class ServerConfig(Frozen):
     settings: Params
 
 
-SupportedValue = bool | int | float | str | None
-
-
 class Fixed(Frozen):
     """The values a task param is limited to where one of `names` is chosen, and why.
 
-    `values` are matched as `Supports` values are: the same value of the same type.
+    `values` are matched as `supports` values are: the same value of the same type.
     """
 
     names: Annotated[tuple[NonEmptyStr, ...], Field(min_length=1)]
     param: NonEmptyStr
-    values: Annotated[tuple[SupportedValue, ...], Field(min_length=1)]
+    values: Annotated[tuple[ParamValue, ...], Field(min_length=1)]
     reason: NonEmptyStr
 
 
@@ -576,24 +605,12 @@ class Offers(Frozen):
 
 
 TunableValue = bool | int | float | str
-Supports = Annotated[
-    Mapping[str, tuple[SupportedValue, ...]],
-    AfterValidator(lambda v: FrozenMapping({k: _non_empty(k, x) for k, x in v.items()})),
-    PlainSerializer(dict),
-]
-"""A read-only mapping of task param name to the values a backend takes, at least one each."""
 Tunables = Annotated[
     Mapping[str, tuple[TunableValue, ...]],
-    AfterValidator(lambda v: FrozenMapping({k: _non_empty(k, x) for k, x in v.items()})),
+    AfterValidator(lambda v: FrozenMapping({k: non_empty(k, x) for k, x in v.items()})),
     PlainSerializer(dict),
 ]
 """A read-only mapping of tunable name to its declared values, at least one each."""
-
-
-def _non_empty(name: str, values: tuple[SupportedValue, ...]) -> tuple[SupportedValue, ...]:
-    if not values:
-        raise ValueError(f"{name!r} declares no values")
-    return values
 
 
 ModuleName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")]
@@ -643,7 +660,8 @@ class BackendSpec(Frozen):
     float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
     library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
     records of the model, `precision` being the dtype they compute in.
-    `embedding_purpose`: see `embedding_purposes`.
+    `embedding_purpose`: see `embedding_purposes`. `companions` are the models it loads that a call does not name
+    (`Companion`).
     """
 
     task: NonEmptyStr
@@ -668,7 +686,7 @@ class BackendSpec(Frozen):
     empty_outputs_allowed: int = Field(default=0, ge=0)
     reads_clips: bool = False
     input_types: StrMap = FrozenMapping({})
-    supports: Supports = FrozenMapping({})
+    supports: ParamValues = FrozenMapping({})
     launch_variables: StrMap = FrozenMapping({})
     offers: Offers | None = None
     data_sources: tuple[DataPath, ...] = ()
@@ -676,6 +694,7 @@ class BackendSpec(Frozen):
     precision: StrMap = FrozenMapping({})
     recorded_precision: bool = False
     embedding_purpose: EmbeddingPurpose = "not-known"
+    companions: tuple[Companion, ...] = ()
 
     @model_validator(mode="after")
     def _check_precision(self) -> "BackendSpec":
@@ -730,6 +749,10 @@ class BackendSpec(Frozen):
         """Return `task`'s input port types as this backend reads them: `input_types` over the declared ones."""
         return {**task.inputs, **self.input_types}
 
+    def companions_for(self, params: BaseModel) -> tuple[Companion, ...]:
+        """Return the companions a call with `params` runs."""
+        return tuple(c for c in self.companions if c.runs(params))
+
     def unsupported(self, params: BaseModel) -> list[str]:
         """Return why each of `params`' values is outside what the backend takes.
 
@@ -739,7 +762,7 @@ class BackendSpec(Frozen):
         refused = [
             f"{name}={getattr(params, name)!r} (supports {', '.join(repr(v) for v in allowed)})"
             for name, allowed in self.supports.items()
-            if not any(_same(getattr(params, name), value) for value in allowed)
+            if not one_of(getattr(params, name), allowed)
         ]
         offers = self.offers
         if offers is None:
@@ -756,7 +779,7 @@ class BackendSpec(Frozen):
         refused += [
             f"{fix.param}={getattr(params, fix.param)!r} ({fix.reason})"
             for fix in offers.fixed
-            if taken & set(fix.names) and not any(_same(getattr(params, fix.param), v) for v in fix.values)
+            if taken & set(fix.names) and not one_of(getattr(params, fix.param), fix.values)
         ]
         return refused
 
@@ -817,12 +840,12 @@ class Registry:
             UnknownTask: if its task is not declared.
             DuplicateDeclaration: if the task already has a backend of that name.
             ValueError: if `supports` names a field its task's params lack, lists a value that field does not take,
-                or leaves out the field's default, or `input_types` names a port the task lacks or a type that is
-                not a concrete kernel type.
+                or leaves out the field's default, `input_types` names a port the task lacks or a type that is
+                not a concrete kernel type, or `check_companions` refuses a companion.
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
-        for check in (_check_supports, _check_offers, _check_input_types, check_purpose):
+        for check in (_check_supports, _check_offers, _check_input_types, check_companions, check_purpose):
             check(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
@@ -885,11 +908,6 @@ def backend_label(registry: "Registry", backend: BackendSpec) -> str:
     return f"{backend.task}/{backend.name}" if shared else backend.name
 
 
-def _same(a: object, b: object) -> bool:
-    """Whether `a` and `b` are the same value of the same type (so `1`, `1.0` and `True` differ)."""
-    return type(a) is type(b) and a == b
-
-
 def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
     """Refuse an `offers` whose `param` or `by` is no param of `task`."""
     if backend.offers is None:
@@ -927,22 +945,11 @@ def _check_input_types(backend: BackendSpec, task: TaskSpec) -> None:
 
 def _check_supports(backend: BackendSpec, task: TaskSpec) -> None:
     """Refuse a `supports` entry that is no param of `task`, lists a value it does not take, or omits its default."""
-    fields = task.params.model_fields
-    unknown = sorted(set(backend.supports) - set(fields))
-    if unknown:
-        raise ValueError(f"backend {backend.name!r} supports {unknown}, not params of {task.name!r}")
+    check_values(f"backend {backend.name!r} supports", backend.supports, task.name, task.params)
     for name, allowed in backend.supports.items():
-        field = fields[name]
-        adapter: TypeAdapter[Any] = TypeAdapter(field.annotation)
-        for value in allowed:
-            try:
-                taken = adapter.validate_python(value, strict=True)
-            except ValidationError:
-                taken = None
-            if not _same(taken, value):
-                raise ValueError(f"backend {backend.name!r} supports {name}={value!r}, not a value of {name}")
+        field = task.params.model_fields[name]
         default = field.get_default(call_default_factory=True)
-        if not field.is_required() and not any(_same(default, v) for v in allowed):
+        if not field.is_required() and not one_of(default, allowed):
             raise ValueError(f"backend {backend.name!r} leaves out the default {name}={default!r}")
 
 
@@ -955,7 +962,7 @@ REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
 
 
-PORT_PROTOCOLS: tuple[type, ...] = (RegularSeries, Sequenced, Text, Timed)
+PORT_PROTOCOLS: tuple[type, ...] = (Embedded, RegularSeries, Sequenced, Text, Timed)
 """The protocols a port may name (ADR-005); a value of any type implementing one is accepted."""
 
 
@@ -992,6 +999,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     bounded_by_input: tuple[str, ...] = (),
     span_keyed: tuple[str, ...] = (),
     input_forms: Mapping[str, str] = FrozenMapping({}),
+    by_position: tuple[str, ...] = (),
+    same_rows: tuple[str, ...] = (),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -1002,7 +1011,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     `data_sources` the packaged files it reads (`TaskSpec.data_sources`); `slice_checks` the plan-time checks of its
     slices (`TaskSpec.slice_checks`); `bounded_by_input` the params bounded by the model's input (`TaskSpec`);
     `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`); `input_forms` the contract harness's
-    form of a port's value (`TaskSpec.input_forms`).
+    form of a port's value (`TaskSpec.input_forms`); `by_position` the list ports read by position and
+    `same_rows` the outputs with a row for each of the same things (`TaskSpec`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -1030,6 +1040,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             bounded_by_input=bounded_by_input,
             span_keyed=span_keyed,
             input_forms=input_forms,
+            by_position=by_position,
+            same_rows=same_rows,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)
@@ -1119,10 +1131,11 @@ def call_identity(  # noqa: PLR0913 - keyword-only, one argument per identity co
     """Return the identity of calling `backend` for `task`, apart from its inputs (ADR-002).
 
     `params` is an instance of the task's params model and `backend_params` of the backend's; `model` is the resolved
-    model, which enters as its `key_identity()`; `profile_slices` maps each profile slice the call reads to its
-    `profile:` identity. `batch_formation` (a formation class) and `chunk_grid` are given exactly when the backend
-    declares them output-affecting. `service` is the attestation of the service answering the call, given exactly
-    when the backend is a server backend. The runtime builds it with `senselab_core.runtime.keys.call_identity_of`.
+    model, which enters as its `key_identity()`, as does each companion the call runs (`companions_for`);
+    `profile_slices` maps each profile slice the call reads to its `profile:` identity. `batch_formation` (a formation
+    class) and `chunk_grid` are given exactly when the backend declares them output-affecting. `service` is the
+    attestation of the service answering the call, given exactly when the backend is a server backend. The runtime
+    builds it with `senselab_core.runtime.keys.call_identity_of`.
 
     Raises:
         ValueError: if the backend implements another task, params or backend params do not match the declarations,
@@ -1154,5 +1167,6 @@ def call_identity(  # noqa: PLR0913 - keyword-only, one argument per identity co
         backend_params=backend_params.model_dump(mode="json"),
         profile_slices=profile_slices or {},
         service=service,
+        companion_models={c.role: c.resolved.key_identity() for c in backend.companions_for(params)},
         **components,
     )

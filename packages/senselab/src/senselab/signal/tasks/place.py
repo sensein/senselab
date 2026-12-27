@@ -30,6 +30,7 @@ class PlaceParams(TaskParams):
     absent={"elements": "accept"},
     like={"placed": "elements"},
     input_forms={"elements": "senselab.signal.tasks.forms:last_absent"},
+    by_position=("elements",),
 )
 class Place:
     """Join timed results, one per span of `spans`, with each result's times moved by its span's start.

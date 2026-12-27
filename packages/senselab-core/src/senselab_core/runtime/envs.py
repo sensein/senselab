@@ -63,6 +63,7 @@ logger = logging.getLogger("senselab")
 PYTORCH_INDEX_BASE = "https://download.pytorch.org/whl"
 CPU_INDEX = f"{PYTORCH_INDEX_BASE}/cpu"
 CUDA_INDEXES: dict[str, tuple[int, int]] = {
+    "cu132": (13, 2),
     "cu130": (13, 0),
     "cu128": (12, 8),
     "cu126": (12, 6),
@@ -1028,9 +1029,11 @@ def _wheel_on_index(  # noqa: PLR0913 - the pinned package, its target and the r
     url = f"{PYTORCH_INDEX_BASE}/{tag}/{package}/"
     with urllib.request.urlopen(url, timeout=timeout_s) as response:  # noqa: S310 - fixed https URL
         wheels = re.findall(r">([^<>]+\.whl)<", response.read().decode())
-    cp = "cp" + python.replace(".", "")
+    tags = (f"-cp{python.replace('.', '')}-", "-py3-none-")
     prefixes = (f"{package}-{version}-", f"{package}-{version}%2B", f"{package}-{version}+")
-    return any(w.startswith(prefixes) and f"-{cp}-" in w and all(p in w for p in platform_parts) for w in wheels)
+    return any(
+        w.startswith(prefixes) and any(t in w for t in tags) and all(p in w for p in platform_parts) for w in wheels
+    )
 
 
 def compile_lock(  # noqa: PLR0913 - the inputs, then keyword-only checks, bounds and seams

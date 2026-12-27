@@ -57,14 +57,12 @@ def _params(model: type[BaseModel], schema: Mapping[str, Any]) -> dict[str, Any]
 
     A default made by a factory is called, so every optional param states its value.
     """
-    properties = schema.get("properties", {})
+    properties, required = schema.get("properties", {}), schema.get("required", ())
     return {
         name: {
             "type": type_text(properties.get(name, {})),
-            "required": field.is_required(),
-            "default": None
-            if field.is_required()
-            else to_jsonable_python(field.get_default(call_default_factory=True)),
+            "required": name in required,
+            "default": None if name in required else to_jsonable_python(field.get_default(call_default_factory=True)),
             "description": field.description,
             "schema": properties.get(name, {}),
         }
@@ -138,6 +136,11 @@ def _max_input_s(model_id: str, models: Catalogue) -> float | None:
     return None if entry.max_input is None else entry.max_input.samples / entry.max_input.sampling_rate
 
 
+def _license(record: dict[str, Any] | None) -> dict[str, Any] | None:
+    fields = ("expression", "commercial_use", "copyleft", "gated")
+    return None if record is None else {k: record[k] for k in fields}
+
+
 def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | None = None) -> dict[str, Any]:
     """Return the catalogue entry of task `name`: what it tells you, its ports, params, backends, models, example."""
     spec = next(s for s in registry.tasks() if s.name == name)
@@ -187,6 +190,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
                 "supports": b["supports"],
                 "params": _params(declared[b["name"]].params, d["backend_params"].get(b["name"], {})),
                 "models": by_backend[b["name"]],
+                "companions": [{**c, "license": _license(c["license"])} for c in b["companions"]],
             }
             for b in d["backends"]
         ],
@@ -195,7 +199,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
                 "id": m["id"],
                 "revision": m["revision"],
                 "backends": m["backends"],
-                "license": {k: m["license"][k] for k in ("expression", "commercial_use", "copyleft", "gated")},
+                "license": _license(m["license"]),
                 "default": f"{m['id']}@{m['revision']}" == d["default_model"],
                 "max_input_s": _max_input_s(m["id"], models),
             }

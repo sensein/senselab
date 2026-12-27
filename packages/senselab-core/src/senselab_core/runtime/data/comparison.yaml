@@ -54,6 +54,36 @@ types:
       format: exact
       vector: {close: embedding}
       space: exact
+  embedding-rows@1:
+    holds: vectors
+    fields:
+      format: exact
+      vectors: {close: embedding}
+      missing*: exact
+      space: exact
+  embedding-groups@2:
+    holds: status*
+    fields:
+      format: exact
+      space: exact
+      same_from: exact
+      different_below: exact
+      source: exact
+      row: exact
+      absent_source: exact
+      absent_cause*: exact
+      label*: exact
+      status*: exact
+      reason*: exact
+      nearest*: exact
+      second_nearest*: exact
+      similarity: {close: score}
+      second_similarity: {close: score}
+      clustered: exact
+      lowest_similarity: {close: score}
+      may_be_one*similarity: {close: score}
+      may_be_one*: exact
+      may_be_one_count: exact
   events@2:
     holds: time_ns
     fields:

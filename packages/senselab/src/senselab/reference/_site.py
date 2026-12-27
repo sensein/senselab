@@ -109,6 +109,11 @@ def _license(record: Mapping[str, Any] | None) -> tuple[str, str, str]:
     return (record["expression"], record["commercial_use"], record["copyleft"])
 
 
+def _when(values: Mapping[str, Sequence[Any]]) -> str:
+    """The params a companion is loaded for, as `_supports`, or `every call`."""
+    return _supports(values) if values else "every call"
+
+
 def _supports(supports: Mapping[str, Sequence[Any]]) -> str:
     """A backend's `supports` as `param: a, b` per param, or `every value` when it declares none."""
     return "; ".join(f"`{k}`: {', '.join(repr(v) for v in vs)}" for k, vs in supports.items()) or "every value"
@@ -156,7 +161,7 @@ def _what_you_get(entry: Mapping[str, Any]) -> str:
 
 
 def _choosing(entry: Mapping[str, Any]) -> str:
-    """The backends with when to pick each, then the models with their licenses and input limits."""
+    """The backends with when to pick each, then the models and companions with their licenses."""
     backends = table(
         [
             "Backend",
@@ -176,7 +181,10 @@ def _choosing(entry: Mapping[str, Any]) -> str:
                 _gb(b["device_memory_bytes"], b["devices"]),
                 _license(b["license"])[1],
                 ", ".join(
-                    sorted({m["license"]["commercial_use"] for m in entry["models"] if b["name"] in m["backends"]})
+                    sorted(
+                        {m["license"]["commercial_use"] for m in entry["models"] if b["name"] in m["backends"]}
+                        | {_license(c["license"])[1] for c in b["companions"]}
+                    )
                 )
                 or "-",
             )
@@ -203,9 +211,20 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         "serve the model, the first listed runs, unless the execution profile's `stack_preferences` name another "
         "([Concepts](../concepts.html#choosing-a-backend))."
     )
-    if not entry["models"]:
-        return f"{backends}\n\nThis task loads no model."
-    return f"{pick}\n\n{backends}\n\nModels:\n\n{models}"
+    companions = table(
+        ["Model", "Backend", "Role", "Loaded for", "License", "Commercial use"],
+        [
+            (f"`{c['model']}`", b["name"], c["role"], _when(c["when"]), *_license(c["license"])[:2])
+            for b in entry["backends"]
+            for c in b["companions"]
+        ],
+    )
+    beside = "Models a backend loads by itself, which a call does not name:"
+    parts = [
+        *([pick, backends, f"Models:\n\n{models}"] if entry["models"] else [backends]),
+        *([f"{beside}\n\n{companions}"] if any(b["companions"] for b in entry["backends"]) else []),
+    ]
+    return "\n\n".join(parts if len(parts) > 1 else [backends, "This task loads no model."])
 
 
 def _api_details(entry: Mapping[str, Any]) -> str:

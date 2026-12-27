@@ -90,6 +90,10 @@ Every model and every backend environment carries a license record: its SPDX exp
 commercial use, its copyleft strength and whether the model is gated. A backend's code and its models have separate
 records, and the task pages show both; `sl.models(task)` and `sl.describe(task)` return them.
 
+Some backends load a second model beside the one you choose: a tokenizer, a face detector, an aligner. `sl.describe`
+lists these **companions** with the params that need them, a plan lists the ones it will run with their licenses, and a
+result records the ones it ran. A license policy treats them as it does the main model.
+
 Some are for non-commercial use only, such as the openSMILE backend of `audio.voice_features`, the CrisperWhisper
 model, the MMS alignment model and the Sortformer diarization model. A run's **license policy** refuses the licenses
 you name, at plan time, before anything runs:

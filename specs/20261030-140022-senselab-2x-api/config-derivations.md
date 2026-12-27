@@ -461,7 +461,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -1447,7 +1447,7 @@ The task has no param. 1.x `verify_speaker` is the cosine of two embeddings; its
 
 The aggregators break ties by input order (the stable sort, the first minimum of the medoid, whose own angle is set to 0); 1.x's default sort may order exact ties otherwise, and its medoid depends on the rounding of each row's angle to itself.
 
-## packages/senselab/src/senselab/audio/tasks/embedding_checks.py (Task 20c)
+## packages/senselab/src/senselab/signal/tasks/embedding_checks.py (Task 20c)
 
 `MIN_EMBEDDINGS` 2: 1.x refused fewer than two non-zero vectors in `describe_embedding_distribution`, and its trimmed mean fell back to the plain mean when trimming would leave fewer than two; the mean of one embedding centres it to zero. `ROUNDING` is the float32 machine epsilon, the relative error of an embedding's components: a sum of unit directions no longer than that times their count, or an embedding within it of its centre, is rounding noise and has no direction, where an exact zero test passes the noise on as one.
 
@@ -2829,6 +2829,76 @@ one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
 
+### band
+
+What `choose_band` suggests a `band` of `signal.group_embeddings` from. *Joined* is the highest similarity at which the
+grouping's clustering joins two known people. *Held* is the mean similarity to the other recordings of their own person that
+95 % of the embeddings reach. The band is (joined, the larger of held and joined + `margin`), and there is none when held is not
+above joined, or when the second number would be 1, at which only copies are joined. All of this was chosen and tested on made-up vectors, never on real voices or faces.
+
+`margin` 0.04: chosen on one set of simulations and confirmed on another. In the first, which gave a band to people who
+overlap too, 0.02 and 0.04 were compared on a family of three kept back, 180 runs each with three in ten turns noisy. At a
+likeness of 0.8 in the family, more than 2 % of the turns went to another person in 12 runs with 0.02 and in 2 with 0.04. The
+second is the test below.
+
+`held_share` 0.95: chosen, not compared with others. It leaves about one in twenty of the known embeddings under *held*.
+
+`min_people` 3 and `min_recordings` 2: the fewest that were tested. Every number of people (3, 4, 6, 12) with every number of
+embeddings each (2 to 24) had merges in at most 4.4 % of the runs. Fewer were not tried: with one recording of a person,
+nothing says how alike their recordings are, and two people say little about others.
+
+`max_rows` 10 and `max_listed` 3: bounds on what is read at a glance; all people and recordings are in the result.
+
+The test is 12,000 runs, seeds 100000 to 111999. Its rules, settings and marks were written down on 2026-12-27 at 08:01:42 UTC,
+before the first run. The script has the sha256 895f4113e4b8d34e343e62c3e8a4933f4e58f70ff4ba464b37db840b936a239e, and
+`tests/evaluation/data/choose_band.json` holds four made-up sets with the bands it gave. Drawn for each run:
+
+- 24 or 192 dimensions;
+- noise of length 0.5 on each turn, and of 0.3, 0.7 or 1.0 on three in ten;
+- a likeness of 0.5 to 0.9 within a family, and 0.2 between strangers;
+- a shift of length 0, 0.3 or 0.6 for each recording;
+- 3, 4, 6 or 12 known people: families of three, one such family among strangers, or strangers only;
+- 1 to 3 recordings of each person with 1, 2, 4 or 8 turns.
+
+The band was used on a new family of three with 2 recordings of 10 turns each. A run counts as merged when more than 2 % of the
+turns are in a group that is mostly another person's. In the 5,389 runs with relatives known and two or more recordings each:
+
+| Rule | Merged | Turns without a label | A person in two groups | A band where one could work |
+|---|---|---|---|---|
+| this one | 2.1 % | 9.5 % | 9.8 % | 66.5 % |
+| no margin | 3.5 % | 10.3 % | 8.6 % | 66.5 % |
+| the middle of joined and held | 7.5 % | 12.0 % | 1.6 % | 66.5 % |
+| this one without `recordings` | 1.4 % | 11.2 % | 28.6 % | 71.3 % |
+| always 0.4 and 0.6 | 28.0 % | 16.8 % | 24.3 % | 100 % |
+
+A band could work when one of 13 second numbers from 0.3 to 0.9 grouped the new family without a merge and with half of the turns
+right. The marks were merges in at most 5 % of the runs with a band and at most 10 % at any one setting (the worst was 5.2 %, at
+a shift of 0.6), at most 35 % of the turns without a label, and a band in at least 70 % of the runs where one could work. **The
+last was missed.** That a person can be in two groups was not among the marks.
+
+With only strangers known (2,665 runs), this rule merged people of the new family in 26.7 % of the runs, and 0.4 and 0.6 in
+27.2 %.
+
+The known and the new relatives had one likeness in each run, so 2.1 % is for new people about as alike as the known ones. A
+small check, not part of the test: 120 sets each, seeds 810000 to 810119, 192 dimensions, three known relatives with 2
+recordings of 4 turns and a new family of three. Sets with a merge, of those with a band, by the likeness of the new family; the
+mean similarity measured between recordings of its members is beside it:
+
+| Known people | New people | Noise 1.0 on three in ten turns, shift 0.3 | Noise, shift, recordings and turns drawn as in the test |
+|---|---|---|---|
+| 0.7 | 0.7 | 1 of 116 (measured 0.46) | 1 of 118 (0.49) |
+| 0.7 | 0.8 | 50 of 116 (0.53) | 15 of 118 (0.56) |
+| 0.7 | 0.9 | 115 of 116 (0.60) | 46 of 118 (0.63) |
+| 0.5 | 0.8 | 61 of 120 (0.53) | 17 of 120 (0.56) |
+
+The recordings to listen to are of three kinds: more like another person than like the others of their own; holding the
+embeddings least like their own person, which are those at or under *joined* or under *held*; and, without a band, the two that
+hold the two most alike turns of the two most alike people. None has a constant of its own, so the second kind is never empty.
+They were tried on 100 made-up sets at each likeness of 0.4, 0.6, 0.8 and 0.9 with 192 dimensions and 3 recordings of 4 turns of
+each of four people. Counting only what is printed, what was wrong was named in all 400 sets each with one
+recording under a relative's name, one noisy turn, one noisy recording, or one noise in a turn of two people. With one turn in
+which two people speak it was named in all 373 sets without a band and in 24 of 27 with one.
+
 ## packages/senselab/src/senselab/evaluation/data/robustness.yaml
 
 None of these decides whether a tool is accurate. They choose what is tried and when a hint is printed (#914).
@@ -2848,13 +2918,6 @@ one. Chosen, not measured.
 
 pydra waits a minute after the limit for a call to end by itself. A tool in this check that is past 15 minutes is not about to end, so 5 s
 is enough to hand back a result that is just late.
-
-### lease_stale_s
-
-A worker killed with a call that never returned leaves its claim. The pool marks it ended, but a worker that saw the claim just before
-that looks again one renewal later: 99 s with the packaged laptop lease of 300 s (ADR-003, amendment on #962). With 30 s it is 10 s. That
-is enough on one host with local storage: the holder renews every 10 s and may miss one renewal. Only a local pool gets it, and a
-shorter value of the profile stays.
 
 ### replacements
 
@@ -3279,3 +3342,246 @@ Two MEVA videos of one door stand for longer video. An event runs from the door'
 the space between two. Answers are not joined, as some events lie 1 s apart: joining cost the default model of `video.localize_events` 6 of its 49 starts. That model's results are in #883.
 
 **The blind tools.** Evenly spaced answers are not the best guess without looking: events come early and few come at the end, so answers placed there score above 0. `BLIND` has two: one at 1.5 s, and one every 4 s from 1 s to 3 s before the end. They get 9 % and 12 % of the landscape starts less chance, and the default model of `video.localize_events` 18 %. So a score is read against the better of the two, on the same videos. Both were chosen after seeing where the events lie, so they are a hard baseline.
+
+## packages/senselab/src/senselab/video/data/localize_events_glimmer.yaml
+
+Every value is that of the sweep in the trial of #982 (added by #988): 24 public Perception Test videos, 59 events, one run, seed 0. The
+trial found 36 starts within a second, with 65 answers of which 10 were made up, at 61 GPU seconds a minute of video.
+
+The videos, in the trial's order: 90, 741, 109, 1674, 3992, 9286, 3664, 2716, 126, 754, 129, 2255, 5021, 10396, 3666, 3282,
+134, 881, 174, 2265, 5866, 4235, 4173, 136 (`video_<n>`). One label each, in turn: showing, opening, putting on top,
+lifting, covering, pouring, turning on, taking out; then again, leaving pouring out the third time, and showing once more.
+
+What differs from the trial, on purpose:
+
+- **Engine.** The trial ran a development build of SGLang with a JSON schema that the reply had to follow. This backend runs
+  vLLM and checks the reply instead: a grammar can turn a confused reply into a valid one. The model still reads the schema
+  in its prompt, as in the trial, since its chat template writes it there.
+- **Picture marks.** vLLM writes a start and an end mark around each picture, as the model's own processor does; the trial's
+  server left them out. That is 2 tokens a picture, 112 a window.
+- **Edges.** 4 of the trial's 95 answers start 0.01 to 0.02 s before their window, as its first picture was on screen
+  before the edge. A time counts as in the window up to the edge as the prompt writes it, to the hundredth; any other time
+  outside makes the reply invalid. Clips here hold only frames in the window, so no picture's time is before the edge.
+- **Pictures.** The trial sent JPEG pictures that fit 640x360 and took the frame on screen at each instant. This backend sends
+  the frames as they are, scaled to a longer side of 640, and takes the baseline's frame, the first at or after each instant.
+  Only the 4:3 video, 5866, becomes larger by this: 640x480 instead of 480x360, which is 170 more tokens a picture.
+
+The 50 prompts were built on a CPU and counted against the trial's. 47 have 112 tokens more, the picture marks. One has also a
+57th picture (305), and the 2 of video 5866 have the larger pictures (9 520). Picture times differ by at most 0.07 s.
+
+### tests against the trial
+
+The same 24 videos in 50 windows, with the settings above, on one H100. A start counts as found within 1 s.
+
+**First test,** its rule fixed before the run: over seeds 0 and 1 the mean is 30 to 42 of 59 starts, precision at least
+45 %, at most 16 answers made up, at most 2 of 50 windows failed in each run; not decided if the two differ by more than 6.
+
+| seed | starts found | answers | precision | made up | windows failed | GPU s a minute of video |
+|---|---|---|---|---|---|---|
+| 0 | 39 | 64 | 61 % | 12 | 0 | 52 |
+| 1 | 32 | 64 | 50 % | 14 | 0 | 55 |
+
+Verdict: **not decided.** The runs differ by 7. All other limits are met.
+
+**Second test,** its rule fixed on 2026-12-27 10:02 UTC, before its job was submitted: seeds 2 and 3 are added, with the same
+settings and code. Over all four seeds the mean is 30 to 42 of 59 starts, the mean precision at least 45 %, the mean
+number of made-up answers at most 16, and at most 2 of 50 windows failed in each run. The spread has no limit; the page
+gives the lowest and the highest run. No further seeds follow.
+
+| seed | starts found | answers | precision | made up | windows failed | GPU s a minute of video |
+|---|---|---|---|---|---|---|
+| 2 | 39 | 70 | 56 % | 19 | 0 | 54 |
+| 3 | 36 | 68 | 53 % | 16 | 0 | 55 |
+
+Verdict: **met.** Over the four seeds the mean is 36.5 starts (32 to 39), precision 55 % (50 to 61) and 15.25 made-up
+answers (12 to 19), with no window failed. The made-up answers are close to their limit, and each run has more of them
+than the trial's 10. What the model adds over guessing is precision more than starts. On the same videos,
+less chance being the share of starts found less that of as many evenly spaced answers:
+
+| tool | starts found | answers | precision | made up | less chance (95 %) |
+|---|---|---|---|---|---|
+| a guess every 4 s, without looking | 35 | 122 | 29 % | 64 | 14.2 (1.5 to 27.2) |
+| default model, `localize_events` as packaged | 19 | 31 | 61 % | 3 | 19.7 (7.4 to 32.2) |
+| default model, windows, rate and joining of `sweep_events` | 26 | 51 | 51 % | 6 | 24.2 (14.1 to 34.9) |
+| `glimmer`, seed 0 | 39 | 64 | 61 % | 12 | 40.9 (28.4 to 52.3) |
+| `glimmer`, seed 1 | 32 | 64 | 50 % | 14 | 29.5 (14.2 to 43.6) |
+| `glimmer`, seed 2 | 39 | 70 | 56 % | 19 | 39.6 (25.9 to 52.3) |
+| `glimmer`, seed 3 | 36 | 68 | 53 % | 16 | 34.5 (19.8 to 47.3) |
+
+The default model's answers are those of #982's trial, one run each.
+
+**From run to run.** 26 of the 59 starts were found in all four runs, 10 in three, 4 in two, 4 in one and 15 in none. The
+made-up answers lie at 25 places (starts within 1 s): 9 came in all four runs, 3 in three, 3 in two and 10 in one. 12 of
+the 24 videos got the same number of answers with starts within 1 s in all runs.
+
+**Memory and the runtime.** The GPU memory is under `data/device_memory/localize_events_glimmer.yaml`. The worker's host
+memory grew from 2.0 to 5.8 GB with 50 windows queued. `sweep_events` ran on one of the videos through the runtime on the
+same card: 213 s with the model's load, both windows answered. It asked one window at a time: 142 s for the first, the
+engine's start included, and 49 s for the second. At 14 s a window that is 210 GPU s a minute of video, from one window; the 52
+to 55 s in the tables above are with 50 windows queued at once.
+
+### request
+
+- `long_side_px`, `reasoning_effort`, `temperature`, `top_p`, `top_k`, `seed`, `max_reply_tokens`: the trial's.
+- `current_date`: the model's chat template writes the date of the day into every prompt, so a result could not be made again
+  the next day. The value is the trial's day.
+- `prompt`: the trial's wording, with the labels as `video.localize_events` takes them. The example's times are fixed shares of
+  the window (5/28 and 3/7), which are the trial's 2.5 and 6 s in 14 s. `points` is new and not measured.
+- `queued_at_once` 64: pictures wait in host memory, about 39 MB for 57 pictures of 640x360, so an hour of video queued
+  whole would take 10 GB before the first answer. 64 are 2.5 GB, and enough to keep 12 requests running (`max_num_seqs`).
+- A reply is read strictly: one JSON object with `events` alone, every item whole. The baseline's lenient reading would
+  take "unreadable [] sorry" as no events, and would drop the second of two lists.
+
+### sweep
+
+The trial's windows of 14 s that tile, the last one ending at the video's end, at 4 pictures a second. `gap_s` 0: only answers
+that touch or overlap are joined, as the trial did, since some events lie less than a second apart.
+
+## packages/senselab/src/senselab/data/device_memory/localize_events_glimmer.yaml
+
+### device_memory_bytes
+
+75 139 MiB, 78 788 952 064 bytes: the card's used memory at its peak in the second test (75 137 MiB in the first), on an H100 of 81 559 MiB. The weights take
+56.05 GiB and the KV cache 12.14 GiB. The engine takes a share of the card (`gpu_memory_utilization`), so less may be enough
+for fewer requests at once; no smaller card was tried.
+
+## packages/senselab/src/senselab/data/server_settings/localize_events_glimmer.yaml
+
+### settings
+
+- `limit_mm_per_prompt`: 57 pictures. 14 s at 4 a second are 56; a clip is cut at whole frames, so it may last a little
+  longer than its window and hold one more. The model takes no sound; video is sent as pictures.
+- `max_model_len` 49152: the trial's prompts of 16:9 videos have about 17 500 tokens, and a 4:3 picture of 640x480 needs
+  more than a 640x360 one; with 12 000 for the reply this leaves room for 57 pictures of any shape at 640.
+- `max_num_seqs` 12: the trial's number of requests at once.
+- The other keys: as derived for `localize_events_vllm.yaml`.
+
+## packages/senselab/src/senselab/data/env_locks/inputs.yaml (vllm-glimmer, #988)
+
+- `vllm` is the wheel vLLM's own index holds for commit `db427dc2d`. No release reads the model's `use_ij_pos_encoding`:
+  0.36.0 loads the model and swaps height and width in every picture without an error, so the worker refuses such a build
+  (`check_picture_order`). The first release that holds the commit takes the wheel's place.
+- `max_cuda` 13.2: this vLLM pins torch 2.14.0, torchaudio 2.11.1 and torchvision 0.29.2, which only the `cu132` index holds
+  together. The last two are one wheel for every Python 3 (`py3-none`), which the lock's index check takes as served.
+- `excluded`: `humming-kernels` also requires `cuda-toolkit`, so the resolution on PyPI, whose torch is the `cu130` build, would
+  write CUDA 13.0 libraries over the 13.2 ones that torch brings from its own index.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (Muse Glimmer 1.5, #988)
+
+The model's license is Apache-2.0, and its README asks users to follow a use policy as well. A license record has no
+place for such a policy (#758), so `source` names its file and commit.
+
+## packages/senselab/src/senselab/signal/data/embedding_bands.yaml
+
+### format
+
+The version of the file's layout; not a chosen value.
+
+### bands
+
+Empty: no pair of similarities has been measured for a model senselab packages, so a call without `band` is refused. For the
+default speaker model, SpeechBrain's 0.25 is the default argument of a generic pair-verification function; neither the
+model's card nor its training configuration gives a threshold. 1.x used 0.25 for a pair and 0.45, 0.5 and 0.75 for
+groups, none with a derivation. The face model's 0.363 is OpenCV's value for that model alone. An entry needs the
+similarities within and between known people in that space, a centered space being one of its own.
+
+## packages/senselab/src/senselab/signal/tasks/group_embeddings.py
+
+`min_group_fraction` 0.05 and `max_clustered` 2000 are 1.x's defaults for faces (`cluster_identities`), inherited and not
+fitted. The first drops tracks of false detections and, with them, a person who appears briefly, which the param's
+description says. The second bounds the pairwise distances to 2 million, 16 MB; the time grows with its square.
+`max_pairs` 100 is a stated bound on how much is read by hand: n groups have n(n - 1) / 2 pairs, so all pairs of 14 groups
+are listed, and 2,000 groups of noise, with 2 million pairs, stay a small value. All are counted in `may_be_one_count`.
+
+The text of a result has a line for 10 groups and 10 pairs at most (`LINES` in `kernel/embedding_groups.py`), a bound on what
+is read at a glance and not fitted; the others are counted there and are all in the fields.
+
+`lowest_similarity` is said because average linkage chains: a group can hold two members that are less alike than the lower
+similarity. On the seven sets of the golden, with nothing left out and one value t for both similarities, 8 of 20 groups of
+two or more held such a pair. With a band from t - 0.1 to t + 0.1, or 0.2 to each side, none of 20 and none of 21 did, while
+one of them still held two of the made-up people. So the line is a sign, and that there is none says nothing.
+
+Differences from 1.x's `cluster_identities`:
+
+- With no more than `max_clustered` embeddings the clusters are the same (`tests/signal/data/embedding_groups_1x.json`). 1.x
+  then labeled every member; here a member is `unsure` when another cluster is more like it, two are at least the upper
+  similarity like it, its own is less like it than that, or no member of its cluster is clearly in it.
+- With more, 1.x clustered an evenly spaced sample of the order given and compared the others with each cluster's
+  normalized mean. Here the sample is evenly spaced over the embeddings sorted by value, and the others are compared by the
+  mean similarity to the members, which is what average linkage cuts at. So the order given does not change the groups.
+  The others join until none is at least the upper similarity like a group as it then is, so a reason agrees with the
+  similarities given.
+- A cluster that is left out for its size makes an embedding of another unsure only when it is nearer than its own. When
+  each one that was alike enough counted, noise hid good rows: in 25 made-up families of 179 embeddings of 192 numbers,
+  three in ten noisy, 19 had a label on average, against 132 now. It is no protection against a wrong merge.
+- Ties of the linkage are broken in the sorted order too.
+- Cosines are held to 9 decimals: below the precision of float32 components and above the rounding of float64 sums, so a
+  similarity that equals a value of `band` is not under it by a last digit.
+
+The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.
+
+## packages/senselab/src/senselab/data/catalogue.yaml (#868)
+
+The Libri-light CPC encoder has an entry of its own. Until now its missing license was joined to the records of both MaAI
+models as `MIT AND LicenseRef-none-stated`, because no other record told of the encoder. A backend now declares its
+companions, so each license stands with the weights it is of: the two MaAI models are MIT by their cards, and the encoder is
+`LicenseRef-none-stated`. The libri-light README says "The Libri-light code is released under the MIT license" and says
+nothing of the weights (read 2026-12-27).
+
+The encoder is a file on a web server, not on the hub, so its id is the URL and its revision the sha256 of the file.
+`Catalogue.sources`, from which a profile's default `model_sources` comes, holds the host of each such URL beside the hub
+organizations, so the default profile accepts what is packaged and a stricter one can refuse the host.
+
+FCPE's weights are in the `torchfcpe` wheel that the `praat` env installs, so the id is the package, its version and the path
+in it, and the revision is the sha256 of the file. The wheel and the repository (https://github.com/CNChTu/FCPE, read
+2026-12-27) are MIT, and the repository holds the same file. Its README says of the bundled model only that it is "another
+model which released earlier", and names no training data. The weights of the paper (https://arxiv.org/abs/2509.15140,
+https://huggingface.co/ChiTu/FCPE, CC BY-NC-SA 4.0) are a later model, trained on speech and singing made again from M4Singer
+(CC BY-NC-SA 4.0) and VCTK (CC BY 4.0). Whether the bundled model saw the same sets is not known.
+
+## Companion models of a backend (#868)
+
+`companions` of a backend is the one place that holds a companion's commit. The worker got it from a constant of its own
+before, and only a test held that constant to the catalogue, so nothing outside the worker knew of the model.
+
+A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE is of the last kind: a backend of a task
+with no model may have companions too. A test holds the version in the reference to the env's lock.
+
+`when` names params because a result must not name a model that did not run: Qwen's aligner is not run with
+`timestamps: none`. The worker gets every companion all the same, because one loaded worker serves calls with different
+params. MaAI's backchannel model has no `when`: its worker loads the file for every call, and what is loaded is declared.
+
+The companions of a call are in its key (`CallIdentity.companion_models`, by role), so another commit of a companion makes
+another key. They are left out of the digest when there are none, so a backend without companions keeps its keys. Those that
+moved with this change are of `qwen-asr` (calls that ask for word or segment times), `canary-qwen`, `praat`, `maai` and
+`pyfeat`; a result one of them stored before is computed again. The alternative was to have the record of code versions
+(`code_versions.json`) ask for a new backend version. It binds only who edits this repository, and a key binds every store.
+
+The companions are also in the execution context of a result (`execution-context@4.1`) and in a placement
+(`placement@4.1`), and not in the context's fingerprint. A record made before holds None there, which the lineage says as
+"companion models not recorded"; an empty one says that there were none.
+
+`packages/senselab/tests/companion_models_test.py` refuses a commit, a digest or a URL of weights written in a worker's
+source, and a repo or revision given to a library's loader other than from init. It reads the sources each env gets and what
+a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.
+`scripts/check_offline_models.py` does: it runs each backend without a network on a cache that holds only its declared
+models, and traces the weights files that are opened.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
+
+A pool worker in a process of its own had no registered digest for an accepted `Absent`, so the check of a job's inputs
+gave another digest than the submission and failed every such job. A load registers the digests now. The keys are made
+at submission and do not change. The tests before ran the pool in the submitting process, which had the digests.
+
+## packages/senselab-core/src/senselab_core/runtime/data/absent_causes.yaml (rows of embeddings)
+
+A row of `EmbeddingRows` without an embedding has one of the `content` causes, so that a cause has one name whether a whole
+value or one row is missing. A cause of `environment` is refused there: the matrix is stored and reused, and such an absence
+never is. Two causes are new. `no-face`: the picture was read and holds no face. `too-small`: what was found has too few
+pixels for the model. A picture that could not be read is `unreadable`, and a turn under the model's shortest input
+`too-short`, which were there.
+
+## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (rows of embeddings)
+
+`embedding-rows@1` compares its `vectors` within `embedding`, as the `vector` of `embedding@1`, and `missing` and `space`
+exactly. It holds content when a vector has a number. `source`, `row` and `absent_source` of `embedding-groups@2` are places and are exact, as is `absent_cause`.

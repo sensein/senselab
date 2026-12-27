@@ -168,11 +168,11 @@ def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declar
         gpus = tuple(GpuInfo(name="GPU", memory_bytes=c * gib, driver="1") for c in cards)
         return HardwareInfo(cpu_count=1, memory_bytes=1, gpus=gpus, apple_silicon=False, platform="linux-x86_64")
 
-    with pytest.raises(DeviceTooSmall, match=f"{73 * gib}.*{48 * gib}"):
+    with pytest.raises(DeviceTooSmall, match=r"needs 78\.4 GB .* has 51\.5 GB"):
         resolve_execution(TASK, _entry(), _profile(), host(48), registry, CAT)
     assert isinstance(DeviceTooSmall("x"), NoDevice)
     assert resolve_execution(TASK, _entry(), _profile(), host(80), registry, CAT).device == "cuda"
-    with pytest.raises(DeviceTooSmall, match=f"{73 * gib}.*{48 * gib}"):
+    with pytest.raises(DeviceTooSmall, match=r"needs 78\.4 GB .* has 51\.5 GB"):
         resolve_execution(TASK, _entry(), _profile(), host(48, 80), registry, CAT)
     assert resolve_execution(TASK, _entry(), _profile(), host(80, 48), registry, CAT).device == "cuda"
     assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
@@ -200,9 +200,9 @@ def test_a_card_is_held_to_the_memory_the_chosen_params_need() -> None:
         )
 
     assert place(48, small=True).backend_params == _Smaller(small=True)
-    with pytest.raises(DeviceTooSmall, match=str(40 * 2**30)):
+    with pytest.raises(DeviceTooSmall, match=r"needs 42\.9 GB"):
         place(24, small=True)
-    with pytest.raises(DeviceTooSmall, match=str(73 * 2**30)):
+    with pytest.raises(DeviceTooSmall, match=r"needs 78\.4 GB"):
         place(48)
     with pytest.raises(DeviceTooSmall):
         resolve_execution(TASK, _entry(), _profile(), _cards(("GPU", 48)), registry, CAT)
@@ -386,7 +386,7 @@ def test_env_root_expands_home_and_variables_at_load(monkeypatch: pytest.MonkeyP
     assert ExecutionProfile.load(CLUSTER, {"env_roots": {"isolated": "~/v"}}).env_root("isolated") == tmp_path / "v"
     registry = _registry(_backend("b1", "one", env=Env.isolated("x")))
     placed = resolve_execution(TASK, _entry(), ExecutionProfile.load(CLUSTER), NO_GPU, registry, CAT)
-    assert "isolated:x" in placed.explain() and str(tmp_path) not in placed.record().model_dump_json()
+    assert "isolated:x" in placed.explain() and str(tmp_path) not in placed.record(TASK.params()).model_dump_json()
 
 
 def _string_paths(node: Any, path: str = "") -> list[str]:  # noqa: ANN401 - any YAML node

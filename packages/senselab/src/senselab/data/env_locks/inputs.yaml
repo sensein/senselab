@@ -131,6 +131,27 @@ envs:
     requirements:
     - vllm==0.32.0
     - av>=19.0.2,<20
+  vllm-glimmer:
+    python: '3.12'
+    max_cuda: [13, 2]
+    # Installed with torch, from its index.
+    excluded:
+    - cuda-toolkit
+    - nvidia-cublas
+    - nvidia-cuda-cupti
+    - nvidia-cuda-nvrtc
+    - nvidia-cuda-runtime
+    - nvidia-cufft
+    - nvidia-cufile
+    - nvidia-curand
+    - nvidia-cusolver
+    - nvidia-cusparse
+    - nvidia-nvjitlink
+    - nvidia-nvtx
+    exclude_newer: '2026-12-27T00:00:00Z'
+    requirements:
+    - vllm @ https://wheels.vllm.ai/db427dc2d09f1f655bbf4bd5ef5b84e1c4cdd6d9/vllm-0.36.0rc1.dev463%2Bgdb427dc2d-cp311-abi3-manylinux_2_28_x86_64.whl
+    - av>=19.0.2,<20
   opencv:
     python: '3.12'
     exclude_newer: '2026-12-15T00:00:00Z'

@@ -1,0 +1,5 @@
+format: embedding-bands@1
+# Per embedding space, the param `band` of `signal.group_embeddings`: [similarity under which two embeddings are
+# different, similarity from which they are the same]. Derivations: specs/20261030-140022-senselab-2x-api/
+# config-derivations.md, under this file's path.
+bands: {}

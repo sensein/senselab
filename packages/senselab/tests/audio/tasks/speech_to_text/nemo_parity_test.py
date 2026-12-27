@@ -16,6 +16,7 @@ from senselab.audio.tasks.speech_to_text import canary_qwen as cq
 from senselab.metrics.tasks.der import DerParams, diarization_error
 from senselab.metrics.tasks.wer import WerParams
 from senselab.metrics.tasks.wer import score as wer_score
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -241,10 +242,10 @@ def test_member_transcribe_canary_qwen_parity(
         "audio.speech_to_text",
         "canary-qwen",
     )
-    pins = {cq.MODEL_ID: CATALOGUE.entry(cq.MODEL_ID).revision, cq.TOKENIZER["id"]: cq.TOKENIZER["identity"]}
-    golden = _golden(
-        "asr", cq.MODEL_ID, pins[cq.MODEL_ID], device, tmp_path, "--pin", cq.TOKENIZER["id"], cq.TOKENIZER["identity"]
-    )
+    [backend] = [b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "canary-qwen"]
+    [tokenizer] = (c.model for c in backend.companions)
+    pins = {cq.MODEL_ID: CATALOGUE.entry(cq.MODEL_ID).revision, tokenizer.id: tokenizer.ref}
+    golden = _golden("asr", cq.MODEL_ID, pins[cq.MODEL_ID], device, tmp_path, "--pin", tokenizer.id, tokenizer.ref)
     check_resolved(golden, pins)
     worker = worker_on("audio.speech_to_text", "canary-qwen", device)
     bound = RunConfigFile.load().thresholds.by_name["value"]

@@ -46,6 +46,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import Frozen, thawed
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
     PROBE_KEY,
@@ -61,7 +62,16 @@ from senselab_core.kernel.declare import (
     list_item,
 )
 from senselab_core.kernel.identity import Attestation, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
-from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, TranscriptNode, Trials
+from senselab_core.kernel.results import (
+    Embedding,
+    EmbeddingRows,
+    Events,
+    Intervals,
+    TextSpans,
+    Transcript,
+    TranscriptNode,
+    Trials,
+)
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -91,6 +101,9 @@ BASE_MODEL = ResolvedModel(ref=ModelRef.parse("contract/model@main"), identity="
 
 VARIED_MODEL = ResolvedModel(ref=ModelRef.parse("contract/model@main"), identity="1" * 40)
 """The pinned model `key_changes_with_model` puts in place of `BASE_MODEL`."""
+
+VARIED_COMPANION = Companion(role="contract", model=f"contract/companion@{'1' * 40}")
+"""The companion `key_changes_with_companion_models` puts in place of the backend's own."""
 
 BASE_SERVICE = Attestation(
     engine_version="0", served_model="contract/model", model_identity="0" * 40, config_digest="c"
@@ -336,6 +349,13 @@ def _embeddings(item: str, port: str) -> list[object]:
     return [_embedding(item, f"{port}{i}") for i in range(3)]
 
 
+def _embedded(item: str, port: str) -> list[object]:
+    """Return the wire forms of two embeddings as rows, with a third row missing, and of one more, a direction each."""
+    one, *others = (_embedding(item, f"{port}{i}") for i in range(3))
+    vectors = numpy.array([*(e["vector"] for e in others), numpy.full(8, numpy.nan)], dtype=numpy.float32)
+    return [wire_form(EmbeddingRows(vectors=vectors, missing=(None, None, "too-short"), space=one["space"])), one]
+
+
 def _timed(item: str, port: str) -> list[object]:
     """Return the wire forms of two results of times, one per turn of `_intervals`."""
     return [_intervals(item, f"{port}0"), _intervals(item, f"{port}1")]
@@ -354,6 +374,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Events": _events,
     "Embedding": _embedding,
     "list[Embedding]": _embeddings,
+    "list[Embedded]": _embedded,
     "list[Timed]": _timed,
     "list[Intervals]": _timed,
     "Trials": _trials,
@@ -910,6 +931,8 @@ def _varied_call(field: str, call: Call, placement: Placement) -> tuple[Call, Pl
     if field in ("backend", "backend_version"):
         attr = "name" if field == "backend" else "version"
         return call, replace(placement, backend=backend.model_copy(update={attr: getattr(backend, attr) + "~"}))
+    if field == "companion_models":
+        return call, replace(placement, backend=backend.model_copy(update={"companions": (VARIED_COMPANION,)}))
     if field == "params":
         return replace(call, params=_varied_params(task.params, call.params)), placement
     if field == "backend_params":

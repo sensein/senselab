@@ -44,7 +44,7 @@ WORDS: Mapping[Status, tuple[str, str]] = {
     "ran": ("ran", "it gave an output"),
     "refused": ("refused", "it says that it does not take the recording, or it cannot run here"),
     "absent": ("absent", "it says that there is no result"),
-    "failed": ("failed", "it ended with any other error"),
+    "failed": ("failed", "it broke with an error"),
     "stopped": ("too slow", "the time limit of {time_limit_s:g} s passed"),
     "not_run": ("not tried", "it was given up before, or the file could not be made"),
 }
@@ -298,7 +298,7 @@ def _session(settings: CheckSettings, store: Path) -> Session:
     """
     current = session()
     profile = current.execution or (current.pool.profile if current.pool is not None else ExecutionProfile.load())
-    faults, pool, lease = profile.faults, profile.pool, profile.lease
+    faults, pool = profile.faults, profile.pool
     replaced = min(faults.infrastructure_replacements, SETTINGS["replacements"])
     changed: dict[str, Frozen] = {
         "timeouts": profile.timeouts.model_copy(update={"request_s": settings.time_limit_s}),
@@ -306,9 +306,7 @@ def _session(settings: CheckSettings, store: Path) -> Session:
     }
     if profile.substrate.kind == "local":
         grace = min(pool.timeout_grace_s or math.inf, SETTINGS["timeout_grace_s"])
-        stale = min(lease.stale_after_s, SETTINGS["lease_stale_s"])
         changed["pool"] = pool.model_copy(update={"timeout_grace_s": grace})
-        changed["lease"] = lease.model_copy(update={"stale_after_s": stale})
     return replace(current, execution=profile.model_copy(update=changed), pool=None, store=store)
 
 
@@ -396,7 +394,8 @@ def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: Ch
     if second is None:
         if not settings.repeat or first.none in ("refused", "not_run"):
             return item
-        why = "the time limit stopped it" if item.status == "stopped" else "it ended the tool's worker"
+        ended = "it breaks the tool on its own" if first.held else "it ended the tool's worker"
+        why = "the time limit stopped it" if item.status == "stopped" else ended
         return replace(item, repeat_reason=f"not run again, as {why}")
     status, reason = _status(second, settings)
     kind = None if second.fault is None else second.fault.type

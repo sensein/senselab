@@ -3,11 +3,12 @@
 from importlib import resources
 
 from pydantic import Field
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env
 
 from senselab.device_memory import stated_bytes
 from senselab.video.backend import tile_backend
-from senselab.video.tasks.facial_affect.pyfeat import MODEL_ID, WORKER_MODULE
+from senselab.video.tasks.facial_affect.pyfeat import DETECTOR, MODEL_ID, WORKER_MODULE
 from senselab.video.tasks.facial_affect.settings import SETTINGS_SOURCE, AffectSettings, packaged_settings
 
 MEMORY_FILE = "data/device_memory/facial_affect_pyfeat.yaml"
@@ -28,6 +29,7 @@ class PyfeatParams(BackendParams):
     stack="pyfeat",
     env=Env.isolated("pyfeat"),
     models=(MODEL_ID,),
+    companions=(Companion(role=DETECTOR, model="py-feat/retinaface_r34@15191e03665fbf49e7610a1aee8d643f8a9119ca"),),
     devices=("cuda", "cpu"),
     precision={"cuda": "float32/tf32-conv", "cpu": "float32"},
     params=PyfeatParams,

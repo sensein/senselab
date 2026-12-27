@@ -28,6 +28,7 @@ from senselab_core.kernel.formats import (
     FormatVerdict,
     check,
 )
+from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.config import ConfigError, invalid, load_yaml
@@ -192,7 +193,8 @@ class ExecutionProfile(Formatted):
         env_roots: Per env kind (`isolated`, `server`), the directory env trees are built under; `~` is expanded
             where the root is used.
         envs: Env settings.
-        model_sources: Allowed hub organisations; None allows those of the catalogue entries.
+        model_sources: Allowed hub organisations and hosts of URLs, of a call's model and of its backend's companions;
+            None allows those of the catalogue entries.
         retry: How a transient fault is retried.
         network: `online`, or `offline` to forbid any fetch.
         resource_classes: The worker classes a node is placed on, by name (`cpu`, `gpu:<type>`, `mps`, `svc:<id>`).
@@ -357,16 +359,17 @@ class ExecutionProfile(Formatted):
         """
         return resolve_root(self.env_roots[kind])
 
-    def check_source(self, model_id: str, catalogue: Catalogue) -> None:
-        """Raise `UnlistedSource` unless `model_id`'s organisation is allowed.
+    def check_source(self, ref: ModelRef, catalogue: Catalogue, says: str = "model") -> None:
+        """Raise `UnlistedSource` unless `ref`'s `origin` is allowed, if it has one; `says` starts the error.
 
-        The allowlist is `model_sources`, or the organisations of `catalogue` when that is None.
+        The allowlist is `model_sources`, or the `sources` of `catalogue` when that is None.
         """
+        if ref.origin is None:
+            return
         allowed = self.model_sources if self.model_sources is not None else catalogue.sources()
-        organisation = model_id.split("/", maxsplit=1)[0] if "/" in model_id else ""
-        if organisation not in allowed:
+        if ref.origin not in allowed:
             raise UnlistedSource(
-                f"model {model_id!r} is from {organisation!r}, not in the allowed sources {list(allowed)}"
+                f"{says} {ref.id!r} is from {ref.origin!r}, not in the allowed sources {list(allowed)}"
             )
 
 
@@ -524,7 +527,7 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
         DeviceTooSmall: the host has the device, but no card with the device memory the backend's params need.
     """
     if model_entry is not None:
-        profile.check_source(model_entry.id, catalogue)
+        profile.check_source(model_entry.ref, catalogue)
     backend, preferred = _chosen(task, model_entry, profile, registry)
     params = backend.params() if params_of is None else params_of(backend)
     need = params.needed_device_memory(backend.device_memory_bytes)
@@ -537,8 +540,9 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
         seen = _cards(hardware)
         first = seen[0].memory_bytes if seen else 0
         raise DeviceTooSmall(
-            f"backend {backend.name!r} of {task.name!r} needs {need} bytes of device memory "
-            f"and the first visible card of node {platform.node()!r}, which the worker runs on, has {first}"
+            f"backend {backend.name!r} of {task.name!r} needs {(need or 0) / 1e9:.1f} GB of device memory "
+            f"and the first visible card of node {platform.node()!r}, which the worker runs on, has "
+            f"{first / 1e9:.1f} GB"
         )
     if chosen is None:
         here = "" if hardware is None else f" and node {platform.node()!r} has {_host_devices(hardware)}"

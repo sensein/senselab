@@ -22,6 +22,7 @@ TEXT_CLASSIFY_MODELS = (
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
 VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-256")
 LOCALIZE_MODEL = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
+GLIMMER_MODEL = "meta-models/Muse-Glimmer-1.5-30B"
 DESCRIBE_MODEL = "Qwen/Qwen3-VL-4B-Instruct"
 FACE_MODELS = (
     "litert-community/MediaPipe-FaceLandmarker",
@@ -33,6 +34,8 @@ SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
 NEMO_TOKENIZER = "Qwen/Qwen3-1.7B"
 TURN_TAKING_MODEL, BACKCHANNEL_MODEL = "maai-kyoto/vap_en_kyoto", "maai-kyoto/vap_bc_en"
+PITCH_MODEL = "torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt"
+TURN_TAKING_ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
 ALIGN_MODELS = (
     "Qwen/Qwen3-ForcedAligner-0.6B",
@@ -55,11 +58,11 @@ def test_packaged_catalogue_loads() -> None:
         + VIDEO_MODELS
         + CLASSIFY_MODELS
         + TEXT_CLASSIFY_MODELS
-        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, DESCRIBE_MODEL)
+        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, GLIMMER_MODEL, DESCRIBE_MODEL)
         + FACE_MODELS
         + NEMO_MODELS
         + (NEMO_TOKENIZER,)
-        + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL)
+        + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL, TURN_TAKING_ENCODER, PITCH_MODEL)
         + QWEN_MODELS
         + ALIGN_MODELS
     )
@@ -100,6 +103,7 @@ def test_packaged_catalogue_loads() -> None:
         "MIT",
         "Qwen",
         "cardiffnlp",
+        "dl.fbaipublicfiles.com",
         "drivendata",
         "facebook",
         "google",
@@ -107,6 +111,7 @@ def test_packaged_catalogue_loads() -> None:
         "jh4574",
         "litert-community",
         "maai-kyoto",
+        "meta-models",
         "nvidia",
         "nyralabs",
         "openai",

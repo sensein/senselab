@@ -5,6 +5,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
+from pydantic import BaseModel
+
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.dataset_profile import DatasetProfile, keyed_value
 from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity, kernel_types
@@ -236,8 +238,8 @@ class Placement:
         env = self.backend.env
         return env.kind if env.name is None else f"{env.kind}:{env.name}"
 
-    def record(self) -> NodePlacement:
-        """Return this placement as the `NodePlacement` a plan's placement document holds."""
+    def record(self, params: BaseModel) -> NodePlacement:
+        """Return this placement of a node with task `params` as the `NodePlacement` of a plan's placement document."""
         return NodePlacement(
             backend=self.backend.name,
             backend_version=self.backend.version,
@@ -249,6 +251,7 @@ class Placement:
             resource_class=self.resource_class,
             partition=self.partition,
             why=self.why,
+            companions={c.role: str(c.model) for c in self.backend.companions_for(params)},
         )
 
     def explain(self) -> str:

@@ -99,6 +99,7 @@ IssueCode = Literal[
     "unknown_port",
     "type_mismatch",
     "unmapped_list",
+    "drop_moves_positions",
     "gather_without_map",
     "nested_fan_out",
     "gather_into_split",
@@ -497,7 +498,6 @@ class LeafGraph:
     """
 
     inputs: Mapping[str, str]
-    input_absent: Mapping[str, AbsentMode]
     nodes: tuple[Leaf, ...]
     edges: tuple[LeafEdge, ...]
     outputs: Mapping[str, str]
@@ -520,7 +520,7 @@ def leaf_graph(graph: Graph) -> LeafGraph:
             output (`LOOP_OUTPUTS`) is read, or a loop's output is a graph output.
     """
     nodes, edges, outputs, loops = _inlined(graph, "")
-    return LeafGraph(graph.inputs, graph.input_absent, tuple(nodes), tuple(edges), outputs, loops)
+    return LeafGraph(graph.inputs, tuple(nodes), tuple(edges), outputs, loops)
 
 
 def _leaf_edge(edge: Edge, source: str, target: str) -> LeafEdge:
@@ -1099,7 +1099,7 @@ class _Level:
         where = f"{edge.source} -> {edge.target}"
         source, target = self.lookup(edge.source, "outputs", where), self.lookup(edge.target, "inputs", where)
         node, port = split(edge.target)
-        source_node = split(edge.source)[0]
+        source_node, source_port = split(edge.source)
         if edge.kind == "gather" and not (source_node != INPUT and self.splits.axes.get(source_node)):
             self.issue("gather_without_map", node, port, f"{where}: {source_node!r} is not mapped")
             return
@@ -1109,14 +1109,14 @@ class _Level:
         if carried is None or (edge.kind == "map" and not _accepts(carried, target)):
             self.issue("type_mismatch", node, port, f"{where}: map needs a list of {target}, got {source}")
             return
-        if edge.kind == "map":
-            return
+        drops = source_node == INPUT and self.graph.input_absent.get(source_port) == "drop"
+        if drops and node in self.specs and (refusal := self.specs[node].drop_refusal(port)):
+            self.issue("drop_moves_positions", node, port, f"{where}: {refusal}")
         if edge.kind == "collect":
             carried = f"list[{carried}]"
-        if _accepts(carried, target):
+        if edge.kind == "map" or _accepts(carried, target):
             return
-        listed = LIST_PORT.match(carried)
-        if edge.kind == "plain" and listed is not None and _accepts(listed[1], target):
+        if edge.kind == "plain" and (listed := LIST_PORT.match(carried)) and _accepts(listed[1], target):
             self.issue("unmapped_list", node, port, f"{where}: a {carried} into a {target} port needs a map edge")
         else:
             self.issue("type_mismatch", node, port, f"{where}: {carried} is not {target}")

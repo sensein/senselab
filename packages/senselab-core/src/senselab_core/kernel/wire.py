@@ -12,12 +12,14 @@ from typing import Any
 
 from senselab_core.kernel._base import Frozen, FrozenMapping
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.results import (
     Annotation,
     Embedding,
+    EmbeddingRows,
     Events,
     Intervals,
     LayerEmbeddings,
@@ -41,6 +43,8 @@ _FORMATTED: tuple[type[Formatted], ...] = (
     RecognizerAgreement,
     Annotation,
     Embedding,
+    EmbeddingGroups,
+    EmbeddingRows,
     LayerEmbeddings,
     Intervals,
     Events,
@@ -70,6 +74,7 @@ RETIRED_WIRE_FORMATS = frozenset(
         "audio@2",
         "regular-group@2",
         "metric@1",
+        "embedding-groups@1",
         "transcript@1",
         "transcript@2",
         "intervals@1",
