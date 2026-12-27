@@ -101,6 +101,8 @@ calibration:
 # the beats a live holder may miss (1), the default wait, the poll between takes, the attempts to re-take it
 # after a displacement, and the octal directory mode; pydra's lease settings refuse
 # (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s >= stale_after_s.
+# The claim of a pool worker this host started and saw end may be broken attribute_delay_s after that; the next worker may
+# look only renew_fraction × stale_after_s later. Set attribute_delay_s to 60 for a root that several computers share.
 lease:
   stale_after_s: 300
   renew_fraction: 0.33
