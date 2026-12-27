@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy
 import pytest
+from senselab._api.packaged import packaged_registry
 from senselab.evaluation import check_robustness
 from senselab.evaluation.outputs import (
     ABOUT_INPUT,
@@ -21,7 +22,7 @@ from senselab.evaluation.outputs import (
 )
 from senselab.evaluation.plausibility import implausible, same_answer
 from senselab.evaluation.robustness import CheckRow
-from senselab_core.kernel.declare import REGISTRY, kernel_types, member_type
+from senselab_core.kernel.declare import kernel_types, member_type
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.time import Span
@@ -93,7 +94,7 @@ def _samples(port: str) -> list[Any]:
 
 
 OUTPUT_TYPES = pytest.mark.parametrize(
-    "port", sorted({member_type(p) for t in REGISTRY.tasks() for p in t.outputs.values()})
+    "port", sorted({member_type(p) for t in packaged_registry().tasks() for p in t.outputs.values()})
 )
 
 
