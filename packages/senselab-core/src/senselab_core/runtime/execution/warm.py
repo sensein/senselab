@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import threading
 import typing
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -681,6 +682,8 @@ class PoolSession:
             by_reference=True,
         )
         self.submitter = Submitter(worker=self.pool, providers=list(self.providers), telemetry=False)
+        self.kept = False
+        """Whether its directory stays when a default session is closed (`release_default`)."""
         self._beats: dict[Path, float] = {}
 
     @property
@@ -781,8 +784,8 @@ def default_session(
     and every call, uses it, so a model stays resident from one to the next for the profile's idle window. A process
     holds one current session: a run of another profile, store, run root or worker classes retires it (no new run goes
     to it), as does a run that ends held (`QueueHeld`), so that the next run is a fresh attempt. A retired session is
-    closed once its last live run ends. Callers that ask at once for a key with no session wait for the one that opens
-    it.
+    closed, and its directory deleted, once its last live run ends. Callers that ask at once for a key with no session
+    wait for the one that opens it.
     """
     runs = Path(run_root).absolute() if run_root is not None else cache_root()
     key = (
@@ -809,16 +812,18 @@ def default_session(
             _LIVE[id(found)] = _LIVE.get(id(found), 0) + 1
     finally:
         for held in idle:
-            _close(held)
+            _remove(held)
     return found
 
 
-def release_default(found: PoolSession, *, held: bool = False) -> None:
+def release_default(found: PoolSession, *, held: bool = False, keep: bool = False) -> None:
     """Hand back one live run of the default session `found`; a retired session is closed when its last run ends.
 
-    With `held`, its pool held jobs of the run: the session is retired, for a hold ends with its pool.
+    With `held`, its pool held jobs of the run: the session is retired, for a hold ends with its pool. With `keep`, the
+    directory of the session is not deleted when it is closed.
     """
     with _DEFAULTS_LOCK:
+        found.kept |= keep
         if held and found in _DEFAULTS.values():
             _DEFAULTS.clear()
             _RETIRED.append(found)
@@ -831,14 +836,28 @@ def release_default(found: PoolSession, *, held: bool = False) -> None:
         if retired:
             _RETIRED[:] = [held for held in _RETIRED if held is not found]
     if retired:
-        _close(found)
+        _remove(found)
 
 
-def _close(found: PoolSession) -> None:
+def _close(found: PoolSession) -> bool:
+    """Close a default session, and return whether that worked."""
     try:
         found.close()
     except Exception as err:  # noqa: BLE001 - a failed close must not keep the next session from opening
         logger.warning("closing the default pool session at %s failed: %s", found.root, err)
+        return False
+    return True
+
+
+def _remove(found: PoolSession) -> None:
+    """Close a default session whose every run has ended and delete its directory, unless it is `kept`.
+
+    The results are in the store.
+    """
+    if _close(found) and not found.kept:
+        shutil.rmtree(found.root, ignore_errors=True)
+        if found.root.exists():
+            logger.warning("the directory of the closed pool session at %s could not be deleted", found.root)
 
 
 def close_default_sessions() -> None:
@@ -865,6 +884,13 @@ def session(profile: ExecutionProfile, root: Path, store: Path) -> Iterator[Pool
         opened.close()
 
 
+_HELD = re.compile(
+    r"(?P<label>\w+) held on queue '(?P<queue>[^']+)' after (?P<count>\d+) infrastructure faults"
+    r" in coordinator epoch (?P<epoch>\d+)"
+)
+"""Where the pool's reason for holding a residency names it, its queue, how many faults it had and their epoch."""
+
+
 def pool_holds(root: Path, classes: Iterable[str]) -> tuple[PoolHold, ...]:
     """Return the holds of the queues of resource `classes` in the newest epoch of the pool at `root`.
 
@@ -881,6 +907,28 @@ def pool_holds(root: Path, classes: Iterable[str]) -> tuple[PoolHold, ...]:
             for queue in queues
             for label, epoch in sorted(pool.holds(queue).items())
         )
+
+
+def fault_jobs(root: Path, reason: str) -> frozenset[str]:
+    """Return the checksums of the jobs of the ticket whose fault gave `reason` to a hold of the pool at `root`.
+
+    It is empty when `reason` counts no faults or the records cannot be read.
+    """
+    from senselab_core.vendor.pydra.workers.pool.storage import PoolRoot, queue_label  # noqa: PLC0415 - read only here
+
+    held = _HELD.search(reason)
+    if held is None:
+        return frozenset()
+    label, queue, count, epoch = held["label"], held["queue"], int(held["count"]), held["epoch"]
+    try:
+        settings = LeaseSettings.from_json(json.loads((Path(root) / "pool.json").read_bytes())["lease"])
+        with PoolRoot.open(root, settings, create=False, probe=False) as pool:
+            faults = pool.path / "queues" / queue_label(queue) / "faults" / f"{epoch}-{label}"
+            ticket = pool.ticket(queue, json.loads((faults / str(count - 1)).read_bytes())["ticket"])
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        logger.warning("the fault that held jobs of the pool at %s cannot be read: %s", root, err)
+        return frozenset()
+    return frozenset() if ticket is None else frozenset(job.checksum for job in ticket.jobs)
 
 
 def coordinator_live(root: Path) -> bool:

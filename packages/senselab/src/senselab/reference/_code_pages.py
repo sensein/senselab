@@ -222,9 +222,10 @@ bytes, as the format numbers each stream at random.
 
 A tool refuses a recording when its error says so: a function does it by raising
 `senselab_worker.faults.ContentFault("why")`. Any other error is `failed`. When one recording breaks a task for the
-others, they are run again without it, on a new worker, so they keep their results. Errors never end a tool early; one
-that runs into the time limit, or whose worker dies, `end_after` times is given up. The print says `too slow` for the
-status `stopped` and `not tried` for `not_run`.
+others, they are run again without it, on a new worker, so they keep their results. The recording is found by halves,
+and each new worker loads the model again: about 6 times for one such recording in 16, and 30 when most are. Errors
+never end a tool early; one that runs into the time limit, or whose worker dies, `end_after` times is given up. The
+print says `too slow` for the status `stopped` and `not tried` for `not_run`.
 
 Every tool runs twice, and the second run computes everything again, but for recordings that were stopped or broke the
 worker. `differs` is no fault in a tool that draws random numbers. Two outputs whose numbers are within `same_rel` of

@@ -277,7 +277,8 @@ class RunStatus:
     reader could not decode (`EventScan`), so a job whose terminal event was one reads as not done for that reason.
     `unplaceable` holds each distinct message of a plan that fits no class (`Unplaceable`): an outcome of the plan,
     never counted against an env. `superseded` is set by `Run.status` alone, for an attempt whose epoch a newer one
-    replaced: its counts are of its own epoch and earlier, never the newer attempt's.
+    replaced: its counts are of its own epoch and earlier, never the newer attempt's. `held` is why the latest attempt
+    ended with its jobs held, None while it runs or when it ended otherwise.
     """
 
     counts: Mapping[JobState, int]
@@ -291,6 +292,7 @@ class RunStatus:
     quarantined: int = 0
     unplaceable: tuple[str, ...] = ()
     superseded: bool = False
+    held: str | None = None
 
 
 def _latest(events: Sequence[Event]) -> list[Event]:
