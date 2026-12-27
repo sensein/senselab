@@ -111,12 +111,21 @@ def test_people_who_overlap_get_no_band_but_the_report() -> None:
     chosen = choose_band(**_known(ANGLES | {"ben": (5, 40, 45, 12)}))
     assert chosen.band is None and chosen.joined >= chosen.held and chosen.overlap > 0
     assert chosen.reason is not None
-    for said in ("ada and ben", f"{chosen.joined:.3f}", "add recordings", "right person", "by hand", "`band` yourself"):
-        assert said in chosen.reason
+    for said in (
+        "ada and ben",
+        f"{chosen.joined:.3f}",
+        "add recordings",
+        "check the names",
+        "by hand",
+        "`band` yourself",
+    ):
+        assert said in " ".join((chosen.reason, *chosen.what_to_do))
     shown = str(chosen)
     assert shown.startswith("no band") and chosen.reason in " ".join(shown.split()) and f"{chosen.held:.3f}" in shown
     assert "band=" not in shown
     assert chosen.to_dict()["band"] is None and chosen.to_dict()["reason"] == chosen.reason
+    first, *rest = chosen.to_dict()["what_to_do"]
+    assert first.startswith("First check the names") and len(rest) == 2 and choose_band(**_known()).what_to_do == ()
 
 
 @pytest.mark.parametrize("ben", [ANGLES["ben"], (5, 40, 45, 12)], ids=["a band", "no band"])
@@ -127,56 +136,81 @@ def test_the_most_alike_and_the_warning_are_always_printed(ben: tuple[float, ...
     said = " ".join(shown.split())
     assert f"are ada and ben: the grouping joins them when the second number of `band` is {chosen.joined:.3f}" in said
     assert "People more alike than these two may be merged: this says nothing about them." in said
-    assert "Include relatives if you study families. With only strangers known" in said
+    assert "Include relatives if you study families. If these are all strangers, a family can be merged" in said
     assert "never on real voices or faces" in said
 
 
-def test_a_recording_under_a_wrong_name_is_the_one_to_listen_to() -> None:
+def _named(chosen: BandChoice, kind: str) -> list[tuple[str, str]]:
+    return [(row.recording, row.embedding) for row in chosen.to_check if row.kind == kind]
+
+
+def test_a_recording_under_a_wrong_name_is_the_first_to_check() -> None:
     """One of ben's recordings is filed under ada."""
     chosen = choose_band(**_known(ANGLES | {"ada": (0, 10, 4, 14, 62, 65)}))
     assert chosen.band is None and chosen.most_alike == ("ada", "ben")
-    (found,) = chosen.to_check
-    assert (found.person, found.recording, found.like, found.embedding) == ("ada", "ada-2", "ben", "ada-5")
+    found = chosen.to_check[0]
+    assert (found.kind, found.person, found.like) == ("like_another", "ada", "ben")
+    assert _named(chosen, "like_another") == [("ada-2", "ada-5")]
+    assert "ada-2" not in dict(_named(chosen, "least_like_own")) and dict(_named(chosen, "least_like_own"))
     assert found.own == pytest.approx(_mean_cosine(62, 52, 58, 48, 65, 55, 61, 51))
     assert found.similarity == pytest.approx(_mean_cosine(2, 8, 2, 12, 5, 5, 1, 9))
-    assert f"- ada-2 of ada: {found.own:.3f} like their other recordings, " in str(chosen)
-    assert f"{found.similarity:.3f} like ben, the most in ada-5" in str(chosen)
-    assert list(chosen.to_frame("to_check")["recording"]) == ["ada-2"]
-
-
-def test_a_recording_to_listen_to_is_named_beside_a_band_too() -> None:
-    """One of 21 recordings is more like cleo: 95 % of the embeddings still hold together, so there is a band."""
-    ada = tuple(turn for i in range(20) for turn in (i / 10, i / 10 + 0.05))
-    chosen = choose_band(**_known({"ada": (*ada, 100, 101), "ben": (240, 241, 242, 243), "cleo": (180, 181, 182, 183)}))
-    assert chosen.band is not None and [row.recording for row in chosen.to_check] == ["ada-20"]
-    assert "Listen to these: a name may be wrong, or these people are too alike" in str(chosen)
-    assert choose_band(**_known()).to_check == () and "Listen" not in str(choose_band(**_known()))
-
-
-def test_the_recordings_of_the_two_most_alike_turns_are_named_when_no_other_is() -> None:
-    """One turn each of ada and ben are alike, their recordings are not."""
-    chosen = choose_band(**_known({"ada": (0, 1, 3, 40), "ben": (80, 81, 78, 42), "cleo": (180, 190, 184, 194)}))
-    assert chosen.band is None
-    assert [(row.recording, row.like, row.embedding) for row in chosen.to_check] == [
-        ("ada-1", "ben", "ada-3"),
-        ("ben-1", "ada", "ben-3"),
-    ]
-    assert all(row.own is not None and row.own > row.similarity for row in chosen.to_check)
-    single = choose_band(
-        **_known({"ada": (0, 1, 3, 40), "ben": (78, 42), "cleo": (180, 190, 184, 194), "dan": (270, 271, 272, 273)})
+    assert (
+        "check first that these are filed under the right person\n"
+        f"- ada-2 of ada: {found.own:.3f} like their other recordings, {found.similarity:.3f} like ben, "
+        "the most in ada-5" in str(chosen)
     )
-    assert single.to_check[1].own is None and "ben-0 of ben: no other recordings of theirs" in str(single)
+    assert list(chosen.to_frame("to_check")["recording"])[0] == "ada-2"
+
+
+def test_among_recordings_like_another_person_the_most_like_them_is_first() -> None:
+    """Two of ada's are more like ben than like her others; the order is their likeness to him, not the difference."""
+    chosen = choose_band(**_known(ANGLES | {"ada": (0, 1, 100, 101, 50, 51, 2, 3)}))
+    rows = [row for row in chosen.to_check if row.kind == "like_another"]
+    assert [row.recording for row in rows] == ["ada-2", "ada-1"]
+    assert [row.similarity > (row.own or 0) + 0.5 for row in rows] == [False, True]
+    assert not {"ada-1", "ada-2"} & {recording for recording, _ in _named(chosen, "least_like_own")}
+
+
+def test_a_noisy_recording_is_named_though_two_others_are_joined() -> None:
+    """Dan's is unlike everybody's, and ada and ben are the two whom the grouping joins."""
+    held = _known({"ada": (0, 1, 4, 5, 2, 3), "ben": (40, 41, 44, 45, 42, 43), "dan": (180, 181, 184, 185, 270, 271)})
+    chosen = choose_band(**held)
+    assert chosen.band is None and chosen.most_alike == ("ada", "ben")
+    assert _named(chosen, "like_another") == []
+    assert _named(chosen, "least_like_own")[0] == ("dan-2", "dan-5") and len(_named(chosen, "least_like_own")) == 3
+    assert "- dan-2 of dan: 0.0" in str(chosen) and "listen for noise or a second voice" in str(chosen)
+
+
+def test_with_a_band_the_embeddings_under_held_are_named() -> None:
+    """They set the second number, so they are the ones to listen to; the rest and the two alike turns are not."""
+    many = {who: tuple(at + i / 10 for i in range(40)) for who, at in (("ada", 0), ("ben", 90))}
+    chosen = choose_band(**_known(many | {"cleo": (180, 180.5, 220, 220.5)}))
+    assert chosen.band is not None and {row.kind for row in chosen.to_check} == {"least_like_own"}
+    assert {recording for recording, _ in _named(chosen, "least_like_own")} == {"cleo-0", "cleo-1"}
+
+
+def test_the_two_most_alike_turns_are_named_without_a_band() -> None:
+    """One turn each of ada and ben are alike, their recordings are not; neither recording is listed twice."""
+    chosen = choose_band(**_known({"ada": (0, 1, 3, 40), "ben": (80, 81, 78, 42), "cleo": (180, 190, 184, 194)}))
+    assert chosen.band is None and _named(chosen, "like_another") == []
+    assert _named(chosen, "alike_turns") == [("ada-1", "ada-3"), ("ben-1", "ben-3")]
+    assert [row.like for row in chosen.to_check if row.kind == "alike_turns"] == ["ben", "ada"]
+    assert not {"ada-1", "ben-1"} & {recording for recording, _ in _named(chosen, "least_like_own")}
+    shown = str(chosen)
+    assert "The two most alike turns of ada and ben: listen for a noise they share" in shown
+    assert "\n- ada-1 of ada in ada-3 and ben-1 of ben in ben-3\n" in shown
+    single = _known({"ada": (0, 1, 3, 40), "ben": (78, 42), "cleo": (180, 190, 184, 194), "dan": (270, 271, 272, 273)})
+    assert [row.own for row in choose_band(**single).to_check if row.person == "ben"] == [None]
 
 
 def test_a_long_list_is_printed_in_part() -> None:
     """Every recording of two people who are one is to be listened to."""
     angles = {who: tuple(i + at for i in range(0, 80, 5)) for who, at in (("ada", 0), ("ben", 0.5), ("cleo", 180))}
     chosen = choose_band(**_known(angles))
-    more = len(chosen.to_check) - DEFAULTS["max_listed"]
-    assert more > 0 and f"- and {more} more" in str(chosen)
-    assert str(chosen).count("like their other recordings") == DEFAULTS["max_listed"]
-    clearest = [row.similarity - (row.own or 0) for row in chosen.to_check]
-    assert clearest == sorted(clearest, reverse=True) and clearest[0] > clearest[-1]
+    more = len(_named(chosen, "like_another")) - DEFAULTS["max_listed"]
+    assert more > 0 and f"- and {more} more\n" in str(chosen)
+    lines = [line for line in str(chosen).splitlines() if " like ben" in line or " like ada" in line]
+    assert len(lines) == DEFAULTS["max_listed"]
 
 
 def test_who_may_be_split_is_named() -> None:
@@ -184,8 +218,8 @@ def test_who_may_be_split_is_named() -> None:
     many = {who: tuple(at + i / 10 for i in range(40)) for who, at in (("ada", 0), ("ben", 90))}
     chosen = choose_band(**_known(many | {"cleo": (180, 180.5, 220, 220.5)}))
     assert chosen.band is not None and (chosen.people["cleo"].own or 1) < chosen.band[1]
-    assert "`own` is under the second number: cleo." in " ".join(str(chosen).split())
-    assert "under the second number" not in str(choose_band(**_known()))
+    assert "`own` is under the second number; listen to their recordings: cleo." in " ".join(str(chosen).split())
+    assert "listen to their recordings" not in str(choose_band(**_known()))
 
 
 def test_nothing_held_is_no_band() -> None:

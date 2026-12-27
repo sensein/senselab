@@ -244,7 +244,7 @@ ABOUT: dict[str, About] = {
             "between their recordings were 0.46, 0.53 and 0.60.",
             "One person had two groups in 9.8 % of the runs: look at `may_be_one`. `choose_band` gives no band in "
             "about a third of the cases where one could work, and then says who overlaps and what to do. It names "
-            "recordings to listen to: a name may be wrong, or these people are too alike. A run counts as merged when "
+            "recordings to listen to, for a wrong name, noise or a second voice. A run counts as merged when "
             "more than 2 % of the turns are in another person's group. All of this is on made-up vectors, not on real "
             "voices or faces.",
             "To choose by hand, group the known people with several second numbers. Take a `band` at which no two of "

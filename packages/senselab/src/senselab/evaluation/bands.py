@@ -33,7 +33,7 @@ MOST = GroupEmbeddingsParams.model_fields["max_clustered"].default
 """The most embeddings taken: as many as the grouping clusters with one another by default."""
 RELATIVES = (
     "People more alike than these two may be merged: this says nothing about them. Include relatives if you study "
-    "families. With only strangers known, families were merged in 26.7 % of simulated runs."
+    "families. If these are all strangers, a family can be merged without a warning, as in 26.7 % of simulated runs."
 )
 """What a reader who knows only strangers must not miss; the runs are under `band` in the derivations."""
 
@@ -57,19 +57,34 @@ class KnownPerson:
     nearest_similarity: float
 
 
+TO_LISTEN = {
+    "like_another": "More like another person than like their own: check first that these are filed under the right "
+    "person",
+    "least_like_own": "Least like their own person, as some always are: listen for noise or a second voice",
+    "alike_turns": "The two most alike turns of {first} and {second}: listen for a noise they share, or these people "
+    "are alike",
+}
+"""Why a recording is one to listen to, by `ToCheck.kind`."""
+
+
 @dataclass(frozen=True)
 class ToCheck:
     """A recording to listen to, and mean cosine similarities.
 
     Attributes:
+        kind: Why: `like_another`, it is more like another person than like the other recordings of its own;
+            `least_like_own`, it holds embeddings that are no more like their own person than `joined`, or that are
+            under `held`; `alike_turns`, it holds one of the two most alike embeddings of the two most alike people.
         person: The person it is filed under.
         recording: Its name in `recordings`, or the key of its embedding without them.
         own: How alike it is to the other recordings of that person, None if there are none.
-        like: The other person whom it is the most like.
+        like: The other person whom it is the most like, or the other of the two most alike people.
         similarity: How alike it is to that person's recordings.
-        embedding: The key of its embedding that is the most like that person.
+        embedding: The key of its embedding that is the reason: the most like that person, the least like its own, or
+            the one of the two most alike.
     """
 
+    kind: str
     person: str
     recording: str
     own: float | None
@@ -90,9 +105,9 @@ class BandChoice:
             people apart, one at or below it does not.
         held: The mean similarity to the other recordings of their own person that 95 % of the embeddings reach.
         overlap: The share of the embeddings that are no more like their own person than `joined`.
-        to_check: The recordings more like another person than like the other recordings of their own, the clearest
-            first: a name may be wrong, or these people are too alike. If there are none and no band either, the two
-            recordings with the most alike embeddings of the two most alike people.
+        to_check: The recordings to listen to, by `kind` in the order of `ToCheck.kind`: those more like another person,
+            the most like them first; those with the embeddings that are the least like their own person, the least
+            first; and without a band the two that hold the two most alike turns.
         people: Each known person.
         embeddings: How many embeddings were given.
         same_recording: Pairs of embeddings of one person that were left out of `held`, being of one recording.
@@ -116,22 +131,29 @@ class BandChoice:
 
     @property
     def reason(self) -> str | None:
-        """Why there is no band and what to do about it, None when there is one."""
+        """Why there is no band, None when there is one."""
         if self.band is not None:
             return None
         first, second = self.most_alike
         joined = f"{first} and {second} are joined at {self.joined:.3f}"
-        why = (
-            f"These people overlap: {joined}, and {self.overlap:.0%} of the embeddings are no more than that like "
-            "their own person."
-            if self.held <= self.joined
-            else f"There is no room for a band: {joined}, and no number under 1 is {self.margin} above that."
-        )
+        if self.held > self.joined:
+            return f"There is no room for a band: {joined}, and no number under 1 is {self.margin} above that."
         return (
-            f"{why} First check that the recordings to listen to are filed under the right person: one wrong name or "
-            f"one odd turn is enough. Then add recordings of {first} and {second}, or group these people by hand. You "
-            "can also give a `band` yourself, knowing that these two may be merged: this rule finds none in about a "
-            "third of the simulated cases where one could work."
+            f"These people overlap: {joined}, and {self.overlap:.0%} of the embeddings are no more than that like "
+            f"their own person ({DEFAULTS['held_share']:.0%} are at least {self.held:.3f})."
+        )
+
+    @property
+    def what_to_do(self) -> tuple[str, ...]:
+        """What to do when there is no band, the first thing first; empty when there is one."""
+        if self.band is not None:
+            return ()
+        first, second = self.most_alike
+        return (
+            "First check the names of the recordings below and listen to them: one wrong name or odd turn is enough.",
+            f"Then add recordings of {first} and {second}, or group these people by hand.",
+            "You can also give a `band` yourself, knowing that these two may be merged: this rule finds none in about "
+            "a third of the simulated cases where one could work.",
         )
 
     @property
@@ -140,9 +162,9 @@ class BandChoice:
         return tuple(_notes(self))
 
     def to_dict(self) -> dict[str, Any]:
-        """Return the choice as plain JSON values, with its reason and notes."""
+        """Return the choice as plain JSON values, with its reason, what to do and notes."""
         found: dict[str, Any] = plain(self)
-        return found | {"reason": self.reason, "notes": list(self.notes)}
+        return found | {"reason": self.reason, "what_to_do": list(self.what_to_do), "notes": list(self.notes)}
 
     def to_frame(self, name: str) -> Any:  # noqa: ANN401 - a pandas data frame
         """Return the table `people`, a row per person, or `to_check`, a row per recording, as a data frame.
@@ -186,24 +208,38 @@ class BandChoice:
             _paragraph(
                 f"{DEFAULTS['held_share']:.0%} of the embeddings are at least {self.held:.3f} like their own person, "
                 f"on average over that person's other {'recordings' if self.recordings_given else 'embeddings'}."
-            ),
-            bullets("Why there is no band", [self.reason] if self.reason else []),
-            bullets("Listen to these: a name may be wrong, or these people are too alike", _some(self._listed())),
+            )
+            if self.held > self.joined
+            else "",
+            bullets("Why there is no band, and what to do", [self.reason, *self.what_to_do] if self.reason else []),
+            *self._to_listen(),
             text_table(("person", "own", "nearest", "similarity"), table)
             + (f'\nand {more} more, all in `to_frame("people")`' if more else ""),
             bullets("Notes", self.notes),
         ]
         return "\n\n".join(part for part in parts if part)
 
-    def _listed(self) -> list[str]:
+    def _to_listen(self) -> Iterator[str]:
+        first, second = self.most_alike
+        for kind, title in TO_LISTEN.items():
+            rows = [row for row in self.to_check if row.kind == kind]
+            said = [_two_turns(*rows)] if kind == "alike_turns" and rows else list(map(self._listed, rows))
+            yield bullets(title.format(first=first, second=second), _some(said))
+
+    def _listed(self, row: ToCheck) -> str:
         others = "recordings" if self.recordings_given else "embeddings"
-        return [
-            f"{row.recording} of {row.person}: "
-            + (f"no other {others} of theirs" if row.own is None else f"{row.own:.3f} like their other {others}")
-            + f", {row.similarity:.3f} like {row.like}"
-            + (f", the most in {row.embedding}" if self.recordings_given and row.embedding != row.recording else "")
-            for row in self.to_check
-        ]
+        own = f"{row.recording} of {row.person}: {_shown(row.own)} like their other {others}"
+        most = f", {row.similarity:.3f} like {row.like}" if row.kind == "like_another" else ""
+        which = "most" if row.kind == "like_another" else "least"
+        return own + most + ("" if row.embedding == row.recording else f", the {which} in {row.embedding}")
+
+
+def _two_turns(one: ToCheck, other: ToCheck) -> str:
+    said = [
+        f"{row.recording} of {row.person}" + ("" if row.embedding == row.recording else f" in {row.embedding}")
+        for row in (one, other)
+    ]
+    return " and ".join(said)
 
 
 def _paragraph(text: str) -> str:
@@ -229,7 +265,8 @@ def _notes(choice: BandChoice) -> Iterator[str]:
         upper = choice.band[1]
         under = {name: row.own for name, row in choice.people.items() if row.own is not None and row.own < upper}
         yield "One person can still end up as two groups: look at `may_be_one` of the grouping." + (
-            f" The likeliest are those whose `own` is under the second number: {', '.join(_some(list(under)))}."
+            f" The likeliest are those whose `own` is under the second number; listen to their recordings: "
+            f"{', '.join(_some(list(under)))}."
             if under
             else ""
         )
@@ -333,40 +370,58 @@ def _to_own(units: numpy.ndarray, person: numpy.ndarray, recording: numpy.ndarra
     return numpy.where(others > 0, cosines(similarity / numpy.maximum(others, 1)), numpy.nan)
 
 
-def _to_check(
-    units: numpy.ndarray, person: numpy.ndarray, recording: numpy.ndarray, closest: tuple[int, int] | None
-) -> list[tuple[int, float, int, float, int]]:
-    """Return the recordings that are more like another person than like the others of their own, the clearest first.
+@dataclass(frozen=True)
+class _Known:
+    """The known embeddings in rows, and for each its key, the number of its person and of its recording.
 
-    Without any, those of the two most alike embeddings of the two people `closest`, if these are given. A row is the
-    recording, its mean cosine to the other recordings of its person (NaN without any), the person it is the most like,
-    its mean cosine to theirs, and the row of its embedding that is the most like them.
+    `names` are the people and `held_in` the person and name of each recording, by number; `own` is what `_to_own` gave.
     """
-    count = int(recording.max()) + 1
-    of = numpy.zeros(count, dtype=int)
-    of[recording] = person
-    whole, in_person = group_sums(units, person, int(person.max()) + 1)
-    part, in_recording = group_sums(units, recording, count)
-    others = in_person[of] - in_recording
-    inner = numpy.einsum("ij,ij->i", part, whole[of] - part) / numpy.maximum(in_recording * others, 1)
-    own = numpy.where(others > 0, cosines(inner), numpy.nan)
-    between = cosines(part @ whole.T / numpy.outer(in_recording, in_person))
-    between[numpy.arange(count), of] = -numpy.inf
-    like = between.argmax(axis=1)
-    excess = between.max(axis=1) - own
-    found = [int(i) for i in numpy.argsort(-excess, kind="stable") if excess[i] > 0]
-    to_like = numpy.einsum("ij,ij->i", units, whole[like[recording]])
-    turns = [max(numpy.flatnonzero(recording == i).tolist(), key=to_like.__getitem__) for i in found]
-    if not found and closest:
-        rows, columns = (numpy.flatnonzero(person == who) for who in closest)
-        pairs = cosines(units[rows] @ units[columns].T)
+
+    units: numpy.ndarray
+    keys: Sequence[str]
+    person: numpy.ndarray
+    recording: numpy.ndarray
+    names: Sequence[str]
+    held_in: Sequence[tuple[str, str]]
+    own: numpy.ndarray
+
+    def to_check(self, joined: float, held: float, alike: tuple[int, int] | None) -> Iterator[ToCheck]:
+        """Yield the recordings to listen to: `alike` are the two most alike people when there is no band."""
+        count = len(self.held_in)
+        whole, in_person = group_sums(self.units, self.person, len(self.names))
+        part, size = group_sums(self.units, self.recording, count)
+        of = numpy.zeros(count, dtype=int)
+        of[self.recording] = self.person
+        between = cosines(part @ whole.T / numpy.outer(size, in_person))
+        between[numpy.arange(count), of] = -numpy.inf
+        # every embedding of a recording is compared with the same others, so the mean of theirs is the recording's
+        own = cosines(numpy.bincount(self.recording, self.own, count) / size)
+        turns = [numpy.flatnonzero(self.recording == i) for i in range(count)]
+
+        def found(kind: str, i: int, like: int, turn: int) -> ToCheck:
+            mean = None if math.isnan(own[i]) else float(own[i])
+            similarity = float(between[i, like])
+            return ToCheck(kind, *self.held_in[i], mean, self.names[like], similarity, self.keys[turn])
+
+        nearest, most = between.argmax(axis=1), between.max(axis=1)
+        others = [i for i in numpy.argsort(-most, kind="stable").tolist() if most[i] > own[i]]
+        for i in others:
+            to_like = self.units[turns[i]] @ whole[nearest[i]]
+            yield found("like_another", i, nearest[i], turns[i][to_like.argmax()])
+        pair = [] if alike is None else self._alike_turns(*alike)
+        low = set(self.recording[(self.own <= joined) | (self.own < held)].tolist())
+        low -= {*others, *self.recording[pair].tolist()}
+        for i in sorted(low, key=lambda i: own[i]):
+            yield found("least_like_own", i, nearest[i], turns[i][self.own[turns[i]].argmin()])
+        for turn, like in zip(pair, (alike or ())[::-1], strict=True):
+            yield found("alike_turns", self.recording[turn], like, turn)
+
+    def _alike_turns(self, first: int, second: int) -> list[int]:
+        """Return the row of each of the two people whose cosine with the other's is the highest."""
+        rows, columns = (numpy.flatnonzero(self.person == who) for who in (first, second))
+        pairs = cosines(self.units[rows] @ self.units[columns].T)
         row, column = numpy.unravel_index(pairs.argmax(), pairs.shape)
-        turns = [int(rows[row]), int(columns[column])]
-        found = recording[turns].tolist()
-        like[found] = closest[::-1]
-    return [
-        (i, float(own[i]), int(like[i]), float(between[i, like[i]]), turn) for i, turn in zip(found, turns, strict=True)
-    ]
+        return [int(rows[row]), int(columns[column])]
 
 
 def choose_band(
@@ -436,17 +491,14 @@ def choose_band(
     held = float(numpy.nanquantile(own, 1 - DEFAULTS["held_share"]))
     second_number = float(cosines(numpy.array(max(held, joined + margin))))
     band = (joined, second_number) if held > joined and second_number < 1 else None
-    to_check = _to_check(units, person, recording, None if band else (first, second))
+    known = _Known(units, keys, person, recording, names, held_in, own)
     return BandChoice(
         band=band,
         most_alike=(names[first], names[second]),
         joined=joined,
         held=held,
         overlap=float(numpy.mean(own[~numpy.isnan(own)] <= joined)),
-        to_check=tuple(
-            ToCheck(*held_in[i], None if math.isnan(mean) else mean, names[like], similarity, keys[turn])
-            for i, mean, like, similarity, turn in to_check
-        ),
+        to_check=tuple(known.to_check(joined, held, None if band else (first, second))),
         people=FrozenMapping(_people(names, units, person, own, each)),
         embeddings=len(vectors),
         same_recording=int((in_recording * (in_recording - 1) // 2).sum()),

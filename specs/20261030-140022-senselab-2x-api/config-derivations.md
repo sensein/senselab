@@ -2779,7 +2779,7 @@ second is the test below.
 embeddings each (2 to 24) had merges in at most 4.4 % of the runs. Fewer were not tried: with one recording of a person,
 nothing says how alike their recordings are, and two people say little about others.
 
-`max_rows` 10 and `max_listed` 5: bounds on what is read at a glance; all people and recordings are in the result.
+`max_rows` 10 and `max_listed` 3: bounds on what is read at a glance; all people and recordings are in the result.
 
 The test is 12,000 runs, seeds 100000 to 111999. Its rules, settings and marks were written down on 2026-12-27 at 08:01:42 UTC,
 before the first run. The script has the sha256 895f4113e4b8d34e343e62c3e8a4933f4e58f70ff4ba464b37db840b936a239e, and
@@ -2823,11 +2823,13 @@ mean similarity measured between recordings of its members is beside it:
 | 0.7 | 0.9 | 115 of 116 (0.60) | 46 of 118 (0.63) |
 | 0.5 | 0.8 | 61 of 120 (0.53) | 17 of 120 (0.56) |
 
-The recordings to listen to are those more like another person than like the others of their own. In 100 made-up sets at each
-likeness of 0.4, 0.6, 0.8 and 0.9, with one recording of three filed under a relative's name, that one came first in all 400;
-without a wrong name none was named in the 300 sets up to 0.8. A single odd turn does not make its recording more like another
-person, so without such a recording the two most alike turns of the two people are taken: with one turn in which both speak, its
-recording was named in all 373 sets without a band.
+The recordings to listen to are of three kinds: more like another person than like the others of their own; holding the
+embeddings least like their own person, which are those at or under *joined* or under *held*; and, without a band, the two that
+hold the two most alike turns of the two most alike people. None has a constant of its own, so the second kind is never empty.
+They were tried on 100 made-up sets at each likeness of 0.4, 0.6, 0.8 and 0.9 with 192 dimensions and 3 recordings of 4 turns of
+each of four people. Counting only what is printed, what was wrong was named in all 400 sets each with one
+recording under a relative's name, one noisy turn, one noisy recording, or one noise in a turn of two people. With one turn in
+which two people speak it was named in all 373 sets without a band and in 24 of 27 with one.
 
 ## packages/senselab/src/senselab/evaluation/data/robustness.yaml
 
