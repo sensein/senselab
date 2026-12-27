@@ -212,3 +212,21 @@ def test_a_plan_made_for_another_store_warns_when_it_is_run(
         assert planned.run(store=chosen.with_name("given")).wait(60).done
     assert planned.run().wait(60).done
     assert not [r for r in caplog.records if "sl.use" in r.getMessage()]
+
+
+def test_a_store_given_to_a_run_wins_without_a_warning(chosen: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """`sl.run(store=...)` inside `sl.use` of another store writes there and warns of nothing."""
+    given = chosen.with_name("given")
+    with sl.use(store=chosen):
+        ran = sl.run(_echo_namespace()["Echo"](salt="s"), _records(), store=given)
+    assert ran.run is not None and ran.run.run_dir.parent == runs_root(given)
+    assert not [r for r in caplog.records if "sl.use" in r.getMessage()]
+
+
+def test_a_store_given_as_a_relative_path_stays_the_same_folder(chosen: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A call after a change of the working directory writes in the folder that was chosen."""
+    monkeypatch.chdir(chosen.parent)
+    with sl.use(store=Path(chosen.name)):
+        monkeypatch.chdir(chosen.parent / "home")
+        _echo_namespace()["Echo"](salt="s")({"v": MARK})
+    assert _holding(chosen.parent) == {"chosen"}

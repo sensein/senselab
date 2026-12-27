@@ -115,8 +115,9 @@ class use:  # noqa: N801 - a context manager used as a function
     """Set the session defaults for the context it is used in; as a `with` block, restore them on exit.
 
     `execution` is a profile or the name of a packaged one; a default not given keeps the one in force. `pool` is a
-    `PoolSession`, whose store is the session's. `identity_policy` names a packaged or registered
-    (`register_identity_policy`) identity policy, set in the session's run config.
+    `PoolSession`, whose store is the session's. A relative `store` is read in the present working directory.
+    `identity_policy` names a packaged or registered (`register_identity_policy`) identity policy, set in the session's
+    run config.
     """
 
     def __init__(  # noqa: PLR0913 - one keyword per session default
@@ -142,7 +143,7 @@ class use:  # noqa: N801 - a context manager used as a function
             execution=profile if profile is not None else current.execution,
             config=chosen,
             pool=pool if pool is not None else current.pool,
-            store=store if store is not None else None if pool is not None else current.store,
+            store=Path(store).absolute() if store is not None else None if pool is not None else current.store,
         )
         self._token = _SESSION.set(self.session)
         held = self.session.pool
@@ -230,7 +231,7 @@ def plan_on(
 
 def results_on(current: Session, planned: Plan) -> ResultSet:
     """Run `planned` on the pool of `current` and the store it was planned on, wait and return its results."""
-    return _ended(planned.run(current.pool))
+    return _ended(planned.run(current.pool, store=planned.store))
 
 
 def _ended(started: Run) -> ResultSet:
