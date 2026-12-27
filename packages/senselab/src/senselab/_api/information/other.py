@@ -27,18 +27,24 @@ def _agreed(over: str, resolution: str) -> Output:
     )
 
 
-_ROUGH = (
-    "Times are rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can "
-    "be made up. Portrait video failed at every size measured: most times were wrong by more than a second, and in "
-    "the larger sizes events were made up. In the one real video measured, with 10 events whose annotated times may "
-    "be up to a second off, most events had a start or an end more than a second from the annotation at every size "
-    "([#883](https://github.com/sensein/senselab/issues/883)). Check times that matter against the video."
+_UNFIT = (
+    "**With the default model the answers are not fit for event times.** An answer can show that something of the kind "
+    "occurs, but many events are missed, repeats above all. In 54 public landscape clips, 31 % of 140 starts were "
+    "within 1 s (12 to 14 % by chance), about two events in five were missed and one answer in eight was made up; 44 "
+    "of the 54 clips got fewer answers than events. In 14 public upright clips, 23 of 42 starts were within 1 s (10 "
+    "to 12 by chance) and no answer was made up; in made-up upright clips most times were wrong by more than a second "
+    "at every size measured. In two public videos of 300 s, 4 of 16 starts were within 1 s. The model may have been "
+    "trained on the public clips ([#883](https://github.com/sensein/senselab/issues/883))."
 )
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
     "few seconds; the packaged rate and window length were not measured for this."
 )
-_REDUCE = 'Reduce a larger video first with `sl.video.standardize(video, profile="transient", resolution=640)`.'
+_REDUCE = (
+    "In made-up landscape clips of 7 and 14 s, far fewer starts were right at 960x540 than at 640x360; real clips "
+    "showed no difference. Reducing a larger video first avoids the former and sends fewer tokens: "
+    '`sl.video.standardize(video, profile="transient", resolution=640)`.'
+)
 
 ABOUT: dict[str, About] = {
     "text.pii_spans": About(
@@ -204,14 +210,14 @@ ABOUT: dict[str, About] = {
                 resolution="As `segments`.",
             ),
         },
-        use="Annotating behavior in video with a label set written for the study, as a first pass for review.",
+        use="A first, incomplete list of the events of a label set written for a study, for a person to finish.",
         limits=(
+            _UNFIT,
             "The answers come from a language model: they are not validated measurements, and can miss or invent "
             "events; check them against human annotation before use.",
             "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
             "pipeline does this).",
             "Needs a GPU served by vLLM.",
-            _ROUGH,
             "The result's validation note counts two signs of a made-up reply and says where they are: "
             "`runaway_lists`, many evenly spaced answers of one length, and `whole_window_answers`, those that cover "
             "nearly the whole window. The answers are kept. A reply without either sign can be made up too.",
@@ -396,8 +402,8 @@ PIPELINES: dict[str, PipelineAbout] = {
         steps="Standardizes the video, takes its soundtrack, cuts the video into overlapping windows, asks the "
         "video-language model for the events in each window, and joins the answers on the video's timeline.",
         limits=(
+            _UNFIT,
             "The answers come from a language model: check them against human annotation before use.",
-            _ROUGH,
             "The pipeline keeps the source size: its `Standardize` step gets no `resolution`, and its config cannot "
             "set one. " + _REDUCE,
             _DRIFT,

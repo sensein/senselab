@@ -10,8 +10,9 @@ the model's rate (`signal.resample`), `signal.windows` of its frames, `signal.cr
 `runaway_items`, `whole_window_share`, `length_s`, `hop_s`, `gap_s` and `min_duration_s`; the
 windows and the gap default to `video/data/localize_events.yaml`'s.
 
-The times are rough: the model's limits are in `video.localize_events`. The pipeline does not reduce the frames, so
-reduce a video larger than 640x360 first (`video.standardize` with `resolution=640`).
+With the default model the answers are not fit for event times, and many events are missed, repeats above all: the
+measured limits are in `video.localize_events`. The pipeline does not reduce the frames; that task says when to reduce
+a video first.
 """
 
 from typing import Any

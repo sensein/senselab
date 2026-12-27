@@ -1487,16 +1487,18 @@ window; it only stops a runaway reply, which `parse` then salvages.
 ### runaway_items
 
 One of two signs of a made-up reply that the validation note counts (#883): in one window, 8 or more answers of one label
-that all have one length and lie one time apart. The count was set before its measurement. In made-up clips, 7 of 16
-windows with an event in progress at the start gave 8 rows or more, and none of 44 without one. Lengths and gaps are
-equal when they differ by at most `reply_resolution_s`, as times written in steps of 0.1 s round an even spacing by up
-to a step. #883's rule decides the count: it may flag at most 2 % of the windows answered right, and is raised until it
-does. The answers are kept, because an event may recur evenly.
+that all have one length and lie one time apart. Lengths and gaps are equal when they differ by at most
+`reply_resolution_s`, as times written in steps of 0.1 s round an even spacing by up to a step. The count was set before
+its measurement, with the rule that it is raised until the two signs flag at most 2 % of the windows answered right. In
+job 34708084 (836 windows, 359 of them right: every start within 1 s, nothing made up) this sign flagged no right window
+and, without the other sign, 15 others. Every count from 4 to 12 does as well on the right windows, so 8 stays. The
+answers are kept, because an event may recur evenly.
 
 ### whole_window_share
 
-The other sign: an answer over 0.9 of its window, #883's rule. The packaged value is a choice made before its measurement.
-The answer is kept, because an event may last a whole window.
+The other sign: an answer over 0.9 of its window. The value was set before its measurement. In the same job it flagged 1
+of the 359 right windows (0.3 %, a 3 s event answered as a whole window of 7 s) and 22 others, so it stays. The answer is
+kept, because an event may last a whole window.
 
 ### window
 

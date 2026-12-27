@@ -216,14 +216,18 @@ class LocalizeEvents:
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
-    Limits of the default model; a result shows only the two signs above, so check times that matter against the video.
-    Times are rough: they were mostly right only in made-up landscape clips at 640x360, and even there a reply can be
-    made up. Portrait video failed at every size measured: most times were wrong by more than a second, and in the
-    larger sizes events were made up. In the one real video measured, with 10 events whose annotated times may be up to
-    a second off, most events had a start or an end more than a second from the annotation at every size. Landscape
-    clips of 7 and 14 s at 960x544 and above got times that did not follow the event, so reduce a larger video first
-    (`video.standardize` with `resolution=640`). In windows of 58 s at 2 frames a second, what is seen late is often
-    placed too early.
+    **With the default model the answers are not fit for event times.** An answer can show that something of the kind
+    occurs; the list is incomplete and its times are rough, so check both against the video. In 54 public landscape
+    clips of one kind of event each, at 640x360, 31 % of 140 starts were within 1 s (12 to 14 % by chance), about two
+    events in five were missed and one answer in eight was made up. Repeats of an event are often left out, or taken
+    as one: 44 of the 54 clips got fewer answers than events. In 14 public upright clips, 23 of 42 starts were within
+    1 s (10 to 12 by chance) and no answer was made up; in made-up upright clips most times were wrong by more than a
+    second at every size measured. In two public videos of 300 s, 4 of 16 starts were within 1 s. The model may have
+    been trained on the public clips.
+
+    In made-up landscape clips of 7 and 14 s, far fewer starts were right at 960x540 than at 640x360; real clips showed
+    no difference. Reducing a larger video first (`video.standardize` with `resolution=640`) avoids the former and
+    sends fewer tokens. In windows of 58 s at 2 frames a second, what is seen late is often placed too early.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
     mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.
