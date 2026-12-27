@@ -3795,10 +3795,11 @@ itself, and keeps the hook until its library no longer does or asks for the cros
 | `facebook/vjepa2-vitl-fpc64-256` | 6.4 GB | 1.3 GB | `original/` |
 | `facebook/vjepa2-vitg-fpc64-256` | 20.6 GB | 4.1 GB | `original/` |
 
-  A file list cannot prove that a worker does not read a file. The workers of these rows name their files or load
-  `model.safetensors` through `transformers`; WORKER_TRIAL
+  A file list cannot prove that a worker does not read a file. On 2026-12-27 the worker of each row answered an example on a
+  CPU, with the network closed to it and a cache that held only what the fetch had downloaded.
 - **Rights in a shared cache.** The hub's library makes files by the umask of whoever downloads, so the next user of a group
   cannot take its locks. New entries get the group and the group's rights of the cache's top folder; entries of before, or of
-  others, are never changed.
+  others, are never changed. The library itself gives the large files it shares between repositories the rights of the top
+  folder, read-only.
 - **The command** names the device beside each backend, as one plan may use several, and never a path: a profile that is not a
   packaged one is `YOUR_PROFILE.yaml`.

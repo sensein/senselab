@@ -21,6 +21,7 @@ from senselab_core.runtime.downloads import Fetched, uses_of
 from senselab_core.runtime.downloads import fetch as fetch_uses
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run
+from senselab_core.runtime.explain import MISSING
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.layout import layout_dataset
 from senselab_core.runtime.planner import Plan, one_node_graph
@@ -211,7 +212,7 @@ def plan(
         text = f"running this plan will be refused by its license policy:\n{planned.refusal_text}"
         warnings.warn(text, UserWarning, stacklevel=2)
     if lacking := planned.missing_text:
-        text = f"this plan will be refused when run: it is offline, and this is not on this computer:\n{lacking}"
+        text = f"this plan {MISSING}\n{lacking}"
         warnings.warn(text, UserWarning, stacklevel=2)
     return planned
 
