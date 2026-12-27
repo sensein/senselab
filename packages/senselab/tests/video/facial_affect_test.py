@@ -313,8 +313,9 @@ def test_the_task_the_backend_and_its_models_are_declared() -> None:
     assert (backend.name, backend.env.name, backend.devices) == ("pyfeat", "pyfeat", ("cuda", "cpu"))
     entry = CATALOGUE.default(TASK)
     assert backend.models == (entry.id,) and entry.license.commercial_use == "no"
-    detector = CATALOGUE.entry(worker.DETECTOR["id"])
-    assert detector.revision == worker.DETECTOR["identity"] and detector.license.commercial_use == "unknown"
+    [companion] = backend.companions
+    detector = CATALOGUE.entry(companion.model.id)
+    assert companion.role == worker.DETECTOR and detector.license.commercial_use == "unknown"
     assert not entry.license.gated and not detector.license.gated
     assert len(worker.ACTION_UNITS) == 20 and len(set(NAMES)) == len(NAMES)
 

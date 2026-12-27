@@ -46,6 +46,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import Frozen, thawed
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import (
     OUTPUT_AFFECTING,
     PROBE_KEY,
@@ -91,6 +92,9 @@ BASE_MODEL = ResolvedModel(ref=ModelRef.parse("contract/model@main"), identity="
 
 VARIED_MODEL = ResolvedModel(ref=ModelRef.parse("contract/model@main"), identity="1" * 40)
 """The pinned model `key_changes_with_model` puts in place of `BASE_MODEL`."""
+
+VARIED_COMPANION = Companion(role="contract", model=f"contract/companion@{'1' * 40}")
+"""The companion `key_changes_with_companion_models` puts in place of the backend's own."""
 
 BASE_SERVICE = Attestation(
     engine_version="0", served_model="contract/model", model_identity="0" * 40, config_digest="c"
@@ -520,6 +524,18 @@ def started_by(workers: Callable[[str, str], Any]) -> Start:
     return start
 
 
+def run_first(
+    task: TaskSpec,
+    backend: BackendSpec,
+    worker: Any,  # noqa: ANN401 - as `Start`
+    speech: numpy.ndarray | None = None,
+) -> dict[str, Any]:
+    """Return what `worker`, a started worker of `backend`, answers for the first item of its batch-invariance case."""
+    [result] = worker.run(_batch_items(task, 1, speech, backend.min_frame_px, backend), probe_request(task, backend))
+    found: dict[str, Any] = result
+    return found
+
+
 def _batch_items(
     task: TaskSpec,
     count: int,
@@ -895,6 +911,8 @@ def _varied_call(field: str, call: Call, placement: Placement) -> tuple[Call, Pl
     if field in ("backend", "backend_version"):
         attr = "name" if field == "backend" else "version"
         return call, replace(placement, backend=backend.model_copy(update={attr: getattr(backend, attr) + "~"}))
+    if field == "companion_models":
+        return call, replace(placement, backend=backend.model_copy(update={"companions": (VARIED_COMPANION,)}))
     if field == "params":
         return replace(call, params=_varied_params(task.params, call.params)), placement
     if field == "backend_params":

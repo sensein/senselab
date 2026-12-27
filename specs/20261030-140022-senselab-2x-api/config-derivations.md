@@ -3324,6 +3324,53 @@ Differences from 1.x's `cluster_identities`:
 
 The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.
 
+## packages/senselab/src/senselab/data/catalogue.yaml (#868)
+
+The Libri-light CPC encoder has an entry of its own. Until now its missing license was joined to the records of both MaAI
+models as `MIT AND LicenseRef-none-stated`, because no other record told of the encoder. A backend now declares its
+companions, so each license stands with the weights it is of: the two MaAI models are MIT by their cards, and the encoder is
+`LicenseRef-none-stated`. The libri-light README says "The Libri-light code is released under the MIT license" and says
+nothing of the weights (read 2026-12-27).
+
+The encoder is a file on a web server, not on the hub, so its id is the URL and its revision the sha256 of the file.
+`Catalogue.sources`, from which a profile's default `model_sources` comes, holds the host of each such URL beside the hub
+organizations, so the default profile accepts what is packaged and a stricter one can refuse the host.
+
+FCPE's weights are in the `torchfcpe` wheel that the `praat` env installs, so the id is the package, its version and the path
+in it, and the revision is the sha256 of the file. The wheel and the repository (https://github.com/CNChTu/FCPE, read
+2026-12-27) are MIT, and the repository holds the same file. Its README says of the bundled model only that it is "another
+model which released earlier", and names no training data. The weights of the paper (https://arxiv.org/abs/2509.15140,
+https://huggingface.co/ChiTu/FCPE, CC BY-NC-SA 4.0) are a later model, trained on speech and singing made again from M4Singer
+(CC BY-NC-SA 4.0) and VCTK (CC BY 4.0). Whether the bundled model saw the same sets is not known.
+
+## Companion models of a backend (#868)
+
+`companions` of a backend is the one place that holds a companion's commit. The worker got it from a constant of its own
+before, and only a test held that constant to the catalogue, so nothing outside the worker knew of the model.
+
+A companion may be a hub repo, a file at a URL or a file of an installed package. FCPE is of the last kind: a backend of a task
+with no model may have companions too. A test holds the version in the reference to the env's lock.
+
+`when` names params because a result must not name a model that did not run: Qwen's aligner is not run with
+`timestamps: none`. The worker gets every companion all the same, because one loaded worker serves calls with different
+params. MaAI's backchannel model has no `when`: its worker loads the file for every call, and what is loaded is declared.
+
+The companions of a call are in its key (`CallIdentity.companion_models`, by role), so another commit of a companion makes
+another key. They are left out of the digest when there are none, so a backend without companions keeps its keys. Those that
+moved with this change are of `qwen-asr` (calls that ask for word or segment times), `canary-qwen`, `praat`, `maai` and
+`pyfeat`; a result one of them stored before is computed again. The alternative was to have the record of code versions
+(`code_versions.json`) ask for a new backend version. It binds only who edits this repository, and a key binds every store.
+
+The companions are also in the execution context of a result (`execution-context@4.1`) and in a placement
+(`placement@4.1`), and not in the context's fingerprint. A record made before holds None there, which the lineage says as
+"companion models not recorded"; an empty one says that there were none.
+
+`packages/senselab/tests/companion_models_test.py` refuses a commit, a digest or a URL of weights written in a worker's
+source, and a repo or revision given to a library's loader other than from init. It reads the sources each env gets and what
+a host worker imports of senselab. It does not see a name built at run time, or a file a library opens by itself.
+`scripts/check_offline_models.py` does: it runs each backend without a network on a cache that holds only its declared
+models, and traces the weights files that are opened.
+
 ## packages/senselab-core/src/senselab_core/runtime/execution/providers.py (#1001)
 
 A pool worker in a process of its own had no registered digest for an accepted `Absent`, so the check of a job's inputs

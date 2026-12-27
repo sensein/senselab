@@ -71,7 +71,15 @@ from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.licenses import laxer_than
 from senselab_core.runtime.manifests import accepting_inputs, bind_manifest
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
-from senselab_core.runtime.placement import check_backend_params, check_licenses, from_store, node_licenses, place_nodes
+from senselab_core.runtime.placement import (
+    check_backend_params,
+    check_companion_sources,
+    check_licenses,
+    companion_models,
+    from_store,
+    node_licenses,
+    place_nodes,
+)
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver, cache_root
 from senselab_core.runtime.site_placement import (
@@ -384,7 +392,7 @@ def _completed(graph: Graph, registry: Registry) -> Graph:
 
 
 def _pinned(
-    spec: TaskSpec, node: TaskNode, catalogue: Catalogue, resolver: Resolver, admit: Callable[[str], None] | None
+    spec: TaskSpec, node: TaskNode, catalogue: Catalogue, resolver: Resolver, admit: Callable[[ModelRef], None] | None
 ) -> ResolvedModel | None:
     """Return the node's model pinned: a hub model's reference names the commit its identity is.
 
@@ -439,7 +447,7 @@ def resolve(  # noqa: PLR0913 - the target and records, then keyword-only resolu
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
-    admit: Callable[[str], None] | None = None,
+    admit: Callable[[ModelRef], None] | None = None,
     allow_ignored: bool = False,
 ) -> tuple[LogicalPlan, InputManifest]:
     """Return the logical plan of `target` over `dataset`, and the input manifest whose digest it holds.
@@ -469,14 +477,14 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     bind: Mapping[str, str] | None = None,
     inputs: Mapping[str, object] | None = None,
     resolver: Resolver = PROCESS_RESOLVER,
-    admit: Callable[[str], None] | None = None,
+    admit: Callable[[ModelRef], None] | None = None,
     allow_ignored: bool = False,
 ) -> Resolved:
     """Return the logical plan of `target` over `dataset`, its input manifest and the sources of its inputs.
 
     A task call becomes `one_node_graph`; without a dataset its own inputs are the one record, `call`. Each node's
     params are completed with their declared defaults. Each node's model is the catalogue's pin, or `resolve()`d
-    through `resolver` once `admit` (a source allowlist, raising to refuse) accepts its hub id; a node naming none
+    through `resolver` once `admit` (a source allowlist, raising to refuse) accepts its reference; a node naming none
     takes the task's catalogue default. Each node's declared profile slices, their `{param}` parts filled from its
     params, are cut from `config.settings` and `dataset_profile` (`keys.profile_slices`). Over a dataset each
     `list[T]` input fed only by `map` edges is bound from every record, zipped by record, and `bind` maps such an
@@ -572,6 +580,20 @@ class _NodeRead:
 
 
 @dataclass(frozen=True)
+class PlannedModel:
+    """A model a plan runs: its pinned reference, the node, task and backend that run it, and its `role`.
+
+    `role` is None for the model of the node's call, and names the companion for one the backend loads by itself.
+    """
+
+    ref: ModelRef
+    node: str
+    task: str
+    backend: str
+    role: str | None = None
+
+
+@dataclass(frozen=True)
 class Plan:
     """A placed plan: the logical plan and its manifest, its placement, and its hash, the run id (`plan_hash`).
 
@@ -613,6 +635,16 @@ class Plan:
     def graph(self) -> LeafGraph:
         """Return the plan's graph with its pipelines inlined (`leaf_graph`): the task nodes it runs, by path."""
         return leaf_graph(self.logical.graph)
+
+    def model_refs(self) -> tuple["PlannedModel", ...]:
+        """Return each pinned model each node runs, in graph order: its own, if any, then its backend's companions."""
+        found = []
+        for node in self.graph.nodes:
+            placed, own = self.placement.nodes[node.id], self.logical.models[node.id]
+            refs: dict[str | None, ModelRef] = {} if own is None else {None: own.ref}
+            refs |= {role: ModelRef.parse(text) for role, text in (placed.companions or {}).items()}
+            found += [PlannedModel(ref, node.id, node.task, placed.backend, role) for role, ref in refs.items()]
+        return tuple(found)
 
     def run(self, session: Any = None, *, store: Path | None = None) -> "Run":  # noqa: ANN401 - a PoolSession
         """Start this plan on a warm pool and return its `Run`, which runs in the background (`run.start`).
@@ -907,7 +939,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         bind=bind,
         inputs=inputs,
         resolver=resolver,
-        admit=lambda model_id: profile.check_source(model_id, catalogue),
+        admit=lambda ref: profile.check_source(ref, catalogue),
         allow_ignored=allow_ignored,
     )
     overrides = load_overrides(placement)
@@ -980,7 +1012,7 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
     named.
 
     Raises:
-        UnlistedSource: a model's organisation is not an allowed source.
+        UnlistedSource: a model or a companion is not from an allowed source.
         BackendParamsMismatch: a node's backend params name an undeclared backend, or its placed backend rejects them.
         NoBackend, NoDevice: no backend or resource class runs a node; the error names the node.
         UnsupportedParams: a node's param value its placed backend does not support; names the node.
@@ -993,8 +1025,14 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
     placed = place_nodes(logical, profile, hardware, registry, catalogue)
     current = current_values(profile.resource_classes, overrides or {})
     placed = {n: replace(p, partition=current[p.resource_class].partition) for n, p in placed.items()}
-    licenses = node_licenses(logical, placed, env_license)
-    check_licenses(config.licenses, licenses)
+    params = {
+        n.id: registry.spec(n.task).params.model_validate(dict(n.params)) for n in leaf_graph(logical.graph).nodes
+    }
+    companions = {n: companion_models(p.backend, params[n], catalogue) for n, p in placed.items()}
+    backends = {n: p.backend for n, p in placed.items()}
+    check_companion_sources(profile, catalogue, backends, companions)
+    licenses = node_licenses(logical, backends, companions, env_license)
+    check_licenses(config.licenses, licenses, backends, companions)
     builds = sorted(
         {
             p.env()
@@ -1005,7 +1043,7 @@ def place(  # noqa: PLR0913 - the plan, profile, hardware and config, then the e
     profile.check_qos_cap({n: p.resource_class for n, p in placed.items()})
     return PlanPlacement(
         profile_digest=profile.identity_digest(),
-        nodes={n: p.record() for n, p in placed.items()},
+        nodes={n: p.record(params[n]) for n, p in placed.items()},
         env_builds=tuple(builds),
         licenses=licenses,
     )

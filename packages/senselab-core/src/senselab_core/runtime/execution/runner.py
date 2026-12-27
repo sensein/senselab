@@ -1068,8 +1068,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             made.append(failure)
             continue
         decoder = job_decoder(job)
-        model = job.call.model
-        context = job_context(keyed, env, expected, profile, model, decoder, licensed, declared=not session.here)
+        context = job_context(keyed, env, expected, profile, job.call, decoder, licensed, declared=not session.here)
         carry = JobCarry(
             job=replace(job, values={}),
             key_digest=node.checksum,
