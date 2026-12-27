@@ -114,9 +114,9 @@ def types_of(tool: ToolId) -> Mapping[str, str]:
 
 
 def maker(root: Path, producer: str) -> ToolId:
-    """Return the tool of the producer `producer`, on whichever backend a run chooses."""
+    """Return the tool of the producer `producer`, on whichever backend a run chooses if the settings name none."""
     held = settings(root)["producers"][producer]
-    return ToolId(held["task"], "", held.get("model"))
+    return ToolId(held["task"], held.get("backend", ""), held.get("model"))
 
 
 def sources(root: Path, tool: ToolId, given: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -125,9 +125,11 @@ def sources(root: Path, tool: ToolId, given: Mapping[str, str] | None = None) ->
     Raises:
         KeyError: neither the input nor its type has one in the settings.
     """
-    held, given = settings(root), given or {}
+    held = settings(root)
+    named = {port: held["ports"].get(f"{tool.task}.{port}") for port in types_of(tool)}
+    own = {port: held["ports"].get(f"{tool.task}--{tool.backend}.{port}") for port in named}
     return {
-        port: given.get(port) or held["ports"].get(f"{tool.task}.{port}") or held["types"][kind]
+        port: (given or {}).get(port) or own[port] or named[port] or held["types"][kind]
         for port, kind in types_of(tool).items()
     }
 

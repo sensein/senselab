@@ -3295,7 +3295,7 @@ Beside the generated ones, one real recording for each condition that a recipe i
 
 ### producers
 
-The default backend and model of a task makes the inputs of the others, as it would in a pipeline. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one.
+The default backend and model of a task makes the inputs of the others, as it would in a pipeline; a video is cut into windows by a backend of its own. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one.
 
 ### types
 
@@ -3303,4 +3303,4 @@ What a pipeline would most often give: words of a transcript, turns of a diariza
 
 ### ports
 
-Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, events, and one result for each of several pieces of a recording.
+Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. A key can name one backend of the task, as `signal.crop--pyav.spans`. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, events, and one result for each of several pieces of a recording.

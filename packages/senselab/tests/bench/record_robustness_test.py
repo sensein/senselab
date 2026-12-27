@@ -91,13 +91,28 @@ def test_every_tool_and_what_makes_its_inputs_is_planned_on_the_backend_asked_fo
             with pytest.raises(NoDevice):
                 _placed(used, task, host)
         else:
-            assert _placed(used, task, host).name == used.backend or not used.backend
+            placed = _placed(used, task, host)
+            assert placed.name == used.backend or not used.backend
+
+
+@pytest.mark.parametrize("name", sorted(tools.settings(ROOT)["producers"]))
+def test_a_tool_that_makes_an_input_reads_the_recordings_it_is_given(name: str) -> None:
+    """On the backend it is planned on: some backends of a task read videos, the others sounds."""
+    used = tools.maker(ROOT, name)
+    given = {tools.kind_of(ROOT, t) for t in TOOLS if name in tools.needed(ROOT, t)} - {"made"}
+    host = HardwareInfo(**HOST, gpus=(CARD,))
+    placed = _placed(used, script.configured(used, tools.producer_params(ROOT, name)), host)
+    types = tools.types_of(ToolId(used.task, placed.name, used.model))
+    read = {types[port] for port, source in tools.producer_sources(ROOT, name).items() if source == tools.RECORDING}
+    assert not read or all(("Video" in read) == (kind == "video") for kind in given)
 
 
 def test_every_setting_of_a_source_names_something() -> None:
     """A port, a producer or a recording that is gone does not stay in the file."""
     held = tools.settings(ROOT)
-    ports = {f"{t.task}.{port}" for t in TOOLS for port in tools.types_of(t)}
+    ports = {
+        f"{name}.{port}" for t in TOOLS for name in (t.task, f"{t.task}--{t.backend}") for port in tools.types_of(t)
+    }
     used = {name for t in TOOLS for name in tools.needed(ROOT, t)}
     given = {(task, backend) for task, params in held["params"].items() for backend in params}
     assert given <= {(t.task, t.backend) for t in TOOLS}

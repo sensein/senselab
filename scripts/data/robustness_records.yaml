@@ -54,6 +54,7 @@ producers:
   backchannels: {task: audio.backchannels, output: backchannels}
   tracks: {task: audio.voice_features, params: {output: track}, output: tracks}
   windows: {task: signal.windows, output: windows}
+  video_windows: {task: signal.windows, backend: pyav, output: windows}
   filtered: {task: signal.filter, output: filtered}
   gaps: {task: signal.qc, output: gaps}
   measures: {task: signal.qc, output: measures}
@@ -89,6 +90,7 @@ ports:
   labels.membership.scores: sound_scores
   signal.mask_by_label.spans: turns
   signal.crop.spans: windows
+  signal.crop--pyav.spans: video_windows
   signal.spectrum.spans: windows
   signal.spans.spans: windows
   signal.place.elements: made
