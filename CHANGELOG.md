@@ -11,6 +11,7 @@
 
 #### 🐛 Bug Fix
 
+- A run (2.x) is refused when two of its inputs hold the same samples, or the same video file, and were given different start times or clock names in Python. Until now both silently got the start and clock name of the last one. Run them separately, or leave the starts and names out. Inputs given as files have no start and are not affected, and stored results are right ([#1035](https://github.com/sensein/senselab/issues/1035)).
 - A run in a Slurm job with too little time left no longer starts one worker after another that can take no work (2.x). It ends with the time left, the time needed and the setting that asks for it, and can be resumed in a longer job; `plan` warns. A plan on a Slurm resource class whose `time_s` is too short for any work is refused ([#1012](https://github.com/sensein/senselab/issues/1012)).
 - `audio.speech_to_text` (2.x) takes much less memory for word times: for one recording, 4.3 GiB instead of 15 on a CPU and 1.7 GiB instead of 4.4 on a GPU. This holds for the `transformers` backend and for `crisperwhisper` with its `transformers` engine. Text, words, times and confidences are the same, and stored results stay valid ([#1028](https://github.com/sensein/senselab/issues/1028)).
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).

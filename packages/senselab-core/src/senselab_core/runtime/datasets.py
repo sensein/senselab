@@ -24,7 +24,7 @@ from senselab_core.kernel.dataset import (
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import InputIdentity
-from senselab_core.runtime.call import bind_input, naming, refuse_absent
+from senselab_core.runtime.call import ClocksGiven, bind_input, naming, refuse_absent, refuse_two_clocks
 from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.storage import publish
 
@@ -444,6 +444,7 @@ def sourced_manifest(
     *,
     bind: Mapping[str, str] | None = None,
     accepting: Collection[str] = (),
+    clocks: ClocksGiven | None = None,
 ) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
     """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
@@ -453,16 +454,18 @@ def sourced_manifest(
     Each port binds to the record input of the same name; `bind[port]` names another input instead (for a layout, a
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
     read as `bind_input` reads a path for the port's type, so its identity is the one a run keys on and comes from
-    the file's content. An `Absent` is given only to a port in `accepting`.
+    the file's content. An `Absent` is given only to a port in `accepting`. `clocks` holds the run's other inputs
+    (`refuse_two_clocks`).
 
     Raises:
-        InputMismatch, InputUnreadable: as `bind_input` and `refuse_absent`, naming the record.
+        InputMismatch, InputUnreadable: as `bind_input`, `refuse_absent` and `refuse_two_clocks`, naming the record.
         ValueError: if a record has no input for a port, or a file input is bound to a port type not read from a path.
     """
     chosen = record_bind(dataset, ports, bind)
     rows = []
     sources: list[dict[str, object]] = []
     live: dict[InputIdentity, object] = {}
+    clocks = {} if clocks is None else clocks
     for record in dataset.records():
         identities: dict[str, InputIdentity] = {}
         read: dict[str, object] = {}
@@ -482,6 +485,7 @@ def sourced_manifest(
             with naming(f"record {record.id!r}"):
                 identity, bound, _ = bind_input(port, port_type, value)
                 refuse_absent({port: bound}, accepting)
+            refuse_two_clocks(clocks, f"input {port!r} of record {record.id!r}", identity, bound)
             identities[port], read[port] = identity, value
             if isinstance(ref, HeldInput):
                 live[identity], read[port] = bound, {"memory": identity}
