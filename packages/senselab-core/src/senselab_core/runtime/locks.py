@@ -3,6 +3,7 @@
 `settings` turns the section into pydra's `LeaseSettings`, whose constructor is the one bound check; `lease` takes a
 named lease over a resource; `live` judges one as a taker would; `probe` measures a storage root once per process,
 `measured_delay` gives a root the delay measured on it, and `settings_on` builds a lease's settings at that delay.
+`process_name` names this process in a lease's record, and `process_ended` says whether a named one is gone.
 """
 
 import contextlib
@@ -13,11 +14,13 @@ import time
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import attrs
 
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import JobLease, LeaseBoundError
+from senselab_core.runtime.hardware import host_token, read_start_time
 from senselab_core.runtime.storage import StorageDir
 from senselab_core.vendor.pydra.engine.lease import (
     HOLDER_FILE,
@@ -32,6 +35,7 @@ from senselab_core.vendor.pydra.engine.lease import (
     newest_mark,
     read_holder_record,
 )
+from senselab_core.vendor.pydra.environments.base import owner, owner_dead, pid_namespace
 from senselab_core.vendor.pydra.utils.storage import storage_now
 from senselab_core.vendor.pydra.utils.storagedir import StorageDir as PydraDir
 from senselab_core.vendor.pydra.utils.storagedir import StorePolicy as PydraPolicy
@@ -77,6 +81,37 @@ def lockfile(path: Path) -> Path:
     return path.with_name(f"{path.name}.lease")
 
 
+def process_name(probe_s: float) -> str | None:
+    """Return this process as `<host token>:<pid namespace>:<pid>:<start time>`; None when its start cannot be read.
+
+    `probe_s` bounds the read of the start time (`read_start_time`).
+    """
+    try:
+        start = read_start_time(os.getpid(), probe_s)
+    except LookupError:
+        return None
+    return None if start is None else f"{host_token()}:{pid_namespace()}:{os.getpid()}:{start}"
+
+
+def process_ended(name: str, probe_s: float) -> bool:
+    """Return whether the process a `process_name` names is gone; its id used by a later process does not hide that.
+
+    False for a process of another host or pid namespace, for one that cannot be read, and for any other name.
+    """
+    host, _, rest = name.partition(":")
+    namespace, _, rest = rest.partition(":")
+    pid, _, start = rest.partition(":")
+    if not (pid.isdigit() and start) or (host, namespace) != (host_token(), pid_namespace()):
+        return False
+    try:
+        now = read_start_time(int(pid), probe_s)
+    except LookupError:
+        return False
+    if now is not None:
+        return now != start
+    return bool(owner_dead(owner()[0], int(pid)))  # `/proc` may hide the process of another user
+
+
 @contextlib.contextmanager
 def lease(  # noqa: PLR0913 - the resource, its settings, then where, how and on which clock it is taken
     path: Path,
@@ -86,6 +121,7 @@ def lease(  # noqa: PLR0913 - the resource, its settings, then where, how and on
     mode: int | None = None,
     max_wait: float | None = None,
     clock: Clock | None = None,
+    process_probe_s: float | None = None,
 ) -> Iterator[DirectoryLease]:
     """Hold the lease over the resource `path` for the block; each holder it took over is logged.
 
@@ -96,14 +132,18 @@ def lease(  # noqa: PLR0913 - the resource, its settings, then where, how and on
         mode: The mode of the lease and token directories; None is the default under the umask.
         max_wait: Seconds after which the wait ends in `LeaseTimeout` whatever the holder does; 0 makes one attempt.
         clock: Monotonic time, the storage clock and sleeps a test injects; None or the system clock is pydra's own.
+        process_probe_s: When given, the lease records this process (`process_name`), and one whose recorded process
+            is gone (`process_ended`) is taken over whatever its age. Not for a lease under `directory`.
 
     Raises:
-        ValueError: `directory` does not hold `path`.
+        ValueError: `directory` does not hold `path`, or is given with `process_probe_s`.
         LeaseTimeout, LeaseUnavailable, LeaseRefused: as pydra's `DirectoryLease`.
     """
     path = Path(path)
     if directory is not None and path.parent != Path(directory.path):
         raise ValueError(f"the lease {lockfile(path)} is not directly in {directory.path}")
+    if directory is not None and process_probe_s is not None:
+        raise ValueError("a lease under an open directory records no process")
     if max_wait is not None:
         settings = attrs.evolve(settings, max_wait=max_wait)
     with contextlib.ExitStack() as stack:
@@ -114,8 +154,11 @@ def lease(  # noqa: PLR0913 - the resource, its settings, then where, how and on
         if (injected := _injected(clock)) is not None:
             timing = {"clock": partial(_storage_now, injected, path.parent), "monotonic": injected.now}
             timing["sleep"] = injected.sleep
+        named: dict[str, Any] = {}
+        if process_probe_s is not None:
+            named = {"name": process_name(process_probe_s), "ended": partial(process_ended, probe_s=process_probe_s)}
         held = (
-            DirectoryLease.at(lockfile(path), settings, mode=mode, **timing)
+            DirectoryLease.at(lockfile(path), settings, mode=mode, **timing, **named)
             if opened is None
             else DirectoryLease.under(opened, lockfile(path).name, settings, mode=mode, **timing)
         )
@@ -125,10 +168,20 @@ def lease(  # noqa: PLR0913 - the resource, its settings, then where, how and on
             yield held
 
 
-def live(path: Path, settings: LeaseSettings, *, clock: Clock | None = None, local: bool = False) -> bool:
+def live(  # noqa: PLR0913 - the resource, its settings, then on which clock and by what it is judged
+    path: Path,
+    settings: LeaseSettings,
+    *,
+    clock: Clock | None = None,
+    local: bool = False,
+    process_probe_s: float | None = None,
+    token: str | None = None,
+) -> bool:
     """Return whether the lease over `path` is live as a taker with `settings` judges it (pydra's `holder_stale_after`).
 
-    Its age is read on the storage clock of `path`'s directory, or on the local wall clock when `local`.
+    Its age is read on the storage clock of `path`'s directory, or on the local wall clock when `local`. With
+    `process_probe_s`, a lease whose recorded process is gone (`process_ended`) is not live. With `token`, only the
+    lease of the holder with that token is, told by its directory while its record cannot be read.
     """
     held = lockfile(Path(path))
     newest = newest_mark(held)
@@ -139,8 +192,13 @@ def live(path: Path, settings: LeaseSettings, *, clock: Clock | None = None, loc
     except (FileNotFoundError, NotADirectoryError):
         return False
     record, unreadable = read_holder_record(entries, lambda entry: (held / entry / HOLDER_FILE).read_text())
+    if token is not None and (record.get("token") != token if record else not (unreadable and token in entries)):
+        return False
     now = _local_now(clock) if local else _storage_now(clock, held.parent)
-    return now - float(newest) <= float(holder_stale_after(record, settings, unreadable=unreadable))
+    if now - float(newest) > float(holder_stale_after(record, settings, unreadable=unreadable)):
+        return False
+    name = (record or {}).get("name")
+    return process_probe_s is None or not isinstance(name, str) or not process_ended(name, process_probe_s)
 
 
 def _injected(clock: Clock | None) -> Clock | None:
@@ -201,6 +259,8 @@ __all__ = [
     "lockfile",
     "measured_delay",
     "probe",
+    "process_ended",
+    "process_name",
     "settings",
     "settings_on",
 ]
