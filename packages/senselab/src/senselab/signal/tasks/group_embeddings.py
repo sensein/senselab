@@ -15,14 +15,15 @@ import numpy
 from pydantic import ConfigDict, Field, field_validator
 from scipy.cluster.hierarchy import fcluster, linkage
 from scipy.sparse import csr_array
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair, group_label
-from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.results import Embedded
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.embedding_checks import one_space
+from senselab.signal.tasks.embedding_checks import rows_of
 
 WORKER_MODULE = "senselab.signal.tasks.group_embeddings"
 BANDS_FILE = "signal/data/embedding_bands.yaml"
@@ -103,14 +104,26 @@ class GroupEmbeddingsParams(TaskParams):
         return band
 
 
-@task(name="signal.group_embeddings", version="1", kind="transform", data_sources=(BANDS_FILE,))
+@task(
+    name="signal.group_embeddings",
+    version="2",
+    kind="transform",
+    data_sources=(BANDS_FILE,),
+    absent={"embeddings": "accept"},
+    input_forms={"embeddings": "senselab.signal.tasks.forms:last_absent"},
+    by_position=("embeddings",),
+)
 class GroupEmbeddings:
     """Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its second on alike.
 
-    The embeddings are of one space. They are clustered by average linkage on cosine distance, cut at the upper
-    similarity of `band`. An embedding that fits no group clearly is `unsure`, and one of a group that is too small
-    is `left_out`; neither has a label. The order of the embeddings changes only which group is `P0`. The similarity to
-    a group is to all that were clustered in it or joined it, the unsure ones included.
+    Each value is one `Embedding` or many as `EmbeddingRows`, all of one space; `source` and `row` of the result say
+    which value and which of its rows each embedding was. An `Absent` value, such as that of a recording that cannot be
+    read, is named in `absent_source` with its cause, and the others are grouped; with every value absent the result is
+    the first's absence, and with one whose cause is the environment's it is that absence. The embeddings are clustered
+    by average linkage on cosine distance, cut at the upper similarity of `band`. An embedding that fits no group
+    clearly is `unsure`, and one of a group that is too small is `left_out`; neither has a label. The order of the
+    embeddings changes only which group is `P0`. The similarity to a group is to all that were clustered in it or joined
+    it, the unsure ones included.
 
     Reasons to be unsure are `not-close-enough` (less like its closest group than the upper similarity),
     `nearer-another-group` (than its own), `fits-two-groups`, and `no-sure-group` (no embedding of its group is clearly
@@ -119,13 +132,17 @@ class GroupEmbeddings:
     every group than the lower similarity.
     """
 
-    inputs = {"embeddings": list[Embedding]}
+    inputs = {"embeddings": list[Embedded]}
     outputs = {"groups": EmbeddingGroups}
     Params = GroupEmbeddingsParams
 
 
 @series.host_backend(
-    "signal.group_embeddings", WORKER_MODULE, requirements=("numpy", "scipy"), data_sources=(BANDS_FILE,)
+    "signal.group_embeddings",
+    WORKER_MODULE,
+    version="2",
+    requirements=("numpy", "scipy"),
+    data_sources=(BANDS_FILE,),
 )
 class Numpy:
     """Average linkage in scipy, similarities in numpy, in float64."""
@@ -147,16 +164,21 @@ def band_of(
     return lower, upper
 
 
-def unit_vectors(embeddings: Sequence[Embedding]) -> numpy.ndarray:
+def unit_vectors(embeddings: Sequence[Embedded]) -> numpy.ndarray:
     """Return the direction of each embedding as a row of length 1.
 
     Raises:
-        ContentFault: one is all zeros.
+        ContentFault: as `rows_of`, or one is all zeros.
     """
-    raw = numpy.stack([numpy.asarray(e.vector, dtype=numpy.float64) for e in embeddings])
+    return _units(*rows_of(embeddings, "embeddings"))
+
+
+def _units(vectors: numpy.ndarray, source: numpy.ndarray, row: numpy.ndarray) -> numpy.ndarray:
+    raw = vectors.astype(numpy.float64)
     norm = numpy.linalg.norm(raw, axis=1, keepdims=True)
     if not norm.all():
-        raise ContentFault(f"embedding {int(norm.argmin())}, counting from 0, is all zeros, so it has no direction")
+        i = int(norm.argmin())
+        raise ContentFault(f"embedding {source[i]}, row {row[i]}, counting from 0, is all zeros, so has no direction")
     units: numpy.ndarray = raw / norm
     return units
 
@@ -304,16 +326,18 @@ def _pairs(
     return tuple(pairs), len(near)
 
 
-def group(embeddings: Sequence[Embedding], params: GroupEmbeddingsParams) -> EmbeddingGroups:
-    """Return the groups of `embeddings`.
+def group(embeddings: Sequence[Embedded | Absent], params: GroupEmbeddingsParams) -> EmbeddingGroups:
+    """Return the groups of `embeddings`, the absent ones named.
 
     Raises:
         ContentFault: there is no embedding, one differs from the first in space or size or has no direction, or there
             is no band for their space.
     """
-    space = one_space(embeddings, "embeddings to group")
+    vectors, source, row_of_source = rows_of(embeddings, "embeddings to group")
+    space = next(e.space for e in embeddings if not isinstance(e, Absent))
+    absent = [(i, e.cause) for i, e in enumerate(embeddings) if isinstance(e, Absent)]
     lower, upper = cosines(numpy.array(band_of(space, params))).tolist()
-    units = unit_vectors(embeddings)
+    units = _units(vectors, source, row_of_source)
     order = numpy.lexsort(units.T)
     units = units[order]
     ordered = _rows(units, clusters(units, upper, params.max_clustered), (lower, upper), params.min_group_fraction)
@@ -326,6 +350,8 @@ def group(embeddings: Sequence[Embedding], params: GroupEmbeddingsParams) -> Emb
         space=space,
         same_from=upper,
         different_below=lower,
+        source=source,
+        row=row_of_source,
         label=tuple(names[row.own] if row.reason is None else None for row in rows),
         status=tuple(
             "grouped" if row.reason is None else "left_out" if row.reason in LEFT_OUT else "unsure" for row in rows
@@ -339,6 +365,8 @@ def group(embeddings: Sequence[Embedding], params: GroupEmbeddingsParams) -> Emb
         lowest_similarity=numpy.array([_lowest(units[sure & (own == g)]) for g in names]),
         may_be_one=pairs,
         may_be_one_count=near,
+        absent_source=numpy.array([i for i, _ in absent], dtype=int),
+        absent_cause=tuple(cause for _, cause in absent),
     )
 
 
@@ -352,7 +380,12 @@ def load(init: dict[str, Any]) -> None:
 
 
 def _work(inputs: Mapping[str, Any], params: GroupEmbeddingsParams) -> dict[str, Any]:
-    return {"groups": group([series.series_of(e) for e in inputs["embeddings"]], params)}
+    embeddings = [series.series_of(e) for e in inputs["embeddings"]]
+    absent = [e for e in embeddings if isinstance(e, Absent)]
+    passing = [e for e in absent if e.cause_class == "environment"]
+    if passing or (absent and len(absent) == len(embeddings)):
+        return {"groups": (passing or absent)[0]}
+    return {"groups": group(embeddings, params)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

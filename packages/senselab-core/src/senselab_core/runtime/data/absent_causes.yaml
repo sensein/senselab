@@ -19,6 +19,8 @@ content:
 - too-long
 - invalid-reply
 - not-stated
+- no-face
+- too-small
 # The run could not produce the value now: the absence is never served from the store.
 environment:
 - awaiting-review

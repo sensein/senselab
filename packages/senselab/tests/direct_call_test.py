@@ -21,7 +21,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec, list_item
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime.call import Packaged, bind_input, use_packaged
+from senselab_core.runtime.call import Packaged, bind_input, takes, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.results import Output, ResultSet
@@ -290,7 +290,7 @@ def test_a_list_input_given_otherwise_is_refused_by_task_and_input(task: TaskSpe
             configured(**{**given, port: wrong})
         message = str(refused.value)
         assert task.name in message and f"input '{port}" in message, message
-        assert str(kind) in message and said in message, message
+        assert takes(str(kind)) in message and said in message, message
         rows = {"p01": given, "p02": {**given, port: wrong}}
         with pytest.raises(ApiError) as refused:
             configured.map(sl.Dataset.from_mapping(rows))

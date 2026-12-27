@@ -1,4 +1,4 @@
-"""Samples of `EmbeddingGroups`, `LayerEmbeddings` and `RecognizerAgreement`, for the value contracts."""
+"""Samples of `EmbeddingGroups`, `EmbeddingRows`, `LayerEmbeddings` and `RecognizerAgreement` for the contracts."""
 
 from collections.abc import Callable
 
@@ -6,7 +6,7 @@ import numpy
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
-from senselab_core.kernel.results import Intervals, LayerEmbeddings, RecognizerAgreement
+from senselab_core.kernel.results import EmbeddingRows, Intervals, LayerEmbeddings, RecognizerAgreement
 
 Register = Callable[..., None]
 
@@ -16,9 +16,28 @@ STEP_NS = 5
 
 def register_result_samples(register: Register) -> None:
     """Register the samples of this module's types with `register` (`values.register_samples`)."""
+    _register_rows(register)
     _register_layers(register)
     _register_agreement(register)
     _register_groups(register)
+
+
+def _register_rows(register: Register) -> None:
+    gone = [numpy.nan, numpy.nan]
+
+    def sample(vectors: object, missing: tuple[str | None, ...]) -> EmbeddingRows:
+        return EmbeddingRows(vectors=numpy.array(vectors, dtype=numpy.float32), missing=missing, space="s")
+
+    register(
+        EmbeddingRows,
+        lambda: [sample([[1, 2], gone, [2, 1]], (None, "too-short", None)), sample([[1, 2]], (None,))],
+        invalid_updates=[
+            {"vectors": numpy.ones(3)},
+            {"vectors": numpy.array([[1, 2], [1, numpy.nan], [2, 1]])},
+            {"missing": (None, None, None)},
+            {"missing": (None, "too-short")},
+        ],
+    )
 
 
 def _register_layers(register: Register) -> None:
@@ -80,6 +99,8 @@ def _register_groups(register: Register) -> None:
                 "space": space,
                 "same_from": 0.4,
                 "different_below": 0.3,
+                "source": [0, 0, 0, 1, 2],
+                "row": [0, 1, 3, 0, 0],
                 "label": ("P0", "P0", "P1", "P1", None),
                 "status": ("grouped",) * 4 + ("unsure",),
                 "reason": (None,) * 4 + ("near-a-group",),
@@ -89,6 +110,8 @@ def _register_groups(register: Register) -> None:
                 "second_similarity": [0.31, 0.2, 0.31, 0.2, 0.1],
                 "clustered": 5,
                 "lowest_similarity": [0.7, 0.5],
+                "absent_source": [3],
+                "absent_cause": ("unreadable",),
             }
             | fields
         )
@@ -112,9 +135,12 @@ def _register_groups(register: Register) -> None:
             {"status": ("grouped",) * 5},
             {"reason": (None,) * 5},
             {"different_below": 0.6},
+            {"source": numpy.array([0, 0, 0, 1])},
+            {"row": numpy.array([0, 0, 0, 0, 0])},
             {"similarity": numpy.array([0.1])},
             {"clustered": 6},
             {"lowest_similarity": numpy.array([0.7])},
             {"may_be_one_count": 2},
+            {"absent_cause": ()},
         ],
     )

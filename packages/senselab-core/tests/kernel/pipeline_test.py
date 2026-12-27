@@ -14,6 +14,7 @@ from senselab_core.kernel.graph import (
     RouteNode,
     TaskNode,
     collected,
+    validate,
 )
 from senselab_core.kernel.graph_form import graph_digest, read_graph
 from senselab_core.kernel.pipeline import Composable, Pipeline, PipelineError, Port, UnknownPort
@@ -52,6 +53,17 @@ def _registry() -> Registry:
                 name=name, version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams, like=like
             )
         )
+    registry.add_task(
+        TaskSpec(
+            name="speech.number",
+            version="1",
+            kind="transform",
+            inputs={"notes": "list[Annotation]"},
+            outputs={"note": "Annotation"},
+            params=TaskParams,
+            by_position=("notes",),
+        )
+    )
     return registry
 
 
@@ -293,6 +305,21 @@ def test_input_absent_modes_are_set_on_input_and_kept() -> None:
     with pytest.raises(PipelineError, match="drop"):
         p.input("other", "Annotation", absent="drop")
     assert list(p.graph().inputs) == ["note", "notes"]
+
+
+@pytest.mark.logic
+def test_an_input_that_drops_is_not_wired_into_a_port_read_by_position() -> None:
+    """The node is refused where it is added, also in a nested pipeline read from its graph; `accept` is not."""
+    p = _pipeline("numbered")
+    p.add(FakeTask("speech.number"), notes=p.input("accepted", "list[Annotation]", absent="accept"))
+    dropped = p.input("dropped", "list[Annotation]", absent="drop")
+    p.add(FakeTask("speech.merge"), notes=dropped)
+    with pytest.raises(PipelineError, match="takes the absent value itself") as refused:
+        p.add(FakeTask("speech.number"), notes=dropped)
+    assert [i.code for i in refused.value.issues] == ["drop_moves_positions"]
+    inner = p.graph().model_copy(update={"input_absent": {"accepted": "drop"}})
+    outer = Graph(inputs=inner.inputs, nodes=(PipelineNode(id="n", kind="pipeline", graph=inner),))
+    assert "drop_moves_positions" in {i.code for i in validate(outer, REGISTRY)}
 
 
 @pytest.mark.logic
