@@ -372,12 +372,12 @@ def _files(source: object, kind: str, live: Mapping[InputIdentity, object]) -> I
     """Yield the files the input `source` of a port of type `kind` is read from, each member's of a list."""
     held = _memory(source)
     value, kind = source if held is None else live.get(held), list_item(kind) or kind
-    for member in value if isinstance(value, list) else [value]:
+    for member in value if isinstance(value, list | tuple) else [value]:
         if isinstance(member, Recording):
             yield from (g.source for g in member.groups.values() if isinstance(g, RegularGroup) and g.source)
         elif isinstance(member, Video):
             yield member.source
-        elif isinstance(member, str) and input_binding(kind) == "path":
+        elif isinstance(member, str | os.PathLike) and input_binding(kind) == "path":
             yield member
 
 
