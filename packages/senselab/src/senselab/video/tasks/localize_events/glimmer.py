@@ -34,7 +34,7 @@ from senselab.multimodal.vllm_engine import (
     too_long,
 )
 from senselab.signal.tasks.windowing import intervals_wire
-from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse
+from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, schema
 from senselab.video.tasks.localize_events.vllm import (  # noqa: F401 - `state_bytes` is the worker's too
     TOO_LONG,
     _events_wire,
@@ -230,18 +230,30 @@ class GlimmerEngine(OfflineEngine):
         return {str(o.request_id): Generated(str(o.outputs[0].text), o.outputs[0].finish_reason) for o in done}
 
 
-def engine_request(processor: Any, question: Question, given: Mapping[str, Any]) -> dict[str, Any]:  # noqa: ANN401 - a processor
-    """Return the engine's request of `question`: one user message in the model's chat format, and its pictures."""
-    from PIL import Image  # noqa: PLC0415 - loads with the engine
+def chat(processor: Any, question: Question, given: Mapping[str, Any]) -> str:  # noqa: ANN401 - a processor
+    """Return the prompt of `question`: one user message in the model's chat format.
 
-    text = processor.apply_chat_template(
+    The model's template writes the JSON schema of the reply into it; the engine does not hold the reply to it.
+    """
+    events = {"events": schema(question.labels)}
+    form = {"type": "object", "properties": events, "required": ["events"], "additionalProperties": False}
+    text: str = processor.apply_chat_template(
         [{"role": "user", "content": question.content}],
         add_generation_prompt=True,
         tokenize=False,
         reasoning_effort=given["reasoning_effort"],
         current_date=given["current_date"],
+        response_format={"type": "json_schema", "json_schema": {"name": "events", "schema": form}},
     )
-    return {"prompt": text, "multi_modal_data": {"image": [Image.fromarray(p) for p in question.pictures]}}
+    return text
+
+
+def engine_request(processor: Any, question: Question, given: Mapping[str, Any]) -> dict[str, Any]:  # noqa: ANN401 - a processor
+    """Return the engine's request of `question`: its prompt and its pictures."""
+    from PIL import Image  # noqa: PLC0415 - loads with the engine
+
+    pictures = [Image.fromarray(p) for p in question.pictures]
+    return {"prompt": chat(processor, question, given), "multi_modal_data": {"image": pictures}}
 
 
 @dataclass

@@ -13,7 +13,7 @@ settings:
   # The worker sends the sampling itself.
   generation_config: vllm
   # Items of each modality one request may carry: a picture for each frame.
-  limit_mm_per_prompt: {image: 56, video: 0, audio: 0}
+  limit_mm_per_prompt: {image: 57, video: 0, audio: 0}
   # No prefix cache: a reply does not depend on what the engine answered before.
   enable_prefix_caching: false
   # No multimodal processor cache.

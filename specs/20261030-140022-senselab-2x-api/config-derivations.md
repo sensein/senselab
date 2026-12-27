@@ -3224,13 +3224,19 @@ lifting, covering, pouring, turning on, taking out; then again, leaving pouring 
 What differs from the trial, on purpose:
 
 - **Engine.** The trial ran a development build of SGLang with a JSON schema that the reply had to follow. This backend runs
-  vLLM and checks the reply instead: a grammar can turn a confused reply into a valid one.
+  vLLM and checks the reply instead: a grammar can turn a confused reply into a valid one. The model still reads the schema
+  in its prompt, as in the trial, since its chat template writes it there.
+- **Picture marks.** vLLM writes a start and an end mark around each picture, as the model's own processor does; the trial's
+  server left them out. That is 2 tokens a picture, 112 a window.
 - **Edges.** 4 of the trial's 95 answers start 0.01 to 0.02 s before their window, as its first picture was on screen
   before the edge. A time counts as in the window up to the edge as the prompt writes it, to the hundredth; any other time
   outside makes the reply invalid. Clips here hold only frames in the window, so no picture's time is before the edge.
 - **Pictures.** The trial sent JPEG pictures that fit 640x360 and took the frame on screen at each instant. This backend sends
   the frames as they are, scaled to a longer side of 640, and takes the baseline's frame, the first at or after each instant.
-  Only the 4:3 videos, 129 and 5866, become larger by this: 640x480 instead of 480x360.
+  Only the 4:3 video, 5866, becomes larger by this: 640x480 instead of 480x360, which is 170 more tokens a picture.
+
+The 50 prompts were built on a CPU and counted against the trial's. 47 have 112 tokens more, the picture marks. One has also a
+57th picture (305), and the 2 of video 5866 have the larger pictures (9 520). Picture times differ by at most 0.07 s.
 
 ### request
 
@@ -3249,9 +3255,10 @@ that touch or overlap are joined, as the trial did, since some events lie less t
 
 ### settings
 
-- `limit_mm_per_prompt`: 56 pictures are 14 s at 4 a second. The model takes no sound; video is sent as pictures.
+- `limit_mm_per_prompt`: 57 pictures. 14 s at 4 a second are 56; a clip is cut at whole frames, so it may last a little
+  longer than its window and hold one more. The model takes no sound; video is sent as pictures.
 - `max_model_len` 49152: the trial's prompts of 16:9 videos have about 17 500 tokens, and a 4:3 picture of 640x480 needs
-  more than a 640x360 one; with 12 000 for the reply this leaves room for 56 pictures of any shape at 640.
+  more than a 640x360 one; with 12 000 for the reply this leaves room for 57 pictures of any shape at 640.
 - `max_num_seqs` 12: the trial's number of requests at once.
 - The other keys: as derived for `localize_events_vllm.yaml`.
 

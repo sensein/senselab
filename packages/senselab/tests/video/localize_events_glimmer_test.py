@@ -1,6 +1,7 @@
 """Backend `glimmer` of `video.localize_events`: what the model is sent, how its reply is read, and failed windows."""
 
 import json
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ from pydantic import ValidationError
 from senselab.multimodal.vllm_engine import EngineStartFailed, Generated, Refused
 from senselab.video.tasks.localize_events import glimmer as worker
 from senselab.video.tasks.localize_events.api import LocalizeEventsParams
-from senselab.video.tasks.localize_events.glimmer_backend import GlimmerParams
+from senselab.video.tasks.localize_events.glimmer_backend import GlimmerParams, glimmer_settings
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Events, Intervals
@@ -254,3 +255,36 @@ def test_every_picture_is_reduced_to_the_long_side(monkeypatch: pytest.MonkeyPat
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The backend satisfies the generated contract."""
     case()
+
+
+class Template:
+    """A processor that keeps what its chat template is given."""
+
+    def apply_chat_template(self, messages: list[dict[str, Any]], **given: Any) -> str:  # noqa: ANN401
+        """Keep the arguments and return a text."""
+        self.messages, self.given = messages, given
+        return "the prompt"
+
+
+@logic
+def test_the_models_template_is_given_the_form_of_the_reply_and_the_settings() -> None:
+    """The model reads the reply's JSON schema, with its labels, and the pinned date."""
+    pictures = numpy.zeros((1, 4, 6, 3), dtype=numpy.uint8)
+    params, given = _params(), GlimmerParams().model_dump(mode="json")["request"]
+    asked = worker.question(pictures, [0], (0, NS), Fraction(1), params, given["prompt"])
+    template = Template()
+    assert worker.chat(template, asked, given) == "the prompt"
+    form = template.given["response_format"]
+    assert form["type"] == "json_schema"
+    item = form["json_schema"]["schema"]["properties"]["events"]["items"]
+    assert item["properties"]["label"]["enum"] == list(LABELS)
+    assert template.given["current_date"] == given["current_date"]
+    assert template.given["reasoning_effort"] == given["reasoning_effort"]
+
+
+@logic
+def test_a_window_of_the_sweep_fits_the_default_limit_of_pictures() -> None:
+    """A clip is cut at its frames, so it may last a little longer than its window and hold one picture more."""
+    own = GlimmerParams().model_dump(mode="json")
+    sweep = glimmer_settings().sweep
+    assert own["settings"]["limit_mm_per_prompt"]["image"] == sweep.length_s * Fraction(str(sweep.fps)) + 1
