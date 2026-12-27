@@ -15,7 +15,8 @@
 #          step-offline-models.sh
 # Results in $WORK_ROOT/results/orcd-offline-models-<tier>-<job>/: report.json, what was found by backend, model and params; check.log.
 # PASS: the last line is one JSON verdict with "pass": true, exit 0: every backend asked for ran and none failed.
-# Exit 3: none failed and one was skipped for lack of a GPU. What the report lists as large, gone or cached is for a person to read.
+# Exit 3: none failed and one was skipped for lack of a GPU. `to_read` in the verdict is the number of large files,
+# listed at the end of the log and in the report, that a person has to look at.
 SCRIPTS_DIR="${SCRIPTS_DIR:?SCRIPTS_DIR is not set}"
 source "$SCRIPTS_DIR/lib.sh"
 TIER="${TIER:?TIER is cpu or gpu}"
@@ -38,5 +39,6 @@ uv run --no-sync python scripts/check_offline_models.py "${ASKED[@]}" --only "$T
 STATUS=${PIPESTATUS[0]}
 PASS=true FAILED=
 [ "$STATUS" = 0 ] || PASS=false FAILED="\"a backend loads other than it declares, or did not run (exit $STATUS)\""
-printf '{"pass": %s, "failed": [%s], "checks": 1}\n' "$PASS" "$FAILED" | tee "$WORK/verdict.json"
+TO_READ=$(orcd_driver get --file "$OUT/report.json" --key to_read_count) || TO_READ=null
+printf '{"pass": %s, "failed": [%s], "checks": 1, "to_read": %s}\n' "$PASS" "$FAILED" "$TO_READ" | tee "$WORK/verdict.json"
 exit "$STATUS"
