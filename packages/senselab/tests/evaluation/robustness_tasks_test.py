@@ -18,6 +18,7 @@ from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams,
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution import warm
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.workers import mit_lock_records
 
@@ -132,6 +133,13 @@ def test_a_second_run_that_a_short_job_kept_from_running_is_no_difference() -> N
     again = {"a": Answer(none="not_run", reason="the job was too short")}
     _, [item], _ = _checked(row, kept, again, {"a": 1.0}, settings)
     assert (item.repeat, item.repeat_reason) == (None, "not run again: the job was too short")
+
+
+def test_a_check_without_a_directory_leaves_no_workers_in_the_one_it_deletes() -> None:
+    """The process's default session is closed before the directory that holds its pool is deleted."""
+    result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}), CheckSettings(repeat=False))
+    assert [i.status for i in result.items] == ["ran"]
+    assert [held.root for held in warm._DEFAULTS.values() if not held.root.exists()] == []
 
 
 def test_each_way_a_task_can_end_is_told_apart_on_two_computed_runs(tmp_path: Path) -> None:

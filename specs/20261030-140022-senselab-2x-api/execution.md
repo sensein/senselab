@@ -1094,3 +1094,24 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   without Slurm, are not checked.
 - **Why not in the substrate's `can_start`.** Placement asks it too, and a class that cannot start makes a job
   `Unplaceable`, a failure of the job. Here the jobs have not failed.
+
+## Amendment 2026-12-27: a chosen store reaches everything (#943, #836)
+
+- **The fault.** Only `senselab.run`, `senselab.resume` and `.map` passed the session's store on. A single call and
+  `Plan.run` wrote their results to the cache, `Plan.explain` counted against the cache's store, and every run without
+  a pool kept its directory, with a copy of each input given as a value, and its pool under the cache.
+- **One choice.** `events.chosen_roots` gives the roots of the store and of the run directory: a session's, or the ones
+  given, where a store given alone holds the run directory too. `Plan.roots` puts the plan's own between the arguments
+  and the cache. `start`, `explain`, `placement_request`, `resume`, the storage check and a single call all use them, and
+  the default session keeps its pool under the run root.
+- **The command line** runs a stored run in the directory and on the store it has.
+- **`resume`** has no second place to look: it names the directory it searched. A run made with a store before this has
+  its directory in the cache.
+- **The layout.** A store is laid out only in an empty directory, so it is opened before the pool's directory is made,
+  and the check at planning probes the store's root alone when the runs are inside it.
+- **A folder that is deleted** takes the pool with it. Idle workers then end by themselves, but the pool logs errors, so
+  `check_robustness` closes the default session in its temporary directory before it deletes that.
+- **What stays in the cache** has no content of an input: resolved model commits, model identities, measures, the
+  records of clip digests, environments. Two stores then share them.
+- **Workers' temporary files** stay in `TMPDIR`, for speed on a network disk. A killed worker leaves the arrays of its
+  call there; the page on concepts says so.

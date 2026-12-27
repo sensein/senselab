@@ -605,8 +605,9 @@ class Plan:
     of the inputs given as objects (`live`), which only this process holds, and the values of the profile slices
     its nodes declare (`slice_values`, each held by the identity in `logical`). The explicit placement values
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
-    identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session holds its result
-    store (`store`) and run root (`run_root`), which `explain` and `placement_request` read by default.
+    identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session or with a store
+    holds its result store (`store`) and run root (`run_root`), which `run`, `explain` and `placement_request` use by
+    default (`roots`).
     """
 
     logical: LogicalPlan
@@ -657,12 +658,23 @@ class Plan:
             found += [PlannedModel(ref, node.id, node.task, placed.backend, role) for role, ref in refs.items()]
         return tuple(found)
 
+    def roots(self, store: Path | None = None, run_root: Path | None = None) -> tuple[Path | None, Path | None]:
+        """Return the roots of the result store and of the run directory, each None for the cache's.
+
+        `store` and `run_root` win over the plan's; a store given alone holds the run directory (`chosen_roots`).
+        """
+        from senselab_core.runtime.execution.events import chosen_roots  # noqa: PLC0415 - execution imports the planner
+
+        if store is not None:
+            return chosen_roots(store, run_root)
+        return self.store, self.run_root if run_root is None else run_root
+
     def run(self, session: Any = None, *, store: Path | None = None) -> "Run":  # noqa: ANN401 - a PoolSession
         """Start this plan on a warm pool and return its `Run`, which runs in the background (`run.start`).
 
         `session` is a `PoolSession` its caller owns; with none, the run uses the process's default session for the
         plan's profile and store (`default_session`). `store` is the root of the result store the run's results go to
-        and are read from.
+        and are read from, by default the plan's; the run directory is in it too, unless a session keeps it.
 
         Raises:
             ValueError: as `run.start`.
@@ -691,7 +703,7 @@ class Plan:
         probe, a download or a worker start, over `lengths[node]` or, with `values`, the lengths of the node's jobs.
         Each figure is labelled `measured` with its source or `unmeasured` with the reason the unit or estimate is
         missing, and a flag marks a batch-1 request over the class's memory cap. Each resource class says how many
-        jobs the result store at `store` (by default the one a run uses, `results_root`) would serve, how many it
+        jobs the result store at `store` (by default the one a run uses, `roots`) would serve, how many it
         would compute, and which nodes are deferred, as pydra's `GraphRunner.plan` reads them (`store_counts`),
         its work under the run directory below `root` (`run_dir_of`; a session's `run_root`); `values` default to the
         plan's inputs bound from their sources. Inputs that cannot be bound, or a store that cannot be read without
@@ -754,9 +766,8 @@ class Plan:
     ) -> "_Reading":
         """Return what `explain` and `placement_request` read a plan against: measures, inputs, store and units.
 
-        `roots` are the store's root and the run directory's (`run_dir_of`), each None for the plan's (`store`,
-        `run_root`), else the cache's. The store is
-        opened only where pydra is installed; without it, nothing is read from one (`store` is None).
+        `roots` are the store's root and the run directory's (`run_dir_of`), each None for the one a run uses. The
+        store is opened only where pydra is installed; without it, nothing is read from one (`store` is None).
         """
         from senselab_core.runtime.execution.events import run_dir_of  # noqa: PLC0415 - as above
         from senselab_core.runtime.execution.run import (  # noqa: PLC0415 - run imports this module
@@ -776,8 +787,8 @@ class Plan:
                 unbound = str(err)
         from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415 - as above
 
-        store = roots[0] or self.store or results_root()
-        root = roots[1] or self.run_root
+        chosen, root = self.roots(*roots)
+        store = chosen or results_root()
         work = run_dir_of(self.hash, root) / "private" / "work"
         return _Reading(
             unit_reads.source,
@@ -911,6 +922,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     placement: Mapping[str, Any] | Path | str | None = None,
     placement_hook: PlacementHook | str | None = None,
     session: Any = None,  # noqa: ANN401 - a PoolSession
+    store: Path | None = None,
     allow_ignored: bool = False,
 ) -> Plan:
     """Return `target` over `dataset` resolved (`resolve`) and placed under `execution` on this host (`place`).
@@ -922,7 +934,8 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     or its `module:callable` path, and replaces the profile's `substrate.placement_hook`. The hook is called when a
     run submits workers, never here. `session` is the `PoolSession` the plan will run on: its store and run root are
     checked instead of the cache's (`check_storage_roots`), held by the plan, and the root of the default resolver's
-    run manifest and model identities. `allow_ignored` acknowledges the files of the dataset's source that may be
+    run manifest and model identities. `store`, with no session, is the root of the result store the plan will run on,
+    which holds its run directory too. `allow_ignored` acknowledges the files of the dataset's source that may be
     data and are not records (`DATA_LOSS`); the plan holds every ignored file (`Plan.ignored`), outside its identity.
     A warning is logged when the Slurm job this process runs in already has too little time left to start a worker.
 
@@ -938,10 +951,13 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     """
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
-    check_storage_roots(profile, session)
-    store, root = (None, None) if session is None else (Path(session.store.path), session.run_root)
+    from senselab_core.runtime.execution.events import chosen_roots  # noqa: PLC0415 - execution imports the planner
+
+    store, root = chosen_roots(store, None, session)
+    check_storage_roots(profile, store, root)
     if resolver is None:
-        resolver = replace(PROCESS_RESOLVER, network=profile.network, cache_root=root)
+        models = None if session is None else session.run_root
+        resolver = replace(PROCESS_RESOLVER, network=profile.network, cache_root=models)
     catalogue = packaged().catalogue
     found = resolve_bound(
         target,
@@ -988,10 +1004,11 @@ def _warn_too_short(profile: ExecutionProfile, session: Any) -> None:  # noqa: A
         logger.warning("%s; run it in a job with more time, or lower %s", short.why, short.setting)
 
 
-def check_storage_roots(profile: ExecutionProfile, session: Any = None) -> None:  # noqa: ANN401 - a PoolSession
+def check_storage_roots(profile: ExecutionProfile, store: Path | None = None, run_root: Path | None = None) -> None:
     """Refuse the result store's root and the run directory root as a run's storage check would.
 
-    They are `session`'s store and run root, or the cache's with none.
+    They are `store` and the runs under `run_root`, each the cache's when None. For runs kept in `store` its root is
+    checked alone: a check makes the directory, and a store is laid out in an empty one.
 
     A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
     cache still reads it; a run fails where it writes.
@@ -1000,14 +1017,12 @@ def check_storage_roots(profile: ExecutionProfile, session: Any = None) -> None:
         StorageUnsupported, LeaseBoundError: as `warm.check_storage`.
     """
     from senselab_core.runtime.execution.events import runs_root  # noqa: PLC0415 - execution imports the planner
-    from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415 - as above
+    from senselab_core.runtime.execution.run import results_root  # noqa: PLC0415 - as above
     from senselab_core.runtime.execution.warm import check_storage  # noqa: PLC0415 - needs pydra
 
-    roots = (
-        (cache_root() / RESULTS_DIR, runs_root())
-        if session is None
-        else (Path(session.store.path), runs_root(session.run_root))
-    )
+    roots = [results_root() if store is None else Path(store)]
+    if store is None or run_root != store:
+        roots.append(runs_root(run_root))
     check_storage(profile, *(root for root in roots if _writable(root)))
 
 
@@ -1095,15 +1110,15 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
     anything is written. The plan is started (`Plan.run`), the placement written to a new
     `placements/<attempt>.json`. The plan hash is unchanged; a node placed on another backend has another key and is
     computed again, and a job the store holds is served from it. `store` is the root of the store results are read
-    and written in: by default the one `manifest.json` names. `session` is as in `Plan.run`; the run directory is
-    under its `run_root`.
+    and written in, which holds the run directory too; with none, that is in the cache, and the store is the one
+    `manifest.json` names. `session` is as in `Plan.run`; the run directory is under its `run_root`.
     `config` defaults to `RunConfig()` under the plan's reuse policy and the license policy the run was started under;
     its license policy may not be laxer than the run's.
     `placement` and `placement_hook` are as in `plan`: a run a site refused continues from the store with
     corrected values.
 
     Raises:
-        NoRun: no run of `plan_hash` is on disk.
+        NoRun: no run of `plan_hash` is in the folder searched, which it names.
         ValueError: `plan.json` is not the plan `plan_hash` names, or `config` reuses under another policy.
         LaxerLicensePolicy: `config`'s license policy allows what the run's refuses.
         InputChanged: an input changed since the plan was made; it names every record, and nothing is written.
@@ -1111,7 +1126,10 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         UnlistedSource, BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseRefused,
             LicenseConflict: as `place`.
     """
-    from senselab_core.runtime.execution.events import run_dir_of  # noqa: PLC0415 - execution imports the planner
+    from senselab_core.runtime.execution.events import (  # noqa: PLC0415 - execution imports the planner
+        chosen_roots,
+        run_dir_of,
+    )
     from senselab_core.runtime.execution.run import (  # noqa: PLC0415 - as above
         Run,
         bind_sources,
@@ -1120,11 +1138,12 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         stored_policy,
     )
 
-    run_dir = run_dir_of(plan_hash, None if session is None else session.run_root)
+    store, root = chosen_roots(store, None, session)
+    run_dir = run_dir_of(plan_hash, root)
     try:
         stored = load_plan(run_dir)
     except FileNotFoundError as err:
-        raise NoRun(f"there is no run of plan {plan_hash}; plan and run it first") from err
+        raise NoRun(f"there is no run of plan {plan_hash} in {run_dir.parent}; plan and run it first") from err
     if stored.hash != plan_hash or kernel_plan.plan_hash(stored.logical) != plan_hash:
         raise ValueError(f"the run directory of plan {plan_hash} holds another plan")
     if stored.manifest.digest() != stored.logical.manifest_digest:
@@ -1150,7 +1169,7 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         overrides=overrides,
         hook=placement_hook,
     )
-    if store is None and session is None:
+    if store is None:
         named = Run(run_dir).manifest().get("store")
-        store = Path(named) if isinstance(named, str) else None
-    return start(placed, session, store=store, values=values)
+        store, root = Path(named) if isinstance(named, str) else None, cache_root()
+    return start(placed, session, store=store, values=values, run_root=root)

@@ -761,9 +761,9 @@ class PoolSession:
         self.root = Path(root).absolute()
         self.run_root = Path(run_root).absolute() if run_root is not None else self.root
         self.work = work = self.root / "private" / "work"
+        open_store(Path(store), work)  # laid out before its root is probed or holds the pool, else it is refused
         work.mkdir(parents=True, exist_ok=True, mode=0o700)
         (self.root / "private").chmod(0o700)
-        open_store(Path(store), work)  # laid out before its root is probed
         probed = check_storage(profile, self.root, Path(store), runs_root(self.run_root))
         delay = recorded_delay(self.root / "pool", probed)
         self.store = open_store(Path(store), work, locks.settings(profile.lease, delay), self.run_root)
@@ -943,7 +943,7 @@ def default_session(
     """Return this process's default session for `profile` over `store`, its classes placed by `placements`.
 
     It counts one more live run on it; the run hands it back with `release_default`. Its root is a directory of its own
-    under `<cache root>/2x/pools`, and its runs' directories are under `run_root`, by default the cache root; it is
+    in `2x/pools` under `run_root`, by default the cache root, and its runs' directories are under `run_root`; it is
     closed at exit by the process that opened it, and a forked child opens its own. Every run started without a session,
     and every call, uses it, so a model stays resident from one to the next for the profile's idle window. A process
     holds one current session: a run of another profile, store, run root or worker classes retires it (no new run goes
@@ -966,7 +966,7 @@ def default_session(
                 for held in _DEFAULTS.values():
                     (_RETIRED if _LIVE.get(id(held), 0) else idle).append(held)
                 _DEFAULTS.clear()
-                root = cache_root() / POOLS_DIR / f"{os.getpid()}-{secrets.token_hex(4)}"
+                root = runs / POOLS_DIR / f"{os.getpid()}-{secrets.token_hex(4)}"
                 found = PoolSession(profile, root, Path(store), placements=placements, run_root=runs)
                 if not _OPENER:
                     atexit.unregister(close_default_sessions)
@@ -1022,6 +1022,16 @@ def _remove(found: PoolSession) -> None:
         shutil.rmtree(found.root, ignore_errors=True)
         if found.root.exists():
             logger.warning("the directory of the closed pool session at %s could not be deleted", found.root)
+
+
+def close_default_session_in(folder: Path) -> None:
+    """Close the current default session if its directory is in `folder` and no run is live on it, and delete it."""
+    with _DEFAULTS_LOCK:
+        found = [s for s in _DEFAULTS.values() if s.root.is_relative_to(folder) and not _LIVE.get(id(s), 0)]
+        if found:
+            _DEFAULTS.clear()
+    for held in found:
+        _remove(held)
 
 
 def close_default_sessions() -> None:

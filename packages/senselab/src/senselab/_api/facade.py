@@ -48,7 +48,8 @@ class Session:
 
     `pool` is a `PoolSession` its caller owns and closes, whose workers and models stay resident from one run to the
     next; with none, runs and calls use the process's default session, opened on first use and closed at exit.
-    `store` is the root of the result store runs write and read.
+    `store` is the root of the result store plans, runs and calls write and read. Without a pool it holds their run
+    directories and work files too.
     """
 
     execution: ExecutionProfile | None = None
@@ -181,6 +182,7 @@ class PlanKwargs(TypedDict, total=False):
     hardware: HardwareInfo | None
     placement: Mapping[str, Any] | Path | str | None
     placement_hook: PlacementHook | str | None
+    store: Path | None
     allow_ignored: bool
 
 
@@ -207,12 +209,13 @@ def plan_on(
     """Return `plan` with `current` as the session's defaults."""
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
+    plan_kwargs.setdefault("store", current.store)
     return plan_runtime(_target(target), dataset, session=current.pool, **plan_kwargs)
 
 
 def results_on(current: Session, planned: Plan) -> ResultSet:
-    """Run `planned` on the pool and store of `current`, wait and return its results."""
-    started = planned.run(current.pool, store=current.store)
+    """Run `planned` on the pool of `current` and the store it was planned on, wait and return its results."""
+    started = planned.run(current.pool)
     started.wait()
     return started.results()
 

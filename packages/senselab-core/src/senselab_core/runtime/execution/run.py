@@ -1,11 +1,12 @@
 """A run's lifecycle and its results: `start` a plan, follow it as a `Run`, read its `ResultSet`.
 
-A run lives in `<cache root>/2x/runs/<plan hash>/`: `plan.json` (the logical plan and its input manifest, written
-once), `inputs.json` (what each record's inputs are read from, merged across attempts), `manifest.json` (the plan hash,
-the result store and the pool the latest attempt used), `placements/<attempt>.json` (one per attempt, never
-overwritten), `<attempt>.ended` (that the attempt is over, and why its pool held its jobs), `attempts/<n>` (the
-attempt id claimed `n`-th), `events/<writer>.jsonl` (`EventLog`) and `prov/` (the provenance documents).
-A run given no session runs on the process's default one, under `<cache root>/2x/pools/`.
+A run lives in `2x/runs/<plan hash>/` under its run root, which is the chosen store or the cache root: `plan.json` (the
+logical plan and its input manifest, written once), `inputs.json` (what each record's inputs are read from, merged
+across attempts), `manifest.json` (the plan hash, the result store and the pool the latest attempt used),
+`placements/<attempt>.json` (one per attempt, never overwritten), `<attempt>.ended` (that the attempt is over, and why
+its pool held its jobs), `attempts/<n>` (the attempt id claimed `n`-th), `events/<writer>.jsonl` (`EventLog`) and
+`prov/` (the provenance documents).
+A run given no session runs on the process's default one, under `2x/pools/` of the same root.
 A `Run` over a directory derives its status and its results from the events and the result store,
 and binds its input values from `inputs.json`, so it works from a run another process started, unless an input was
 held in memory by the process that planned it.
@@ -40,6 +41,7 @@ from senselab_core.runtime.execution.events import (
     EventLog,
     PoolHold,
     RunStatus,
+    chosen_roots,
     read_events,
     run_dir_of,
     scan_events,
@@ -951,8 +953,9 @@ def start(
     run uses this process's default session for the plan's profile and store (`default_session`), opened on first use
     and closed at exit; its worker classes are placed by the plan's explicit values and the site's hook. A session given
     must have been opened with the same placement of each class the plan uses. `store` is the root of the result store
-    the run's results go to and are read from: the session's, else the cache's (`results_root`); the run directory is
-    under `run_root`: the session's, else the cache root (`run_dir_of`). The input values are bound (`bind_sources`)
+    the run's results go to and are read from: the session's, else the plan's, else the cache's (`results_root`); the
+    run directory is under `run_root`: the session's, else `store`, else the plan's, else the cache root
+    (`Plan.roots`). The input values are bound (`bind_sources`)
     before anything is written: from their paths or JSON values, or from the values the plan holds in memory; `values`
     gives them already bound. The sources are merged into `inputs.json` under its lease (`record_sources`), also before
     anything else is written. The run claims its attempt (`prepare`); its thread then runs the plan.
@@ -973,12 +976,7 @@ def start(
     profile = placed.execution if placed.execution is not None else default
     if profile.identity_digest() != placed.placement.profile_digest:
         raise OtherProfile(placed.hash, "give the session to run on")
-    if session is not None:
-        if run_root is not None and Path(run_root).absolute() != session.run_root:
-            raise ValueError(f"the session keeps its runs under {session.run_root}, not {run_root}")
-        if store is not None and Path(store).absolute() != Path(session.store.path):
-            raise ValueError(f"the session stores its results in {session.store.path}, not {store}")
-        run_root, store = session.run_root, Path(session.store.path)
+    store, run_root = placed.roots(store, run_root) if session is None else chosen_roots(store, run_root, session)
     run_dir = run_dir_of(placed.hash, run_root)
     store = Path(store) if store is not None else results_root()
     store.mkdir(parents=True, exist_ok=True)
