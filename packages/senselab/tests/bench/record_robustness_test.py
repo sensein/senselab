@@ -249,7 +249,7 @@ def test_what_a_producer_gave_is_read_by_the_next_tool_and_the_next_run(
         made = script.produced(["windows"], GIVEN, tmp_path)["windows"]
     assert (made["a"].status, made["a"].value, made["b"].status, made["b"].value) == ("ran", 7, "failed", None)
     assert producer.runs == 1
-    assert script._without({"spans": "windows"}, {"windows": made}, GIVEN) == {"b": "signal.windows"}
+    assert script._without({"windows": made}, GIVEN) == {"b": "signal.windows"}
 
 
 def test_a_producer_that_breaks_on_everything_is_named_and_not_run_again(
@@ -292,6 +292,54 @@ def test_a_producer_without_a_device_here_is_read_from_a_run_elsewhere(
     script.produced(["pii"], GIVEN, tmp_path)
     monkeypatch.setattr(script, "prepare", _Producer("no GPU"))
     assert {i: m.value for i, m in script.produced(["pii"], GIVEN, tmp_path)["pii"].items()} == {"a": 1, "b": 2}
+
+
+def test_a_recording_is_said_to_lack_the_first_thing_that_was_not_made_for_it() -> None:
+    """A transcript that was refused, not the spans that are made from it."""
+    lost = {"b": script.Made("refused")}
+    made = {"transcript": lost, "spoken_pii": {}}
+    assert script._without(made, ["b"]) == {"b": "audio.speech_to_text"}
+
+
+@pytest.mark.parametrize(("left", "late"), [(None, False), (899.0, True), (901.0, False)])
+def test_nothing_is_kept_from_the_end_of_a_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left: float | None, late: bool
+) -> None:
+    """In which a worker takes no work, so that what a tool did not answer says nothing about it."""
+    monkeypatch.setattr(script, "seconds_left", lambda: left)
+    monkeypatch.setattr(script, "prepare", _Producer(Answer({"windows": 7}), _broke("odd")))
+    if late:
+        with pytest.raises(script.NotTried, match="its job had 899 s left"):
+            script.produced(["windows"], GIVEN, tmp_path)
+    else:
+        script.produced(["windows"], GIVEN, tmp_path)
+    assert bool(list(tmp_path.rglob("*.pickle"))) is not late
+
+
+def test_a_tool_that_ran_into_the_end_of_its_job_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Neither a record nor a part of one."""
+    monkeypatch.setattr(script, "seconds_left", lambda: 600.0)
+    monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(GIVEN, {}, set()))
+    rows = _check(CheckRow("t", "a", "ran"), CheckRow("t", "b", "blocked", FULL))
+    monkeypatch.setattr(script, "check_robustness", lambda *_: rows)
+    with pytest.raises(script.NotTried, match="its job had 600 s left"):
+        script.check(QC, tmp_path)
+    assert not list(tmp_path.rglob("check.json")) and not (tmp_path / "partial").exists()
+
+
+@pytest.mark.parametrize("spare", [-1, 1])
+def test_no_tool_is_started_that_could_run_into_the_end_of_its_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], spare: int
+) -> None:
+    """The time a tool may take and the last part of the job, in which nothing is kept, must be left."""
+    needed = script.CheckSettings().time_limit_s + tools.settings(ROOT)["tool_s"]
+    monkeypatch.setattr(script, "seconds_left", lambda: needed + spare)
+    monkeypatch.setattr(script, "bounded", lambda *_: 0)
+    args = script.argparse.Namespace(work=tmp_path, out=tmp_path / "out", profile=None, produce=False)
+    assert script._run_all([QC], args) == (1 if spare < 0 else 0)
+    assert capsys.readouterr().err == (f"not started: {QC.stem}\n" if spare < 0 else "")
 
 
 def test_making_all_inputs_goes_on_after_a_tool_and_says_which_lack_some(
@@ -367,7 +415,7 @@ def test_a_list_of_embeddings_has_that_of_the_recording_and_that_of_clean() -> N
     bound = script._bound(GIVEN["a"], ports, types, made)
     assert len(bound.inputs["embeddings"].value) == 2  # noqa: PLR2004 - its own and that of `clean`
     assert script._bound(GIVEN["b"], ports, types, made) is None
-    assert script._without(ports, made, GIVEN) == {"b": "audio.embeddings"}
+    assert script._without(made, GIVEN) == {"b": "audio.embeddings"}
 
 
 def test_a_check_the_machine_disturbed_leaves_no_record(

@@ -49,6 +49,7 @@ from senselab_core.runtime.datasets import RecordSet, from_records
 from senselab_core.runtime.fetch import FetchError, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import contract_items
+from senselab_core.vendor.pydra.workers.pool.worker import allocation_end
 
 from senselab._api.call import ApiError, ConfiguredTask, callable_names
 from senselab._api.facade import use
@@ -76,6 +77,23 @@ class NotTried(Exception):  # noqa: N818 - it says what became of a tool
 
 
 ENDS = {0: "done", NOT_TRIED: "not tried"}
+
+
+def seconds_left() -> float | None:
+    """Return the time left of the Slurm job this process is in, None outside of one."""
+    ends_at = allocation_end()
+    return None if ends_at is None else ends_at - time.time()
+
+
+def _refuse_late(settings: CheckSettings) -> None:
+    """Refuse an answer from the last part of a job, in which a worker takes no work.
+
+    Raises:
+        NotTried: less than the time limit of a call is left.
+    """
+    left = seconds_left()
+    if left is not None and left < settings.time_limit_s:
+        raise NotTried(f"its job had {left:.0f} s left, in which no worker takes work; use a longer job")
 
 
 def configured(tool: ToolId, params: Mapping[str, Any]) -> ConfiguredTask:
@@ -257,6 +275,7 @@ def _made(name: str, output: str, rows: Sequence[Record], ports: Mapping[str, st
         ran, answers = prepare(name, _tool(maker, tools.params_of(ROOT, maker)), reading)()
     except (ApiError, OSError) as error:
         raise NotTried(f"{maker.task}, which makes {name}, could not start: {error}") from error
+    _refuse_late(settings)
     if ran.refusal:
         raise NotTried(f"{maker.task}, which makes {name}, cannot run here: {ran.refusal}")
     found = {}
@@ -281,7 +300,7 @@ def _refuse_unmade(name: str, found: Mapping[str, Made]) -> None:
         raise NotTried(f"{whose} failed on every recording: {next(iter(found.values())).reason}")
 
 
-def check(tool: ToolId, work: Path, settings: CheckSettings | None = None) -> tuple[RobustnessCheck, Recordings]:
+def check(tool: ToolId, work: Path) -> tuple[RobustnessCheck, Recordings]:
     """Run `tool` on its recordings, and return what became of it and what it was tried on.
 
     Raises:
@@ -296,14 +315,16 @@ def check(tool: ToolId, work: Path, settings: CheckSettings | None = None) -> tu
     else:
         made = produced(tools.needed(ROOT, tool), tried.given, work)
         rows = [r for record in tried.given.values() if (r := _bound(record, ports, types, made)) is not None]
-        tried = replace(tried, without=_without(ports, made, tried.given))
+        tried = replace(tried, without=_without(made, tried.given))
     if not rows:
         raise NotTried("the tools that make its inputs gave none for any recording")
     before = _partial(tool, work)
     if before is not None:
         rows = [r for r in rows if r.id not in {i.recording for i in before.items}]
     how = replace(_tool(tool, tools.params_of(ROOT, tool)), bind={port: port for port in ports})
+    settings = CheckSettings()
     found = check_robustness({tool.stem: how}, RecordSet(rows), settings, directory)
+    _refuse_late(settings)
     [row] = found.tools
     if row.backend is not None and row.backend.partition("@")[0] != tool.backend:
         raise RuntimeError(f"{tool.stem} ran on backend {row.backend}")
@@ -349,10 +370,10 @@ def _say_crashed(tool: ToolId, found: RobustnessCheck) -> None:
         print(f"{tool.stem}: its process died on {', '.join(crashed)}; see whether this host ran out of memory")
 
 
-def _without(ports: Mapping[str, str], made: Mapping[str, Mapping[str, Made]], given: Iterable[str]) -> dict[str, str]:
-    """Return, for each recording an input was not made for, the task that made none."""
+def _without(made: Mapping[str, Mapping[str, Made]], given: Iterable[str]) -> dict[str, str]:
+    """Return, for each recording that a producer of `made` has nothing for, the task of the first one."""
     found: dict[str, str] = {}
-    for name in dict.fromkeys(p for source in ports.values() for p in tools.parts(source) if p != RECORDING):
+    for name in made:
         for recording in given:
             if _value(made[name].get(recording)) is None:
                 found.setdefault(recording, tools.maker(ROOT, name).task)
@@ -639,30 +660,38 @@ def _refusal(asked: Sequence[ToolId], args: argparse.Namespace) -> str | None:
     return None
 
 
+def _jobs(asked: Sequence[ToolId], args: argparse.Namespace, base: Sequence[str]) -> dict[ToolId | None, list[str]]:
+    """Return the command of each tool that still lacks a record, or under None the one that makes the inputs."""
+    if args.produce:
+        filters = [f"--{k}={v}" for k in ("task", "backend", "model", "device") if (v := getattr(args, k))]
+        return {None: [*base, "--produce", *filters]}
+    jobs: dict[ToolId | None, list[str]] = {}
+    for tool in asked:
+        if why := tools.left_out(ROOT, tool):
+            print(f"{tool.stem}: left out, as {why}")
+        elif is_done(tool, args.out):
+            print(f"{tool.stem}: has a record of this commit")
+        else:
+            model = ["--model", tool.model] if tool.model else []
+            jobs[tool] = [*base, "--task", tool.task, "--backend", tool.backend, *model]
+    return jobs
+
+
 def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
-    """Run each tool in a process of its own, those on a GPU host within the GPU hours."""
+    """Run each tool in a process of its own, within the GPU hours on a GPU host and within the job's time."""
     held, on_gpu = tools.settings(ROOT), gpu_name() is not None
     ended: dict[str, list[str]] = {}
     base = [sys.executable, __file__, "--child", "--work", str(args.work), "--out", str(args.out)]
     base += ["--profile", args.profile] if args.profile else []
-    if args.produce:
-        filters = [f"--{k}={v}" for k in ("task", "backend", "model", "device") if (v := getattr(args, k))]
-        jobs: dict[ToolId | None, list[str]] = {None: [*base, "--produce", *filters]}
-    else:
-        jobs = {}
-        for tool in asked:
-            if why := tools.left_out(ROOT, tool):
-                print(f"{tool.stem}: left out, as {why}")
-                continue
-            if is_done(tool, args.out):
-                print(f"{tool.stem}: has a record of this commit")
-                continue
-            model = ["--model", tool.model] if tool.model else []
-            jobs[tool] = [*base, "--task", tool.task, "--backend", tool.backend, *model]
+    jobs = _jobs(asked, args, base)
     hours = held["gpu_hours"] if on_gpu else float("inf")
+    needed = CheckSettings().time_limit_s + held["tool_s"]
     ledger = args.work / ("gpu-hours" if on_gpu else "cpu-hours")
     for job, command in jobs.items():
         name = job.stem if job else "the producers"
+        if (left := seconds_left()) is not None and left < needed:
+            ended.setdefault("not started", []).append(name)
+            continue
         code = bounded(command, ledger, hours, held["heartbeat_s"])
         if code is None:
             print(f"{name}: stopped, as the {hours:g} GPU hours are used up", file=sys.stderr)

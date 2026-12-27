@@ -5,6 +5,8 @@
 gpu_hours: 40
 # Seconds between two notes of the time a run has used.
 heartbeat_s: 30
+# Seconds a tool may take in all. None is started in a Slurm job with less left than this and the limit of one call.
+tool_s: 2700
 # A model whose license names one of these is left out.
 unstated_licenses: [LicenseRef-none-stated]
 # The tasks that may be given a recording marked `child`, as they neither tell speakers apart nor describe one. A tool is

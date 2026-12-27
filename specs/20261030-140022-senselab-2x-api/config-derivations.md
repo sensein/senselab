@@ -3458,7 +3458,18 @@ What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on"
 
 ### gpu_hours
 
-A hard stop, not a budget to use. An estimate before any run was about 16 h: 26 tools with a small model at 0.4 h and 4 with a large one at 1.5 h, loading and installing included. 40 is two and a half times that.
+A hard stop, not a budget to use. The estimate for all 29 tools that use a GPU is about 3.5 h, and 7 h if every tool that was not measured takes twice as long. 40 leaves room for runs that are repeated after a fix. The minutes per tool, with both passes over the recordings, loading and starting included, on an H100 on 2026-12-27:
+
+- Measured with the script: `audio.speech_to_text` with Whisper turbo 8.0, `text.pii_spans` on vLLM 5.2.
+- From one pass as the maker of another tool's input, times 3.3 (the two tools above took 3.5 and 3.1 times their one pass): Qwen3-ASR 4.3, the pyannote diarizer 3.4, Sortformer 3.8, the ECAPA embeddings 2.5, the AST classifier 1.9, the sentiment classifier 1.
+- From one earlier call on 4 to 6 short items, times 12 for a model in the worker and 5 for a server or a large model that is mostly loading (Whisper turbo took 12 times such a call, `text.pii_spans` 2 times): Canary-Qwen 22, `video.describe_scene` 12 and 9, `video.facial_affect` 11, `video.localize_events` on vLLM 9, `text.dialogue_acts` 8, brouhaha 8, CrisperWhisper 6.5, the three aligners 2 to 3 each, the emotion classifier, the wav2vec2 embeddings and the smaller V-JEPA 2 each, SepFormer 1.5.
+- From the 49 s a window in the derivation of its settings: `video.localize_events` on `glimmer` 25.
+- Without a measurement, by likeness: `text.pii_spans` in the worker 10, the Pasketti recognizer 4.5, the Whisper embeddings and the larger V-JEPA 4 each, `video.standardize` on `nvenc` 3.
+- Beside the tools: making the inputs 15, and building the envs that are not there yet about 15.
+
+### tool_s
+
+A worker takes no work when its Slurm job has less time left than one call may take, 900 s. Nothing that is answered then is kept, and no tool is started that could run into it: one is started only when this many seconds are left before that. The slowest tool is estimated at 25 minutes and making all inputs took 11; 45 minutes is nearly twice the first.
 
 ### heartbeat_s
 
