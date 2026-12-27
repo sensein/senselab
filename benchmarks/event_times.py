@@ -1,15 +1,37 @@
 """Compare tools that say when events happen, on 70 public videos with 198 annotated events (`event_times.yaml`).
 
-1. Download the videos, about 1.1 GB, to the data cache: `python benchmarks/event_times.py fetch`
-2. Write a file for each tool with a function `find(video, label)`. `video` is a path; `label` says what to look for,
-   such as "a person opens something". Return `Events`, or `Intervals` of which the starts count, in nanoseconds from
-   the video's start; empty when nothing is found. The answers are scored as given, without joining any.
-3. Compare them: `python benchmarks/event_times.py run my_tool.py other_tool.py`
+1. Download the videos, about 1.1 GB, to the data cache:
 
-The score is the share of events whose start has an answer of its own within `TOLERANCE_S`, less the share that as many
-evenly spaced answers get, so more answers alone do not raise it. Precision, the share of answers that are such a start,
-is beside it. A tool without an answer for a video is refused, not scored on the rest. `--without FILE` leaves a video
-out for every tool, as when it is gone from its source, and the report says so.
+    python benchmarks/event_times.py fetch
+
+2. Write a file for each tool, such as my_tool.py, with a function `find`:
+
+    def find(video, label):
+        return [3.2, 14.0]
+
+   `video` is a path; `label` says what to look for, such as "a person opens something". Return the seconds from the
+   video's start at which events start, and an empty list when nothing is found. `Events` and `Intervals` of
+   `senselab_core.kernel.results` will do too; the starts of intervals count, and times are in nanoseconds:
+
+    Events(time_ns=numpy.array([3_200_000_000]), label=numpy.array(["opens"]), value=None, clock_id="video",
+           time_step_ns=1)
+
+3. Compare them:
+
+    python benchmarks/event_times.py run my_tool.py other_tool.py
+
+The answers are scored as given, without joining any. They are saved as they come, in a file of the current folder
+that `run` takes in place of the tools.
+
+The score, "less chance", is the share of events whose start has an answer of its own within a second (`TOLERANCE_S`),
+paired closest first, less the share that as many evenly spaced answers get. Precision, the share of answers that are
+such a start, is beside it.
+Events come early in these videos and seldom at the end, so answers placed there without looking score above 0. Two
+such blind tools are in every report, and "over blind" is a tool's score less that of the better one, with an
+interval when the package gives one: a tool has to be clearly above 0 there.
+
+A tool without an answer for a video is not scored on the rest; the report lists its videos and the reasons.
+`--without FILE` leaves a video out for every tool, as when it is gone from its source, and the report says so.
 
 People may be in several of the videos; the intervals take each video as its own.
 """
@@ -17,7 +39,11 @@ People may be in several of the videos; the intervals take each video as its own
 import argparse
 import importlib.util
 import io
+import json
 import statistics
+import sys
+import tempfile
+import time
 import urllib.parse
 import urllib.request
 import zipfile
@@ -32,6 +58,7 @@ from senselab.metrics.tasks.event_detection import matched_pairs
 from senselab_core.kernel.results import Events, Intervals, Metric
 from senselab_core.runtime.datasets import from_mapping
 from senselab_core.runtime.fetch import DataManifest, _https_opener, default_cache_root, fetch
+from senselab_core.runtime.network import Offline
 
 import senselab as sl
 
@@ -47,7 +74,15 @@ READ_AHEAD = 1 << 22
 PARTIAL_CONTENT = 206
 
 Video = Mapping[str, Any]
-Tool = Callable[..., Events | Intervals]
+Tool = Callable[[Path, str], object]
+Saved = Mapping[str, Mapping[str, Any]]
+"""A tool's saved answers by video: the `seconds`, or the `error` it had."""
+
+BLIND: Mapping[str, Callable[[float], Sequence[float]]] = {
+    "one at 1.5 s, blind": lambda seconds: [1.5],
+    "every 4 s, blind": lambda seconds: numpy.arange(1.0, max(seconds - 3, 1) + 1e-9, 4.0).tolist(),
+}
+"""Tools that know only a video's length."""
 
 
 def videos(without: Collection[str] = ()) -> dict[str, Video]:
@@ -128,6 +163,28 @@ def paths(asked: Collection[str], network: Literal["online", "offline"]) -> dict
     return found
 
 
+def answered(given: object) -> Events | Intervals:
+    """Return a tool's answer as `Events`, or as it is when it is that or `Intervals`.
+
+    Raises:
+        TypeError: it is neither those nor seconds.
+    """
+    if isinstance(given, Events | Intervals):
+        return given
+    try:
+        seconds = numpy.asarray(given, dtype=float)
+    except (TypeError, ValueError):
+        seconds = numpy.asarray(numpy.nan)
+    if seconds.ndim != 1 or not numpy.isfinite(seconds).all():
+        raise TypeError(
+            f"`find` returned {given!r:.80}, not `Events`, `Intervals` or "
+            "a list of seconds, empty when nothing is found"
+        )
+    label = numpy.array(["event"] * len(seconds), dtype=str)
+    times = numpy.rint(seconds * NS).astype(numpy.int64)
+    return Events(time_ns=times, label=label, value=None, clock_id="video", time_step_ns=1)
+
+
 def _times(found: Events | Intervals) -> numpy.ndarray:
     return found.start_ns if isinstance(found, Intervals) else found.time_ns
 
@@ -161,56 +218,120 @@ def precision(reference: Video, output: Events | Intervals) -> Metric:
     return _ratio("precision", _found(reference, _times(output)), len(_times(output)))
 
 
-def compare(tools: Mapping[str, Tool], held: Mapping[str, Video], files: Mapping[str, Path]) -> str:
+def _asking(tool: str, find: Tool | Saved, save: Callable[[Mapping[str, object]], object]) -> Callable[..., object]:
+    """Return a function of a recording that gives the answer of `find`, and passes what a tool said to `save`."""
+
+    def ask(video: Path, label: str, name: str) -> Events | Intervals:
+        if isinstance(find, Mapping):
+            row = find.get(name, {"error": "no answer saved"})
+            if "error" in row:
+                raise RuntimeError(row["error"])
+            return answered(row["seconds"])
+        try:
+            given = answered(find(Path(video), label))
+        except Exception as error:
+            save({"tool": tool, "video": name, "error": f"{type(error).__name__}: {error}"})
+            raise
+        save({"tool": tool, "video": name, "seconds": (_times(given) / NS).tolist()})
+        return given
+
+    return ask
+
+
+def _table(
+    result: sl.evaluation.Comparison,
+    found: sl.evaluation.Comparison,
+    right: sl.evaluation.Comparison,
+    held: Mapping[str, Video],
+) -> str:
+    """Return the scores of `result`, of `starts_less_chance`, with those `found` and `right`, by kind of video."""
+    kinds = {"all": set(held)}
+    for key in ("shape", "split"):
+        for name, video in held.items():
+            if key in video:
+                kinds.setdefault(video[key], set()).add(name)
+
+    def share(of: sl.evaluation.Comparison, tool: str, names: Collection[str]) -> float | None:
+        some = [r for r in of.items if r.tool == tool and r.item in names]
+        under = sum(r.denominator or 0 for r in some)
+        return 100 * sum(r.numerator or 0 for r in some) / under if under else None
+
+    def over_blind(tool: str, names: Collection[str]) -> str:
+        scores = {t: share(result, t, names) or 0.0 for t in (tool, *BLIND)}
+        best = max(BLIND, key=scores.__getitem__)
+        ends = [(p.low, p.high) for p in result.differences if (p.first, p.second) == (tool, best)]
+        low, high = ends[0] if ends and len(names) == len(held) else (None, None)
+        interval = "" if low is None or high is None else f" ({100 * low:.0f} to {100 * high:.0f})"
+        return f"{round(scores[tool] - scores[best]):+d}{interval}"
+
+    lines = ["| tool | videos | events | starts found | less chance | precision | over blind |", f"|{'---|' * 7}"]
+    for tool in result.outputs:
+        for kind, names in kinds.items():
+            shares = [share(of, tool, names) for of in (found, result, right)]
+            cells = ["-" if s is None else f"{s:.0f} %" for s in shares] + [over_blind(tool, names)]
+            events = sum(len(held[n]["events"]) for n in names)
+            lines.append(f"| {tool} | {kind}, {len(names)} | {events} | {' | '.join(cells)} |")
+    return "\n".join(lines)
+
+
+def compare(
+    tools: Mapping[str, Tool | Saved],
+    held: Mapping[str, Video],
+    files: Mapping[str, Path],
+    save: Callable[[Mapping[str, object]], object] = lambda row: None,
+) -> str:
     """Return the report on `tools`, by name, over the videos `held`, whose paths are `files`.
 
-    Raises:
-        SystemExit: a tool has no answer, or none that can be scored, for a video.
+    `save` gets each answer as it comes. A tool that has no answer for a video is listed with the reason, not scored.
     """
-    recordings = from_mapping({n: {"video": files[n], "label": v["definition"]} for n, v in held.items()})
+    recordings = from_mapping({n: {"video": files[n], "label": v["definition"], "name": n} for n, v in held.items()})
 
     def score(given: Mapping[str, Any], metric: Callable[..., Metric]) -> sl.evaluation.Comparison:
         return sl.evaluation.compare(given, recordings, metric, references=held, group=sl.evaluation.ONE_RECORDING_EACH)
 
-    main = score(tools, starts_less_chance)
-    if lacking := [f"{r.tool} on {r.item}: {r.outcome} {r.message}" for r in main.items if r.outcome != "scored"]:
-        raise SystemExit("\n".join(["Not scored, as a tool has no answer for a video:", *lacking]))
-    rows = {m: score(main.outputs, m).items for m in (starts_found, precision)} | {starts_less_chance: main.items}
-    kinds = {
-        f"{v[key]}": {n for n in held if held[n].get(key) == v[key]}
-        for key in ("shape", "split")
-        for v in held.values()
-        if key in v
-    }
-
-    def share(metric: Callable[..., Metric], tool: str, names: Collection[str]) -> str:
-        some = [r for r in rows[metric] if r.tool == tool and r.item in names]
-        under = sum(r.denominator or 0 for r in some)
-        return f"{100 * sum(r.numerator or 0 for r in some) / under:.0f} %" if under else "-"
-
-    lines = ["| tool | videos | events | starts found | less chance | precision |", "|---|---|---|---|---|---|"]
-    for tool in tools:
-        for kind, names in {"all": held.keys(), **kinds}.items():
-            shares = [share(m, tool, names) for m in (starts_found, starts_less_chance, precision)]
-            events = sum(len(held[n]["events"]) for n in names)
-            lines.append(f"| {tool} | {kind}, {len(names)} | {events} | {' | '.join(shares)} |")
-    return "\n".join([*lines, "", str(main)])
+    blind = {tool: {n: answered(times(v["seconds"])) for n, v in held.items()} for tool, times in BLIND.items()}
+    main = score({tool: _asking(tool, find, save) for tool, find in tools.items()} | blind, starts_less_chance)
+    refused: dict[tuple[str, str], list[str]] = {}
+    for item in main.items:
+        if item.outcome != "scored":
+            refused.setdefault((item.tool, " ".join(item.message.split())), []).append(item.item)
+    parts = [f"- {tool} on {len(n)} of {len(held)} videos: {why}: {', '.join(n)}" for (tool, why), n in refused.items()]
+    if refused:
+        parts = ["\n".join(["Not scored, as a tool has no answer for a video:", *parts])]
+        out = {tool for tool, _ in refused}
+        main = score({tool: given for tool, given in main.outputs.items() if tool not in out}, starts_less_chance)
+    table = _table(main, score(main.outputs, starts_found), score(main.outputs, precision), held)
+    return "\n\n".join([*parts, table, str(main)])
 
 
 def _tool(path: Path) -> Tool:
-    spec = importlib.util.spec_from_file_location(path.stem, path)
+    """Return the function `find` of the file at `path`, which may import the files beside it."""
+    spec = importlib.util.spec_from_file_location(f"event_times_tool_{path.stem}", path)
     if spec is None or spec.loader is None:
         raise SystemExit(f"{path} is no Python file")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    if (folder := str(path.resolve().parent)) not in sys.path:
+        sys.path.insert(0, folder)
     spec.loader.exec_module(module)
-    return cast(Tool, module.find)
+    if not callable(find := getattr(module, "find", None)):
+        raise SystemExit(f"{path} has no function `find(video, label)`")
+    return cast(Tool, find)
+
+
+def _saved(path: Path) -> dict[str, Saved]:
+    """Return the answers in a file that a run saved, by tool."""
+    found: dict[str, dict[str, Mapping[str, Any]]] = {}
+    for row in map(json.loads, path.read_text(encoding="utf-8").splitlines()):
+        found.setdefault(row["tool"], {})[row["video"]] = row
+    return dict(found)
 
 
 def main(given: Sequence[str] | None = None) -> None:
     """Run one step."""
-    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("step", choices=("fetch", "run"))
-    parser.add_argument("tools", nargs="*", type=Path, help="files with a function `find(video, label)`")
+    parser.add_argument("tools", nargs="*", type=Path, help="the files of the tools, or of saved answers (.jsonl)")
     parser.add_argument(
         "--without", action="append", default=[], metavar="FILE", help="a video of the table to leave out"
     )
@@ -219,10 +340,33 @@ def main(given: Sequence[str] | None = None) -> None:
     if args.step == "fetch":
         print(f"{len(paths(held, 'online'))} of {len(all_)} videos are in the data cache")
         return
-    tools = {path.stem: _tool(path) for path in args.tools}
-    if len(tools) < max(len(args.tools), 1):
-        parser.error("give one file or more, each with a name of its own")
-    report = compare(tools, held, paths(held, "offline"))
+    for path in args.tools:
+        if not path.is_file():
+            parser.error(f"{path}: no such file")
+    scripts = [path for path in args.tools if path.suffix != ".jsonl"]
+    if len({path.resolve().parent for path in scripts}) > 1:
+        parser.error("tools in two folders: run each folder apart, then the files of saved answers together")
+    old = [(tool, rows) for path in args.tools if path.suffix == ".jsonl" for tool, rows in _saved(path).items()]
+    names = [*(path.stem for path in scripts), *(tool for tool, _ in old)]
+    if not names:
+        parser.error("give the file of a tool, or more")
+    if twice := sorted({name for name in names if names.count(name) > 1}):
+        parser.error(f"{', '.join(twice)}: two tools of this name")
+    try:
+        files = paths(held, "offline")
+    except Offline as error:
+        fetch_it = " ".join(["python benchmarks/event_times.py fetch", *(f"--without {n}" for n in args.without)])
+        raise SystemExit(f"The videos are not in the data cache. Download them first: {fetch_it}") from error
+    tools = {path.stem: _tool(path) for path in scripts} | dict(old)
+    if scripts:
+        start = f"event_times-{time.strftime('%Y%m%d-%H%M%S')}-"
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", prefix=start, suffix=".jsonl", dir=Path.cwd(), delete=False
+        ) as out:
+            print(f"The answers are saved in {Path(out.name).name}.", flush=True)
+            report = compare(tools, held, files, lambda row: print(json.dumps(row), file=out, flush=True))
+    else:
+        report = compare(tools, held, files)
     print(f"{len(held)} of {len(all_)} videos.{f' Left out: {chr(44).join(args.without)}.' if args.without else ''}\n")
     print(report)
 

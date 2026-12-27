@@ -1,12 +1,14 @@
 # 198 events in 70 public videos, and what to look for in each: the reference of event_times.py.
-# Times are seconds from the video's start. The manifest a file is of pins the video and the annotations.
+# Times are seconds from the video's start, and `seconds` is how long its pictures last.
+# The manifest a file is of pins the video and the annotations.
 #
-# Perception Test: A Diagnostic Benchmark for Multimodal Video Models, Google DeepMind, CC BY 4.0,
-#   https://github.com/google-deepmind/perception_test
+# Perception Test: A Diagnostic Benchmark for Multimodal Video Models, Copyright 2022 DeepMind Technologies
+#   Limited, CC BY 4.0, https://github.com/google-deepmind/perception_test
 # Multiview Extended Video with Activities (MEVA), Kitware Inc. and IARPA, CC BY 4.0, https://mevadata.org
 # Changed from both: a subset of videos, one kind of event for each, with our own label and definition; Perception
 #   Test times from microseconds to seconds; MEVA times from frame numbers to seconds at 30 a second, and the
-#   activities of one use of the door joined to one event.
+#   activities of one use of the door joined to one event; the length of two videos, video_1956 and video_4604, as
+#   the annotations give one shorter than the file's.
 # License of this table: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
 definitions:
   showing: a person shows an object to the camera
@@ -190,7 +192,7 @@ videos:
   label: tearing
   shape: landscape
   split: valid
-  seconds: 25.165511
+  seconds: 25.77765
   events: [[0, 1.044063], [2.16013, 3.708223]]
 - file: perception-test-actions/video_6261.mp4
   label: tearing
@@ -304,7 +306,7 @@ videos:
   label: turning on
   shape: landscape
   split: valid
-  seconds: 28.1
+  seconds: 31.833333
   events: [[20.733333, 21.733333], [23.766667, 24.833333], [27.566667, 28.066667]]
 - file: perception-test-actions/video_2968.mp4
   label: turning on
