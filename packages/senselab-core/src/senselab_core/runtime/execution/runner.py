@@ -507,8 +507,8 @@ class _Driver:
     def drive(self, task: Any) -> None:  # noqa: ANN401 - a pydra workflow task
         """Drive `task`'s `GraphRunner` until no job can progress and no pool job is open.
 
-        The pool's holds of the plan's resource classes are released first (`WarmPool.release_hold`): a run is a
-        fresh attempt, so a class an earlier run saw break is started again.
+        The pool's holds of the plan's resource classes are released first (`_release_holds`): a run is a fresh
+        attempt, so a class an earlier run saw break is started again.
 
         Raises:
             Exception: the first error of the run that is no job's failure, or a cancellation.
@@ -520,8 +520,7 @@ class _Driver:
                 held nor cancelled.
         """
         pool = self.session.pool
-        for name in sorted({p.resource_class for p in self.placed.placement.nodes.values()}):
-            pool.release_hold(name)
+        self._release_holds()
         pool.bind(self._report)
         with Submitter(
             worker="debug", store=self.store, telemetry=False, providers=list(self.session.providers)
@@ -557,6 +556,20 @@ class _Driver:
             raise WorkflowError(
                 f"pydra errored jobs no pool job failed:\n{listed}", [e.message for e in foreign], foreign
             )
+
+    def _release_holds(self) -> None:
+        """Release the holds of the plan's resource classes, looking every `pool.poll_s` while one stays.
+
+        One stays while a worker or another run has a job of the held model. After `lease.stale_after_s`, by when the
+        claim of a worker that died is free too, or once the run is cancelled, the run goes on with it.
+        """
+        profile = self.session.profile
+        names = {p.resource_class for p in self.placed.placement.nodes.values()}
+        deadline = time.monotonic() + profile.lease.stale_after_s
+        while names := {n for n in sorted(names) if not self.session.pool.release_hold(n)}:
+            if time.monotonic() >= deadline or self.cancel.wait(profile.pool.poll_s):
+                return
+        self.moved = time.monotonic()
 
     def _report(self, job: object, outcome: object) -> None:
         """The pool's report callable, called on its follower thread: hand the outcome to the driver."""
