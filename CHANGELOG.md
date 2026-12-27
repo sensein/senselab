@@ -11,6 +11,7 @@
 
 #### 🐛 Bug Fix
 
+- `results.left_out` (2.x) names each file that could not be read, by its record and input, with the records that a group was computed without. Printed `results` say how many ([#1040](https://github.com/sensein/senselab/issues/1040)).
 - A file that is no video (2.x), such as one cut before its index, now gives an `Absent` output of cause `unreadable` from each task that reads a video, not a failure: it is stored, and a group is computed without it. A read that failed, or a codec without a decoder, stays a failure of that recording alone, also for `video.standardize`, which stored some of these as absent. Only the stream that a task reads needs a decoder, so a second sound track or a track of other data, such as a camera's timecode, no longer stops the read ([#1005](https://github.com/sensein/senselab/issues/1005)).
 - `audio.speech_to_text` (2.x) takes much less memory for word times: for one recording, 4.3 GiB instead of 15 on a CPU and 1.7 GiB instead of 4.4 on a GPU. This holds for the `transformers` backend and for `crisperwhisper` with its `transformers` engine. Text, words, times and confidences are the same, and stored results stay valid ([#1028](https://github.com/sensein/senselab/issues/1028)).
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).

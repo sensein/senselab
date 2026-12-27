@@ -58,6 +58,8 @@ VETO = "t:veto"
 """The member of `values` it refuses: the title of `veto`."""
 ABSENT_CAUSES = {"content": "no-speech", "environment": "resource-unavailable"}
 """The cause of the absence `maybe` gives for each class."""
+UNREADABLE = "unreadable"
+"""What `maybe` and `spans` give a content absence of this cause for."""
 
 
 def _absent(value: object) -> object:
@@ -68,6 +70,8 @@ def _absence_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
     """Return the outputs of the absence tasks' input sets (`maybe`, `some`, `kept`, `items`), None for another."""
     if "maybe" in inputs:
         held = inputs["maybe"]
+        if held == UNREADABLE:
+            return {"value": Absent(cause_class="content", cause=UNREADABLE)}
         cause = ABSENT_CAUSES.get(held)
         return {"value": f"m:{held}" if cause is None else Absent(cause_class=held, cause=cause)}
     if "some" in inputs:
@@ -150,6 +154,8 @@ def _segments(spans: str) -> object:
     """Return the recordings of `spans`, or an absence in place of the list (the module docstring)."""
     if spans == "content":
         return Absent(cause_class="content", cause=ABSENT_CAUSES["content"])
+    if spans == UNREADABLE:
+        return Absent(cause_class="content", cause=UNREADABLE)
     if spans.startswith(REVIEW):
         if not Path(spans.removeprefix(REVIEW)).exists():
             return Absent(cause_class="environment", cause="awaiting-review")
