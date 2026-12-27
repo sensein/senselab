@@ -1189,3 +1189,22 @@ shared a key and could be served each other's result. `audio@3` keeps its step o
 an exact type now misses the store, which costs a computation and never gives a wrong result.
 
 `code-versions@3` replaces the earlier format: it names the sources that every declaration has once.
+
+## Amendment 2026-12-27: `embedding-groups@1.0` as built (#972)
+
+This replaces the state "designed, not built" of the amendment of 2026-12-26 and adds to it.
+
+- **New fields:** `clustered`, how many embeddings were compared with one another (of more, a sample was, and the others
+  joined the groups found in it); `lowest_similarity`, per group the lowest cosine between two of its members, NaN for a
+  group of one; `may_be_one_count`, how many pairs of groups are at least `different_below` alike, of which `may_be_one`
+  lists the closest `max_pairs` (default 100).
+- **`band` must be given** while no space has a packaged value. The first packaged value makes it optional for every
+  space, so one without a value is then refused only in the worker.
+- **When a row is unsure:** because of a second group that has a label, or because it is nearer to a cluster that was left
+  out than to its own group. Counting every cluster left out was tried first: a few noisy turns then made most rows
+  unsure. The number of such clusters is reported and is not a sign of another person.
+- **Cosines and the band are held to 9 decimals,** so that a value at the end of the band is not under it by rounding.
+- **Two people are normally in one group, without a warning,** when the mean similarity between their recordings is above
+  `same_from`, however many recordings there are. Noisy recordings lower that mean and do not prevent the merge. No rule
+  that was compared avoids this. All of it was measured on made-up vectors; no real voice or face was.
+- The type is hashed exactly under `close`: its values have no comparison threshold.
