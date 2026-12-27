@@ -19,12 +19,14 @@ from senselab.text.tasks.conversation.contributions import (
     spoken_minutes,
 )
 from senselab.text.tasks.conversation.lexicon import Lexicon, is_cutoff, token_of
-from senselab.text.tasks.conversation.settings import DATA_SOURCES, SETTINGS, LexiconParams
+from senselab.text.tasks.conversation.settings import DATA_SOURCES, FILLERS, SETTINGS, LexiconParams, lexicon_notes
 
 WORKER_MODULE = "senselab.text.tasks.conversation.disfluencies"
 FILLED = "filled_pause_"
 REPETITION, CUTOFF, PROLONGATION = "repetition", "cutoff", "prolongation"
 NAN = float("nan")
+READS = (*FILLERS, "repetition_exempt")
+"""The lists of the lexicon that the task reads."""
 
 
 class DisfluenciesParams(LexiconParams):
@@ -78,8 +80,8 @@ class Disfluencies:
     the filled pauses by place in the turn and by what follows.
 
     Limits: the whole transcript is held in memory, so memory use grows with its length. The packaged word lists, of
-    filled pauses above all, are for English. A transcript carries no language, so one in another language is read with
-    them without a warning; the param `lexicon` replaces the lists.
+    filled pauses above all, are for English. A transcript that names no language is read as English, which the run
+    says; one in another language is refused until the param `lexicon` gives the lists.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}
@@ -286,4 +288,4 @@ def _work(inputs: Mapping[str, Any], params: DisfluenciesParams) -> dict[str, An
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"disfluencies", "by_speaker"}}` of wire forms per item, or its error."""
-    return series.run_items(items, params, DisfluenciesParams, _work)
+    return series.run_items(items, params, DisfluenciesParams, _work, lexicon_notes("text.disfluencies", *READS))

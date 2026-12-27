@@ -52,6 +52,10 @@ Work = Callable[[Mapping[str, Any], Any], Mapping[str, Any]]
 """One item's input values by port and the validated params, to its output values by port."""
 
 
+Notes = Callable[[Mapping[str, Any], Any], list[dict[str, Any]]]
+"""One item's input values by port and the validated params, to the notes that stand beside its outputs."""
+
+
 def host_backend(  # noqa: PLR0913 - keyword-only, one argument per declared field
     task: str,
     worker: str,
@@ -250,11 +254,16 @@ def _wired(value: object) -> object:
 
 
 def run_items(
-    items: list[dict[str, Any]], params: dict[str, Any], model: type[TaskParams], work: Work
+    items: list[dict[str, Any]],
+    params: dict[str, Any],
+    model: type[TaskParams],
+    work: Work,
+    notes: Notes = lambda _inputs, _params: [],
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {port: wire form}}` per item, or `{"error": exc}`, running `work` on each in turn.
 
     `work` finds the request's profile slice values, by resolved name, under `inputs[SLICES]` (`declared_slice`).
+    `notes` gives an item's notes, which stand beside its outputs, or raises before its work.
     """
     reserved = ("backend_params", SLICES)
     parsed = model.model_validate({k: v for k, v in without_fault(params).items() if k not in reserved})
@@ -266,7 +275,9 @@ def run_items(
             if item["id"] in faults.fail_items:
                 raise ContentFault(f"injected failure for item {item['id']}")
             given = {**item["inputs"], SLICES: slices}
-            results.append({"outputs": {port: _wired(v) for port, v in work(given, parsed).items()}})
+            said = notes(given, parsed)
+            outputs = {port: _wired(v) for port, v in work(given, parsed).items()}
+            results.append({"outputs": outputs, **({"notes": said} if said else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's error
             results.append({"error": exc})
     return results

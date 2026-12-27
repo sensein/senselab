@@ -364,4 +364,5 @@ def test_a_word_the_aligner_gives_no_length_is_left_with_no_span() -> None:
     [result] = qa.handle(State(Zero()), [fx.item("a", fx.tone(2.0), fx.segment("one to three"))], fx.PARAMS)
     [segment] = fx.read(result).segments
     assert [(w.text, w.span is None) for w in segment.children] == [("one", False), ("to", True), ("three", False)]
-    assert result["notes"][0]["message"].endswith(": to")
+    [left] = [n for n in result["notes"] if "message" in n]
+    assert left["message"].endswith(": to")

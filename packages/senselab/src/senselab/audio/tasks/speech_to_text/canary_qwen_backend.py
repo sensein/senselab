@@ -19,7 +19,7 @@ from senselab.audio.tasks.speech_to_text.canary_qwen import (
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     f"{__package__}.{name}": str(_HERE / f"{name}.py") for name in ("canary_qwen", "transcript_wire")
-} | {"senselab.item_faults": str(_HERE.parents[2] / "item_faults.py")}
+} | {f"senselab.{name}": str(_HERE.parents[2] / f"{name}.py") for name in ("item_faults", "languages")}
 
 
 class CanaryQwenParams(BackendParams):
@@ -31,7 +31,7 @@ class CanaryQwenParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="canary-qwen",
-    version="1",
+    version="2",
     stack="nemo",
     env=Env.isolated("nemo"),
     models=(MODEL_ID,),

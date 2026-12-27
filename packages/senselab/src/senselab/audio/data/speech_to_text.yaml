@@ -1,0 +1,4 @@
+# The defaults of the backends of `audio.speech_to_text`.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Least probability at which a language detected in 30 s of a recording counts.
+min_language_probability: 0.8

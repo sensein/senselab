@@ -315,6 +315,40 @@ def test_a_stereo_48_khz_soundtrack_is_masked_at_the_words_that_hold_a_digit() -
     assert numpy.array_equal(after[keep], before[keep])
 
 
+class _Placing(aligner_worker.StubModel):
+    """The stub aligner, keeping the languages it was asked to align in."""
+
+    def __init__(self) -> None:
+        self.languages: list[str] = []
+
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:
+        """Place `text` as the stub does."""
+        self.languages.append(language)
+        return super().align(samples, text, language)
+
+
+@pytest.mark.logic
+def test_the_language_the_asr_detects_is_the_one_the_words_are_aligned_in() -> None:
+    """No `language` in the run config: French speech is aligned as French, and only a mixed recording is refused."""
+    nodes = _nodes()
+    assert nodes["asr"].params["language"] is None and nodes["align"].params["language"] is None
+    audio = Audio.from_array(numpy.asarray(series.samples_of(_soundtrack()))[:1, ::3], 16000.0)
+    items = []
+    for name, code in (("a", "fr"), ("b", None), ("c", "de")):
+        pipe = asr_worker.StubPipeline()
+        pipe.detects = code or "fr"
+        state = asr_worker.State(pipe, 16000, 20_000_000)
+        transcript = _handle(asr_worker, state, {"audio": wire_form(audio, READER)}, nodes["asr"].params)["transcript"]
+        assert transcript["language"] == pipe.detects
+        held = transcript if code else {**transcript, "language": "und"}
+        items.append({"id": name, "inputs": {"audio": wire_form(audio, READER), "transcript": held}})
+    placing = _Placing()
+    results = aligner_worker.handle(State(placing), items, {**nodes["align"].params, "backend_params": {}})
+    assert set(placing.languages) == {"French", "German"}
+    assert [r["outputs"]["transcript"]["language"] if "outputs" in r else None for r in results] == ["fr", None, "de"]
+    assert "this recording's could not be told" in str(results[1]["error"])
+
+
 @pytest.mark.logic
 def test_a_pii_word_the_aligner_cannot_place_inside_its_segment_is_masked_over_the_asr_segment() -> None:
     """The ASR's first segment ends mid-word, so the aligner leaves its one word without a span; the mask covers it.

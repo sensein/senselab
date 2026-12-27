@@ -15,7 +15,7 @@ from senselab.labels.tasks import _table
 from senselab.signal.tasks import series
 from senselab.text.tasks.conversation.contributions import Word, read, rows_for, spans_of, words_of
 from senselab.text.tasks.conversation.lexicon import Lexicon, made_of, terminal_mark, tokens_of
-from senselab.text.tasks.conversation.settings import DATA_SOURCES, SETTINGS, LexiconParams
+from senselab.text.tasks.conversation.settings import DATA_SOURCES, SETTINGS, LexiconParams, lexicon_notes
 
 WORKER_MODULE = "senselab.text.tasks.conversation.turns"
 
@@ -69,8 +69,8 @@ class Turns:
     the seconds `speakers` gives them.
 
     Limits: the whole transcript is held in memory, so memory use grows with its length. The packaged `backchannel`
-    words are for English. A transcript carries no language, so one in another language is read with them without a
-    warning; the param `lexicon` replaces the lists.
+    words are for English. A transcript that names no language is read as English, which the run says; one in another
+    language is refused until the param `lexicon` gives the list.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}
@@ -307,6 +307,7 @@ def _work(inputs: Mapping[str, Any], params: TurnsParams) -> dict[str, Any]:
             segments=tuple(_segment(w, t, speakers.clock_id) for w, t in zip(said, turns, strict=True)),
             extent=transcript.extent,
             time_step_ns=transcript.time_step_ns,
+            language=transcript.language,
         ),
         "turns": turn_rows,
         "units": unit_rows,
@@ -316,4 +317,4 @@ def _work(inputs: Mapping[str, Any], params: TurnsParams) -> dict[str, Any]:
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"transcript", "turns", "units", "by_speaker"}}` per item, or its error."""
-    return series.run_items(items, params, TurnsParams, _work)
+    return series.run_items(items, params, TurnsParams, _work, lexicon_notes("text.turns", "backchannel"))

@@ -91,9 +91,10 @@ class DialogueActs:
     may have seen it in training, and its agreement may be too high. In a transcript without punctuation a whole turn is
     one utterance, and with `vllm` a turn too long for the served model's context makes its conversation fail with a
     content fault. The whole transcript is held in memory, so memory use grows with its length. The packaged word lists,
-    the rules and the sentence-final marks are for English. A transcript carries no language, so one in another language
-    is labeled with them without a warning; the param `lexicon` replaces the lists, not the rules. `vllm` runs on Linux
-    only, and a plan for another system is accepted and fails later.
+    the rules and the sentence-final marks are for English. A transcript that names no language is read as English,
+    which the run says. `rules` refuses one in another language, and `vllm` until the param `lexicon` gives the lists of
+    function words and filled pauses, by which it tells what a turn says most. `vllm` runs on Linux only, and a plan for
+    another system is accepted and fails later.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}
@@ -183,6 +184,10 @@ def labelled(inputs: Mapping[str, Any], params: DialogueActsParams, label: Label
     }
 
 
-def handle_with(label: Labeller, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"acts", "turn_acts", "turns", "by_speaker"}}` per item, or its error."""
-    return series.run_items(items, params, DialogueActsParams, lambda inputs, given: labelled(inputs, given, label))
+def handle_with(
+    label: Labeller, items: list[dict[str, Any]], params: dict[str, Any], notes: series.Notes
+) -> list[dict[str, Any]]:
+    """Return one `{"outputs": {"acts", "turn_acts", "turns", "by_speaker"}}` an item, and its `notes`, or its error."""
+    return series.run_items(
+        items, params, DialogueActsParams, lambda inputs, given: labelled(inputs, given, label), notes
+    )

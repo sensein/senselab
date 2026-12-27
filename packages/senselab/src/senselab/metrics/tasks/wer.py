@@ -12,6 +12,7 @@ from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Metric, Transcript
 from senselab_worker.faults import ContentFault
 
+from senselab.languages import ENGLISH, english_only, language_of
 from senselab.metrics.open_asr.normalizer import TABLES_FILE, EnglishTextNormalizer
 from senselab.metrics.tasks import _worker
 
@@ -21,7 +22,11 @@ _NORMALISER: Callable[[str], str] = EnglishTextNormalizer()  # type: ignore[no-u
 
 
 class WerParams(TaskParams):
-    """Params of `metrics.wer`: `normalise` is `open_asr` (the leaderboard's English normalizer) or `none`."""
+    """Params of `metrics.wer`: `normalise` is `open_asr` (the leaderboard's English normalizer) or `none`.
+
+    With `open_asr` a reference in another language is refused. One that names no language is read as English, which the
+    run says unless the hypothesis is in English.
+    """
 
     normalise: Literal["open_asr", "none"] = "open_asr"
 
@@ -97,6 +102,15 @@ def score(inputs: Mapping[str, Any], params: WerParams) -> Metric:
     )
 
 
+def _notes(inputs: Mapping[str, Any], params: WerParams) -> list[dict[str, Any]]:
+    """Return the notes on the normalizer: the reference says which language is scored, the hypothesis may be wrong."""
+    if params.normalise == "none":
+        return []
+    said, heard = (language_of(inputs[port]) for port in ("reference", "hypothesis"))
+    known = said or (heard if heard == ENGLISH else None)
+    return english_only("metrics.wer", known, "the normalizer `open_asr`", 'use `normalise="none"`')
+
+
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `metric@2.0` wire form per item, or its fault."""
-    return _worker.serve(state, items, params, WerParams, score)
+    return _worker.serve(state, items, params, WerParams, score, _notes)

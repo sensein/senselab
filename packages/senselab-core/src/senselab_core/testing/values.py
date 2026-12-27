@@ -875,6 +875,7 @@ def _register_text_and_scoring_samples(span: Span) -> None:
                 extent=span,
                 time_step_ns=_STEP_NS,
             ),
+            Transcript(segments=[], language="fr"),
             Transcript(segments=[]),
         ],
         invalid_updates=[

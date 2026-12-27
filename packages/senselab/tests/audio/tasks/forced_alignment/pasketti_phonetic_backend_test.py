@@ -540,7 +540,7 @@ def test_a_word_whose_phones_run_from_the_context_into_the_segment_has_no_span_b
     assert whole.text == "æ" and whole.span is not None
     assert (whole.span.start_ns, whole.span.end_ns) == (1_400_000_000, 1_420_000_000)
     assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (1_000_000_000, 2_000_000_000)
-    assert [n["segment"] for n in result["notes"]] == [0]
+    assert [n["segment"] for n in result["notes"] if "segment" in n] == [0]
 
 
 @pytest.mark.logic

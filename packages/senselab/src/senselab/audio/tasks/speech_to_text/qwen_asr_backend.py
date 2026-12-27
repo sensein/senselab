@@ -18,6 +18,7 @@ _WORKER_SOURCES = {
     "senselab.audio.tasks.forced_alignment.common": str(_ALIGN / "common.py"),
     "senselab.audio.tasks.forced_alignment.qwen_aligner": str(_ALIGN / "qwen_aligner.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
+    "senselab.languages": str(_HERE.parents[2] / "languages.py"),
 }
 
 
@@ -30,7 +31,7 @@ class QwenAsrParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="qwen-asr",
-    version="4",
+    version="5",
     models=(MODEL_ID, PASKETTI_WORD),
     companions=(
         Companion(
