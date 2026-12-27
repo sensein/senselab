@@ -97,7 +97,7 @@ def _listed(
         where = [given]
     files = sorted({Path(os.path.abspath(Path(p).expanduser())) for p in where})
     if missing := [str(p) for p in files if not p.is_file()]:
-        raise FileNotFoundError(f"no such file: {', '.join(missing)}; a list holds files, not folders")
+        raise FileNotFoundError(f"not found: {', '.join(missing)}. Give a folder, a pattern or a list of files")
     return Path(os.path.commonpath([p.parent for p in files])) if files else Path.cwd(), files
 
 
@@ -139,6 +139,8 @@ def file_dataset(where: str | Path | Iterable[str | Path], *, kind: Kind = "audi
         raise ValueError(f"kind is {' or '.join(map(repr, SUFFIXES))}, not {kind!r}")
     ignored: dict[IgnoredReason, list[str]] = {}
     root, files = _listed(where, ignored)
+    if not files and not ignored:
+        raise NoRecordings(f"no files in {root} for {where}")
     records = []
     for path in files:
         relative = path.relative_to(root).as_posix()

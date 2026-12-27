@@ -123,7 +123,8 @@ def test_a_folder_without_a_recording_is_refused(tmp_path: Path, names: list[str
     with pytest.raises(NoRecordings) as refused:
         file_dataset(tmp_path)
     said = str(refused.value)
-    assert str(tmp_path) in said and (".mp4 2, .txt 1" in said and "kind='video'" in said if names else "of 0" in said)
+    expected = [".mp4 2, .txt 1", "kind='video'"] if names else ["no files"]
+    assert all(part in said for part in [str(tmp_path), *expected])
 
 
 def test_what_is_not_there_is_refused(tmp_path: Path) -> None:
