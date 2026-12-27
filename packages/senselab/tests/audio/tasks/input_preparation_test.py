@@ -7,33 +7,74 @@ import pytest
 
 import senselab
 
-TASKS = Path(senselab.__file__).parent / "audio" / "tasks"
-PREPARES = ("FeatureExtractor", "Processor", "pipeline")
-"""What prepares the input as the checkpoint's `preprocessor_config.json` says, by the end of its name."""
+AUDIO = Path(senselab.__file__).parent / "audio"
+PREPARERS = ("FeatureExtractor", "Processor")
+"""The classes that prepare the input as the checkpoint's `preprocessor_config.json` says, by the end of their name."""
+WITHOUT = {"tasks/speech_to_text/crisperwhisper.py"}
+"""Files that import `transformers` and load no model with it: this one reads a helper of a library that does."""
 
 
-def _imported(source: str) -> set[str]:
-    """Return the names `source` imports from `transformers` itself."""
-    nodes = (n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom) and n.module == "transformers")
-    return {alias.name for n in nodes for alias in n.names}
+def _uses_transformers(tree: ast.Module) -> bool:
+    modules = [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level == 0]
+    modules += [a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names]
+    return any(m.split(".")[0] == "transformers" for m in modules)
+
+
+def _name(node: ast.expr) -> str:
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def _applies_a_preparer(tree: ast.Module) -> bool:
+    """Say whether a `pipeline` is made, or a preparer is loaded and something is called with the `sampling_rate`."""
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    loaded = any(
+        isinstance(n.func, ast.Attribute)
+        and n.func.attr == "from_pretrained"
+        and _name(n.func.value).endswith(PREPARERS)
+        for n in calls
+    )
+    applied = any(k.arg == "sampling_rate" for n in calls for k in n.keywords)
+    return any(_name(n.func) == "pipeline" for n in calls) or (loaded and applied)
 
 
 def _unprepared(source: str) -> bool:
-    names = _imported(source)
-    loads = any(n.startswith("AutoModel") or "For" in n for n in names)
-    return loads and not any(n.endswith(PREPARES) for n in names)
+    tree = ast.parse(source)
+    return _uses_transformers(tree) and not _applies_a_preparer(tree)
 
 
 @pytest.mark.logic
-def test_every_worker_that_loads_an_audio_model_loads_its_extractor() -> None:
+def test_every_audio_file_that_uses_transformers_applies_an_extractor() -> None:
     """The settings of a checkpoint, such as the scaling of a recording, are applied by its own extractor."""
-    sources = {p: p.read_text("utf-8") for p in sorted(TASKS.rglob("*.py"))}
-    assert sum(bool(_imported(s)) for s in sources.values()) >= 4
-    assert [str(p.relative_to(TASKS)) for p, s in sources.items() if _unprepared(s)] == []
+    found = {p.relative_to(AUDIO).as_posix() for p in AUDIO.rglob("*.py") if _unprepared(p.read_text("utf-8"))}
+    assert found == WITHOUT
 
 
 @pytest.mark.logic
-def test_a_worker_that_feeds_a_model_itself_is_found() -> None:
-    """Positive control: a model without an extractor."""
-    assert _unprepared("from transformers import Wav2Vec2ForCTC")
-    assert not _unprepared("from transformers import Wav2Vec2FeatureExtractor, Wav2Vec2ForCTC")
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from transformers import Wav2Vec2ForCTC",
+        "from transformers import Wav2Vec2Model",
+        "from transformers.models.whisper import WhisperModel",
+        "import transformers",
+        "from transformers import AutoProcessor, WhisperModel\np = AutoProcessor.from_pretrained('x')",
+        "from transformers import AutoFeatureExtractor as E, AutoModel\nAutoModel.from_pretrained('x')(samples)",
+    ],
+)
+def test_a_file_that_feeds_a_model_itself_is_found(source: str) -> None:
+    """Positive control: no extractor, or one that is loaded and not applied."""
+    assert _unprepared(source)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from transformers import AutoProcessor\np = AutoProcessor.from_pretrained('x')\np(x, sampling_rate=16000)",
+        "from transformers import pipeline\npipeline('asr')(samples)",
+        "from senselab.audio.tasks.embeddings.transformers import load",
+    ],
+)
+def test_a_file_that_applies_one_is_not(source: str) -> None:
+    """Negative control: an extractor that is called, a pipeline, and a module of ours named like the library."""
+    assert not _unprepared(source)

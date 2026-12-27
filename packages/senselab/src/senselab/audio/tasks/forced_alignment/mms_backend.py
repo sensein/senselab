@@ -14,4 +14,7 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     **{**TRANSFORMERS_HOST, "name": "mms", "version": "5"},
 )
 class Mms:
-    """MMS-1B-All CTC alignment of each segment's words, a frame a character; not for commercial use (CC-BY-NC-4.0)."""
+    """MMS-1B-All CTC alignment of each segment's words, a frame a character; not for commercial use (CC-BY-NC-4.0).
+
+    Words after a pause can be placed before it, with a confidence near 0; one segment per sentence helps.
+    """

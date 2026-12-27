@@ -166,6 +166,23 @@ def test_the_adapter_of_each_items_language_is_selected() -> None:
     assert set(MMS.supports["language"]) == {None, *mms.LANGUAGES} and "ja" not in mms.LANGUAGES
 
 
+ADAPTERS_AT = "3d33597edbdaaba14a8e858e2c8caa76e3cec0cd"
+ADAPTERS = frozenset(
+    """
+    ara cat ces dan deu ell eng fas fin fra heb hin hun ita kor mal nld nno nob pol por rus spa tel tur ukr
+    urd-script_arabic vie
+    """.split()
+)
+"""The adapters of the languages, as read from the model's `vocab.json` at `ADAPTERS_AT`."""
+
+
+@pytest.mark.logic
+def test_every_language_names_an_adapter_the_pinned_model_has() -> None:
+    """A name the model lacks fails every recording in its language; another pin means reading the names again."""
+    assert CATALOGUE.entry(mms.MODEL_ID).revision == ADAPTERS_AT
+    assert set(mms.LANGUAGES.values()) == ADAPTERS
+
+
 @pytest.mark.logic
 def test_every_language_has_an_adapter_of_its_own() -> None:
     """Two languages share no adapter, and each is named by a three-letter code, with a script where it has several."""
