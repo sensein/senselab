@@ -2,7 +2,7 @@
 
 The budget is read from the git index: no tracked file under ``packages/`` exceeds the per-file limit, the data
 files (every file that is not ``.py``, ``.pyi`` or ``.ipynb``) stay within the total, and no tracked entry is a
-symlink or submodule. The two limits are in ``scripts/data/fixture_budget.yaml``.
+symlink or submodule. The two limits and the exempt paths are in ``scripts/data/fixture_budget.yaml``.
 
 Usage::
 
@@ -21,7 +21,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 BUDGET = Path(__file__).resolve().parent / "data" / "fixture_budget.yaml"
-BUDGET_FORMAT = "fixture-budget@2.0"
+BUDGET_FORMAT = "fixture-budget@3.0"
 BUDGETED = "packages/"
 CODE_SUFFIXES = (".py", ".pyi", ".ipynb")
 REGULAR_MODES = frozenset({"100644", "100755"})
@@ -44,16 +44,16 @@ def load_budget(path: Path = BUDGET) -> dict[str, int]:
     return limits
 
 
-def load_exempt_prefix(path: Path = BUDGET) -> str:
-    """Return the path prefix whose files the budget does not count; an empty one is refused."""
-    value = yaml.safe_load(path.read_text()).get("exempt_prefix")
-    if not isinstance(value, str) or not value:
-        raise ValueError(f"{path}: exempt_prefix needs a path prefix")
-    return value
+def load_exempt(path: Path = BUDGET) -> tuple[str, ...]:
+    """Return the paths the budget does not count, a folder ending in ``/``; an empty list or entry is refused."""
+    value = yaml.safe_load(path.read_text()).get("exempt")
+    if not isinstance(value, list) or not value or not all(isinstance(entry, str) and entry for entry in value):
+        raise ValueError(f"{path}: exempt needs a list of paths, none of them empty")
+    return tuple(value)
 
 
 _LIMITS = load_budget()
-EXEMPT_PREFIX = load_exempt_prefix()
+EXEMPT = load_exempt()
 FILE_MAX_BYTES = _LIMITS["file_max_bytes"]
 DATA_TOTAL_MAX_BYTES = _LIMITS["data_total_max_bytes"]
 
@@ -84,6 +84,11 @@ def indexed_objects(root: Path) -> list[TrackedObject]:
     return [TrackedObject(path, mode, by_oid.get(oid, 0)) for path, mode, oid in rows]
 
 
+def is_exempt(path: str) -> bool:
+    """Whether ``path`` is an exempt file, or lies in an exempt folder."""
+    return any(path.startswith(entry) if entry.endswith("/") else path == entry for entry in EXEMPT)
+
+
 def check(objects: Sequence[TrackedObject]) -> list[str]:
     """Return one message per violation among ``objects``."""
     out: list[str] = []
@@ -95,7 +100,7 @@ def check(objects: Sequence[TrackedObject]) -> list[str]:
             out.append(f"{o.path}: tracked submodule; pull its data through a manifest")
         elif o.mode not in REGULAR_MODES:
             out.append(f"{o.path}: tracked object of mode {o.mode}; only regular files may be committed")
-        elif o.path.startswith(BUDGETED) and not o.path.startswith(EXEMPT_PREFIX):
+        elif o.path.startswith(BUDGETED) and not is_exempt(o.path):
             if o.size > FILE_MAX_BYTES:
                 out.append(f"{o.path}: {o.size} bytes exceeds the {FILE_MAX_BYTES} byte per-file limit; {_FIX}")
             if not o.path.endswith(CODE_SUFFIXES):

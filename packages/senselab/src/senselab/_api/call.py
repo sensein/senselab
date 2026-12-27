@@ -1,8 +1,10 @@
 """The base of every generated task class and the error envelope; a configured task runs on a warm pool (`call`)."""
 
-from collections.abc import Iterable, Mapping
+import functools
+import inspect
+from collections.abc import Callable, Iterable, Mapping
 from os import PathLike
-from typing import Any, ClassVar, NoReturn, Self
+from typing import Any, ClassVar, NoReturn, ParamSpec, Self
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
@@ -155,6 +157,31 @@ def reraise(error: Exception) -> NoReturn:
     if envelope is None:
         raise error
     raise envelope from error
+
+
+Given = ParamSpec("Given")
+
+
+def with_example(task: str) -> Callable[[Callable[Given, Result]], Callable[Given, Result]]:
+    """Return a decorator of `task`'s function: its `TypeError` for arguments that do not fit ends with an example.
+
+    The example is the one of the task's `About`.
+    """
+
+    def decorate(function: Callable[Given, Result]) -> Callable[Given, Result]:
+        @functools.wraps(function)
+        def call(*args: Given.args, **kwargs: Given.kwargs) -> Result:
+            try:
+                inspect.signature(function).bind(*args, **kwargs)
+            except TypeError as error:
+                from senselab._api.information import ABOUT  # noqa: PLC0415 - only an error needs the texts
+
+                raise TypeError(f"{task}(): {error}. For example:\n\n{ABOUT[task].example}") from None
+            return function(*args, **kwargs)
+
+        return call
+
+    return decorate
 
 
 def callable_names(spec: TaskSpec) -> tuple[str, str]:

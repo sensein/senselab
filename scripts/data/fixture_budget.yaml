@@ -1,9 +1,13 @@
-format: fixture-budget@2.0
+format: fixture-budget@3.0
 # The data-policy budget for files tracked under packages/; scripts/check_fixture_budget.py reads it.
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
 # Bytes per tracked file.
 file_max_bytes: 256000
 # Bytes in total over the data files (every file that is not .py, .pyi or .ipynb).
 data_total_max_bytes: 2000000
-# Files under this prefix count against neither limit.
-exempt_prefix: packages/senselab/src/senselab/data/env_locks/
+# Paths that count against neither limit: a folder ends in a slash, any other entry is that one file.
+exempt:
+# The generated env locks.
+- packages/senselab/src/senselab/data/env_locks/
+# The generated code-version record.
+- packages/senselab/src/senselab/data/code_versions.json
