@@ -2674,7 +2674,8 @@ spare. A list of floats for each row takes 4.1 times.
 `orcd_ffmpeg_links` links FFmpeg's libraries of `FFMPEG_LIB` and what they need, not the folder itself. A conda folder also has a
 libstdc++ newer than the system's. First in `LD_LIBRARY_PATH`, it hid that `pyfeat` did not start on a CPU node: on Rocky Linux 8.10 the
 old env's `torchcodec` loaded with the whole folder, and failed without it and with the links. 1.x's `torchcodec` 0.11.1 reads an audio
-file with the links and fails without them; the samples are the same with the links and with the folder. A library that `ldd` does not
+file with the links and fails without them; the samples are the same with the links and with the folder. `step-parity.sh`
+passed with the links on a CPU (job 34809535: embeddings, and 16 to 8 kHz). A library that `ldd` does not
 find ends the step at once, since 1.x would only fail later. Folders below `FFMPEG_LIB` are not read: conda's Python has other FFmpeg
 copies there, in the wheels of `av` and others.
 
