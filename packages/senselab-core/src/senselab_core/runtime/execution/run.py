@@ -17,9 +17,9 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps
 
@@ -28,13 +28,15 @@ from senselab_core.kernel.dataset_profile import keyed_value
 from senselab_core.kernel.declare import list_item
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, slice_identity
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.signals import StaleSource
+from senselab_core.kernel.signals import Recording, RegularGroup, StaleSource
 from senselab_core.runtime import locks
-from senselab_core.runtime.call import InputUnreadable, bind_input, bind_shared
+from senselab_core.runtime.call import InputUnreadable, bind_input, bind_shared, input_binding
 from senselab_core.runtime.clock import Clock, SystemClock
+from senselab_core.runtime.cut_files import cut
 from senselab_core.runtime.execution.events import (
     Event,
     EventLog,
@@ -332,6 +334,53 @@ def recorded_sources(placed: Plan) -> tuple[Sequence[Mapping[str, object]], Mapp
     return placed.sources["rows"], placed.sources["shared"]
 
 
+NAMED_CUT = 3
+"""How many cut files the warning of a run names; `Run.cut_inputs` gives every one."""
+
+
+class CutInput(NamedTuple):
+    """An input whose file ends before its header says it does: what is computed from it is of the part that is there.
+
+    `record` is None for an input given to every record; `stated` and `held` are in bytes.
+    """
+
+    record: str | None
+    port: str
+    stated: int
+    held: int
+
+
+def cut_inputs(placed: Plan) -> list[CutInput]:
+    """Return each input of `placed` read from a file that is cut (`cut_files.cut`), in the order of the records.
+
+    An opened recording or video is seen only in the process that planned the run.
+    """
+    if "rows" not in placed.sources:
+        return []
+    types = port_types(placed)
+    given = [(r.id, s) for r, s in zip(placed.manifest.rows, placed.sources["rows"], strict=True)]
+    found = []
+    for record, sources in [*given, (None, placed.sources["shared"])]:
+        for port, source in sources.items():
+            for path in _files(source, types[port], placed.live):
+                if ends := cut(path):
+                    found.append(CutInput(record, port, *ends))
+    return found
+
+
+def _files(source: object, kind: str, live: Mapping[InputIdentity, object]) -> Iterator[str | os.PathLike[str]]:
+    """Yield the files the input `source` of a port of type `kind` is read from, each member's of a list."""
+    held = _memory(source)
+    value, kind = source if held is None else live.get(held), list_item(kind) or kind
+    for member in value if isinstance(value, list) else [value]:
+        if isinstance(member, Recording):
+            yield from (g.source for g in member.groups.values() if isinstance(g, RegularGroup) and g.source)
+        elif isinstance(member, Video):
+            yield member.source
+        elif isinstance(member, str) and input_binding(kind) == "path":
+            yield member
+
+
 def bind_sources(placed: Plan) -> dict[InputIdentity, object]:
     """Return the value of each input identity of `placed`, bound from its sources and its live values.
 
@@ -430,11 +479,17 @@ class Run:
         self._profile = profile if profile is not None else ExecutionProfile.packaged()
         self._pool = self._profile.pool
         self._thread: threading.Thread | None = None
+        self._cut: list[CutInput] | None = None
         self.epoch: int | None = None
         self.attempt: str | None = None
         self._ended = threading.Event()
         self._cancel = threading.Event()
         self._error: BaseException | None = None
+
+    @property
+    def cut_inputs(self) -> list[CutInput]:
+        """The inputs whose file was cut, as the run found them; read again for a run opened over a directory."""
+        return cut_inputs(self.plan) if self._cut is None else self._cut
 
     @property
     def plan(self) -> Plan:
@@ -559,6 +614,23 @@ class Run:
     def held(self) -> bool:
         """Whether the run started here ended because its pool held its jobs (`QueueHeld`)."""
         return isinstance(self._error, QueueHeld)
+
+    def note_cut(self, placed: Plan) -> None:
+        """Hold the cut files `placed` reads (`cut_inputs`) and log one warning for them, naming the first ones."""
+        self._cut = cut_inputs(placed)
+        if not self._cut:
+            return
+        named = "; ".join(
+            f"input {c.port!r}{'' if c.record is None else f' of record {c.record!r}'} states {c.stated:,} bytes and"
+            f" holds {c.held:,}"
+            for c in self._cut[:NAMED_CUT]
+        )
+        logger.warning(
+            "input files that end before their header says they do: %d; results are for the part that is there: %s%s",
+            len(self._cut),
+            named,
+            "" if len(self._cut) <= NAMED_CUT else "; the rest is in `results.cut_inputs`",
+        )
 
     def launch(self, thread: threading.Thread) -> None:
         """Start `thread`, the run's body, and hold it for `wait`."""
@@ -991,6 +1063,7 @@ def start(
     runner = PydraRunner(profile=profile, work_dir=run_dir / PYDRA_DIR)
     run = Run(run_dir, store=store, profile=profile)
     run.attempt = attempt
+    run.note_cut(placed)
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
     log = EventLog(run_dir, attempt, ordinal)

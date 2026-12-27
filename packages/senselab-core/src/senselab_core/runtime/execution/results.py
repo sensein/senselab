@@ -37,7 +37,7 @@ from senselab_core.runtime.planner import Plan
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
     from senselab_core.runtime.execution.portable import StoredContexts
-    from senselab_core.runtime.execution.run import Run
+    from senselab_core.runtime.execution.run import CutInput, Run
     from senselab_core.runtime.execution.run_lineage import RunLineage
 
 
@@ -212,6 +212,11 @@ class ResultSet:
             if gone.cause_class == "environment"
         ]
         return [*failed, *without, *self._once_failed]
+
+    @property
+    def cut_inputs(self) -> "list[CutInput]":
+        """The inputs whose file ends before its header says it does, by record: the run read the part that is there."""
+        return [] if self.run is None else self.run.cut_inputs
 
     def outputs(self, port: str) -> dict[str, object]:
         """Return output `port` of each record by its id, or of each group by its key value, as `port` runs.
