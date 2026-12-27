@@ -1166,3 +1166,17 @@ The value also holds `space`, `same_from`, `different_below` and `may_be_one` (`
 - The value holds the space and the bands it was made with, since a similarity cannot be read without them, and the pairs
   of groups that may be one. Counts are derived from the rows. It holds no vectors.
 - Labels are local to the call (ADR-007, amendment of this date).
+
+## Amendment 2026-12-26: one `env-record@1.0` per build (#981)
+
+An env record is at `<root>/<name>[-<tag>]-<id>.json`, one for each build, beside the build's directory `<name>[-<tag>]-<id>`.
+Before, `<name>[-<tag>].json` held the current build only, so two unlike hosts that shared a root replaced each other's.
+The fields and the format tag are unchanged; records under the old name are not read, so each env is built once more.
+This replaces the file name given in the amendment of 2026-11-01 and in the lists of stored formats.
+
+- **Which build is used:** the newest record of the lock and torch index whose directory is there and, when the workers run on
+  this host, whose interpreter runs. Only a missing, not executable or wrong-format interpreter, or one that ends with an
+  error, counts as not running; no answer in time or a passing error means that it is not known, and the build is used.
+- **On a cluster nothing is tried,** since the coordinator is not the node that runs the worker. Local and cluster runs need
+  `env_roots` of their own until a node chooses for itself (#984).
+- **Identity is unchanged:** the context holds the env's lock and wheel set, not the build, so stored results stay served.
