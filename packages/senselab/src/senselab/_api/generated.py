@@ -6782,7 +6782,7 @@ class video:
     ) -> Result:
         """Run `video.FaceEmbeddings` on the inputs: exactly `video.FaceEmbeddings(model, **params)(...)`.
 
-        Find the faces in each tile of a video, frame by frame, and give for each a vector that tells people apart.
+        Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell people apart.
         """
         return _video_FaceEmbeddings(
             model,

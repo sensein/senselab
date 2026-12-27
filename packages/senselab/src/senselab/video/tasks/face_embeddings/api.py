@@ -15,20 +15,20 @@ from senselab.video.params import FaceEmbeddingsParams
     same_rows=("faces", "embeddings"),
 )
 class FaceEmbeddings:
-    """Find the faces in each tile of a video, frame by frame, and give for each a vector that tells people apart.
+    """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell people apart.
 
-    Two vectors of one person's face are more alike than two of different people, by the cosine of their angle. So the
-    result can show which faces in a recording, or in several, are the same person's. It can also find a person again
-    who did not agree to it: treat `embeddings` as you treat the video, not as anonymous numbers. This task compares and
-    names nobody.
+    The model is made so that two vectors of one person's face are more alike, by the cosine of their angle, than those
+    of two different people. So the result can show which faces in a recording, or in several, are the same person's,
+    though whether it does was not tested here. It can also find a person again who did not agree to it: treat
+    `embeddings` as you treat the video, not as anonymous numbers. This task compares and names nobody.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
     without a box being the whole frame. `faces` has a row per face, tile and analyzed frame, labeled by the tile, from
     the frame's time to the next one's, and `embeddings` has the same rows in the same order. The frames looked at are
     the first at or after each instant of the rate `fps`, 2 frames a second when none is given, or every frame of a
     slower video. A tile in which no face is found is one row with `face_present` 0, its measures missing (NaN), and no
-    embedding, for the cause `no-face`. A face too small to be turned upright has its row but no embedding
-    (`too-small`).
+    embedding, for the cause `no-face`. A face so small that its points lie within one pixel has its row but no
+    embedding (`too-small`), and so has one for which the model gives no usable numbers (`invalid-vector`).
 
     The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face`, the rank of this one by
     the area of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
@@ -54,8 +54,13 @@ class FaceEmbeddings:
     pictures of that width, faces from 30 pixels high were found, or from 22 in an upright one, and none of 10 or 20. A
     close face, higher than the backend's `close_height` (480), is taken from the copy, as the detector misses such
     faces or makes their box too low. When a face comes closer, its box and vector change a little more at that height
-    than elsewhere. These numbers rest on one person, seen from the front, whose picture was enlarged
-    for all faces above 115 pixels.
+    than elsewhere. These numbers rest on one person, seen from the front, whose picture was enlarged for all faces
+    above 115 pixels.
+
+    Limit: two rare errors with close faces. When a face in front of a close one is higher than about half of a wrong
+    box that the detector gives the close one in the large picture, that box can stand in its place. And a face in front
+    that is higher than `close_height` and found in the large picture only is left out, without a sign. A row whose
+    `face_height_px` is well above 480 is normally a box of the large picture that the copy did not confirm: look at it.
 
     Limit: how often two people are taken for one, or one for two, was not tested here. Nothing is known for children,
     or for relatives, whose faces are alike: do not take two vectors close to each other for proof of one person.

@@ -533,11 +533,11 @@ ABOUT: dict[str, About] = {
                 columns={"sface": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
             ),
             "embeddings": Output(
-                measures="A vector for each row of `faces`, in the same order, that tells people apart: those of one "
-                "person's face are more alike than those of two.",
+                measures="A vector for each row of `faces`, in the same order, made to tell people apart: those of one "
+                "person's face should be more alike than those of two. Whether they are was not tested here.",
                 units="128 numbers of length 1, without a unit; compare two by their cosine.",
-                resolution="The rows of `faces`. A row without a face, or with one too small to be read, has none, and "
-                "says why.",
+                resolution="The rows of `faces`. A row without a face (`no-face`), with one too small to be read "
+                "(`too-small`), or for which the model gave no usable numbers (`invalid-vector`) has none.",
             ),
         },
         use="Seeing which faces of a recording, or of several, are the same person's, such as how long each person is "
@@ -554,6 +554,9 @@ ABOUT: dict[str, About] = {
             "Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960 wide, from "
             "22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are found in a smaller copy "
             "of the tile. The numbers rest on one person, from the front, enlarged for all faces above 115 pixels.",
+            "Two errors with close faces are rare: a wrong box can stand in the place of a face in front of a close "
+            "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
+            "`face_height_px` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
             "A face on a poster, a screen or a photograph in the room is a face.",
             "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
             "go by the longer side, so theirs can be another face.",

@@ -100,6 +100,33 @@ def test_two_faces_in_one_tile_are_two_rows_with_their_own_vectors() -> None:
     assert embeddings.missing == (None,) * 5 and embeddings.space == SPACE
 
 
+def _own_rows(result: dict[str, Any], side: int) -> list[tuple[str, int, list[int]]]:
+    """The tile, the frame and the size in pixels of each face, once its vector is the one `_Model` makes of it."""
+    faces, embeddings = _outputs(result)
+    sizes = numpy.array([_column(faces, "face_width"), _column(faces, "face_height")]).T * side
+    shown = numpy.array(_column(faces, "face_present")) == 1
+    assert [m is None for m in embeddings.missing] == shown.tolist()
+    lengths = numpy.linalg.norm(sizes[shown], axis=1, keepdims=True)
+    numpy.testing.assert_allclose(embeddings.vectors[shown][:, :2], sizes[shown] / lengths, rtol=1e-6)
+    return [
+        (str(label), int(start) // STEP, size.round().astype(int).tolist() if there else [])
+        for label, start, size, there in zip(faces.label, faces.start_ns, sizes, shown, strict=True)
+    ]
+
+
+@logic
+def test_every_vector_is_on_the_row_of_its_face() -> None:
+    """In a batch of two videos, each with two tiles, one on screen from the second frame on, the other until it."""
+    rows = [("T1", (STEP, 3 * STEP), (8, 0, 8, 8)), ("T0", (0, 2 * STEP), (0, 0, 8, 8))]
+    a, b, c, d, e, f, g = (_face(0, 0, *size) for size in ((1, 7), (4, 7), (3, 7), (6, 7), (7, 5), (7, 4), (7, 2)))
+    model = _Model([a], [b, c], [d], [], [e], [], [c, f], [g])
+    first, second = (_own_rows(result, 8) for result in _run([_item(n, rows) for n in ("one", "two")], model))
+    assert [size for *_, size in first] == [[1, 7], [4, 7], [3, 7], [6, 7], []]
+    assert [size for *_, size in second] == [[7, 5], [], [7, 4], [3, 7], [7, 2]]
+    for found in (first, second):
+        assert sorted({(tile, at) for tile, at, _ in found}) == [("T0", 0), ("T0", 1), ("T1", 1), ("T1", 2)]
+
+
 @logic
 def test_a_tile_without_a_face_keeps_its_row_and_says_so() -> None:
     """The row has no measures and no vector, between rows that have them."""
@@ -112,11 +139,14 @@ def test_a_tile_without_a_face_keeps_its_row_and_says_so() -> None:
 
 @logic
 @pytest.mark.parametrize("value", [0.0, numpy.nan])
-def test_a_face_that_cannot_be_embedded_keeps_its_measures(value: float) -> None:
-    """Points on one spot give no picture to embed: the model's answer, all zeros or no numbers, is no embedding."""
-    model = _Model([_face(2, 2, 1, 1)], [], [], vector=numpy.full(worker.SIZE, value, numpy.float32))
+@pytest.mark.parametrize(("spread", "cause"), [(0.0, "too-small"), (0.9, "too-small"), (3.0, "invalid-vector")])
+def test_a_face_that_cannot_be_embedded_keeps_its_measures(value: float, spread: float, cause: str) -> None:
+    """The model's answer, all zeros or no numbers, is no embedding; only points in one pixel make it `too-small`."""
+    face = _face(2, 2, 8, 8)
+    face.placed[4] += spread
+    model = _Model([face], [], [], vector=numpy.full(worker.SIZE, value, numpy.float32))
     faces, embeddings = _outputs(_run([_item("tiny", [ONE])], model)[0])
-    assert _column(faces, "face_present")[0] == 1 and embeddings.missing[0] == "too-small"
+    assert _column(faces, "face_present")[0] == 1 and embeddings.missing[0] == cause
 
 
 @logic

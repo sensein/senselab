@@ -2391,7 +2391,7 @@ Inherited from 1.x's face identity pass and unfitted.
 ### tile_width
 
 960. 1.x read the whole frame at 960 pixels, not each tile; here the widest tile has that width, so that one tile over the
-whole frame is read as in 1.x. Measured on a CPU node (jobs 34834438 and 34836531) on NASA's portrait `astronaut.png`:
+whole frame is read as in 1.x. Measured on a CPU node on NASA's portrait `astronaut.png`:
 one person, from the front, whose face is about 115 pixels high and was enlarged or reduced to the height drawn. Each
 cell has the detector's score, the height of the box as a share of the drawn one, and the cosine with the same face at
 160 (square) or 200 (upright) pixels and `tile_width` 960; one search, without `close_height`.
@@ -2455,7 +2455,7 @@ can be of one face, so in a tile with many people some can be missed.
 the box is right up to 640 in the square picture and 540 in the upright one. It rests on one portrait. A tile that is not
 higher cannot hold such a face, and is read once.
 
-When the face comes closer (job 34838448, heights of 400 to 560 in steps of 8 in the square picture), the step from the
+When the face comes closer (heights of 400 to 560 in steps of 8 in the square picture), the step from the
 tile to the copy is the largest: from one height to the next the cosine is 0.923 across it and at least 0.955 elsewhere,
 and the height of the box moves by 3.7 % of the drawn one against at most 3.1 %.
 
@@ -2467,7 +2467,7 @@ and the height of the box moves by 3.7 % of the drawn one against at most 3.1 %.
 ### close_share
 
 0.5, more than half of the box, as "lies mostly inside" says; not fitted. The detector can give a close face a second box
-that is too low, and `face_overlap` alone does not see that the two are one face. In the upright picture (job 34838448):
+that is too low, and `face_overlap` alone does not see that the two are one face. In the upright picture:
 
 | Drawn | Box in the tile | Box from the copy | Intersection over union |
 |---|---|---|---|
@@ -3844,7 +3844,8 @@ A row of `EmbeddingRows` without an embedding has one of the `content` causes, s
 value or one row is missing. A cause of `environment` is refused there: the matrix is stored and reused, and such an absence
 never is. Two causes are new. `no-face`: the picture was read and holds no face. `too-small`: what was found has too few
 pixels for the model. A picture that could not be read is `unreadable`, and a turn under the model's shortest input
-`too-short`, which were there.
+`too-short`, which were there. `invalid-vector`: the model gave a vector without a length or with a component that is no
+number, though what was found was not too small.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/comparison.yaml (rows of embeddings)
 

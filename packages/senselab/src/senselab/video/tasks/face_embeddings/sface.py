@@ -40,7 +40,7 @@ COLUMNS = {
 }
 """The columns of `faces` and their units."""
 OUTPUTS = ("faces", "embeddings")
-NO_FACE, TOO_SMALL = "no-face", "too-small"
+NO_FACE, TOO_SMALL, INVALID = "no-face", "too-small", "invalid-vector"
 """Why a row has no embedding."""
 _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
 
@@ -186,6 +186,13 @@ def unit(vector: numpy.ndarray) -> numpy.ndarray | None:
     return vector / length if numpy.isfinite(length) and length > 0 else None
 
 
+def _cause(face: Face) -> str:
+    """Return why the model gave no vector for `face`: `TOO_SMALL` when its five points lie within one pixel."""
+    points = face.placed[len(_BOX) :].reshape(-1, 2)
+    one_pixel = 1.0  # invariant: points this close leave nothing to turn upright
+    return TOO_SMALL if (numpy.ptp(points, axis=0) < one_pixel).all() else INVALID
+
+
 def rows_of(faces: Sequence[Face], shape: Sequence[int], face: str) -> tuple[list[list[float]], list[Face]]:
     """Return the rows of `COLUMNS` of a tile of `shape` (height, width) in which `faces` were found, and their faces.
 
@@ -248,7 +255,7 @@ class _Found:
         if not faces:
             self._add(None, NO_FACE)
         for face in faces:
-            self._add(unit(self._model.embed(pixels, face)), TOO_SMALL)
+            self._add(unit(self._model.embed(pixels, face)), _cause(face))
 
     def _add(self, vector: numpy.ndarray | None, cause: str) -> None:
         """Add one embedding, or without one a row of NaN and its `cause`."""

@@ -283,7 +283,7 @@ video.gaze: |
   toward_camera = gaze.values[mine, gaze.value_names.index("toward_camera")]
 video.face_embeddings: |
   import numpy
-  from senselab_core.kernel.results import Intervals
+  from senselab_core.kernel.results import EmbeddingRows, Intervals
   from senselab_core.runtime.video_io import open_video
 
   import senselab as sl
@@ -302,12 +302,25 @@ video.face_embeddings: |
 
   faces = found["faces"]
 
+  # Small and cut faces can end in another person's group, so leave them out first. The two numbers are examples, not
+  # recommendations: choose them by looking at faces you know. The height is that in the picture the face was found in: a
+  # close face is found in a copy three times smaller and has 160 or more there, so a number above 160 loses close faces.
+  measure = {name: faces.values[:, k] for k, name in enumerate(faces.value_names)}
+  left, top = measure["face_x"], measure["face_y"]
+  right, bottom = left + measure["face_width"], top + measure["face_height"]
+  not_cut = numpy.min([left, top, 1 - right, 1 - bottom], axis=0) > 0.01  # leaves out a face that fills the tile, too
+  kept = numpy.flatnonzero((measure["face_height_px"] >= 80) & not_cut)
+  every = found["embeddings"]
+  chosen = EmbeddingRows(
+      vectors=every.vectors[kept], missing=tuple(every.missing[k] for k in kept), space=every.space
+  )
+
   # Which faces are one person's. No `band` is known for this model: `signal.group_embeddings` says how to choose one.
-  groups = sl.signal.GroupEmbeddings(band=(0.4, 0.6))([found["embeddings"]]).outputs["groups"]
+  groups = sl.signal.GroupEmbeddings(band=(0.4, 0.6))([chosen]).outputs["groups"]
   rows = {}
   for row, person in zip(groups.row, groups.label, strict=True):
       if person:  # not one that was unsure or left out
-          rows.setdefault(person, []).append(row)
+          rows.setdefault(person, []).append(kept[row])
 
   # How long each person is in view.
   for person, mine in rows.items():

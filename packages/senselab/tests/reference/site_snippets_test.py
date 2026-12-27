@@ -11,7 +11,7 @@ import inspect
 import re
 import shutil
 import wave
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from types import ModuleType
@@ -28,6 +28,7 @@ from senselab.evaluation import Comparison, RobustnessCheck, check_robustness, c
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
+from senselab.video.tasks.face_embeddings import sface
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
@@ -174,9 +175,9 @@ def _alike(rows: int) -> EmbeddingRows:
     return EmbeddingRows(vectors=numpy.array([ONE.vector] * rows), missing=(None,) * rows, space=ONE.space)
 
 
-def _grouped(embeddings: list[Embedded]) -> object:
+def _grouped(embeddings: Sequence[Embedded]) -> object:
     """Return the groups of `embeddings`, as a run's JSON form holds them."""
-    return wire_form(group(embeddings, GroupEmbeddingsParams(band=(0.4, 0.6))))
+    return wire_form(group(list(embeddings), GroupEmbeddingsParams(band=(0.4, 0.6))))
 
 
 def _groups(count: int) -> object:
@@ -194,7 +195,17 @@ SAMPLES = {
         value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
         value_units=("deg", "deg", "1"),
         values=numpy.zeros((80, 3)),
-    )
+    ),
+    ("video.face_embeddings", "faces"): Intervals(
+        start_ns=numpy.arange(INTERVALS, dtype=numpy.int64) * 500_000_000,
+        end_ns=numpy.arange(1, INTERVALS + 1, dtype=numpy.int64) * 500_000_000,
+        label=numpy.array(["T0"] * INTERVALS),
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=tuple(sface.COLUMNS),
+        value_units=tuple(sface.COLUMNS.values()),
+        values=numpy.array([[100.0 if name == sface.SEEN else 0.2 for name in sface.COLUMNS]] * INTERVALS),
+    ),
 }
 """The sample output of a task whose example reads rows and columns that a contract value does not have."""
 

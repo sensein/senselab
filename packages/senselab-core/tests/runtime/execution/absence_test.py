@@ -45,6 +45,7 @@ CONTENT = (
     "not-stated",
     "no-face",
     "too-small",
+    "invalid-vector",
 )
 ENVIRONMENT = ("awaiting-review", "resource-unavailable")
 CAUSES = [("content", c) for c in CONTENT] + [("environment", c) for c in ENVIRONMENT]
