@@ -167,7 +167,8 @@ class FaultRecord(Frozen):
 
     Only a content fault that is not a gap is charged against the item's retry budget; a resource or infrastructure
     fault re-places the job, and a gap fault, one the fallback table classified, is never charged. `load` is true for a
-    fault stated while a worker started, loaded or reloaded its model: it is the environment's, not an item's.
+    fault stated while the job's env was built, or while a worker started, loaded or reloaded its model: it is the
+    environment's, not an item's.
     `refusal` is true for a content fault a backend raised about its item, or senselab before it gave the item to one;
     no failure of the pool, of a worker or of an output is one.
     """
@@ -227,7 +228,7 @@ class FaultRecord(Frozen):
 
     @classmethod
     def from_pool(cls, fault: Mapping[str, Any], name: str) -> "FaultRecord":
-        """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`).
+        """Return the record of a pydra pool fault (`kind`, `type`, `message`, `gap`, `phase`).
 
         A `policy` fault is content, or infrastructure when it is a gap. `name` is the type when the fault names none,
         a call that passed its time limit is `TIMED_OUT`, and a refusal has the reason `REFUSED_ITEM`.
@@ -241,6 +242,7 @@ class FaultRecord(Frozen):
                 "message": str(fault.get("message", "")),
                 "fault": kind or FaultClass.INFRASTRUCTURE.value,
                 "gap": gap,
+                "load": fault.get("phase") == "load",
                 "refusal": fault.get("reason") == REFUSED_ITEM,
             }
         )
@@ -734,10 +736,11 @@ class AllocationTooShort(RuntimeError, Refused):
     What the run finished is kept. `why` is the reason without what to do about it, which depends on the caller.
     """
 
-    def __init__(self, left_s: float, need_s: float, setting: str, died: Sequence[str] = ()) -> None:
+    def __init__(self, left_s: float, need_s: float, setting: str, died: Sequence[str] = (), unread: int = 0) -> None:
         """Name the time left, the time needed, the setting that asks for it and the way on.
 
-        `died` says how each of the run's workers that ended in the middle of a call did.
+        `died` says how each of the run's workers that ended in the middle of a call did,
+        `unread` how many outcomes that a worker left did not reach the run.
         """
         self.left_s, self.need_s, self.setting, self.died = left_s, need_s, setting, tuple(died)
         self.why = (
@@ -747,6 +750,8 @@ class AllocationTooShort(RuntimeError, Refused):
         if died:
             workers = "1 worker" if len(died) == 1 else f"{len(died)} workers"
             self.why += f"; {workers} died in the middle of a call before that ({'; '.join(sorted(set(died)))})"
+        if unread:
+            self.why += f"; {unread} outcome(s) that a worker left did not reach this run"
         super().__init__(
             f"{self.why}; what is finished is kept: resume the run in a job with more time, or lower {setting}"
         )

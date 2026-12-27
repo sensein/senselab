@@ -600,9 +600,9 @@ class _Driver:
             ):
                 self.moved = time.monotonic()
 
-    def _waiting(self) -> tuple[str, ...]:
-        """The resource classes the run's open pool jobs were placed on."""
-        return tuple(sorted({s.carry.placement.resource_class for s in self.sent.values()}))
+    def _waiting(self) -> dict[str, str]:
+        """The resource class each of the run's open pool jobs was placed on, by the job's key."""
+        return {s.carry.key_digest: s.carry.placement.resource_class for s in self.sent.values()}
 
     def _check_cancel(self) -> None:
         """Once `cancel` is set, record the run's cancellation and withdraw its jobs still open in the pool."""
@@ -1055,7 +1055,11 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     jobs, placement = fragment_jobs(fragment, placed, values)
     backend, call = placement.backend, jobs[0].call
     licensed = code_license(run, placement, call)
-    env = packaged().open_env(backend, profile, placement.device)
+    try:
+        env = packaged().open_env(backend, profile, placement.device)
+    except Exception as error:
+        error.from_load = True  # type: ignore[attr-defined]  # as a worker's failed load says it
+        raise
     expected = service_of(backend, call.model)
     grid = BucketGrid.load_default()
     lookup = session.here or (ReusePolicy(run.reuse) is ReusePolicy.TOLERANT and run.verify == 0)

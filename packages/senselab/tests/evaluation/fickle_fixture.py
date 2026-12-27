@@ -2,9 +2,10 @@
 
 `refuse`, `break`, `untyped` and `leave` are raised; `once` is an answer until its process has given one; `nothing`,
 `few` and `mistyped` are wrong answers; `die` ends the process, `hang` never returns, `lack` and `half` are absent,
-`roll` is random, `say` is an answer.
+`roll` is random, `say` is an answer. `full` and `lost` are a full disk and a lack of memory.
 """
 
+import errno
 import os
 import time
 from typing import Any
@@ -17,23 +18,27 @@ from senselab_worker.faults import ContentFault
 
 answered = 0
 """How many items this process was asked for `once`."""
+RAISED: dict[str, BaseException] = {
+    "refuse": ContentFault("two channels are needed"),
+    "break": ValueError("list index out of range"),
+    "untyped": RuntimeError("stereo unsupported"),
+    "leave": SystemExit("bye"),
+    "full": OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)),
+    "lost": MemoryError("Unable to allocate 4 GiB"),
+}
 ABSENT = Absent(cause_class="content", cause="no-speech")
 
 
 def load(init: dict[str, Any]) -> None:  # noqa: ARG001 - a worker load
-    """Load nothing."""
+    """Load nothing, or break when the environment says so."""
+    if os.environ.get("FICKLE_START"):
+        raise RuntimeError("no weights")
 
 
 def _given(payload: dict[str, Any]) -> dict[str, Any]:
     do = payload["do"]
-    if do == "refuse":
-        raise ContentFault("two channels are needed")
-    if do == "break":
-        raise ValueError("list index out of range")
-    if do == "untyped":
-        raise RuntimeError("stereo unsupported")
-    if do == "leave":
-        raise SystemExit("bye")
+    if do in RAISED:
+        raise RAISED[do]
     if do == "die":
         os._exit(3)
     if do == "mistyped":

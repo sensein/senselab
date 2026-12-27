@@ -640,8 +640,8 @@ class HostWorkers(LocalSubstrate):  # type: ignore[misc]  # pydra is untyped her
         super().__init__()
         self.profile, self.job, self.clock = profile, job, clock
 
-    def too_short(self, *, again: bool = False, died: Sequence[str] = ()) -> AllocationTooShort | None:
-        """Return the refusal of a worker started now, naming the `died`; None when it could take work.
+    def too_short(self, *, again: bool = False, died: Sequence[str] = (), unread: int = 0) -> AllocationTooShort | None:
+        """Return the refusal of a worker started now, naming the `died` and `unread`; None when it could take work.
 
         With `again` the job's end is read again before a refusal.
         """
@@ -652,7 +652,7 @@ class HostWorkers(LocalSubstrate):  # type: ignore[misc]  # pydra is untyped her
             if claims_fit(ends_at, now, self.profile.pool.quantum_s, self.profile.timeouts.request_s):
                 return None
         assert ends_at is not None
-        return AllocationTooShort(ends_at - now, *time_needed(self.profile), died)
+        return AllocationTooShort(ends_at - now, *time_needed(self.profile), died, unread)
 
     def start(self, cls: WorkerClass, n: int) -> list[WorkerHandle]:
         """Start up to `n` workers of `cls`, each told the job's end; none when they could take no work."""
@@ -795,29 +795,33 @@ class PoolSession:
         assert self.pool.epoch is not None
         return int(self.pool.epoch)
 
-    def too_short(self, *, again: bool = False, before: Iterable[str] = ()) -> AllocationTooShort | None:
+    def too_short(
+        self, *, again: bool = False, before: Iterable[str] = (), unread: int = 0
+    ) -> AllocationTooShort | None:
         """Return why no worker is started for want of time (`HostWorkers.too_short`), None when there is time.
 
         With `again` the job's end is read again first, and the workers that died in a call are named, but those
-        `before` (`gone`).
+        `before` (`gone`), and the `unread` outcomes.
         """
         substrate = self.pool.substrate
         if not isinstance(substrate, HostWorkers):
             return None
         ended = {t: why for t, why in substrate.gone().items() if t not in set(before)} if again else {}
         died = [why for token, why in ended.items() if self.pool.pool.in_flight(token) is not None]
-        return substrate.too_short(again=again, died=died)
+        return substrate.too_short(again=again, died=died, unread=unread)
 
     def gone(self) -> frozenset[str]:
         """Return the tokens of the workers on this host that ended."""
         substrate = self.pool.substrate
         return frozenset(substrate.gone()) if isinstance(substrate, HostWorkers) else frozenset()
 
-    def stalled(self, quiet_s: float, no_progress_s: float, classes: tuple[str, ...], before: Iterable[str]) -> bool:
-        """Whether a run quiet for `quiet_s` reached its bound, with the pool at work for its `classes` or able to be.
+    def stalled(self, quiet_s: float, no_progress_s: float, waiting: Mapping[str, str], before: Iterable[str]) -> bool:
+        """Whether a run quiet for `quiet_s` reached its bound, with the pool at work for its jobs or able to be.
 
-        The bound is `no_progress_s`, or one poll when no worker can be started for want of time in the Slurm job.
-        `before` are the workers that ended before the run (`gone`).
+        `waiting` names the resource class of each of its open jobs by the job's key. The bound is `no_progress_s`, or
+        one poll when no worker can be started for want of time in the Slurm job. An outcome that a worker left is then
+        waited for until the run was quiet for `lease.stale_after_s`. `before` are the workers that ended before the
+        run (`gone`).
 
         Raises:
             NoProgress: the pool is not at work.
@@ -826,12 +830,31 @@ class PoolSession:
         short = self.too_short()
         if quiet_s < (no_progress_s if short is None else self.profile.pool.poll_s):
             return False
-        if not self.working(classes):
-            if short is None:
-                raise NoProgress(no_progress_s, classes)
-            if (short := self.too_short(again=True, before=before)) is not None:
-                raise short
+        classes = tuple(sorted(set(waiting.values())))
+        if self.working(classes):
+            return True
+        if short is None:
+            raise NoProgress(no_progress_s, classes)
+        unread = self._unread(waiting, before)
+        if unread and quiet_s < self.profile.lease.stale_after_s:
+            return False
+        if (short := self.too_short(again=True, before=before, unread=unread)) is not None:
+            raise short
         return True
+
+    def _unread(self, waiting: Mapping[str, str], before: Iterable[str]) -> int:
+        """Return how many jobs still `waiting` have an outcome from a worker that ended, not one of `before`."""
+        pool, found = self.pool.pool, 0
+        for token in self.gone().difference(before):
+            for _, call, _ in reversed(pool.calls(token)):
+                jobs = [(j["checksum"], j["fingerprint"]) for j in call["jobs"] if j["checksum"] in waiting]
+                if not jobs:
+                    break
+                for job in jobs:
+                    newest = pool.newest(*job)
+                    if newest and pool.read_outcome(call["queue"], newest[1]["ticket"], job, newest[1]["attempt"]):
+                        found += 1
+        return found
 
     def working(self, classes: Iterable[str]) -> bool:
         """Whether the pool is at work for `classes` since this was last asked.

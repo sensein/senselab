@@ -171,7 +171,45 @@ class SoundRecipe(Frozen):
         path = directory / f"{name}.{self.format.lower()}"
         wave = numpy.tile(self.samples()[:, None], (1, self.channels)).astype(numpy.float32)
         soundfile.write(path, wave, self.sampling_rate, format=self.format, subtype=self.subtype)
+        path.write_bytes(_timeless(path.read_bytes()))
         return path
+
+
+def _timeless(data: bytes) -> bytes:
+    """Return a sound file with 0 for what differs each time it is written: when, or the serial number of its stream."""
+    if data.startswith(b"RIFF") and 0 < (peak := data.find(b"PEAK")) < data.find(b"data"):
+        stamp = peak + 12  # after the name, the size and the version of the chunk
+        return data[:stamp] + bytes(4) + data[stamp + 4 :]
+    if not data.startswith(b"OggS"):
+        return data
+    pages, start = [], 0
+    while start < len(data):
+        segments = data[start + 26]
+        end = start + 27 + segments + sum(data[start + 27 : start + 27 + segments])
+        page = bytearray(data[start:end])
+        page[14:18] = page[22:26] = bytes(4)  # the serial number, and the checksum, which is taken with 0 in its place
+        page[22:26] = _ogg_checksum(page).to_bytes(4, "little")
+        pages.append(bytes(page))
+        start = end
+    return b"".join(pages)
+
+
+def _ogg_checksum(page: bytes | bytearray) -> int:
+    """Return the CRC-32 of an Ogg page: polynomial 04c11db7, highest bit first, from 0 (RFC 3533)."""
+    crc = 0
+    for byte in page:
+        crc = (crc << 8 & 0xFFFFFFFF) ^ _OGG_CRC[crc >> 24 ^ byte]
+    return crc
+
+
+def _crc_of(byte: int) -> int:
+    crc = byte << 24
+    for _ in range(8):
+        crc = (crc << 1 ^ (0x04C11DB7 if crc & 0x80000000 else 0)) & 0xFFFFFFFF
+    return crc
+
+
+_OGG_CRC = tuple(map(_crc_of, range(256)))
 
 
 def _gain(db: float) -> float:

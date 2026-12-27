@@ -209,8 +209,9 @@ def test_a_comparison_that_cannot_be_made_is_refused_first(given: Mapping[str, A
     assert not any(i in str(raised.value) for i in TEXTS)
 
 
-def test_a_tool_names_a_stack_of_its_task() -> None:
-    """An unknown stack is refused with those the task has."""
+def test_a_tool_names_a_stack_or_a_backend_of_its_task() -> None:
+    """An unknown one is refused with those the task has."""
+    assert Tool(sl.video.Standardize(profile="transient"), stack="nvenc").stack == "nvenc"
     assert Tool(sl.audio.VoiceFeatures(), stack="opensmile").stack == "opensmile"
     with pytest.raises(ValueError, match="opensmile"):
         Tool(sl.audio.VoiceFeatures(), stack="opensmil")

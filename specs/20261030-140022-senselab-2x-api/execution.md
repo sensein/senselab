@@ -1075,6 +1075,9 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   a worker still at work finishes its call, and one poll (`pool.poll_s`) after the last one is gone the run ends with
   `AllocationTooShort`: the time left, the time needed, the setting that asks for it, and that the run can be resumed.
   It names the workers on this host that died in the middle of a call, which would otherwise pass unseen.
+  The last worker can store an outcome that the run has not read yet. The run looks for one in the last calls of the
+  workers that ended, and waits for it, at most until it was quiet for `lease.stale_after_s`; then the reason counts
+  what did not arrive. Without this a trial on Slurm reported 11 items as done with 12 stored.
   A plan made in such a job logs the same text. A worker that starts with just enough time can still find too little
   once it is up; it stops, and no other follows.
 - **The end of the job** is read once in a process, from `SLURM_JOB_END_TIME` or else by `squeue`. Before a refusal it

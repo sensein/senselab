@@ -5,7 +5,7 @@ from pathlib import Path
 from senselab_core.kernel.declare import backend
 
 from senselab.audio.tasks.forced_alignment.qwen_aligner import LANGUAGES, MODEL_ID, WORKER_MODULE
-from senselab.audio.tasks.qwen_env import QWEN_ENV
+from senselab.audio.tasks.qwen_env import NAGISA, QWEN_ENV
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -21,6 +21,7 @@ _WORKER_SOURCES = {
     name="qwen-aligner",
     version="3",
     models=(MODEL_ID,),
+    companions=(NAGISA,),
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,
     supports={"language": (None, *LANGUAGES)},

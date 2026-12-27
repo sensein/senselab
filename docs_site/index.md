@@ -34,6 +34,7 @@ choose a backend; the programming details come last.
 - [Concepts](concepts.html): runs, caching, timelines, absent values and licenses, in plain language.
 - [Pipelines](pipelines.html): ready-made workflows for common research needs.
 - [All tasks](tasks.html), by modality and by API name.
+- [Runs on](runs_on.html): which recordings each tool ran on, and which it refused.
 - [What senselab sends and downloads](network.html): no usage reports; packages and models when they are needed.
 - [Coming from senselab 1.x](from_1x.html): where each 1.x audio task is in 2.x.
 - [API reference](api/senselab.html) and [Developer reference](dev/index.html).
