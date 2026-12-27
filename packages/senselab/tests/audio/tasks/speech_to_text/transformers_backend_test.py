@@ -614,12 +614,14 @@ def test_time_step_is_the_loaded_models_timestamp_precision(real_state: Any) -> 
     assert real_state.time_step_ns == WHISPER_FRAME_NS
 
 
-@pytest.mark.contract
-def test_word_times_are_made_without_the_encoders_attentions() -> None:
+@pytest.mark.env
+@pytest.mark.parametrize("asked", [{}, {"output_attentions": True}], ids=["transformers", "crisperwhisper"])
+def test_word_times_are_made_without_the_encoders_attentions(asked: dict[str, bool]) -> None:
     """The encoder returns no attentions; the ids, the word times and the decoder's cross-attentions stay the same.
 
-    `drop_encoder_attentions` is no longer needed when the first assertion fails: transformers then asks its encoder for
-    none itself (huggingface/transformers#51058).
+    `asked` is what each backend's library adds to `generate`. When the first assertion fails for `transformers`, its
+    release has huggingface/transformers#51058 and that backend needs `drop_encoder_attentions` no longer;
+    `crisperwhisper` still does, because its library asks for the attentions.
     """
     model = tiny_whisper("en")
     torch = importlib.import_module("torch")
@@ -630,7 +632,7 @@ def test_word_times_are_made_without_the_encoders_attentions() -> None:
     def generate() -> Any:  # noqa: ANN401 - the dict of a Whisper generate
         with torch.no_grad():
             return model.generate(
-                features, max_new_tokens=8, return_token_timestamps=True, return_dict_in_generate=True
+                features, max_new_tokens=8, return_token_timestamps=True, return_dict_in_generate=True, **asked
             )
 
     before = generate()
@@ -645,7 +647,7 @@ def test_word_times_are_made_without_the_encoders_attentions() -> None:
     assert crossed[0] and all(torch.equal(a, b) for a, b in zip(*crossed, strict=True))
 
 
-@pytest.mark.contract
+@pytest.mark.env
 def test_a_model_that_is_no_whisper_is_refused_for_its_timestamps_before_its_encoder_is_touched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

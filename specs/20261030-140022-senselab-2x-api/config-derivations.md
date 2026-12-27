@@ -3707,7 +3707,11 @@ L40S in float16:
 
 The wire forms (text, words, times, confidences) were identical in every pair. On the CPU:
 eight inputs for `transformers`, among them French, Japanese, silence and the call of three, and four for
-`crisperwhisper`. On the GPU: ten and nine, with transformers 5.16.1.
+`crisperwhisper`. On the GPU: ten and nine. transformers was
+5.22.1 for `transformers` and 5.18.0 for `crisperwhisper` on the CPU, and 5.16.1 for both on the GPU.
 
-This is a workaround for transformers. It goes when the oldest supported release has huggingface/transformers#51058, which
-was open on 2026-12-27; `test_word_times_are_made_without_the_encoders_attentions` fails with a release that has it.
+This is a workaround for transformers. huggingface/transformers#51058, open on 2026-12-27, drops the encoder's attentions
+only when the caller did not ask for `output_attentions`. So it replaces the hook for the `transformers` backend alone,
+once the oldest supported release has it: the `transformers` case of
+`test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
+itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
