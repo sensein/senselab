@@ -149,3 +149,10 @@ be a future enhancement. the voice dataset is bids-like."
 - On the model for the harnessed mode's trial (#982): "use muse glimmer 1.5". It sees pictures and calls tools but takes
   no sound. The baseline stays on Qwen3-Omni, so the trial also runs Muse Glimmer 1.5 without tools, to tell the effect
   of the model from the effect of the tools.
+
+## 2026-12-27
+
+- On the trial of #982: "sure" to adding Muse Glimmer 1.5 in fixed windows as a second way to find events (#988) and to
+  pausing the mode with tools until long recordings with labeled events are there. The baseline does not change.
+- On usage reports: "yes" to a pull request for 1.x that turns them off by default. It is not merged without the owner,
+  since a merge there makes a release.
