@@ -349,7 +349,7 @@ Measured = dict[str, dict[str, numpy.ndarray]]
 
 def _python(real_worker: RealWorkers, task: str) -> str:
     [backend] = REGISTRY.backends(task)
-    return str(packaged().open_env(backend, real_worker.profile, real_worker.device).python)
+    return str(packaged().open_env(backend, real_worker.profile, real_worker.device_of(backend)).python)
 
 
 def _in_env(python: str, code: str, *args: object, timeout: float = 1800) -> str:
@@ -376,10 +376,11 @@ def _given_to(  # noqa: PLR0913 - the parts of what a worker gets
     [backend] = REGISTRY.backends(task)
     entry = packaged().catalogue.backend_entry(backend)
     assert entry is not None
+    device = real_worker.device_of(backend)
     init = {
         "model": {"source": "hf", "id": entry.id, "identity": entry.revision},
-        "device": real_worker.device,
-        "dtype": weights_dtype(backend.precision[real_worker.device]),
+        "device": device,
+        "dtype": weights_dtype(backend.precision[device]),
     }
     held = backend.params().model_dump(mode="json")
     params = {**_params(task), "fps": fps, "backend_params": {"settings": held["settings"] | (settings or {})}}

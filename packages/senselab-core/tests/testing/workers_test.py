@@ -101,6 +101,20 @@ def test_worker_runs_in_the_opened_env_on_the_catalogue_pin(env_python: Path, tm
         workers(fake.ECHO.name, "absent")
 
 
+def test_a_backend_runs_on_a_device_it_declares(env_python: Path, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ARG001 - the fixture's effect
+    """Where this process sees a GPU, a backend declared for the cpu alone runs there; a device asked for is kept."""
+    both = BACKEND.model_copy(update={"devices": ("cuda", "cpu"), "precision": {"cuda": "float32", "cpu": "float32"}})
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    assert RealWorkers(ExecutionProfile.load()).device_of(both) == "cpu"
+    seen = RealWorkers(ExecutionProfile.load())
+    seen.device = "cuda"
+    assert (seen.device_of(BACKEND), seen.device_of(both)) == ("cpu", "cuda")
+    worker = seen(fake.ECHO.name, "fake-isolated")
+    assert "outputs" in worker.run([{"id": "a", "inputs": {"payload": "a"}}], {})[0]
+    seen.close()
+    assert RealWorkers(ExecutionProfile.load(), "cuda").device_of(BACKEND) == "cuda"
+
+
 def test_a_worker_may_be_started_on_a_declared_model_and_not_on_another(env_python: Path) -> None:  # noqa: ARG001 - the fixture's effect
     """`model` names one of the backend's declared models, which loads in place of the first; another is refused."""
     workers = RealWorkers(ExecutionProfile.load())

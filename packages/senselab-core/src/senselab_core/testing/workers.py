@@ -52,15 +52,20 @@ class RealWorkers:
 
     One worker is live at a time: starting a worker first stops those started before it. Each worker loads its
     backend's first model (else its task's catalogue default, when there is one) at the packaged catalogue's pin,
-    on `cuda` when this process sees a GPU, else `cpu`; each request is bounded by the profile's `timeouts.request_s`.
+    on the backend's device (`device_of`); each request is bounded by the profile's `timeouts.request_s`.
     """
 
     def __init__(self, profile: ExecutionProfile, device: str | None = None) -> None:
         """Start nothing yet; `device` defaults to `cuda` when this process sees a GPU (`visible_gpus`), else `cpu`."""
         self.profile = profile
+        self._asked = device
         self.device = device or ("cuda" if visible_gpus(probe_hardware()) else "cpu")
         self.started: list[WorkerClient] = []
         self.servers: list[Server] = []
+
+    def device_of(self, backend: BackendSpec) -> str:
+        """Return `device`, or the first one `backend` declares when it does not declare that and none was asked for."""
+        return self.device if self._asked or self.device in backend.devices else backend.devices[0]
 
     def __call__(self, task: str, name: str, model_id: str | None = None) -> WorkerClient | HostWorker:
         """Stop the workers started before, then return a started worker of backend `name` of `task`.
@@ -90,8 +95,9 @@ class RealWorkers:
                 ref=ModelRef.parse(f"{entry.id}@{entry.revision}"), identity=entry.revision, license=entry.license
             )
         )
-        init = worker_init(backend, model, self.device)
-        env = packaged().open_env(backend, self.profile, self.device)
+        device = self.device_of(backend)
+        init = worker_init(backend, model, device)
+        env = packaged().open_env(backend, self.profile, device)
         if backend.env.kind == "server":
             if model is None:
                 raise ValueError(f"backend {name!r} serves a model through a server, and none is catalogued for it")
