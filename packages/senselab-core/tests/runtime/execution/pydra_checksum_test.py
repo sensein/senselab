@@ -366,7 +366,7 @@ def test_environment_mode_recorded_in_provenance(tmp_path: Path) -> None:
         typing.cast(dict[str, str], prov.literal_value(a.node()[POLICY_ATTRIBUTE]))["environment"] for a in activities
     )
     assert outcome.done and modes == ["context", "keyed"]
-    assert policy_record(STEM_KEYED, "stem")["environment"] == "keyed"
+    assert policy_record(STEM_KEYED, "stem", [])["environment"] == "keyed"
 
 
 @pytest.mark.logic

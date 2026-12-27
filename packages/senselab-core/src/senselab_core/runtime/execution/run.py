@@ -160,7 +160,7 @@ class InputsUnavailable(ValueError, Refused):
         records = sorted({record for record, _ in self.missing})
         super().__init__(
             f"inputs {ports} of records {records[:5]} were held in memory by the process that planned the run; run the"
-            " plan in that process, or give them as paths or JSON values (a `wire_form` with its arrays as lists)"
+            " plan in that process, or give them as paths or JSON values (`json_form` of each value)"
         )
 
 

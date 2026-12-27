@@ -383,3 +383,8 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
   neither an execution nor a Reuse.
 - `senselab-vocab@2.1` (minor, additive) adds `senselab:LoopEnd`, `senselab:element`, `senselab:rounds` and
   `senselab:stopped`.
+
+## Amendment 2026-12-27: the policy record names the types it covers (#976)
+
+- `senselab:identityPolicy` gains `types`, the tags of the kernel types the job uses, and its `slice` is of those types'
+  hashers alone (ADR-002 amendment of this date). A `senselab:Reuse` names the types the served entry records.

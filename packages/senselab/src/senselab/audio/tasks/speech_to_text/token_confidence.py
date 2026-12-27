@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "capture_token_confidence",
+    "drop_encoder_attentions",
     "generate_with_logits",
     "logprob_block",
     "merge_confidence_blocks",
@@ -42,6 +43,19 @@ def special_token_ids(pipe: Any) -> Optional[set[int]]:  # noqa: ANN401 - a tran
         return {int(i) for i in raw if isinstance(i, int)} or None
     except TypeError:
         return None
+
+
+def drop_encoder_attentions(model: Any) -> None:  # noqa: ANN401 - a transformers Whisper model
+    """Make `model`'s encoder return no attentions, whatever its caller asks for; the decoder's are not changed.
+
+    Word times are read from the decoder's cross-attentions; `generate` passes its `output_attentions` to the encoder
+    too, which then holds one `(batch, heads, 1500, 1500)` tensor per layer and window.
+    """
+
+    def without(module: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:  # noqa: ANN401 - a torch module
+        return args, {**kwargs, "output_attentions": False}
+
+    model.get_encoder().register_forward_pre_hook(without, with_kwargs=True)
 
 
 def merge_confidence_blocks(blocks: Sequence[dict[str, Any]]) -> dict[str, Any]:

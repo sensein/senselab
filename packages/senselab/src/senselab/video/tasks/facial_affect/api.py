@@ -56,6 +56,10 @@ class FacialAffect:
 
     Limit: the default model is licensed for noncommercial research only.
 
+    Limit: a CPU and a GPU give nearly the same values, not identical ones. On two short videos they found the same
+    faces. Gaze differed by up to 0.7 degrees, head angles by 0.03 degrees, an action unit by 0.022, and an emotion,
+    `valence` or `arousal` by 0.002.
+
     Limit: `gaze_pitch` and `gaze_yaw` are the model's own estimate from the face crop, not checked here against a known
     gaze. They are not those of `video.gaze`, which come from the landmarks' head pose and iris.
 

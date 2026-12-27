@@ -1,7 +1,7 @@
 """What a job records: its execution activity and agent, and the verify settings every activity carries."""
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -91,18 +91,25 @@ INPUTS_ATTRIBUTE = "senselab:inputs"
 """The attribute of every execution and reuse holding each port's reference, as its record's inputs digest them."""
 
 
-def policy_record(policy: IdentityPolicy, backend: str) -> dict[str, str]:
-    """Return how a record of a job of `backend` names `policy`: name, digest, `slice` and `environment` mode.
+def policy_record(policy: IdentityPolicy, backend: str, types: Collection[str]) -> dict[str, object]:
+    """Return how a record of a job of `backend` names `policy`: name, digest, `types`, `slice` and `environment` mode.
 
-    `slice` is the digest of its quantised hashers alone: two policies of one `slice` give every value one identity.
+    `types` are the tags of the kernel types the job uses, those `policy` hashes exact too, and `slice` is the digest of
+    the hashers it gives them (`slice_of`): two policies of one `slice` give every value of the job one identity.
     `environment` is the policy's environment mode for `backend`.
     """
     return {
         "name": policy.name,
         "digest": policy.digest(),
-        "slice": policy_slice(policy.types),
+        "types": sorted(types),
+        "slice": slice_of(policy, types),
         "environment": policy.environment_mode(backend),
     }
+
+
+def slice_of(policy: IdentityPolicy, types: Collection[str]) -> str:
+    """Return the digest of the hashers `policy` gives the kernel types `types`, by tag (`policy_slice`)."""
+    return policy_slice({t: h for t, h in policy.types.items() if t in types})
 
 
 def verify_attributes(run: RunConfig) -> dict[str, object]:
