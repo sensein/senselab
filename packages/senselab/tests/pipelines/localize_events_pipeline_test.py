@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import canned_events_fixture
 import pytest
 from senselab.pipelines import localize_events
 from senselab.signal.tasks import channels as channels_worker
@@ -13,6 +14,7 @@ from senselab.video.tasks.localize_events.api import packaged_settings
 from senselab.video.tasks.localize_events.vllm_backend import VllmParams
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
+from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
@@ -20,6 +22,7 @@ from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import synth
 from senselab_core.testing.synth_video import scratch_directory, synth_video
+from silent_run_fixture import run_silent
 from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
@@ -228,3 +231,15 @@ def test_a_video_with_no_audio_stream_is_localized_from_its_frames_alone() -> No
     assert "outputs" in result, result.get("error")
     assert asked and all(w.audio is None for w in asked)
     assert result["notes"][0]["counts"][localize_worker.AUDIO_ABSENT] == 1
+
+
+@pytest.mark.logic
+def test_a_silent_video_runs_through_the_pool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model's step takes the missing sound in a pool worker's own process, and its answers come back joined."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    model = {"models": (localize_worker.QWEN3_OMNI,), "params": VllmParams, "precision": {"cpu": "float32"}}
+    named = {"name": "vllm", "stack": "vllm", "reads_clips": True}
+    canned = {**canned_events_fixture.STEPS, "video.standardize": {}, "video.localize_events": {**model, **named}}
+    built = localize_events.build(_config(length_s=1.0, fps="5"))
+    found = run_silent(built, ("segments",), tmp_path, canned_events_fixture.__name__, canned)
+    assert isinstance(found["segments"], Intervals) and found["segments"].start_ns.size > 0
