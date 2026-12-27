@@ -19,7 +19,7 @@ from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.config import ConfigError, invalid
 from senselab_core.runtime.downloads import Used, backend_of, models_of
 from senselab_core.runtime.downloads import fetch as fetch_uses
-from senselab_core.runtime.execution.events import UNPLACEABLE, Event, placements, runs_root
+from senselab_core.runtime.execution.events import UNPLACEABLE, Event, placements, run_dir_of, runs_root
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.provenance_check import check_provenance
 from senselab_core.runtime.execution.run import (
@@ -28,6 +28,7 @@ from senselab_core.runtime.execution.run import (
     latest_placement,
     load_plan,
     read_placement,
+    results_root,
     stored_policy,
 )
 from senselab_core.runtime.explain import absent_line, node_line
@@ -353,6 +354,7 @@ def run_plan_request(args: argparse.Namespace) -> int:
 def run_plan(run_dir: Path, profile: ExecutionProfile) -> Plan:
     """Return the plan of the run in `run_dir` under its latest placement, `profile` and its policies.
 
+    It runs in the same directory again, on the result store its manifest names.
     The run's events are read first, so a run this senselab cannot read is refused before anything starts.
 
     Raises:
@@ -360,12 +362,15 @@ def run_plan(run_dir: Path, profile: ExecutionProfile) -> Plan:
         OtherProfile: the plan was placed under another profile than `profile`.
         FileNotFoundError: the run has no plan, or no claimed attempt.
     """
-    Run(run_dir).events()
+    run = Run(run_dir)
+    run.events()
     stored = load_plan(run_dir)
     if stored.placement.profile_digest != profile.identity_digest():
         raise OtherProfile(stored.hash, "name the one it was")
     config = RunConfig(reuse=ReusePolicy(stored.logical.reuse), licenses=stored_policy(run_dir))
-    return replace(stored, execution=profile, config=config)
+    folder, store = Path(run_dir).absolute(), results_root(run.manifest().get("store"))
+    root = next((above for above in folder.parents if run_dir_of(stored.hash, above) == folder), None)
+    return replace(stored, execution=profile, config=config, store=store, run_root=root)
 
 
 @reading_a_run

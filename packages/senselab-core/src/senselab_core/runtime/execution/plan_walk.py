@@ -6,6 +6,7 @@ store names is settled with that entry's context and `scalar_`/`elements_` membe
 asked in turn. Nothing is served, recorded, built or started, and no `port_` member is read.
 """
 
+import tempfile
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -19,7 +20,6 @@ from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.absence import ABSENT_SETTLED, refuse_absent_nodes
 from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths, job_node, own_outputs
-from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment, waits
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_refs
@@ -399,18 +399,20 @@ def nodes_to_compute(
 ) -> frozenset[str]:
     """Return the task nodes of `placed` with a job that the store at `root` does not serve, or that cannot be told.
 
+    It writes nothing beside the store's layout.
+
     Raises:
         As `store_counts`.
     """
-    work = run_dir_of(placed.hash, run_root) / "private" / "work"
-    counts = store_counts(
-        placed,
-        values,
-        store=open_store(root, work, run_root=run_root),
-        work=work,
-        run=placed.config if placed.config is not None else RunConfig(),
-        profile=profile,
-    ).values()
+    with tempfile.TemporaryDirectory() as work:
+        counts = store_counts(
+            placed,
+            values,
+            store=open_store(root, Path(work), run_root=run_root),
+            work=Path(work),
+            run=placed.config if placed.config is not None else RunConfig(),
+            profile=profile,
+        ).values()
     jobs = {round_of(placed.graph, n)[0] for c in counts for n, _, o in c.jobs if o in ("computed", "undetermined")}
     return frozenset(jobs.union(*(c.deferred for c in counts)))
 

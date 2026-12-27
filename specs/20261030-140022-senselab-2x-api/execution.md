@@ -1107,3 +1107,30 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
 - `senselab.run`, `senselab.resume` and `.map` warn once at the end with the number and that call. A report that nobody
   is told about helps nobody. A run started with `Plan.run` and a single call of the task do not warn.
 - No other task keeps an `unparsed` count, so the report is for this one.
+
+## Amendment 2026-12-27: a chosen store reaches everything (#943, #836)
+
+- **The fault.** Only `senselab.run`, `senselab.resume` and `.map` passed the session's store on. A single call and
+  `Plan.run` wrote their results to the cache, `Plan.explain` counted against the cache's store, and every run without
+  a pool kept its directory, with a copy of each input given as a value, and its pool under the cache.
+- **One choice.** `events.chosen_roots` gives the roots of the store and of the run directory: a session's, or the ones
+  given, where a store given alone holds the run directory too. `Plan.roots` puts the plan's own between the arguments
+  and the cache. `start`, `explain`, `placement_request`, `resume`, the storage check and a single call all use them, and
+  the default session keeps its pool under the run root.
+- **The command line** runs a stored run in the directory and on the store it has.
+- **`resume`** has no second place to look: it names the directory it searched. A run made with a store before this has
+  its directory in the cache; `resume` finds it with no store chosen, and goes on in the store its manifest names.
+- **The layout.** A store is laid out only in an empty directory. So the check at planning lays it out before it probes,
+  as a session does before it makes the pool's directory. Else a second process sees the first one's probe directory and
+  is refused, and a process killed at the probe leaves the root refused for good; the cache's store had this fault too.
+  Several openers of one empty root are safe: pydra links a complete header, and who loses the link reads the winner's.
+- **Another store than the plan's.** A plan keeps its store, also inside `senselab.use` of another. The input is
+  private, so `start` warns: `senselab.use` sets `events.CHOSEN_STORE`, a context variable, as core cannot see the
+  facade's session.
+- **A folder that is deleted** takes the pool with it. The next run in the process opens a new default session, as the
+  directory of the held one is gone. Idle workers end by themselves, but the pool logs errors, so
+  `check_robustness` closes the default session in its temporary directory before it deletes that.
+- **What stays in the cache** has no content of an input: resolved model commits, model identities, measures, the
+  records of clip digests, environments. Two stores then share them.
+- **Workers' temporary files** stay in `TMPDIR`, for speed on a network disk. A killed worker leaves the arrays of its
+  call there; the page on concepts says so.

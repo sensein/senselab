@@ -79,6 +79,20 @@ def test_planning_warns_of_what_is_missing_and_running_is_refused(offline: Execu
 
 
 @pytest.mark.usefixtures("offline")
+def test_a_refused_run_leaves_a_chosen_store_as_the_plan_laid_it_out(tmp_path: Path) -> None:
+    """The store is read for stored results before the refusal, and nothing is written to it."""
+    chosen = tmp_path / "chosen"
+    with sl.use(store=chosen), pytest.warns(UserWarning, match="not on this computer"):
+        planned = sl.plan(sl.audio.SpeechToText(), _recording(tmp_path))
+    laid_out = sorted(chosen.rglob("*"))
+    assert laid_out
+    with pytest.raises(NotOnThisComputer):
+        planned.run()
+    assert sorted(chosen.rglob("*")) == laid_out
+    assert [p.name for p in laid_out if p.is_file()] == ["pydra-store.json"]
+
+
+@pytest.mark.usefixtures("offline")
 def test_a_call_keeps_the_command_on_its_own_line() -> None:
     """The envelope has a code of its own."""
     with pytest.raises(ApiError) as raised:
