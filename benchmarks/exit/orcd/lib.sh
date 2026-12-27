@@ -4,7 +4,8 @@
 # Every script needs, in its --export: SHA (40-hex commit, pushed), WORK_ROOT (this account's scratch), SCRIPTS_DIR (a
 # scratch copy of this directory) and PROFILE_SRC (the group's site profile file, copied to scratch; never committed).
 # The site profile names its partitions itself; a variable left unset in it refuses the setup, naming the key.
-# Optional: CHECKOUT_SRC (the campaign checkout, itself cloned from GitHub and pinned at SHA; default GitHub), FFMPEG_LIB,
+# Optional: CHECKOUT_SRC (the campaign checkout, itself cloned from GitHub and pinned at SHA; default GitHub), FFMPEG_LIB
+# (a folder with FFmpeg's shared libraries, which 1.x reads audio with; see orcd_ffmpeg_links),
 # HF_TOKEN (else read from ~/.cache/huggingface/token), WORKER_TIME_S (see below), SYNC_ARGS, STALL_S (the no-progress bound of orcd_watched, default 1800),
 # NO_PROGRESS_S (the copy's pool.no_progress_s, for a tier whose tests must fail inside their own budget),
 # GROUP_UV_CACHE (a group's warm uv cache on scratch; default $WORK_ROOT/uv-cache, which step-prepare.sh fills once
@@ -44,6 +45,17 @@ orcd_exit() {
   exit "$rc"
 }
 
+# orcd_ffmpeg_links FROM TO: link in TO the libraries of FFmpeg in FROM and those of FROM that they need, but for the
+# compiler's own (libstdc++, libgcc_s), so that a program meets the system's, as a user's does.
+orcd_ffmpeg_links() {
+  local libs
+  libs=$(find "$1" -name 'libav*.so.*' -o -name 'libsw*.so.*' -o -name 'libpostproc*.so.*')
+  mkdir -p "$2"
+  # shellcheck disable=SC2086
+  { echo "$libs"; ldd $libs | awk -v from="$1/" 'index($3, from) == 1 {print $3}'; } |
+    grep -vE '/lib(stdc\+\+|gcc_s)\.' | sort -u | while read -r lib; do ln -sf "$lib" "$2/"; done
+}
+
 # orcd_setup NAME CHECKED_CLASSES [local] (classes: comma-separated names whose time_s is fitted; empty: all).
 orcd_setup() {
   local name="$1" classes="${2:-}" substrate="${3:-}"
@@ -59,7 +71,10 @@ orcd_setup() {
   trap orcd_exit EXIT
   export UV_CACHE_DIR="${GROUP_UV_CACHE:-$WORK_ROOT/uv-cache}" HF_HOME="$WORK_ROOT/hf" SENSELAB_ENV_ROOT="$WORK_ROOT/envs-$SHA"
   export SENSELAB_VENV_CACHE="$WORK_ROOT/venvs"
-  export LD_LIBRARY_PATH="${FFMPEG_LIB:-}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  if [ -n "${FFMPEG_LIB:-}" ]; then
+    orcd_ffmpeg_links "$FFMPEG_LIB" "$WORK/ffmpeg-lib"
+    export LD_LIBRARY_PATH="$WORK/ffmpeg-lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+  fi
   git clone -q "${CHECKOUT_SRC:-https://github.com/sensein/senselab}" "$WORK/checkout"
   git -C "$WORK/checkout" checkout -q --detach "$SHA"
   cd "$WORK/checkout"
