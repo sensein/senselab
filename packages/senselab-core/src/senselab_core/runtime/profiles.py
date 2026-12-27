@@ -188,7 +188,7 @@ class ExecutionProfile(Formatted):
 
     Attributes:
         name: The packaged profile this was loaded from, or the file stem of a user profile.
-        stack_preferences: Per task, its stacks best first.
+        stack_preferences: Per task, its stacks best first; the name of a backend picks one of several on a stack.
         devices: Device kinds best first (`cuda`, `mps`, `cpu`).
         env_roots: Per env kind (`isolated`, `server`), the directory env trees are built under; `~` is expanded
             where the root is used.
@@ -494,7 +494,7 @@ def _chosen(
         )
     ]
     wanted = profile.stack_preferences.get(task.name, ())
-    candidates = [b for s in wanted for b in served if b.stack == s] if wanted else served
+    candidates = [b for s in wanted for b in served if s in (b.stack, b.name)] if wanted else served
     if not candidates:
         raise NoBackend(
             f"no backend of task {task.name!r} serves model {model_entry.id if model_entry else None!r} on stacks "

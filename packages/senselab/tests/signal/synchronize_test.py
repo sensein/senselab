@@ -1,13 +1,17 @@
 """`signal.synchronize`: the `TimeMap` from one series' clock to another's, against planted offsets and drifts."""
 
 import functools
+from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
+import soundfile
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
+from senselab.evaluation.conditions import conditions
+from senselab.reference import _robustness_tools as tools
 from senselab.signal.tasks import series as series_helpers
 from senselab.signal.tasks import synchronize
 from senselab_core.kernel.declare import REGISTRY
@@ -419,3 +423,23 @@ def test_an_other_series_with_an_echo_the_reference_lacks_is_not_unique() -> Non
     other = broad(t + 5.0 + 0.35) + broad(t + 5.0 - 0.25)
     assert synchronize.window_lag(reference, other) is None
     assert synchronize.window_lag(reference, broad(t + 5.0 + 0.35)) is not None
+
+
+@pytest.mark.logic
+def test_what_the_page_of_tried_recordings_says_of_it_is_so(tmp_path: Path, run: Run, refused: Refused) -> None:
+    """With the params it is tried with: each recording as both series."""
+    root = Path(__file__).resolve().parents[4]
+    [tool] = [t for t in tools.tool_ids() if t.task == "signal.synchronize"]
+    params, said = dict(tools.params_of(root, tool)), tools.note(root, tool) or ""
+    assert f"windows of {params['window_s']:g} s" in said
+    held = {}
+    for made in conditions("audio"):
+        if made.name in ("clean", "stereo", "very_short"):
+            wave, rate = soundfile.read(made.make(tmp_path), always_2d=True)
+            info = tuple(ChannelInfo(name=f"c{i}", type="mic", units="1") for i in range(wave.shape[1]))
+            held[made.name] = RegularGroup(channels=info, sampling_rate=rate, data=wave.T.astype(numpy.float32))
+    assert set(tools.sources(root, tool).values()) == {tools.RECORDING} and "twice" in said
+    for name, why in {"clean": "too periodic", "stereo": "signal.channels", "very_short": "0 windows"}.items():
+        assert why in str(refused(synchronize, params, reference=held[name], other=held[name])), name
+    hiss = _group(numpy.random.default_rng(0).standard_normal(5 * 16000), rate=16000.0)
+    assert run(synchronize, params, reference=hiss, other=hiss)["timemap"].offset_ns == 0

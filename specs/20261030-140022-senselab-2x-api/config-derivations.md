@@ -3524,6 +3524,69 @@ Differences from 1.x's `cluster_identities`:
 
 The contract sample of `band`, 0.4 and 0.6, is made up; so is the one of the docs example, which says so.
 
+## scripts/data/robustness_records.yaml
+
+What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on" page (#914).
+
+### gpu_hours
+
+A hard stop, not a budget to use. The estimate for all 29 tools that use a GPU is about 3.5 h, and 7 h if every tool that was not measured takes twice as long; it stops there. The minutes per tool, with both passes over the recordings, loading and starting included, on an H100 on 2026-12-27:
+
+- Measured with the script: `audio.speech_to_text` with Whisper turbo 8.0, `text.pii_spans` on vLLM 5.2.
+- From one pass as the maker of another tool's input, times 3.3 (the two tools above took 3.5 and 3.1 times their one pass): Qwen3-ASR 4.3, the pyannote diarizer 3.4, Sortformer 3.8, the ECAPA embeddings 2.5, the AST classifier 1.9, the sentiment classifier 1.
+- From one earlier call on 4 to 6 short items, times 12 for a model in the worker and 5 for a server or a large model that is mostly loading (Whisper turbo took 12 times such a call, `text.pii_spans` 2 times): Canary-Qwen 22, `video.describe_scene` 12 and 9, `video.facial_affect` 11, `video.localize_events` on vLLM 9, `text.dialogue_acts` 8, brouhaha 8, CrisperWhisper 6.5, the three aligners 2 to 3 each, the emotion classifier, the wav2vec2 embeddings and the smaller V-JEPA 2 each, SepFormer 1.5.
+- From the 49 s a window in the derivation of its settings: `video.localize_events` on `glimmer` 25.
+- Without a measurement, by likeness: `text.pii_spans` in the worker 10, the Pasketti recognizer 4.5, the Whisper embeddings and the larger V-JEPA 4 each, `video.standardize` on `nvenc` 3.
+- Beside the tools: making the inputs 15, and building the envs that are not there yet about 15.
+
+### tool_s
+
+A worker takes no work when its Slurm job has less time left than one call may take, 900 s. Nothing that is answered then is kept, and no tool is started that could run into it: one is started only when this many seconds are left before that. The slowest tool is estimated at 25 minutes and making all inputs took 11; 45 minutes is nearly twice the first.
+
+### heartbeat_s
+
+A run that is killed loses at most this much of its time from the count, and runs beside each other pass the stop by at most this much each. 30 s of a run that takes minutes is under a tenth, and one small file per 30 s is nothing to a shared disk.
+
+### unstated_licenses
+
+A model whose authors state no license may not be used, so it is not run. A license for research alone, or with conditions, is stated and allows this test.
+
+### for_children
+
+The card of the children's recordings asks every user not to try to find out who a speaker is. A tool may therefore have them only when its task, and the task of every tool that makes one of its inputs, is named here: tasks about sounds, words and signals. The list is of what is allowed, so that a new task is given none by default.
+
+### not_for_children
+
+The other tasks tried on sound: those that tell speakers apart, take or give an embedding of a voice, or read the turns of a diarizer. It decides nothing. It is there so that a test fails for a new task until somebody has put it in one of the lists.
+
+### params
+
+nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
+
+### memory_faults
+
+The names the pool, PyTorch and vLLM give a lack of memory. A tool on a GPU that ends with one was too large for that GPU, which is no error in it.
+
+### notes
+
+A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it.
+
+### recordings
+
+Beside the generated ones, one real recording for each condition that a recipe imitates worst: a far microphone in a room with several people (AMI), speech in loud noise and on a radio channel (Apollo 8), children, people seen from afar and from the side (AMI's corner camera), a face near the camera with sound, and a scene with nobody in it. The frames of each video were looked at before it was described. All licenses allow the use and are in the manifests. Children's recordings are kept more strictly than their license asks: only the status leaves the machine that ran them (`status_only`). Three clips are enough to see whether a tool runs. The texts are written for this: the lengths (0, 1, 9 and 20 000 words) go from nothing to more than any model here reads at once, and the invented person holds each kind of identifier once.
+
+### producers
+
+The default backend and model of a task makes the inputs of the others, as it would in a pipeline; a video is cut into windows by a backend of its own. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one; a tool that takes a list of embeddings gets both.
+
+### types
+
+What a pipeline would most often give: words of a transcript, turns of a diarization, sentiment of a text.
+
+### ports
+
+Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. A key can name one backend of the task, as `signal.crop--pyav.spans`. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, events, turns with a measurement of each, a series in units that can be converted, a recording of one irregular group, measurements with more than one row, and one result for each of several pieces of a recording. A run of all tools on a CPU showed which of them refuse every recording, or give nothing, for want of these. `signal.synchronize` is given one series twice, as a filtered one hardly correlates with it; it still refuses most recordings, since a voice is too periodic for one best lag.
+
 ## packages/senselab/src/senselab/data/catalogue.yaml (#868)
 
 The Libri-light CPC encoder has an entry of its own. Until now its missing license was joined to the records of both MaAI
