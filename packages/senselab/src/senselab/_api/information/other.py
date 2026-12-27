@@ -27,23 +27,29 @@ def _agreed(over: str, resolution: str) -> Output:
     )
 
 
-_UNFIT = (
-    "**Experimental, not for event times.** With the default model an answer can show that something of the kind "
-    "occurs, but many events are missed, repeats above all. In 54 public landscape clips, 31 % of 140 starts were "
-    "within a second (12 to 14 % by chance), about two events in five were missed and one answer in eight was made "
-    "up; 44 of the 54 clips got fewer answers than events. In 14 public upright clips, 23 of 42 starts were within a "
-    "second (10 to 12 by chance) and no answer was made up; in made-up upright clips most times were wrong by more "
-    "than a second at every size measured. In two public videos of five minutes, 4 of 16 starts were within a second. "
-    "The model may have been trained on the public clips ([#883](https://github.com/sensein/senselab/issues/883))."
-)
+_STATUS = "Experimental, not for event times: "
+
+
+def _missed(starts: str, chance: str, made_up: str, first: str, later: str) -> str:
+    """Return the measured limits on 54 landscape clips, in the counting of a task or of a pipeline."""
+    return (
+        f"With the default model, in 54 public landscape clips at 640x360, {starts} of 140 starts were within a second "
+        f"({chance} by chance), 54 events had no answer, and {made_up} answers were made up: they neither start within "
+        f"a second of an event nor touch one. The start of a clip's first event was found in {first} of 54 clips, a "
+        f"later one's {later} of 86 times. The run says nothing on whether the model reports events that are absent, "
+        "and the model may have been trained on these clips "
+        "([#883](https://github.com/sensein/senselab/issues/883))."
+    )
+
+
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
     "few seconds; the packaged rate and window length were not measured for this."
 )
 _REDUCE = (
-    "In made-up landscape clips of 7 and 14 seconds, far fewer starts were right at 960x540 than at 640x360; real "
-    "clips showed no difference. Reducing a larger video first avoids the former and sends fewer tokens: "
-    '`sl.video.standardize(video, profile="transient", resolution=640)`.'
+    "In made-up landscape clips of 7 and 14 seconds, far fewer starts were right at 960x540 than at 640x360, so a "
+    'larger video can be reduced first with `sl.video.standardize(video, profile="transient", resolution=640)`. Real '
+    "clips did not show this: at 960x540 slightly more events had both edges within a second."
 )
 
 ABOUT: dict[str, About] = {
@@ -198,29 +204,28 @@ ABOUT: dict[str, About] = {
         questions=("events-in-video",),
         outputs={
             "segments": Output(
-                measures="When each event of a label set you give occurs in a clip, as a video-language model "
-                "answers from its frames and sound: one interval per event.",
+                measures=f"{_STATUS}the events of a label set you give that a video-language model finds in a "
+                "clip's frames and sound, one interval per answer. Many events are missed and times are rough.",
                 units="`start_ns`/`end_ns`, integer nanoseconds from the clip's start; your labels.",
                 resolution="The coarser of the model's frame grid at `fps` and `reply_resolution_s`; recorded on the "
                 "output.",
             ),
             "points": Output(
-                measures="The instants of the labels you declare as points, such as an onset.",
+                measures=f"{_STATUS}the model's instants of the labels you declare as points, such as an onset.",
                 units="`time_ns`, integer nanoseconds from the clip's start; your labels.",
                 resolution="As `segments`.",
             ),
         },
-        use="A first, incomplete list of the events of a label set written for a study, for a person to finish.",
+        use="Trying a video-language model on a label set written for the study, checked against human annotation.",
         limits=(
-            _UNFIT,
             "The answers come from a language model: they are not validated measurements, and can miss or invent "
             "events; check them against human annotation before use.",
             "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
             "pipeline does this).",
             "Needs a GPU served by vLLM.",
-            "The result's validation note counts two signs of a made-up reply and says where they are: "
-            "`runaway_lists`, many evenly spaced answers of one length, and `whole_window_answers`, those that cover "
-            "nearly the whole window. The answers are kept. A reply without either sign can be made up too.",
+            _missed(starts="49", chance="23 to 24", made_up="24 of 98", first="27", later="22"),
+            "In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no answer was "
+            "made up. In made-up upright clips most times were wrong by more than a second at every size measured.",
             _REDUCE,
             _DRIFT,
         ),
@@ -398,25 +403,28 @@ PIPELINES: dict[str, PipelineAbout] = {
     ),
     "localize_events": PipelineAbout(
         questions=("events-in-video",),
-        need="Find when the events of a label set written for the study happen across a whole video.",
+        need=f"{_STATUS}list the events of a label set written for the study that a model finds in a whole video.",
         steps="Standardizes the video, takes its soundtrack, cuts the video into overlapping windows, asks the "
         "video-language model for the events in each window, and joins the answers on the video's timeline.",
         limits=(
-            _UNFIT,
             "The answers come from a language model: check them against human annotation before use.",
+            _missed(starts="43", chance="17 to 19", made_up="7 of 66", first="26", later="17")
+            + " These are the pipeline's results, which join answers up to `gap_s` apart; `video.localize_events` has "
+            "the model's own.",
             "The pipeline keeps the source size: its `Standardize` step gets no `resolution`, and its config cannot "
             "set one. " + _REDUCE,
             _DRIFT,
         ),
         outputs={
             "segments": Output(
-                measures="When each labeled event occurs over the whole video.",
+                measures=f"{_STATUS}the labeled events the model finds over the whole video. Many events are missed "
+                "and times are rough.",
                 units="`start_ns`/`end_ns`, integer nanoseconds on the video's clock.",
                 resolution="As `video.localize_events`.",
             ),
             "points": Output(
-                measures="The instants of the labels declared as points; instants of one label at most `gap_s` "
-                "apart become one, at the first.",
+                measures=f"{_STATUS}the model's instants of the labels declared as points; instants of one label at "
+                "most `gap_s` apart become one, at the first.",
                 units="`time_ns`, integer nanoseconds on the video's clock.",
                 resolution="As `video.localize_events`.",
             ),

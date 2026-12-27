@@ -1,4 +1,4 @@
-"""`localize_events`: when the labelled events of a closed set occur in a video, window by window.
+"""`localize_events`: experimental, not for event times; a model's list of labeled events in a video, by window.
 
 `build(config)` takes one `Video` (`video`) and gives `segments` (`Intervals`) and `points` (`Events`) on the video's
 clock: `video.standardize` (`transient`), `multimodal.demux` of it mixed to mono (`signal.channels`) and resampled to
@@ -7,12 +7,12 @@ the model's rate (`signal.resample`), `signal.windows` of its frames, `signal.cr
 `signal.merge_windows` of the clips' segments and, apart, of their points. The run's execution profile places
 `signal.windows` and `signal.crop` on the `pyav` stack, which cuts a video. The run config's
 `pipelines.localize_events` mapping gives `instruction` and `labels` (required) and may give `point_labels`, `fps`,
-`runaway_items`, `whole_window_share`, `length_s`, `hop_s`, `gap_s` and `min_duration_s`; the
-windows and the gap default to `video/data/localize_events.yaml`'s.
+`length_s`, `hop_s`, `gap_s` and `min_duration_s`; the windows and the gap default to
+`video/data/localize_events.yaml`'s.
 
-**Experimental, not for event times.** With the default model many events are missed, repeats above all, and times are
-rough: the measured limits are in `video.localize_events`. The pipeline does not reduce the frames; that task says when
-to reduce a video first.
+With the default model many events are missed and most starts are more than a second off; the pipeline's page has the
+measured limits. The pipeline does not reduce the frames: reduce a larger video first (`video.standardize` with
+`resolution=640`).
 """
 
 from typing import Any
@@ -26,16 +26,7 @@ from senselab.video.tasks.localize_events.api import packaged_settings
 
 NAME = "localize_events"
 REQUIRED = ("instruction", "labels")
-OPTIONAL = (
-    "point_labels",
-    "fps",
-    "runaway_items",
-    "whole_window_share",
-    "length_s",
-    "hop_s",
-    "gap_s",
-    "min_duration_s",
-)
+OPTIONAL = ("point_labels", "fps", "length_s", "hop_s", "gap_s", "min_duration_s")
 SETTINGS = (*REQUIRED, *OPTIONAL)
 """The keys of `pipelines.localize_events` that `build` reads."""
 EXAMPLE = {
@@ -74,9 +65,7 @@ def build(config: LoadedProfile | None = None) -> Pipeline:
         PipelineError: as `settings` reads `config`, or as a node's params refuse its settings.
     """
     given = settings(config)
-    task = {
-        k: given[k] for k in (*REQUIRED, "point_labels", "fps", "runaway_items", "whole_window_share") if k in given
-    }
+    task = {k: given[k] for k in ("instruction", "labels", "point_labels", "fps") if k in given}
     pipeline = Pipeline(NAME)
     standard = pipeline.add(sl.video.Standardize(profile="transient"), video=pipeline.input("video", "Video"))
     sound = pipeline.add(sl.multimodal.Demux(), video=standard.out.video)

@@ -4,7 +4,6 @@ Imports are stdlib and `senselab_worker`, so the worker env and the host read on
 window's start.
 """
 
-import itertools
 import json
 import math
 import re
@@ -16,8 +15,6 @@ from senselab_worker.units import NS_PER_S
 
 COUNT_KEYS = ("unparsed", "salvaged", "bad_item", "bad_label", "folded", "bad_order", "clamped", "empty", "refused")
 """What a window's validation counts: `refused` counts the windows the engine refused as too long, then halved."""
-RUNAWAY_LISTS, WHOLE_WINDOW_ANSWERS = "runaway_lists", "whole_window_answers"
-"""The signs of a made-up reply that `doubtful` finds."""
 START_KEYS = ("start_s", "start", "start_time", "begin", "onset", "from")
 END_KEYS = ("end_s", "end", "end_time", "stop", "offset", "to")
 LABEL_KEYS = ("label", "behavior", "behaviour", "class")
@@ -191,25 +188,3 @@ def parse(  # noqa: C901, PLR0912 - one pass over the reply's items, each check 
             continue
         rows.append((label, *kept))
     return rows, counts
-
-
-def doubtful(
-    rows: Sequence[Row], window_ns: int, step_ns: int, items: int, share: Fraction
-) -> dict[str, list[tuple[int, int]]]:
-    """Return where the `rows` of a window of `window_ns` look made up, as spans by sign.
-
-    `RUNAWAY_LISTS`: all rows of one label, from the first to the last, if they are at least `items` and their lengths,
-    and the times between their starts, each differ by at most `step_ns`, the reply's resolution.
-    `WHOLE_WINDOW_ANSWERS`: each row that covers at least `share` of the window.
-    """
-    by_label: dict[str, list[tuple[int, int]]] = {}
-    for label, start, end in sorted(rows, key=lambda row: row[1:]):
-        by_label.setdefault(label, []).append((start, end))
-    runaway = []
-    for spans in by_label.values():
-        lengths = [end - start for start, end in spans]
-        gaps = [b[0] - a[0] for a, b in itertools.pairwise(spans)]
-        if len(spans) >= items and all(max(v) - min(v) <= step_ns for v in (lengths, gaps)):
-            runaway.append((spans[0][0], max(end for _, end in spans)))
-    whole = [(start, end) for _, start, end in rows if end - start >= share * window_ns]
-    return {RUNAWAY_LISTS: runaway, WHOLE_WINDOW_ANSWERS: whole}

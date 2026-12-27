@@ -111,12 +111,9 @@ def test_the_settings_are_the_run_configs_over_the_packaged_window_and_gap() -> 
     )
     assert nodes["segments"].params["gap_s"] == packaged.gap_s
     assert nodes["standardize"].params["profile"] == "transient"
-    given = _nodes(
-        _config(length_s=10.0, hop_s=5.0, gap_s=0.5, fps="5/2", runaway_items=12, point_labels=["red square"])
-    )
+    given = _nodes(_config(length_s=10.0, hop_s=5.0, gap_s=0.5, fps="5/2", point_labels=["red square"]))
     assert (given["windows"].params["length_s"], given["segments"].params["gap_s"]) == (10.0, 0.5)
     assert given["localize_events"].params["fps"] == "5/2"
-    assert given["localize_events"].params["runaway_items"] == 12
 
 
 @pytest.mark.logic

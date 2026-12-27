@@ -1484,22 +1484,6 @@ may be up to half a period of `fps` shorter.
 2048: a reply of five events per label is about 25 tokens an event, so the bound is far above any reply of a 30 s
 window; it only stops a runaway reply, which `parse` then salvages.
 
-### runaway_items
-
-One of two signs of a made-up reply that the validation note counts (#883): in one window, 8 or more answers of one label
-that all have one length and lie one time apart. Lengths and gaps are equal when they differ by at most
-`reply_resolution_s`, as times written in steps of 0.1 s round an even spacing by up to a step. The count was set before
-its measurement, with the rule that it is raised until the two signs flag at most 2 % of the windows answered right. In
-job 34708084 (836 windows, 359 of them right: every start within 1 s, nothing made up) this sign flagged no right window
-and, without the other sign, 15 others. Every count from 4 to 12 does as well on the right windows, so 8 stays. The
-answers are kept, because an event may recur evenly.
-
-### whole_window_share
-
-The other sign: an answer over 0.9 of its window. The value was set before its measurement. In the same job it flagged 1
-of the 359 right windows (0.3 %, a 3 s event answered as a whole window of 7 s) and 22 others, so it stays. The answer is
-kept, because an event may last a whole window.
-
 ### window
 
 1.x's `win_s` 30 s and `stride_s` 20 s. The engine's cap of 25 088 video embedding tokens per item is about 34 s of
@@ -2400,9 +2384,7 @@ the same in both, and so was the result:
 | 1152x672 | 1 of 12 | 1 of 12 |
 | 1280x720 | 2 of 12 | 2 of 12 |
 
-From 960x544 up, 86 of the 96 replies started at 3.6 to 3.8 s. Job 34708084 then asked 48 made-up clips of one event, of 7 and 14 s, for each size:
-48 starts were within 1 s at 640x360, 20 at 960x540 and 15 at 960x544. Real landscape clips of 12 to 30 s showed no such loss: 43 of 140
-starts at 640x360 and 47 at 960x540, so no size limit is set.
+From 960x544 up, 86 of the 96 replies started at 3.6 to 3.8 s. Sizes between 640x360 and 960x544 are not measured.
 
 Job 34688372 measured the halves of three candidates at 640x360, each half as a whole video in one window with the test's own events, on one H100:
 

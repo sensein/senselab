@@ -25,16 +25,7 @@ from senselab.item_faults import init_model, per_item, wire_audio
 from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, at_rate, native_rate
 from senselab.multimodal.vllm_engine import EngineState, OfflineEngine, Refused, settings_of
 from senselab.signal.tasks.windowing import intervals_wire
-from senselab.video.tasks.localize_events.reply import (
-    COUNT_KEYS,
-    RUNAWAY_LISTS,
-    WHOLE_WINDOW_ANSWERS,
-    Row,
-    doubtful,
-    parse,
-    prompt,
-    schema,
-)
+from senselab.video.tasks.localize_events.reply import COUNT_KEYS, Row, parse, prompt, schema
 
 WORKER_MODULE = "senselab.video.tasks.localize_events.vllm"
 QWEN3_OMNI = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
@@ -248,7 +239,7 @@ def fill(line: Timeline, fps: Fraction) -> Shown:
 
 @dataclass
 class _Item:
-    """One item being answered: its frames, audio, the request's params, and the counts so far and where they are."""
+    """One item being answered: its frames, audio, the request's params, and the counts so far."""
 
     state: State
     engine: StubEngine | Engine
@@ -258,7 +249,6 @@ class _Item:
     audio: numpy.ndarray | None
     params: Mapping[str, Any]
     counts: dict[str, int]
-    spans_ns: dict[str, list[tuple[int, int]]]
 
     def ask(self, start_ns: int, end_ns: int) -> list[Row]:
         """Return the validated items of window `[start_ns, end_ns)` on the item's clock, halving a refused window.
@@ -304,16 +294,6 @@ class _Item:
         )
         for name, n in counts.items():
             self.counts[name] += n
-        doubts = doubtful(
-            rows,
-            end_ns - start_ns,
-            round(Fraction(str(self.params["reply_resolution_s"])) * NS_PER_S),
-            int(self.params["runaway_items"]),
-            Fraction(str(self.params["whole_window_share"])),
-        )
-        for name, spans in doubts.items():
-            self.counts[name] += len(spans)
-            self.spans_ns.setdefault(name, []).extend((a + start_ns, b + start_ns) for a, b in spans)
         return [(label, start + start_ns, end + start_ns) for label, start, end in rows]
 
 
@@ -392,17 +372,13 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         line = state.frames.timeline(video)
         fps = _fps(line, params["fps"])
         shown = fill(line, fps)
-        counts = (
-            dict.fromkeys((*COUNT_KEYS, RUNAWAY_LISTS, WHOLE_WINDOW_ANSWERS, AUDIO_FILLED, AUDIO_ABSENT), 0)
-            | shown.counts
-        )
-        spans_ns = dict(shown.spans_ns)
-        counted[str(item["id"])], where[str(item["id"])] = counts, spans_ns
+        counts = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT), 0) | shown.counts
+        counted[str(item["id"])], where[str(item["id"])] = counts, shown.spans_ns
         audio, counts[AUDIO_FILLED] = clip_audio(
             item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])
         )
         counts[AUDIO_ABSENT] = int(audio is None)
-        answered = _Item(state, engine, video, shown, fps, audio, params, counts, spans_ns)
+        answered = _Item(state, engine, video, shown, fps, audio, params, counts)
         try:
             rows = sorted(answered.ask(0, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
         except Refused:

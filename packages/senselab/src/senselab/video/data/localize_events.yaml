@@ -33,10 +33,6 @@ fps: '2'
 min_window_s: 4.0
 # The most tokens a reply may take.
 max_new_tokens: 2048
-# So many answers of one label or more, of one length and one time apart, are noted as a runaway list.
-runaway_items: 8
-# An answer that covers at least this part of its window is noted as a whole-window answer.
-whole_window_share: 0.9
 # The pipeline's windows: their length and the hop between starts, in seconds.
 window:
   length_s: 30.0

@@ -84,8 +84,6 @@ def sent(
         "fps": fps,
         "min_window_s": min_window_s,
         "max_new_tokens": 8,
-        "runaway_items": 8,
-        "whole_window_share": 0.9,
         "strict": True,
         "audio_tolerance_s": 0.1,
         "reply_resolution_s": 0.1,
