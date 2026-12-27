@@ -54,7 +54,8 @@ class Tool:
 
     Attributes:
         task: The configured task, or the function.
-        stack: One of the software stacks of a task's backends, to run on instead of the profile's choice.
+        stack: One of the software stacks of a task's backends, or the name of a backend, to run on instead of the
+            profile's choice.
         bind: The record input each port of the task, or argument of the function, reads. With it, the comparison's
             shared `bind` is not used for this tool.
     """
@@ -68,7 +69,7 @@ class Tool:
 
         Raises:
             TypeError: `task` is a class instead of a configured task, or no function.
-            ValueError: no backend of the task has `stack`, the task has no port that `bind` names, or a function is
+            ValueError: `stack` is none of the task's, the task has no port that `bind` names, or a function is
                 given a stack.
         """
         refuse_class(self.task)
@@ -78,7 +79,7 @@ class Tool:
             if self.stack is not None:
                 raise ValueError("a function has no stack; `stack` is for a configured task")
             return
-        stacks = sorted({b.stack for b in self.task.registry.backends(self.task.name)})
+        stacks = sorted({n for b in self.task.registry.backends(self.task.name) for n in (b.stack, b.name)})
         if self.stack is not None and self.stack not in stacks:
             raise ValueError(f"{self.task.name} has no stack {self.stack!r}; it has {stacks}")
         ports = self.task.spec.inputs
