@@ -637,12 +637,20 @@ class Plan:
         return leaf_graph(self.logical.graph)
 
     def model_refs(self) -> tuple["PlannedModel", ...]:
-        """Return each pinned model each node runs, in graph order: its own, if any, then its backend's companions."""
+        """Return each pinned model each node runs, in graph order: its own, if any, then its backend's companions.
+
+        Raises:
+            ValueError: the placement was written before it recorded companion models.
+        """
         found = []
         for node in self.graph.nodes:
             placed, own = self.placement.nodes[node.id], self.logical.models[node.id]
+            if placed.companions is None:
+                raise ValueError(
+                    f"companion models not recorded in the placement of node {node.id!r}; make the plan again"
+                )
             refs: dict[str | None, ModelRef] = {} if own is None else {None: own.ref}
-            refs |= {role: ModelRef.parse(text) for role, text in (placed.companions or {}).items()}
+            refs |= {role: ModelRef.parse(text) for role, text in placed.companions.items()}
             found += [PlannedModel(ref, node.id, node.task, placed.backend, role) for role, ref in refs.items()]
         return tuple(found)
 
