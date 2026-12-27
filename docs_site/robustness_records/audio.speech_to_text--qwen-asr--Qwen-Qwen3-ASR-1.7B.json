@@ -1,0 +1,195 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.speech_to_text",
+    "backend": "qwen-asr",
+    "model": "Qwen/Qwen3-ASR-1.7B",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "4",
+        "env_lock": "be9be553a5304212bb7acca897889a157b945a741ce440267f4e7643199ce565",
+        "model_revision": "7278e1e70fe206f11671096ffdd38061171dd6e5",
+        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "setting": "cb147d7e46b0c99c9f926c00466e8a31887cd5105d93a5b97cc8b87b83f48a80"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 3.5,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the transcript was cut off at 512 tokens; raise max_new_tokens",
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "TooLong",
+            "reason": "qwen-asr takes at most 120000000000 ns of audio, got 300000000000; segment the audio first (for example by voice activity detection) and give each segment its span",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "refused",
+            "fault_type": "TooLong",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "refused",
+            "fault_type": "TooLong",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-asr takes 16000 Hz audio, got 44100.0 Hz; resample it first",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-asr takes 16000 Hz audio, got 48000.0 Hz; resample it first",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-asr takes 16000 Hz audio, got 8000.0 Hz; resample it first",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-asr takes mono audio, got 6 channels",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-asr takes mono audio, got 2 channels",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        }
+    ]
+}

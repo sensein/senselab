@@ -1,0 +1,187 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.align",
+    "backend": "mms",
+    "model": "facebook/mms-1b-all",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "3",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": "3d33597edbdaaba14a8e858e2c8caa76e3cec0cd",
+        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "setting": "d28b04bd9b9597e7c37080c467977e85b5e413dcde47e45e764c2e02dec2dae3"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {
+        "transcript": "audio.speech_to_text with openai/whisper-large-v3-turbo"
+    },
+    "seconds": 0.6,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "TooLong",
+            "reason": "mms places at most 60000000000 ns of audio in a segment, got 300000000000; segment the audio first (for example by voice activity detection) and give each segment its span",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "refused",
+            "fault_type": "TooLong",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "refused",
+            "fault_type": "TooLong",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "repeat": "same"
+        }
+    ]
+}

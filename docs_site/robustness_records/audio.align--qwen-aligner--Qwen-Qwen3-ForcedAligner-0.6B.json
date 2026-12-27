@@ -1,0 +1,180 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.align",
+    "backend": "qwen-aligner",
+    "model": "Qwen/Qwen3-ForcedAligner-0.6B",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "3",
+        "env_lock": "be9be553a5304212bb7acca897889a157b945a741ce440267f4e7643199ce565",
+        "model_revision": "c7cbfc2048c462b0d63a45797104fc9db3ad62b7",
+        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "setting": "0cb04ad0930f53cf56e2b82b561f7d1bb0fbb0f1f35038e77eb195a4e047d93e"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {
+        "transcript": "audio.speech_to_text with openai/whisper-large-v3-turbo"
+    },
+    "seconds": 1.1,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the aligner placed no word of a segment",
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the aligner placed no word of a segment",
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "TooLong",
+            "reason": "qwen-aligner places at most 180000000000 ns of audio in a segment, got 300000000000; segment the audio first (for example by voice activity detection) and give each segment its span",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the aligner placed no word of a segment",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "refused",
+            "fault_type": "TooLong",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the aligner placed no word of a segment",
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

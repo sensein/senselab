@@ -166,7 +166,7 @@ class ToolRow:
         compute_s: Seconds of computing, those of a batch counted once. Loading a task's model is not included; a
             function's time includes whatever it loads.
         unused: How many given outputs are of no record.
-        device_peak_bytes: The largest GPU memory the run's records hold; None for a tool that used none.
+        device_peak_bytes: The largest GPU memory the run's records hold; None where they hold none.
     """
 
     tool: str

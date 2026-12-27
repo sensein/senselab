@@ -1,0 +1,189 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "signal.activity",
+    "backend": "numpy",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "setting": "f4846626a9c5b6e5f3590780f2cabc3fda20e4cafb9de08e8089ddee3dd4d806"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {},
+    "seconds": 0.4,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "empty",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "empty",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "empty",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "UnsupportedInput",
+            "reason": "signal.activity reads one channel, the series has 6; take their mean with signal.channels",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "UnsupportedInput",
+            "reason": "signal.activity reads one channel, the series has 2; take their mean with signal.channels",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        }
+    ]
+}

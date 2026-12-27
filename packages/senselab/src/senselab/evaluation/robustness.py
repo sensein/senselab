@@ -19,6 +19,7 @@ from senselab_core.kernel.dataset import Dataset
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_worker.faults import FaultClass
 
 from senselab._api.facade import Session, session
 from senselab.evaluation._output import bullets, data_frame, plain, text_table
@@ -145,8 +146,8 @@ class RobustnessCheck:
     Attributes:
         items: One row per tool and recording.
         flags: Hints to look at an output.
-        tools: How each tool was run the first time, its time, and its GPU memory where it used one. The records of a
-            run hold no other memory.
+        tools: How each tool was run the first time, its time, and its GPU memory where the run's records
+            hold it.
         conditions: What is particular about each recording that was made for the check, by name.
         generated: The names of those senselab made. The print shows the messages of errors on these alone.
         settings: The settings used, and the `directory` its files were kept in.
@@ -445,14 +446,18 @@ def _not_repeated(item: CheckRow, first: Answer, second: Answer | None) -> str:
 
 
 def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: CheckSettings) -> CheckRow:
-    """Return `item` with what a second run gave beside it, None for no second run."""
+    """Return `item` with what a second run gave beside it, None for no second run.
+
+    Of an error for want of memory the message is not compared, which can say how much was free.
+    """
     if second is None or second.none == "not_run":
         repeats = settings.repeat and item.status != "blocked" and first.none != "not_run"
         return replace(item, repeat_reason=_not_repeated(item, first, second)) if repeats else item
     status, reason = _status(second, settings)
     kind = None if second.fault is None else second.fault.type
     if status != "ran" or item.status != "ran":
-        if (status, kind, reason) == (item.status, item.fault_type, item.reason):
+        full = second.fault is not None and second.fault.fault_class is FaultClass.RESOURCE
+        if (status, kind) == (item.status, item.fault_type) and (full or reason == item.reason):
             return replace(item, repeat="same")
         why = f": {reason}" if reason else ""
         said = f"the first time it {_VERBS[item.status]}, then {_VERBS[status]}{why}"
@@ -487,7 +492,8 @@ def _notes(rows: Sequence[ToolRow], lengths: Mapping[str, float | None], untimed
         functions
         and not can_limit()
         and f"{listed(functions)} had no time limit: it needs the main thread, and a system other than Windows",
-        any(r.kind == "task" for r in rows) and "host memory is not in the records of a run; GPU memory is, per tool",
+        any(r.kind == "task" and r.device_peak_bytes is None for r in rows)
+        and "how much memory a tool used is not in the records of its run",
     ]
     return tuple(note for note in notes if note and isinstance(note, str))
 
@@ -512,10 +518,12 @@ def _tools_text(check: RobustnessCheck) -> str:
             + [f"{repeated[t.tool].count('same')} of {len(repeated[t.tool])}" if repeated[t.tool] else "-"]
             + ["-" if t.compute_s is None else f"{t.compute_s:.3g}"]
             + ([_gigabytes(t.device_peak_bytes)] if memory else [])
-            for t in check.tools
+            for t in sorted(check.tools, key=lambda t: (not counted[t.tool, "failed"], bool(counted[t.tool, "ran"])))
         ),
     )
-    return f"{table}\n{'; '.join(meanings)}."
+    without = [t.tool for t in check.tools if not counted[t.tool, "ran"]]
+    said = f"Not shown to run, as no recording gave an output: {', '.join(without)}\n" if without else ""
+    return f"{table}\n{said}{'; '.join(meanings)}."
 
 
 def _gigabytes(held: int | None) -> str:

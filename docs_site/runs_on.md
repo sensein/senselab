@@ -20,6 +20,10 @@ values** only, the ones their own tests use, so that they ran says little. The w
 - **too slow**: it was stopped after 15 minutes;
 - **not tried**: it was given up before, or a tool that makes its input gave none.
 
+Under the recordings it gave nothing for is the reason it gave, for the recordings made by senselab only: a message about
+a recording of somebody is not published. A tool that gave no output on any recording is **not shown to run**, and is
+not counted with those that ran. It may work on recordings that this check does not have.
+
 A tool that could not run where it was tried, for want of a GPU, of the computer's own memory or of the right to use a model, says nothing
 here: it is not run yet.
 

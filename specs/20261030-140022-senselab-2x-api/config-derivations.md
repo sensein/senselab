@@ -3119,7 +3119,10 @@ has, so that a tool that needs one is seen, and are chosen, not measured:
 
 `defaults` is 3 s at 10 frames a second of 320 by 240, small enough to make in a moment. `small_frames` is under the input size of common
 detectors, `large_frames` is full HD, with 10 frames so that the file, which is not compressed, stays near 60 MB. `uneven_rate` leaves
-out single frames and runs of two and three, as a phone or a call does. `one_frame` has no movement to follow.
+out single frames and runs of two and three, as a phone or a call does. `one_frame` has no movement to follow. `clip` has 64
+frames, what V-JEPA 2 reads: it says that a shorter video has no result, and refuses a longer one. The sound is mono at 16 kHz, what
+the model that hears video takes; `low_rate_sound` keeps 8 kHz, so that its refusal is seen, and `phone` is upright with stereo
+sound at 48 kHz.
 
 ## packages/senselab/src/senselab/multimodal/frames.py (#841)
 
@@ -3655,7 +3658,7 @@ What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on"
 
 ### gpu_hours
 
-A hard stop, not a budget to use. The estimate for all 29 tools that use a GPU is about 3.5 h, and 7 h if every tool that was not measured takes twice as long; it stops there. The minutes per tool, with both passes over the recordings, loading and starting included, on an H100 on 2026-12-27:
+A hard stop, not a budget to use. The first run of all tools, on an H100 on 2026-12-27, took 1.2 h. Before it the estimate was 3.5 h, and 7 h if every tool that was not measured took twice as long; the stop stays there. The estimated minutes per tool, with both passes over the recordings, loading and starting included:
 
 - Measured with the script: `audio.speech_to_text` with Whisper turbo 8.0, `text.pii_spans` on vLLM 5.2.
 - From one pass as the maker of another tool's input, times 3.3 (the two tools above took 3.5 and 3.1 times their one pass): Qwen3-ASR 4.3, the pyannote diarizer 3.4, Sortformer 3.8, the ECAPA embeddings 2.5, the AST classifier 1.9, the sentiment classifier 1.
@@ -3686,6 +3689,8 @@ The other tasks tried on sound: those that tell speakers apart, take or give an 
 
 ### params
 
+The `on_level` of `signal.activity` in the example of the task, 12, is in dB over a floor; the sound given here is between -1 and 1, so with 12 no recording could give a span. 0.1 is 20 dB below the largest value, above the noise of most recordings and below a voice.
+
 nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
 
 ### memory_faults
@@ -3694,7 +3699,7 @@ The names the pool, PyTorch and vLLM give a lack of memory. A tool on a GPU that
 
 ### notes
 
-A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it.
+A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it. The aligners get a transcript of sounds without words (#1026): MMS refused seven of them, as Whisper had written no letter it knows.
 
 ### recordings
 

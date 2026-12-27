@@ -419,6 +419,21 @@ def test_a_run_ends_with_the_tools_that_have_no_record(
     assert capsys.readouterr().err == f"not tried: {asked[1].stem}\nbroke: {asked[2].stem}\n"
 
 
+def test_a_run_ends_with_what_became_of_the_recordings_of_each_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tool that failed on all of them has a record, so that it ended as `done` says nothing of it."""
+    tried = [{"recording": "clean", "status": "failed", "fault_type": "TypeError"}]
+    monkeypatch.setattr(script, "bounded", lambda *_: 0)
+    script._write(script.Recorded.model_validate({**script.blank(QC), "kind": "audio", "tried": tried}), tmp_path)
+    args = script.argparse.Namespace(work=tmp_path / "work", out=tmp_path, profile=None, produce=False)
+    script._run_all([QC], args)
+    said = capsys.readouterr().out.splitlines()
+    assert said[-1] == f"{QC.stem}: 1 failed; NOT SHOWN TO RUN"
+    assert script.main(["--task", QC.task, "--summary", "--out", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == said[-1:]
+
+
 def test_a_run_that_used_up_its_hours_names_what_is_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

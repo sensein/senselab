@@ -1,0 +1,226 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.embeddings",
+    "backend": "speechbrain",
+    "model": "speechbrain/spkrec-ecapa-voxceleb",
+    "versions": {
+        "task_version": "2",
+        "backend_version": "3",
+        "env_lock": "2b4332ca38bbd73c6d6ad5cefaadeaa8ac3470720d4baf68c7da1057039bf27e",
+        "model_revision": "0f99f2d0ebe89ac095bcc5903c4dd8f72b367286",
+        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
+        "setting": "cdf549b26ba97ed4652b17589aeda21aa8de60a70c9f1f39679f024c62fa82c2"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 1.3,
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "long",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "meeting",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "rate_44100",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "speechbrain takes 16000 Hz audio, got 44100.0 Hz; resample it first",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "speechbrain takes 16000 Hz audio, got 48000.0 Hz; resample it first",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "speechbrain takes 16000 Hz audio, got 8000.0 Hz; resample it first",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "six_channels",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "speechbrain takes mono audio, got 6 channels",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "speechbrain takes mono audio, got 2 channels",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "very_short",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "speechbrain needs at least 40000000 ns of audio, got 20000000",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        }
+    ]
+}

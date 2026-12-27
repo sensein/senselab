@@ -16,6 +16,8 @@ not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, au
 
 # The params of a backend, where those of its task's example do not fit it or the recordings.
 params:
+  signal.activity:
+    numpy: {on_level: 0.1}
   signal.synchronize:
     numpy: {window_s: 1.0, max_offset_s: 0.1}
   video.standardize:
@@ -26,6 +28,12 @@ memory_faults: [ResourceExhausted, ResourceFault, OutOfMemoryError, VllmOutOfMem
 
 # What the page says of a tool, named by its task or its file, that is not run as the others are.
 notes:
+  audio.align: >-
+    The recordings made by senselab have no words, and the transcript is what Whisper heard in them, such as a single
+    syllable or a full stop. A refusal of such a transcript says nothing about speech.
+  signal.activity: >-
+    It is given the sound itself, on a scale from -1 to 1, and looks for values of 0.1 or more. The level of its example
+    is for a track in dB.
   signal.synchronize: >-
     It is given each recording twice, as its two series, in windows of 1 s, since the recordings are short. It refuses
     a sound that repeats, as a voice does within a window, because several lags fit it equally well; one with several

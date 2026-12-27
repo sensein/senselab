@@ -11,12 +11,12 @@
         "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
         "setting": "daf0e1a9bd4312669eeb03d32424638d4bb423b523053c7289dd14d43d73626d"
     },
-    "commit": "dbfbda4f8ca0ee8f108da7c6c237bc6c702184d3",
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
     "date": "2026-12-27",
     "kind": "video",
     "device": "cpu",
     "inputs": {},
-    "seconds": 8.0,
+    "seconds": 9.6,
     "tried": [
         {
             "recording": "large_frames",

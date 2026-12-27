@@ -1,0 +1,73 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.standardize",
+    "backend": "libx264",
+    "model": null,
+    "versions": {
+        "task_version": "2",
+        "backend_version": "3",
+        "env_lock": "364fce5dc01e6f9cba7367df706c3f6de42a9348d0ed8056ad4080de906c2fc7",
+        "model_revision": null,
+        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "setting": "f10bbb99ce6796c6cd448f2f28df366623b235b6cf6e8ac52bcf2cb3bb0d652b"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "video",
+    "device": "cpu",
+    "inputs": {},
+    "seconds": 111.1,
+    "tried": [
+        {
+            "recording": "large_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "nobody",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

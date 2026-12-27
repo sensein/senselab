@@ -1,0 +1,82 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.embeddings",
+    "backend": "transformers",
+    "model": "facebook/vjepa2-vitl-fpc64-256",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "2",
+        "env_lock": "55919308b861637d4a03b6f2e0e376887e515a853a5c02f60e1898582f8be504",
+        "model_revision": "b3c1679b7c34d3255ef3547f27c7b226aefab26f",
+        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "setting": "de40b47410ae12ed73c9961ca4528990b82036523cf5a9b1b0e96405df7d38a2"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "video",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 0.2,
+    "tried": [
+        {
+            "recording": "large_frames",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "nobody",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        }
+    ]
+}

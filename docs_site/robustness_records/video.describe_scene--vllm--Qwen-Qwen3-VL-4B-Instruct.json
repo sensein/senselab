@@ -1,0 +1,73 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.describe_scene",
+    "backend": "vllm",
+    "model": "Qwen/Qwen3-VL-4B-Instruct",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "2",
+        "env_lock": "b92ac36671be963d3c7b29a323c58ce7d2d0b88fca29b4e0797db1b9af031f49",
+        "model_revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "setting": "00a5d3a23f225f3be201933d479fd9165740971aa80e3cdd89c04f45c8565292"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "video",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 45.0,
+    "tried": [
+        {
+            "recording": "large_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "nobody",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

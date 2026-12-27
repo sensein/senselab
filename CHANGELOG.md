@@ -7,6 +7,7 @@
 
 #### 🚀 Enhancement
 
+- `sl.evaluation.check_robustness` (2.x) says of a tool that gave no output on any recording that it is not shown to run, and lists tools with errors first. The page "Runs on" of the documentation has the results of every tool, with the reasons for refusals. Three videos are new: 64 frames, sound at 8 kHz, and upright with 48 kHz stereo sound, as phones record. The others now have sound at 16 kHz ([#914](https://github.com/sensein/senselab/issues/914)).
 - `video.face_embeddings` (2.x) finds the faces in each tile of a video and gives each a vector to compare, so that `signal.group_embeddings` can group the faces of one person. How well it tells people apart was not tested. Its two models are refused by default, as they point to training data with non-commercial terms: the error has the line that allows them
   ([#1058](https://github.com/sensein/senselab/pull/1058)).
 - `video.localize_events` (2.x) has a second, experimental backend, `glimmer` (Muse Glimmer 1.5 30B), and the `sweep_events` pipeline asks it window by window. What it adds over guessing is fewer made-up answers, hardly more starts: on 24 short public videos with 59 events it found 32 to 39 starts within a second in four runs, with 12 to 19 of 64 to 70 answers made up; a guess every 4 s finds 35, with 64 of 122 made up, and the default backend 19, with 3 of 31. It hears no sound, and takes about 3.5 GPU minutes for a minute of video, against 6 seconds. The default backend and its results do not change ([#988](https://github.com/sensein/senselab/issues/988)).

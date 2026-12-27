@@ -3,8 +3,9 @@
 import struct
 from pathlib import Path
 
+import numpy
 import pytest
-from senselab_core.testing.synth_video import AVI_FPS, write_avi
+from senselab_core.testing.synth_video import AVI_FPS, sound_form, write_avi
 
 pytestmark = pytest.mark.logic
 
@@ -35,6 +36,15 @@ def test_a_missing_frame_keeps_its_time_and_has_no_picture(tmp_path: Path) -> No
     index = _index(write_avi(tmp_path / "uneven.avi", frames=4, dropped={1, 2}).read_bytes())
     assert [size > 0 for tag, size in index if tag == b"00db"] == [True, False, False, True]
     assert all(size > 0 for tag, size in index if tag == b"01wb")
+
+
+def test_the_sound_has_the_rate_and_channels_given(tmp_path: Path) -> None:
+    """Every channel holds the same tone, and the picture keeps its rate."""
+    path = write_avi(tmp_path / "phone.avi", frames=1, fps=10, audio_rate=48000, audio_channels=2)
+    _, samples = path.read_bytes().split(b"01wb", 2)[:2]
+    sound = numpy.frombuffer(samples[4 : 4 + 4 * 4800], dtype="<i2").reshape(-1, 2)
+    assert (sound[:, 0] == sound[:, 1]).all() and sound.any()
+    assert sound_form(path) == (48000, 2) and sound_form(write_avi(tmp_path / "plain.avi", frames=1)) == (8000, 1)
 
 
 def test_a_rate_that_leaves_part_of_a_sound_sample_per_frame_is_refused(tmp_path: Path) -> None:

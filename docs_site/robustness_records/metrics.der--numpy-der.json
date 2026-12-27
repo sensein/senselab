@@ -1,0 +1,157 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "metrics.der",
+    "backend": "numpy-der",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
+        "setting": "5c50539705d0c78bf2efcfe1d4505e8d1692a7cd70ac6d7c120becbeca8c140d"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {
+        "reference": "audio.diarize with pyannote/speaker-diarization-community-1",
+        "hypothesis": "audio.diarize with nvidia/diar_sortformer_4spk-v1"
+    },
+    "seconds": 0.0,
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "silence",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the reference has no scored speech",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

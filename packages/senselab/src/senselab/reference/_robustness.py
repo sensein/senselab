@@ -5,6 +5,7 @@
 
 import json
 import re
+import textwrap
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -64,6 +65,13 @@ def refuse_private(text: str) -> str:
         raise ValueError("a record holds no path, e-mail, or name or address of a machine")
     return text
 
+
+GAVE: frozenset[Ended] = frozenset({"ran", "empty"})
+"""How a tool ended on a recording that shows it to run. An empty output is an answer, such as no sound event."""
+BROKE: frozenset[Ended] = frozenset({"failed", "out_of_memory", "stopped"})
+"""The ends that are an error of a tool, or its lack of memory or time."""
+NOT_SHOWN = "Not shown to run: it gave no output at all."
+"""What the page says of a tool that was tried and ended on nothing in one of `GAVE`."""
 
 OUTDATED = "Run with another version of the tool, of one that makes its inputs, of the settings or of the recordings."
 
@@ -204,12 +212,31 @@ def runs_on(root: Path) -> str:
 
 
 def counts(root: Path) -> str:
-    """Return the first line of the page: how many tools were run on recordings, on made-up values, or left out."""
+    """Return the first line of the page: how many tools gave an output, on what, and how many did not."""
     counted = Counter(_tool(root, tool)[1] for tool in tool_ids())
     return (
-        f"**{counted['run']} of {counted.total()} tools have been run on recordings so far**, {counted['made up']} on "
-        f"made-up values only, and {counted['left out']} are left out."
+        f"**{counted['run']} of {counted.total()} tools gave an output on a recording so far**, "
+        f"{counted['made up']} on made-up values only. {_are(counted['not shown'], 'tried and', 'not shown to run')}, "
+        f"{_are(counted['not run'] + counted['damaged'], '', 'not tried yet')}, and "
+        f"{_are(counted['left out'], '', 'left out')}."
     )
+
+
+def _are(count: int, was: str, what: str) -> str:
+    verb = "is" if count == 1 else "are"
+    return f"{count} {'was' if count == 1 else 'were'} {was} {verb} {what}" if was else f"{count} {verb} {what}"
+
+
+def summary(held: Sequence[Recorded]) -> str:
+    """Return a line per record with how many recordings ended in each way: those with failures first."""
+
+    def line(record: Recorded) -> tuple[bool, bool, str]:
+        counted = Counter(t.status for t in record.tried)
+        failed, shown = any(counted[s] for s in BROKE), any(counted[s] for s in GAVE)
+        said = ", ".join(f"{counted[s]} {SAID[s]}" for s in get_args(Ended) if counted[s])
+        return not failed, shown, f"{record.tool.stem}: {said}{'' if shown else '; NOT SHOWN TO RUN'}"
+
+    return "\n".join(text for _, _, text in sorted(map(line, held)))
 
 
 def _recordings(root: Path) -> str:
@@ -237,7 +264,7 @@ def _task(task: str, tools: Sequence[str]) -> str:
 
 
 def _tool(root: Path, tool: ToolId) -> tuple[str, str]:
-    """Return what became of one tool, and whether it was `run`, run on `made up` values, `left out` or neither."""
+    """Return what became of one tool, and its part in `counts`: `run`, on `made up` values, `not shown` or other."""
     name = f"**`{tool.backend}`**" + (f" with `{tool.model}`" if tool.model else "")
     if why := left_out(root, tool):
         return f"{name}: left out, as {why}.", "left out"
@@ -250,6 +277,8 @@ def _tool(root: Path, tool: ToolId) -> tuple[str, str]:
     lines = _ran(name, record, versions(root, tool))
     if said := note(root, tool):
         lines += f"\n- {said}"
+    if not any(t.status in GAVE for t in record.tried):
+        return lines, "not shown"
     return lines, "made up" if record.kind == "made" else "run"
 
 
@@ -260,7 +289,8 @@ def _ran(name: str, record: Recorded, now: Versions) -> str:
     if record.last_failed:
         old += f" **The last try, on {record.last_failed}, crashed; this is from before.**"
     where = "on the CPU" if record.device == "cpu" else f"on a GPU ({record.device})"
-    lines = [f"{name}, {where}, {ran}.{old}\n"]
+    shown = "" if any(t.status in GAVE for t in record.tried) else f" **{NOT_SHOWN}**"
+    lines = [f"{name}, {where}, {ran}.{shown}{old}\n"]
     if record.kind == "made":
         [tried] = record.tried
         return "\n".join([*lines, f"- tried on made-up values only, on no recording: {SAID[tried.status]}"])
@@ -269,6 +299,7 @@ def _ran(name: str, record: Recorded, now: Versions) -> str:
             every = len(names) == len(record.tried) > 1
             said = f"every recording ({_names(names)})" if every else _names(names)
             lines.append(f"- {SAID[status]}: {said}")
+            lines += _reasons([t for t in record.tried if t.status == status and t.status not in GAVE])
     for task in dict.fromkeys(t.without for t in record.tried if t.without):
         named = sorted(t.recording for t in record.tried if t.without == task)
         lines.append(f"- no input from [`{task}`](tasks/{task}.html): {_names(named)}")
@@ -285,6 +316,20 @@ def _ran(name: str, record: Recorded, now: Versions) -> str:
         made = "; ".join(f"`{port}` from {_source_of(source)}" for port, source in record.inputs.items())
         lines.append(f"- made by another tool: {made}")
     return "\n".join(lines)
+
+
+def _reasons(ended: Sequence[Tried]) -> list[str]:
+    """Return a line per reason with its recordings. Reasons that differ in their numbers alone are one, the first."""
+    alike: dict[str, list[Tried]] = {}
+    for tried in ended:
+        if tried.reason:
+            alike.setdefault(re.sub(r"\d[\d.]*", "0", tried.reason), []).append(tried)
+    return [f"  - `{_plain_text(held[0].reason)}`: {_names([t.recording for t in held])}" for held in alike.values()]
+
+
+def _plain_text(reason: str) -> str:
+    """Return `reason` on one line, cut to the length a print has, without the character that ends code in markdown."""
+    return textwrap.shorten(reason.replace("`", "'"), GENERATED["max_reason"], placeholder=" ...")
 
 
 def _source_of(source: str) -> str:

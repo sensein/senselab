@@ -1,0 +1,73 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "signal.windows",
+    "backend": "pyav",
+    "model": null,
+    "versions": {
+        "task_version": "2",
+        "backend_version": "2",
+        "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
+        "model_revision": null,
+        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "setting": "ae02285555995d245ff6abe61ebd50092c9a8ad1f114275eab2ef9be57369dc9"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "video",
+    "device": "cpu",
+    "inputs": {},
+    "seconds": 8.5,
+    "tried": [
+        {
+            "recording": "large_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "nobody",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

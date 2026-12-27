@@ -17,7 +17,7 @@ from senselab.evaluation.robustness import RUNS_CAVEAT
 from senselab.evaluation.time_limit import TimeLimitReached, time_limit
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import Events, Transcript, TranscriptNode
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, ResourceFault
 
 import senselab as sl
 
@@ -85,6 +85,33 @@ def test_the_second_run_calls_the_tool_again_and_says_how_it_differs() -> None:
     assert (c.status, c.repeat, c.difference) == ("ran", "differs", None) and "then failed: lost" in c.repeat_reason
     said = _check(lambda text: (text, calls.setdefault("n", 0), calls.update(n=calls["n"] + 1))[:2])
     assert {i.repeat for i in said.items} == {"differs"}
+
+
+def test_a_second_lack_of_memory_is_the_same_end() -> None:
+    """Its message can say how much was free."""
+    free = iter(range(9))
+
+    def full(text: str) -> object:
+        raise ResourceFault(f"CUDA out of memory: {next(free)} MiB is free")
+
+    assert {(i.status, i.repeat) for i in _check(full).items} == {("failed", "same")}
+
+
+def test_a_tool_without_an_output_on_any_recording_is_not_shown_to_run() -> None:
+    """The print says so in a line of its own, whichever way each recording ended."""
+
+    def refuses(text: str) -> object:
+        if text == "one":
+            return None
+        raise ContentFault("not my language")
+
+    def once(text: str) -> object:
+        return "x" if text == "one" else refuses(text)
+
+    given = sl.Dataset.from_records({"id": t, "inputs": {"text": t}} for t in ("one", "two"))
+    said = str(check_robustness({"once": once, "never": refuses}, given, ONCE))
+    assert "Not shown to run, as no recording gave an output: never\n" in said
+    assert said.index("\nnever ") < said.index("\nonce ")
 
 
 def test_an_output_that_cannot_be_compared_says_so() -> None:

@@ -1,0 +1,169 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.backchannels",
+    "backend": "numpy",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
+        "setting": "cebc7353c600549b4e77a734e78ad6914367075953deb1b212b7105ebf00e7eb"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {
+        "ipus": "audio.diarize with pyannote/speaker-diarization-community-1",
+        "turns": "audio.diarize with pyannote/speaker-diarization-community-1"
+    },
+    "seconds": 0.0,
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "silence",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.diarize"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        }
+    ]
+}

@@ -1,0 +1,82 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.localize_events",
+    "backend": "glimmer",
+    "model": "meta-models/Muse-Glimmer-1.5-30B",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "16d0a8d753e743e5557bc7f6a604279cb5aedae832d60b1b0748c63f3d368d9f",
+        "model_revision": "4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa",
+        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "setting": "199b4b45977c3e88f206894721814dd5cdc549319b1dbde8c1b2a5d6deb52b5b"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "video",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {
+        "audio": "multimodal.demux"
+    },
+    "seconds": 322.1,
+    "tried": [
+        {
+            "recording": "large_frames",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "not_run",
+            "without": "multimodal.demux"
+        },
+        {
+            "recording": "no_person",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "not_run",
+            "generated": true,
+            "without": "multimodal.demux"
+        },
+        {
+            "recording": "nobody",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        }
+    ]
+}

@@ -1,0 +1,106 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.frame_metrics",
+    "backend": "pyav",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "2",
+        "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
+        "model_revision": null,
+        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "setting": "daf0e1a9bd4312669eeb03d32424638d4bb423b523053c7289dd14d43d73626d"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "video",
+    "device": "cpu",
+    "inputs": {},
+    "seconds": 150.2,
+    "tried": [
+        {
+            "recording": "large_frames",
+            "status": "ran",
+            "generated": true,
+            "reason": "tiles is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "meeting_room",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "no_person",
+            "status": "ran",
+            "generated": true,
+            "reason": "tiles is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "no_sound",
+            "status": "ran",
+            "generated": true,
+            "reason": "tiles is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "nobody",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "one_frame",
+            "status": "ran",
+            "generated": true,
+            "reason": "tiles is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "one_person",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "small_frames",
+            "status": "ran",
+            "generated": true,
+            "reason": "tiles is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "ran",
+            "generated": true,
+            "reason": "tiles is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tiles"
+            ]
+        }
+    ]
+}

@@ -37,6 +37,10 @@ def _record(**changes: object) -> dict[str, Any]:
     return {**made, **changes}
 
 
+def _refused(recording: str, reason: str) -> dict[str, Any]:
+    return {"recording": recording, "status": "refused", "generated": True, "reason": reason}
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -125,6 +129,9 @@ def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(tmp_path: 
     tried = [
         {"recording": "clean", "status": "ran", "missing": ["noise_dB"]},
         {"recording": "meeting", "status": "empty"},
+        _refused("stereo", "it takes 1 channel, got 2 in `ch`"),
+        _refused("six_channels", "it takes 1 channel, got 6 in `ch`"),
+        {"recording": "child_1", "status": "refused", "status_only": True},
         {"recording": "silence", "status": "absent"},
         {"recording": "noise", "status": "not_run", "without": "audio.diarize"},
     ]
@@ -132,6 +139,8 @@ def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(tmp_path: 
     section = _section(text, "signal.qc")
     for line in (
         "- ran: `clean`",
+        "- refused: `child_1`, `six_channels`, `stereo`",
+        "  - `it takes 1 channel, got 2 in 'ch'`: `stereo`, `six_channels`",
         "- ran, but gave nothing: `meeting`",
         "- absent: `silence`",
         "- not tried: `noise`",
@@ -140,7 +149,7 @@ def test_the_page_lists_the_recordings_of_a_tool_by_what_became_of_it(tmp_path: 
     ):
         assert line in section.splitlines()
     assert records.OUTDATED not in section and "crashed" not in section
-    assert records.counts(tmp_path).startswith(f"**1 of {len(tool_ids())} tools have been run on recordings so far**")
+    assert records.counts(tmp_path).startswith(f"**1 of {len(tool_ids())} tools gave an output on a recording")
     assert "not run yet" in _section(text, "signal.crop")
 
 
@@ -210,15 +219,52 @@ def test_a_tool_tried_on_made_up_values_says_so_and_is_counted_apart(tmp_path: P
     assert "0 on made-up values only" in before
     text = records.runs_on(tmp_path)
     assert "- tried on made-up values only, on no recording: ran" in _section(text, "metrics.eer").splitlines()
-    said = f"**1 of {len(tool_ids())} tools have been run on recordings so far**, 1 on made-up"
+    said = f"**1 of {len(tool_ids())} tools gave an output on a recording so far**, 1 on made-up"
     assert records.counts(tmp_path).startswith(said)
 
 
+@pytest.mark.parametrize("status", ["refused", "absent", "failed", "out_of_memory", "stopped", "not_run"])
+def test_a_tool_that_gave_no_output_on_any_recording_is_not_shown_to_run(tmp_path: Path, status: str) -> None:
+    """It is not counted as run, and its lines say so; one empty output is an output."""
+    text = _said(
+        tmp_path, tried=[{"recording": "clean", "status": status}, {"recording": "noise", "status": "refused"}]
+    )
+    counted = records.counts(tmp_path)
+    assert counted.startswith("**0 of ") and "1 was tried and is not shown to run" in counted
+    assert records.NOT_SHOWN in _section(text, "signal.qc")
+    path = tmp_path / records.RECORDS / f"{QC.stem}.json"
+    given = Recorded.model_validate(_record(tried=[{"recording": "clean", "status": "empty"}]))
+    path.write_text(given.model_dump_json(), encoding="utf-8")
+    assert records.NOT_SHOWN not in records.runs_on(tmp_path) and records.counts(tmp_path).startswith("**1 of ")
+
+
+def test_the_summary_of_a_run_begins_with_the_tools_that_failed() -> None:
+    """A line each, with every way its recordings ended."""
+
+    def of(task: str, *ended: str) -> Recorded:
+        tried = [{"recording": f"r{i}", "status": s} for i, s in enumerate(ended)]
+        return Recorded.model_validate(_record(task=task, tried=tried))
+
+    held = [
+        of("a.ran", "ran", "refused"),
+        of("b.half", "ran", "failed"),
+        of("c.no", "refused"),
+        of("d.all", *["failed"] * 2),
+    ]
+    assert records.summary(held).splitlines() == [
+        "d.all--numpy: 2 failed; NOT SHOWN TO RUN",
+        "b.half--numpy: 1 ran, 1 failed",
+        "c.no--numpy: 1 refused; NOT SHOWN TO RUN",
+        "a.ran--numpy: 1 ran, 1 refused",
+    ]
+
+
 def test_a_tool_that_is_not_run_as_the_others_has_a_note() -> None:
-    """One with params of its own, or with one recording for two inputs."""
+    """One with params of its own, or with one recording for two inputs. Every note is of a tool or task there is."""
     own = {ToolId(task, name).stem for task, given in settings(ROOT)["params"].items() for name in given}
     twice = {t.stem for t in tool_ids() if list(tools.sources(ROOT, t).values()).count(tools.RECORDING) > 1}
-    assert own | twice == {t.stem for t in tool_ids() if tools.note(ROOT, t)}
+    assert own | twice <= {t.stem for t in tool_ids() if tools.note(ROOT, t)}
+    assert set(settings(ROOT)["notes"]) <= {n for t in tool_ids() for n in (t.stem, t.task)}
 
 
 def test_a_tool_left_out_has_its_reason(tmp_path: Path) -> None:
@@ -231,7 +277,7 @@ def test_the_page_measures_no_accuracy_and_each_task_page_links_to_its_section()
     found = {p.path: p.markdown for p in pages(ROOT, catalogue())}
     text = found["runs_on.html"]
     assert "It measures no accuracy" in text.split("## The recordings")[0]
-    assert text.index("tools have been run on recordings so far") < text.index("- **ran**")
+    assert text.index("tools gave an output on a recording") < text.index("- **ran**")
     for task in {t.task for t in tool_ids()}:
         assert (
             f"[Whether each was run, and on what](../runs_on.html#{records.anchor(task)})"

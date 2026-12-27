@@ -1,0 +1,193 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.embeddings",
+    "backend": "transformers",
+    "model": "openai/whisper-large-v3",
+    "versions": {
+        "task_version": "2",
+        "backend_version": "4",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": "06f233fe06e710322aca913c1bc4249a0d71fce1",
+        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
+        "setting": "8ca0debc6d780ce638e42b17a252a9fc9b01a8cc41cc76299a535eec1e31159e"
+    },
+    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
+    "date": "2026-12-27",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "failed",
+            "fault_type": "TypeError",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "failed",
+            "fault_type": "TypeError",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "failed",
+            "generated": true,
+            "fault_type": "TypeError",
+            "reason": "'Audio' object is not subscriptable",
+            "repeat": "same"
+        }
+    ]
+}

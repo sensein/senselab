@@ -95,9 +95,14 @@ video:
     width: 320
     height: 240
     sound: true
+    sound_rate: 16000
+    sound_channels: 1
     dropped: []
   conditions:
     no_person: {about: a moving pattern and a tone}
+    clip: {about: '64 frames, as many as a model of video clips reads at once', frames: 64}
+    phone: {about: 'upright, with stereo sound at 48 kHz, as phones record', width: 240, height: 320, sound_rate: 48000, sound_channels: 2}
+    low_rate_sound: {about: sound sampled at 8 kHz, sound_rate: 8000}
     small_frames: {about: very small frames, width: 64, height: 48}
     large_frames: {about: 1920 by 1080 pixels, frames: 10, fps: 5, width: 1920, height: 1080}
     uneven_rate: {about: frames missing at uneven intervals, dropped: [2, 3, 7, 11, 12, 13, 21, 26]}

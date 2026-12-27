@@ -8,6 +8,7 @@ import soundfile
 from pydantic import ValidationError
 from senselab.evaluation.conditions import SETTINGS, Condition, conditions, recordings_of
 from senselab_core.kernel.dataset import FileInput
+from senselab_core.testing.synth_video import sound_form
 
 pytestmark = pytest.mark.logic
 
@@ -112,6 +113,18 @@ def test_every_video_condition_is_written_with_its_length(tmp_path: Path) -> Non
     assert all(data[:4] == b"RIFF" for _, data in made.values())
     assert [name for name, (_, data) in made.items() if b"auds" not in data] == ["no_sound"]
     assert (made["uneven_rate"][0].duration_s, made["one_frame"][0].duration_s) == (3, 0.1)
+
+
+def test_the_sound_of_the_videos_is_what_speech_models_take_but_for_two(tmp_path: Path) -> None:
+    """One has a lower rate; one is as phones record. One lasts as many frames as a model of clips reads."""
+    made = {c.name: c.make(tmp_path) for c in conditions("video")}
+    forms = {name: sound_form(path) for name, path in made.items()}
+    assert {name: form for name, form in forms.items() if form != (16000, 1)} == {
+        "no_sound": None,
+        "low_rate_sound": (8000, 1),
+        "phone": (48000, 2),
+    }
+    assert SETTINGS["video"]["conditions"]["clip"]["frames"] == 64
 
 
 def test_a_wrong_change_is_refused() -> None:
