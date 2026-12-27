@@ -242,3 +242,16 @@ def test_the_tasks_whose_default_model_is_refused() -> None:
                 if _refused(LicensePolicy(), BACKENDS[spec.name, entry.backends[0]], model):
                     found.add(spec.name)
     assert found == DEFAULTS
+
+
+def test_a_refused_run_writes_no_file_but_the_header_in_a_chosen_store(tmp_path: Path) -> None:
+    """Planning lays the store out; neither `sl.run` nor the plan's own run writes more than that."""
+    store = tmp_path / "chosen"
+    with sl.use(store=store):
+        with pytest.raises(LicenseRefused):
+            sl.run(sl.audio.Enhance(), _recording(tmp_path))
+        with pytest.warns(UserWarning, match="refused"):
+            planned = sl.plan(sl.audio.Enhance(), sl.Dataset.layout(tmp_path / "bids"))
+        with pytest.raises(LicenseRefused):
+            planned.run()
+    assert [p.name for p in store.rglob("*") if p.is_file()] == ["pydra-store.json"]

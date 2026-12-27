@@ -38,12 +38,14 @@ def call(
     config: RunConfig | None = None,
     profile: ExecutionProfile | None = None,
     session: Any = None,  # noqa: ANN401 - a PoolSession
+    store: Path | None = None,
 ) -> Result:
     """Run `task`: plan it as one node under `profile` and `config`, run it on a warm pool and return its result.
 
     Each input is bound once (`bind_input`) and its constraints checked. `session` is a `PoolSession` its caller owns,
     whose workers and models stay resident; with none, the process's default session (`default_session`), so one call
-    after another loads its model once. The result's outputs are decoded and served on the inputs' clocks.
+    after another loads its model once. `store`, with no session, is the root of the result store, which holds the run
+    directory too, by default the cache's. The result's outputs are decoded and served on the inputs' clocks.
 
     Raises:
         UnknownTask, InconsistentInputs: the task is not declared; the inputs contradict a constraint it declares.
@@ -72,7 +74,8 @@ def call(
         backend_params=task.backend_params,
     )
     run_config = config or RunConfig()
-    placed = plan(bound_call, config=run_config, execution=profile or ExecutionProfile.load(), session=session)
+    execution = profile or ExecutionProfile.load()
+    placed = plan(bound_call, config=run_config, execution=execution, session=session, store=store)
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
