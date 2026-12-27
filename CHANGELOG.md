@@ -12,6 +12,7 @@
 #### 🐛 Bug Fix
 
 - A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
+- `signal.merge_windows` (2.x) has a second output, `absent`: the windows without a result and why, which `merged` alone cannot tell from windows where nothing was found. The `localize_events` pipeline returns them as `failed`. A run with `merge_windows` that was not finished before this change cannot be resumed: plan it again over the same store, and the model is not asked again for stored answers ([#851](https://github.com/sensein/senselab/issues/851)).
 
 - A stored result (2.x) stays in use when the identity policy gains a type, or changes the rule of a type, that the result does not use. Results stored before this change are computed again; `explain()` on the plan says how many, and a run says it before it computes them ([#976](https://github.com/sensein/senselab/issues/976)).
 - `json_form` (2.x) writes a stored result as JSON with the number type of its arrays, so the result keeps its key when it is given back as JSON. Two kinds of input get new keys, and their results are computed again: evaluation scores of `Trials` with 32-bit arrays, and a list given to a `list[json]` input that holds a mapping of exactly the keys `dtype`, `shape` and `values` ([#978](https://github.com/sensein/senselab/issues/978)).

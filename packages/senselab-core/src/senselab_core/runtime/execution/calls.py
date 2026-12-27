@@ -6,7 +6,7 @@ from typing import Any
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged, refuse_absent
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.fragments import check_version, fragment_jobs, node_fragment
 from senselab_core.runtime.execution.lineage import given_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
 from senselab_core.runtime.execution.results import NotRun, Output
@@ -26,8 +26,7 @@ class CallFailed(RuntimeError):
 
 def _checked(task: TaskCall) -> TaskSpec:
     spec = packaged().registry.spec(task.task)
-    if task.task_version != spec.version:
-        raise ValueError(f"{task.task!r} is declared at version {spec.version!r}, not {task.task_version!r}")
+    check_version(spec, task.task_version)
     if set(task.inputs) != set(spec.inputs):
         raise ValueError(f"{task.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(task.inputs)}")
     return spec
