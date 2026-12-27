@@ -1,33 +1,21 @@
-"""`video.face_embeddings` in its locked env with the pinned models, on videos made of one photograph of a person.
+"""`video.face_embeddings` in its locked env with the pinned models, on videos made of one public portrait.
 
-One video is a call of two tiles, the head and its mirror image; one shows the head twice in a tile, at two sizes; one
-shows it from far to close. Another person's face is not in the repository, so no test here tells two people apart.
+The portrait, of the astronaut Eileen Collins, is fetched and not kept in the repository. scikit-image ships it as
+`astronaut.png` and says of it: from the NASA Great Images database, no known copyright restrictions, released into the
+public domain. Source: NASA. It shows one person, from the front: no test here tells two people apart, and none shows a
+face turned to the side.
 """
 
-from collections.abc import Callable
+import hashlib
+import os
+import urllib.request
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy
 import pytest
 import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401 - declares the backend
-from facial_analysis_env_test import (
-    ALONE,
-    FPS,
-    FRAMES,
-    MAKE,
-    MAKE_PAIR,
-    MARK_1X,
-    OFF,
-    ONE_X_MODULE,
-    PAIR,
-    PAIR_FRAMES,
-    PHOTO,
-    ROOT,
-    VARIABLE,
-    _in_env,
-    _params,
-    _python,
-)
+from facial_analysis_env_test import MARK_1X, ONE_X_MODULE, ROOT, VARIABLE, _in_env, _params, _python
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.results import EmbeddingRows, Intervals
@@ -45,54 +33,111 @@ pytestmark = pytest.mark.model
 TASK = "video.face_embeddings"
 ACCEPTED = frozenset({"opencv/face_detection_yunet", "opencv/face_recognition_sface"})
 GENERATOR = ROOT / "benchmarks" / "video_face_embeddings_golden_1x.py"
-CALL = (1280, 720)
-"""The width and height of the call."""
+PORTRAIT = (
+    "https://raw.githubusercontent.com/scikit-image/scikit-image/e880b51bfb60ce339cb3931851cd035d15133519"
+    "/src/_skimage2/data/astronaut.png",
+    "88431cd9653ccd539741b555fb0a46b61558b301d4110412b5bc28b5e3ea6cb5",
+)
+"""The portrait's address and sha256."""
+REQUIRED = "SENSELAB_FACE_PORTRAIT_REQUIRED"
+"""The environment variable that, when set, makes a portrait that cannot be fetched a failure and not a skip."""
+FPS = 10
+"""The frame rate of the videos."""
+CALL, TILES = (1280, 720), [(0, 180, 640, 360), (640, 180, 640, 360)]
+"""The width and height of the call, and its two tiles."""
+LONG, OFF = 30, 20
+"""The frames of the call, and the one from which its second camera is off."""
+PAIR, SHORT, ALONE = (640, 360), 15, 5
+"""The size and the frames of a video of two faces; the first frames show the smaller alone, the last the larger."""
 CLOSE = 1e-5
 """How far a score and a component of an embedding may be from 1.x's: the rounding of its float32."""
 SIDE = 960
 """The width and height of the frames from far to close, which nothing scales."""
 HEIGHTS = (10, 20, 30, 40, 80, 160, 240, 320, 400, 480, 640, 800)
-"""The height in pixels of the face in each of them; the photograph's own is about 66."""
+"""The height in pixels of the face in each of them; the portrait's own is about 115, so the largest are enlarged."""
 CUT = tuple((height, percent) for height in (80, 160, 400) for percent in (0, 25, 50, 75))
 """The height of a face, and how many percent of its width the left edge of the frame cuts off."""
-NARROW = 0.75
-"""The width of the photograph's face, as a share of its height."""
+NARROW = 0.8
+"""The width of the portrait's face, as a share of its height."""
 WIDTHS = (960, 640, 480, 320, 240)
 """The values of `tile_width` they are looked at with: the packaged one, and smaller ones."""
-MAKE_CLOSER = """
+DRAW = """
 import sys
 
 import av
 import numpy
 
-photo, path, side = sys.argv[1], sys.argv[2], int(sys.argv[3])
-faces = [tuple(map(int, face.split(":"))) for face in sys.argv[4:]]
-photo = next(av.open(photo).decode(video=0))
+portrait, path, side_x, side_y, *frames = sys.argv[1:]
+width, height = int(side_x), int(side_y)
+portrait = next(av.open(portrait).decode(video=0))
 out = av.open(path, "w")
 stream = out.add_stream("mpeg4", rate=10)
 context = stream.codec_context
-context.width, context.height, context.pix_fmt, context.bit_rate = side, side, "yuv420p", 8_000_000
-for height, middle in faces:
-    scale = height / 66
-    size = {"width": round(photo.width * scale), "height": round(photo.height * scale)}
-    large = photo.reformat(**size, format="rgb24", interpolation="BICUBIC").to_ndarray()
-    canvas = numpy.full((side, side, 3), 90, numpy.uint8)
-    top, left = side // 2 - round(86 * scale), middle - round(181 * scale)
-    shown = large[max(0, -top) : side - top, max(0, -left) : side - left]
-    canvas[max(0, top) :, max(0, left) :][: shown.shape[0], : shown.shape[1]] = shown
+context.width, context.height, context.pix_fmt, context.bit_rate = width, height, "yuv420p", 8_000_000
+for faces in frames:
+    canvas = numpy.full((height, width, 3), 90, numpy.uint8)
+    for tall, x, y in (map(int, face.split(":")) for face in faces.split(",") if face):
+        scale = abs(tall) / 115
+        size = {"width": round(portrait.width * scale), "height": round(portrait.height * scale)}
+        large = portrait.reformat(**size, format="rgb24", interpolation="BICUBIC").to_ndarray()
+        head = large[round(5 * scale) : round(200 * scale), round(138 * scale) : round(308 * scale)]
+        head = head[:, ::-1] if tall < 0 else head
+        top, left = y - round(120 * scale), x - head.shape[1] // 2
+        shown = head[max(0, -top) : height - top, max(0, -left) : width - left]
+        canvas[max(0, top) :, max(0, left) :][: shown.shape[0], : shown.shape[1]] = shown
     for packet in stream.encode(av.VideoFrame.from_ndarray(canvas, format="rgb24")):
         out.mux(packet)
 for packet in stream.encode():
     out.mux(packet)
 out.close()
 """
-"""Encodes the photograph, one frame per `height:middle` of its face, the place of its middle across the frame."""
+"""Encodes the head of the portrait on gray, one frame per argument: its faces by commas, each `height:x:y`.
+
+`height` is that of the face in pixels, about 115 in the portrait, and negative for the mirror image; `x` and `y` are
+the middle of the face.
+"""
 
 
-def _made(real_worker: RealWorkers, code: str, path: Path, *args: object) -> Path:
-    """The video that `code` writes at `path`, encoded in the task's env."""
-    _in_env(_python(real_worker, TASK), code, PHOTO, path, *args)
+@pytest.fixture(scope="module")
+def portrait(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The portrait, fetched once; a test is skipped where it cannot be, unless `REQUIRED` is set."""
+    url, digest = PORTRAIT
+    try:
+        with urllib.request.urlopen(url, timeout=60) as answer:  # noqa: S310 - a pinned https address
+            held = answer.read()
+    except OSError as err:
+        if os.environ.get(REQUIRED):
+            raise
+        pytest.skip(f"the portrait could not be fetched from {url}: {err}")
+    assert hashlib.sha256(held).hexdigest() == digest, f"{url} is not the portrait"
+    path = tmp_path_factory.mktemp("portrait") / "astronaut.png"
+    path.write_bytes(held)
     return path
+
+
+@pytest.fixture
+def draw(real_worker: RealWorkers, portrait: Path, tmp_path: Path) -> Callable[..., Path]:
+    """Return the video of a size and of frames, each the text of its faces as in `DRAW`, encoded in the task's env."""
+
+    def drawn(size: tuple[int, int], frames: Sequence[str]) -> Path:
+        path = tmp_path / "faces.mp4"
+        _in_env(_python(real_worker, TASK), DRAW, portrait, path, *size, *frames)
+        return path
+
+    return drawn
+
+
+def _call() -> list[str]:
+    """The frames of a call: a face that moves in the first tile, its mirror image in the second until `OFF`."""
+    return [f"200:{316 + i % 8}:350" + (f",-200:{956 + i % 8}:350" if i < OFF else "") for i in range(LONG)]
+
+
+def _pair() -> list[str]:
+    """The frames of two faces of 170 and 110 pixels in one picture."""
+    return [
+        ",".join([f"170:{160 + i % 8}:190"] * (i >= ALONE) + [f"110:{476 + i % 8}:190"] * (i < SHORT - ALONE))
+        for i in range(SHORT)
+    ]
 
 
 def _found(
@@ -126,10 +171,11 @@ def _columns(faces: Intervals) -> dict[str, numpy.ndarray]:
 
 
 @pytest.mark.env
-def test_each_tile_has_its_face_and_the_camera_that_is_off_none(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """The points are the person's: in the photograph the right eye is on the image's left; the mirror turns it."""
-    path = _made(real_worker, MAKE, tmp_path / "call.mp4", OFF)
-    faces, embeddings = _found(real_worker, path, FRAMES, [(4, 182, 632, 356), (644, 182, 632, 356)])
+def test_each_tile_has_its_face_and_the_camera_that_is_off_none(
+    real_worker: RealWorkers, draw: Callable[..., Path]
+) -> None:
+    """The points are the person's: seen from the front, the right eye is on the image's left."""
+    faces, embeddings = _found(real_worker, draw(CALL, _call()), LONG, TILES)
     held, second = _columns(faces), faces.label == "T1"
     off = second & (faces.start_ns >= (OFF + 1) * NS_PER_S // FPS)
     assert held["face_present"][~off].mean() > 0.9 and not held["face_present"][off].any()
@@ -146,13 +192,13 @@ def test_each_tile_has_its_face_and_the_camera_that_is_off_none(real_worker: Rea
 
 @pytest.mark.env
 def test_faces_from_far_to_close(
-    real_worker: RealWorkers, tmp_path: Path, record_property: Callable[[str, object], None]
+    real_worker: RealWorkers, draw: Callable[..., Path], record_property: Callable[[str, object], None]
 ) -> None:
     """What is found at each height and `tile_width`, and how alike it is to the face of 160, is printed.
 
     The detector's card gives 10 to 300 pixels: at the packaged width the faces from 80 to 240 are found.
     """
-    path = _made(real_worker, MAKE_CLOSER, tmp_path / "closer.mp4", SIDE, *(f"{h}:{SIDE // 2}" for h in HEIGHTS))
+    path = draw((SIDE, SIDE), [f"{height}:{SIDE // 2}:{SIDE // 2}" for height in HEIGHTS])
     table: dict[int, list[dict[str, float]]] = {}
     for width in WIDTHS:
         faces, embeddings = _found(real_worker, path, len(HEIGHTS), [(0, 0, SIDE, SIDE)], tile_width=width)
@@ -177,11 +223,11 @@ def test_faces_from_far_to_close(
 
 @pytest.mark.env
 def test_a_face_that_the_edge_cuts_is_measured(
-    real_worker: RealWorkers, tmp_path: Path, record_property: Callable[[str, object], None]
+    real_worker: RealWorkers, draw: Callable[..., Path], record_property: Callable[[str, object], None]
 ) -> None:
     """A whole face of 80 or 160 at the edge is found; what is found of a cut or larger one is printed."""
-    placed = [f"{height}:{round(height * NARROW * (0.5 - percent / 100))}" for height, percent in CUT]
-    path = _made(real_worker, MAKE_CLOSER, tmp_path / "cut.mp4", SIDE, *placed)
+    placed = [f"{height}:{round(height * NARROW * (0.5 - percent / 100))}:{SIDE // 2}" for height, percent in CUT]
+    path = draw((SIDE, SIDE), placed)
     faces, embeddings = _found(real_worker, path, len(CUT), [(0, 0, SIDE, SIDE)])
     held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
     table = {}
@@ -197,11 +243,10 @@ def test_a_face_that_the_edge_cuts_is_measured(
 
 @pytest.mark.env
 def test_the_task_runs_once_its_two_models_are_accepted(
-    site_profile: Callable[..., ExecutionProfile], real_worker: RealWorkers, tmp_path: Path
+    site_profile: Callable[..., ExecutionProfile], draw: Callable[..., Path]
 ) -> None:
     """Through the public call, with both models accepted by their names."""
-    path = _made(real_worker, MAKE_CLOSER, tmp_path / "one.mp4", SIDE, f"160:{SIDE // 2}")
-    video = video_io.open_video(path)
+    video = video_io.open_video(draw((SIDE, SIDE), [f"160:{SIDE // 2}:{SIDE // 2}"]))
     whole = Intervals(start_ns=[0], end_ns=[NS_PER_S], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
     config = sl.RunConfig(licenses=sl.LicensePolicy(accept=ACCEPTED))
     with sl.use(execution=site_profile(), config=config):
@@ -210,18 +255,18 @@ def test_the_task_runs_once_its_two_models_are_accepted(
 
 
 @pytest.mark.usecase
-@pytest.mark.parametrize("name", ["call", "pair"])
-def test_the_faces_and_their_embeddings_are_those_of_1x(
-    name: str, real_worker: RealWorkers, tmp_path: Path, record_property: Callable[[str, object], None]
+@pytest.mark.parametrize(("size", "drawn"), [(CALL, _call()), (PAIR, _pair())], ids=["call", "pair"])
+def test_the_faces_and_their_embeddings_are_those_of_1x(  # noqa: PLR0913 - the video's two and the fixtures
+    size: tuple[int, int],
+    drawn: list[str],
+    real_worker: RealWorkers,
+    draw: Callable[..., Path],
+    tmp_path: Path,
+    record_property: Callable[[str, object], None],
 ) -> None:
     """With one tile over the whole frame: as many faces in every frame, in 1.x's order, at 1.x's rounded boxes."""
     python = reference_python(VARIABLE, MARK_1X, ONE_X_MODULE)
-    if name == "call":
-        path, frames, size = _made(real_worker, MAKE, tmp_path / "call.mp4", OFF), FRAMES, CALL
-    else:
-        width, height, sizes = PAIR
-        path = _made(real_worker, MAKE_PAIR, tmp_path / "pair.mp4", width, height, *sizes.values(), PAIR_FRAMES, ALONE)
-        frames, size = PAIR_FRAMES, (width, height)
+    path, frames = draw(size, drawn), len(drawn)
     golden = run_golden(python, GENERATOR, path, frames, tmp_path / "reference.json")
     faces, embeddings = _found(real_worker, path, frames, [(0, 0, *size)])
     held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
@@ -237,5 +282,5 @@ def test_the_faces_and_their_embeddings_are_those_of_1x(
         "embedding": float(numpy.abs(embeddings.vectors[shown] - [f["embedding"] for f in theirs]).max()),
     }
     record_property("largest_differences", str(far))
-    print(f"{name}: {len(theirs)} faces, largest differences from 1.x: {far}")
+    print(f"{size}: {len(theirs)} faces, largest differences from 1.x: {far}")
     assert far["box"] <= 0.5 + CLOSE and far["score"] <= CLOSE and far["embedding"] <= CLOSE, far

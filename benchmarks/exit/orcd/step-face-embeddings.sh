@@ -1,7 +1,8 @@
 #!/bin/bash
 # Step face-embeddings: the `sface` backend of `video.face_embeddings` in its locked `opencv-face` env on the pinned
-# YuNet and SFace weights, over videos made of a photograph in the repository, against 1.x. On a CPU node: the model has
-# no other device. It runs the logic, contract, env and usecase tests and the generated batch-invariance case.
+# YuNet and SFace weights, over videos made of a public portrait (NASA) that the tests fetch, against 1.x. On a CPU
+# node: the model has no other device. It runs the logic, contract, env and usecase tests and the generated
+# batch-invariance case. A portrait that cannot be fetched fails the step.
 # Both models are refused by default: the test that goes through the public call accepts them by their ids.
 # The lock `opencv-face` is made first and committed (scripts/lock_envs.py), and its license records
 # (scripts/check_licenses.py).
@@ -23,6 +24,7 @@ source "$SCRIPTS_DIR/lib.sh"
 orcd_need REF_1X_SHA
 [[ "$REF_1X_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "REF_1X_SHA is a 40-hex commit" >&2; exit 2; }
 export HF_HUB_DISABLE_TELEMETRY=1
+export SENSELAB_FACE_PORTRAIT_REQUIRED=1
 orcd_setup face-embeddings "" local
 export SENSELAB_CACHE="$WORK/cache"
 set +e
