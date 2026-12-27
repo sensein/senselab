@@ -2768,6 +2768,33 @@ Peak memory of the landmark worker on a call of two tiles analyzed at 10 frames 
 positions, gray means and six frames follow 1.x's own tests and are inputs. The test asks for equal boxes, and for equal confidences to
 pytest's default tolerance. `SETTINGS` and `PAIR` are inputs.
 
+## packages/senselab/tests/video/data/face_people.yaml
+
+The portrait in the other tests of `video.face_embeddings` is of one person, so it cannot show whether the vectors tell
+people apart. For that, 30 pictures of ten adults are compared in all pairs: 31 of one person, 404 of different people.
+
+The test fails if a picture gives no face, if the median cosine of the pairs of one person is not above that of the
+pairs of different people, or if it is not above that of the pairs chosen as alike. These conditions were written before
+the first run. Pairs that overlap are printed and are no fault. No threshold and no accuracy is taken from the result.
+
+### source
+
+NASA, which its terms ask to be named. The pictures are fetched for the test and deleted after it.
+
+### terms
+
+NASA's words, from the address and on the day given there.
+
+### alike
+
+Four pairs of people alike by sex, age and appearance, which are harder to tell apart than people who differ.
+
+### people
+
+Chosen to differ, and to include the pairs of `alike`. Each has two to four pictures from different days, most of them
+years apart. The people, the pictures and this list were fixed before any number was seen; nothing is added, dropped or
+replaced afterwards. NASA does not version its files, so each is pinned by its sha256, and a changed one fails the test.
+
 ## packages/senselab/tests/video (tile_rows, tile_frames, face_landmarks, gaze and facial_affect tests)
 
 Their numbers are inputs, or values computed by hand from them: a 20 degree rotation, an iris a fifth of an eye off center,
