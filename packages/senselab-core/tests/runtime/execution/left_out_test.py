@@ -5,18 +5,35 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from elements_fixture import ADMITTED, COUNTED, FRAGILE, HEAR, JOIN, KEPT, MAYBE, SPLIT, TITLE, packaged_here
+from elements_fixture import (
+    ADMITTED,
+    BOTH,
+    COUNTED,
+    FILMED,
+    FRAGILE,
+    HEAR,
+    JOIN,
+    KEPT,
+    MAYBE,
+    SPLIT,
+    TITLE,
+    packaged_here,
+)
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
+from senselab_core.kernel.dataset import FileInput, Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
+from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.execution.plan_walk import store_counts
 from senselab_core.runtime.execution.provenance_check import check_provenance
 from senselab_core.runtime.execution.results import Group, LeftOut, NotRun, Output, Reader, ResultSet, read_results
 from senselab_core.runtime.execution.run import Run, bind_sources, start
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.synth_video import write_avi
 
 pytestmark = pytest.mark.contract
 
@@ -219,8 +236,11 @@ def test_a_list_that_is_gone_from_the_store_is_not_called_empty(tmp_path: Path, 
     assert results.failures == []
 
 
+MAYBE_ALONE = ([task("m", MAYBE)], [edge("input.name", "m.maybe", "map")])
+
+
 def _unread(record: str, source: str, port: str) -> LeftOut:
-    return LeftOut(record, port, source, cause_class="content", cause="unreadable", input="name")
+    return LeftOut(record, port, source, cause_class="content", cause="unreadable", unread=True, input="name")
 
 
 @pytest.mark.parametrize("after", [None, TITLE, KEPT], ids=["alone", "a step after it", "a step that accepts"])
@@ -255,6 +275,51 @@ def test_a_group_whose_task_accepts_an_absence_names_the_file_it_did_without(tmp
     [results] = _results(tmp_path, placed)
     assert [(gone.record, gone.cause) for gone in _given(results)[1].left_out] == [("r1", "unreadable")]
     assert results.left_out == [_unread("r1", "m[1].value", "maybe")] and "1 unreadable" in repr(results)
+
+
+@pytest.mark.parametrize("names", [["unreadable", "unreadable", "b"], ["b", "unreadable", "b", "unreadable"]])
+@pytest.mark.parametrize("grouped", [False, True], ids=["alone", "in a group"])
+def test_each_record_of_equal_bad_files_is_named_in_every_run(tmp_path: Path, names: list[str], grouped: bool) -> None:
+    """One job serves the two, such as empty files; so do a resumed run and another run served from the store."""
+
+    def planned(over: list[str]) -> Plan:
+        return _plan(over) if grouped else lineage_plan(*MAYBE_ALONE, over, outputs={"out": "m.value"})
+
+    first, resumed, served_again = _results(tmp_path, planned(names), planned(names), planned([*names, "c"]))
+    made, port = ("s[{}].segments", "spans") if grouped else ("m[{}].value", "maybe")
+    bad = [_unread(f"r{i}", made.format(i), port) for i, name in enumerate(names) if name == "unreadable"]
+    for results in (first, resumed, served_again):
+        assert results.left_out == bad
+        assert repr(results) == f"<results of {len(results)} records, 2 unreadable: see results.left_out>"
+
+
+def test_a_file_that_several_steps_read_is_named_once(tmp_path: Path) -> None:
+    """The first of the steps is given, and what the groups of the others went without is not said again."""
+    nodes = [task("a", MAYBE), task("m", MAYBE), {**task("j", ADMITTED), "over": "site"}]
+    edges = [edge("input.name", "a.maybe", "map"), edge("input.name", "m.maybe", "map"), edge("m.value", "j.admitted")]
+    placed = lineage_plan(nodes, edges, ["b", "unreadable"], outputs=OUTPUTS, groups=["p"] * 2)
+    [results] = _results(tmp_path, placed)
+    assert len(_given(results)[1].left_out) == 1
+    assert results.left_out == [_unread("r1", "a[1].value", "maybe")]
+
+
+@pytest.mark.parametrize("own", [True, False], ids=["its own video and label", "only the label its own"])
+def test_a_step_with_several_inputs_names_the_video_or_no_input(tmp_path: Path, own: bool) -> None:
+    """The step says only that a file was unreadable; an input that is no video is never named for it."""
+    path = write_avi(tmp_path / "a.avi", frames=2)
+    nodes = [task("f", FILMED)] if own else [task("t", TITLE), task("f", BOTH)]
+    edges = [edge("input.name", "f.about" if own else "f.right", "map")]
+    edges.append(edge("input.film", "f.film", "map") if own else edge("input.name", "t.title", "map"))
+    edges.extend([] if own else [edge("t.value", "f.left")])
+    inputs = {"name": "list[json]", **({"film": "list[Video]"} if own else {})}
+    graph = Graph.model_validate({"inputs": inputs, "nodes": nodes, "edges": edges, "outputs": {"out": "f.value"}})
+    held = {"name": ValueInput(value="unreadable"), **({"film": FileInput(path=str(path))} if own else {})}
+    placed = plan(graph, RecordSet([Record(id="r1", inputs=held)]), config=RunConfig(), execution=POOL_PROFILE)
+    [results] = _results(tmp_path, placed)
+    [gone] = results.left_out
+    named = "input 'film'" if own else "an input"
+    assert str(gone) == f"{named} of 'r1': unreadable (f[0].value)"
+    assert repr(results) == "<results of 1 record, 1 unreadable: see results.left_out>"
 
 
 def test_printing_the_results_reads_nothing_from_the_store(tmp_path: Path) -> None:

@@ -11,8 +11,9 @@ config's `pipelines.localize_events` mapping gives `instruction` and `labels` (r
 `video/data/localize_events.yaml`'s.
 
 With the default model about one event in three is found within a second of its start; many are missed and some answers
-are made up. The pipeline's page has the measured limits. The pipeline does not reduce the frames: reduce a larger video
-first (`video.standardize` with `resolution=640`).
+are made up. A window whose answer could not be read counts as one without events: a run warns with their number, and
+`unread_windows` names them. The pipeline's page has the measured limits. The pipeline does not reduce the frames:
+reduce a larger video first (`video.standardize` with `resolution=640`).
 """
 
 from collections.abc import Mapping
@@ -23,7 +24,10 @@ from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
 from senselab.pipelines import run_config_section
+from senselab.unread import UnreadWindow, unread_windows
 from senselab.video.tasks.localize_events.api import packaged_settings
+
+__all__ = ["UnreadWindow", "build", "settings", "unread_windows"]
 
 NAME = "localize_events"
 REQUIRED = ("instruction", "labels")
