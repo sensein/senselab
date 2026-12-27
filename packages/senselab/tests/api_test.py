@@ -23,7 +23,7 @@ import senselab_core.runtime.fake_backend as fake
 from pydantic import Field
 from senselab._api.call import ERROR_CODES, ApiError, ConfiguredTask, api_error, callable_names
 from senselab._api.declarations import DECLARATION_MODULES
-from senselab._api.describe import JSON_FORM, PORT_FORMS, describe, models, tasks, validate
+from senselab._api.describe import JSON_FORM, LIST_FORM, PORT_FORMS, describe, models, tasks, validate
 from senselab._api.packaged import CATALOGUE, register
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (
@@ -36,6 +36,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     declare_module,
     kernel_types,
+    list_item,
 )
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
@@ -521,7 +522,8 @@ def test_describe_of_every_task_is_enough_to_write_a_call() -> None:
         for port, port_type in spec.inputs.items():
             form = document["inputs"]["properties"][port]["description"]
             expected = PORT_FORMS[input_binding(port_type)].format(type=port_type)
-            assert form == (expected if port_type in kernel_types() else JSON_FORM)
+            other = JSON_FORM if (item := list_item(port_type)) is None else LIST_FORM.format(item=item)
+            assert form == (expected if port_type in kernel_types() else other)
             if input_binding(port_type) == "path":
                 assert "a path to a local file" in form
             if port_type in kernel_types():

@@ -416,12 +416,16 @@ HELD_VALUE = "value.json"
 def held_form(value: object) -> dict[str, object]:
     """Return a graph input as its held file holds it: a `Frozen` value's class and fields, else it under `json`.
 
+    A list with a `Frozen` member holds each member's form under `members`.
+
     Mappings and sequences are plain `dict`s and `list`s, arrays stay arrays and a file-backed group keeps its source
     and stamp; `held_value` reads it.
     """
     if isinstance(value, Frozen):
         kind = type(value)
         return {"frozen": f"{kind.__module__}:{kind.__qualname__}", "fields": _plain(value.model_dump())}
+    if isinstance(value, list) and any(isinstance(v, Frozen) for v in value):
+        return {"members": [held_form(v) for v in value]}
     return {"json": _plain(value)}
 
 
@@ -441,6 +445,8 @@ def held_value(form: Mapping[str, object]) -> object:
     """
     if "json" in form:
         return form["json"]
+    if "members" in form:
+        return [held_value(m) for m in typing.cast(list[Mapping[str, object]], form["members"])]
     module, _, qualname = str(form.get("frozen", "")).partition(":")
     try:
         kind = functools.reduce(getattr, qualname.split("."), importlib.import_module(module))

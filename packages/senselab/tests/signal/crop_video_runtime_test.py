@@ -200,7 +200,7 @@ def test_a_clip_on_a_graph_edge_to_a_backend_that_does_not_read_clips_is_the_nod
     clip = _recorded_clip(_video())
     pipeline = sl.Pipeline("standardized_clip")
     pipeline.add(sl.video.Standardize(profile="archival"), video=pipeline.map(pipeline.input("videos", "list[Video]")))
-    records = sl.Dataset.from_records([{"id": "c", "inputs": {"videos": [json.loads(json.dumps(wire_form(clip)))]}}])
+    records = sl.Dataset.from_records([{"id": "c", "inputs": {"videos": json.loads(json.dumps(wire_form(clip)))}}])
     profile = ExecutionProfile.load(
         "laptop", {"devices": ["cpu"], "stack_preferences": {"video.standardize": ["ffmpeg"]}}
     )

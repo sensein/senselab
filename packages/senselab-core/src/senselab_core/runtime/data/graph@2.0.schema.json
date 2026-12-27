@@ -11,7 +11,7 @@
         "inputs": {
             "patternProperties": {
                 "^[A-Za-z_][A-Za-z0-9_]*$": {
-                    "pattern": "^([A-Za-z_][A-Za-z0-9_]*|list\\[[A-Za-z_][A-Za-z0-9_]*\\])$",
+                    "pattern": "^([A-Za-z_][A-Za-z0-9_]*|list\\[[A-Za-z_][A-Za-z0-9_]*\\]|list\\[list\\[[A-Za-z_][A-Za-z0-9_]*\\]\\])$",
                     "type": "string"
                 }
             },
@@ -202,7 +202,7 @@
                 "inputs": {
                     "patternProperties": {
                         "^[A-Za-z_][A-Za-z0-9_]*$": {
-                            "pattern": "^([A-Za-z_][A-Za-z0-9_]*|list\\[[A-Za-z_][A-Za-z0-9_]*\\])$",
+                            "pattern": "^([A-Za-z_][A-Za-z0-9_]*|list\\[[A-Za-z_][A-Za-z0-9_]*\\]|list\\[list\\[[A-Za-z_][A-Za-z0-9_]*\\]\\])$",
                             "type": "string"
                         }
                     },

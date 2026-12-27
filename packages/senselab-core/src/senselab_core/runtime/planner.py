@@ -6,9 +6,7 @@ logical plan under an execution profile on this host (`runtime.placement`), givi
 """
 
 import functools
-import json
 import os
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -17,9 +15,9 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import UNFITTED, Absent
-from senselab_core.kernel.dataset import DATA_LOSS, Dataset, IgnoredReason, InputManifest, ManifestRow
+from senselab_core.kernel.dataset import DATA_LOSS, Dataset, IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
-from senselab_core.kernel.declare import Registry, TaskSpec
+from senselab_core.kernel.declare import Registry, TaskSpec, list_item
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
@@ -50,17 +48,14 @@ from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import clips
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
-    ITEM_ID,
     RunConfig,
     TaskCall,
-    bind_input,
     env_license,
     host_hardware,
     packaged,
     pin_model,
 )
 from senselab_core.runtime.catalogue import Catalogue
-from senselab_core.runtime.datasets import record_bind, sourced_manifest
 from senselab_core.runtime.explain import (
     NodeSized,
     class_needs,
@@ -74,6 +69,7 @@ from senselab_core.runtime.explain import (
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
 from senselab_core.runtime.licenses import laxer_than
+from senselab_core.runtime.manifests import accepting_inputs, bind_manifest
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import check_backend_params, check_licenses, from_store, node_licenses, place_nodes
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -93,8 +89,6 @@ if TYPE_CHECKING:
 CALL_NODE = "call"
 """The id of the one node a task call is planned as."""
 
-_LIST = re.compile(r"^list\[(.+)\]$")
-
 
 class IgnoredInputs(ValueError):
     """A dataset holds files that may be data and were not read (`DATA_LOSS`); `allow_ignored=True` allows them."""
@@ -106,15 +100,6 @@ class IgnoredInputs(ValueError):
         super().__init__(
             f"the dataset has files that are not records ({listed}); pass allow_ignored=True to plan anyway"
         )
-
-
-class RecordBinding(ValueError):
-    """A graph over a dataset whose inputs the records and the broadcast values do not bind; `ports` names them."""
-
-    def __init__(self, ports: tuple[str, ...], message: str) -> None:
-        """Hold the graph's input `ports` and name them in the message."""
-        super().__init__(f"graph inputs {list(ports)}: {message}")
-        self.ports = ports
 
 
 class OtherProfile(ValueError, Refused):
@@ -353,11 +338,15 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
 
     The node is `call`; the graph input of the first declared input port is `list[T]` and joined by a `map` edge,
     every other is `T` and joined by a plain edge, and each output port is a graph output of the same name. With
-    `every_port`, every input port is a `list[T]` joined by a `map` edge, so each record binds every port. The
+    `every_port`, every input port is a `list[T]` joined by a `map` edge, so each record binds every port. `T` is the
+    port's declared type: a port that takes a list is given one list per record. The
     node holds the call's params, its per-backend `backend_params` and its model reference as given.
     """
     spec = registry.spec(call.task)
     ports = list(spec.inputs.items())
+    for port, kind in ports:
+        if list_item(list_item(kind) or "") is not None:
+            raise ValueError(f"task {spec.name!r} input {port!r} is a {kind}; a call or .map gives one level of list")
     mapped = [every_port or i == 0 for i in range(len(ports))]
     inputs = {port: f"list[{kind}]" if m else kind for m, (port, kind) in zip(mapped, ports, strict=True)}
     edges = tuple(
@@ -374,97 +363,6 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
     return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs)
-
-
-def _record_ports(graph: Graph) -> tuple[dict[str, str], dict[str, str]]:
-    """Return the graph inputs a dataset's records bind, with the type each record gives, and the broadcast inputs.
-
-    A record-bound input is a `list[T]` every edge of which is a `map` edge; every record gives each one, so they are
-    zipped by record. Every other input is broadcast: one value, given once, for every element.
-
-    Raises:
-        RecordBinding: no input is record-bound, or a `list[T]` input is fed by both `map` and other edges.
-    """
-    record: dict[str, str] = {}
-    broadcast: dict[str, str] = {}
-    for port, declared in sorted(graph.inputs.items()):
-        listed = _LIST.match(declared)
-        kinds = {e.kind for e in graph.edges if e.source == f"input.{port}"}
-        if listed is not None and kinds == {"map"}:
-            record[port] = listed[1]
-        elif "map" in kinds:
-            raise RecordBinding((port,), f"a record list is fed only by map edges, got {sorted(kinds)}")
-        else:
-            broadcast[port] = declared
-    if not record:
-        raise RecordBinding(tuple(sorted(graph.inputs)), "a graph over a dataset maps at least one list[T] input")
-    return record, broadcast
-
-
-def _manifest(  # noqa: PLR0913 - the graph and what binds its inputs
-    graph: Graph,
-    dataset: Dataset | None,
-    call: TaskCall | None,
-    spec: TaskSpec | None,
-    bind: Mapping[str, str],
-    inputs: Mapping[str, object],
-) -> tuple[InputManifest, dict[str, Any], dict[InputIdentity, object], dict[str, str]]:
-    """Return the records' manifest, the sources its inputs are read from, the live values and the resolved bind.
-
-    The sources are `{"rows": [{port: source}], "shared": {port: source}}`, a row per manifest row and the broadcast
-    inputs once (`_source`); the live values are those of the `{"memory": <identity>}` sources, by identity. Over a
-    dataset each row holds its record's identity for every record-bound input and the broadcast identity of every
-    other input. The resolved bind is `bind` with any automatic binding added (`record_bind`).
-    """
-    live: dict[InputIdentity, object] = {}
-    if dataset is not None:
-        if call is not None and call.inputs:
-            raise ValueError("a call planned over a dataset takes its inputs from the records; it gives none itself")
-        record, broadcast = _record_ports(graph)
-        if set(inputs) != set(broadcast):
-            raise RecordBinding(
-                tuple(sorted(broadcast)), f"the broadcast inputs are given once as inputs; got {sorted(inputs)}"
-            )
-        if set(bind) - set(record):
-            raise RecordBinding(tuple(sorted(set(bind) - set(record))), "bind names record-bound inputs only")
-        bound = {port: bind_input(port, kind, inputs[port]) for port, kind in broadcast.items()}
-        shared = {port: identity for port, (identity, _, _) in bound.items()}
-        bind = record_bind(dataset, record, bind)
-        built, rows = sourced_manifest(dataset, record, bind=bind)
-        manifest = InputManifest(
-            rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)
-        )
-        sources = {port: _source(inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
-        return manifest, {"rows": rows, "shared": sources}, live, bind
-    if bind or inputs:
-        raise ValueError("bind and inputs name the inputs of a graph over a dataset; there is no dataset")
-    if call is None or spec is None:
-        if graph.inputs:
-            raise ValueError(f"the graph has inputs {sorted(graph.inputs)}; they are bound from a dataset's records")
-        return InputManifest(), {"rows": [], "shared": {}}, live, {}
-    if set(call.inputs) != set(spec.inputs):
-        raise ValueError(f"{call.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(call.inputs)}")
-    bound = {port: bind_input(port, spec.inputs[port], value) for port, value in call.inputs.items()}
-    identities = {port: identity for port, (identity, _, _) in bound.items()}
-    manifest = InputManifest(rows=(ManifestRow(id=ITEM_ID, entities={}, inputs=identities),))
-    row = {port: _source(call.inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
-    return manifest, {"rows": [row], "shared": {}}, live, {}
-
-
-def _source(given: object, identity: InputIdentity, value: object, live: dict[InputIdentity, object]) -> object:
-    """Return what an input given as `given` is read from.
-
-    That is its path as text or its JSON value; any other object is `{"memory": identity}`, its bound `value` added to
-    `live`.
-    """
-    if isinstance(given, os.PathLike):
-        return os.fspath(given)
-    try:
-        json.dumps(given)
-    except (TypeError, ValueError):
-        live[identity] = value
-        return {"memory": identity}
-    return given
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:
@@ -616,12 +514,15 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         raise InvalidGraph(issues)
     check_runnable(graph)
     graph = _completed(graph, registry)
-    nodes = leaf_graph(graph).nodes
+    leaves = leaf_graph(graph)
+    nodes = leaves.nodes
     specs = {n.id: registry.spec(n.task) for n in nodes}
     models = {n.id: _pinned(specs[n.id], n.node, catalogue, resolver, admit) for n in nodes}
     values = {n.id: declared_slices(specs[n.id], config.settings, dataset_profile, n.node.params) for n in nodes}
     slices = {node: slice_identities(cut) for node, cut in values.items()}
-    manifest, sources, live, bound = _manifest(graph, dataset, call, spec, bind or {}, inputs or {})
+    manifest, sources, live, bound = bind_manifest(
+        graph, dataset, call, spec, bind or {}, inputs or {}, accepting_inputs(leaves, specs)
+    )
     record_groups(graph, manifest)
     plan = LogicalPlan(
         graph=graph,

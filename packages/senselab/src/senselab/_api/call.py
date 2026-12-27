@@ -342,7 +342,7 @@ class ConfiguredTask:
             )
         types = kernel_types()
         for port, value in inputs.items():
-            accepted = isinstance(value, Absent) and spec.absent.get(port) == "accept"
+            accepted = isinstance(value, Absent) and port in spec.accepting
             if not accepted and not _is_data(value, types.get(spec.inputs[port])):
                 raise ApiError(
                     "wrong_input_type",

@@ -264,3 +264,6 @@ references.local.yaml
 
 # Recorded outputs of the docs examples, made by scripts/record_example_outputs.py
 docs_site/example_outputs/
+
+# Answers saved by benchmarks/event_times.py
+event_times-*.jsonl
