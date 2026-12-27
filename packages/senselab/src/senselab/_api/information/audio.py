@@ -9,7 +9,8 @@ _EMBEDDING = Output(
 )
 _ONE_EMBEDDING = (
     "Pooled speaker embeddings are compared across sessions to follow a person's voice over time, and to check that "
-    "recordings filed under one participant come from one speaker."
+    "recordings filed under one participant come from one speaker. A voice changes with age, a child's most, and close "
+    "relatives can sound alike: over years, or within a family, check by listening."
 )
 
 

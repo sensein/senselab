@@ -11,8 +11,8 @@ from senselab_core.kernel.declare import TaskParams
 from senselab_core.kernel.results import Embedding
 from senselab_worker.faults import ContentFault
 
-from senselab.audio.tasks.embedding_checks import MIN_EMBEDDINGS, one_space
 from senselab.signal.tasks import series
+from senselab.signal.tasks.embedding_checks import MIN_EMBEDDINGS, one_space
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.embedding_centring.mean"

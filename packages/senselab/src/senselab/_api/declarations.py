@@ -15,6 +15,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.signal.tasks.channels",
     "senselab.signal.tasks.mask_by_label",
     "senselab.signal.tasks.filter",
+    "senselab.signal.tasks.group_embeddings",
     "senselab.signal.tasks.rescale",
     "senselab.signal.tasks.crop",
     "senselab.signal.tasks.crop_pyav_backend",

@@ -16,8 +16,8 @@ from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
 from senselab._api.declarations import SpeakerEnrollmentParams
-from senselab.audio.tasks.embedding_checks import MIN_EMBEDDINGS, ROUNDING, one_space
 from senselab.signal.tasks import series
+from senselab.signal.tasks.embedding_checks import MIN_EMBEDDINGS, ROUNDING, one_space
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speaker_enrollment.centroid"
