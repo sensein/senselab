@@ -147,7 +147,7 @@ is scientifically useful.
 - **The embedding's space carries the mark.** A space names the model and revision, and a mean, an enrollment and a
   centered vector keep it, so the mark is looked up from the space and no format has a field for it. The answer is one of
   three: made to tell people apart, made for another purpose, or not known. Where backends that list the same model
-  differ, the first wins.
+  differ, the stricter answer wins: tells people apart, then not known, then another purpose.
 - **Not known is treated as identifying.** A space no backend declares, or one written by hand, is left out of an export
   and named like a declared one, unless the data owner's policy allows it.
 - **State.** `export` copies only a run's provenance documents today. The declaration and the check that no document or
