@@ -5,6 +5,10 @@
 - `video.localize_events` and the `localize_events` pipeline (2.x) are experimental, not for event times. With the default model, in 54 public landscape clips with 140 events, 54 events had no answer. The task put 49 starts (35 %) within a second and 24 of its 98 answers were made up; the pipeline, which joins answers up to 1 s apart, 43 starts (31 %) and 7 of 66 ([#883](https://github.com/sensein/senselab/issues/883))
 - `signal.group_embeddings` (2.x) has no recommended `band` for any model, and was tested on made-up vectors only: nothing was measured on real voices or faces ([#972](https://github.com/sensein/senselab/pull/972))
 
+#### 🐛 Bug Fix
+
+- A run no longer stops at a pipeline step that accepts a missing input (2.x), such as the sound of a silent video in the `localize_events` pipeline ([#1001](https://github.com/sensein/senselab/pull/1001)).
+
 #### 💥 Breaking Change
 
 - `extract_objective_quality_features_from_audios` (torchaudio SQUIM) now reads 10 s windows of each recording by default and reports the median STOI, PESQ and SI-SDR over the windows. New arguments: `window_s` (`None` for one pass), `min_window_s`, `start_s`, `end_s` and `floor_s`. Each result gains `windows`, `windows_n` and `span_s`. Every non-empty span is read by default; `floor_s` sets a cut-off below which the values are NaN. An empty span, or one outside the recording, raises `ValueError`. To get the previous whole-recording values, pass `window_s=None`, or `torchaudio_squim={"window_s": None}` to `extract_features_from_audios` ([#614](https://github.com/sensein/senselab/issues/614))
