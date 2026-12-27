@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
@@ -458,6 +459,24 @@ def test_a_check_the_machine_disturbed_leaves_no_record(
     asked = ["--task", QC.task, "--work", str(tmp_path), "--out", str(tmp_path / "out"), "--child"]
     assert script.main(asked) == script.NOT_TRIED
     assert "was not tried: it was kept from 1 recordings: [Errno 28]" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_job_with_too_little_time_for_a_worker_leaves_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The check itself says that the machine kept the tool from being tried, whatever the script knows of the job."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("SLURM_JOB_END_TIME", str(time.time() + 600))
+    monkeypatch.setattr(script, "seconds_left", lambda: None)
+    [item] = contract_items(tools.spec(QC.task), ids=("clean",), backend=QC.declared())
+    [sound] = item["inputs"].values()
+    given = {r.id: r for r in from_records([{"id": "clean", "inputs": {tools.RECORDING: sound}}]).records()}
+    monkeypatch.setattr(script, "recordings", lambda *_: script.Recordings(given, {}, set()))
+    asked = ["--task", QC.task, "--work", str(tmp_path), "--out", str(tmp_path / "out"), "--child"]
+    assert script.main(asked) == script.NOT_TRIED
+    said = capsys.readouterr().err
+    assert "it was kept from 1 recordings: this Slurm job has" in said and "use a longer job" in said
     assert not (tmp_path / "out").exists()
 
 
