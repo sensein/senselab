@@ -197,6 +197,7 @@ def test_errors_on_the_first_recordings_keep_no_later_one_from_being_tried() -> 
     result = check_robustness({"fickle": Fickle()}, given, CheckSettings(end_after=2))
     assert [i.status for i in result.items] == ["failed"] * 3 + ["ran"] * 2
     assert {i.fault_type for i in result.items[:3]} == {"RuntimeError"}
+    assert {i.repeat_reason for i in result.items[:3]} == {"not run again, as it breaks the tool on its own"}
 
 
 @pytest.mark.usefixtures("quick")

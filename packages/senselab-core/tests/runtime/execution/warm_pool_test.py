@@ -22,7 +22,7 @@ from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
 from senselab_core.runtime.execution.results import NotRun
-from senselab_core.runtime.execution.run import start
+from senselab_core.runtime.execution.run import Run, start
 from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -726,7 +726,8 @@ def test_a_run_after_a_held_one_is_not_kept_waiting_by_the_jobs_it_left(tmp_path
         placed, values = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-{i}" for i in range(QUANTUM + 1)])
         with pytest.raises(QueueHeld, match="the call is broken") as held:
             start(placed, values=values).wait(timeout=HANG_S)
-        assert held.value.of_call
+        assert held.value.of_call and held.value.own
+        assert not list((tmp_path / "cache" / warm.POOLS_DIR).iterdir())
         again, values = planned(TASK, TWO_CLASSES, ["a", "b"])
         run = start(again, values=values)
         assert run.wait(timeout=HANG_S).done
@@ -745,6 +746,38 @@ def test_a_run_reads_its_own_attempt_and_keeps_its_directory_where_it_is_told(tm
             second.wait(timeout=HANG_S)
     [(_, given)] = second.results(own=True)
     assert isinstance(given, NotRun) and given.kind == "pending"
+
+
+def test_a_run_held_for_the_error_of_another_says_so_without_its_text(tmp_path: Path, planted: Path) -> None:
+    """A good run of the same model beside a broken one: its hold names no input of the other run."""
+    with (
+        packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"),
+        PoolSession(TWO_CLASSES, tmp_path / "session", tmp_path / "store") as session,
+    ):
+        broken, given = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-a"])
+        with pytest.raises(QueueHeld) as first:
+            start(broken, session, values=given).wait(timeout=HANG_S)
+        good, values = planned(TASK, TWO_CLASSES, ["fine"])
+        run = start(good, session, values=values)
+        with pytest.raises(QueueHeld) as second:
+            run.wait(timeout=HANG_S)
+    assert first.value.own and "the call is broken" in str(first.value)
+    assert second.value.of_call and not second.value.own
+    assert "another run of the same model" in str(second.value) and "run again" in str(second.value)
+    for text in (str(second.value), second.value.reason, second.value.cause.message):
+        assert "the call is broken" not in text
+    assert second.value.cause.type == "QueueHeld"
+
+
+def test_a_run_whose_pool_is_deleted_is_interrupted(tmp_path: Path, planted: Path) -> None:
+    """Someone else who waits for a held run, whose retired pool is gone, is not kept waiting."""
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        placed, values = planned(TASK, TWO_CLASSES, [BROKEN_CALL])
+        held = start(placed, values=values)
+        with pytest.raises(QueueHeld):
+            held.wait(timeout=HANG_S)
+        status = Run(held.run_dir).wait(timeout=HANG_S)
+    assert status.interrupted and not status.done
 
 
 def test_runs_beside_one_that_is_held_all_end(tmp_path: Path, planted: Path) -> None:

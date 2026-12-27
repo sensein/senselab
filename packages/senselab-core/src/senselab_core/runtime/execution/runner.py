@@ -99,7 +99,7 @@ from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.reads import failed_read, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
-from senselab_core.runtime.execution.warm import PoolSession, read_held
+from senselab_core.runtime.execution.warm import PoolSession, fault_jobs, read_held
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
@@ -490,6 +490,7 @@ class _Driver:
         self.errors: list[BaseException] = []
         self.sent: dict[object, _Sent] = {}
         self.handles: list[Any] = []
+        self.checksums: set[str] = set()
         self.refs: dict[Job, ResultRef] = {}
         self.entries: dict[EntryAddress, dict[JobRef, ResultRef]] = {}
         self.first: dict[tuple[str, str], ResultRef] = {}
@@ -541,7 +542,9 @@ class _Driver:
             raise self.errors[0]
         if self.held:
             resource_class, reason = self.held[0]
-            raise QueueHeld(resource_class, sum(c == resource_class for c, _ in self.held), reason)
+            faulted = fault_jobs(self.session.root / "pool", reason)
+            own = bool(faulted) and faulted <= self.checksums
+            raise QueueHeld(resource_class, sum(c == resource_class for c, _ in self.held), reason, own=own)
         if unsettled:
             raise RuntimeError(f"the pool did not run {', '.join(unsettled)}, which was neither held nor cancelled")
         if foreign:
@@ -708,10 +711,11 @@ class _Driver:
             for node, served in twins.items():
                 for element in served:
                     self._cancelled(node, element)
-        pool_jobs: list[object] = []
+        pool_jobs: list[Job] = []
         for batch in sends:
             pool_jobs += self._formed(graph, batch)
         if pool_jobs:
+            self.checksums.update(job.checksum for job in pool_jobs)
             self.handles.append(self.session.pool.submit(pool_jobs))
             self.moved = time.monotonic()
         return settled or self.completed != before
