@@ -3,17 +3,21 @@
 import importlib.util
 import os
 import platform
+import re
 from collections.abc import Callable
 from importlib import resources
 from pathlib import Path
 from typing import Any
 
 import pytest
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
+import yaml
+from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, Registry, ServerConfig, TaskParams, TaskSpec
+from senselab_core.kernel.formats import EXECUTION_PROFILE_FORMAT
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
+from senselab_core.runtime.config import ConfigError
 from senselab_core.runtime.execution_settings import ResourceClass
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, with_visible
-from senselab_core.runtime.keys import call_identity_of
+from senselab_core.runtime.keys import Placement, call_identity_of
 from senselab_core.runtime.layers import UnsetProfileVariable, expand_document
 from senselab_core.runtime.profiles import (
     DeviceTooSmall,
@@ -174,6 +178,36 @@ def test_a_backend_is_refused_on_a_card_smaller_than_the_device_memory_it_declar
     assert resolve_execution(TASK, _entry(), _profile(), None, registry, CAT).device == "cuda"
 
 
+class _Smaller(BackendParams):
+    """Params of which one choice needs less memory than the backend states."""
+
+    small: bool = False
+
+    def needed_device_memory(self, stated: int | None) -> int | None:
+        """Return 40 GiB for the small choice."""
+        return 40 * 2**30 if self.small else stated
+
+
+@pytest.mark.logic
+def test_a_card_is_held_to_the_memory_the_chosen_params_need() -> None:
+    """The params decide, in the placement and in its refusal; without any given they are the backend's defaults."""
+    backend = _backend("b1", "one", devices=("cuda",), device_memory_bytes=73 * 2**30)
+    registry = _registry(backend.model_copy(update={"params": _Smaller}))
+
+    def place(gib: int, **given: Any) -> Placement:  # noqa: ANN401
+        return resolve_execution(
+            TASK, _entry(), _profile(), _cards(("GPU", gib)), registry, CAT, lambda b: b.params.model_validate(given)
+        )
+
+    assert place(48, small=True).backend_params == _Smaller(small=True)
+    with pytest.raises(DeviceTooSmall, match=str(40 * 2**30)):
+        place(24, small=True)
+    with pytest.raises(DeviceTooSmall, match=str(73 * 2**30)):
+        place(48)
+    with pytest.raises(DeviceTooSmall):
+        resolve_execution(TASK, _entry(), _profile(), _cards(("GPU", 48)), registry, CAT)
+
+
 def _cards(*cards: tuple[str, int]) -> HardwareInfo:
     """A host whose cards are `(name, GiB)`, indexed in order."""
     gpus = tuple(
@@ -241,9 +275,9 @@ def test_visible_devices_that_name_no_card_leave_no_card_and_placement_says_why_
 def test_a_gpu_type_is_tested_on_the_card_the_worker_runs_on_not_on_any_card_of_the_host() -> None:
     """A class for `H100` does not run on a host whose first visible card is an `L40S`, though another is an H100."""
     h100 = ResourceClass(device="cuda", gpu_type="H100", max_workers=1)
-    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)))
-    assert _has(h100, _cards(("H100", 80), ("L40S", 48)))
-    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards())
+    assert not _has(h100, _cards(("L40S", 48), ("H100", 80)), None)
+    assert _has(h100, _cards(("H100", 80), ("L40S", 48)), None)
+    assert not _has(ResourceClass(device="cuda", max_workers=1), _cards(), None)
 
 
 @pytest.mark.logic
@@ -274,11 +308,14 @@ def test_a_profile_with_cpu_and_gpu_classes_gives_each_backend_the_class_of_its_
     gpu_backend, cpu_backend = _backend("g", "one", devices=("cuda",)), _backend("c", "two", devices=("cpu",))
     for devices in (["cuda", "cpu"], ["cuda"], ["cpu", "cuda"]):
         profile = ExecutionProfile.load(CLUSTER, {"devices": devices})
-        assert resource_class(gpu_backend, profile, None)[0].startswith("gpu")  # type: ignore[index]
-        assert resource_class(cpu_backend, profile, None)[0].startswith("cpu")  # type: ignore[index]
+        assert resource_class(gpu_backend, profile, None, need_bytes=None)[0].startswith("gpu")  # type: ignore[index]
+        assert resource_class(cpu_backend, profile, None, need_bytes=None)[0].startswith("cpu")  # type: ignore[index]
     full = _profile(devices=["cuda"])
     no_cpu_class = {n: c for n, c in full.resource_classes.items() if c.device != "cpu"}
-    assert resource_class(cpu_backend, full.model_copy(update={"resource_classes": no_cpu_class}), None) is None
+    assert (
+        resource_class(cpu_backend, full.model_copy(update={"resource_classes": no_cpu_class}), None, need_bytes=None)
+        is None
+    )
 
 
 @pytest.mark.logic
@@ -472,14 +509,14 @@ def test_profile1_refused(tmp_path: Path) -> None:
     """An `execution-profile@1.0` to `@5.0` override or file is refused as retired, naming both tags."""
     for old in ("1", "2", "3", "4", "5"):
         retired = f"execution-profile@{old}.0"
-        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@8\.0"):
+        with pytest.raises(ProfileFormatRetired, match=rf"retired format {retired}.*execution-profile@9\.0"):
             ExecutionProfile.load("laptop", {"format": retired})
     path = tmp_path / "site.yaml"
     path.write_text("format: execution-profile@1.0\nnetwork: offline\n")
     with pytest.raises(ProfileFormatRetired, match="retired format execution-profile@1.0"):
         ExecutionProfile.load(CLUSTER, path)
-    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@8.0"}
-    assert _packaged("slurm").format == "execution-profile@8.0"
+    assert {ExecutionProfile.load(n).format for n in ("laptop", CLUSTER)} == {"execution-profile@9.0"}
+    assert _packaged("slurm").format == "execution-profile@9.0"
 
 
 @pytest.mark.logic
@@ -489,6 +526,36 @@ def test_a_profile7_file_is_refused_naming_the_dropped_cache_budget(tmp_path: Pa
     path.write_text("format: execution-profile@7.0\nmodel_cache_budget_bytes:\n")
     with pytest.raises(ProfileFormatRetired, match=r"drop model_cache_budget_bytes.*mem_bytes"):
         ExecutionProfile.load(CLUSTER, path)
+
+
+@pytest.mark.logic
+def test_a_profile8_file_is_refused_with_the_two_keys_and_their_packaged_values(tmp_path: Path) -> None:
+    """A whole site file at `execution-profile@8.0` is refused; the message's two lines, or its `extends:`, mend it."""
+    document = yaml.safe_load(CLUSTER.read_text()) | {"format": "execution-profile@8.0"}
+    added = {key: document["pool"].pop(key) for key in ("first_poll_s", "poll_cost_factor")}
+    path = tmp_path / "site.yaml"
+    path.write_text(yaml.safe_dump(document))
+    pool = _packaged("slurm").pool
+    said = " and ".join(f"pool.{key}: {getattr(pool, key):g}" for key in added)
+    with pytest.raises(ProfileFormatRetired, match=re.escape(said) + ".*extends: slurm:1"):
+        ExecutionProfile.load(path)
+    current = document | {"format": EXECUTION_PROFILE_FORMAT}
+    path.write_text(yaml.safe_dump(current))
+    with pytest.raises(
+        IncompleteProfile, match=r"lacks pool\.first_poll_s, pool\.poll_cost_factor.*slurm:1"
+    ) as refused:
+        ExecutionProfile.load(path)
+    assert "errors.pydantic.dev" not in str(refused.value)
+    path.write_text(yaml.safe_dump(current | {"extends": "slurm:1"}))
+    assert ExecutionProfile.load(path).pool.first_poll_s == pool.first_poll_s
+
+
+@pytest.mark.logic
+def test_an_invalid_value_is_refused_naming_its_key_and_no_url() -> None:
+    """A value the profile cannot hold is a `ConfigError` with its key, the reason and the value given."""
+    with pytest.raises(ConfigError, match=r"pool\.idle_polls: .*greater than.*given 0") as refused:
+        ExecutionProfile.load("laptop", {"pool": {"idle_polls": 0}})
+    assert "errors.pydantic.dev" not in str(refused.value)
 
 
 @pytest.mark.logic
@@ -578,7 +645,7 @@ def test_senselab_ships_only_generic_profiles() -> None:
 def test_a_partial_file_passed_as_a_profile_says_to_use_an_override(tmp_path: Path) -> None:
     """One clear error, not a list of missing fields, and `load(name, file)` is the layering that works."""
     partial = tmp_path / "partial.yaml"
-    partial.write_text("format: execution-profile@8.0\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
+    partial.write_text("format: execution-profile@9.0\nretry:\n  attempts: 6\n  first_backoff_s: 1.0\n")
     with pytest.raises(IncompleteProfile, match=r"lacks name.*extends: laptop:1.*override"):
         ExecutionProfile.load(partial)
     assert ExecutionProfile.load("laptop", partial).retry.attempts == 6

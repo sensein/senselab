@@ -207,6 +207,10 @@ class TaskParams(DeclaredParams):
 class BackendParams(DeclaredParams):
     """Base for a backend's params, validated against the chosen backend only."""
 
+    def needed_device_memory(self, stated: int | None) -> int | None:
+        """Return the bytes of device memory these params need; the backend's `stated` figure unless overridden."""
+        return stated
+
 
 class NonCanonicalParams(TypeError):
     """A params model declares a field whose type has no canonical JSON form."""
@@ -622,8 +626,9 @@ class BackendSpec(Frozen):
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
     packaged files its implementation reads (`DataPath`). `device_memory_bytes` is the device memory, in bytes, a GPU
-    must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
-    much. `launch_variables` are environment variables its worker's process is started with, over the profile's
+    must have for it to run (`None` where it declares none), unless its params need another
+    (`BackendParams.needed_device_memory`): placement refuses a host none of whose cards has that much.
+    `launch_variables` are environment variables its worker's process is started with, over the profile's
     (`launch.worker_variables`), and so enter the worker's launch digest.
     """
 

@@ -1,6 +1,8 @@
 """`video.describe_scene` on the pinned Qwen3-VL in its two locked envs, over synthetic frames."""
 
+import hashlib
 import json
+import platform
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,8 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
+from senselab_core.runtime.hardware import probe_hardware, visible_gpus
+from senselab_core.testing.contracts import contract_items
 from senselab_core.testing.synth_video import synth_video
 from senselab_core.testing.workers import RealWorkers
 
@@ -75,7 +79,9 @@ def test_the_model_describes_a_frame(real_worker: RealWorkers, tmp_path: Path, n
     video = synth_video(tmp_path / "gradient.avi", frames=2, side=256)
     params: dict[str, Any] = DescribeSceneParams().model_dump(mode="json")
     params["backend_params"] = (
-        {"settings": vllm_backend.VllmParams().settings.model_dump(mode="json")} if name == "vllm" else {}
+        {"settings": vllm_backend.VllmParams().settings.model_dump(mode="json")}
+        if name == "vllm"
+        else {"deterministic": True}
     )
     [result] = real_worker("video.describe_scene", name).run(
         [{"id": "a", "inputs": {"video": wire_form(video)}}], params
@@ -89,3 +95,66 @@ def test_the_model_describes_a_frame(real_worker: RealWorkers, tmp_path: Path, n
     assert numpy.sum(layouts) == 1.0
     assert isinstance(tiles, Intervals)
     assert isinstance(notes, PlainText) or (isinstance(notes, Absent) and notes.cause == "not-stated")
+
+
+NEAR_TIES = ("i5", "i6", "i7", "i16", "i61", "i62")
+"""Contract items whose replies changed between runs before the arithmetic was deterministic."""
+
+
+def _asked(worker: Any, items: list[dict[str, Any]], *, deterministic: bool = True, **given: Any) -> dict[str, str]:  # noqa: ANN401
+    """Return a digest of each item's outputs, by id, from one request; `absent` for one without a valid reply."""
+    params = DescribeSceneParams.model_validate(given).model_dump(mode="json")
+    results = worker.run(items, {**params, "backend_params": {"deterministic": deterministic}})
+    found = {}
+    for item, result in zip(items, results, strict=True):
+        assert "outputs" in result, result.get("error")
+        text = json.dumps(result["outputs"], sort_keys=True, default=lambda array: array.tolist())
+        absent = isinstance(from_wire_form(result["outputs"]["scene"]), Absent)
+        found[str(item["id"])] = "absent" if absent else hashlib.sha256(text.encode()).hexdigest()
+    return found
+
+
+def _host_and(digests: dict[str, str]) -> str:
+    """Return a line that names the node, the card and its driver, and the replies, to compare between jobs."""
+    cards = [f"{g.name}, driver {g.driver}" for g in visible_gpus(probe_hardware())]
+    return f"one-reply {json.dumps({'node': platform.node(), 'cards': cards, 'digests': digests}, sort_keys=True)}"
+
+
+@pytest.mark.gpu
+@pytest.mark.timeout(3600)
+def test_transformers_gives_one_reply_to_one_frame_alone_and_in_a_batch(real_worker: RealWorkers) -> None:
+    """Each frame has the same outputs over two processes, alone, first and second of two, and after another mode."""
+    [backend] = [b for b in REGISTRY.backends("video.describe_scene") if b.name == "transformers"]
+    [task] = [t for t in REGISTRY.tasks() if t.name == "video.describe_scene"]
+    items = contract_items(task, NEAR_TIES, backend=backend)
+    pairs = [items[i : i + 2] for i in range(0, len(items), 2)]
+    first: dict[str, str] = {}
+    changed: list[tuple[str, Any, str]] = []
+    for turn in ("one process", "another"):
+        worker = real_worker("video.describe_scene", "transformers")
+        requests = [[i] for i in items] + pairs + [pair[::-1] for pair in pairs]
+        for request in requests:
+            for name, digest in _asked(worker, request).items():
+                if first.setdefault(name, digest) != digest:
+                    changed.append((turn, [i["id"] for i in request], name))
+        for item in items:
+            _asked(worker, [item], deterministic=False)
+            if _asked(worker, [item])[item["id"]] != first[item["id"]]:
+                changed.append((turn, "after a request in the other mode", item["id"]))
+    print(_host_and(first))
+    assert not changed and "absent" not in first.values()
+
+
+@pytest.mark.gpu
+@pytest.mark.timeout(3600)
+def test_transformers_gives_one_reply_to_a_large_frame(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """A frame of 1920x1080 sent whole, three times over two processes, once beside a small frame."""
+    large = wire_form(synth_video(tmp_path / "large.avi", frames=2, side=1920, height=1080))
+    small = wire_form(synth_video(tmp_path / "small.avi", frames=2, side=256))
+    items = [{"id": "large", "inputs": {"video": large}}, {"id": "small", "inputs": {"video": small}}]
+    found = []
+    for requests in ((items[:1], items), (items[:1],)):
+        worker = real_worker("video.describe_scene", "transformers")
+        found += [_asked(worker, request, long_side_px=1920)["large"] for request in requests]
+    print(_host_and({"large": found[0]}))
+    assert len(set(found)) == 1 and found[0] != "absent"

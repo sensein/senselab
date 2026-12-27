@@ -44,8 +44,8 @@ def _list(kind: bytes, body: bytes) -> bytes:
     return _chunk(b"LIST", kind + body)
 
 
-def _frame(index: int, seed: int, side: int) -> bytes:
-    rows = (numpy.arange(side * side * AVI_BYTES_PER_PIXEL, dtype=numpy.uint32) + 7 * index + seed) % 256
+def _frame(index: int, seed: int, width: int, height: int) -> bytes:
+    rows = (numpy.arange(width * height * AVI_BYTES_PER_PIXEL, dtype=numpy.uint32) + 7 * index + seed) % 256
     return rows.astype(numpy.uint8).tobytes()
 
 
@@ -61,12 +61,12 @@ def avi_audio(frames: int) -> numpy.ndarray:
     return (pcm.astype(numpy.float32) / numpy.float32(PCM_FULL_SCALE + 1))[None, :]
 
 
-def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH) -> Path:
+def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH, height: int | None = None) -> Path:
     """Write an AVI of `frames` 24-bit RGB frames and mono 16-bit audio of a tone, and return `path`.
 
-    The video is `side` pixels square (`AVI_WIDTH` by default, a multiple of 4) at `AVI_FPS`; the audio is
-    `AVI_AUDIO_RATE` Hz, each frame followed by its `AVI_AUDIO_RATE // AVI_FPS` samples. The bytes depend only on
-    `frames`, `seed` (the frames' gradient phase) and `side`.
+    The video is `side` pixels wide (`AVI_WIDTH` by default, a multiple of 4) and as high unless `height` is given, at
+    `AVI_FPS`; the audio is `AVI_AUDIO_RATE` Hz, each frame followed by its `AVI_AUDIO_RATE // AVI_FPS` samples. The
+    bytes depend only on `frames`, `seed` (the frames' gradient phase), `side` and `height`.
 
     Raises:
         ValueError: if `frames` is below 1.
@@ -74,7 +74,8 @@ def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH) 
     if frames < 1:
         raise ValueError(f"an AVI has at least one frame, got {frames}")
     per_frame = AVI_AUDIO_RATE // AVI_FPS
-    image = side * side * AVI_BYTES_PER_PIXEL
+    height = side if height is None else height
+    image = side * height * AVI_BYTES_PER_PIXEL
     main = struct.pack(
         "<14I",
         1_000_000 // AVI_FPS,
@@ -86,7 +87,7 @@ def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH) 
         2,
         image,
         side,
-        side,
+        height,
         0,
         0,
         0,
@@ -110,9 +111,9 @@ def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH) 
         0,
         0,
         side,
-        side,
+        height,
     )
-    video_format = struct.pack("<IiiHHIIiiII", BITMAP_INFO_HEADER_BYTES, side, side, 1, 24, 0, image, 0, 0, 0, 0)
+    video_format = struct.pack("<IiiHHIIiiII", BITMAP_INFO_HEADER_BYTES, side, height, 1, 24, 0, image, 0, 0, 0, 0)
     block = PCM_BYTES
     audio_header = struct.pack(
         "<4s4sIHHIIIIIIII4h",
@@ -144,7 +145,7 @@ def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH) 
     movi = bytearray()
     index = bytearray()
     for n in range(frames):
-        for tag, body in ((b"00db", _frame(n, seed, side)), (b"01wb", _tone(n * per_frame, per_frame))):
+        for tag, body in ((b"00db", _frame(n, seed, side, height)), (b"01wb", _tone(n * per_frame, per_frame))):
             index += tag + struct.pack("<III", AVIIF_KEYFRAME, 4 + len(movi), len(body))
             movi += _chunk(tag, body)
     body = b"AVI " + header + _list(b"movi", bytes(movi)) + _chunk(b"idx1", bytes(index))
@@ -152,10 +153,12 @@ def write_avi(path: Path, *, frames: int, seed: int = 0, side: int = AVI_WIDTH) 
     return path
 
 
-def synth_video(path: Path, *, frames: int, seed: int = 0, write: bool = True, side: int = AVI_WIDTH) -> Video:
+def synth_video(  # noqa: PLR0913 - the fields of `write_avi`, and whether to write
+    path: Path, *, frames: int, seed: int = 0, write: bool = True, side: int = AVI_WIDTH, height: int | None = None
+) -> Video:
     """Return the `Video` of an AVI of `frames` frames at `path`, written first unless `write` is False."""
     if write:
-        write_avi(path, frames=frames, seed=seed, side=side)
+        write_avi(path, frames=frames, seed=seed, side=side, height=height)
     return video_io.open_video(path)
 
 

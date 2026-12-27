@@ -5,7 +5,7 @@ from pathlib import Path
 
 from senselab_core.kernel.declare import Env, backend
 
-from senselab.device_memory import device_memory_bytes
+from senselab.device_memory import stated_bytes
 from senselab.text.tasks.pii_spans.transformers import MODEL_ID, WORKER_MODULE
 
 MEMORY_FILE = "data/device_memory/pii_spans_transformers.yaml"
@@ -30,7 +30,7 @@ _WORKER_SOURCES = {
     devices=("cuda",),
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
-    device_memory_bytes=device_memory_bytes(resources.files("senselab").joinpath(MEMORY_FILE)),
+    device_memory_bytes=stated_bytes(resources.files("senselab").joinpath(MEMORY_FILE)),
     data_sources=(MEMORY_FILE,),
 )
 class Transformers:

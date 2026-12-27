@@ -329,7 +329,7 @@ def test_a_gpu_with_less_memory_than_the_measured_peak_is_not_used() -> None:
     for memory, device in ((need, "cuda"), (need - 1, "cpu")):
         card = GpuInfo(name="H100", memory_bytes=memory, driver=None, index=0, uuid="GPU-0", compute_capability="9.0")
         host = HardwareInfo(cpu_count=1, memory_bytes=2**34, gpus=(card,), apple_silicon=False, platform="linux-x86_64")
-        found = resource_class(backend, ExecutionProfile.load("laptop"), host)
+        found = resource_class(backend, ExecutionProfile.load("laptop"), host, need_bytes=need)
         assert found is not None and found[1].device == device
 
 

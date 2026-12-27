@@ -1,6 +1,7 @@
 """Nodes of one backend and inputs placed on two devices of one plan each get their own result."""
 
 import dataclasses
+import importlib.util
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -22,7 +23,12 @@ PLACEMENTS = (("cpu", "mps"), ("cpu", "mps", "mps"), ("mps", "cpu", "cpu"))
 
 @pytest.fixture(autouse=True)
 def elements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """The runner reads the element tasks' registry; the cache is here."""
+    """The runner reads the element tasks' registry; the cache is here; this host's torch, if any, has an mps device.
+
+    The devices name two placements: no backend here computes on one.
+    """
+    if importlib.util.find_spec("torch") is not None:  # the worker's device check asks it
+        monkeypatch.setattr("torch.backends.mps.is_available", lambda: True)
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     with packaged_here():
         yield
