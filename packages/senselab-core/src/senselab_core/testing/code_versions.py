@@ -65,8 +65,9 @@ class UndeclaredData(LookupError):
     """A packaged file read in an entry's closure is not among its `data_sources`, or its path cannot be resolved."""
 
 
-UNHASHED_ARGUMENTS = frozenset({"version", "input_forms"})
-"""The class decorator arguments outside the hash: the version, and the contract harness's input forms."""
+UNHASHED_ARGUMENTS = frozenset({"version", "input_forms", "by_position"})
+"""The class decorator arguments outside the hash: the version, the contract harness's input forms, and the ports before
+which no `drop` may come, which refuse a graph and shape no output."""
 
 
 class _Normalise(ast.NodeTransformer):

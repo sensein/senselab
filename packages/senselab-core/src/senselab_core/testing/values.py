@@ -314,7 +314,8 @@ def _arrays_storable(factory: Factory) -> None:
     for sample in _samples(factory):
         for a in _reachable_arrays(sample):
             back = numpy.load(io.BytesIO(canonical_npy_bytes(a)), allow_pickle=False)
-            assert back.dtype == a.dtype and numpy.array_equal(back, a), f"{type(sample).__qualname__}: {a.dtype}"
+            same = numpy.array_equal(back, a, equal_nan=a.dtype.kind in "fc")
+            assert back.dtype == a.dtype and same, f"{type(sample).__qualname__}: {a.dtype}"
 
 
 def _eq_hash_consistent(factory: Factory) -> None:

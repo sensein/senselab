@@ -1,5 +1,6 @@
 """Result types: annotations, embeddings, intervals, agreement, events, transcripts, text spans, trials and metrics."""
 
+from collections import Counter
 from collections.abc import Iterator
 from typing import Annotated, ClassVar, Protocol, runtime_checkable
 
@@ -31,6 +32,13 @@ def _finite_vector(v: object) -> numpy.ndarray:
     if a.size == 0:
         raise ValueError("an embedding is a non-empty vector of finite values")
     return require_finite(a, "an embedding")
+
+
+def _embedding_rows(v: object) -> numpy.ndarray:
+    a = as_numeric_array(v, 2)
+    if a.shape[1] == 0:
+        raise ValueError("an embedding is a non-empty vector")
+    return require_finite(a, "embedding rows", nan_is_missing=True)
 
 
 def _finite_stack(v: object) -> numpy.ndarray:
@@ -106,6 +114,83 @@ class Embedding(Formatted):
         ArrayForm(("number",), 1, None, "The embedding's finite components."),
     ]
     space: NonEmptyStr
+
+    @property
+    def vectors(self) -> numpy.ndarray:
+        """The embedding as the one row of a matrix."""
+        row: numpy.ndarray = self.vector[numpy.newaxis]
+        return row
+
+    @property
+    def missing(self) -> tuple[None]:
+        """The one row is not missing."""
+        return (None,)
+
+
+class EmbeddingRows(Formatted):
+    """Embeddings in one `space`, a row of `vectors` for each thing embedded, such as each face of a video.
+
+    A thing without an embedding keeps its row: `missing` has a cause for it, one a content `Absent` may have, and
+    its vector is NaN throughout. `missing` is None for every other row, whose vector is not all zeros. There may be
+    no rows. The rows of a second output of the same things, such as the faces' times and boxes, are declared the same
+    (`TaskSpec.same_rows`), which compares their number: two orders of as many rows are not told apart.
+    """
+
+    format: FormatTag = "embedding-rows@1.0"
+
+    vectors: Annotated[
+        numpy.ndarray,
+        BeforeValidator(_embedding_rows),
+        ArrayForm(("number",), 2, None, "One embedding per row; a row of NaN is a missing one."),
+    ]
+    missing: tuple[NonEmptyStr | None, ...]
+    space: NonEmptyStr
+
+    @model_validator(mode="after")
+    def _check_missing(self) -> "EmbeddingRows":
+        if len(self.missing) != len(self.vectors):
+            raise ValueError(f"missing has {len(self.missing)} entries for {len(self.vectors)} rows")
+        nan = numpy.isnan(self.vectors)
+        for i, (some, every, cause) in enumerate(zip(nan.any(axis=1), nan.all(axis=1), self.missing, strict=True)):
+            if some != every:
+                raise ValueError(f"row {i} has some components and lacks others")
+            if every != (cause is not None):
+                raise ValueError(f"row {i} {'has no' if every else 'has an'} embedding and the cause {cause!r}")
+        if len(zeros := numpy.flatnonzero(~self.vectors.any(axis=1))):
+            raise ValueError(
+                f"row {zeros[0]} is all zeros; one without an embedding is NaN, with its cause in `missing`"
+            )
+        return self
+
+    def __str__(self) -> str:
+        """Return the numbers of rows, of components and of missing rows by cause, and the space, in one line."""
+        rows, size = self.vectors.shape
+        causes = Counter(cause for cause in self.missing if cause is not None)
+        why = f" ({', '.join(f'{cause} {n}' for cause, n in causes.items())})" if causes else ""
+        without = f"{causes.total()} without an embedding{why}"
+        return f"{type(self).__name__}: {rows} rows of {size} numbers, {without}, space {self.space!r}"
+
+    __repr__ = __str__
+
+
+@runtime_checkable
+class Embedded(Protocol):
+    """One or more embeddings of one space, as rows."""
+
+    @property
+    def vectors(self) -> numpy.ndarray:
+        """One embedding per row, NaN throughout where there is none."""
+        ...
+
+    @property
+    def missing(self) -> tuple[str | None, ...]:
+        """Why each row has no embedding; None for one that has."""
+        ...
+
+    @property
+    def space(self) -> str:
+        """The space of the embeddings."""
+        ...
 
 
 class LayerEmbeddings(Formatted):
