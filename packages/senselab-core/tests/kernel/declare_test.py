@@ -23,11 +23,9 @@ from senselab_core.kernel.declare import (
     DeclaredParams,
     DuplicateDeclaration,
     Env,
-    Fixed,
     InconsistentInputs,
     InputsAgree,
     NonCanonicalParams,
-    Offers,
     ParamsOrdered,
     Registry,
     RetiredTask,
@@ -44,6 +42,7 @@ from senselab_core.kernel.declare import (
     task,
 )
 from senselab_core.kernel.identity import CallIdentity, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
+from senselab_core.kernel.offers import Fixed, Offers
 from senselab_core.kernel.results import Annotation, Embedding, Metric, TextSpans
 from senselab_core.kernel.schemas import SCHEMA_DIALECT, json_schema
 from senselab_core.kernel.signals import Audio, RegularSeries, Text
