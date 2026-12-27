@@ -5,7 +5,7 @@ import os
 import pwd
 import re
 import socket
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, Literal, TypeVar
 
@@ -729,6 +729,33 @@ class NoProgress(RuntimeError):
             f" wait on resource classes {', '.join(classes)}"
         )
         self.bound_s, self.classes = bound_s, classes
+
+
+class AllocationTooShort(RuntimeError, Refused):
+    """The Slurm job this process runs in has less time left than a worker needs to take work, so none is started.
+
+    What the run finished is kept. `why` is the reason without what to do about it, which depends on the caller.
+    """
+
+    def __init__(self, left_s: float, need_s: float, setting: str, died: Sequence[str] = (), unread: int = 0) -> None:
+        """Name the time left, the time needed, the setting that asks for it and the way on.
+
+        `died` says how each of the run's workers that ended in the middle of a call did,
+        `unread` how many outcomes that a worker left did not reach the run.
+        """
+        self.left_s, self.need_s, self.setting, self.died = left_s, need_s, setting, tuple(died)
+        self.why = (
+            f"this Slurm job has {max(left_s, 0):.0f} s left and a worker takes work only with {need_s:.0f} s left"
+            f" ({setting}), so no worker is started"
+        )
+        if died:
+            workers = "1 worker" if len(died) == 1 else f"{len(died)} workers"
+            self.why += f"; {workers} died in the middle of a call before that ({'; '.join(sorted(set(died)))})"
+        if unread:
+            self.why += f"; {unread} outcome(s) that a worker left did not reach this run"
+        super().__init__(
+            f"{self.why}; what is finished is kept: resume the run in a job with more time, or lower {setting}"
+        )
 
 
 class RunCancelled(RuntimeError):

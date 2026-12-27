@@ -1063,3 +1063,34 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   least `pool.poll_cost_factor` times their last listing. A call's outcome is reported within about the time the call
   took. An idle worker still looks for work every `poll_s`, so the first call after a pause longer than that may wait up
   to `poll_s` for its claim.
+
+## Amendment 2026-12-27: a job with too little time left (#1012)
+
+- **The fault.** A pool worker takes work only while its Slurm job has at least the larger of `pool.quantum_s` and
+  `timeouts.request_s` left (pydra's `claims_fit`); with less it stops at once. The pool then saw work without a
+  worker and started the next. A 15 minute job with `request_s` 900 started more than 160 workers in about 5 minutes,
+  did no work and gave no reason.
+- **On this host.** Workers of the `local` substrate end with the job of the run that starts them, so senselab asks the
+  same question before a start (`warm.HostWorkers`). No worker is started with too little time left. Jobs stay queued,
+  a worker still at work finishes its call, and one poll (`pool.poll_s`) after the last one is gone the run ends with
+  `AllocationTooShort`: the time left, the time needed, the setting that asks for it, and that the run can be resumed.
+  It names the workers on this host that died in the middle of a call, which would otherwise pass unseen.
+  The last worker can store an outcome that the run has not read yet. The run looks for one in the last calls of the
+  workers that ended, and waits for it, at most until it was quiet for `lease.stale_after_s`; then the reason counts
+  what did not arrive. Without this a trial on Slurm reported 11 items as done with 12 stored.
+  A plan made in such a job logs the same text. A worker that starts with just enough time can still find too little
+  once it is up; it stops, and no other follows.
+- **The end of the job** is read once in a process, from `SLURM_JOB_END_TIME` or else by `squeue`. Before a refusal it
+  is asked of `squeue` again, as `scontrol` can extend a job and the variable does not follow. Each worker started is
+  told the end that was read last.
+- **Not counted: a server's start.** The time a worker's model server needs to start is not part of the time needed, so
+  a worker may be cut off while its large model loads. Leave room for it in the job.
+- **`check_robustness`** sets `request_s` from its `time_limit_s` and stores in a new place, so there is nothing to
+  resume. Recordings it could not try are `blocked`, with a longer job or a lower `time_limit_s` as the way on. So
+  `scripts/record_robustness.py` keeps no record of such a tool and tries it again.
+- **Slurm workers.** Each has a job of its own of the class's `time_s`, which pydra asks for in whole minutes, rounded
+  up. A class that the plan places work on and whose minutes are not above the time needed could never take work, so
+  the run is refused before anything is submitted (`ClassTimeTooShort`). Classes the plan does not use, and profiles
+  without Slurm, are not checked.
+- **Why not in the substrate's `can_start`.** Placement asks it too, and a class that cannot start makes a job
+  `Unplaceable`, a failure of the job. Here the jobs have not failed.
