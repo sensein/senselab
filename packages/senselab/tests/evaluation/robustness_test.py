@@ -1,6 +1,7 @@
 """`check_robustness` with functions: statuses, the second run, flags, and what is printed."""
 
 import json
+import shutil
 import signal
 import threading
 from collections.abc import Iterator
@@ -145,13 +146,13 @@ def test_a_tool_runs_over_the_generated_sounds_and_the_result_reads_well() -> No
     assert {n for n, s in status.items() if s != "ran"} == {"stereo", "six_channels"}
     text = str(result)
     assert text.startswith(RUNS_CAVEAT) and "digital silence" in text
-    assert "length on six_channels, stereo: refused: one channel is needed" in text
+    assert "length on stereo, six_channels: refused: one channel is needed" in text
     assert json.loads(json.dumps(result.to_dict()))["items"][0]["tool"] == "length"
     assert len(result.to_frame("items")) == len(status) and list(result.to_frame("flags").columns)
 
 
 def test_messages_about_your_own_recordings_are_in_the_table_and_not_in_the_print() -> None:
-    """An error can hold a path or a text."""
+    """An error can hold a path or a text, also one on a condition of your own beside the generated ones."""
 
     def fails(text: str) -> object:
         raise ValueError(f"cannot read {text}")
@@ -159,6 +160,88 @@ def test_messages_about_your_own_recordings_are_in_the_table_and_not_in_the_prin
     result = _check(fails, ONCE)
     assert "ValueError" in str(result) and "cannot read" not in str(result)
     assert result.items[0].reason == "cannot read one"
+
+    def says(path: Path) -> object:
+        raise ValueError(f"transcript was {path.stem}")
+
+    mine = Condition(
+        "mine", "my own", "audio", lambda d: Path(shutil.copy(conditions("audio")[0].make(d), d / "secret.wav"))
+    )
+    text = str(check_robustness({"says": says}, [conditions("audio")[0], mine], ONCE))
+    assert "transcript was clean" in text and "secret" not in text
+
+
+def test_a_condition_that_cannot_be_made_fails_alone() -> None:
+    """The others are tried; its error is in the table and, being your own, not in the print."""
+
+    def broken(directory: Path) -> Path:
+        raise OSError("no such microphone")
+
+    given = [Condition("mine", "my microphone", "audio", broken), conditions("audio")[0]]
+    result = check_robustness({"a": lambda path: path.stem, "b": lambda path: path.stem}, given, ONCE)
+    assert [(i.tool, i.recording, i.status) for i in result.items] == [
+        (tool, *row) for tool in "ab" for row in (("mine", "not_run"), ("clean", "ran"))
+    ]
+    assert "no such microphone" in result.items[0].reason and "no such microphone" not in str(result)
+    with pytest.raises(ValueError, match="no condition could be made"):
+        check_robustness({"a": lambda path: path}, given[:1], ONCE)
+
+
+def test_an_output_that_cannot_be_copied_has_run_and_is_not_checked() -> None:
+    """A lock cannot be copied; nothing is said of what it holds."""
+    result = _check(lambda _: threading.Lock())
+    assert {(i.status, i.repeat) for i in result.items} == {("ran", None)} and not result.flags
+    assert "not checked: a lock cannot be copied" in str(result)
+
+
+def test_an_empty_output_and_one_without_times_are_remarked_on() -> None:
+    """Neither is a flag."""
+    result = _check(lambda text: "" if text == "one" else text, ONCE)
+    assert [i.reason for i in result.items] == ["its output is empty", "", ""]
+    assert not result.flags and any("no output of mine holds times" in note for note in result.notes)
+
+
+def test_two_runs_a_rounding_apart_are_the_same_and_the_largest_difference_is_printed_once() -> None:
+    """`same_rel` is of the largest number; the lines of one tool's numbers are one."""
+    calls: list[str] = []
+
+    def drifts(text: str) -> float:
+        calls.append(text)
+        by = {"one": 1e-6, "two": 1.0, "three": 2.0}[text]
+        return 100.0 + by * (calls.count(text) - 1)
+
+    result = _check(drifts)
+    assert [i.repeat for i in result.items] == ["same", "differs", "differs"]
+    assert (result.items[0].difference or 0) > 0
+    assert "mine on b, c: numbers up to 2 apart" in str(result) and "draws random numbers" in str(result)
+    assert {i.repeat for i in _check(drifts, CheckSettings(same_rel=1)).items} == {"same"}
+
+
+def test_two_failures_with_different_errors_are_not_the_same() -> None:
+    """The type and the message are compared."""
+    calls: list[str] = []
+
+    def fails(text: str) -> None:
+        calls.append(text)
+        raise ValueError(f"call {calls.count(text) if text == 'one' else 0}")
+
+    result = _check(fails)
+    assert [i.repeat for i in result.items] == ["differs", "same", "same"]
+    assert "ContentFault" in str(result)
+
+
+def test_a_tool_that_keeps_running_into_the_limit_is_ended_and_the_next_one_runs() -> None:
+    """After `end_after` stops its other recordings are not run, and no stopped one is run again."""
+    calls: list[str] = []
+
+    def loops(text: str) -> None:
+        calls.append(text)
+        _spin()
+
+    settings = CheckSettings(time_limit_s=0.05, end_after=2)
+    result = check_robustness({"loops": loops, "fine": lambda text: text}, RECORDINGS, settings)
+    assert [i.status for i in result.items] == ["stopped", "stopped", "not_run", "ran", "ran", "ran"]
+    assert calls == ["one", "two"] and "stopped it 2 times" in str(result)
 
 
 def test_your_own_conditions_and_a_kept_directory(tmp_path: Path) -> None:
@@ -219,6 +302,38 @@ def test_a_time_limit_ends_its_block_only_and_leaves_an_outer_timer() -> None:
     assert signal.getsignal(signal.SIGALRM) is signal.SIG_IGN
     with time_limit(2000):
         assert signal.getsignal(signal.SIGALRM) is signal.SIG_IGN
+
+
+@pytest.mark.usefixtures("no_timer")
+def test_a_time_limit_rings_again_and_is_not_swallowed() -> None:
+    """A bare `except` that goes on is ended by a later ring, and one that returns is still past its limit."""
+    caught: list[BaseException] = []
+
+    def stubborn() -> None:
+        while len(caught) < 3:
+            try:
+                _spin()
+            except BaseException as error:  # noqa: BLE001 - what a tool may do
+                caught.append(error)
+
+    with pytest.raises(TimeLimitReached, match="went on after"), time_limit(0.05, again_s=0.05):
+        stubborn()
+    assert len(caught) == 3
+    with pytest.raises(TimeLimitReached), time_limit(0.05):
+        try:
+            _spin()
+        except BaseException as error:  # noqa: BLE001 - what a tool may do
+            raise ValueError("mine") from error
+
+
+def test_a_call_past_a_limit_that_could_not_end_it_says_so() -> None:
+    """In another thread nothing rings."""
+    found: list[RobustnessCheck] = []
+    settings = CheckSettings(repeat=False, time_limit_s=1e-9)
+    thread = threading.Thread(target=lambda: found.append(_check(lambda text: text, settings)))
+    thread.start()
+    thread.join(60)
+    assert all("longer than the time limit" in i.reason and i.status == "ran" for i in found[0].items)
 
 
 def test_without_a_timer_the_check_says_there_was_no_limit() -> None:

@@ -291,7 +291,7 @@ class _StandIn:
     def _check(self, tools: Mapping[str, Any], recordings: Any, **given: Any) -> RobustnessCheck:  # noqa: ANN401
         """Check the functions; a task is planned over the recordings, then a function stands for it."""
         made = isinstance(recordings, str)
-        planned = recordings_of(conditions(recordings), Path.cwd()) if made else recordings
+        planned = recordings_of(conditions(recordings), Path.cwd())[0] if made else recordings
         for tool in tools.values():
             if isinstance(tool, ConfiguredTask):
                 self._run(tool, planned)

@@ -1,8 +1,8 @@
 """`check_robustness` with a tool that runs as a task on the pool."""
 
-import functools
 import platform
 import sys
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -10,13 +10,14 @@ from typing import Any
 import pytest
 from senselab._api.call import ConfiguredTask
 from senselab.evaluation import CheckSettings, check_robustness
+from senselab.evaluation.conditions import SETTINGS
+from senselab.evaluation.robustness import _session
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.workers import mit_lock_records
-from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 
 import senselab as sl
 
@@ -124,16 +125,78 @@ def test_each_way_a_task_can_end_is_told_apart_on_two_computed_runs(tmp_path: Pa
     assert "no accuracy" in text and "two channels" not in text and "numbers up to" in text
 
 
-def test_a_call_past_the_time_limit_is_stopped_and_the_others_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The pool kills the worker whose call never returns; the waits before it does are shortened."""
-    started = functools.partialmethod(PoolSettings.__init__, timeout_grace=1.0)
-    monkeypatch.setattr(PoolSettings, "__init__", started)
-    given = _recordings(fine={"do": "say"}, stuck={"do": "hang"})
-    quick = ExecutionProfile.load("laptop", {"devices": ["cpu"], "lease": {"stale_after_s": 20}})
-    with sl.use(execution=quick):
-        result = check_robustness({"fickle": Fickle()}, given, CheckSettings(time_limit_s=1, repeat=False))
-    assert {i.recording: i.status for i in result.items} == {"fine": "ran", "stuck": "stopped"}
+@pytest.fixture
+def quick() -> Iterator[None]:
+    """Give up a worker that does not answer sooner."""
+    waits = {"devices": ["cpu"], "pool": {"timeout_grace_s": 1}, "lease": {"stale_after_s": 6}}
+    with sl.use(execution=ExecutionProfile.load("laptop", waits)):
+        yield
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_tool_whose_calls_never_return_is_ended_and_what_is_known_is_kept() -> None:
+    """The pool replaces the worker of a call past the limit; after `end_after` of them the tool is ended."""
+    given = _recordings(a={"do": "say"}, b={"do": "hang"}, c={"do": "hang", "n": 2}, d={"do": "hang", "n": 3})
+    settings = CheckSettings(time_limit_s=1, end_after=1)
+    result = check_robustness({"stuck": Fickle(), "fine": lambda payload: payload["do"]}, given, settings)
+    stuck, fine = result.items[:4], result.items[4:]
+    counted = Counter(i.status for i in stuck)
+    assert counted["stopped"] >= 1 and counted["not_run"] >= 1 and not counted["failed"] and not counted["refused"]
+    assert {i.repeat for i in stuck if i.status != "ran"} == {None} and [i.status for i in fine] == ["ran"] * 4
+
+
+ERRORS = {
+    "untyped": ("RuntimeError", "stereo unsupported"),
+    "nothing": ("ProtocolError", "one entry per item"),
+    "few": ("ProtocolError", "one entry per item"),
+    "leave": ("RuntimeError", "SystemExit: bye"),
+    "mistyped": ("OutputTypeMismatch", "declared Intervals, got int"),
+}
+
+
+@pytest.mark.parametrize("do", ERRORS)
+def test_an_error_that_is_no_refusal_fails_its_recording_alone_with_the_real_error(do: str) -> None:
+    """The finished results are kept, whichever recording of a batch broke."""
+    given = _recordings(a={"do": "say"}, b={"do": do}, c={"do": "say", "text": "elm"})
+    result = check_robustness({"fickle": Fickle()}, given, CheckSettings(repeat=False))
+    kind, message = ERRORS[do]
+    assert [i.status for i in result.items] == ["ran", "failed", "ran"]
+    assert result.items[1].fault_type == kind and message in result.items[1].reason
+    assert result.tools[0].refusal is None
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_worker_that_dies_has_failed_and_not_refused() -> None:
+    """The process that called the tool ends; the other recording is finished by another one."""
+    given = _recordings(a={"do": "say"}, b={"do": "die"})
+    result = check_robustness({"fickle": Fickle()}, given, CheckSettings(repeat=False))
+    assert [(i.status, i.fault_type) for i in result.items] == [("ran", None), ("failed", "JobCrashedWorker")]
+
+
+def test_a_task_that_breaks_on_everything_is_ended_after_a_few() -> None:
+    """The others are not run, and the print says why."""
+    given = _recordings(**{f"r{n}": {"do": "untyped", "n": n} for n in range(4)})
+    result = check_robustness({"fickle": Fickle()}, given, CheckSettings(end_after=2))
+    assert Counter(i.status for i in result.items) == {"failed": 2, "not_run": 2}
+    assert "RuntimeError" in str(result) and "ended its worker, 2 times" in str(result)
     assert {i.repeat for i in result.items} == {None}
+
+
+def test_the_check_gives_up_a_worker_sooner_only_on_this_host() -> None:
+    """A shorter wait of the profile's own stays; on a cluster the profile's waits do."""
+    own = ExecutionProfile.load("laptop", {"pool": {"timeout_grace_s": 2}, "lease": {"stale_after_s": 9}})
+    here = ExecutionProfile.load("laptop")
+    commands = {"timeout_s": 60, "attempts": 3, "retry_first_s": 0.5}
+    far = ExecutionProfile.load("laptop", {"substrate": {"kind": "slurm", "commands": commands}})
+    for profile, grace, stale in (
+        (here, SETTINGS["timeout_grace_s"], SETTINGS["lease_stale_s"]),
+        (own, 2, 9),
+        (far, None, far.lease.stale_after_s),
+    ):
+        with sl.use(execution=profile):
+            used = _session(CheckSettings(time_limit_s=7), Path("store")).execution
+        assert used is not None and used.timeouts.request_s == 7
+        assert (used.pool.timeout_grace_s, used.lease.stale_after_s) == (grace, stale)
 
 
 def test_an_impossible_output_of_a_task_is_flagged() -> None:

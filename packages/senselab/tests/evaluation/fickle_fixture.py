@@ -1,5 +1,10 @@
-"""A host backend that does with each payload what its `do` says: `say`, `refuse`, `break`, `hang`, `lack`, `roll`."""
+"""A host backend that does with each payload what its `do` says.
 
+`refuse`, `break`, `untyped` and `leave` are raised; `nothing`, `few` and `mistyped` are wrong answers;
+`die` ends the process, `hang` never returns, `lack` and `half` are absent, `roll` is random, `say` is an answer.
+"""
+
+import os
 import time
 from typing import Any
 
@@ -22,6 +27,14 @@ def _given(payload: dict[str, Any]) -> dict[str, Any]:
         raise ContentFault("two channels are needed")
     if do == "break":
         raise ValueError("list index out of range")
+    if do == "untyped":
+        raise RuntimeError("stereo unsupported")
+    if do == "leave":
+        raise SystemExit("bye")
+    if do == "die":
+        os._exit(3)
+    if do == "mistyped":
+        return {"spans": 7, "words": wire_form(ABSENT)}
     if do == "hang":
         while True:
             time.sleep(1)
@@ -47,6 +60,11 @@ def _given(payload: dict[str, Any]) -> dict[str, Any]:
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG001 - a worker handle
     """Return, per item, what its payload asks for."""
+    asked = {item["inputs"]["payload"]["do"] for item in items}
+    if "nothing" in asked:
+        return None  # type: ignore[return-value]
+    if "few" in asked:
+        return []
     out: list[dict[str, Any]] = []
     for item in items:
         try:

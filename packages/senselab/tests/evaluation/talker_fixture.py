@@ -1,4 +1,4 @@
-"""A host backend that says each payload's `text`, or fails the item when the payload says `fail`."""
+"""A host backend that says each payload's `text`; one with `fail` fails its item, one with `crash` the call."""
 
 from typing import Any
 
@@ -16,6 +16,8 @@ def handle(state: str | None, items: list[dict[str, Any]], params: dict[str, Any
     out: list[dict[str, Any]] = []
     for item in items:
         payload = item["inputs"]["payload"]
+        if payload.get("crash"):
+            raise RuntimeError("stereo unsupported")
         first, *rest = payload["text"].split()
         said = Transcript(segments=(TranscriptNode(text=" ".join([state or first, *rest])),))
         failed = ValueError("asked to fail") if payload.get("fail") else None

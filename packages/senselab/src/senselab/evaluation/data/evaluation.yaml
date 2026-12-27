@@ -14,6 +14,8 @@ block_cells: 1000000
 min_groups: 60
 # The fewest groups with another value than the most common one an interval is given for.
 min_differing: 2
+# After how many calls the time limit stopped, or recordings in a row that each ended its worker, a tool is ended.
+end_after: 3
 # Which way each metric task is better.
 better:
   metrics.wer: lower

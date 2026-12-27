@@ -212,32 +212,48 @@ result.to_frame("items")  # one row per tool and recording, with the reason in f
 like speech and the videos show no person: a tool may well find nothing in them. To try your own recordings, give a
 dataset as for `compare`. To add one, such as a file to download or another language, give a list:
 `[*sl.evaluation.conditions("audio"), sl.evaluation.Condition("mine", "my microphone", "audio", make)]`, where `make` is
-called with a directory and returns the path of the file.
+called with a directory and returns the path of the file. One whose `make` fails is `not_run`, and the others are tried.
 
 {made}
 
-A tool refuses a recording when its error says so: a function does it by raising
-`senselab_worker.faults.ContentFault("why")`. Any other error is `failed`.
+`stereo` and `six_channels` hold copies of one channel. The Ogg file holds the same sound each time, but not the same
+bytes, as the format numbers each stream at random.
 
-Every tool runs twice, and the second run computes everything again. `differs` is no fault in a tool that draws random
-numbers.
+A tool refuses a recording when its error says so: a function does it by raising
+`senselab_worker.faults.ContentFault("why")`. Any other error is `failed`. A task's recording that broke its worker is
+tried again alone, so the others keep their results. A tool that keeps running into the time limit, or a task that
+breaks on everything, is ended after `end_after` recordings.
+
+Every tool runs twice, and the second run computes everything again, but for recordings that were stopped or broke the
+worker. `differs` is no fault in a tool that draws random numbers. Two outputs whose numbers are within `same_rel` of
+the largest are the `same`.
 
 A flag is a hint to look at an output, and does not say it is wrong. It comes from the type of the output: a time
 outside the recording, a value outside the range of its unit or of `ranges`, a number that is missing without a reason,
-no reason for no result, or the same answer for every recording. A tool without flags can still be wrong.
+no reason for no result, or the same answer for every recording. Finding nothing in all of them, or one label for all,
+such as a language, is not flagged. A tool without flags can still be wrong.
 
-A task's call that never returns is ended by stopping its worker, minutes after the time limit. A function is stopped in
-this process, on the main thread and not on Windows; one that waits inside compiled code is stopped when that returns.
+A task's call that never returns is ended by stopping its worker, about a minute after the time limit on this host.
+A function is stopped in this process, on the main thread and not on Windows; one that waits inside compiled code is
+stopped when that returns, and one that catches every error and starts over is never stopped.
 
-The print of a check of your own recordings shows the types of errors, not their messages, which can hold paths or text;
-those are in `items`. The outputs are not kept unless you give a `directory`. The records of a task's runs stay under
-`runs/` in the senselab cache.
+On recordings of your own, a `Condition` you made among them, the print shows the types of errors, not their messages,
+which can hold paths or text; those are in `items`. The outputs are not kept unless you give a `directory`. The records
+of a task's runs stay under `runs/` in the senselab cache.
 
 {_api.entry("senselab.evaluation.check_robustness", evaluation.check_robustness)}
 {_api.entry("senselab.evaluation.conditions", evaluation.conditions)}
 ### `Condition`
 
 {_api.doc(evaluation.Condition)}
+
+### `SoundRecipe`
+
+{_api.doc(evaluation.SoundRecipe)}
+
+### `PictureRecipe`
+
+{_api.doc(evaluation.PictureRecipe)}
 
 ### `CheckSettings`
 

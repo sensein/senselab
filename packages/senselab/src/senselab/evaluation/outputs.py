@@ -42,6 +42,17 @@ class Times:
     step_ns: int
 
 
+@dataclass(frozen=True)
+class Apart:
+    """How far two outputs are apart: their `largest` difference, and as part of the largest number of its array.
+
+    Only floats have a part: whole numbers, such as counts and times in ns, are the same or infinitely apart.
+    """
+
+    largest: float = 0.0
+    part: float = 0.0
+
+
 def kernel_values(value: object) -> object:
     """Return `value` with each wire form in its mappings and lists as the kernel value it stands for."""
     found = kernel_value(value)
@@ -111,8 +122,26 @@ def times(value: object, step_ns: int = 0) -> Iterator[Times]:
         yield from times(part, step_ns)
 
 
-def difference(first: object, second: object, skip: frozenset[str] = frozenset()) -> float | None:
-    """Return the largest difference between the numbers of two outputs, 0 when they are the same.
+def has_times(value: object) -> bool:
+    """Whether `value` holds a kernel value on a clock, whose times can be checked, even one without a row."""
+    if isinstance(value, Frozen) and hasattr(value, "clock_fields") and value.clock_fields:
+        return True
+    return any(has_times(part) for part in (_parts(value) or {}).values())
+
+
+def is_empty(value: object) -> bool:
+    """Whether `value` holds nothing: no text, row, sample or item, in none of its parts. 0 and False are something."""
+    if isinstance(value, Transcript):
+        return not value.content
+    if isinstance(value, Frozen):
+        return any(numpy.size(getattr(value, name)) == 0 for name in getattr(value, "clock_fields", ()))
+    if isinstance(value, Mapping | list | tuple):
+        return all(is_empty(part) for part in (_parts(value) or {}).values())
+    return isinstance(value, str) and not value.strip() or (hasattr(value, "__array__") and numpy.size(value) == 0)
+
+
+def difference(first: object, second: object, skip: frozenset[str] = frozenset()) -> Apart | None:
+    """Return how far the numbers of two outputs are apart, `Apart()` when they are the same.
 
     None when anything but a number differs, such as a text, a label, a count of rows or which values are missing. Of a
     file, only the content is compared, not the path. The kernel fields named in `skip` are not compared, and with
@@ -128,13 +157,15 @@ def difference(first: object, second: object, skip: frozenset[str] = frozenset()
     if (numbers := _numbers(one)) is not None:
         return _apart(numbers, _numbers(other))
     if parts is None or others is None:
-        return 0.0 if _equal(one, other) else None
+        return Apart() if _equal(one, other) else None
     if parts.keys() != others.keys():
         return None
     unread = skip | DERIVED if isinstance(one, Frozen) else frozenset()
     found = [difference(part, others[name], skip) for name, part in parts.items() if name not in unread]
     known = [f for f in found if f is not None]
-    return max(known, default=0.0) if len(known) == len(found) else None
+    if len(known) < len(found):
+        return None
+    return Apart(max((f.largest for f in known), default=0.0), max((f.part for f in known), default=0.0))
 
 
 def _told(value: object, skip: frozenset[str]) -> object:
@@ -154,13 +185,17 @@ def _equal(first: Any, second: Any) -> bool:  # noqa: ANN401 - whatever a tool g
     return bool(first == second)
 
 
-def _apart(first: numpy.ndarray, second: numpy.ndarray | None) -> float | None:
-    """Return the largest difference of two arrays, None when their shapes or the places of their NaN differ."""
+def _apart(first: numpy.ndarray, second: numpy.ndarray | None) -> Apart | None:
+    """Return how far two arrays are apart, None when their shapes or the places of their NaN differ."""
     if second is None or first.shape != second.shape:
         return None
     one, other = first.astype(float), second.astype(float)
     differ = (first != second) & ~(numpy.isnan(one) & numpy.isnan(other))
     if not differ.any():
-        return 0.0
+        return Apart()
     apart = float(numpy.abs(one[differ] - other[differ]).max())
-    return None if numpy.isnan(apart) else apart
+    if numpy.isnan(apart):
+        return None
+    exact = first.dtype.kind != "f" or second.dtype.kind != "f" or numpy.isinf(apart)
+    scale = max(float(numpy.nanmax(numpy.abs(held))) for held in (one, other))
+    return Apart(apart, numpy.inf if exact else apart / scale)

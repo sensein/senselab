@@ -5,8 +5,8 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.evaluation.outputs import ABOUT_INPUT, Column, Times, columns, difference, times
-from senselab.evaluation.plausibility import implausible
+from senselab.evaluation.outputs import ABOUT_INPUT, Apart, Column, Times, columns, difference, is_empty, times
+from senselab.evaluation.plausibility import implausible, same_answer
 from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
@@ -54,16 +54,52 @@ def _turns(value: float = 1.0, clock: str = "one", label: str = "a") -> Interval
 )
 def test_the_difference_of_two_outputs(first: Any, second: Any, apart: float | None) -> None:  # noqa: ANN401
     """Numbers give the largest difference; anything else that differs gives None, a clock's name nothing."""
-    assert difference(first, second) == apart
+    found = difference(first, second)
+    assert (found and found.largest) == apart
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "part"),
+    [(1000.0, 1000.5, 0.0005), ([4.0, 0.0], [4.0, 1.0], 0.25), (3, 4, float("inf")), (float("inf"), 1.0, float("inf"))],
+)
+def test_the_part_of_a_difference_is_of_the_largest_number(first: Any, second: Any, part: float) -> None:  # noqa: ANN401
+    """Whole numbers, such as counts and times in ns, are never a little apart."""
+    found = difference(first, second)
+    assert found is not None and found.part == pytest.approx(part, rel=1e-3)
+
+
+@pytest.mark.parametrize("value", ["", " ", [], {}, {"a": []}, numpy.zeros(0), Transcript(segments=())])
+def test_an_empty_output_holds_nothing(value: object) -> None:
+    """No text, row or item."""
+    assert is_empty(value)
+
+
+@pytest.mark.parametrize("value", [0, False, "a", {"a": 0}, numpy.zeros(1), _turns()])
+def test_zero_and_no_are_an_output(value: object) -> None:
+    """A count of none is an answer."""
+    assert not is_empty(value)
+
+
+@pytest.mark.parametrize("value", [{"persons": 0}, [], "en", {"language": "en"}, False, ""])
+def test_one_answer_that_can_be_right_for_a_whole_set_is_not_flagged(value: object) -> None:
+    """Nothing found, or one label."""
+    assert not same_answer([value] * 5, 3)
+
+
+@pytest.mark.parametrize("value", ["thank you", 0.7, {"language": "en", "sure": 0.7}, _turns()])
+def test_one_answer_that_can_hardly_be_is_flagged(value: object) -> None:
+    """A text of several words, or a number."""
+    assert same_answer([value] * 5, 3)
 
 
 def test_a_file_is_compared_by_its_content_and_not_its_place(tmp_path: Path) -> None:
     """Two files of one sound or video are the same; samples a little apart give how far."""
     low, high = tone(100, duration_s=0.1, amplitude=0.25), tone(100, duration_s=0.1, amplitude=0.5)
     one, two = (open_audio(write_wav(low, tmp_path / f"{n}.wav")) for n in "ab")
-    assert difference(one, two) == 0 and difference(low, high) == pytest.approx(0.25, abs=1e-3)
+    louder = difference(low, high)
+    assert difference(one, two) == Apart() and louder is not None and louder.largest == pytest.approx(0.25, abs=1e-3)
     films = [synth_video(tmp_path / f"{i}.avi", frames=1 + i // 2) for i in range(3)]
-    assert (difference(films[0], films[1]), difference(films[0], films[2])) == (0, None)
+    assert (difference(films[0], films[1]), difference(films[0], films[2])) == (Apart(), None)
 
 
 def test_the_same_answer_to_two_recordings_differs_only_in_what_it_says_of_them() -> None:
@@ -73,12 +109,14 @@ def test_the_same_answer_to_two_recordings_differs_only_in_what_it_says_of_them(
         span = Span(start_ns=0, end_ns=end, clock_id=f"clock {end}")
         return Transcript(segments=(TranscriptNode(text=text, span=span),), extent=span, time_step_ns=end)
 
-    assert difference(said("oak", 5), said("oak", 7), ABOUT_INPUT) == 0 != difference(said("oak", 5), said("oak", 7))
+    assert (
+        difference(said("oak", 5), said("oak", 7), ABOUT_INPUT) == Apart() != difference(said("oak", 5), said("oak", 7))
+    )
     assert difference(said("oak", 5), said("elm", 5), ABOUT_INPUT) is None
     first, second = (
         TextSpans.over(PlainText(content=t), start=[0], end=[2], label=["name"]) for t in ("ann here", "bob is here")
     )
-    assert difference(first, second, ABOUT_INPUT) == 0 and difference(first, second) is None
+    assert difference(first, second, ABOUT_INPUT) == Apart() and difference(first, second) is None
 
 
 def test_the_columns_and_times_of_an_output(tmp_path: Path) -> None:

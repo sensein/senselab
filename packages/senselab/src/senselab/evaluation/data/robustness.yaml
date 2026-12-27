@@ -3,6 +3,16 @@
 
 # Seconds one call of a tool may take.
 time_limit_s: 900
+# Seconds more a call of a task has to end once past the limit, and seconds without a sign of life after which a worker
+# on this host is taken for dead. A profile's shorter ones stay.
+timeout_grace_s: 5
+lease_stale_s: 30
+# How many times a tool's worker is replaced for one recording after an error of an unknown kind. A profile's fewer stay.
+replacements: 2
+# Seconds between two attempts to end a function past the limit.
+again_s: 1
+# The largest difference of two runs, as part of the largest number of the output, that still counts as the same.
+same_rel: 1.0e-5
 # How many of an output's own time steps a time may lie outside the recording before it is flagged.
 slack_steps: 1
 # The fewest recordings a tool must have run on for one answer to all of them to be flagged.

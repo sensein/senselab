@@ -2,7 +2,7 @@
 
 from senselab.evaluation.classification import ClassificationReport, LabelScore, Score, classification_report
 from senselab.evaluation.comparison import ONE_RECORDING_EACH, CompareSettings, compare
-from senselab.evaluation.conditions import Condition, conditions
+from senselab.evaluation.conditions import Condition, PictureRecipe, SoundRecipe, conditions
 from senselab.evaluation.resampling import Resampling
 from senselab.evaluation.results import Comparison
 from senselab.evaluation.robustness import CheckSettings, RobustnessCheck, check_robustness
@@ -18,9 +18,11 @@ __all__ = [
     "Comparison",
     "Condition",
     "LabelScore",
+    "PictureRecipe",
     "Resampling",
     "RobustnessCheck",
     "Score",
+    "SoundRecipe",
     "SplitViolation",
     "Splits",
     "Table",

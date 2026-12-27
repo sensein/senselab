@@ -1,5 +1,7 @@
 """`check_robustness`: whether each tool runs on the recordings people have, or refuses them clearly."""
 
+import functools
+import math
 import tempfile
 import textwrap
 from collections import Counter
@@ -8,44 +10,42 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
 from importlib.metadata import version
 from pathlib import Path
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import AfterValidator, Field, PlainSerializer
 from senselab_core.kernel._base import Frozen, FrozenMapping, thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
-from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
-from senselab_core.runtime.execution.executor import TIMED_OUT
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.worker_client import WorkerTimeout
 
 from senselab._api.facade import Session, session
 from senselab.evaluation._output import bullets, data_frame, plain, text_table
 from senselab.evaluation.comparison import _check_kinds
 from senselab.evaluation.conditions import SETTINGS, Condition, Kind, conditions, recordings_of
-from senselab.evaluation.outputs import difference, kernel_values
+from senselab.evaluation.outputs import Apart, difference, has_times, is_empty, kernel_values
 from senselab.evaluation.plausibility import FlagRow, Ranges, duration_s, implausible, listed, same_answer
-from senselab.evaluation.time_limit import TimeLimitReached, can_limit
-from senselab.evaluation.tools import Answer, AnyTool, Ran, Reading, ToolRow, prepare, refuse_unbound
+from senselab.evaluation.resampling import DEFAULTS
+from senselab.evaluation.scoring import guarded
+from senselab.evaluation.time_limit import can_limit
+from senselab.evaluation.tools import Answer, AnyTool, Reading, ToolRow, located, prepare, refuse_unbound, was_stopped
 
-Status = Literal["ran", "refused", "absent", "failed", "stopped"]
+Status = Literal["ran", "refused", "absent", "failed", "stopped", "not_run"]
 """What became of a tool on a recording.
 
 `ran`: it gave an output. `refused`: it said it does not take this recording, senselab could not read the file, or the
 tool cannot run on this host or under this license policy. `absent`: it gave an absent result, or None. `stopped`: the
-time limit ended it. `failed`: anything else, such as an error that does not say it is a refusal.
+time limit ended it. `not_run`: it was not tried, as it was ended before or the condition's file could not be made.
+`failed`: anything else, such as an error that does not say it is a refusal.
 """
 
-STATUSES: tuple[Status, ...] = ("ran", "refused", "absent", "failed", "stopped")
+STATUSES: tuple[Status, ...] = get_args(Status)
 
 RUNS_CAVEAT = (
     "This says whether a tool runs, not whether it is right: it measures no accuracy. A tool can run on everything and "
     "be wrong on all of it."
 )
-
-STOPPED_TYPES = frozenset({TIMED_OUT, WorkerTimeout.__name__, TimeLimitReached.__name__})
-"""The types of the faults a time limit leaves: of a call on the pool, of a worker, of a function in this process."""
 
 
 class CheckSettings(Frozen):
@@ -54,9 +54,13 @@ class CheckSettings(Frozen):
     Attributes:
         bind: The record input each port of a task, or argument of a function, reads; by name when empty. `Tool` gives
             one tool its own.
-        time_limit_s: Seconds one call of a tool may take. A task's model is loaded outside it, and the pool gives a
-            task a minute more, then several until it has replaced a worker that does not end by itself.
-        repeat: Whether to run everything a second time, computed again, and compare the outputs.
+        time_limit_s: Seconds one call of a tool may take. A task's model is loaded outside it, and a worker on this
+            host that does not end by itself is replaced about a minute later.
+        end_after: A tool is ended, and the recordings left `not_run`, when the time limit stopped it this many times,
+            or it is a task that ran on none and this many recordings each ended its worker.
+        repeat: Whether to run a tool a second time, computed again, on each recording it ended by itself on, and
+            compare the outputs.
+        same_rel: The largest difference of two runs, as part of the largest number, that still counts as the same.
         ranges: The lowest and highest value allowed by the name of an output column or by its unit, None for no bound;
             added to the packaged ones.
         slack_steps: How many of an output's own time steps a time may lie outside the recording.
@@ -65,7 +69,9 @@ class CheckSettings(Frozen):
 
     bind: Annotated[Mapping[str, str], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
     time_limit_s: Annotated[float, Field(gt=0)] = SETTINGS["time_limit_s"]
+    end_after: Annotated[int, Field(ge=1)] = DEFAULTS["end_after"]
     repeat: bool = True
+    same_rel: Annotated[float, Field(ge=0)] = SETTINGS["same_rel"]
     ranges: Annotated[Ranges, AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
     slack_steps: Annotated[float, Field(ge=0)] = SETTINGS["slack_steps"]
     same_answer_min: Annotated[int, Field(ge=2)] = SETTINGS["same_answer_min"]
@@ -78,14 +84,16 @@ class CheckRow:
     Attributes:
         tool: The tool's name.
         recording: The recording's id, for a generated one the condition's name.
-        status: `ran`, `refused`, `absent`, `failed` or `stopped`.
-        reason: Why it did not run; after `ran`, the outputs that are absent and their causes.
+        status: `ran`, `refused`, `absent`, `failed`, `stopped` or `not_run`.
+        reason: Why it did not run; after `ran`, what is particular about its output: parts that are absent and their
+            causes, that it is empty, or that it could not be checked.
         fault_type: The type of the error.
         seconds: The time of the call that gave the output, None where the run keeps none, as for a task that failed.
         batch: How many recordings that call was over.
         repeat: Whether a second, computed run gave the `same`, or `differs`; None when that is not known.
         repeat_reason: How it differs, or why that is not known.
         difference: The largest difference between the numbers of the two outputs, None when more than numbers differ.
+            Two runs count as the `same` up to `same_rel`.
     """
 
     tool: str
@@ -114,6 +122,7 @@ class RobustnessCheck:
         tools: How each tool was run the first time, its time, and its GPU memory where it used one. The records of a
             run hold no other memory.
         conditions: What is particular about each recording that was made for the check, by name.
+        generated: The names of those senselab made. The print shows the messages of errors on these alone.
         settings: The settings used, and the `directory` its files were kept in.
         versions: The versions of senselab and its parts.
         notes: What was not checked, and why.
@@ -123,6 +132,7 @@ class RobustnessCheck:
     flags: tuple[FlagRow, ...]
     tools: tuple[ToolRow, ...]
     conditions: Mapping[str, str]
+    generated: tuple[str, ...]
     settings: Mapping[str, object]
     versions: Mapping[str, str]
     notes: tuple[str, ...] = field(default=())
@@ -147,7 +157,10 @@ class RobustnessCheck:
         """Return the result as text, without the messages of errors on your own recordings, which can hold paths."""
         parts = [RUNS_CAVEAT, _tools_text(self), _items_text(self)]
         parts.append(bullets("Did not run", _reasons(self)))
-        parts.append(bullets("A second run gave something else", _repeats(self)))
+        parts.append(bullets("Ran, with a remark", _remarks(self)))
+        parts.append(
+            bullets("A second run gave something else, as a tool that draws random numbers does", _repeats(self))
+        )
         parts.append(bullets("Hints (*) to look at an output; none says it is wrong", _flags(self.flags)))
         parts.append(bullets("Notes", self.notes))
         return "\n\n".join(part for part in parts if part)
@@ -161,7 +174,8 @@ def check_robustness(
 ) -> RobustnessCheck:
     """Run every tool on every recording, twice, and say whether it ran, refused, or broke. No accuracy is measured.
 
-    A recording a tool refuses or breaks on, or a tool that cannot run here at all, does not stop the others.
+    A recording a tool refuses or breaks on, a tool that cannot run here at all, or a condition whose file cannot be
+    made does not stop the others.
 
     Args:
         tools: The tools by name: a configured task (`sl.audio.SpeechToText()`), a function called with the recording's
@@ -184,29 +198,76 @@ def check_robustness(
         what = f"{given[0]!r} is a mapping of outputs you already have" if tools else "there is none"
         raise ValueError(f"a check runs its tools, each a task or a function by name; {what}")
     with _directory(directory) as work:
-        dataset = recordings_of(made, work) if made else cast(Dataset, chosen)
+        dataset, unmade = recordings_of(made, work) if made else (cast(Dataset, chosen), {})
         records = tuple(dataset.records())
         if not records:
             raise ValueError("a check needs at least one recording")
         refuse_unbound(tools, settings.bind, records)
-        reading = Reading(records, dataset, settings.bind, None, lambda _: True, _read, True, settings.time_limit_s)
-        runs = ("first", "second") if settings.repeat else ("first",)
-        prepared = [
-            [prepare(name, tool, replace(reading, session=_session(settings, work / f"{run}-{n}"))) for run in runs]
+        reading = Reading(
+            records,
+            dataset,
+            settings.bind,
+            None,
+            lambda _: True,
+            _read,
+            every_port=True,
+            time_limit_s=settings.time_limit_s,
+            end_after=settings.end_after,
+            unread_ran=True,
+        )
+        first = {
+            name: prepare(name, tool, replace(reading, session=_session(settings, work / f"first-{n}")))
             for n, (name, tool) in enumerate(tools.items())
-        ]
+        }
         lengths = {r.id: duration_s(r, dataset) for r in records}
-        checked = [_checked([run() for run in again], lengths, settings) for again in prepared]
+        checked, typed = [], {}
+        for n, (name, run) in enumerate(first.items()):
+            row, answers = run()
+            again = replace(reading, session=_session(settings, work / f"second-{n}"))
+            repeated = _again(name, tools[name], answers, again) if settings.repeat else {}
+            checked.append(_checked(row, answers, repeated, lengths, settings))
+            typed[name] = _times_typed(answers)
     rows = tuple(row for row, _, _ in checked)
+    order = [c.name for c in made] or [r.id for r in records]
     return RobustnessCheck(
-        items=tuple(item for _, items, _ in checked for item in items),
+        items=tuple(
+            sorted(
+                [i for _, items, _ in checked for i in items]
+                + [_unmade(t, c, f) for t in tools for c, f in unmade.items()],
+                key=lambda item: (list(tools).index(item.tool), order.index(item.recording)),
+            )
+        ),
         flags=tuple(flag for _, _, flags in checked for flag in flags),
         tools=rows,
         conditions={c.name: c.about for c in made},
+        generated=tuple(c.name for c in made if c.generated),
         settings=thawed(settings.model_dump(mode="json")) | {"directory": None if directory is None else str(work)},
         versions={name: version(name) for name in ("senselab", "senselab-core", "senselab-worker")},
-        notes=_notes(rows, lengths),
+        notes=_notes(rows, lengths, [name for name, held in typed.items() if held is False]),
     )
+
+
+def _again(name: str, tool: AnyTool, answers: Mapping[str, Answer], reading: Reading) -> dict[str, Answer]:
+    """Run `tool` again on the recordings it ended by itself on, and return its answers for those."""
+    kept = tuple(r for r in reading.records if _by_itself(answers[r.id]))
+    if len(kept) < len(reading.records):
+        reading = replace(reading, records=kept, dataset=RecordSet([located(r, reading.dataset) for r in kept]))
+    return prepare(name, tool, reading)()[1] if kept else {}
+
+
+def _by_itself(answer: Answer) -> bool:
+    """Whether a tool answered, refused or failed in its own time, with its worker left."""
+    return not (answer.held or was_stopped(answer) or answer.none in ("refused", "not_run"))
+
+
+def _times_typed(answers: Mapping[str, Answer]) -> bool | None:
+    """Return whether an output holds times whose type is known, None when there is no output to look at."""
+    held = [a.value for a in answers.values() if a.none is None and not a.unread and not is_empty(a.value)]
+    return any(map(has_times, held)) if held else None
+
+
+def _unmade(tool: str, condition: str, fault: FaultRecord) -> CheckRow:
+    return CheckRow(tool, condition, "not_run", f"its file could not be made: {fault.message}", fault.type)
 
 
 @contextmanager
@@ -221,16 +282,31 @@ def _directory(given: Path | None) -> Iterator[Path]:
 
 
 def _session(settings: CheckSettings, store: Path) -> Session:
-    """Return the session in force with a result store of its own at `store` and calls bounded by the time limit."""
+    """Return the session in force with a result store of its own at `store` and calls bounded by the time limit.
+
+    On this host a worker past the limit is also given up sooner than its profile says (`robustness.yaml`).
+    """
     current = session()
     profile = current.execution or (current.pool.profile if current.pool is not None else ExecutionProfile.load())
-    timeouts = profile.timeouts.model_copy(update={"request_s": settings.time_limit_s})
-    return replace(current, execution=profile.model_copy(update={"timeouts": timeouts}), pool=None, store=store)
+    faults, pool, lease = profile.faults, profile.pool, profile.lease
+    replaced = min(faults.infrastructure_replacements, SETTINGS["replacements"])
+    changed: dict[str, Frozen] = {
+        "timeouts": profile.timeouts.model_copy(update={"request_s": settings.time_limit_s}),
+        "faults": faults.model_copy(update={"infrastructure_replacements": replaced}),
+    }
+    if profile.substrate.kind == "local":
+        grace = min(pool.timeout_grace_s or math.inf, SETTINGS["timeout_grace_s"])
+        stale = min(lease.stale_after_s, SETTINGS["lease_stale_s"])
+        changed["pool"] = pool.model_copy(update={"timeout_grace_s": grace})
+        changed["lease"] = lease.model_copy(update={"stale_after_s": stale})
+    return replace(current, execution=profile.model_copy(update=changed), pool=None, store=store)
 
 
 def _read(value: object) -> object:
-    """Return an output as kernel values; one whose every part is absent is the first part's absence."""
-    held = kernel_values(value)
+    """Return an output as kernel values, as it is when it cannot be read; one with every part absent is absent."""
+    held = guarded(functools.partial(kernel_values, value))
+    if isinstance(held, FaultRecord):
+        return value
     parts = list(held.values()) if isinstance(held, Mapping) else []
     return parts[0] if parts and all(isinstance(p, Absent) for p in parts) else held
 
@@ -240,23 +316,21 @@ def _status(answer: Answer) -> tuple[Status, str]:
     fault, none = answer.fault, answer.none
     if none is None:
         return "ran", ""
-    if none == "refused":
-        return "refused", answer.reason
     if none in ("absent", "missing"):
         return "absent", answer.reason or "it gave None"
-    if fault is None:
-        return "failed", answer.reason
-    if fault.type in STOPPED_TYPES:
-        return "stopped", fault.message
-    said_so = fault.fault == "content" and not fault.gap
-    return "refused" if said_so or fault.type == InputUnreadable.__name__ else "failed", fault.message
+    if none != "failed" or fault is None:
+        return cast(Status, none), answer.reason
+    return "stopped" if was_stopped(answer) else "refused" if fault.refusal else "failed", fault.message
 
 
 def _checked(
-    runs: Sequence[Ran], lengths: Mapping[str, float | None], settings: CheckSettings
+    row: ToolRow,
+    answers: Mapping[str, Answer],
+    again: Mapping[str, Answer],
+    lengths: Mapping[str, float | None],
+    settings: CheckSettings,
 ) -> tuple[ToolRow, list[CheckRow], list[FlagRow]]:
-    """Return how a tool was run, its row for each recording and its flags, from its one or two runs."""
-    (row, answers), again = runs[0], runs[1][1] if len(runs) > 1 else {}
+    """Return how a tool was run, its row for each recording and its flags, from its first run and its second."""
     ranges = {**SETTINGS["ranges"], **settings.ranges}
     items, flags = [], []
     for name, answer in answers.items():
@@ -265,18 +339,18 @@ def _checked(
             row.tool,
             name,
             status,
-            reason or _absent_parts(answer.value),
+            reason or "; ".join(_particular(answer)),
             None if answer.fault is None else answer.fault.type,
             answer.seconds,
             answer.batch,
         )
-        items.append(_repeated(item, answer, again[name]) if name in again else item)
-        if status == "ran":
+        items.append(_repeated(item, answer, again.get(name), settings))
+        if status == "ran" and not answer.unread:
             found = implausible(answer.value, lengths[name], ranges, settings.slack_steps)
             flags += [FlagRow(row.tool, name, kind, message) for kind, message in found.items()]
-        elif answer.none == "missing" or not reason.strip():
+        elif status != "ran" and (answer.none == "missing" or not reason.strip()):
             flags.append(FlagRow(row.tool, name, "no_reason", f"it {_VERBS[status]} and does not say why"))
-    held = [a.value for a in answers.values() if a.none is None]
+    held = [a.value for a in answers.values() if a.none is None and not a.unread]
     if same_answer(held, settings.same_answer_min):
         flags.append(
             FlagRow(row.tool, None, "same_answer", f"the same answer for all {len(held)} recordings it ran on")
@@ -290,50 +364,69 @@ _VERBS: Mapping[Status, str] = {
     "absent": "gave no result",
     "failed": "failed",
     "stopped": "was stopped",
+    "not_run": "was not run",
 }
 
 
-def _absent_parts(value: object) -> str:
-    """Return the outputs of a task that are absent and their causes, empty for none."""
-    if not isinstance(value, Mapping):
-        return ""
-    return ", ".join(f"{port} is absent: {v.cause}" for port, v in value.items() if isinstance(v, Absent))
+def _particular(answer: Answer) -> Iterator[str]:
+    """Yield what is particular about an output there is: its note, its absent parts, and that it is empty."""
+    if answer.note:
+        yield answer.note
+    value = answer.value
+    if isinstance(value, Mapping):
+        yield from (f"{port} is absent: {v.cause}" for port, v in value.items() if isinstance(v, Absent))
+    if not answer.unread and guarded(functools.partial(is_empty, value)) is True:
+        yield "its output is empty"
 
 
-def _repeated(item: CheckRow, first: Answer, second: Answer) -> CheckRow:
-    """Return `item` with what a second run gave beside it."""
+def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: CheckSettings) -> CheckRow:
+    """Return `item` with what a second run gave beside it, None for no second run."""
+    if second is None:
+        if not settings.repeat or first.none in ("refused", "not_run"):
+            return item
+        why = "the time limit stopped it" if item.status == "stopped" else "it ended the tool's worker"
+        return replace(item, repeat_reason=f"not run again, as {why}")
     status, reason = _status(second)
-    if status != item.status:
+    kind = None if second.fault is None else second.fault.type
+    if status != "ran" or item.status != "ran":
+        if (status, kind, reason) == (item.status, item.fault_type, item.reason):
+            return replace(item, repeat="same")
         why = f": {reason}" if reason else ""
-        return replace(
-            item, repeat="differs", repeat_reason=f"the first time it {_VERBS[item.status]}, then {_VERBS[status]}{why}"
-        )
-    if status != "ran":
-        return replace(item, repeat="same")
-    try:
-        apart = difference(first.value, second.value)
-    except Exception as error:  # noqa: BLE001 - outputs of any type
-        return replace(item, repeat_reason=f"the outputs could not be compared: {error}")
+        said = f"the first time it {_VERBS[item.status]}, then {_VERBS[status]}{why}"
+        return replace(item, repeat="differs", repeat_reason=said)
+    if first.unread or second.unread:
+        return replace(item, repeat_reason="the outputs were not compared, as they cannot be copied")
+    return _compared(item, guarded(functools.partial(difference, first.value, second.value)), settings.same_rel)
+
+
+def _compared(item: CheckRow, apart: Apart | FaultRecord | None, same_rel: float) -> CheckRow:
+    """Return `item` with how far its two outputs are apart."""
+    if isinstance(apart, FaultRecord):
+        return replace(item, repeat_reason=f"the outputs could not be compared: {apart.message}")
     if apart is None:
         return replace(item, repeat="differs", repeat_reason="more than its numbers differ")
-    if apart == 0:
-        return replace(item, repeat="same", difference=0.0)
-    return replace(item, repeat="differs", repeat_reason=f"numbers up to {apart:.3g} apart", difference=apart)
+    if apart.part <= same_rel:
+        return replace(item, repeat="same", difference=apart.largest)
+    why = f"numbers up to {apart.largest:.3g} apart"
+    return replace(item, repeat="differs", repeat_reason=why, difference=apart.largest)
 
 
-def _notes(rows: Sequence[ToolRow], lengths: Mapping[str, float | None]) -> tuple[str, ...]:
+def _notes(rows: Sequence[ToolRow], lengths: Mapping[str, float | None], untimed: Sequence[str]) -> tuple[str, ...]:
     unknown = [name for name, length in lengths.items() if length is None]
     functions = [r.tool for r in rows if r.kind == "function"]
-    notes = [
+    notes: list[str | bool | Sequence[str]] = [
         unknown
         and f"times were not checked for {len(unknown)} recordings of unknown length ({listed(unknown)}); give it in "
         "seconds as `duration_s` in the sidecar",
+        untimed
+        and f"no output of {listed(untimed)} holds times of a senselab type, such as `Intervals`; any other times in "
+        "them were not checked",
         functions
         and not can_limit()
         and f"{listed(functions)} had no time limit: it needs the main thread, and a system other than Windows",
         any(r.kind == "task" for r in rows) and "host memory is not in the records of a run; GPU memory is, per tool",
     ]
-    return tuple(note for note in notes if note)
+    return tuple(note for note in notes if note and isinstance(note, str))
 
 
 def _short(reason: str) -> str:
@@ -385,24 +478,39 @@ def _grouped(said: Iterable[tuple[str, str, str]]) -> list[str]:
 
 
 def _reasons(check: RobustnessCheck) -> list[str]:
-    """Return why tools did not run: the messages for conditions, for recordings of your own the types of the errors."""
+    """Return why tools did not run: the messages for `generated` recordings, for others the types of the errors."""
     refused = {t.tool: t.refusal for t in check.tools if t.refusal}
     lines = [f"{tool} cannot run here: {_short(why)}" for tool, why in refused.items()]
     others = [i for i in check.items if i.status != "ran" and i.tool not in refused]
-    hidden = not check.conditions and any(i.fault_type for i in others)
-    lines += _grouped(
-        (i.tool, i.recording, f"{i.status}: " + (_short(i.reason) if not (hidden and i.fault_type) else i.fault_type))
-        for i in others
-    )
-    return [*lines, *(["the message of each error is in the table `items`"] if hidden else [])]
+    lines += _grouped((i.tool, i.recording, f"{i.status}: {_said(check, i)}") for i in others)
+    functions = {t.tool for t in check.tools if t.kind == "function"}
+    notes: list[str | bool] = [
+        any(i.fault_type and i.recording not in check.generated for i in others)
+        and "the message of an error on a recording of your own is in the table `items`",
+        any(i.status == "failed" and i.tool in functions for i in others)
+        and "a function says that it refuses a recording by raising `senselab_worker.faults.ContentFault`",
+    ]
+    return [*lines, *(note for note in notes if isinstance(note, str))]
+
+
+def _said(check: RobustnessCheck, item: CheckRow) -> str:
+    """Return why a tool did not run: on a recording senselab did not make, of an error only its type."""
+    return item.fault_type if item.fault_type and item.recording not in check.generated else _short(item.reason)
+
+
+def _remarks(check: RobustnessCheck) -> list[str]:
+    return _grouped((i.tool, i.recording, _short(i.reason)) for i in check.items if i.status == "ran" and i.reason)
 
 
 def _repeats(check: RobustnessCheck) -> list[str]:
-    shown = check.conditions
-    return _grouped(
-        (i.tool, i.recording, _short(i.repeat_reason) if shown or i.difference else "see the table `items`")
-        for i in check.items
-        if i.repeat_reason
+    """Return how second runs differ: a line per tool with the largest difference of numbers, then the others."""
+    differ = [i for i in check.items if i.repeat == "differs"]
+    numbers = [i for i in differ if i.difference is not None]
+    largest = {i.tool: i for i in sorted(numbers, key=lambda i: i.difference or 0)}
+    return _grouped((i.tool, i.recording, largest[i.tool].repeat_reason) for i in numbers) + _grouped(
+        (i.tool, i.recording, _short(i.repeat_reason) if i.recording in check.generated else "see the table `items`")
+        for i in differ
+        if i.difference is None
     )
 
 

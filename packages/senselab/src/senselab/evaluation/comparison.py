@@ -9,7 +9,7 @@ from importlib.metadata import version
 from typing import Annotated
 
 import numpy
-from pydantic import AfterValidator, PlainSerializer
+from pydantic import AfterValidator, Field, PlainSerializer
 from senselab_core.kernel._base import Frozen, FrozenMapping, thawed
 from senselab_core.kernel.dataset import Dataset, Record
 from senselab_core.kernel.results import Metric
@@ -54,12 +54,15 @@ class CompareSettings(Frozen):
         between_tools: Whether to run the metric between the tools' outputs too, for `agreement` and `disagreements`.
             It takes one more metric per recording and ordered pair of tools. None: only without references.
         intervals: How the intervals are made, the fewest groups one is given for among it (`Resampling`).
+        end_after: A task is ended, and the recordings left not run, when it has answered none and this many of them
+            each ended its worker.
     """
 
     bind: Annotated[Mapping[str, str], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
     port: str | None = None
     between_tools: bool | None = None
     intervals: Resampling = Resampling()
+    end_after: Annotated[int, Field(ge=1)] = DEFAULTS["end_after"]
 
 
 @dataclass(frozen=True)
@@ -120,7 +123,9 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     _check(tools, settings, records, judged=judged, between=between)
     people = _people(records, group, settings.intervals)
     known = _references(references, records, scorer)
-    reading = Reading(records, recordings, settings.bind, settings.port, scorer.accepts, scorer.read)
+    reading = Reading(
+        records, recordings, settings.bind, settings.port, scorer.accepts, scorer.read, end_after=settings.end_after
+    )
     prepared = [prepare(name, tool, reading) for name, tool in tools.items()]
     if known:
         scorer.check(next(iter(known.values())))

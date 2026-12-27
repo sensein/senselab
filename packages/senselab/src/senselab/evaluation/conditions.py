@@ -14,8 +14,11 @@ from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.datasets import from_records
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.testing.synth import noise
 from senselab_core.testing.synth_video import write_avi
+
+from senselab.evaluation.scoring import guarded
 
 SETTINGS: dict[str, Any] = load_yaml(
     resources.files("senselab").joinpath("evaluation/data/robustness.yaml"), "robustness.yaml"
@@ -46,6 +49,12 @@ class Condition:
     kind: Kind
     make: Callable[[Path], Path]
     duration_s: float | None = None
+
+    @property
+    def generated(self) -> bool:
+        """Whether senselab makes the file from a recipe, so that nothing said about it is private."""
+        written = getattr(self.make, "func", None)
+        return isinstance(getattr(written, "__self__", None), SoundRecipe | PictureRecipe)
 
 
 class Voice(Frozen):
@@ -248,22 +257,43 @@ def conditions(kind: Kind, changes: Mapping[str, Mapping[str, object]] | None = 
     )
 
 
-def recordings_of(given: Sequence[Condition], directory: Path) -> Dataset:
+def recordings_of(given: Sequence[Condition], directory: Path) -> tuple[Dataset, dict[str, FaultRecord]]:
     """Write the files of `given` in `directory` and return them as records, each with its kind as its input.
 
+    A condition whose file cannot be made is left out; its error is in the second value by its name.
+
     Raises:
-        ValueError: there is none, two have one name, or they are not all of one kind.
+        ValueError: there is none, two have one name, they are not all of one kind, or no file could be made.
     """
     names = [c.name for c in given]
     if not given or len(set(names)) < len(names):
         raise ValueError(f"conditions are at least one, each with its own name, not {names}")
     if len({c.kind for c in given}) > 1:
         raise ValueError("conditions of one check are all audio or all video; check each kind on its own")
-    return from_records(
+    paths = {c.name: guarded(functools.partial(_made, c, directory)) for c in given}
+    failed = {name: path for name, path in paths.items() if isinstance(path, FaultRecord)}
+    if len(failed) == len(given):
+        [first, *_] = failed.values()
+        raise ValueError(f"no condition could be made; the first gave {first.type}: {first.message}")
+    made = from_records(
         {
             "id": c.name,
-            "inputs": {c.kind: Path(c.make(directory))},
+            "inputs": {c.kind: paths[c.name]},
             "sidecar": {} if c.duration_s is None else {"duration_s": c.duration_s},
         }
         for c in given
+        if c.name not in failed
     )
+    return made, failed
+
+
+def _made(condition: Condition, directory: Path) -> Path:
+    """Return the path of the condition's file, made now.
+
+    Raises:
+        FileNotFoundError: `make` returned the path of no file.
+    """
+    path = Path(condition.make(directory))
+    if not path.is_file():
+        raise FileNotFoundError(f"no file at {path}")
+    return path

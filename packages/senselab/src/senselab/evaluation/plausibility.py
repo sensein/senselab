@@ -1,18 +1,21 @@
 """Hints that an output cannot be right, read from what its type declares and never from which tool gave it."""
 
+import functools
 import math
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 import numpy
 import soundfile
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, FileInput, Record
+from senselab_core.kernel.results import Metric
 from senselab_core.kernel.signals import Recording, RegularGroup
 
 from senselab.evaluation.conditions import SETTINGS
-from senselab.evaluation.outputs import ABOUT_INPUT, Column, columns, difference, times
-from senselab.evaluation.scoring import kernel_value
+from senselab.evaluation.outputs import ABOUT_INPUT, Apart, Column, columns, difference, is_empty, times
+from senselab.evaluation.scoring import guarded, kernel_value
 
 NS = 1_000_000_000
 """Nanoseconds in a second."""
@@ -128,16 +131,21 @@ def _without_value(held: Sequence[Column]) -> str | None:
 
 
 def same_answer(values: Sequence[object], fewest: int) -> bool:
-    """Whether at least `fewest` outputs are all the same, but for what they say of their recording."""
-    return len(values) >= fewest and all(_same(values[0], other) for other in values[1:])
+    """Whether at least `fewest` outputs are all the same, but for what they say of their recording.
+
+    An answer that can well be right for a whole set is none: nothing found, or one label, as of a language.
+    """
+    if len(values) < fewest or _may_hold_for_all(values[0]):
+        return False
+    return all(guarded(functools.partial(difference, values[0], other, ABOUT_INPUT)) == Apart() for other in values[1:])
 
 
-def _same(first: object, other: object) -> bool:
-    return _tried(lambda: difference(first, other, ABOUT_INPUT)) == 0
-
-
-def _tried(compare: Callable[[], float | None]) -> float | None:
-    try:
-        return compare()
-    except Exception:  # noqa: BLE001 - outputs of any type; two that cannot be compared are not called the same
-        return None
+def _may_hold_for_all(value: object) -> bool:
+    """Whether `value` is nothing, zero, a yes or no, or a label, alone or as every part of a mapping or list."""
+    if isinstance(value, Mapping | list | tuple):
+        held = value.values() if isinstance(value, Mapping) else value
+        return all(_may_hold_for_all(part) for part in held)
+    value = value.value if isinstance(value, Metric) else value
+    if isinstance(value, str):
+        return len(value.split()) <= 1
+    return isinstance(value, bool | numpy.bool_ | Absent) or is_empty(value) or (numpy.isscalar(value) and value == 0)

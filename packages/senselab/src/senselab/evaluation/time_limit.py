@@ -9,6 +9,8 @@ from types import FrameType
 
 from senselab_worker.faults import FaultClass
 
+from senselab.evaluation.conditions import SETTINGS
+
 
 class TimeLimitReached(BaseException):
     """The time limit of a call was reached. It is not an `Exception`, so a function that catches those still ends."""
@@ -22,26 +24,42 @@ def can_limit() -> bool:
 
 
 @contextlib.contextmanager
-def time_limit(seconds: float | None) -> Iterator[None]:
+def time_limit(seconds: float | None, again_s: float = SETTINGS["again_s"]) -> Iterator[None]:
     """Raise `TimeLimitReached` in the block after `seconds`; do nothing with None, or where `can_limit` is false.
 
-    It is raised between two steps of Python code, so one long call into compiled code ends first. A timer somebody
-    else set that would ring sooner is left in charge.
+    It is raised between two steps of Python code, so one long call into compiled code ends first, and again every
+    `again_s` while the block goes on. A block that caught it and ended by itself, or with another
+    error, still raises it at its end. A timer somebody else set that would ring sooner is left in charge.
     """
     if seconds is None or not can_limit() or 0 < signal.getitimer(signal.ITIMER_REAL)[0] <= seconds:
         yield
         return
+    rung, over = False, False
 
     def ring(signum: int, frame: FrameType | None) -> None:  # noqa: ARG001 - a signal handler
-        raise TimeLimitReached(f"stopped after the time limit of {seconds:g} s")
+        nonlocal rung
+        rung = True
+        if not over:
+            raise TimeLimitReached(f"stopped after the time limit of {seconds:g} s")
 
+    began = time.monotonic()
     handler = signal.signal(signal.SIGALRM, ring)
-    waiting, again = signal.setitimer(signal.ITIMER_REAL, seconds)
+    waiting, again = signal.setitimer(signal.ITIMER_REAL, seconds, again_s)
     try:
         yield
+    except TimeLimitReached:
+        raise
+    except Exception as error:
+        if rung:
+            raise TimeLimitReached(f"stopped after the time limit of {seconds:g} s") from error
+        raise
+    else:
+        if rung:
+            raise TimeLimitReached(f"it went on after the time limit of {seconds:g} s")
     finally:
-        left, _ = signal.setitimer(signal.ITIMER_REAL, 0)
+        over = True
+        signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, handler)
         if waiting:
             soonest = time.get_clock_info("monotonic").resolution  # 0 would stop it
-            signal.setitimer(signal.ITIMER_REAL, max(waiting - (seconds - left), soonest), again)
+            signal.setitimer(signal.ITIMER_REAL, max(waiting - (time.monotonic() - began), soonest), again)

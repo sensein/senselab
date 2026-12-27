@@ -202,6 +202,16 @@ def test_a_file_that_cannot_be_read_fails_alone(tmp_path: Path) -> None:
     assert str(tmp_path) not in str(result)
 
 
+def test_an_untyped_error_fails_its_recording_alone_with_the_real_error() -> None:
+    """The tool is not refused, and what it gave for the other recordings is scored."""
+    rows = _recordings(r1={"crash": True})
+    result = compare({"task": Talk()}, rows, metric=sl.metrics.Wer(), references=TEXTS)
+    [score], [tool] = result.scores, result.tools
+    assert (score.scored, score.failed, tool.refusal) == (2, 1, None)
+    [failed] = [i for i in result.items if i.outcome == "failed"]
+    assert (failed.item, failed.fault_type, failed.message) == ("r1", "RuntimeError", "stereo unsupported")
+
+
 def test_a_value_the_metric_task_cannot_take_loses_only_its_own_score() -> None:
     """Text that cannot be encoded has no score; the other recordings are scored in the one run."""
     odd = {**TEXTS, "r0": "half a pair \ud800"}

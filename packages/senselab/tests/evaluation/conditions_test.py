@@ -103,8 +103,12 @@ def test_a_wrong_change_is_refused() -> None:
 def test_conditions_of_your_own_become_records(tmp_path: Path) -> None:
     """A condition's file is the record's input under its kind; names are unique and kinds are not mixed."""
     file = tmp_path / "mine.wav"
+    file.write_bytes(b"")
     mine = Condition("mine", "my microphone", "audio", lambda _: file)
-    [record] = recordings_of([mine], tmp_path).records()
+    made, failed = recordings_of([mine, Condition("lost", "no file", "audio", lambda d: d / "lost.wav")], tmp_path)
+    [record] = made.records()
+    assert failed.keys() == {"lost"} and failed["lost"].type == "FileNotFoundError"
+    assert not mine.generated and all(c.generated for c in conditions("audio") + conditions("video"))
     assert record.id == "mine" and record.inputs["audio"] == FileInput(path=str(file)) and dict(record.sidecar) == {}
     film = Condition("film", "my camera", "video", lambda _: file, 2.0)
     for given in ([], [mine, mine], [mine, film]):
