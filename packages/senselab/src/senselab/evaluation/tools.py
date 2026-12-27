@@ -22,7 +22,14 @@ from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.events import Event, terminal_events
-from senselab_core.runtime.execution.executor import TIMED_OUT, EntryAddress, FaultRecord, QueueHeld, RunCancelled
+from senselab_core.runtime.execution.executor import (
+    TIMED_OUT,
+    AllocationTooShort,
+    EntryAddress,
+    FaultRecord,
+    QueueHeld,
+    RunCancelled,
+)
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.execution.run import start as start_run
@@ -122,8 +129,8 @@ class Answer:
     `seconds` is the time of the call that gave it, shared by the `batch` recordings of that call. It is None where
     nothing was computed, or the run keeps no time, as for a task that failed. `note` says what is particular about an
     output there is; one that could not be copied is `unread`, and its `value` None. `stopped` marks a call the time
-    limit ended, `held` an error of a call that ended the pool's work for the tool, and `unasked` an error before the
-    tool was given the record.
+    limit ended, `held` an error of a call that ended the pool's work for the tool, and `unasked` an error, or
+    a job too short, that kept the tool from being given the record.
     """
 
     value: object = None
@@ -526,7 +533,7 @@ def _tried(planned: Plan, current: Session, reading: Reading) -> _Tried:
     except KeyboardInterrupt:
         raise
     except BaseException as error:  # noqa: BLE001 - what the run finished is kept
-        if isinstance(error, (*REFUSALS, Refused)) and not isinstance(error, QueueHeld):
+        if isinstance(error, (*REFUSALS, Refused)) and not isinstance(error, (QueueHeld, AllocationTooShort)):
             raise
         return _Tried(run.results(own=True), error)
     return _Tried(run.results(own=True), ended=ended)
@@ -605,6 +612,13 @@ def _read(row: ToolRow, tried: _Tried, port: str | None, reading: Reading) -> Ra
             answers[name] = Answer(none="not_run", reason=tried.ended)
         elif answer.none == "not_run" and isinstance(error, QueueHeld):
             answers[name] = Answer(none="failed", fault=error.cause, held=error.of_call, unasked=not error.of_call)
+        elif answer.none == "not_run" and isinstance(error, AllocationTooShort):
+            asks = error.setting
+            if asks == "timeouts.request_s" and reading.time_limit_s is not None:
+                asks = "time_limit_s"
+            answers[name] = Answer(
+                none="not_run", reason=f"{error.why}: use a longer job, or lower {asks}", unasked=True
+            )
         elif answer.none == "not_run" and error is not None:
             answers[name] = Answer(none="failed", fault=FaultRecord.from_exception(error), unasked=True)
         elif answer.fault is not None and answer.fault.type in STOPPED_TYPES:

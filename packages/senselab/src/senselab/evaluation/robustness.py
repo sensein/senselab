@@ -45,8 +45,9 @@ Status = Literal["ran", "refused", "absent", "failed", "stopped", "not_run", "bl
 `ran`: it gave an output, which may be `empty`. `refused`: it said it does not take this recording, or senselab could
 not read the file. `absent`: it gave an absent result, or None. `stopped`: the time limit ended it. `not_run`: it was
 not tried, as it was ended before or the condition's file could not be made. `blocked`: the machine kept it from being
-tried, and another one may not: it has no device for the tool, its disk or memory is full, the tool did not start, or
-the license policy forbids it. `failed`: anything else, such as an error that does not say it is a refusal.
+tried, and another one may not: it has no device for the tool, its disk or memory is full, the Slurm job has too little
+time left, the tool did not start, or the license policy forbids it. `failed`: anything else, such as an error that does
+not say it is a refusal.
 """
 
 STATUSES: tuple[Status, ...] = get_args(Status)
@@ -344,7 +345,7 @@ def _status(answer: Answer, settings: CheckSettings) -> tuple[Status, str]:
     if none in ("absent", "missing"):
         return "absent", answer.reason or "it gave None"
     if none != "failed" or fault is None:
-        return "blocked" if none == "refused" else cast(Status, none), answer.reason
+        return "blocked" if none == "refused" or answer.unasked else cast(Status, none), answer.reason
     if answer.stopped:
         return "stopped", f"stopped after the time limit of {settings.time_limit_s:g} s"
     if answer.unasked or of_machine(fault):
@@ -430,14 +431,19 @@ def _missing(answer: Answer) -> tuple[str, ...]:
     return tuple(dict.fromkeys([*(str(p) for p, v in parts if isinstance(v, Absent)), *_without_value(answer)]))
 
 
+def _not_repeated(item: CheckRow, first: Answer, second: Answer | None) -> str:
+    """Return why a recording was not run again: what kept its `second` run from being tried, else its first run."""
+    if second is not None:
+        return f"not run again: {second.reason}"
+    ended = "it breaks the tool on its own" if first.held else "it ended the tool's worker"
+    return f"not run again, as {'the time limit stopped it' if item.status == 'stopped' else ended}"
+
+
 def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: CheckSettings) -> CheckRow:
     """Return `item` with what a second run gave beside it, None for no second run."""
-    if second is None:
-        if not settings.repeat or item.status == "blocked" or first.none == "not_run":
-            return item
-        ended = "it breaks the tool on its own" if first.held else "it ended the tool's worker"
-        why = "the time limit stopped it" if item.status == "stopped" else ended
-        return replace(item, repeat_reason=f"not run again, as {why}")
+    if second is None or second.none == "not_run":
+        repeats = settings.repeat and item.status != "blocked" and first.none != "not_run"
+        return replace(item, repeat_reason=_not_repeated(item, first, second)) if repeats else item
     status, reason = _status(second, settings)
     kind = None if second.fault is None else second.fault.type
     if status != "ran" or item.status != "ran":
