@@ -144,6 +144,8 @@ def _list_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
         return {"answers": inputs["parts"].split(",")}
     if "counted" in inputs:
         found = _segments(str(inputs["counted"]))
+        if inputs["counted"] == UNREADABLE:
+            return {"segments": found, "value": found}
         return {"segments": found, "value": len(found) if isinstance(found, list) else 0}
     if "recording" in inputs:
         return {"segments": [inputs["recording"]] * COPIES}
