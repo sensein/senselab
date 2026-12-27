@@ -20,6 +20,10 @@ logger = logging.getLogger("senselab")
 
 ENV_RECORD_FORMAT = "env-record@1.0"
 PIXI_PREFIX = Path(".pixi") / "envs" / "default"
+UNFIT = frozenset(
+    {errno.ENOENT, errno.ENOTDIR, errno.EACCES, errno.EPERM, errno.ENOEXEC, getattr(errno, "EBADARCH", errno.ENOEXEC)}
+)
+"""The errors that say an interpreter does not run on this host: it is missing, not executable or of a wrong format."""
 
 
 class EnvDoesNotRun(RuntimeError):
@@ -46,8 +50,8 @@ def find_build(
 ) -> tuple[EnvRecord | None, list[str]]:
     """Return the newest build of `stem` for the lock and torch index `wanted` to use, and why newer ones do not serve.
 
-    A build serves when its directory is there and, unless `try_s` is None, its interpreter runs here. The builds of
-    another lock are not named.
+    A build serves when its directory is there and, unless `try_s` is None, its interpreter runs here. When it
+    is None and several could serve, a warning names them. The builds of another lock are not named.
     """
     try:
         paths = _newest_first(root, re.compile(rf"{re.escape(stem)}-[0-9a-f]{{32}}\.json"))
@@ -55,7 +59,8 @@ def find_build(
         return None, []
     except OSError as err:
         return None, [f"{root} cannot be read ({err.strerror})"]
-    unfit = []
+    unfit: list[str] = []
+    serving: list[EnvRecord] = []
     for path in paths:
         try:
             record = EnvRecord.model_validate_json(path.read_bytes())
@@ -72,8 +77,27 @@ def find_build(
         elif try_s is not None and (fault := _fault(python_of(directory), try_s)) is not None:
             unfit.append(f"the interpreter of the build {directory} does not run on this host: {fault.splitlines()[0]}")
         else:
-            return record, unfit
-    return None, unfit
+            serving.append(record)
+            if try_s is not None:
+                break
+    if len(serving) > 1:
+        _say_untried(root, stem, tuple(record.directory for record in serving))
+    return (serving[0] if serving else None), unfit
+
+
+@functools.cache
+def _say_untried(root: Path, stem: str, builds: tuple[str, ...]) -> None:
+    """Warn that the first of `builds` is used untried and may be of another host; once per process for the same ones."""
+    logger.warning(
+        "env %s has %d builds in %s and none is tried, as its workers run on other hosts: the newest, %s, is used and "
+        "not %s. If a local run built it for itself, the workers may lack its interpreter: give local and cluster runs "
+        "`env_roots` of their own",
+        stem,
+        len(builds),
+        root,
+        builds[0],
+        ", ".join(builds[1:]),
+    )
 
 
 def _newest_first(root: Path, named: re.Pattern[str]) -> list[Path]:
@@ -87,25 +111,31 @@ def _newest_first(root: Path, named: re.Pattern[str]) -> list[Path]:
 
 
 def _fault(python: Path, try_s: float) -> str | None:
-    """Return why `python` does not run on this host; None when it runs, or has not answered within `try_s` seconds."""
+    """Return why `python` does not run on this host; None when it runs or that is not known."""
     try:
         python.stat()
         _run_once(python, try_s)
-    except subprocess.TimeoutExpired:
-        logger.warning("%s did not answer within %s s; it is used all the same", python, try_s)
     except subprocess.CalledProcessError as err:
         return str(err.stderr).strip() or f"{python} exited with {err.returncode} and no message"
     except OSError as err:
-        return f"{os.path.realpath(python)}: {err.strerror}"
+        if err.errno in UNFIT:
+            return f"{os.path.realpath(python)}: {err.strerror}"
+        logger.warning("%s could not be tried (%s); it is used all the same", python, err.strerror)
     return None
 
 
 @functools.cache
 def _run_once(python: Path, try_s: float) -> None:
-    """Run `python` and let it exit, once per process when it does; a failure is raised and tried again next time."""
-    subprocess.run(
-        [str(python), "-I", "-c", ""], capture_output=True, text=True, errors="replace", check=True, timeout=try_s
-    )
+    """Run `python`, once per process when it exits well or has not answered within `try_s` seconds.
+
+    A failure is raised, and it is run again next time.
+    """
+    try:
+        subprocess.run(
+            [str(python), "-I", "-c", ""], capture_output=True, text=True, errors="replace", check=True, timeout=try_s
+        )
+    except subprocess.TimeoutExpired:
+        logger.warning("%s did not answer within %s s; it is used all the same", python, try_s)
 
 
 @contextlib.contextmanager
@@ -128,7 +158,8 @@ def check_runs(directory: Path, stem: str, try_s: float | None) -> None:
     fault = None if try_s is None else _fault(python_of(directory), try_s)
     if fault is not None:
         shutil.rmtree(directory, ignore_errors=True)
-        raise EnvDoesNotRun(f"env {stem} was built, but its interpreter does not run on this host: {fault}")
+        left = f"; {directory} could not be removed" if directory.exists() else ""
+        raise EnvDoesNotRun(f"env {stem} was built, but its interpreter does not run on this host: {fault}{left}")
 
 
 def prefix_of(directory: Path) -> Path:

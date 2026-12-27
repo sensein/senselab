@@ -262,22 +262,31 @@ def _interpreter(path: Path, script: str) -> Path:
     return path
 
 
-@pytest.mark.parametrize("broken", ["gone", "does not run"])
+@pytest.mark.parametrize(
+    ("script", "mode", "why"),
+    [
+        (None, None, "No such file or directory"),
+        ("#!/bin/sh\nprintf 'no GLIBC\\nand more' >&2; exit 1", 0o755, "no GLIBC"),
+        ("#!/bin/sh", 0o644, "Permission denied"),
+        ("of another machine", 0o755, "Exec format error"),
+    ],
+    ids=["gone", "fails", "not executable", "wrong format"],
+)
 def test_an_env_whose_interpreter_does_not_run_here_is_built_again(
-    broken: str, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
+    script: str | None, mode: int, why: str, tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A restored env links to an interpreter this host may lack; one warning says which build and why, in a line."""
-    says = _interpreter(tmp_path / "bad", "printf 'no GLIBC\\nand more' >&2; exit 1")
-    lock = _lock(tmp_path)
-    first = _swap_interpreter(_ensure(tmp_path, lock, try_s=None).python, says if broken == "does not run" else None)
+    bad, lock = tmp_path / "bad", _lock(tmp_path)
+    if script is not None:
+        bad.write_text(script)
+        bad.chmod(mode)
+    first = _swap_interpreter(_ensure(tmp_path, lock, try_s=None).python, bad)
     assert _built(tmp_path, lock, TRY_S) is None
     second = _ensure(tmp_path, lock).python
     assert second != str(first)
     [warning] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    why = "no GLIBC" if broken == "does not run" else f"{first.parent / 'gone'}: No such file or directory"
-    assert (
-        warning.endswith(f"the build {first.parents[1]} does not run on this host: {why}") and "built again" in warning
-    )
+    assert f"the build {first.parents[1]} does not run on this host: " in warning and "built again" in warning
+    assert warning.endswith(why)
     assert _ensure(tmp_path, lock).python == second == _built(tmp_path, lock, TRY_S) and _venvs(uv_log) == 2
 
 
@@ -349,15 +358,28 @@ def test_an_interpreter_is_tried_until_it_ran_once(tmp_path: Path, uv_log: Path)
     assert len(tries.read_text().splitlines()) == 1
 
 
+def test_an_interpreter_that_cannot_be_tried_is_used(
+    tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An error that does not say that it is missing or unfit, such as of the file system; it is tried again later."""
+    tries, lock = tmp_path / "tries", _lock(tmp_path)
+    built = Path(_ensure(tmp_path, lock, try_s=None).python)
+    _swap_interpreter(str(built), built)
+    assert _ensure(tmp_path, lock).python == str(built) and "could not be tried" in caplog.text
+    _swap_interpreter(str(built), _interpreter(tmp_path / "counts", f"echo >> '{tries}'"))
+    assert _ensure(tmp_path, lock).python == str(built) and tries.exists() and _venvs(uv_log) == 1
+
+
 def test_an_interpreter_that_does_not_answer_is_used(
     tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """No answer is not a failure: a slow file system causes no build, and a new build is published."""
+    """No answer is not a failure: it causes no build, a new build is published, and it is waited for only once."""
     monkeypatch.setenv("FAKE_UV_INTERPRETER", str(_interpreter(tmp_path / "waits", "exec sleep 600")))
     lock = _lock(tmp_path)
     first = _ensure(tmp_path, lock, try_s=0.01)
     assert _ensure(tmp_path, lock, try_s=0.01) == first and _venvs(uv_log) == 1
-    assert "did not answer within 0.01 s" in caplog.text and "built again" not in caplog.text
+    [warning] = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert "did not answer within 0.01 s" in warning
 
 
 def test_a_new_build_that_does_not_run_here_is_refused_and_not_published(
@@ -370,6 +392,36 @@ def test_a_new_build_that_does_not_run_here_is_refused_and_not_published(
         _ensure(tmp_path, _lock(tmp_path))
     assert not list((tmp_path / "envs").glob("demo-*"))
     assert Path(_ensure(tmp_path, _lock(tmp_path), try_s=None).python).exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root removes whatever the mode")
+def test_a_new_build_that_cannot_be_removed_is_named(
+    tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one that does not run here; it is still not published."""
+    bad = _interpreter(tmp_path / "bad", 'chmod a-w "${0%/*}"; exit 1')
+    monkeypatch.setenv("FAKE_UV_INTERPRETER", str(bad))
+    with pytest.raises(EnvDoesNotRun, match="could not be removed") as info:
+        _ensure(tmp_path, _lock(tmp_path))
+    [left] = (tmp_path / "envs").glob("demo-*")
+    (left / "bin").chmod(0o755)
+    assert str(left) in str(info.value)
+
+
+def test_a_choice_between_builds_that_is_not_tried_is_said_once(
+    tmp_path: Path, uv_log: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The newest may have been built by another host for itself; planning and running say so together once."""
+    lock = _lock(tmp_path)
+    older = _swap_interpreter(_ensure(tmp_path, lock).python, None).parents[1]
+    newer = Path(_ensure(tmp_path, lock).python).parents[1]
+    os.utime(older.with_suffix(".json"), (0, 1000))
+    caplog.clear()
+    assert _built(tmp_path, lock, TRY_S) == str(newer / "bin" / "python") and not caplog.records
+    for _ in range(2):
+        assert _built(tmp_path, lock, None) == _ensure(tmp_path, lock, try_s=None).python
+    [warning] = [r.getMessage() for r in caplog.records]
+    assert warning.index(newer.name) < warning.index(older.name) and "`env_roots`" in warning
 
 
 def test_offline_says_that_a_build_is_there_and_why_it_does_not_serve(tmp_path: Path, uv_log: Path) -> None:

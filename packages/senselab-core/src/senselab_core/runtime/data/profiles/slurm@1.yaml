@@ -9,7 +9,7 @@ name: slurm
 stack_preferences: {}
 # Device kinds best first; a node takes the first one its backend declares that a class offers.
 devices: [cuda, cpu]
-# Per env kind, the directory env trees are built under.
+# Per env kind, the directory env trees are built under; not one that local runs use too.
 env_roots:
   isolated: '<fill: a directory on storage every compute node reaches, not the home directory>'
   server: '<fill: a directory on that storage for server envs>'
