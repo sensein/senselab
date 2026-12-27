@@ -243,7 +243,7 @@ def test_the_check_gives_up_a_worker_sooner_only_on_this_host() -> None:
 
 
 def test_an_impossible_output_of_a_task_is_flagged() -> None:
-    """A time past the end, a value outside its unit's range and a missing value are each flagged by the types alone."""
+    """A time past the end, a value outside its unit's range are flagged by the types alone; a missing value is said."""
     given = _recordings(
         fine={"do": "say", "end_s": 2.01},
         late={"do": "say", "end_s": 3},
@@ -254,8 +254,8 @@ def test_an_impossible_output_of_a_task_is_flagged() -> None:
     assert {(f.recording, f.kind) for f in result.flags} == {
         ("late", "time_outside_recording"),
         ("sure", "value_outside_range"),
-        ("empty", "no_value"),
     }
+    assert [i.recording for i in result.items if "no row has a value of" in i.reason] == ["empty"]
 
 
 def test_a_tool_this_host_cannot_run_is_refused_and_the_others_go_on() -> None:

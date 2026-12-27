@@ -232,8 +232,8 @@ the largest are the `same`.
 
 A flag is a hint to look at an output, and does not say it is wrong. It comes from the type of the output: a time
 outside the recording, a value outside the range of its unit or of `ranges`, a number that is missing without a reason,
-no reason for no result, or the same answer for every recording. Finding nothing in all of them, or one label for all,
-such as a language, is not flagged. A tool without flags can still be wrong.
+no reason for no result, or the same answer for every recording. Finding nothing or zeros in all of them, or one label
+for all, such as a language, is not flagged. A tool without flags can still be wrong.
 
 A task's call that never returns is ended by stopping its worker, about a minute after the time limit on this host.
 A function is stopped in this process, on the main thread and not on Windows; one that waits inside compiled code is

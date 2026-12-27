@@ -25,7 +25,7 @@ from senselab.evaluation._output import bullets, data_frame, plain, text_table
 from senselab.evaluation.comparison import _check_kinds
 from senselab.evaluation.conditions import SETTINGS, Condition, Kind, conditions, recordings_of
 from senselab.evaluation.outputs import Apart, difference, has_times, is_empty, kernel_values
-from senselab.evaluation.plausibility import FlagRow, Ranges, duration_s, implausible, listed, same_answer
+from senselab.evaluation.plausibility import FlagRow, Ranges, duration_s, implausible, listed, same_answer, unmeasured
 from senselab.evaluation.scoring import guarded
 from senselab.evaluation.time_limit import can_limit
 from senselab.evaluation.tools import Answer, AnyTool, Reading, ToolRow, located, prepare, refuse_unbound
@@ -381,14 +381,19 @@ _VERBS: Mapping[Status, str] = {
 
 
 def _particular(answer: Answer) -> Iterator[str]:
-    """Yield what is particular about an output there is: its note, its absent parts, and that it is empty."""
+    """Yield what is particular about an output there is: its note, its absent and missing parts, and that it is empty."""
     if answer.note:
         yield answer.note
     value = answer.value
     if isinstance(value, Mapping):
         yield from (f"{port} is absent: {v.cause}" for port, v in value.items() if isinstance(v, Absent))
-    if not answer.unread and guarded(functools.partial(is_empty, value)) is True:
+    if answer.unread:
+        return
+    if guarded(functools.partial(is_empty, value)) is True:
         yield "its output is empty"
+    missing = guarded(functools.partial(unmeasured, value))
+    if missing and isinstance(missing, str):
+        yield f"no row has a value of {missing}"
 
 
 def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: CheckSettings) -> CheckRow:
