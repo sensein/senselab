@@ -509,7 +509,7 @@ def test_a_word_the_segment_cuts_or_that_is_wholly_in_its_context_keeps_its_text
     [segment] = fx.read(result).segments
     ab, cd, ef = segment.children
     assert (ab.text, ab.span, cd.text, ef.text, ef.span) == ("ab", None, "cd", "ef", None)
-    assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_800_000_000)
+    assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_620_000_000)
     assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (1_000_000_000, 2_000_000_000)
     assert segment.text == "ab cd ef"
 

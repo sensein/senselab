@@ -82,13 +82,13 @@ ABOUT: dict[str, About] = {
             "With no `language` the transcript's is used, and English, which the run says, when it names none. A "
             "transcript whose language is `und` is refused until `language` is given, and one in a language the "
             "backend does not take always is.",
-            "`mms` can place words that follow a pause before it, and nothing warns. In a "
-            "test with pairs of sentences joined by a second of silence this happened in 65 of 324, most often in "
-            "Arabic, Spanish, Vietnamese, Ukrainian, Hindi and Russian. Do not rely on `mms` for redaction in these "
-            "languages. Giving each sentence as a segment of its own, with its span, helps; distrust words with a "
-            "confidence near 0.",
-            "A word of `mms` lasts until the next one starts, in all languages, so a pause inside a segment measures "
-            "almost nothing. Do not measure pauses from the word ends of `mms`; the starts are not affected.",
+            "Words of `mms` end 20 to 40 ms early at the median, against public recordings with known times. Leave "
+            "padding when you cut words out or redact them, such as `pad_s` of `audio.redact`.",
+            "A word that is not in the sound gets a time all the same. A `confidence` near 0 marks words that may "
+            "not have been said or are in the wrong place; no limit is set, as none was found that holds for all "
+            "recordings.",
+            "With several people speaking at once into a distant microphone, about one word in six of `mms` starts "
+            "more than 0.2 seconds off. Speech that the transcript leaves out also moves the words around it.",
             "In very quiet recordings the word times of `mms` still depend a little on the level.",
             "`pasketti-phonetic` returns the phones it hears, not the given text.",
         ),

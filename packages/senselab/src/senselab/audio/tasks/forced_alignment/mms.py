@@ -77,7 +77,7 @@ STUB_STEP_SAMPLES = 16
 
 
 class StubModel:
-    """The fake stack's model: uniform emissions over a small vocabulary, so every text of it aligns."""
+    """The fake stack's model: over a small vocabulary, blank grows with each frame, so a text aligns early."""
 
     step_samples = STUB_STEP_SAMPLES
     blank = 0
@@ -87,9 +87,11 @@ class StubModel:
         """Select the adapter `adapter`; the stub has one vocabulary."""
 
     def emission(self, samples: numpy.ndarray) -> numpy.ndarray:
-        """Return `(frames, vocabulary)` log-probabilities, flat, for the frames of `samples`."""
+        """Return `(frames, vocabulary)` log-probabilities for `samples`: blank grows, the rest is even."""
         frames = max(0, (samples.size - RECEPTIVE_FIELD_SAMPLES) // STUB_STEP_SAMPLES + 1)
-        return numpy.full((frames, len(self.vocabulary)), -math.log(len(self.vocabulary)), dtype=numpy.float32)
+        logits = numpy.zeros((frames, len(self.vocabulary)), dtype=numpy.float32)
+        logits[:, self.blank] = numpy.arange(1, frames + 1) / max(1, frames)
+        return ctc.log_softmax(logits)
 
 
 class Library:
@@ -202,11 +204,10 @@ def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  #
         raise ContentFault(
             f"a segment of {len(target)} characters needs more than the {emission.shape[0]} frames of its span"
         )
-    grid = ctc.trellis(emission, target, model.blank)
-    path = ctc.backtrack(grid, emission, target, model.blank)
-    if path is None:
+    tokens = ctc.align(emission, target, model.blank, model.vocabulary.get(ctc.WORD_DELIMITER))
+    if tokens is None:
         raise ContentFault("the text of a segment cannot be aligned to its audio")
-    placed = ctc.aligned_words(words, ranges, ctc.merged(path), model.step_samples)
+    placed = ctc.aligned_words(words, ranges, tokens, model.step_samples)
     return [shifted(_within(word, around.samples.size), around.origin) for word in placed]
 
 

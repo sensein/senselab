@@ -11,10 +11,10 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     models=(MODEL_ID,),
     worker=WORKER_MODULE,
     supports={"language": (None, *LANGUAGES)},
-    **{**TRANSFORMERS_HOST, "name": "mms", "version": "5"},
+    **{**TRANSFORMERS_HOST, "name": "mms", "version": "6"},
 )
 class Mms:
     """MMS-1B-All CTC alignment of each segment's words, a frame a character; not for commercial use (CC-BY-NC-4.0).
 
-    Words after a pause can be placed before it, with a confidence near 0; one segment per sentence helps.
+    A word holds the frames of its characters, so the silence around it is not part of it; ends come a little early.
     """

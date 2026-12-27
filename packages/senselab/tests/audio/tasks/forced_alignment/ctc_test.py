@@ -1,4 +1,7 @@
-"""CTC forced alignment and greedy decoding: targets, trellis, path, words and symbols."""
+"""CTC forced alignment and greedy decoding: targets, path, words and symbols."""
+
+import itertools
+from collections.abc import Sequence
 
 import numpy
 import pytest
@@ -55,35 +58,85 @@ def test_text_of_only_whitespace_has_no_target() -> None:
 
 
 @pytest.mark.logic
-def test_alignment_places_each_token_from_the_frame_the_emission_holds_it() -> None:
-    """The emission `a a _ b | _ c c` aligns `ab c`: each token starts at its frame and ends where the next starts."""
+def test_a_token_is_placed_in_the_frames_the_emission_holds_it() -> None:
+    """The emission `a a _ b | _ c c` aligns `ab c`: a token holds its own frames, and a blank belongs to none."""
     emission = _peaked([2, 2, 0, 3, 1, 0, 4, 4], 6)
     words, ranges, target = ctc.targets("ab c", {"<pad>": 0, "|": 1, "a": 2, "b": 3, "c": 4})
-    path = ctc.backtrack(ctc.trellis(emission, target, 0), emission, target, 0)
-    assert path is not None
-    placed = ctc.merged(path)
-    assert [(t[0], t[1], t[2]) for t in placed] == [(0, 0, 3), (1, 3, 4), (2, 4, 6), (3, 6, 7)]
+    placed = ctc.align(emission, target, 0)
+    assert placed is not None
+    assert [t[:3] for t in placed] == [(0, 0, 2), (1, 3, 4), (2, 4, 5), (3, 6, 8)]
     result = ctc.aligned_words(words, ranges, placed, 320)
-    assert [(w.text, w.start, w.end) for w in result] == [("ab", 0, 4 * 320), ("c", 6 * 320, 7 * 320)]
-    assert all(w.confidence is not None and 0 < w.confidence <= 1 for w in result)
+    assert [(w.text, w.start, w.end) for w in result] == [("ab", 0, 4 * 320), ("c", 6 * 320, 8 * 320)]
+    assert all(w.confidence is not None and w.confidence > 0.99 for w in result)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("silence", [0, 1], ids=["blank", "delimiter"])
+def test_a_pause_keeps_its_length_whichever_symbol_the_model_holds_in_it(silence: int) -> None:
+    """Words around a pause of 50 frames, and silence at both ends: the words after it start after it."""
+    frames = [silence] * 20 + [2, 3, 1] + [silence] * 50 + [4] + [silence] * 20
+    words, ranges, target = ctc.targets("ab c", DICTIONARY)
+    placed = ctc.align(_peaked(frames, len(DICTIONARY)), target, 0, DICTIONARY["|"])
+    assert placed is not None
+    assert [(w.start, w.end) for w in ctc.aligned_words(words, ranges, placed, 1)] == [(20, 22), (73, 74)]
+
+
+@pytest.mark.logic
+def test_text_that_is_not_in_the_sound_has_a_confidence_near_zero() -> None:
+    """`b` is placed somewhere between the words around it, and its confidence says it was not heard."""
+    words, ranges, target = ctc.targets("a b c", DICTIONARY)
+    placed = ctc.align(_peaked([2, 1, 0, 0, 0, 1, 4], len(DICTIONARY)), target, 0, DICTIONARY["|"])
+    assert placed is not None
+    a, b, c = (w.confidence for w in ctc.aligned_words(words, ranges, placed, 1))
+    assert a is not None and b is not None and c is not None
+    assert a > 0.99 and c > 0.99 and b < 0.01
 
 
 @pytest.mark.logic
 def test_there_is_no_path_when_the_target_needs_more_frames_than_there_are() -> None:
-    """Three tokens in two frames cannot be aligned: `backtrack` returns None."""
+    """Three tokens in two frames cannot be aligned, nor two equal ones, which need a blank between them."""
     emission = _peaked([2, 3], len(DICTIONARY))
-    target = [2, 3, 4]
-    assert ctc.backtrack(ctc.trellis(emission, target, 0), emission, target, 0) is None
+    assert ctc.align(emission, [2, 3, 4], 0) is None and ctc.align(emission, [2, 2], 0) is None
+    assert ctc.align(emission, [2, 3], 0, DICTIONARY["|"]) is not None
 
 
 @pytest.mark.logic
 def test_a_repeated_character_needs_a_blank_frame_between_its_tokens() -> None:
     """Two `a` tokens are two segments, never merged: the path holds both in the frames the emission gives them."""
-    emission = _peaked([2, 0, 2], len(DICTIONARY))
-    target = [2, 2]
-    path = ctc.backtrack(ctc.trellis(emission, target, 0), emission, target, 0)
-    assert path is not None and [t[0] for t in ctc.merged(path)] == [0, 1]
-    assert [(t[1], t[2]) for t in ctc.merged(path)] == [(0, 2), (2, 3)]
+    placed = ctc.align(_peaked([2, 0, 2], len(DICTIONARY)), [2, 2], 0)
+    assert placed is not None and [t[:3] for t in placed] == [(0, 0, 1), (1, 2, 3)]
+
+
+def _collapsed(path: Sequence[int]) -> list[int]:
+    return [s for i, s in enumerate(path) if s and (i == 0 or path[i - 1] != s)]
+
+
+@pytest.mark.logic
+@settings(max_examples=60, deadline=None)
+@given(
+    st.integers(0, 2**32 - 1),
+    st.integers(1, 6),
+    st.lists(st.integers(2, 3), min_size=1, max_size=3),
+    st.sampled_from([None, 1]),
+)
+def test_the_path_is_the_likeliest_of_all_that_spell_the_target(
+    seed: int, count: int, tokens: list[int], edge: int | None
+) -> None:
+    """Every sequence of symbols is tried: the best that spells the target scores what the best through ours does."""
+    emission = ctc.log_softmax(numpy.random.default_rng(seed).normal(size=(count, 4)) * 3)
+    around: list[list[int]] = [[]] if edge is None else [[], [edge]]
+    targets = [[*before, *tokens, *after] for before in around for after in around]
+    scores = {
+        path: float(sum(emission[t, s] for t, s in enumerate(path)))
+        for path in itertools.product(range(4), repeat=count)
+        if _collapsed(path) in targets
+    }
+    placed = ctc.align(emission, tokens, 0, edge)
+    assert (placed is None) == (not scores)
+    if placed is not None:
+        held = {t: tokens[k] for k, start, end, _ in placed for t in range(start, end)}
+        through = [score for path, score in scores.items() if all(path[t] == s for t, s in held.items())]
+        assert max(through) == pytest.approx(max(scores.values()), abs=1e-4)
 
 
 @pytest.mark.logic
@@ -154,7 +207,6 @@ def test_alignment_recovers_the_frames_a_peaked_emission_holds(tokens: list[int]
         frames.append(token)
     frames += [0] * gaps[-1]
     emission = _peaked(frames, 6)
-    path = ctc.backtrack(ctc.trellis(emission, tokens, 0), emission, tokens, 0)
-    assert path is not None
-    assert [t[1] for t in ctc.merged(path)] == want
-    assert [t[0] for t in ctc.merged(path)] == list(range(len(tokens)))
+    placed = ctc.align(emission, tokens, 0)
+    assert placed is not None
+    assert [t[:3] for t in placed] == [(k, frame, frame + 1) for k, frame in enumerate(want)]
