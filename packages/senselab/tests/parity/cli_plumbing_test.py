@@ -29,7 +29,14 @@ from senselab_core.testing.interpreter import source_tree_python
 
 real = packaged()
 host = EnvHandle(source_tree_python(), "3", "0" * 64, "0" * 64, None)
-use_packaged(dataclasses.replace(real, open_env=lambda b, p, d: host if b.name == "fake" else real.open_env(b, p, d)))
+
+
+def open_env(backend, profile, device):
+    env = host if backend.name == "fake" else real.open_env(backend, profile, device)
+    return dataclasses.replace(env, python=host.python) if env.python == sys.executable else env
+
+
+use_packaged(dataclasses.replace(real, open_env=open_env))
 sys.argv = sys.argv[1:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
