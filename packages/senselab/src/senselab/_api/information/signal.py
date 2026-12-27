@@ -232,17 +232,14 @@ ABOUT: dict[str, About] = {
         "second number, which leaves more embeddings out.",
         limits=(
             "Set `band`, two similarities, for your model; no model has a packaged value yet. Take recordings of "
-            "people you know and compute the similarities of pairs. Find the value that few pairs of one person are "
-            "under, and the one that few pairs of two people are over. The smaller of the two is the first number of "
-            "`band`, whichever it is. If it is the one of one person, the two kinds overlap between the numbers, and "
-            "what falls there is `unsure`; with a wide overlap the model does not tell these people apart well. "
-            "`band` is applied to the mean similarity to a group, not to pairs, so check the groups on other "
-            "recordings.",
+            "people you know, relatives among them if you study families, and group them with several second numbers, "
+            "as the end of the example does. Take a `band` at which no two of them share a label; the two people who "
+            "are most alike decide. It can still merge people who are more alike than these two. Do not take it from "
+            "the similarities of all pairs: many pairs of unlike people hide the few that are alike. Pairs of groups "
+            "at or above the first number are listed in `may_be_one`. Then check the groups on recordings that you "
+            "kept back.",
             "A `band` that is too low merges people into one group. One that is too high splits a person or leaves "
             "many embeddings out as `small-group`, which does not mean that the recordings are bad.",
-            "The end of the example computes the two numbers with 5 % as few, a rough start. 5 % of 20 pairs is one "
-            "pair, so have 20 pairs of each kind at the least. Pairs that share a recording count for less: take "
-            "several people and several recordings of each.",
             "A value is for one model. Centered embeddings and those of another model need their own.",
             "The task was tested on made-up vectors only. Nothing was measured on real voices or faces, of adults or "
             "of children.",
