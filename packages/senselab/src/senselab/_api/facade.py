@@ -27,6 +27,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
 from senselab._api.call import ApiError, ConfiguredTask, reraise
+from senselab.unread import unread_windows
 
 logger = logging.getLogger("senselab")
 
@@ -220,13 +221,11 @@ def results_on(current: Session, planned: Plan) -> ResultSet:
 
 def _ended(started: Run) -> ResultSet:
     """Wait for `started` and return its results; log how many windows had an answer that could not be read."""
-    from senselab.pipelines.localize_events import unread_windows  # noqa: PLC0415 - it imports senselab
-
     started.wait()
     results = started.results()
     try:
         unread = len(unread_windows(results))
-    except (OSError, ValueError) as err:
+    except (OSError, ValueError, LookupError) as err:
         logger.warning("the answers that could not be read were not counted: %s", err)
         return results
     if unread:

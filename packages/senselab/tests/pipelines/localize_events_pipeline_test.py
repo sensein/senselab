@@ -286,7 +286,9 @@ def test_a_window_whose_answer_could_not_be_read_is_told(
     for results in (first, again):
         assert not results.failures
         [window] = localize_events.unread_windows(results)
-        assert window == localize_events.UnreadWindow("a", NS_PER_S, 2 * NS_PER_S, answers=1)
+        assert results.run is not None
+        [step] = [n.id for n in results.run.plan.graph.nodes if n.task == "video.localize_events"]
+        assert window == localize_events.UnreadWindow(step, "a", NS_PER_S, 2 * NS_PER_S, answers=1)
     assert again.run is not None
     events = again.run.events()
     latest = max(e.ordinal for e in events)

@@ -588,8 +588,9 @@ class Run:
 
     def jobs(self) -> JobReader:
         """Return a reader of what each job of the run gave, graph output or not. The events are read now."""
-        ids = [row.id for row in self.plan.manifest.rows]
-        return JobReader(self.plan.graph, self.events(), self._read, self.plan.groups, ids, self.absences)
+        plan = self.plan
+        ids = [row.id for row in plan.manifest.rows]
+        return JobReader(plan.graph, self.events(), self._read, plan.groups, ids, self.absences)
 
     def store(self) -> Any:  # noqa: ANN401 - a PortableStore; pydra is imported only here
         """Return the result store the run's results are read from, opened once."""
