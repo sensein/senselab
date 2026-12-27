@@ -235,7 +235,7 @@ def test_a_file_that_cannot_be_read_is_named_by_record_and_input(tmp_path: Path,
     [results] = _results(tmp_path, placed)
     assert results.left_out == [_unread(f"r{i}", f"m[{i}].value", "maybe") for i in (1, 3)]
     assert str(results.left_out[0]) == "input 'name' of 'r1': unreadable (m[1].value)"
-    assert repr(results) == "<results of 4 records, 2 in results.left_out>" and results.failures == []
+    assert repr(results) == "<results of 4 records, 2 unreadable: see results.left_out>" and results.failures == []
 
 
 @pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
@@ -244,6 +244,7 @@ def test_a_file_a_group_went_without_is_named_once(tmp_path: Path, reader: TaskS
     [some, none] = _results(tmp_path, _heard(["b", "unreadable", "c"], reader), _heard(["unreadable"], reader))
     assert some.left_out == [_unread("r1", "s[1].segments", "spans")] and some.failures == []
     assert none.left_out == [_unread("r0", "s[0].segments", "spans")]
+    assert "1 unreadable" in repr(some) and "1 unreadable" in repr(none)
 
 
 def test_a_group_whose_task_accepts_an_absence_names_the_file_it_did_without(tmp_path: Path) -> None:
@@ -253,7 +254,24 @@ def test_a_group_whose_task_accepts_an_absence_names_the_file_it_did_without(tmp
     placed = lineage_plan(nodes, edges, ["b", "unreadable", "content"], outputs=OUTPUTS, groups=["p"] * 3)
     [results] = _results(tmp_path, placed)
     assert [(gone.record, gone.cause) for gone in _given(results)[1].left_out] == [("r1", "unreadable")]
-    assert results.left_out == [_unread("r1", "m[1].value", "maybe")]
+    assert results.left_out == [_unread("r1", "m[1].value", "maybe")] and "1 unreadable" in repr(results)
+
+
+def test_printing_the_results_reads_nothing_from_the_store(tmp_path: Path) -> None:
+    """The count comes from the events of the run, also for a step of two outputs in front of a group."""
+    placed = _plan(["b", "unreadable", "c"], split=COUNTED)
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+        run = start(placed, session, values=bind_sources(placed))
+        run.wait(timeout=120)
+        reads: list[EntryAddress] = []
+
+        def read(entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
+            reads.append(entry)
+            return run._read(entry, identity)  # noqa: SLF001 - the run's own reader
+
+        results = read_results(placed, run.events(), read, run)
+        Path(run.store().path).rename(tmp_path / "gone")
+        assert repr(results) == "<results of 3 records, 1 unreadable: see results.left_out>" and reads == []
 
 
 def test_results_without_a_file_that_cannot_be_read_say_only_how_many_they_are(tmp_path: Path) -> None:

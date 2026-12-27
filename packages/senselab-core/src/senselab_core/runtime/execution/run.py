@@ -479,7 +479,8 @@ class Run:
         self._profile = profile if profile is not None else ExecutionProfile.packaged()
         self._pool = self._profile.pool
         self._thread: threading.Thread | None = None
-        self._cut: list[CutInput] | None = None
+        self.cut_held: list[CutInput] | None = None
+        """`cut_inputs` once the files were looked at, None before."""
         self.epoch: int | None = None
         self.attempt: str | None = None
         self._ended = threading.Event()
@@ -488,8 +489,10 @@ class Run:
 
     @property
     def cut_inputs(self) -> list[CutInput]:
-        """The inputs whose file was cut, as the run found them; read again for a run opened over a directory."""
-        return cut_inputs(self.plan) if self._cut is None else self._cut
+        """The inputs whose file was cut, as the run found them; looked at now for a run opened over a directory."""
+        if self.cut_held is None:
+            self.cut_held = cut_inputs(self.plan)
+        return self.cut_held
 
     @property
     def plan(self) -> Plan:
@@ -617,19 +620,19 @@ class Run:
 
     def note_cut(self, placed: Plan) -> None:
         """Hold the cut files `placed` reads (`cut_inputs`) and log one warning for them, naming the first ones."""
-        self._cut = cut_inputs(placed)
-        if not self._cut:
+        found = self.cut_held = cut_inputs(placed)
+        if not found:
             return
         named = "; ".join(
             f"input {c.port!r}{'' if c.record is None else f' of record {c.record!r}'} states {c.stated:,} bytes and"
             f" holds {c.held:,}"
-            for c in self._cut[:NAMED_CUT]
+            for c in found[:NAMED_CUT]
         )
         logger.warning(
             "input files that end before their header says they do: %d; results are for the part that is there: %s%s",
-            len(self._cut),
+            len(found),
             named,
-            "" if len(self._cut) <= NAMED_CUT else "; the rest is in `results.cut_inputs`",
+            "" if len(found) <= NAMED_CUT else "; the rest is in `results.cut_inputs`",
         )
 
     def launch(self, thread: threading.Thread) -> None:

@@ -74,7 +74,7 @@ group that takes the first one's absent result.
 
 A video file that cannot be read as one is no failure: its record has an `Absent` output with the cause `unreadable`,
 which is stored. `results.left_out` lists each such file by record and input, for any pipeline, with what each group
-went without; the printed `results` say how many records are in it.
+went without. The printed `results` say how many records have such a file.
 
 A wav, mp4, mov, mkv or webm file says in its header how long it is. When one ends before that, as after a copy that
 stopped, its result is of the part that is there: the run warns once, and `results.cut_inputs` lists each such file by

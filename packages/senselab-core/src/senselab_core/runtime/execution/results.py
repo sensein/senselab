@@ -26,14 +26,15 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import ClockFrame
-from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.absence import ENVIRONMENT, UNREADABLE, Absences, absences_in
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
-from senselab_core.runtime.execution.outputs import served_form
+from senselab_core.runtime.execution.outputs import as_stored, served_form
 from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.store import output_identity
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
@@ -170,10 +171,15 @@ class ResultSet:
         self._unread = unread
 
     def __repr__(self) -> str:
-        """Return the number of records and, when there are any, of those `left_out` and `cut_inputs` name."""
-        named = {"left_out": self.left_out, "cut_inputs": self.cut_inputs}
-        counts = [f", {len({of.record for of in found})} in results.{name}" for name, found in named.items() if found]
-        return f"<results of {len(self)} records{''.join(counts)}>"
+        """Return the number of records and, when there are any, of those with a file that was not read or was cut.
+
+        It reads no file: the cut ones of a run opened over a directory are counted once `cut_inputs` was asked for.
+        """
+        held = [] if self.run is None else self.run.cut_held or []
+        unread, cut = len({gone.record for gone in self._unread()}), len({short.record for short in held})
+        said = [f"{unread} unreadable: see results.left_out"] * bool(unread)
+        said += [f"{cut} cut short: see results.cut_inputs"] * bool(cut)
+        return f"<results of {', '.join([f'{len(self)} records', *said])}>"
 
     def _given(self, index: int) -> Item:
         record, held = self._entries[index]
@@ -351,6 +357,12 @@ def _parents(graph: LeafGraph) -> dict[str, set[str]]:
 
 def _matches(pattern: Pattern, element: tuple[int, ...]) -> bool:
     return all(want is None or want == at for want, at in zip(pattern, element, strict=False))
+
+
+def _unreadable_outputs(spec: TaskSpec) -> str:
+    """Return the output identity of a job of `spec` whose every output is `UNREADABLE`."""
+    absent = wire_form(Absent(cause_class="content", cause=UNREADABLE))
+    return output_identity(as_stored(spec, dict.fromkeys(spec.outputs, absent))[1])
 
 
 def _told(absent: Absent) -> bool:
@@ -536,23 +548,22 @@ class JobReader:
                     yield LeftOut(self.ids[row], into, made, *held, element=event.job.element[1:])
 
     def unread(self) -> Iterator[LeftOut]:
-        """Yield each record's input file that is `UNREADABLE`, as the steps that read the records' inputs say.
+        """Yield each record's input file that is `UNREADABLE`, as the events of the steps that read the inputs say.
 
-        A step with several inputs says it of its file, and which one that is, is not known: its line has no `input`.
+        Such a step gives nothing but that absence, whose output identity its event holds, so nothing is read from the
+        store. A step with several inputs does not say which file it is: its line has no `input`.
         """
         for node in order(self.graph):
             given = [e for e in edges_into(self.graph, node) if split(e.source)[0] == INPUT]
             if not given or self.kind(node) != _Scope(0):
                 continue
             into, name = split(given[0].target)[1], split(given[0].source)[1] if len(given) == 1 else None
-            ports = self._spec(node).outputs
+            port, told = next(iter(self._spec(node).outputs)), _unreadable_outputs(self._spec(node))
             for row, record in enumerate(self.ids):
                 for event in filter(None, self._ended(node, _Scope(row))):
-                    found = ((port, event.absent or self._unmade(event, port)) for port in ports)
-                    port, absent = next(((p, a) for p, a in found if a is not None), ("", None))
-                    if event.job is not None and absent is not None and absent.cause == UNREADABLE:
-                        made = absent.source or f"{event.job.node}{list(event.job.element)}.{port}"
-                        yield LeftOut(record, into, made, absent.cause_class, absent.cause, input=name)
+                    if event.job is not None and event.output == told:
+                        made = f"{event.job.node}{list(event.job.element)}.{port}"
+                        yield LeftOut(record, into, made, "content", UNREADABLE, input=name)
 
     def _spec(self, node: str) -> TaskSpec:
         """Return the task of `node`."""
