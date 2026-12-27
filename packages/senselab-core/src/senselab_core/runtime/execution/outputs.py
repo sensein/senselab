@@ -28,6 +28,8 @@ from senselab_core.runtime.execution.executor import ResultRef, ValueClocks, sca
 class OutputTypeMismatch(ContentFault, ValueError):
     """A backend's output for a kernel-typed port is not a wire form of the port's declared type."""
 
+    refusal = False
+
 
 class IdentitiesMismatch(ValueError):
     """A value read from the store whose content identity is not the one its reference names."""

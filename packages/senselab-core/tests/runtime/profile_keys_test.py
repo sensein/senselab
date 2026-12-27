@@ -323,3 +323,15 @@ def test_a_lease_wait_shorter_than_a_dead_holders_break_is_refused() -> None:
     JobLease.model_validate({**document, "wait_s": 360.0})
     with pytest.raises(ValidationError, match="wait_s"):
         JobLease.model_validate({**document, "wait_s": 359.0})
+
+
+@pytest.mark.logic
+def test_the_grace_of_a_timed_out_call_reaches_the_pool_and_a_9_0_profile_needs_none() -> None:
+    """The key is optional since `execution-profile@9.1`; without it the pool keeps its own."""
+    given = ExecutionProfile.load("laptop", {"pool": {"timeout_grace_s": 3}})
+    assert warm.settings(given, 0.0).timeout_grace == 3
+    older = {**ExecutionProfile.load("laptop").model_dump(mode="json"), "format": "execution-profile@9.0"}
+    del older["pool"]["timeout_grace_s"], older["written"]
+    read = ExecutionProfile.model_validate(older)
+    assert read.pool.timeout_grace_s is None
+    assert warm.settings(read, 0.0).timeout_grace == type(warm.settings(read, 0.0))().timeout_grace

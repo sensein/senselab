@@ -1,0 +1,107 @@
+# Settings of senselab.evaluation.check_robustness and the recordings it makes.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# Seconds one call of a tool may take.
+time_limit_s: 900
+# After how many calls that the time limit stopped, or whose worker died, a tool is given up.
+end_after: 3
+# Seconds more a call of a task has to end once past the limit, and seconds without a sign of life after which a worker
+# on this host is taken for dead. A profile's shorter ones stay.
+timeout_grace_s: 5
+lease_stale_s: 30
+# How many times a tool's worker is replaced for one recording after an error of an unknown kind. A profile's fewer stay.
+replacements: 2
+# Seconds between two attempts to end a function past the limit.
+again_s: 1
+# The largest difference of two runs, as part of the largest number of the output, that still counts as the same.
+same_rel: 1.0e-5
+# How many of an output's own time steps a time may lie outside the recording before it is flagged.
+slack_steps: 1
+# The fewest recordings a tool must have run on for one answer to all of them to be flagged.
+same_answer_min: 3
+# The most recordings printed one by one; more are counted.
+max_rows: 40
+# The most characters of a reason, and the most names of columns or recordings, a printed line holds.
+max_reason: 200
+max_names: 5
+# The lowest and highest value a unit allows, null for no bound.
+ranges:
+  FS: [-1, 1]
+  Hz: [0, null]
+  count: [0, null]
+  probability: [0, 1]
+  words: [0, null]
+# How the speech-like sound is made.
+voice:
+  # Syllables per second, and how many follow each other before a pause of one.
+  syllables_per_s: 4
+  syllables_per_phrase: 7
+  # The first three formants of the vowels, in Hz, and the width of a formant.
+  vowels:
+  - [730, 1090, 2440]
+  - [270, 2290, 3010]
+  - [300, 870, 2240]
+  - [530, 1840, 2480]
+  - [570, 840, 2410]
+  formant_width_hz: 150
+  # The highest harmonic, and the part of its pitch a voice moves up and down, this many times a second.
+  top_hz: 5000
+  pitch_movement: 0.1
+  pitch_cycles_per_s: 0.5
+  # The longest stretch made; a longer sound repeats it.
+  stretch_s: 10
+  seed: 0
+# The generated sound files: what every one has unless its own entry says otherwise, then each one.
+audio:
+  defaults:
+    duration_s: 5
+    sampling_rate: 16000
+    channels: 1
+    pitches_hz: [120]
+    turn_s: 1.5
+    overlap_s: 0.3
+    echo_s:
+    echo_gain: 0
+    reverb_s:
+    direct_db: 0
+    snr_db: 50
+    peak_dbfs: -6
+    format: WAV
+    subtype: PCM_16
+  conditions:
+    clean: {about: one voice with little noise}
+    noise: {about: as much noise as voice, snr_db: 0}
+    echo: {about: each sound comes back once, echo_s: 0.25, echo_gain: 0.6}
+    distant: {about: 'a far microphone: a reverberant room, some noise and a low level', reverb_s: 0.8, direct_db: -6, snr_db: 15, peak_dbfs: -30}
+    low_level: {about: a very low level, peak_dbfs: -60}
+    clipping: {about: a level far above full scale, peak_dbfs: 12}
+    silence: {about: digital silence, snr_db: null, peak_dbfs: null}
+    very_short: {about: a fraction of a syllable, duration_s: 0.02}
+    long: {about: several minutes, duration_s: 300}
+    two_speakers: {about: two voices that take turns and overlap, pitches_hz: [120, 210]}
+    rate_8000: {about: 8 kHz, sampling_rate: 8000}
+    rate_44100: {about: 44.1 kHz, sampling_rate: 44100}
+    rate_48000: {about: 48 kHz, sampling_rate: 48000}
+    stereo: {about: two channels, channels: 2}
+    six_channels: {about: six channels, channels: 6}
+    wav_24_bit: {about: 24-bit WAV, subtype: PCM_24}
+    wav_float: {about: 32-bit float WAV, subtype: FLOAT}
+    flac: {about: FLAC, format: FLAC}
+    ogg: {about: Ogg Vorbis, format: OGG, subtype: VORBIS}
+    mp3: {about: MP3, format: MP3, subtype: MPEG_LAYER_III}
+# The generated video files, likewise. Each shows a moving pattern, so none has a person in view.
+video:
+  defaults:
+    frames: 30
+    fps: 10
+    width: 320
+    height: 240
+    sound: true
+    dropped: []
+  conditions:
+    no_person: {about: a moving pattern and a tone}
+    small_frames: {about: very small frames, width: 64, height: 48}
+    large_frames: {about: 1920 by 1080 pixels, frames: 10, fps: 5, width: 1920, height: 1080}
+    uneven_rate: {about: frames missing at uneven intervals, dropped: [2, 3, 7, 11, 12, 13, 21, 26]}
+    no_sound: {about: no audio stream, sound: false}
+    one_frame: {about: a single frame, frames: 1}

@@ -27,6 +27,7 @@ from senselab_worker.faults import (
     ResponseTooLarge,
     ValueTooLarge,
     error_record,
+    item_error_record,
 )
 from senselab_worker.model_key import ModelKey, check_model_key
 from senselab_worker.precision import PrecisionMismatch, computing, forwards, weights_dtype
@@ -249,7 +250,7 @@ def _result(request_id: str, item_id: str, entry: dict[str, Any], array_dir: Pat
     head = {"id": request_id, "item": item_id}
     try:
         if "error" in entry:
-            return dump_line({**head, "error": error_record(entry["error"])}, "result")
+            return dump_line({**head, "error": item_error_record(entry["error"])}, "result")
         wired = to_wire(entry["outputs"], array_dir=array_dir, at="outputs")
         notes = {"notes": entry["notes"]} if "notes" in entry else {}
         return dump_line({**head, "outputs": wired, **notes}, "result")

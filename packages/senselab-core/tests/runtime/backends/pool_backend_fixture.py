@@ -5,7 +5,7 @@ Each load appends its pid to the file `SENSELAB_TEST_LOADS` names. A load raises
 `SENSELAB_TEST_BROKEN` names an existing file. While the file `SENSELAB_TEST_REFUSED` names holds `load` or `call`,
 that step refuses the model (`PrecisionMismatch`) and adds a line to that file. An item sleeps `SENSELAB_TEST_SLEEP_S`
 seconds and waits while the file `SENSELAB_TEST_HOLD` names exists, looking every `HOLD_POLL_S`, then returns its input
-as `value`.
+as `value`. A call with an input that starts with `BROKEN_CALL` raises `RuntimeError`.
 """
 
 import os
@@ -17,6 +17,8 @@ from senselab_worker.precision import PrecisionMismatch
 
 HOLD_POLL_S = 0.05
 """How often a held item looks for its hold file: short against any test's wait, cheap against a poll's cost."""
+
+BROKEN_CALL = "broken"
 
 
 def _take(variable: str) -> bool:
@@ -62,4 +64,6 @@ def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -
     hold = os.environ.get("SENSELAB_TEST_HOLD")
     while hold and Path(hold).exists():
         time.sleep(HOLD_POLL_S)
+    if any(str(next(iter(item["inputs"].values()))).startswith(BROKEN_CALL) for item in items):
+        raise RuntimeError("planted: the call is broken")
     return [{"outputs": {"value": str(next(iter(item["inputs"].values())))}} for item in items]

@@ -108,7 +108,7 @@ _CHANGED_KEYS: Final = {
 
 
 class ProfileFormatRetired(ValueError, Refused):
-    """A profile in a retired format; it is rewritten as `execution-profile@9.0`."""
+    """A profile in a retired format; it is rewritten as `execution-profile@9.1`."""
 
     def __init__(self, found: str) -> None:
         """Name the declared format, and what to change for a newer major."""

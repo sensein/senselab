@@ -7,11 +7,13 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from backends.pool_backend_fixture import BROKEN_CALL
 from pool_stack_fixture import packaged, planned, registry, scoring
 from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.call import RunConfig, TaskCall
@@ -19,6 +21,7 @@ from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
+from senselab_core.runtime.execution.results import NotRun
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy
@@ -32,6 +35,13 @@ pytestmark = pytest.mark.contract
 
 TASK = scoring("warm_pool_test.score")
 BACKEND = "backends.pool_backend_fixture"
+
+QUANTUM = 8
+"""The most jobs of a ticket under the profiles here."""
+HANG_S = 40
+"""A run not ended by then hangs."""
+ROUNDS = 2
+"""The runs each thread starts, one after another."""
 
 TWO_CLASSES = ExecutionProfile.load(
     "laptop",
@@ -727,6 +737,55 @@ def test_a_class_broken_in_one_run_is_attempted_afresh_by_the_next_run_on_the_se
         run = start(again, session, values=values)
         status = run.wait(timeout=100)
     assert status.done and _kinds(run.run_dir) == ["finished"]
+
+
+def test_a_run_after_a_held_one_is_not_kept_waiting_by_the_jobs_it_left(tmp_path: Path, planted: Path) -> None:
+    """Run 1 is held with jobs of another ticket still in the pool: run 2 of the same model ends."""
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        placed, values = planned(TASK, TWO_CLASSES, [f"{BROKEN_CALL}-{i}" for i in range(QUANTUM + 1)])
+        with pytest.raises(QueueHeld, match="the call is broken") as held:
+            start(placed, values=values).wait(timeout=HANG_S)
+        assert held.value.of_call
+        again, values = planned(TASK, TWO_CLASSES, ["a", "b"])
+        run = start(again, values=values)
+        assert run.wait(timeout=HANG_S).done
+    assert _kinds(run.run_dir) == ["finished", "finished"]
+
+
+def test_a_run_reads_its_own_attempt_and_keeps_its_directory_where_it_is_told(tmp_path: Path, planted: Path) -> None:
+    """A plan run into one store, then held over another: by itself the second run gave nothing, not the first's."""
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
+        placed, values = planned(TASK, TWO_CLASSES, ["a"])
+        first = start(placed, values=values, store=tmp_path / "one", run_root=tmp_path / "runs")
+        assert first.wait(timeout=HANG_S).done and first.run_dir.is_relative_to(tmp_path / "runs")
+        planted.joinpath("broken").write_text("")
+        second = start(placed, values=values, store=tmp_path / "two", run_root=tmp_path / "runs")
+        with pytest.raises(QueueHeld):
+            second.wait(timeout=HANG_S)
+    [(_, given)] = second.results(own=True)
+    assert isinstance(given, NotRun) and given.kind == "pending"
+
+
+def test_runs_beside_one_that_is_held_all_end(tmp_path: Path, planted: Path) -> None:
+    """Threads that start broken and good runs of one model at once: each run ends, done or held."""
+
+    def runs(thread: int) -> list[str]:
+        ends = []
+        for n in range(ROUNDS):
+            text = f"{BROKEN_CALL if thread % 2 else 'fine'}-{thread}-{n}"
+            placed, values = planned(TASK, TWO_CLASSES, [f"{text}-{i}" for i in range(3)])
+            run = start(placed, values=values)
+            try:
+                ends.append("done" if run.wait(timeout=HANG_S).done else "open")
+            except QueueHeld:
+                ends.append("held")
+        return ends
+
+    with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"), ThreadPoolExecutor(4) as threads:
+        ends = list(threads.map(runs, range(4)))
+    assert {end for broken in ends[1::2] for end in broken} == {"held"}
+    assert {end for good in ends[::2] for end in good} <= {"done", "held"}
+    assert not warm._RETIRED
 
 
 def test_a_failed_listing_at_the_no_progress_check_counts_as_working(

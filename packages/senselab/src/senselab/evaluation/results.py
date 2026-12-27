@@ -15,7 +15,8 @@ from senselab.evaluation.tools import NoValue, ToolRow
 Outcome = Literal["scored", "not_scorable", "unscored"] | NoValue
 """What became of one tool on one recording.
 
-`failed`: the tool raised or gave something unreadable. `not_scorable`: it gave an output and the metric
+`failed`: the tool raised or gave something unreadable. `refused`: it said that it does not take this recording, or the
+whole tool cannot run here. `not_scorable`: it gave an output and the metric
 has no value for the recording, be it for the output or the reference.
 `unscored`: it gave an output and there is no reference.
 """
@@ -340,10 +341,14 @@ def _without_interval(result: Comparison) -> list[str]:
 def _problems(result: Comparison) -> list[str]:
     """Return a line per refused tool, and per type of error of a tool, with how many recordings it took."""
     refused = [f"{t.tool} could not run here: {t.refusal}" for t in result.tools if t.refusal]
-    alike = Counter((i.tool, i.outcome, i.fault_type) for i in result.items if i.outcome in ("failed", "not_scorable"))
+    alike = Counter(
+        (i.tool, i.outcome, i.fault_type)
+        for i in result.items
+        if i.fault_type and i.outcome in ("failed", "refused", "not_scorable")
+    )
     faults = [
-        f"{tool} failed on {n}: {kind}"
-        if outcome == "failed"
+        f"{tool} {outcome} {'on ' * (outcome == 'failed')}{n}: {kind}"
+        if outcome != "not_scorable"
         else f"the metric has no value for {n} recording{'s' * (n != 1)} of {tool}: {kind}"
         for (tool, outcome, kind), n in alike.items()
     ]

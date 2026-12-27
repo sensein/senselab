@@ -21,7 +21,12 @@ class FaultClass(str, Enum):
 
 
 class ContentFault(Exception):
-    """Raised by a backend for a failure caused by this item's input, or by the model on this item."""
+    """Raised by a backend for a failure caused by this item's input, or by the model on this item.
+
+    `refusal` says that a backend raising it for an item refuses the item (`item_error_record`).
+    """
+
+    refusal = True
 
 
 class UnsupportedInput(ContentFault):
@@ -57,6 +62,8 @@ class ArrayReadError(ArrayIntegrityError, OSError):
 
 class WireValueError(ContentFault, ValueError):
     """A value with no wire form: a type off the whitelist, a non-finite float, invalid Unicode, a cycle, too deep."""
+
+    refusal = False
 
 
 class ResponseTooLarge(ResourceFault):
@@ -170,6 +177,16 @@ def _safe_traceback(exc: BaseException) -> str:
         raise
     except BaseException as failure:  # noqa: BLE001 - the record is total; a broken traceback is named, not raised
         return f"<traceback could not be formatted: {wire_text(type(failure).__name__)}>"
+
+
+def item_error_record(exc: BaseException) -> dict[str, Any]:
+    """Return `error_record` of what a backend raised or returned for an item, with `refusal: true` when it refused it.
+
+    Only the code that called the backend uses this: no other error of an item is a refusal.
+    """
+    record = error_record(exc)
+    refuses = isinstance(exc, ContentFault) and exc.refusal and record["fault"] == FaultClass.CONTENT.value
+    return {**record, "refusal": True} if refuses else record
 
 
 def error_record(exc: BaseException) -> dict[str, Any]:

@@ -23,7 +23,8 @@ from senselab._api import facade
 from senselab._api.call import ConfiguredTask, callable_names
 from senselab._api.information import ABOUT
 from senselab._api.packaged import packaged_registry
-from senselab.evaluation import Comparison, compare
+from senselab.evaluation import Comparison, RobustnessCheck, check_robustness, compare, conditions
+from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
@@ -267,6 +268,8 @@ class _StandIn:
         found = getattr(self._real, name)
         if found is compare:
             return self._compare
+        if found is check_robustness:
+            return self._check
         if isinstance(found, ModuleType):
             return _StandIn(found, self._plans)
         if isinstance(found, type) and issubclass(found, ConfiguredTask):
@@ -300,6 +303,19 @@ class _StandIn:
 
         held = {name: answers(tool) if isinstance(tool, ConfiguredTask) else tool for name, tool in tools.items()}
         return compare(held, recordings, **given)
+
+    def _check(self, tools: Mapping[str, Any], recordings: Any, **given: Any) -> RobustnessCheck:  # noqa: ANN401
+        """Check the functions; a task is planned over the recordings, then a function stands for it."""
+        made = isinstance(recordings, str)
+        planned = recordings_of(conditions(recordings), Path.cwd())[0] if made else recordings
+        for tool in tools.values():
+            if isinstance(tool, ConfiguredTask):
+                self._run(tool, planned)
+        return check_robustness(
+            {n: (lambda _: None) if isinstance(t, ConfiguredTask) else t for n, t in tools.items()},
+            recordings,
+            **given,
+        )
 
     def _call(self, task: ConfiguredTask, inputs: Mapping[str, Any]) -> _Called:
         bound = task._call(inputs)  # noqa: SLF001

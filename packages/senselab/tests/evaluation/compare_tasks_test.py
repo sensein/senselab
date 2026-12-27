@@ -15,6 +15,7 @@ from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.workers import mit_lock_records
 
@@ -30,7 +31,7 @@ class NoParams(TaskParams):
     """No params."""
 
 
-TALK, GPU_TALK, LISTEN = (
+TALK, GPU_TALK, LISTEN, READ = (
     TaskSpec(
         name=name,
         version="1",
@@ -43,6 +44,7 @@ TALK, GPU_TALK, LISTEN = (
         ("comparison_test.talk", {"payload": "json"}),
         ("comparison_test.gpu_talk", {"payload": "json"}),
         ("comparison_test.listen", {"series": "Sequenced"}),
+        ("comparison_test.read", {"texts": "list[json]"}),
     )
 )
 
@@ -63,13 +65,14 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str) -> BackendSpe
 
 
 TOYS = Registry()
-for _spec in (TALK, GPU_TALK, LISTEN, *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der"))):
+for _spec in (TALK, GPU_TALK, LISTEN, READ, *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der"))):
     TOYS.add_task(_spec)
 for _backend_spec in (
     _backend(TALK, "one", "cpu", "talker_fixture"),
     _backend(TALK, "two", "cpu", "zwei_talker_fixture"),
     _backend(GPU_TALK, "one", "cuda", "talker_fixture"),
     _backend(LISTEN, "one", "cpu", "listener_fixture"),
+    _backend(READ, "one", "cpu", "reader_fixture"),
     *(b for name in ("metrics.wer", "metrics.der") for b in REGISTRY.backends(name)),
 ):
     TOYS.add_backend(_backend_spec)
@@ -98,6 +101,12 @@ class Listen(Talk):
     name = LISTEN.name
 
 
+class Read(Talk):
+    """`comparison_test.read`, whose one input is a list."""
+
+    name = READ.name
+
+
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
     return EnvHandle(sys.executable, platform.python_version(), "1" * 64, "2" * 64, None)
 
@@ -113,6 +122,10 @@ def toys(tmp_path: Path) -> Iterator[None]:
 
 def _said(text: str) -> Transcript:
     return Transcript(segments=(TranscriptNode(text=text),))
+
+
+def _words(reference: str, output: Transcript) -> float:
+    return float(output.segments[0].text != reference)
 
 
 def _recordings(**fields: Mapping[str, object]) -> Any:  # noqa: ANN401 - a Dataset
@@ -200,6 +213,49 @@ def test_a_file_that_cannot_be_read_fails_alone(tmp_path: Path) -> None:
     assert (task.scored, task.failed, task.own.value, given.scored) == (2, 1, 0.5, 3)
     assert {i.fault_type for i in result.items if i.outcome == "failed"} == {"InputUnreadable"}
     assert str(tmp_path) not in str(result)
+
+
+def test_a_task_that_takes_a_list_is_run_on_lists_and_refused_on_one_value() -> None:
+    """A record can hold the list; one that holds a single text is refused before any tool runs."""
+    lists = sl.Dataset.from_mapping({i: {"texts": t.split()} for i, t in TEXTS.items()})
+    result = compare({"read": Read()}, lists, metric=sl.metrics.Wer(), references=TEXTS)
+    assert (result.scores[0].scored, result.scores[0].own.value) == (3, 0)
+    single = sl.Dataset.from_mapping({i: {"texts": t} for i, t in TEXTS.items()})
+    with pytest.raises(ApiError, match="'texts' takes a list of json, got one str"):
+        compare({"read": Read()}, single, metric=sl.metrics.Wer(), references=TEXTS)
+
+
+def test_an_untyped_error_fails_its_recording_alone_with_the_real_error() -> None:
+    """The tool is not refused, and what it gave for the other recordings is scored."""
+    rows = _recordings(r1={"crash": True})
+    result = compare({"task": Talk()}, rows, metric=sl.metrics.Wer(), references=TEXTS)
+    [score], [tool] = result.scores, result.tools
+    assert (score.scored, score.failed, tool.refusal) == (2, 1, None)
+    [failed] = [i for i in result.items if i.outcome == "failed"]
+    assert (failed.item, failed.fault_type, failed.message) == ("r1", "RuntimeError", "stereo unsupported")
+
+
+def test_a_pool_that_was_given_keeps_its_hold_and_the_others_are_not_tried(tmp_path: Path) -> None:
+    """The pool of the caller is not replaced: what ran is scored, and the rest is no failure of the tool."""
+    profile = ExecutionProfile.load("laptop", {"devices": ["cpu"]})
+    with PoolSession(profile, tmp_path / "pool", tmp_path / "store") as pool, sl.use(execution=profile, pool=pool):
+        result = compare({"task": Talk()}, _recordings(r1={"crash": True}), metric=_words, references=TEXTS)
+    [score] = result.scores
+    assert (score.scored, score.failed, score.not_run) == (1, 0, 2)
+    assert all("the pool that was given" in i.message for i in result.items if i.outcome == "not_run")
+
+
+def test_what_an_earlier_comparison_stored_elsewhere_is_not_this_ones(tmp_path: Path) -> None:
+    """The same recordings over another store: the tool now breaks on one, and gives the others itself."""
+    cut = tmp_path / "cut"
+    rows = _recordings(r1={"crash_after": str(cut)})
+    for store, scored in ("one", 3), ("two", 2):
+        with sl.use(store=tmp_path / store):
+            result = compare({"task": Talk()}, rows, metric=sl.metrics.Wer(), references=TEXTS)
+        assert [s.scored for s in result.scores] == [scored]
+        cut.write_text("")
+    [failed] = [i for i in result.items if i.outcome == "failed"]
+    assert (failed.item, failed.fault_type, failed.message) == ("r1", "RuntimeError", "stereo unsupported")
 
 
 def test_a_value_the_metric_task_cannot_take_loses_only_its_own_score() -> None:
