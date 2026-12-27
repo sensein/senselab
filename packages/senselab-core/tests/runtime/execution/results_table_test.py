@@ -44,8 +44,8 @@ def test_a_table_has_a_row_for_each_interval() -> None:
         }
     )
     assert _results(TURNS, measured).table("out") == [
-        {"record": "r0", "start_s": 0.0, "end_s": 1.5, "label": "A"},
-        {"record": "r0", "start_s": 1.5, "end_s": 2.25, "label": "B"},
+        {"record": "r0", "start_s": 0.0, "end_s": 1.5, "label": "A", "f0": None, "value_label": None},
+        {"record": "r0", "start_s": 1.5, "end_s": 2.25, "label": "B", "f0": None, "value_label": None},
         {"record": "r1", "start_s": 0.0, "end_s": 1.5, "label": "A", "f0": 110.0, "value_label": 1.0},
         {"record": "r1", "start_s": 1.5, "end_s": 2.25, "label": "B", "f0": None, "value_label": 2.0},
     ]
@@ -121,3 +121,11 @@ def test_a_table_is_written_as_csv(tmp_path: Path) -> None:
             ["r0", "0.0", "1.5", "A"],
             ["r0", "1.5", "2.25", "B"],
         ]
+
+
+def test_every_row_has_every_column() -> None:
+    """Records whose values are named otherwise share one set of columns, with None where one has no such value."""
+    named = {"value_units": ("1",), "values": numpy.array([[0.5], [0.6]])}
+    table = _results(*(TURNS.model_copy(update={**named, "value_names": (n,)}) for n in ("p", "q"))).table("out")
+    assert {tuple(row) for row in table} == {("record", "start_s", "end_s", "label", "p", "q")} == {table.columns}
+    assert [(row["p"], row["q"]) for row in table] == [(0.5, None), (0.6, None), (None, 0.5), (None, 0.6)]

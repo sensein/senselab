@@ -22,9 +22,9 @@ class Table(list[dict[str, Any]]):
     """Rows, each a mapping of column to value, with the table's `columns` in order; a missing value is None."""
 
     def __init__(self, rows: Iterable[dict[str, Any]], columns: Iterable[str]) -> None:
-        """Hold `rows`, and give each every one of `columns`' names when it is written."""
-        super().__init__(rows)
+        """Hold `rows`, each with every one of `columns`, in their order."""
         self.columns = tuple(columns)
+        super().__init__({**dict.fromkeys(self.columns), **row} for row in rows)
 
     def to_csv(self, path: str | PathLike[str]) -> None:
         """Write the table to `path`, a header and a line for each row; a missing value is empty."""
