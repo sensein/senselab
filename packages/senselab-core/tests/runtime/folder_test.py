@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from layout_tree_fixture import write_audio
 from senselab_core.kernel.dataset import FileInput
-from senselab_core.runtime.call import TaskCall
+from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.datasets import NoRecordings
 from senselab_core.runtime.folder import file_dataset
 from senselab_core.runtime.planner import IgnoredInputs, plan
@@ -17,7 +17,11 @@ M4A = bytes.fromhex("0000001c") + b"ftypM4A " + bytes(64)
 MP4 = bytes.fromhex("0000001c") + b"ftypisom" + bytes(64)
 HEIC = bytes.fromhex("0000001c") + b"ftypheic" + bytes(64)
 
-CALL = TaskCall.model_validate({"task": "signal.resample", "inputs": {}, "params": {"target_rate": 8000}})
+GRAPH = Graph(
+    inputs={"audio": "list[Audio]"},
+    nodes=(TaskNode(id="any", task="fake.echo", task_version="1"),),
+    edges=(Edge(source="input.audio", target="any.payload", kind="map"),),
+)
 
 pytestmark = pytest.mark.logic
 
@@ -49,7 +53,8 @@ def test_a_folder_gives_a_record_for_each_sound_file(folder: Path, caplog: pytes
     assert isinstance(first, FileInput) and Path(data.locate(first.path)).samefile(folder / "b.WAV")
     assert dict(data.ignored) == {"other-kind": ("clip.avi", "notes.txt")}
     [said] = [r.getMessage() for r in caplog.records]
-    assert said == "took 2 audio files of 4; left out 2 other-kind (.avi 1, .txt 1)"
+    counts, hint = said.split("; a video file may hold sound alone")
+    assert counts == "took 2 audio files of 4; left out 2 other-kind (.avi 1, other 1)" and 'kind="video"' in hint
 
 
 def test_sound_is_told_by_content_not_by_suffix(tmp_path: Path) -> None:
@@ -64,6 +69,7 @@ def test_a_folder_gives_its_videos(folder: Path) -> None:
     """Videos are told by their first bytes; a photo in a container of the same family is none."""
     for name, head in {"v.mp4": MP4, "sound.m4a": M4A, "photo.heic": HEIC}.items():
         (folder / name).write_bytes(head)
+    (folder / "notes.txt").write_text("The free text of a note")
     data = file_dataset(folder, kind="video")
     assert [r.id for r in data.records()] == ["clip.avi", "sound.m4a", "v.mp4"]
     assert all(list(r.inputs) == ["video"] for r in data.records())
@@ -79,13 +85,56 @@ def test_a_pattern_and_a_list_keep_the_ids_of_their_folder(folder: Path, monkeyp
     assert _ids("day1/a.wav") == ["a.wav"]
 
 
+def test_a_pattern_is_matched_on_the_paths_of_the_folder(folder: Path) -> None:
+    """`**` is any number of folders; other parts match one name each, and only folders that can match are entered."""
+    write_audio(folder / "day1" / "b.wav", 4)
+    (folder / "day2").symlink_to(folder / "day1")
+    assert _ids(str(folder / "day[0-9]" / "**" / "?.wav")) == ["day1/a.wav", "day1/b.wav"]
+    assert _ids(str(folder / "**")) == ["b.WAV", "day1/a.wav", "day1/b.wav"]
+    assert dict(file_dataset(str(folder / "*.WAV")).ignored) == {}
+    with pytest.raises(NoRecordings, match="no files"):
+        file_dataset(str(folder / "*.flac"))
+    with pytest.raises(FileNotFoundError, match="nowhere"):
+        file_dataset(str(folder / "nowhere" / "*.wav"))
+
+
+def test_a_pattern_gives_each_recording_once_when_folders_link_back(folder: Path) -> None:
+    """Links to the folder itself are counted and not entered."""
+    for name in ("day1", "day2"):
+        (folder / name).mkdir(exist_ok=True)
+        (folder / name / "all").symlink_to(folder)
+    data = file_dataset(str(folder / "**" / "*.wav"))
+    assert [r.id for r in data.records()] == ["day1/a.wav"]
+    assert data.ignored["linked-folder"] == ("day1/all", "day2/all")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+def test_a_pattern_names_a_folder_it_cannot_read(folder: Path) -> None:
+    """It is `unreadable`, as it is for the folder itself."""
+    locked = folder / "day2"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        assert file_dataset(str(folder / "**" / "*.wav")).ignored["unreadable"] == ("day2",)
+    finally:
+        locked.chmod(0o700)
+
+
+def test_the_log_holds_no_part_of_a_file_name(folder: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """What follows the last dot is given only for a suffix of sound or video."""
+    (folder / "notes.Jane Doe 1970").write_text("x")
+    (folder / "notes.jd").write_text("x")
+    file_dataset(folder)
+    assert "jane" not in caplog.text.lower() and ".jd" not in caplog.text and "other 3" in caplog.text
+
+
 def test_a_sound_file_that_cannot_be_opened_stops_a_plan_until_it_is_allowed(folder: Path) -> None:
     """It is `unreadable`; the refusal names it and `allow_ignored=True`, with which the rest is planned."""
     (folder / "broken.wav").write_bytes(b"RIFFxxxx")
     data = file_dataset(folder)
     assert data.ignored["unreadable"] == ("broken.wav",)
     with pytest.raises(IgnoredInputs, match=r"broken\.wav.*allow_ignored=True"):
-        plan(CALL, data)
+        plan(GRAPH, data)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
@@ -95,13 +144,14 @@ def test_a_file_of_unknown_kind_that_cannot_be_read_is_unreadable(folder: Path) 
     assert file_dataset(folder).ignored["unreadable"] == ("notes.txt",)
 
 
-def test_sound_in_a_container_names_the_way_to_it(folder: Path) -> None:
-    """An M4A file, as phones make, stops a plan, whose error says how its sound is read."""
-    (folder / "memo.m4a").write_bytes(M4A)
+@pytest.mark.parametrize("suffix", ["m4a", "m4b", "3ga", "mka", "weba"])
+def test_sound_in_a_container_names_the_way_to_it(folder: Path, suffix: str) -> None:
+    """A file such as M4A, as phones make, stops a plan, whose error says how its sound is read."""
+    (folder / f"memo.{suffix}").write_bytes(M4A)
     data = file_dataset(folder)
-    assert data.ignored["sound-in-container"] == ("memo.m4a",)
-    with pytest.raises(IgnoredInputs, match=r'memo\.m4a.*kind="video".*multimodal\.demux'):
-        plan(CALL, data)
+    assert data.ignored["sound-in-container"] == (f"memo.{suffix}",)
+    with pytest.raises(IgnoredInputs, match=rf'memo\.{suffix}.*kind="video".*multimodal\.demux'):
+        plan(GRAPH, data)
 
 
 def test_links_to_files_are_read_and_a_linked_folder_is_counted(folder: Path, tmp_path: Path) -> None:
@@ -123,7 +173,7 @@ def test_a_folder_without_a_recording_is_refused(tmp_path: Path, names: list[str
     with pytest.raises(NoRecordings) as refused:
         file_dataset(tmp_path)
     said = str(refused.value)
-    expected = [".mp4 2, .txt 1", "kind='video'"] if names else ["no files"]
+    expected = [".mp4 2, other 1", "kind='video'"] if names else ["no files"]
     assert all(part in said for part in [str(tmp_path), *expected])
 
 

@@ -3791,4 +3791,10 @@ raw AAC, each 3 s of stereo at 48 kHz (2026-12-27, PyAV 19.1.0). That `files(kin
 **Links.** A linked file is read, as in a DataLad or git-annex dataset. A linked folder is not entered, as it may lead
 back to a folder above it, and stops a plan, as it may hold recordings.
 
+**A pattern** is matched on the paths of the same walk, not by `glob.glob`, which enters linked folders: with two links
+back to the top it did not end in 25 s, and it says nothing of a folder it cannot read.
+
+**The log names a suffix only if it is one of sound or video:** what follows the last dot of any other name can be a
+person's name.
+
 **An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.

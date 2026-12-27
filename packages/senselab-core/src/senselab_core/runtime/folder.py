@@ -5,7 +5,8 @@ import logging
 import os
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import Final, Literal
 
@@ -20,7 +21,9 @@ Kind = Literal["audio", "video"]
 """What to take, and the name of each record's one input."""
 
 SUFFIXES: Final[dict[Kind, frozenset[str]]] = {
-    "audio": frozenset(".aac .aif .aifc .aiff .amr .au .caf .flac .m4a .mp3 .oga .ogg .opus .wav .wma".split()),
+    "audio": frozenset(
+        ".3ga .aac .aif .aifc .aiff .amr .au .caf .flac .m4a .m4b .mka .mp3 .oga .ogg .opus .wav .weba .wma".split()
+    ),
     "video": frozenset(".3gp .avi .flv .m2ts .m4v .mkv .mov .mp4 .mpeg .mpg .mts .webm .wmv".split()),
 }
 """The suffixes, by kind, that make a file whose content is not of that kind `unreadable` rather than `other-kind`."""
@@ -40,7 +43,7 @@ _MAGIC: Final = (
 
 def is_container(head: bytes) -> bool:
     """Return whether a file that begins with `head` is a container of video, which may hold sound alone."""
-    if head[4:8] in _ATOMS:
+    if head[4:8] in _ATOMS and (head[4:8] in (b"mdat", b"moov") or head[:1] == b"\0"):
         return head[8:12] not in _IMAGES
     transport = any(head[at : at + 1] == head[at + size : at + size + 1] == b"G" for at, size in ((0, 188), (4, 192)))
     return transport or head.startswith(_MAGIC) or (head[:4] == b"RIFF" and head[8:12] == b"AVI ")
@@ -65,18 +68,34 @@ def _refused(path: Path, kind: Kind) -> IgnoredReason | None:
         return "unreadable"
 
 
-def _walk(root: Path, ignored: dict[IgnoredReason, list[str]]) -> Iterator[Path]:
-    """Yield the files under `root` less hidden ones; a linked folder is not entered, and is counted in `ignored`."""
+def _matches(parts: Sequence[str], pattern: Sequence[str], *, below: bool = False) -> bool:
+    """Return whether the path `parts` matches `pattern`, or with `below` whether a path below it can."""
+    if not parts:
+        return bool(pattern) if below else set(pattern) <= {"**"}
+    if not pattern:
+        return False
+    first, *rest = pattern
+    if first == "**":
+        return _matches(parts, rest, below=below) or _matches(parts[1:], pattern, below=below)
+    return fnmatch(parts[0], first) and _matches(parts[1:], rest, below=below)
+
+
+def _walk(root: Path, pattern: Sequence[str], ignored: dict[IgnoredReason, list[str]]) -> Iterator[Path]:
+    """Yield the files under `root` that match `pattern`, less hidden ones.
+
+    A linked folder is not entered; it is counted in `ignored`, as is a folder that cannot be read.
+    """
 
     def unreadable(error: OSError) -> None:
         ignored.setdefault("unreadable", []).append(Path(error.filename).relative_to(root).as_posix())
 
     for directory, folders, names in os.walk(root, onerror=unreadable):
         here = Path(directory)
-        folders[:] = [f for f in folders if not f.startswith(".")]
+        parts = here.relative_to(root).parts
+        folders[:] = [f for f in folders if not f.startswith(".") and _matches((*parts, f), pattern, below=True)]
         for linked in (here / f for f in folders if (here / f).is_symlink()):
             ignored.setdefault("linked-folder", []).append(linked.relative_to(root).as_posix())
-        yield from (here / name for name in names if not name.startswith("."))
+        yield from (here / n for n in names if not n.startswith(".") and _matches((*parts, n), pattern))
 
 
 def _listed(
@@ -90,10 +109,10 @@ def _listed(
     if isinstance(where, str | Path):
         given = Path(os.path.abspath(Path(where).expanduser()))
         if given.is_dir():
-            return given, list(_walk(given, ignored))
-        if not given.exists() and glob.has_magic(str(given)):
-            fixed = next(p for p in given.parents if not glob.has_magic(str(p)))
-            return fixed, [p for p in map(Path, glob.glob(str(given), recursive=True)) if not p.is_dir()]
+            return given, list(_walk(given, ["**"], ignored))
+        fixed = next(p for p in given.parents if not glob.has_magic(str(p)))
+        if not given.exists() and glob.has_magic(str(given)) and fixed.is_dir():
+            return fixed, list(_walk(fixed, given.relative_to(fixed).parts, ignored))
         where = [given]
     files = sorted({Path(os.path.abspath(Path(p).expanduser())) for p in where})
     if missing := [str(p) for p in files if not p.is_file()]:
@@ -102,13 +121,18 @@ def _listed(
 
 
 def _said(taken: int, kind: Kind, ignored: dict[IgnoredReason, list[str]]) -> str:
-    """Return the counts of the files taken and left out, by reason and suffix, without a file name."""
+    """Return the counts of the files taken and left out, by reason and suffix; an unknown suffix is `other`."""
     total = taken + sum(map(len, ignored.values()))
+    known = frozenset().union(*SUFFIXES.values())
     parts = []
     for reason, paths in sorted(ignored.items()):
-        suffixes = Counter(Path(p).suffix.lower() or "no suffix" for p in paths)
-        parts.append(f"{len(paths)} {reason} ({', '.join(f'{s} {n}' for s, n in sorted(suffixes.items()))})")
-    return f"{taken} {kind} files of {total}" + (f"; left out {', '.join(parts)}" if parts else "")
+        found = Counter(suffix if (suffix := Path(p).suffix.lower()) in known else "other" for p in paths)
+        parts.append(f"{len(paths)} {reason} ({', '.join(f'{s} {n}' for s, n in sorted(found.items()))})")
+    said = f"{taken} {kind} files of {total}" + (f"; left out {', '.join(parts)}" if parts else "")
+    videos = any(Path(p).suffix.lower() in SUFFIXES["video"] for p in ignored.get("other-kind", ()))
+    return (
+        f'{said}; a video file may hold sound alone, which kind="video" takes' if videos and kind == "audio" else said
+    )
 
 
 def file_dataset(where: str | Path | Iterable[str | Path], *, kind: Kind = "audio") -> Dataset:
@@ -116,11 +140,13 @@ def file_dataset(where: str | Path | Iterable[str | Path], *, kind: Kind = "audi
 
     `where` is a folder, read at all levels, a pattern such as `"recordings/**/*.wav"`, or a list of files. A record's
     id is the file's path below the folder, the fixed part of the pattern or the folder the listed files share, with
-    its suffix; its one input is named `kind`. A task or pipeline over the dataset binds it.
+    its suffix; so one more file of another folder in a list may change the ids of all. The one input of a record is
+    named `kind`. A task or pipeline over the dataset binds it.
 
     A file is taken for its content, not its suffix: sound is what soundfile opens (WAV, FLAC, MP3, OGG, AIFF), video
     a container that begins as one (MP4, MOV, Matroska, WebM, AVI, MPEG, WMV). A video may turn out to have no picture,
-    as a sound recording in M4A has none. Every other file is counted in `ignored`, and a message gives the counts:
+    as a sound recording in M4A has none. Every other file is counted in `ignored`, and a message gives the counts,
+    by suffix for those of sound and video:
 
     - `other-kind`: neither its content nor its suffix is of `kind`.
     - `unreadable`: it has a suffix of `kind` and cannot be opened as one, or cannot be read at all.
