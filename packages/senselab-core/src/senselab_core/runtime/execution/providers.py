@@ -28,6 +28,7 @@ from senselab_worker.model_key import ModelKey, check_model_key
 from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import Attestation, ResolvedModel
+from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.services import ConsumerLease, ServiceLease, ServiceRegistry, service_registry
@@ -443,11 +444,15 @@ def _settle(pids: list[int], model: Model) -> None:
         logger.error("device memory of worker processes %s still held after %s s", pids, worker.settings.settle_s)
 
 
-def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable[[], None], ...]]:
+def server_of(
+    found: Loader,
+    start: ServerStart,
+    clock: Clock = SystemClock(),  # noqa: B008 - stateless
+) -> tuple[Server, tuple[Callable[[], None], ...]]:
     """Return the server of `found`: a live registered service attesting its expectation, else one started here.
 
     A server started here is registered on the host's registry for other pool workers to consume, and withdrawn once
-    stopped. While another worker starts this server, it is waited for (`start_wait_s`).
+    stopped. While another worker starts this server, it is waited for (`start_wait_s`) on `clock`.
 
     Raises:
         WorkerLoadFailed: the server did not start, or attests other than expected.
@@ -459,7 +464,7 @@ def server_of(found: Loader, start: ServerStart) -> tuple[Server, tuple[Callable
             f"backend {found.backend.name!r} is a server backend; its model and attestation are needed"
         )
     model, expected = found.model, found.expected
-    registry = service_registry(found.profile)
+    registry = service_registry(found.profile, clock=clock)
     service = _consumed_or_reserved(registry, expected, found.profile)
     if isinstance(service, ConsumerLease):
         return service, (service.stop,)

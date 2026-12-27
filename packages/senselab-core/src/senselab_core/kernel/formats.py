@@ -116,7 +116,7 @@ WORKER_READY_FORMAT = "worker-ready@1.0"
 """The format of one run event, a line of `<run>/events/<writer>.jsonl`: a job's state change and its fault."""
 
 SERVICE_ENTRY_FORMAT = "service-entry@2.0"
-"""The format of a service's registry entry, `<registry>/svc-<identity digest>.json`: its identity and endpoint."""
+"""The format of a service's entry, `<registry>/svc-<identity digest>.json`: its identity, endpoint and lease token."""
 
 EXECUTION_PROFILE_FORMAT = "execution-profile@9.1"
 """The format of an execution profile, `runtime/data/profiles/<name>@<version>.yaml` or a user's file."""

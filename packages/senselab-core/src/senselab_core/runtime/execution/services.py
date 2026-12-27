@@ -211,7 +211,7 @@ class ServiceLease:
         self._consumed = registry.clock.now()
 
     def publish(self, endpoint: str) -> ServiceEntry:
-        """Write the entry `{identity, endpoint}` while the lease is proven held; consumed as of now.
+        """Write the entry, with the token of the lease, while that is proven held; consumed as of now.
 
         Raises:
             LeaseLost: the lease was taken over.

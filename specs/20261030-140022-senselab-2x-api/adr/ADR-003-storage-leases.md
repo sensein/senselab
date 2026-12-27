@@ -559,6 +559,8 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   its process lives.
 - **An entry belongs to one lease.** It carries the token of the lease it was published under and is live only under that
   one. A lookup that has read a dead holder's entry therefore does not pair it with the lease of the next holder.
+- **An older senselab beside this one.** Neither reads the other's entry and neither starts a second server while the
+  other's is registered: the older one's run ends held, this one waits for the entry, then gets `LeaseTimeout`.
 - **Not covered.** The start lease goes by age: after a worker killed while it starts a server, the next one waits until
   the lease is `stale_after_s` old. When a worker is dead but its server is not, because the supervisor's keeper could not
   kill it, a second server is started, which probably ends in `VllmOutOfMemory`. Two containers with separate pid

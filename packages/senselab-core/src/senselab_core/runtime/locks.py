@@ -35,7 +35,7 @@ from senselab_core.vendor.pydra.engine.lease import (
     newest_mark,
     read_holder_record,
 )
-from senselab_core.vendor.pydra.environments.base import pid_namespace
+from senselab_core.vendor.pydra.environments.base import owner, owner_dead, pid_namespace
 from senselab_core.vendor.pydra.utils.storage import storage_now
 from senselab_core.vendor.pydra.utils.storagedir import StorageDir as PydraDir
 from senselab_core.vendor.pydra.utils.storagedir import StorePolicy as PydraPolicy
@@ -105,14 +105,11 @@ def process_ended(name: str, probe_s: float) -> bool:
         return False
     try:
         now = read_start_time(int(pid), probe_s)
-        if now is not None:
-            return now != start
-        os.kill(int(pid), 0)  # `/proc` may hide the process of another user
-    except ProcessLookupError:
-        return True
-    except (LookupError, OSError):
+    except LookupError:
         return False
-    return False
+    if now is not None:
+        return now != start
+    return bool(owner_dead(owner()[0], int(pid)))  # `/proc` may hide the process of another user
 
 
 @contextlib.contextmanager
@@ -184,7 +181,7 @@ def live(  # noqa: PLR0913 - the resource, its settings, then on which clock and
 
     Its age is read on the storage clock of `path`'s directory, or on the local wall clock when `local`. With
     `process_probe_s`, a lease whose recorded process is gone (`process_ended`) is not live. With `token`, only the
-    lease of the holder with that token is.
+    lease of the holder with that token is, told by its directory while its record cannot be read.
     """
     held = lockfile(Path(path))
     newest = newest_mark(held)
@@ -195,7 +192,7 @@ def live(  # noqa: PLR0913 - the resource, its settings, then on which clock and
     except (FileNotFoundError, NotADirectoryError):
         return False
     record, unreadable = read_holder_record(entries, lambda entry: (held / entry / HOLDER_FILE).read_text())
-    if token is not None and (record or {}).get("token") != token:
+    if token is not None and (record.get("token") != token if record else not (unreadable and token in entries)):
         return False
     now = _local_now(clock) if local else _storage_now(clock, held.parent)
     if now - float(newest) > float(holder_stale_after(record, settings, unreadable=unreadable)):

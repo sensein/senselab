@@ -2,6 +2,7 @@
 
 import errno
 import json
+import os
 import platform
 import subprocess
 import sys
@@ -22,6 +23,7 @@ from planted_objects_fixture import MIRROR_INDEX, identity_leaks
 from senselab_core.kernel.declare import BackendSpec, Env, ServerConfig
 from senselab_core.kernel.identity import Attestation, ModelRef, ResolvedModel
 from senselab_core.runtime import locks
+from senselab_core.runtime.clock import SystemClock
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.providers import (
@@ -490,33 +492,36 @@ def _register_and_die(profile: ExecutionProfile) -> None:
     subprocess.run(argv, check=True, timeout=HANG_S)
 
 
+class _Waited(SystemClock):
+    """The system's clock, which sets `waited` when something sleeps on it."""
+
+    def __init__(self) -> None:
+        """Hold the event."""
+        self.waited = threading.Event()
+
+    def sleep(self, seconds: float) -> None:
+        """Say so, then sleep."""
+        self.waited.set()
+        super().sleep(seconds)
+
+
 def test_two_loads_that_find_a_dead_holders_entry_start_one_server(
-    hosted: tuple[ExecutionProfile, ServiceRegistry], monkeypatch: pytest.MonkeyPatch
+    hosted: tuple[ExecutionProfile, ServiceRegistry],
 ) -> None:
     """The load that takes the dead holder's registration starts the server; the other waits for it and consumes it."""
     profile = hosted[0].model_copy(update={"lease": ExecutionProfile.packaged().lease})
-    registry = service_registry(profile)
+    registry, clock = service_registry(profile), _Waited()
     _register_and_die(profile)
     assert (registry.root / f"{registry.name(IDENTITY)}.json").exists() and registry.lookup(IDENTITY) is None
-    refused = threading.Event()
-    reserve = ServiceRegistry.reserve
-
-    def reserved(self: ServiceRegistry, identity: Attestation) -> ServiceLease:
-        try:
-            return reserve(self, identity)
-        except LeaseTimeout:
-            refused.set()
-            raise
 
     def start(*given: Any) -> StandIn:  # noqa: ANN401 - as a ServerStart
-        assert refused.wait(HANG_S), "the other load never asked for the registration"
+        assert clock.waited.wait(HANG_S), "the other load never waited"
         return _start(*given)
 
-    monkeypatch.setattr(ServiceRegistry, "reserve", reserved)
     backend = BACKEND.model_copy(update={"worker": "backends.served_backend_fixture"})
     loader = Loader(backend, ENV, MODEL, "cpu", profile, IDENTITY)
     with ThreadPoolExecutor(2) as threads:
-        found = [f.result(HANG_S) for f in [threads.submit(server_of, loader, start) for _ in range(2)]]
+        found = [f.result(HANG_S) for f in [threads.submit(server_of, loader, start, clock) for _ in range(2)]]
     try:
         assert len(STARTED) == 1
         assert {server.url for server, _ in found} == {STARTED[0].url}
@@ -531,22 +536,41 @@ def test_a_dead_holders_entry_is_not_read_under_the_lease_of_the_next(
     """A lookup that has read the entry when another process takes the registration does not return the entry."""
     profile, registry = hosted
     _register_and_die(profile)
-    reserve, live = registry.reserve, locks.live
-    taken: list[ServiceLease] = []
+    held, listdir = locks.lockfile(registry.root / registry.name(IDENTITY)), os.listdir
+    looking, taken = [True], list[ServiceLease]()
 
-    def live_after_a_reserve(*args: Any, **kwargs: Any) -> bool:  # noqa: ANN401 - as `locks.live`
-        if not taken:
-            taken.append(reserve(IDENTITY))
-        return live(*args, **kwargs)
+    def listed_after_a_reserve(path: Any = ".") -> list[str]:  # noqa: ANN401 - as `os.listdir`
+        if looking and path == held:
+            looking.clear()
+            taken.append(registry.reserve(IDENTITY))
+        return listdir(path)
 
-    monkeypatch.setattr(locks, "live", live_after_a_reserve)
-    try:
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "listdir", listed_after_a_reserve)
         found = registry.lookup(IDENTITY)
+    try:
         assert taken, "the registration was not taken during the lookup"
         assert found is None
     finally:
         for service in taken:
             service.close()
+
+
+def test_an_entry_stays_while_the_record_of_its_lease_cannot_be_read(registry: ServiceRegistry) -> None:
+    """The token's directory tells whose lease it is while `holder.json` cannot be read."""
+    service = registry.register(IDENTITY, "http://127.0.0.1:1")
+    assert service.entry is not None
+    record = locks.lockfile(registry.root / registry.name(IDENTITY)) / service.entry.lease / HOLDER_FILE
+    aside = registry.root / "aside"
+    try:
+        record.rename(aside)
+        record.mkdir()  # reading a directory fails for every user
+        assert registry.lookup(IDENTITY) == service.entry
+        record.rmdir()
+        aside.rename(record)
+        assert registry.lookup(IDENTITY) == service.entry
+    finally:
+        service.close()
 
 
 def test_the_entry_of_a_live_holder_stays_whatever_its_server_answers(registry: ServiceRegistry) -> None:
