@@ -294,11 +294,11 @@ class ResultSet:
     def table(self, port: str) -> Table:
         """Return output `port` of all records as rows: the record's id or the group's key, then the output's columns.
 
-        Each interval, event or text span is a row, as is each segment of a transcript, and a single value such as a
-        metric is one. Times are in seconds, a column measured with a unit is in that unit, and a missing value is None.
-        A record that failed or has no output has no row, and a warning counts them; one whose output is there and
-        empty, such as a recording without speech, has no row and is not counted. A `Table` is a list of mappings, which
-        `pandas.DataFrame` takes as it is, and `to_csv` writes it.
+        Each interval, event or text span is a row, as is each segment of a transcript, without the times of the words
+        in it, and a single value such as a metric is one. Times are in seconds, a column measured with a unit is in
+        that unit, and a missing value is None. A record that failed or has no output has no row, and a warning counts
+        them; one whose output is there and empty, such as a recording without speech, has no row and is not counted. A
+        `Table` is a list of mappings, which `pandas.DataFrame` takes as it is, and `to_csv` writes it.
 
         Raises:
             KeyError: a record or group that gave outputs has no output `port`.

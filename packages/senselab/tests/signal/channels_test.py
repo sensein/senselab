@@ -67,6 +67,16 @@ def test_vector_magnitude_over_named_channels_leaves_the_others_out() -> None:
 
 
 @pytest.mark.logic
+def test_a_mean_of_silence_from_channels_that_are_not_is_refused() -> None:
+    """Channels of opposite phase cancel; silent channels give silence."""
+    tone = _noise(1, 64, 0).astype(numpy.float64)
+    named = _accel(numpy.zeros((3, 1))).channels[:2]
+    with pytest.raises(ContentFault, match="cancel each other"):
+        ch.combine("mean", named, numpy.concatenate([tone, -tone]), ())
+    assert not ch.combine("mean", named, numpy.zeros((2, 64)), ())[1].any()
+
+
+@pytest.mark.logic
 def test_mean_averages_the_channels_named_and_all_when_none_are() -> None:
     """The mean of the named channels, or of every channel."""
     series = _accel(numpy.array([[1.0], [2.0], [6.0]]))

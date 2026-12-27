@@ -3827,10 +3827,18 @@ worker mono and stereo at two rates. Where the model's publisher states the same
 | drivendata/pasketti-word | 16 kHz mono | README.md |
 | Qwen/Qwen3-ASR-1.7B, Qwen/Qwen3-ForcedAligner-0.6B | 16 kHz | `SAMPLE_RATE` of the qwen_asr package |
 | jh4574/yamnet | 16 kHz mono | README of YAMNet in tensorflow/models |
-| maai-kyoto/vap_en_kyoto | 16 kHz, one speaker in each of two channels | README of MaAI |
+| maai-kyoto/vap_en_kyoto | 16 kHz, one speaker in each of two channels | readme/vap.md of MaAI |
+| Qwen/Qwen3-Omni-30B-A3B-Instruct | 16 kHz | preprocessor_config.json, `sampling_rate` |
 
 `transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
 which the catalogue states. `opensmile` takes any rate.
+
+**In `evaluation.compare`** a recording in another form fails for that tool alone, as a file that cannot be read does: a
+form one tool takes may be another's. `convert=True` brings the recordings to the form of each tool, so tools may be
+given sound at different rates. The time of a tool is that of its own node, without the steps.
+
+**Channels that cancel** completely are refused by `signal.channels`, as silence there is never the recording. A bound for
+channels that cancel in part needs measured recordings (#1069).
 
 ## packages/senselab-core/src/senselab_core/runtime/execution/table.py (#915)
 

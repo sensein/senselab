@@ -22,7 +22,7 @@ turns = sl.audio.diarize("interview.wav", num_speakers=2).outputs["turns"]
 
 These two download their models on first use; `audio.diarize`'s default model is gated (see [Install](install.html)).
 
-The models here take mono 16 kHz audio. Convert another recording first:
+Both of these models take mono audio at 16 kHz. Convert another recording first:
 
 ```python
 import senselab as sl
@@ -50,12 +50,14 @@ The model takes mono sound at 16 kHz. **`convert=True` averages the channels of 
 it, a run with a stereo recording or another rate is refused before anything starts, and the error counts the forms it
 found. It is never done unasked, because two channels may be two speakers. If each channel of your recordings holds one
 speaker, take the channels one by one instead, with `sl.signal.Channels(op="select", channels=("ch0",))` and then `ch1`.
+A recording whose channels cancel each other completely is refused. If they cancel in part, the average is only quieter,
+and nothing says so ([#1069](https://github.com/sensein/senselab/issues/1069)).
 
 If one recording needs it, all go through the same two steps. A recording that is mono at 16 kHz comes out with every
 sample unchanged, but it counts as a new input: add a stereo file to a folder you have already run, and the others are
 computed once more. If no recording needs it, `convert=True` changes nothing. `convert=True` is for one task over sound
 files; it is refused for a model whose rate senselab does not know. It is not for `audio.turn_taking`, which needs one
-speaker in each of two channels.
+speaker in each of two channels. `sl.evaluation.compare` takes `convert=True` too, and converts to what each model takes.
 
 A pipeline runs several tasks over each recording. Here the same two steps are written out, and share their stored
 results with the run above:

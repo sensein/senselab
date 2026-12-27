@@ -9,13 +9,16 @@ import pytest
 import soundfile
 from api_test import _this_interpreter
 from senselab._api.call import ApiError
+from senselab._api.facade import plan_map, session
 from senselab._api.packaged import CATALOGUE
+from senselab.evaluation import compare
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
-from senselab_core.kernel.signals import RegularSeries
+from senselab_core.kernel.signals import Audio, RegularSeries
 from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.synth_video import synth_video
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
@@ -28,12 +31,12 @@ pytestmark = pytest.mark.contract
 
 @pytest.fixture
 def stand_in(tmp_path: Path) -> Iterator[None]:
-    """Run `audio.diarize` on the stub of its default model, with a store of its own."""
+    """Run `audio.diarize` on the stub of its default model, with a store of its own, and place both tasks on a CPU."""
     registry = Registry()
     for task in REGISTRY.tasks():
         registry.add_task(task)
         for backend in REGISTRY.backends(task.name):
-            stood = task.name == "audio.diarize"
+            stood = task.name in ("audio.diarize", "video.localize_events")
             registry.add_backend(type(backend)(**{**dict(backend), **HOST}) if stood else backend)
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
     try:
@@ -158,6 +161,10 @@ def test_a_model_of_unknown_rate_is_not_converted_for(folder: Path) -> None:
     with pytest.raises(ValueError, match="states no rate"):
         sl.plan(task, sl.Dataset.files([folder / "c.wav"]), convert=True)
     assert sl.plan(task, sl.Dataset.files([folder / "c.wav"]))
+    tools = {"model": task, "mine": str}
+    compared = compare(tools, sl.Dataset.files(folder), lambda *_: 1.0, {"a.wav": "x"}, convert=True)
+    assert [t.refusal is None for t in compared.tools] == [False, True]
+    assert "states no rate" in str(compared.tools[0].refusal)
 
 
 def test_a_call_of_a_task_for_two_speakers_names_the_step_that_parts_them(folder: Path) -> None:
@@ -190,3 +197,40 @@ def test_a_pipeline_with_two_inputs_is_not_guessed(folder: Path) -> None:
         pipeline.output(**{name: pipeline.add(sl.signal.Channels(op="mean"), series=given).out.channels})
     with pytest.raises(ValueError, match=r"pipeline\.map\(pipeline\.input\(.*\"list\[Audio\]\"\)\)"):
         sl.plan(pipeline, sl.Dataset.files(folder))
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_a_comparison_leaves_out_only_the_recordings_a_tool_does_not_take(folder: Path) -> None:
+    """A stereo file fails for the model alone; `convert=True` gives it what `.map` with it does, with its time."""
+    data = sl.Dataset.files(folder)
+    held = {"tools": {"model": sl.audio.Diarize(), "mine": str}, "recordings": data}
+    held |= {"metric": lambda reference, output: 1.0, "references": dict.fromkeys(("a.wav", "b.wav", "c.wav"), "x")}
+    plain = compare(**held)
+    assert [(s.tool, s.scored, s.failed) for s in plain.scores] == [("model", 1, 2), ("mine", 3, 0)]
+    said = {i.item: (i.fault_type, i.message) for i in plain.items if i.outcome == "failed"}
+    assert said.keys() == {"b.wav", "c.wav"} and {kind for kind, _ in said.values()} == {"OtherForm"}
+    assert "takes mono audio at 16000 Hz; this has 2 channels at 44100 Hz" in said["b.wav"][1]
+    assert "compare(..., convert=True)" in said["b.wav"][1] and "signal.resample" in said["c.wav"][1]
+    converted = compare(**held, convert=True)
+    assert [(s.tool, s.scored, s.failed) for s in converted.scores] == [("model", 3, 0), ("mine", 3, 0)]
+    [model, _] = converted.tools
+    assert (model.backend or "").startswith("pyannote@") and model.computed == 3 and model.compute_s is not None
+    mapped = sl.audio.Diarize().map(data, convert=True)
+    spoken = [r["end_s"] for r in mapped.table("turns")]
+    assert spoken == [float(e) / 1e9 for turns in converted.outputs["model"].values() for e in turns.end_ns]
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_sound_beside_a_video_is_refused_or_converted_at_planning(tmp_path: Path) -> None:
+    """The rate the default model of `video.localize_events` takes is known before the model is loaded."""
+    video = synth_video(tmp_path / "a.avi", frames=25)
+    group = Audio.from_array(numpy.zeros((1, 44_100), numpy.float32), 44_100)
+    row = {"video": video, "audio": group.model_copy(update={"anchor": video.anchor})}
+    data, task = (
+        sl.Dataset.from_mapping({"a": row}),
+        sl.video.LocalizeEvents(instruction="List each x.", labels={"x": "a sound"}),
+    )
+    with pytest.raises(OtherForm, match="takes mono audio at 16000 Hz"):
+        plan_map(session(), task, data, None)
+    steps = [n.task for n in plan_map(session(), task, data, None, convert=True).logical.graph.nodes]
+    assert steps == ["signal.channels", "signal.resample", "video.localize_events"]

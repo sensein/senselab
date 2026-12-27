@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable, Iterable
 
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
+from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.audio_form import Form, OtherForm, Taken, audio_taken
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.planner import Plan
@@ -12,6 +13,10 @@ logger = logging.getLogger("senselab")
 
 SPLIT = 'sl.signal.Channels(op="select", channels=("ch0",))'
 """The step that keeps one channel of a recording."""
+
+
+class CannotConvert(ValueError, Refused):
+    """`convert=True` cannot bring a recording to the form a task's backend takes."""
 
 
 def _does(taken: Taken) -> str:
@@ -66,7 +71,7 @@ def plan_task(graph: Graph, plan: Callable[[Graph], Plan], *, convert: bool) -> 
 
     Raises:
         OtherForm: a recording has another form and `convert` is False, or `convert` cannot give the form taken.
-        ValueError: `convert` is True and the rate the model takes is not known.
+        CannotConvert: `convert` is True and the rate the model takes is not known.
     """
     try:
         found = plan(graph)
@@ -80,7 +85,7 @@ def plan_task(graph: Graph, plan: Callable[[Graph], Plan], *, convert: bool) -> 
         logger.warning(
             "convert=True %s: %d of %d recordings needed it, and all %d go through it",
             _does(taken),
-            sum(other.forms.values()),
+            sum(map(len, other.forms.values())),
             other.total,
             other.total,
         )
@@ -89,5 +94,5 @@ def plan_task(graph: Graph, plan: Callable[[Graph], Plan], *, convert: bool) -> 
         parts, logical = packaged(), found.logical
         for taken in audio_taken(logical.graph, found.placement.nodes, logical.models, parts.registry, parts.catalogue):
             if cannot := _cannot(taken):
-                raise ValueError(f"{taken}. {cannot}")
+                raise CannotConvert(f"{taken}. {cannot}")
     return found

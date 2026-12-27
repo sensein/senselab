@@ -42,7 +42,8 @@ class Channels:
     """Apply a channel operation to a regularly sampled series, keeping its rate and class.
 
     `mean` and `vector_magnitude` give one channel, named `mean` and `magnitude`, of the type and units of the
-    channels combined; they refuse channels that differ in either. `rereference` keeps every channel and records the
+    channels combined; they refuse channels that differ in either. `mean` refuses channels that cancel each other to
+    silence; what cancels in part is not noticed. `rereference` keeps every channel and records the
     reference on each. The sum is in float64 and the output float32.
     """
 
@@ -51,7 +52,7 @@ class Channels:
     Params = ChannelsParams
 
 
-@series.host_backend("signal.channels", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.channels", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The channel operations in numpy."""
 
@@ -83,7 +84,7 @@ def combine(
 
     Raises:
         ContentFault: a name is unknown or repeated, `select` names none, or `mean` or `vector_magnitude` combines
-            channels of different types or units.
+            channels of different types or units, or `mean` gives silence of channels that are not.
     """
     rows = _indices(channels, names)
     if op == "select":
@@ -98,7 +99,13 @@ def combine(
             axis=0
         )
     if op == "mean":
-        return (ChannelInfo(name=MEAN_NAME, type=kind, units=units),), samples[rows].mean(axis=0, keepdims=True)
+        mean = samples[rows].mean(axis=0, keepdims=True)
+        if not mean.any() and samples[rows].any():
+            raise ContentFault(
+                "the channels cancel each other, so their mean is silence: one is the other with its sign turned. "
+                "Take one with select instead"
+            )
+        return (ChannelInfo(name=MEAN_NAME, type=kind, units=units),), mean
     root = numpy.sqrt(numpy.square(samples[rows]).sum(axis=0, keepdims=True))
     return (ChannelInfo(name=MAGNITUDE_NAME, type=kind, units=units),), root
 

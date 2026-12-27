@@ -16,7 +16,7 @@ LISTENERS = [
     backend
     for task in REGISTRY.tasks()
     for backend in REGISTRY.backends(task.name)
-    if "Audio" in backend.inputs_for(task).values() and task.name.startswith("audio.")
+    if "Audio" in backend.inputs_for(task).values()
 ]
 
 

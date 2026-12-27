@@ -1,7 +1,7 @@
 """The channels and rate a backend takes of audio, and the refusal at planning of recordings in another form."""
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Self
 
@@ -47,11 +47,13 @@ class Taken:
 class OtherForm(ValueError, Refused):
     """Recordings in a form the backend of a task does not take.
 
-    `taken` is what it takes, `forms` the other forms found, each with how many recordings have it, `total` how many
-    recordings there are and `found` the sentence that says so; the message adds the way on.
+    `taken` is what it takes, `forms` the other forms found, each with the ids of the recordings that have it, `total`
+    how many recordings there are and `found` the sentence that says so; the message adds the way on.
     """
 
-    def __init__(self, taken: Taken, forms: Mapping[Form, int], total: int, found: str, way: str | None = None) -> None:
+    def __init__(
+        self, taken: Taken, forms: Mapping[Form, Sequence[str]], total: int, found: str, way: str | None = None
+    ) -> None:
         """Hold the parts; without `way` it names the tasks to put before the task."""
         self.taken, self.forms, self.total, self.found = taken, dict(forms), total, found
         super().__init__(f"{found}. {way or self._steps()}")
@@ -71,6 +73,14 @@ class OtherForm(ValueError, Refused):
     def going(self, way: str) -> Self:
         """Return the same refusal with `way` as the way on."""
         return type(self)(self.taken, self.forms, self.total, self.found, way)
+
+    def of_one(self, form: Form) -> Self:
+        """Return the refusal of one recording of `form`, which names no recording."""
+        return type(self)(self.taken, {form: self.forms[form]}, 1, f"{self.taken}; this has {_said(form)}")
+
+
+def _said(form: Form) -> str:
+    return f"{form[0]} channel{'' if form[0] == 1 else 's'} at {form[1]:g} Hz"
 
 
 def _taken(name: str, backend: BackendSpec, model: ResolvedModel | None, catalogue: Catalogue) -> Taken:
@@ -120,10 +130,9 @@ def refuse_other_forms(taken: Iterable[Taken], manifest: InputManifest, given: C
                 others[form].append(row.id)
         if not others:
             continue
-        counts, total = {form: len(ids) for form, ids in others.items()}, len(manifest.rows)
-        said = {f: f"{f[0]} channel{'' if f[0] == 1 else 's'} at {f[1]:g} Hz" for f in others}
+        total = len(manifest.rows)
         if [r.id for r in manifest.rows] == [ITEM_ID]:
-            raise OtherForm(takes, counts, total, f"{takes}; this has {next(iter(said.values()))}")
-        found = ", ".join(f"{len(ids)} with {said[f]} (such as {ids[0]!r})" for f, ids in sorted(others.items()))
-        having = f"{sum(counts.values())} of {total} recordings have another form: {found}"
-        raise OtherForm(takes, counts, total, f"{takes}; {having}")
+            raise OtherForm(takes, others, total, "").of_one(next(iter(others)))
+        found = ", ".join(f"{len(ids)} with {_said(f)} (such as {ids[0]!r})" for f, ids in sorted(others.items()))
+        having = f"{sum(map(len, others.values()))} of {total} recordings have another form: {found}"
+        raise OtherForm(takes, others, total, f"{takes}; {having}")

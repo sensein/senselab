@@ -27,7 +27,7 @@ def test_the_refusal_counts_the_forms_and_names_the_steps() -> None:
         "(such as 'd'), 2 with 2 channels at 44100 Hz (such as 'b'). Before it, use signal.channels with op=\"mean\", "
         'or op="select" if each channel holds one speaker, and signal.resample with target_rate=16000'
     )
-    assert refused.value.forms == {(2, 44100.0): 2, (1, 8000.0): 1} and refused.value.total == 4
+    assert refused.value.forms == {(2, 44100.0): ["b", "c"], (1, 8000.0): ["d"]} and refused.value.total == 4
     with pytest.raises(OtherForm) as rate_only:
         _refuse(MONO, a=(1, 8000.0))
     assert "signal.channels" not in str(rate_only.value)
