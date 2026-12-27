@@ -219,6 +219,20 @@ def test_a_tool_whose_environment_cannot_be_built_is_blocked() -> None:
     assert "no program builds environments" in result.items[0].reason
 
 
+def test_another_error_before_a_call_is_not_of_the_environment() -> None:
+    """Only the building of the environment and the start of the worker are."""
+
+    class Unreadable:
+        """An env that was built and cannot be described."""
+
+        def __getattr__(self, name: str) -> object:
+            raise ValueError(f"no {name}")
+
+    use_packaged(Packaged(Catalogue(entries=()), lambda *_: Unreadable(), TOYS, mit_lock_records))  # type: ignore[arg-type]
+    result = check_robustness({"fickle": Fickle()}, _recordings(a={"do": "say"}), CheckSettings(repeat=False))
+    assert [(i.status, i.fault_type) for i in result.items] == [("failed", "ValueError")]
+
+
 def test_errors_on_the_first_recordings_keep_no_later_one_from_being_tried() -> None:
     """More errors than `end_after`, then recordings the tool takes: each has its own end."""
     given = _recordings(**{f"r{n}": {"do": "untyped" if n < 3 else "say", "n": n} for n in range(5)})

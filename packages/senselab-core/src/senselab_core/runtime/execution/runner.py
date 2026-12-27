@@ -926,7 +926,6 @@ class _Driver:
         if not isinstance(error, Exception):
             raise error
         failure = FaultRecord.from_exception(error)
-        failure = failure.model_copy(update={"load": not failure.charged})
         self.completed += 1
         if not isinstance(error, (LicenseRefused, KeyedLockUnreadable)):
             self._record(error)
@@ -1040,7 +1039,11 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     jobs, placement = fragment_jobs(fragment, placed, values)
     backend, call = placement.backend, jobs[0].call
     licensed = code_license(run, placement, call)
-    env = packaged().open_env(backend, profile, placement.device)
+    try:
+        env = packaged().open_env(backend, profile, placement.device)
+    except Exception as error:
+        error.from_load = True  # type: ignore[attr-defined]  # as a worker's failed load says it
+        raise
     expected = service_of(backend, call.model)
     grid = BucketGrid.load_default()
     lookup = session.here or (ReusePolicy(run.reuse) is ReusePolicy.TOLERANT and run.verify == 0)
