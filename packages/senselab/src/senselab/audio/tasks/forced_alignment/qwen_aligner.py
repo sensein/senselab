@@ -16,6 +16,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.forced_alignment.common import (
     DEFAULT_LANGUAGE,
+    INIT_KEYS,
     Region,
     State,
     TooLong,
@@ -26,10 +27,12 @@ from senselab.audio.tasks.forced_alignment.common import (
     shifted,
     window,
 )
-from senselab.item_faults import mono_samples
+from senselab.item_faults import check_packaged, init_companion, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.forced_alignment.qwen_aligner"
 MODEL_ID = "Qwen/Qwen3-ForcedAligner-0.6B"
+SPLITTER = "japanese_splitter"
+"""The companion that splits Japanese text into words, which the `qwen_asr` library loads when it is imported."""
 EXPECTED_RATE = 16_000
 STEP_NS = 80_000_000
 """The time step of the aligner's spans, its `timestamp_segment_time` of 80 ms."""
@@ -83,8 +86,9 @@ class StubModel:
 class Library:
     """Qwen3-ForcedAligner from a pinned snapshot, on one device and in one dtype."""
 
-    def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
-        """Download the model at its commit and load it from that local snapshot."""
+    def __init__(self, model: Mapping[str, Any], splitter: Mapping[str, str], device: str, dtype: str) -> None:
+        """Download the model at its commit and load it from that local snapshot; the packaged `splitter` is checked."""
+        check_packaged(splitter)
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
         from qwen_asr import Qwen3ForcedAligner  # noqa: PLC0415 - as above
@@ -105,9 +109,13 @@ def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
     Raises:
-        ValueError: on an unknown key, a model that is not a pinned hub commit, or both `stub` and `model`.
+        ValueError: on an unknown key, a model or companion that is not pinned, or both `stub` and `model`.
     """
-    return loaded(init, "qwen-aligner", StubModel, Library)
+
+    def build(model: Mapping[str, Any], device: str, dtype: str) -> Library:
+        return Library(model, init_companion(init, SPLITTER, "qwen-aligner"), device, dtype)
+
+    return loaded(init, "qwen-aligner", StubModel, build, INIT_KEYS | {"companions"})
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

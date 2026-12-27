@@ -36,7 +36,7 @@ HOST = HardwareInfo(cpu_count=1, memory_bytes=1, gpus=(), apple_silicon=False, p
 PARAMS: dict[str, Any] = {"language": None, "timestamps": "word", "backend_params": {}}
 QWEN = next(b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "qwen-asr")
 COMMIT = "ab" * 20
-[ALIGNER] = QWEN.companions
+[ALIGNER, SPLITTER] = QWEN.companions
 STEP = 80_000_000
 
 
@@ -227,6 +227,7 @@ class _Fakes:
         self.tmp_path = tmp_path
         self.calls: list[tuple[Any, ...]] = []
         self.generations: list[dict[str, Any]] = []
+        self.checked: list[str] = []
         fakes = self
 
         class Module:
@@ -297,6 +298,7 @@ def fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Fakes:
     """Replace `huggingface_hub` and `qwen_asr` with recorders."""
     pytest.importorskip("torch")
     found = _Fakes(tmp_path)
+    monkeypatch.setattr(qa, "check_packaged", lambda companion: found.checked.append(companion["id"]))
     for name, module in found.modules.items():
         monkeypatch.setitem(sys.modules, name, module)
     return found
@@ -311,6 +313,22 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(fakes:
         ("asr", str(fakes.tmp_path / "drivendata--pasketti-word"), "torch.float32", qa.BATCH_SIZE),
     ]
     assert ("to", "cpu") in fakes.calls and state.model.asr.forced_aligner is None
+    assert fakes.checked == [SPLITTER.model.id]
+
+
+@pytest.mark.logic
+def test_nothing_is_fetched_when_the_packaged_splitter_is_another(
+    fakes: _Fakes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The library loads the splitter when it is imported, so its file is checked before that."""
+
+    def refuse(companion: object) -> None:
+        raise ValueError("not the pinned one")
+
+    monkeypatch.setattr(qa, "check_packaged", refuse)
+    with pytest.raises(ValueError, match="not the pinned one"):
+        qa.load(_init())
+    assert fakes.calls == []
 
 
 @pytest.mark.logic

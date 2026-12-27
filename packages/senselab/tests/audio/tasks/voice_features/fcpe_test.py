@@ -237,16 +237,6 @@ def test_no_voiced_frame_leaves_the_f0_summary_missing() -> None:
 
 
 @pytest.mark.logic
-def test_the_bundled_weights_are_checked_against_their_sha256(tmp_path: Path) -> None:
-    """A file whose digest is not the pinned one is refused, naming both."""
-    weights = tmp_path / "fcpe.pt"
-    weights.write_bytes(b"weights")
-    pr.verify_weights(weights, hashlib.sha256(b"weights").hexdigest())
-    with pytest.raises(ValueError, match="sha256"):
-        pr.verify_weights(weights, hashlib.sha256(b"other").hexdigest())
-
-
-@pytest.mark.logic
 def test_fcpe_checks_the_file_and_the_digest_its_companion_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -260,7 +250,8 @@ def test_fcpe_checks_the_file_and_the_digest_its_companion_names(
         built.append(device)
         return SimpleNamespace(get_mel_config=lambda: {"hop_size": 160}, get_model_sr=lambda: pr.EXPECTED_RATE)
 
-    library = SimpleNamespace(__file__=str(package / "__init__.py"), spawn_bundled_infer_model=build)
+    installed = SimpleNamespace(origin=str(package / "__init__.py"))
+    library = SimpleNamespace(__spec__=installed, spawn_bundled_infer_model=build)
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "torchfcpe", library)
     companion = {"id": "torchfcpe==0/torchfcpe/w.pt", "identity": hashlib.sha256(b"other").hexdigest()}

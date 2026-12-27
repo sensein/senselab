@@ -18,6 +18,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.execution.workers import companions_init
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
@@ -197,10 +198,18 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
 
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=snapshot_download))
     monkeypatch.setitem(sys.modules, "qwen_asr", types.SimpleNamespace(Qwen3ForcedAligner=Aligner))
-    state = qa.load(
-        {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
-    )
-    assert calls[:3] == [("download", qa.MODEL_ID, COMMIT), ("load", str(tmp_path), "torch.float32"), ("to", "cpu")]
+    monkeypatch.setattr(qa, "check_packaged", lambda companion: calls.append(("check", companion["id"])))
+    named = {"model": {"source": "hf", "id": qa.MODEL_ID, "identity": COMMIT}, "device": "cpu", "dtype": "float32"}
+    with pytest.raises(ValueError, match="qwen-aligner loads its japanese_splitter from the pinned companion"):
+        qa.load(named)
+    state = qa.load(named | companions_init(ALIGNER))
+    [splitter] = ALIGNER.companions
+    assert calls[:4] == [
+        ("check", splitter.model.id),
+        ("download", qa.MODEL_ID, COMMIT),
+        ("load", str(tmp_path), "torch.float32"),
+        ("to", "cpu"),
+    ]
     assert state.model.step_ns == 40_000_000
     [result] = qa.handle(state, [fx.item("a", fx.tone(), fx.segment("x"))], {**fx.PARAMS, "language": "de"})
     assert calls[-1] == ("align", 16000, "x", "German")
