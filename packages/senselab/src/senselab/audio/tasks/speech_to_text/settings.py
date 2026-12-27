@@ -12,7 +12,6 @@ SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTIN
 LanguageProbability = Annotated[
     float,
     Field(
-        default=SETTINGS["min_language_probability"],
         ge=0,
         le=1,
         description=(

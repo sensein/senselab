@@ -20,6 +20,7 @@ from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, fr
 from senselab_core.runtime.execution.events import CHOSEN_STORE
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run
+from senselab_core.runtime.folder import file_dataset
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.layout import layout_dataset
 from senselab_core.runtime.planner import Plan, one_node_graph
@@ -163,8 +164,9 @@ class use:  # noqa: N801 - a context manager used as a function
 
 
 class Dataset:
-    """The dataset constructors: `Dataset.layout`, `from_records`, `from_mapping`, `from_frame` and `from_hf`."""
+    """The dataset constructors: `files`, `layout`, `from_records`, `from_mapping`, `from_frame` and `from_hf`."""
 
+    files = staticmethod(file_dataset)
     layout = staticmethod(layout_dataset)
     from_records = staticmethod(from_records)
     from_mapping = staticmethod(from_mapping)

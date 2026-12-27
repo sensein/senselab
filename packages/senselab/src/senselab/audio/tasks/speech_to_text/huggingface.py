@@ -28,7 +28,7 @@ from senselab_worker.units import NS_PER_S
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard
-from senselab.audio.tasks.speech_to_text.settings import SETTINGS_FILE, LanguageProbability
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, LanguageProbability
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
@@ -63,7 +63,7 @@ class TransformersParams(BackendParams):
     max_new_tokens: int = Field(default=128, ge=1)
     chunk_length_s: int = Field(default=30, ge=1)
     batch_size: int | None = Field(default=None, ge=1)
-    min_language_probability: LanguageProbability
+    min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
 
 @backend(

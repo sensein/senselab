@@ -12,7 +12,7 @@ from senselab.audio.tasks.speech_to_text.crisperwhisper import (
     WORKER_MODULE,
     Engine,
 )
-from senselab.audio.tasks.speech_to_text.settings import SETTINGS_FILE, LanguageProbability
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, LanguageProbability
 from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
 
 _HERE = Path(__file__).parent
@@ -38,7 +38,7 @@ class CrisperWhisperParams(BackendParams):
     engine: Engine = DEFAULT_ENGINE
     max_new_tokens: int = Field(default=MAX_NEW_TOKENS, ge=1)
     confidence: bool = True
-    min_language_probability: LanguageProbability
+    min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
 
 @backend(

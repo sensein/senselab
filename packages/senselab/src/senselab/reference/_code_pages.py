@@ -582,12 +582,14 @@ replaces the value.
 
 
 def datasets_api_section() -> str:
-    """Return the section of the datasets page on the dataset objects `Dataset.layout` and `Dataset.from_records`."""
+    """Return the section of the datasets page on the dataset objects and their constructors."""
     return f"""## Dataset objects
 
-A plan runs over a dataset: records of named inputs. `senselab.Dataset` holds the constructors. A BIDS-like tree is
-read where it lies; the records of a dataset in memory are given as rows, a mapping, a frame or Hugging Face rows.
+A plan runs over a dataset: records of named inputs. `senselab.Dataset` holds the constructors. A plain
+folder of files, or a BIDS-like tree, is read where it lies;
+the records of a dataset in memory are given as rows, a mapping, a frame or Hugging Face rows.
 
+{_api.entry("senselab.Dataset.files", senselab.Dataset.files)}
 {_api.entry("senselab.Dataset.layout", senselab.Dataset.layout)}
 {_api.entry("senselab.Dataset.from_records", senselab.Dataset.from_records)}
 {_api.entry("senselab.Dataset.from_mapping", senselab.Dataset.from_mapping)}
