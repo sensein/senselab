@@ -255,13 +255,12 @@ def test_fcpe_checks_the_file_and_the_digest_its_companion_names(
     package.mkdir()
     (package / "w.pt").write_bytes(b"weights")
     built: list[str] = []
-    library = SimpleNamespace(
-        __file__=str(package / "__init__.py"),
-        spawn_bundled_infer_model=lambda device: (
-            built.append(device)
-            or SimpleNamespace(get_mel_config=lambda: {"hop_size": 160}, get_model_sr=lambda: pr.EXPECTED_RATE)
-        ),
-    )
+
+    def build(device: str) -> SimpleNamespace:
+        built.append(device)
+        return SimpleNamespace(get_mel_config=lambda: {"hop_size": 160}, get_model_sr=lambda: pr.EXPECTED_RATE)
+
+    library = SimpleNamespace(__file__=str(package / "__init__.py"), spawn_bundled_infer_model=build)
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace())
     monkeypatch.setitem(sys.modules, "torchfcpe", library)
     companion = {"id": "torchfcpe==0/torchfcpe/w.pt", "identity": hashlib.sha256(b"other").hexdigest()}

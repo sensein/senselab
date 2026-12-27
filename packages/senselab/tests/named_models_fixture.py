@@ -48,7 +48,7 @@ def named_models(source: str) -> set[str]:
     """
     tree = ast.parse(source)
     ignored = _documentation(tree)
-    found = {n.value for n in _strings(tree) if id(n) not in ignored and PINNED.search(n.value)}
+    found = {str(n.value) for n in _strings(tree) if id(n) not in ignored and PINNED.search(str(n.value))}
     given = {
         target.id: node.value.value
         for node in ast.walk(tree)

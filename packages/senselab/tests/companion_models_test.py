@@ -134,7 +134,8 @@ def test_a_plan_names_the_companions_its_params_need() -> None:
     timed = sl.audio.SpeechToText(str(qwen.ref), timestamps="word").call(_audio(1))
     untimed = sl.audio.SpeechToText(str(qwen.ref), timestamps="none").call(_audio(1))
     assert names(timed) == {qwen.id, aligner} and names(untimed) == {qwen.id}
-    asked, silent = (names(sl.audio.TurnTaking(**given).call(_audio(2))) for given in ({}, {"backchannel": False}))
+    asked = names(sl.audio.TurnTaking().call(_audio(2)))
+    silent = names(sl.audio.TurnTaking(backchannel=False).call(_audio(2)))
     assert "maai-kyoto/vap_bc_en" in asked and asked == silent
     voice = sl.plan(sl.audio.VoiceFeatures().call(_audio(1))).model_refs()
     assert [(m.role, m.backend, m.ref.source) for m in voice] == [("pitch", "praat", "package")]

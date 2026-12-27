@@ -641,7 +641,7 @@ class Plan:
         found = []
         for node in self.graph.nodes:
             placed, own = self.placement.nodes[node.id], self.logical.models[node.id]
-            refs = {} if own is None else {None: own.ref}
+            refs: dict[str | None, ModelRef] = {} if own is None else {None: own.ref}
             refs |= {role: ModelRef.parse(text) for role, text in (placed.companions or {}).items()}
             found += [PlannedModel(ref, node.id, node.task, placed.backend, role) for role, ref in refs.items()]
         return tuple(found)
