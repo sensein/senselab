@@ -161,3 +161,8 @@ be a future enhancement. the voice dataset is bids-like."
   first release a fault is judged by how likely it is in the driving use cases and whether it is silent. Common: fixed.
   Rare and silent: the smallest check that refuses or warns and says what to do; the rest is an issue after the release.
   Rare and visible: an issue. #1035 becomes a refusal; #1029, #1033 and #1034 are parked.
+- On licenses (#758): "it depends on the user. so add unknown to the refuse alongside non-commercial, and let the user
+  override it. senselab can still wrap and distribute them for now."
+- On the public roadmap (#787): "you should always do that so some other agent can take over". So the roadmap and its
+  handover comment (State, Next steps, Open questions, Links) are updated after each merge, without asking.
+- On #989, usage reports in 1.x off by default: "yes" to the merge into `alpha`. Merged on this day.
