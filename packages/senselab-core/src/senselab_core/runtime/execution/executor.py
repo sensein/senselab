@@ -638,8 +638,8 @@ def _item(items: tuple[V, ...], index: int, default: V) -> V:
     return items[index] if index < len(items) else default
 
 
-_LATEST = re.compile(r"; the latest, at \w+: (\w+): (.*)", re.DOTALL)
-"""Where the pool's reason for holding a residency names the type and message of the latest error."""
+_LATEST = re.compile(r"; the latest, at (\w+): (\w+): (.*)", re.DOTALL)
+"""Where the pool's reason for holding a residency names the phase, type and message of the latest error."""
 
 
 class QueueHeld(RuntimeError, Refused):
@@ -656,10 +656,16 @@ class QueueHeld(RuntimeError, Refused):
         self.resource_class, self.jobs, self.reason = resource_class, jobs, reason
 
     @property
+    def of_call(self) -> bool:
+        """Whether the latest error was of a call, whose jobs may be the cause, and not of a load or a start."""
+        latest = _LATEST.search(self.reason)
+        return latest is not None and latest[1] == "call"
+
+    @property
     def cause(self) -> FaultRecord:
         """The latest error that made the pool hold the jobs, as its reason names it, else the reason."""
         latest = _LATEST.search(self.reason)
-        kind, message = latest.groups() if latest else (type(self).__name__, self.reason)
+        kind, message = latest.groups()[1:] if latest else (type(self).__name__, self.reason)
         return FaultRecord.gap_of(kind, message)
 
 

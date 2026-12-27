@@ -95,7 +95,7 @@ from senselab_core.vendor.pydra.workers.pool.faults import FaultBudgets
 from senselab_core.vendor.pydra.workers.pool.faults import FaultRecord as PoolFault
 from senselab_core.vendor.pydra.workers.pool.faults import attach as pool_attach
 from senselab_core.vendor.pydra.workers.pool.fit import MeasuredFit
-from senselab_core.vendor.pydra.workers.pool.pool import WarmPool, release_hold
+from senselab_core.vendor.pydra.workers.pool.pool import WarmPool
 from senselab_core.vendor.pydra.workers.pool.pool import _queue_class as queue_class
 from senselab_core.vendor.pydra.workers.pool.settings import PoolSettings
 from senselab_core.vendor.pydra.workers.pool.storage import HEADER as POOL_HEADER
@@ -594,27 +594,22 @@ def calibration_root(profile: ExecutionProfile) -> Path | None:
     return None
 
 
-def _queues(pool: Path, classes: Iterable[str]) -> dict[str, Path]:
-    """Return the directory of each queue of `classes` in the pool at `pool`, by the queue's name.
+def claim_leases(pool: Path, classes: Iterable[str]) -> list[Path]:
+    """Return the claim leases of the tickets on the queues of `classes` in the pool at `pool`.
 
     The paths are pydra's documented pool layout (worker-protocol reference): `queues/<label>/name` holds the queue's
-    name, `<class>` or `<class>#<residency digest>`.
+    name, `<class>` or `<class>#<residency digest>`, and `queues/<label>/claims/<ticket digest>.lease/` each claim.
     """
     wanted = set(classes)
-    found: dict[str, Path] = {}
+    found: list[Path] = []
     for queue in sorted((pool / "queues").glob("*/name")):
         try:
             name = queue.read_text(encoding="utf-8").strip()
         except OSError:
             continue
         if name.split("#", 1)[0] in wanted:
-            found[name] = queue.parent
+            found += sorted((queue.parent / "claims").glob("*.lease"))
     return found
-
-
-def claim_leases(pool: Path, classes: Iterable[str]) -> list[Path]:
-    """Return the claim leases of the tickets on the queues of `classes`: `claims/<ticket digest>.lease/` of each."""
-    return [lease for queue in _queues(pool, classes).values() for lease in sorted((queue / "claims").glob("*.lease"))]
 
 
 class PoolSession:
@@ -694,15 +689,6 @@ class PoolSession:
         assert self.pool.epoch is not None
         return int(self.pool.epoch)
 
-    def release_holds(self, classes: Iterable[str]) -> None:
-        """Lift what the pool holds of `classes`: a class whose workers did not start, a model whose calls broke."""
-        wanted = set(classes)
-        for name in sorted(wanted):
-            self.pool.release_hold(name)
-        for queue in _queues(self.pool.root, wanted):
-            release_hold(self.pool.root, queue)
-        self.pool._drop_lifted_holds()  # else a job sent before the pool's next look is held again
-
     def working(self, classes: Iterable[str]) -> bool:
         """Whether the pool is at work for `classes` since this was last asked.
 
@@ -758,7 +744,7 @@ class PoolSession:
         self.close()
 
 
-_DEFAULTS: dict[tuple[str, str, str], PoolSession] = {}
+_DEFAULTS: dict[tuple[str, str, str, str], PoolSession] = {}
 _RETIRED: list[PoolSession] = []
 """Default sessions a key change replaced while runs were live on them; each is closed when its last run ends."""
 _LIVE: dict[int, int] = {}
@@ -782,19 +768,29 @@ os.register_at_fork(after_in_child=_forget_defaults)
 
 
 def default_session(
-    profile: ExecutionProfile, store: Path, placements: Mapping[str, ClassPlacement] | None = None
+    profile: ExecutionProfile,
+    store: Path,
+    placements: Mapping[str, ClassPlacement] | None = None,
+    run_root: Path | None = None,
 ) -> PoolSession:
     """Return this process's default session for `profile` over `store`, its classes placed by `placements`.
 
     It counts one more live run on it; the run hands it back with `release_default`. Its root is a directory of its own
-    under `<cache root>/2x/pools`, and its runs' directories are under the cache root; it is closed at exit by the
-    process that opened it, and a forked child opens its own. Every run started without a session, and every call, uses
-    it, so a model stays resident from one to the next for the profile's idle window. A process holds one current
-    session: a run of another profile, store or worker classes retires it (no new run goes to it), and a retired session
-    is closed once its last live run ends. Callers that ask at once for a key with no session wait for the one that
-    opens it.
+    under `<cache root>/2x/pools`, and its runs' directories are under `run_root`, by default the cache root; it is
+    closed at exit by the process that opened it, and a forked child opens its own. Every run started without a session,
+    and every call, uses it, so a model stays resident from one to the next for the profile's idle window. A process
+    holds one current session: a run of another profile, store, run root or worker classes retires it (no new run goes
+    to it), as does a run that ends held (`QueueHeld`), so that the next run is a fresh attempt. A retired session is
+    closed once its last live run ends. Callers that ask at once for a key with no session wait for the one that opens
+    it.
     """
-    key = (profile.canonical_digest(), str(Path(store).absolute()), repr(worker_classes(profile, placements)))
+    runs = Path(run_root).absolute() if run_root is not None else cache_root()
+    key = (
+        profile.canonical_digest(),
+        str(Path(store).absolute()),
+        str(runs),
+        repr(worker_classes(profile, placements)),
+    )
     idle: list[PoolSession] = []
     try:
         with _DEFAULTS_LOCK:
@@ -804,7 +800,7 @@ def default_session(
                     (_RETIRED if _LIVE.get(id(held), 0) else idle).append(held)
                 _DEFAULTS.clear()
                 root = cache_root() / POOLS_DIR / f"{os.getpid()}-{secrets.token_hex(4)}"
-                found = PoolSession(profile, root, Path(store), placements=placements, run_root=cache_root())
+                found = PoolSession(profile, root, Path(store), placements=placements, run_root=runs)
                 if not _OPENER:
                     atexit.unregister(close_default_sessions)
                     atexit.register(close_default_sessions)
@@ -817,9 +813,15 @@ def default_session(
     return found
 
 
-def release_default(found: PoolSession) -> None:
-    """Hand back one live run of the default session `found`; a retired session is closed when its last run ends."""
+def release_default(found: PoolSession, *, held: bool = False) -> None:
+    """Hand back one live run of the default session `found`; a retired session is closed when its last run ends.
+
+    With `held`, its pool held jobs of the run: the session is retired, for a hold ends with its pool.
+    """
     with _DEFAULTS_LOCK:
+        if held and found in _DEFAULTS.values():
+            _DEFAULTS.clear()
+            _RETIRED.append(found)
         left = _LIVE.get(id(found), 0) - 1
         if left > 0:
             _LIVE[id(found)] = left

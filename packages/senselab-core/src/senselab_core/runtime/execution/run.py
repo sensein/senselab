@@ -43,7 +43,7 @@ from senselab_core.runtime.execution.events import (
     scan_events,
     status_from,
 )
-from senselab_core.runtime.execution.executor import EntryAddress, RunCancelled
+from senselab_core.runtime.execution.executor import EntryAddress, QueueHeld, RunCancelled
 from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
 from senselab_core.runtime.execution.results import ResultSet, read_results
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
@@ -399,7 +399,7 @@ class Run:
     A run `start` made runs in a background thread; one opened over a directory (`Run(run_dir)`) reads what is on
     disk, written by any process. `store` is the root of the result store the results are read from, by default the
     one the manifest names. `epoch` is the coordinator epoch of the pool the attempt `start` made runs on, None for a
-    run opened over a directory.
+    run opened over a directory, as is `attempt`, the id of that attempt.
     """
 
     def __init__(
@@ -422,6 +422,7 @@ class Run:
         self._pool = self._profile.pool
         self._thread: threading.Thread | None = None
         self.epoch: int | None = None
+        self.attempt: str | None = None
         self._ended = threading.Event()
         self._cancel = threading.Event()
         self._error: BaseException | None = None
@@ -446,9 +447,9 @@ class Run:
             raise RunPrivate(self.run_dir) from err
         return found if isinstance(found, dict) else {}
 
-    def events(self) -> list[Event]:
-        """Return the run's events, from every writer, in order."""
-        return read_events(self.run_dir)
+    def events(self, *, own: bool = False) -> list[Event]:
+        """Return the run's events, from every writer, in order; with `own` those of the attempt started here alone."""
+        return [e for e in read_events(self.run_dir) if not own or e.attempt == self.attempt]
 
     def status(self) -> RunStatus:
         """Return the status derived from the run's events, the lines refused and the holds of its pool (`pool_holds`).
@@ -522,6 +523,11 @@ class Run:
         if self._error is None:
             self._error = error
 
+    @property
+    def held(self) -> bool:
+        """Whether the run started here ended because its pool held its jobs (`QueueHeld`)."""
+        return isinstance(self._error, QueueHeld)
+
     def launch(self, thread: threading.Thread) -> None:
         """Start `thread`, the run's body, and hold it for `wait`."""
         self._thread = thread
@@ -536,17 +542,17 @@ class Run:
         """Stop releasing jobs: jobs the pool has not started are withdrawn; no other is sent."""
         self._cancel.set()
 
-    def results(self) -> ResultSet:
+    def results(self, *, own: bool = False) -> ResultSet:
         """Return what each record and each group gave, read from the result store as each is asked for.
 
         A graph output is read per record, per group of its node's key or once, as its node runs. The events are read
         now (`status`); a record or group whose job failed, was blocked or cancelled gives that, and an earlier
-        attempt's result is served only under the key the attempt gives its job.
+        attempt's result is served only under the key the attempt gives its job. With `own`, no other attempt's is.
 
         Raises:
             FileNotFoundError: the run has no `plan.json`.
         """
-        return read_results(self.plan, self.events(), self._read, self)
+        return read_results(self.plan, self.events(own=own), self._read, self)
 
     def store(self) -> Any:  # noqa: ANN401 - a PortableStore; pydra is imported only here
         """Return the result store the run's results are read from, opened once."""
@@ -822,6 +828,7 @@ def _session_for(
     profile: ExecutionProfile,
     store: Path,
     placements: Mapping[str, Any],
+    run_root: Path | None,
 ) -> Any:  # noqa: ANN401 - a PoolSession
     """Return `session`, refused if it places a class of `placements` otherwise; else the process's default session.
 
@@ -831,7 +838,7 @@ def _session_for(
     from senselab_core.runtime.execution.warm import default_session, worker_classes  # noqa: PLC0415 - needs pydra
 
     if session is None:
-        return default_session(profile, store, placements)
+        return default_session(profile, store, placements, run_root)
     wanted = {c.name: c for c in worker_classes(profile, placements)}
     if differ := sorted(c.name for c in session.classes if c.name in placements and wanted[c.name] != c):
         raise ValueError(
@@ -846,24 +853,27 @@ def _claimed(
     run_dir: Path,
     store: Path,
     opened: Any,  # noqa: ANN401 - a PoolSession
-    hand_back: Callable[[], None],
+    hand_back: Callable[[bool], None],
 ) -> tuple[str, int]:
     """Claim the run's attempt on `opened` (`prepare`); on a refusal, `hand_back` is called."""
     try:
         claimed = prepare(placed, run_dir, store, opened.pool.root)
     except BaseException:
-        hand_back()
+        hand_back(False)
         raise
     return claimed
 
 
-def _hand_back(default: Any) -> Callable[[], None]:  # noqa: ANN401 - a PoolSession
-    """Return what ends a run's use of `default`, a default session (`release_default`); nothing for a caller's."""
+def _hand_back(default: Any) -> Callable[[bool], None]:  # noqa: ANN401 - a PoolSession
+    """Return what ends a run's use of `default`, a default session (`release_default`); nothing for a caller's.
+
+    It is told whether the run ended held.
+    """
     if default is None:
-        return lambda: None
+        return lambda _: None
     from senselab_core.runtime.execution.warm import release_default  # noqa: PLC0415 - needs pydra
 
-    return lambda: release_default(default)
+    return lambda held: release_default(default, held=held)
 
 
 def start(
@@ -872,6 +882,7 @@ def start(
     *,
     store: Path | None = None,
     values: Mapping[InputIdentity, object] | None = None,
+    run_root: Path | None = None,
 ) -> Run:
     """Start `placed` on a warm pool in a background thread, as a new attempt, and return its `Run`.
 
@@ -880,14 +891,14 @@ def start(
     and closed at exit; its worker classes are placed by the plan's explicit values and the site's hook. A session given
     must have been opened with the same placement of each class the plan uses. `store` is the root of the result store
     the run's results go to and are read from: the session's, else the cache's (`results_root`); the run directory is
-    under the session's `run_root`, else the cache root (`run_dir_of`). The input values are bound (`bind_sources`)
+    under `run_root`: the session's, else the cache root (`run_dir_of`). The input values are bound (`bind_sources`)
     before anything is written: from their paths or JSON values, or from the values the plan holds in memory; `values`
     gives them already bound. The sources are merged into `inputs.json` under its lease (`record_sources`), also before
     anything else is written. The run claims its attempt (`prepare`); its thread then runs the plan.
 
     Raises:
         OtherProfile: the plan was placed under another profile than the session's or the packaged default's.
-        ValueError: `store` is not the session's store, or the session places a class of the plan otherwise.
+        ValueError: `store` or `run_root` is not the session's, or the session places a class of the plan otherwise.
         PlacementAnswerRefused: an explicit placement value or the site hook's answer is refused.
         InputChanged: an input changed since the plan was made.
         InputsUnavailable: an input held in memory is not held by `placed` (a plan read from disk).
@@ -901,22 +912,24 @@ def start(
     profile = placed.execution if placed.execution is not None else default
     if profile.identity_digest() != placed.placement.profile_digest:
         raise OtherProfile(placed.hash, "give the session to run on")
-    run_root = session.run_root if session is not None else None
-    run_dir = run_dir_of(placed.hash, run_root)
     if session is not None:
+        if run_root is not None and Path(run_root).absolute() != session.run_root:
+            raise ValueError(f"the session keeps its runs under {session.run_root}, not {run_root}")
         if store is not None and Path(store).absolute() != Path(session.store.path):
             raise ValueError(f"the session stores its results in {session.store.path}, not {store}")
-        store = Path(session.store.path)
+        run_root, store = session.run_root, Path(session.store.path)
+    run_dir = run_dir_of(placed.hash, run_root)
     store = Path(store) if store is not None else results_root()
     store.mkdir(parents=True, exist_ok=True)
     values = bind_sources(placed) if values is None else values
     request = functools.partial(placed.placement_request, values=values, store=store, root=run_root)
     placements, held = _placements(placed, request)
-    opened = _session_for(session, profile, store, placements)
+    opened = _session_for(session, profile, store, placements, run_root)
     hand_back = _hand_back(opened if session is None else None)
     attempt, ordinal = _claimed(placed, run_dir, store, opened, hand_back)
     runner = PydraRunner(profile=profile, work_dir=run_dir / PYDRA_DIR)
     run = Run(run_dir, store=store, profile=profile)
+    run.attempt = attempt
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
     log = EventLog(run_dir, attempt, ordinal)
@@ -937,7 +950,7 @@ def start(
         except Exception as err:  # noqa: BLE001 - held for `wait`
             run.fail(err)
         finally:
-            hand_back()
+            hand_back(run.held)
 
     run.launch(threading.Thread(target=body, name=f"senselab-run-{placed.hash[:8]}", daemon=True))
     return run
