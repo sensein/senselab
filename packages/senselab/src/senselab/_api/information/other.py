@@ -43,15 +43,23 @@ def _missed(starts: str, chance: str, made_up: str, first: str, later: str) -> s
 
 
 _GLIMMER = (
-    "The `glimmer` backend: in a trial on 24 short public videos only (17 to 29 seconds, one label each, some of them "
-    "from the train split), in windows of 14 seconds at 4 pictures a second, the same model on another engine put 36 "
-    "of 59 starts within a second, against 19 for the default backend, and 10 of its 65 answers were made up. It hears "
-    "no sound, took about ten times the GPU time (61 GPU seconds for a minute of video, against 6), and its answers "
-    "differ from run to run."
+    "The `glimmer` backend was tested on 24 short public videos only (17 to 29 seconds, one label each, some of them "
+    "from the train split), in windows of 14 seconds at 4 pictures a second. In four runs that differ only in `seed` "
+    "it put 32 to 39 of 59 starts within a second, against 19 for the default backend, and 12 to 19 of its 64 to 70 "
+    "answers were made up. A guess every four seconds without looking also gets 35 starts, but 64 of its 122 answers "
+    "are made up. It hears no sound, and takes about nine times the GPU time (54 GPU seconds for a minute of video, "
+    "against 6)."
+)
+_GLIMMER_RUNS = (
+    "The same video can give clearly different events with another `seed`: only 12 of the 24 videos got the same "
+    "answers in all four runs. 26 of the 59 starts were found in every run, 18 in some and 15 in none, and 9 of the 25 "
+    "places where an event was made up came back in every run. So a second run finds a few more events, but an event "
+    "that both runs give can still be made up."
 )
 _GLIMMER_NEEDS = (
-    "The `glimmer` backend needs an 80 GB GPU (its weights alone take about 60 GB) and an NVIDIA driver for CUDA 13 "
-    "(580 or later). It uses a development build of vLLM; if its environment can no longer be built, see issue 995."
+    "The `glimmer` backend took 75 GB of GPU memory, so it needs a card of 80 GB, and an NVIDIA driver for CUDA 13 "
+    "(580 or later; tested with 620 only). It uses a development build of vLLM; if its environment can no longer be "
+    "built, see [#995](https://github.com/sensein/senselab/issues/995)."
 )
 _GLIMMER_POLICY = (
     "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."
@@ -258,6 +266,7 @@ ABOUT: dict[str, About] = {
             _REDUCE,
             _DRIFT,
             _GLIMMER,
+            _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
             _GLIMMER_POLICY,
         ),
@@ -265,9 +274,10 @@ ABOUT: dict[str, About] = {
             "vllm": "Qwen3-Omni 30B in vLLM, in its own environment: the default. Choose it for a first look at many "
             "recordings, and for events that are heard.",
             "glimmer": "Experimental: Muse Glimmer 1.5 30B in a development build of vLLM, in its own environment. "
-            "Choose it when finding more of the events you can see is worth ten times the GPU time; the "
+            "Choose it when finding more of the events you can see is worth nine times the GPU time; the "
             "`sweep_events` pipeline gives it the trial's windows. It has a prompt of its own, in "
-            "`backend_params`: the task's `prompt` is not used.",
+            "`backend_params`, with the length of a reply (`request.max_reply_tokens`): the task's `prompt` and "
+            "`max_new_tokens` are not used.",
         },
     ),
     "text.classify": About(
@@ -592,13 +602,14 @@ PIPELINES: dict[str, PipelineAbout] = {
     ),
     "sweep_events": PipelineAbout(
         questions=("events-in-video",),
-        need=f"{_STATUS}find more of the events you can see than `localize_events` does, for about ten times the GPU "
+        need=f"{_STATUS}find more of the events you can see than `localize_events` does, for about nine times the GPU "
         "time.",
         steps="Cuts the video into windows of 14 s, asks Muse Glimmer 1.5 for the events in each, from 4 pictures a "
         "second and without the sound, and joins the answers on the video's timeline.",
         limits=(
             "The answers come from a language model: check them against human annotation before use.",
             _GLIMMER,
+            _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
             _GLIMMER_POLICY,
             "An event that crosses the edge of two windows can come back as two.",

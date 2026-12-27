@@ -7,7 +7,7 @@
 
 #### 🚀 Enhancement
 
-- `video.localize_events` (2.x) has a second, experimental backend, `glimmer` (Muse Glimmer 1.5 30B), and the `sweep_events` pipeline asks it window by window. On 24 short public videos it found 36 of 59 event starts within a second, against 19 for the default backend, for about ten times the GPU time. It hears no sound. The default backend and its results do not change ([#988](https://github.com/sensein/senselab/issues/988)).
+- `video.localize_events` (2.x) has a second, experimental backend, `glimmer` (Muse Glimmer 1.5 30B), and the `sweep_events` pipeline asks it window by window. On 24 short public videos it found 32 to 39 of 59 event starts within a second in four runs, against 19 for the default backend, for about nine times the GPU time. It hears no sound, and its answers differ from run to run. The default backend and its results do not change ([#988](https://github.com/sensein/senselab/issues/988)).
 
 #### 🐛 Bug Fix
 

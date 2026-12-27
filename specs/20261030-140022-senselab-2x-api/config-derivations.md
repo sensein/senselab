@@ -3327,6 +3327,24 @@ settings and code. Over all four seeds the mean is 30 to 42 of 59 starts, the me
 number of made-up answers at most 16, and at most 2 of 50 windows failed in each run. The spread has no limit; the page
 gives the lowest and the highest run. No further seeds follow.
 
+| seed | starts found | answers | precision | made up | windows failed | GPU s a minute of video |
+|---|---|---|---|---|---|---|
+| 2 | 39 | 70 | 56 % | 19 | 0 | 54 |
+| 3 | 36 | 68 | 53 % | 16 | 0 | 55 |
+
+Verdict: **met.** Over the four seeds the mean is 36.5 starts (32 to 39), precision 55 % (50 to 61) and 15.25 made-up
+answers (12 to 19), with no window failed. The made-up answers are close to their limit, and each run has more of them
+than the trial's 10. On the same videos an answer every 4 s without looking finds 35 starts with 122 answers, of which 64 are
+made up, so what the model adds is precision more than starts.
+
+**From run to run.** 26 of the 59 starts were found in all four runs, 10 in three, 4 in two, 4 in one and 15 in none. The
+made-up answers lie at 25 places (starts within 1 s): 9 came in all four runs, 3 in three, 3 in two and 10 in one. 12 of
+the 24 videos got the same number of answers with starts within 1 s in all runs.
+
+**Memory and the runtime.** The GPU held 75 GB of 80: 56 for the weights and 12 for the cache of tokens. The worker's host
+memory grew from 2.0 to 5.8 GB with 50 windows queued. `sweep_events` ran on one of the videos through the runtime on the
+same card: 213 s with the model's load, both windows answered.
+
 ### request
 
 - `long_side_px`, `reasoning_effort`, `temperature`, `top_p`, `top_k`, `seed`, `max_reply_tokens`: the trial's.
