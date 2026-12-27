@@ -34,8 +34,8 @@ transcript = sl.audio.speech_to_text(audio, language="en").outputs["transcript"]
 
 ## Many recordings
 
-`sl.Dataset.files` takes the sound files of a folder at all levels, and a pipeline runs over them. It mixes each recording to mono and resamples it
-to 16 kHz before `audio.diarize`, so stereo and 44.1 kHz files work:
+`sl.Dataset.files` takes the sound files of a folder at all levels, and a pipeline runs over them. It mixes each
+recording to mono and resamples it to 16 kHz before `audio.diarize`, so stereo and 44.1 kHz files work:
 
 ```python
 import senselab as sl
