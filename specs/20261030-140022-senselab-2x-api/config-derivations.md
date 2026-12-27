@@ -356,12 +356,14 @@ Read from the sources of the locked versions (2026-12-27). Each value is one the
 
 | Variable | Read by | Where | What it stops |
 |---|---|---|---|
-| `HF_HUB_DISABLE_TELEMETRY` | `huggingface-hub` 0.23.5 to 2.8.0 | `constants.py` | usage calls; torch's version and the agent's name in the user agent; from 1.33.0 the daily request for `/api/agent-harnesses` (`utils/_detect_agent.py`), also made when the wanted file is cached |
+| `HF_HUB_DISABLE_TELEMETRY` | `huggingface-hub` 0.23.5 to 2.8.0 | `constants.py` | usage calls; what `huggingface_hub` adds of torch and the agent to the user agent (`transformers` still gives torch's version and a random id of the process, read from a request); from 1.33.0 the daily request for `/api/agent-harnesses` (`utils/_detect_agent.py`), also made when the wanted file is cached |
 | `HF_HUB_DISABLE_TELEMETRY` | `hf-xet` 1.7.0, 1.8.2 | `xet_runtime/src/utils/configuration_utils.rs` | a summary of each transfer to `/v1/telemetry`; 1.6.0 has no such code |
 | `DO_NOT_TRACK` | the same two, and `vllm` 0.31.0 and 0.32.0 | as above; `vllm/envs.py` | the same reports, should a library stop reading its own variable; vLLM takes only `1` |
 | `VLLM_NO_USAGE_STATS` | `vllm` 0.31.0, 0.32.0 | `vllm/envs.py`, `vllm/usage/usage_lib.py` | a report of the hardware and the engine's settings to `stats.vllm.ai` at the start, then one every 10 minutes; takes only `1` |
 | `PYANNOTE_METRICS_ENABLED` | `pyannote.audio` 4.0.7 | `telemetry/metrics.py:156` | the spans below; on by default (`telemetry/config.yaml`). 3.3.0 has none |
 | `OTEL_SDK_DISABLED` | `opentelemetry-sdk` 1.45.0 to 1.46.2 | `opentelemetry/sdk` | everything sent through OpenTelemetry, in six of the environments; for pyannote see below |
+| `WANDB_ERROR_REPORTING` | `wandb` 0.30.0, in the `nemo` environment | `wandb/env.py:168` | reports of its own errors; on by default |
+| `NO_ET` | `etelemetry` 0.3.1 | `client.py:65` | pydra's question whether a newer version exists; any value stops it |
 | `DISABLE_SAFETENSORS_CONVERSION` | `transformers` 4.57.6 to 5.27.1 | `modeling_utils.py` | the requests below; 4.57.6 takes only `true` |
 
 - **pyannote 4.0.7** sends spans to `https://otel.pyannote.ai/v1/traces`. Each holds its version and a random id of the
@@ -371,7 +373,8 @@ Read from the sources of the locked versions (2026-12-27). Each value is one the
   offline: `HF_HUB_OFFLINE` does not stop it. `PYANNOTE_METRICS_ENABLED=false` stops these spans. In 4.0.4,
   which 1.x locks, it does not stop the exporter, whose thread starts at import and sends OpenTelemetry's figures about itself to the
   same host about every 60 s (a traffic capture, #989); 4.0.7 has no such exporter. `OTEL_SDK_DISABLED=true` before the import
-  stops both, so an older or later release cannot bring it back. Measured on 4.0.7 on ORCD (job 34774522), idle for 130 s after the import: no
+  stops both. Measured on 4.0.4 on ORCD (job 34781078), idle for 130 s with `PYANNOTE_METRICS_ENABLED=false`: a lookup of
+  `otel.pyannote.ai`, and none with `OTEL_SDK_DISABLED=true` as well. So `HOLD_S` is long enough to see this timer. Measured on 4.0.7 on ORCD (job 34774522), idle for 130 s after the import: no
   contact, whatever the variables; after `track_model_init`, `otel.pyannote.ai`, and none with either variable. A worker has no OpenTelemetry of a user's to keep.
 - **transformers**, loading weights by name from a repository with a `.bin` file and no safetensors, online, starts a thread
   that asks the Hub about the model and posts its name, whether it is private, and the token `from_pretrained` was given
@@ -386,6 +389,9 @@ Read from the sources of the locked versions (2026-12-27). Each value is one the
   (`revision.hub_commit`), is made with the hub client's session but not through `HfApi`, whose headers cost the request
   for the list of agents. No parameter of `HfApi` avoids that.
 - `ultralytics`, which reports to Google Analytics and has no variable for that alone, is in no lock of 2.x (1.x uses it).
+- pydra's version check is on by default in `Submitter`. Every `Submitter` senselab makes passes `telemetry=False`, also in the user's
+  process. The two that do not are in the vendored copy: a pydra task called directly (`compose/base/task.py:256`), which no code of
+  senselab does, and `worker_job` (`workers/pool/codec.py:245`), which nothing calls. `NO_ET` covers both in a worker.
 - Not found to report: `gradio` (reports from its web apps, which only `qwen-asr`'s demo imports), `sentry-sdk` (started only by the
   FastAPI command line), NeMo's OneLogger (a training callback), OpenTelemetry (needs an endpoint). These were searched for
   known names of such settings and services in the 514 locked wheels that could be read. torch, TensorFlow, `opencv-contrib-python`,
@@ -2483,8 +2489,12 @@ name can be read from the query; a lookup answered by a daemon (`nscd`) would no
   (`launch_test.py`). What a library sends only after an answer does not show in the online run. A backend that cannot go on without
   the Hub may stop there, once it has tried: a vLLM server does, before it would report. The offline run, in which the server
   answers a request, is the one that covers it: `VLLM_NO_USAGE_STATS` is read whether or not the Hub is offline.
-- A content fault is an answer. The contract's transcript has more characters than `mms` has frames for its span, which it finds
-  after running its model.
+- Only an output is an answer. A worker files a ValueError of any library as a fault of the item, also one from an engine that never
+  started, so a refusal may not count. With speech, the contract's transcript lasts as long as its audio; over 0.1 s, `mms` has
+  fewer frames than the text has characters.
+- A socket connected to port 53 must be seen to send a query, or the run has a contact of its own kind (`UNREAD_LOOKUP`). `write` is not
+  traced: it would record every file and log a process writes.
+- A backend with a server gets `OPT_OUTS` in the test's own process, which holds its client as a pool worker does. `launch` gives them to all others.
 - The computer's own name is in the hosts file of the namespace: a vLLM server looks it up, and it is no contact.
 - MediaPipe 1.1.1, whose compiled client reports when a landmarker closes, was run this way once on ORCD (job 34766309): it looked up
   `play.googleapis.com`. 0.10.33 reached for nothing. It is not a kept test, since it needs an environment of its own.

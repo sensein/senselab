@@ -11,21 +11,40 @@ needs. Your recordings and results stay on the computers you run it on.
 | The files of a model | The Hugging Face Hub, or the site the model's page names | The first time the model is used |
 | The commit of a model you named by branch or tag | The Hugging Face Hub | Once per run, when it is not in your cache |
 
+**What these sites see** besides your network address and what you download. This was read from the requests themselves
+(uv 0.11, pixi 0.49, huggingface_hub 2.4); other versions may differ.
+
+| Program | Sites | What it says about you and your computer |
+|---|---|---|
+| uv | PyPI, the PyTorch index, GitHub | Its version and the command; the version of Python; the name and version of the operating system and its kernel; on Linux, the C library; the type of processor; whether it runs in a continuous integration service. It has fields for the versions of OpenSSL, setuptools and Rust, which were empty |
+| pixi | conda-forge | Its version |
+| huggingface_hub, transformers | The Hugging Face Hub | The versions of both, of Python and of PyTorch; a random number for each request, and one for each process; your token, if you have set one, so the Hub knows your account |
+
+**The name of a model reaches the Hub, also when the model is private.** If a name must stay secret, do not load that
+model from the Hub.
+
 Some backends also ask the Hub whether a file they already have is complete. With `network: offline` in the
 [execution profile](concepts.html), nothing is downloaded, and a call that needs a download fails.
 
 ## How reports are turned off
 
 Some libraries senselab uses report how they are used unless told not to. senselab turns off every usage report we
-know of, in each process it starts, on your computer or on a cluster, online or offline.
+know of, in each process it starts to run a model, on your computer or on a cluster, online or offline.
 **These settings always win:** if you set one of the variables below to another value, senselab's value is used.
 
 | Library | What it would send | Variable |
 |---|---|---|
 | Hugging Face Hub client and its downloader | Library versions, the name of an AI agent running it, speed of downloads | `HF_HUB_DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1` |
 | vLLM | The computer's hardware, the model's type and some settings, then a sign every 10 minutes that it runs | `VLLM_NO_USAGE_STATS=1` |
-| pyannote.audio 4 | The length of each recording, the numbers of speakers asked for, the pipeline's name | `PYANNOTE_METRICS_ENABLED=false`, `OTEL_SDK_DISABLED=true` |
+| pyannote.audio 4 | The length of each recording, the numbers of speakers asked for, the pipeline's name | `PYANNOTE_METRICS_ENABLED=false` |
+| wandb, which NeMo brings | Its own errors | `WANDB_ERROR_REPORTING=false` |
+| pydra | A question to its makers' server whether a newer version exists, with its own version | `NO_ET=1` |
+| Libraries that use OpenTelemetry | Figures about their own work | `OTEL_SDK_DISABLED=true` |
 | transformers | The name of a model that has no `safetensors` file, to a service that converts it | `DISABLE_SAFETENSORS_CONVERSION=true` |
+
+`OTEL_SDK_DISABLED` also turns off OpenTelemetry tracing of your own inside the workers, not in your own Python process.
+
+In that process senselab runs no model and sets none of these. It never asks pydra to look for a newer version.
 
 MediaPipe has no such setting, so senselab uses a release from before its reports were added.
 
@@ -34,16 +53,19 @@ That includes the name of a model, which may matter if you used a private one.
 
 ## How this is checked
 
-Each backend, at the versions senselab installs, was run on a computer cut off from the network while every attempt to
-reach another computer was recorded. Offline, it was watched for 130 seconds after its answer and tried none; online,
-it tried only the Hub. The check runs on a cluster, not on every change.
+A check runs each backend, at the versions senselab installs, on a computer cut off from the network, and records every
+attempt to reach another computer. Offline, a backend must answer and then stay loaded for 130 seconds, and try none.
+Online, it may try only the Hub. The check runs on a cluster when we start it, not on every change.
+
+It covers one short item for each backend, with its default settings and the first of its models. It does not cover what
+runs only on request, such as the aligner that Qwen's speech recognition loads for the times of words.
 
 ## Limits
 
 - This is a check of the libraries as they are now. senselab does not block the network, so a worker could reach it.
 - A report first sent more than 130 seconds after a backend's answer would not show in the check.
+- The online check ends with the answer; it does not wait the 130 seconds.
 - A report that a library sends only after another request succeeds would not show in the online check, because no
-  request succeeds there; some backends stop at that request. For this we rely on the offline check and on reading the libraries' code.
-- The sites you download from see your network address, what you download, and the version of the program that asks.
-  With a token set, the Hub knows your account.
+  request succeeds there. The backends that start a vLLM server stop at that request. For this we rely on the offline check and on reading
+  the libraries' code.
 - Code of your own, and other libraries you use in the same Python, are not covered.

@@ -32,6 +32,8 @@ OPT_OUTS = {
     "VLLM_NO_USAGE_STATS": "1",
     "PYANNOTE_METRICS_ENABLED": "false",
     "OTEL_SDK_DISABLED": "true",
+    "WANDB_ERROR_REPORTING": "false",
+    "NO_ET": "1",
     "DISABLE_SAFETENSORS_CONVERSION": "true",
 }
 """Set on every launch and every pool worker, over any other value: the usage reports of the libraries, turned off."""

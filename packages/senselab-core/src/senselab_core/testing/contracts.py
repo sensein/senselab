@@ -222,14 +222,14 @@ def _probe_text(item: str) -> str:
     return f"{item}: call Ada Lovelace on 555 0100"
 
 
-def _transcript(item: str, port: str) -> dict[str, Any]:
-    """Return the wire form of a one-segment transcript of timed words that fill the contract audio.
+def _transcript(item: str, port: str, frames: int = AUDIO_FRAMES) -> dict[str, Any]:
+    """Return the wire form of a one-segment transcript of timed words that fill `frames` of audio.
 
     On port `TRANSCRIPT_PORT` its text is the one `_text_spans` are over; on another its last word is set by the port.
     """
     text = _probe_text(item) if port == TRANSCRIPT_PORT else f"{_probe_text(item)} {_digits(item, port) % 7}"
     words = text.split()
-    total = AUDIO_FRAMES * NS_PER_S // AUDIO_RATE
+    total = frames * NS_PER_S // AUDIO_RATE
     each = total // len(words)
     clock = "contract-clock"
     nodes = tuple(
@@ -544,8 +544,11 @@ def _batch_items(
     assert not missing, f"input port types {missing} of {task.name!r} have no contract input; add them to WIRE_INPUTS"
 
     def value(i: int, port: str, kind: str) -> object:
+        frames = 0 if speech is None else speech.size * (1 + i % LENGTH_CYCLE) // LENGTH_CYCLE
         if kind == "Audio" and speech is not None:
-            return _audio_of(speech[: speech.size * (1 + i % LENGTH_CYCLE) // LENGTH_CYCLE])
+            return _audio_of(speech[:frames])
+        if kind == "Transcript" and speech is not None and "Audio" in types.values():
+            return _transcript(f"i{i}", port, frames)
         if kind == "Audio":
             return _audio(f"i{i}", port, AUDIO_FRAMES * (1 + i % LENGTH_CYCLE))
         if kind == "Video" and min_frame_px is not None:

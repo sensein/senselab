@@ -123,6 +123,20 @@ def test_a_launch_numbers_the_cards_by_pci_bus_whatever_the_ambient_order(monkey
     assert other.variables["CUDA_DEVICE_ORDER"] == "PCI_BUS_ID" and other.digest == plain.digest
 
 
+def test_the_reports_turned_off_are_these() -> None:
+    """Each value is the one its library reads as off."""
+    assert OPT_OUTS == {
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        "DO_NOT_TRACK": "1",
+        "VLLM_NO_USAGE_STATS": "1",
+        "PYANNOTE_METRICS_ENABLED": "false",
+        "OTEL_SDK_DISABLED": "true",
+        "WANDB_ERROR_REPORTING": "false",
+        "NO_ET": "1",
+        "DISABLE_SAFETENSORS_CONVERSION": "true",
+    }
+
+
 @pytest.mark.parametrize("name", sorted(OPT_OUTS))
 def test_every_launch_turns_usage_reports_off_whatever_the_user_set(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """An ambient value does not reach the process, a declared one is refused, and the digest is as without them."""
