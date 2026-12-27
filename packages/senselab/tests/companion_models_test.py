@@ -37,6 +37,8 @@ def _sources() -> dict[str, Path]:
         'raise ValueError("see https://example.org/w.pt for the file")',
         'get("hf.co/o/w.pt")',
         'snapshot_download("o/hidden")',
+        'torch.hub.load("o/hidden", "vad")',
+        'timm.create_model("vit_base", pretrained=True)',
         'hub.snapshot_download(repo_id="o/hidden")',
         'AutoModel.from_pretrained(path, revision="main")',
         'REPO = "o/hidden"\nAutoModel.from_pretrained(REPO)',
