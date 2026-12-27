@@ -6,18 +6,16 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-import numpy
 import pytest
-import soundfile
 from senselab._api.packaged import PACKAGED
-from senselab.signal.tasks.resample import resample_array
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.wire import WIRE_FORMATS
 from senselab_core.runtime.compare import COMPARISONS
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.contracts import AUDIO_RATE, batch_invariance_cases, probed_sizes, started_by
+from senselab_core.testing.contracts import batch_invariance_cases, probed_sizes, started_by
 from senselab_core.testing.values import samples_of
 from senselab_core.testing.workers import RealWorkers
+from speech_fixture import speech
 
 TIER_BUDGETS = json.loads((Path(__file__).parent / "data" / "tier_budgets.json").read_text())["tiers"]
 """Each test tier's budget and its derivation."""
@@ -41,17 +39,6 @@ CASES = [
     )
 ]
 """The generated case names in backend order, listed without starting a worker; a server backend's starts its server."""
-SPEECH = next(p for p in Path(__file__).resolve().parents if (p / "tutorial_audio_files").is_dir()) / (
-    "tutorial_audio_files/sample_speech.wav"
-)
-"""The repository's public speech fixture: one mono English utterance."""
-
-
-def _speech() -> numpy.ndarray:
-    """Return `SPEECH` as mono samples at the contract rate."""
-    samples, rate = soundfile.read(SPEECH, dtype="float32", always_2d=True)
-    resampled: numpy.ndarray = resample_array(samples.mean(axis=1)[None, :], int(rate), AUDIO_RATE)[0]
-    return resampled.astype(numpy.float32)
 
 
 @pytest.mark.env
@@ -61,7 +48,7 @@ def _speech() -> numpy.ndarray:
 def test_batch_invariant(name: str, real_worker: RealWorkers, site_profile: Callable[..., ExecutionProfile]) -> None:
     """The backend's outputs on speech at each size pydra probes under the site profile equal its outputs alone."""
     sizes = probed_sizes(site_profile())
-    cases = batch_invariance_cases(REGISTRY, sizes=sizes, start=started_by(real_worker), speech=_speech())
+    cases = batch_invariance_cases(REGISTRY, sizes=sizes, start=started_by(real_worker), speech=speech())
     dict(cases)[name]()
 
 

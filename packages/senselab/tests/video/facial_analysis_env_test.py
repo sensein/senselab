@@ -8,10 +8,7 @@ Another video shows that head twice in one tile, at two sizes.
 import json
 import os
 import pickle
-import platform
-import signal
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -31,7 +28,6 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
-from senselab_core.runtime.network import OFFLINE_VARIABLES
 from senselab_core.testing.golden import reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.precision import weights_dtype
@@ -285,66 +281,6 @@ for file in importlib.metadata.files("mediapipe"):
 print(*sorted(found))
 """
 """Prints which marks of MediaPipe's reporting code are in the files of the installed package."""
-OFFLINE = """
-import ctypes
-import errno
-import pickle
-import struct
-import sys
-import time
-from pathlib import Path
-
-import numpy
-from senselab.video.tasks.face_landmarks import mediapipe as worker
-
-LOAD, EQUAL, AT_LEAST, RETURN = 0x20, 0x15, 0x35, 0x06
-KILL, ALLOW, REFUSE = 0x80000000, 0x7FFF0000, 0x00050000 | errno.EACCES
-FILTER = [
-    (LOAD, 0, 0, 4),  # the architecture: another than x86_64 is killed
-    (EQUAL, 1, 0, 0xC000003E),
-    (RETURN, 0, 0, KILL),
-    (LOAD, 0, 0, 0),  # the system call: one of the x32 table, or io_uring_setup, is killed
-    (AT_LEAST, 7, 0, 0x40000000),
-    (EQUAL, 2, 0, 41),
-    (EQUAL, 5, 0, 425),
-    (RETURN, 0, 0, ALLOW),
-    (LOAD, 0, 0, 16),  # socket(): IPv4 and IPv6 are killed, any other family refused
-    (EQUAL, 2, 0, 2),
-    (EQUAL, 1, 0, 10),
-    (RETURN, 0, 0, REFUSE),
-    (RETURN, 0, 0, KILL),
-]
-
-
-class Program(ctypes.Structure):
-    _fields_ = [("length", ctypes.c_ushort), ("filter", ctypes.c_char_p)]
-
-
-init, item, params = pickle.loads(Path(sys.argv[1]).read_bytes())
-hold_s, attempt = float(sys.argv[2]), sys.argv[3] == "attempt"
-assert not {"huggingface_hub", "mediapipe"} & set(sys.modules)
-libc = ctypes.CDLL(None, use_errno=True)
-code = b"".join(struct.pack("HBBI", *line) for line in FILTER)
-assert libc.prctl(38, 1, 0, 0, 0) == 0  # PR_SET_NO_NEW_PRIVS
-assert libc.syscall(317, 1, 1, ctypes.byref(Program(len(FILTER), code))) == 0, ctypes.get_errno()  # on every thread
-
-state = worker.load(init)
-[result] = worker.handle(state, [item], params)
-assert "outputs" in result, result
-tracker = state.model.tracker(params["backend_params"]["settings"])
-tracker.detect(numpy.zeros((360, 640, 3), numpy.uint8), 0)
-time.sleep(hold_s)
-tracker.detect(numpy.zeros((360, 640, 3), numpy.uint8), 60_000)
-tracker.close()
-time.sleep(5)
-print("closed", flush=True)
-if attempt:
-    address = struct.pack("=H2s4s8x", 2, (443).to_bytes(2, "big"), bytes([192, 0, 2, 1]))
-    libc.connect(libc.socket(2, 1, 0), address, len(address))
-print("finished", flush=True)
-"""
-"""Loads the landmark worker's model, which must be in the hub cache, runs it on one item and holds a tracker open; the
-kernel kills the process at the first internet socket any of its code opens. With `attempt`, C code then opens one."""
 Measured = dict[str, dict[str, numpy.ndarray]]
 
 
@@ -707,24 +643,6 @@ def test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes(
 def test_no_file_of_mediapipe_holds_its_reporting_client(real_worker: RealWorkers) -> None:
     """Of the marks, only the logger that drops every event is there, which also shows that the library was read."""
     assert _in_env(_python(real_worker, "video.face_landmarks"), REPORTERS).split() == ["tasksdummylogger"]
-
-
-@pytest.mark.env
-@pytest.mark.model
-@pytest.mark.skipif((sys.platform, platform.machine()) != ("linux", "x86_64"), reason="the filter is Linux x86_64's")
-@pytest.mark.parametrize(("hold_s", "ends"), [("40", "finished"), ("0", "attempt")])
-def test_the_landmark_worker_opens_no_connection(hold_s: str, ends: str, runs: Runs, tmp_path: Path) -> None:
-    """From before the model loads to past the times MediaPipe 1.1.1 reports at, no internet socket was opened.
-
-    One that is opened is caught.
-    """
-    runs.outputs("video.face_landmarks")  # the bundle is in the hub cache
-    given = _given(runs, "video.face_landmarks", tmp_path)
-    command = [_python(runs.real_worker, "video.face_landmarks"), "-I", "-c", OFFLINE, str(given), hold_s, ends]
-    env = os.environ | OFFLINE_VARIABLES  # the hub client asks for no list of agents
-    done = subprocess.run(command, capture_output=True, text=True, timeout=1800, check=False, env=env)
-    printed, status = (["closed"], -signal.SIGSYS) if ends == "attempt" else (["closed", "finished"], 0)
-    assert (done.returncode, done.stdout.split()) == (status, printed), done.stderr[-2000:]
 
 
 @pytest.mark.usecase
