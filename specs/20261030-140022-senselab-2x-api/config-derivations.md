@@ -3287,7 +3287,7 @@ The other tasks tried on sound: those that tell speakers apart, take or give an 
 
 ### params
 
-nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`.
+nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and need two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
 
 ### recordings
 
@@ -3303,4 +3303,4 @@ What a pipeline would most often give: words of a transcript, turns of a diariza
 
 ### ports
 
-Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. A key can name one backend of the task, as `signal.crop--pyav.spans`. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, events, and one result for each of several pieces of a recording.
+Where a type alone would give an input that makes no sense, such as speaker turns for a tool that reads sound scores. A key can name one backend of the task, as `signal.crop--pyav.spans`. Series are cut by plain windows and not by turns, so that these tools run where a diarizer finds nobody. `made`, the values of the contract tests, is for inputs that no tool gives: scored trials, events, turns with a measurement of each, a series in units that can be converted, several embeddings of one speaker, and one result for each of several pieces of a recording. A run of all tools on a CPU showed which of them refuse every recording for want of these. `signal.synchronize` is given one series twice, as a filtered one hardly correlates with it; it still refuses most recordings, since a voice is too periodic for one best lag.

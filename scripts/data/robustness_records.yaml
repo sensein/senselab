@@ -9,11 +9,13 @@ heartbeat_s: 30
 unstated_licenses: [LicenseRef-none-stated]
 # The tasks that may be given a recording marked `child`, as they neither tell speakers apart nor describe one. A tool is
 # kept from it when it, or one that makes an input of it, is of another task. Every task tried on sound is in one list.
-for_children: [audio.align, audio.classify, audio.enhance, audio.redact, audio.scene_quality, audio.speech_to_text, audio.voice_features, labels.membership, metrics.resample_error, metrics.wer, signal.activity, signal.changes, signal.channels, signal.crop, signal.detect_peaks, signal.envelope, signal.filter, signal.impute, signal.qc, signal.regularize, signal.resample, signal.rescale, signal.spans, signal.spectrum, signal.summarize, signal.synchronize, signal.windows, text.pii_spans]
-not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, audio.embedding_mean, audio.embeddings, audio.speaker_enrollment, audio.speaker_similarity, audio.turn_taking, audio.turn_taking_events, labels.entrainment, labels.floor_transfers, labels.overlaps, metrics.asr_agreement, metrics.der, metrics.interval_detection, signal.group_embeddings, signal.mask_by_label, text.dialogue_acts, text.disfluencies, text.turn_markers, text.turns]
+for_children: [audio.align, audio.classify, audio.enhance, audio.redact, audio.scene_quality, audio.speech_to_text, audio.voice_features, labels.membership, metrics.resample_error, metrics.wer, signal.activity, signal.changes, signal.channels, signal.crop, signal.detect_peaks, signal.envelope, signal.filter, signal.impute, signal.qc, signal.regularize, signal.resample, signal.spans, signal.spectrum, signal.summarize, signal.synchronize, signal.windows, text.pii_spans]
+not_for_children: [audio.backchannels, audio.diarize, audio.embedding_centre, audio.embeddings, audio.speaker_similarity, audio.turn_taking, audio.turn_taking_events, labels.floor_transfers, labels.overlaps, metrics.asr_agreement, metrics.der, metrics.interval_detection, signal.mask_by_label, text.dialogue_acts, text.disfluencies, text.turn_markers, text.turns]
 
-# The params of a backend that does not take those of its task's example.
+# The params of a backend, where those of its task's example do not fit it or the recordings.
 params:
+  signal.synchronize:
+    numpy: {window_s: 1.0, max_offset_s: 0.1}
   video.standardize:
     nvenc: {profile: transient}
 
@@ -76,7 +78,7 @@ types:
   Transcript: transcript
   Intervals: turns
   Embedding: embedding
-  list[Embedding]: embedding
+  list[Embedding]: made
   list[Intervals]: turns
   TextSpans: text_scores
   Events: made
@@ -93,13 +95,15 @@ ports:
   signal.crop--pyav.spans: video_windows
   signal.spectrum.spans: windows
   signal.spans.spans: windows
+  labels.entrainment.turns: made
+  signal.rescale.series: made
   signal.place.elements: made
   signal.place.spans: made
   signal.merge_windows.elements: made
   signal.merge_windows.windows: made
   signal.summarize.measures: measures
   signal.changes.measures: measures
-  signal.synchronize.other: filtered
+  signal.synchronize.other: recording
   signal.impute.gaps: gaps
   metrics.wer.hypothesis: other_transcript
   metrics.asr_agreement.secondary: other_transcript
