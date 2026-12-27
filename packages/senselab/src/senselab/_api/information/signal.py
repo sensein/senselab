@@ -219,7 +219,7 @@ ABOUT: dict[str, About] = {
                 "is the lowest cosine between two of its members.",
                 resolution="One row per embedding. In a call, in the order of your list. In a pipeline that groups "
                 "over records, in the order of the record ids sorted as text, `visit10` before `visit2`, and within a "
-                "recording in the order of its clips.",
+                "recording in the order of its clips. A row does not name its recording or time.",
             )
         },
         use="Finding which embeddings are like each other, such as those of one person, and which are in no group "
@@ -228,9 +228,10 @@ ABOUT: dict[str, About] = {
             "Set `band`, two similarities, for your model; no model has a packaged value yet. Take recordings of "
             "people you know and compute the similarities of pairs. Find the value that few pairs of one person are "
             "under, and the one that few pairs of two people are over. The smaller of the two is the first number of "
-            "`band`, whichever it is. If it is the one of one person, the two kinds overlap between the numbers, and what "
-            "falls there is `unsure`; with a wide overlap the model does not tell these people apart well. `band` is "
-            "applied to the mean similarity to a group, not to pairs, so check the groups on other recordings.",
+            "`band`, whichever it is. If it is the one of one person, the two kinds overlap between the numbers, and "
+            "what falls there is `unsure`; with a wide overlap the model does not tell these people apart well. "
+            "`band` is applied to the mean similarity to a group, not to pairs, so check the groups on other "
+            "recordings.",
             "A value is for one model. Centered embeddings and those of another model need their own.",
             "The task was tested on made-up vectors only. Nothing was measured on real voices or faces, of adults or "
             "of children.",
