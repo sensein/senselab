@@ -32,7 +32,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
-from senselab_core.kernel.results import Embedding, Intervals
+from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows, Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
@@ -165,10 +165,23 @@ INTERVALS = 2
 """How many rows the sample `Intervals` of a contract has."""
 
 
+ONE = Embedding(vector=[1.0, 0.0], space="sample")
+"""The sample embedding: every one is alike."""
+
+
+def _alike(rows: int) -> EmbeddingRows:
+    """Return `rows` rows of the sample embedding."""
+    return EmbeddingRows(vectors=numpy.array([ONE.vector] * rows), missing=(None,) * rows, space=ONE.space)
+
+
+def _grouped(embeddings: list[Embedded]) -> object:
+    """Return the groups of `embeddings`, as a run's JSON form holds them."""
+    return wire_form(group(embeddings, GroupEmbeddingsParams(band=(0.4, 0.6))))
+
+
 def _groups(count: int) -> object:
-    """Return the groups of `count` embeddings that are all alike, as a run's JSON form holds them."""
-    alike = [Embedding(vector=[1.0, 0.0], space="sample")] * count
-    return wire_form(group(alike, GroupEmbeddingsParams(band=(0.4, 0.6))))
+    """Return the groups of `count` sample embeddings."""
+    return _grouped([ONE] * count)
 
 
 SAMPLES = {
@@ -206,8 +219,12 @@ class _Called:
                     rate, channels = shape
                     self.outputs[port] = Audio.from_array(numpy.zeros((channels, int(rate)), numpy.float32), rate)
                 continue
-            if kind == "EmbeddingGroups":  # a row per embedding given
-                self.outputs[port] = _value(_groups(len(inputs["embeddings"])))
+            if kind == "EmbeddingGroups":  # a row per embedding given, from the same place
+                given = [_alike(len(e.missing)) if isinstance(e, EmbeddingRows) else ONE for e in inputs["embeddings"]]
+                self.outputs[port] = _value(_grouped(given))
+                continue
+            if kind == "EmbeddingRows":  # a row for each of the sample `Intervals`
+                self.outputs[port] = _alike(INTERVALS)
                 continue
             if kind not in WIRE_INPUTS:
                 self.outputs[port] = _Result()

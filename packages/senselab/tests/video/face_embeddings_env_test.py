@@ -9,6 +9,7 @@ face turned to the side.
 import hashlib
 import json
 import os
+import re
 import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -24,6 +25,7 @@ from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.golden import reference_python, run_golden
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.units import NS_PER_S
@@ -232,11 +234,19 @@ def _inputs(path: Path, frames: int, boxes: list[tuple[int, int, int, int]]) -> 
 def _found(
     real_worker: RealWorkers, path: Path, frames: int, boxes: list[tuple[int, int, int, int]]
 ) -> tuple[Intervals, EmbeddingRows]:
-    """The faces in `boxes` of each frame of `path`; the item's twin in the same request has the same."""
+    """The faces in `boxes` of each frame of `path`; the item's twin in the same request has the same.
+
+    The peak memory of the worker is printed, where the system tells it.
+    """
     items = [{"id": i, "inputs": _inputs(path, frames, boxes)} for i in ("a", "b")]
     given = {**_params(TASK), "fps": str(FPS)}
     given["backend_params"] = {"settings": packaged_settings().model_dump(mode="json")}
-    results = real_worker(TASK, "sface").run(items, given)
+    worker = real_worker(TASK, "sface")
+    results = worker.run(items, given)
+    assert isinstance(worker, WorkerClient)
+    status = Path(f"/proc/{worker.hello['pid']}/status")
+    if status.exists():
+        print("peak memory of the worker:", re.findall(r"VmHWM:\s*(.+)", status.read_text()))
     assert all("outputs" in r for r in results), [r.get("error") for r in results]
     (faces, embeddings), (other, twin) = (
         [from_wire_form(r["outputs"][port]) for port in ("faces", "embeddings")] for r in results
