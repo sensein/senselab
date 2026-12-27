@@ -1,5 +1,6 @@
 """`convert=True` of `.map` and `sl.run`: recordings in another form than the model takes, on a stand-in for it."""
 
+import functools
 import logging
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,7 +13,7 @@ from senselab._api.call import ApiError
 from senselab._api.facade import plan_map, session
 from senselab._api.packaged import CATALOGUE
 from senselab.evaluation import compare
-from senselab.evaluation.tools import AnyTool
+from senselab.evaluation.tools import AnyTool, plan_readable
 from senselab.video.tasks.localize_events.api import Label
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.kernel.results import Intervals
@@ -235,3 +236,17 @@ def test_sound_beside_a_video_is_refused_or_converted_at_planning(tmp_path: Path
         plan_map(session(), task, data, None)
     steps = plan_map(session(), task, data, None, convert=True).placement.nodes
     assert list(steps) == ["audio_mono", "audio_rate", "call"]
+
+
+@pytest.mark.parametrize("first", range(4))
+def test_only_what_cannot_be_converted_is_left_out_in_any_order(first: int) -> None:
+    """The stereo files of a model for two speakers are resampled wherever the mono file is among them."""
+    forms = [(1, 16_000), (2, 44_100), (2, 16_000), (2, 44_100)]
+    noise, ids = numpy.random.default_rng(0), "abcd"
+    sound = [Audio.from_array(noise.random(form, numpy.float32), form[1]) for form in forms[first:] + forms[:first]]
+    data = sl.Dataset.from_mapping({i: {"audio": held} for i, held in zip(ids, sound, strict=True)})
+    plan = functools.partial(plan_map, session(), sl.audio.TurnTaking(), bind=None, convert=True)
+    planned, left = plan_readable(plan, data, tuple(data.records()))
+    mono = ids[-first % 4]
+    assert planned is not None and [*left] == [mono]
+    assert sorted(r.id for r in planned.manifest.rows) == sorted(set(ids) - {mono})

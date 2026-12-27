@@ -1,0 +1,5 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Largest peak of a mean that counts as silence, as a fraction of full scale.
+silence_peak_fs: 3.0517578125e-05
+# Least peak, for each channel averaged, of channels that hold sound, as a fraction of full scale.
+sound_peak_fs: 1.220703125e-04

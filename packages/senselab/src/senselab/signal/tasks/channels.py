@@ -1,20 +1,27 @@
 """`signal.channels`: select, average, take the vector magnitude of, or re-reference the channels of a regular series.
 
-The backend `numpy` and its worker (`load`, `handle`) are this module; `combine` is the operation on samples.
+The backend `numpy` and its worker (`load`, `handle`) are this module; `combine` is the operation on samples,
+and `data/channels.yaml` holds what counts as silence.
 """
 
 from collections.abc import Mapping, Sequence
+from importlib import resources
 from typing import Any, Literal
 
 import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries
+from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.channels"
+_SETTINGS_FILE = "signal/data/channels.yaml"
+SETTINGS: dict[str, float] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "channels.yaml")
+FULL_SCALE = "FS"
+"""The units of sound, whose peaks the settings are of."""
 MEAN_NAME = "mean"
 """The name of the channel `mean` gives."""
 MAGNITUDE_NAME = "magnitude"
@@ -37,7 +44,9 @@ class ChannelsParams(TaskParams):
     )
 
 
-@task(name="signal.channels", version="1", kind="transform", like={"channels": "series"})
+@task(
+    name="signal.channels", version="1", kind="transform", like={"channels": "series"}, data_sources=(_SETTINGS_FILE,)
+)
 class Channels:
     """Apply a channel operation to a regularly sampled series, keeping its rate and class.
 
@@ -52,7 +61,9 @@ class Channels:
     Params = ChannelsParams
 
 
-@series.host_backend("signal.channels", WORKER_MODULE, requirements=("numpy",), version="2")
+@series.host_backend(
+    "signal.channels", WORKER_MODULE, requirements=("numpy",), version="2", data_sources=(_SETTINGS_FILE,)
+)
 class Numpy:
     """The channel operations in numpy."""
 
@@ -75,6 +86,13 @@ def _common(chosen: Sequence[ChannelInfo], op: str) -> tuple[str, str]:
     if len(kinds) != 1 or len(units) != 1:
         raise ContentFault(f"{op} combines channels of one type and one unit, got {sorted(kinds)} in {sorted(units)}")
     return kinds.pop(), units.pop()
+
+
+def _cancelled(mean: numpy.ndarray, samples: numpy.ndarray, units: str) -> bool:
+    """Whether `mean`, that of the channels `samples`, is silence and they are not; not of sound, silence is exact."""
+    silence, sound = (SETTINGS["silence_peak_fs"], SETTINGS["sound_peak_fs"]) if units == FULL_SCALE else (0.0, 0.0)
+    peaks = [float(numpy.abs(held).max(initial=0.0)) for held in (mean, samples)]
+    return peaks[0] <= silence and peaks[1] > sound * len(samples)
 
 
 def combine(
@@ -100,7 +118,7 @@ def combine(
         )
     if op == "mean":
         mean = samples[rows].mean(axis=0, keepdims=True)
-        if not mean.any() and samples[rows].any():
+        if _cancelled(mean, samples[rows], units):
             raise ContentFault(
                 "the channels cancel each other, so their mean is silence: one is the other with its sign turned. "
                 "Take one with select instead"

@@ -70,17 +70,21 @@ def plan_task(graph: Graph, plan: Callable[[Graph], Plan], *, convert: bool) -> 
     through the same steps, and a line is logged that says so.
 
     Raises:
-        OtherForm: a recording has another form and `convert` is False, or `convert` cannot give the form taken.
+        OtherForm: a recording has another form and `convert` is False, or `convert` cannot give the form taken; its
+            `forms` are then those it cannot be given from.
         CannotConvert: `convert` is True and the rate the model takes is not known.
     """
     try:
         found = plan(graph)
     except OtherForm as other:
         taken, cannot = other.taken, _cannot(other.taken, other.forms)
-        if not convert or cannot:
+        if convert and cannot:
+            left = {form: ids for form, ids in other.forms.items() if _cannot(taken, [form])}
+            raise OtherForm(taken, left, other.total, other.found, cannot) from None
+        if not convert:
             way = f"convert=True {_does(taken)}, for all recordings, so results without it are not reused"
             way += f". If each channel holds one speaker, split them: {SPLIT}" if taken.channels == 1 else ""
-            raise other.going(cannot or way) from None
+            raise other.going(way) from None
         converted = plan(_steps(graph, taken))
         logger.warning(
             "convert=True %s: %d of %d recordings needed it, and all %d go through it",

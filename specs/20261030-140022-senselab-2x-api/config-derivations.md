@@ -3837,8 +3837,26 @@ which the catalogue states. `opensmile` takes any rate.
 form one tool takes may be another's. `convert=True` brings the recordings to the form of each tool, so tools may be
 given sound at different rates. The time of a tool is that of its own node, without the steps.
 
-**Channels that cancel** completely are refused by `signal.channels`, as silence there is never the recording. A bound for
-channels that cancel in part needs measured recordings (#1069).
+**Of a mixed set, only what cannot be converted is refused.** A model for two speakers takes no mono recording, but a
+stereo one at another rate is resampled.
+
+## packages/senselab/src/senselab/signal/data/channels.yaml
+
+A channel and the same with its sign turned do not add up to exact zero in a file of whole numbers: rounding, and full
+scale having one more negative step, leave up to one step.
+Only sound has a full scale. Channels in another unit cancel at exact zero alone. A bound for channels that cancel in
+part needs measured recordings (#1069).
+
+### silence_peak_fs
+
+One step of 16 bits, 2^-15, the
+coarsest format in common use; it covers 24 bits and float.
+
+### sound_peak_fs
+
+Four such steps, 2^-13, for each channel averaged. Dither of 16 bits peaks at two steps, so two
+channels of dither, which must stay below eight, pass. A single channel with sound among n silent ones has a mean of 1/n
+of its peak; above the bound that is more than four steps, so it is never taken for silence.
 
 ## packages/senselab-core/src/senselab_core/runtime/execution/table.py (#915)
 
