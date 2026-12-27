@@ -8,7 +8,7 @@ from typing import Any
 import jsonschema
 import numpy
 import pytest
-from senselab_core.kernel._base import Frozen
+from senselab_core.kernel._base import Frozen, as_label_array
 from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import IdentityPolicy
@@ -158,6 +158,8 @@ def test_a_broadcast_list_of_json_forms_is_bound_as_its_values() -> None:
     ("change", "said"),
     [
         ({"dtype": "float99"}, "no numpy dtype"),
+        ({"dtype": ","}, "no numpy dtype"),
+        ({"dtype": ",("}, "no numpy dtype"),
         ({"dtype": "O"}, "no JSON form"),
         ({"dtype": "<c8"}, "no JSON form"),
         ({"shape": [3]}, "has not the shape"),
@@ -193,3 +195,17 @@ def test_numbers_json_lacks_are_written_as_text() -> None:
     form = _read(next(v for v in EDGES if isinstance(v, EmbeddingRows) and len(v.missing)))
     assert form["vectors"] == {"dtype": "<f4", "shape": [2, 2], "values": [1.0, 2.0, "NaN", "NaN"]}
     assert math.isnan(from_wire_form(form).vectors[1, 0])  # type: ignore[attr-defined]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("last", ["b", "b\0"])
+def test_a_label_that_ends_in_a_nul_is_refused(last: str) -> None:
+    """Numpy drops a NUL at the end of a text, so a list or JSON form that has one is refused, not read as another."""
+    given = ["a\0c", last]
+    form = {"dtype": "<U3", "shape": [2], "values": given}
+    for value in (given, form):
+        if last.endswith("\0"):
+            with pytest.raises(ValueError, match="ends in a NUL"):
+                as_label_array(value)
+        else:
+            assert as_label_array(value).tolist() == given

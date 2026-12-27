@@ -665,7 +665,7 @@ def _read_array(form: Mapping[str, Any]) -> numpy.ndarray:
     named, shape, values = (form[k] for k in ARRAY_FORM_KEYS)
     try:
         dtype = numpy.dtype(str(named))
-    except TypeError as err:
+    except (TypeError, ValueError, SyntaxError) as err:
         raise ValueError(f"{named!r} is no numpy dtype") from err
     if dtype.kind not in _KIND_TYPES or dtype.char in "gG":
         raise ValueError(f"an array of {dtype} has no JSON form")
@@ -719,9 +719,14 @@ def as_label_array(v: object) -> numpy.ndarray:
     """Validate a 1-D array of bools, numbers or strings and return a frozen copy.
 
     A string array is held at the width of its longest string (at least 1), so two arrays holding the
-    same strings are one value whatever width they were built at.
+    same strings are one value whatever width they were built at. A list or JSON form with a string that
+    ends in a NUL is refused: numpy drops it.
     """
     a = _plain_array(v)
+    if a.dtype.kind == "U" and not isinstance(v, numpy.ndarray):
+        given = cast(Mapping[str, Any], v)["values"] if is_array_form(v) else v
+        if any(isinstance(x, str) and x.endswith("\0") for x in cast(Iterable[object], given)):
+            raise ValueError("a label ends in a NUL, which a numpy text array does not hold")
     if a.ndim != 1 or a.dtype.kind not in LABEL_KINDS or a.dtype.char in "gG":
         raise ValueError(f"labels must be a 1-D bool, number or str array, got {a.ndim}-D {a.dtype}")
     if a.dtype.kind == "U":
