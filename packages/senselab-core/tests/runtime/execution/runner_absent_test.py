@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from elements_fixture import DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, THRESHOLDED, TITLE, packaged_here
+from elements_fixture import BOTH, DROPPED, FILLED, JOIN, KEPT, MAYBE, SOME, THRESHOLDED, TITLE, packaged_here
 from runs_fixture import ended as _ended
 from runs_fixture import run_results
 from runs_fixture import run_served as _run
@@ -125,6 +125,52 @@ def test_absent_propagates_without_dispatch(tmp_path: Path, shape: str) -> None:
     assert _ended(events, reader)[element] == "absent"
     [event] = [e for e in events if e.node == reader and e.kind == "absent"]
     assert event.absent is not None and event.absent.canonical_digest() == NO_SPEECH.canonical_digest()
+
+
+def _reading_both(other: str, absent_port: str, *, nested: bool) -> tuple[dict[str, Any], str]:
+    """Return a graph whose last node reads `t` at `absent_port` and `other` at its other port, and that node's id.
+
+    `other` is another step's output (`step`) or the input the pipeline is given (`input`); `nested` puts the reader
+    in a pipeline of its own, whose inputs the two values are.
+    """
+    ports = ("left", "right")
+    [other_port] = set(ports) - {absent_port}
+    inner = {
+        "inputs": dict.fromkeys(ports, "json"),
+        "nodes": [_task("b", BOTH)],
+        "edges": [_edge(f"input.{port}", f"b.{port}") for port in ports],
+        "outputs": {"value": "b.value"},
+    }
+    source = {"step": _edge("u.value", f"b.{other_port}"), "input": _edge("input.name", f"b.{other_port}", "map")}
+    document = _maybe(
+        _task("u", TITLE),
+        {"id": "b", "kind": "pipeline", "graph": inner} if nested else _task("b", BOTH),
+        _edge("input.name", "u.title", "map"),
+        _edge("t.value", f"b.{absent_port}"),
+        source[other],
+    )
+    return document, "b/b" if nested else "b"
+
+
+@pytest.mark.parametrize("names", [NAMES, ("content",)], ids=["several", "one"])
+@pytest.mark.parametrize("nested", [False, True], ids=["flat", "pipeline"])
+@pytest.mark.parametrize("absent_port", ["left", "right"])
+@pytest.mark.parametrize("other", ["step", "input"])
+def test_a_skipped_reader_may_read_another_value(  # noqa: PLR0913 - the shape's four parts
+    tmp_path: Path, other: str, absent_port: str, names: tuple[str, ...], *, nested: bool
+) -> None:
+    """A step absent by one input reads another value at its other port, in either order: the other records finish."""
+    document, reader = _reading_both(other, absent_port, nested=nested)
+    outcome, values, events = _run(_plan(document, names), tmp_path)
+    skipped = {(names.index("content"),)}
+    present = {(i,): n for i, n in enumerate(names) if n != "content"}
+    beside = {e: f"t:{n}" if other == "step" else n for e, n in present.items()}
+    read = {e: (f"m:{n}", beside[e]) if absent_port == "left" else (beside[e], f"m:{n}") for e, n in present.items()}
+    assert outcome.done and set(outcome.absent[reader]) == skipped
+    assert all(a.canonical_digest() == NO_SPEECH.canonical_digest() for a in outcome.absent[reader].values())
+    assert values.get(reader, {}) == {e: "&".join(pair) for e, pair in read.items()}
+    assert _sent(events, reader) == set(present)
+    assert _ended(events, reader) == {**dict.fromkeys(present, "finished"), **dict.fromkeys(skipped, "absent")}
 
 
 ACCEPTING = {

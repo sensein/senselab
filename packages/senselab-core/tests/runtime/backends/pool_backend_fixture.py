@@ -58,12 +58,15 @@ def load(init: dict[str, Any]) -> object:
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Answer each item with its input, after the planted sleep and hold."""
+    """Answer each item with its input, after the planted sleep and hold; never one that hangs."""
     _refuse("call")
+    texts = [str(next(iter(item["inputs"].values()))) for item in items]
+    while os.environ.get("SENSELAB_TEST_HANG") in texts:
+        time.sleep(HOLD_POLL_S)
     time.sleep(float(os.environ.get("SENSELAB_TEST_SLEEP_S", "0")))
     hold = os.environ.get("SENSELAB_TEST_HOLD")
     while hold and Path(hold).exists():
         time.sleep(HOLD_POLL_S)
     if any(str(next(iter(item["inputs"].values()))).startswith(BROKEN_CALL) for item in items):
         raise RuntimeError("planted: the call is broken")
-    return [{"outputs": {"value": str(next(iter(item["inputs"].values())))}} for item in items]
+    return [{"outputs": {"value": text}} for text in texts]

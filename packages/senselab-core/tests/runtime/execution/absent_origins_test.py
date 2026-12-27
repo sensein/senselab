@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import DROPPED, FLAGS, GATE, KEPT, MAYBE, TITLE, packaged_here
+from elements_fixture import BOTH, DROPPED, FLAGS, GATE, KEPT, MAYBE, TITLE, packaged_here
 from loops_fixture import BODY
 from routes_fixture import branch, edge, task
 from senselab_core.kernel.absent import Absent
@@ -83,6 +83,14 @@ def _title(source: str, given: Gives, rng: random.Random, name: str) -> tuple[li
     return [task(name, TITLE)], [edge(source, f"{name}.title")], given
 
 
+def _both(source: str, given: Gives, rng: random.Random, name: str) -> tuple[list[Any], list[Any], Gives]:
+    """Return a node that reads `source` at one port, in a random order, and at the other a step that has a value."""
+    ports = rng.sample(["left", "right"], k=2)
+    beside = edge("input.first", f"{name}b.title", "map")
+    read = [edge(value, f"{name}.{port}") for value, port in zip((source, f"{name}b.value"), ports, strict=True)]
+    return [task(f"{name}b", TITLE), task(name, BOTH)], [beside, *read], given
+
+
 def _flags(rng: random.Random) -> list[bool | Absent]:
     """Return a list of flags, some equal and some absent."""
     causes = [Absent(cause_class="content", cause=cause) for cause in ("no-speech", "unfitted")]
@@ -107,7 +115,7 @@ def _random(seed: int) -> tuple[Plan, dict[str, Gives], list[Row]]:
     }
     for i in range(rng.randint(2, 4)):
         source = rng.choice(list(values))
-        made, into, gives = rng.choice([_route, _route, _pipeline, _title])(source, values[source], rng, f"n{i}")
+        made, into, gives = rng.choice([_route, _route, _pipeline, _title, _both])(source, values[source], rng, f"n{i}")
         nodes += [*made, task(f"n{i}u", TITLE)]
         edges += [*into, edge(f"n{i}.value", f"n{i}u.title")]
         values[f"n{i}u.value"] = gives
