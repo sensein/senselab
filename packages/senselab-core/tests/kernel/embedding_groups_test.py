@@ -1,0 +1,168 @@
+"""`EmbeddingGroups`: its rows' invariants, derived counts, wire form, comparison and the text it prints."""
+
+from typing import cast
+
+import numpy
+import pytest
+from pydantic import ValidationError
+from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
+from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
+from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.compare import RunConfigFile, compare, holds_content
+
+NAN = float("nan")
+VOICE = "org/voice"
+SPACE = f"{VOICE}@{'a' * 40}"
+PAIR = GroupPair(first="P0", second="P1", similarity=0.31)
+
+
+def _groups(**changes: object) -> EmbeddingGroups:
+    fields = {
+        "space": SPACE,
+        "same_from": 0.4,
+        "different_below": 0.3,
+        "label": ("P0", "P1", None, "P0", None),
+        "status": ("grouped", "grouped", "unsure", "grouped", "left_out"),
+        "reason": (None, None, "near-a-group", None, "small-group"),
+        "nearest": ("P0", None, "P1", "P0", "P0"),
+        "similarity": [0.8, NAN, 0.35, 0.8, 0.1],
+        "second_nearest": ("P1", "P0", "P0", "P1", "P1"),
+        "second_similarity": [0.31, 0.31, 0.2, 0.31, 0.0],
+        "may_be_one": (PAIR,),
+    }
+    return EmbeddingGroups.model_validate(fields | changes)
+
+
+@pytest.mark.logic
+def test_groups_round_trip_and_hold_no_vector() -> None:
+    """The value survives the wire, missing similarities and labels included, and has no field for an embedding."""
+    held = _groups()
+    wire = wire_form(held)
+    assert wire["format"] == "embedding-groups@1.0"
+    assert cast(EmbeddingGroups, from_wire_form(wire)) == held
+    assert holds_content({"g": wire})
+    assert not {"vector", "vectors", "embedding"} & set(wire)
+
+
+@pytest.mark.logic
+def test_counts_are_read_from_the_rows() -> None:
+    """The size of each group and the number of rows for each reason are derived, not stored."""
+    held = _groups()
+    assert dict(held.sizes) == {"P0": 2, "P1": 1}
+    assert dict(held.reasons("unsure")) == {"near-a-group": 1}
+    assert dict(held.reasons("left_out")) == {"small-group": 1}
+    assert not {"sizes", "reasons"} & set(wire_form(held))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"label": ("P0", "P1", "P0", "P0", None)},
+        {"label": ("P0", None, None, "P0", None)},
+        {"reason": (None, None, None, None, "small-group")},
+        {"reason": ("near-a-group", None, "near-a-group", None, "small-group")},
+        {"label": ("P1", "P0", None, "P1", None)},
+        {"label": ("P0", "P2", None, "P0", None)},
+        {"label": ("P0", "P1", None, "P0")},
+        {"similarity": [0.8]},
+        {"nearest": (None, None, "P1", "P0", "P0")},
+        {"nearest": ("P0", "P1", "P1", "P0", "P0")},
+        {"nearest": ("P0", None, "P7", "P0", "P0")},
+        {"nearest": ("P1", None, "P1", "P0", "P0")},
+        {"similarity": [1.8, NAN, 0.35, 0.8, 0.1]},
+        {"different_below": 0.5},
+        {"may_be_one": (GroupPair(first="P1", second="P0", similarity=0.3),)},
+        {"may_be_one": (GroupPair(first="P0", second="P0", similarity=0.3),)},
+        {"may_be_one": (GroupPair(first="P0", second="P7", similarity=0.3),)},
+        {"may_be_one": (PAIR, PAIR)},
+    ],
+    ids=[
+        "label on unsure",
+        "grouped without label",
+        "unsure without reason",
+        "reason on grouped",
+        "order of labels",
+        "gap in labels",
+        "short column",
+        "short similarity",
+        "similarity to no group",
+        "group without a similarity",
+        "nearest to an unknown label",
+        "in one group and nearest to another",
+        "not a cosine",
+        "band turned over",
+        "pair turned over",
+        "pair of one",
+        "pair of an unknown label",
+        "pair twice",
+    ],
+)
+def test_rows_that_contradict_each_other_are_refused(changes: dict[str, object]) -> None:
+    """A label is on grouped rows alone, a reason on the others, and labels are numbered by first appearance."""
+    with pytest.raises(ValidationError):
+        _groups(**changes)
+
+
+@pytest.mark.logic
+def test_groups_compare_by_their_rows() -> None:
+    """Another label, reason or band disagrees; a similarity within the threshold does not."""
+    thresholds = RunConfigFile.load().thresholds
+
+    def agree(other: EmbeddingGroups) -> bool:
+        return compare({"g": wire_form(_groups())}, {"g": wire_form(other)}, thresholds).agree
+
+    assert agree(_groups())
+    assert agree(_groups(similarity=[0.8 + 1e-9, NAN, 0.35, 0.8, 0.1]))
+    assert not agree(_groups(similarity=[0.7, NAN, 0.35, 0.8, 0.1]))
+    assert not agree(_groups(reason=(None, None, "between-groups", None, "small-group")))
+    assert not agree(_groups(nearest=("P0", None, "P0", "P0", "P0")))
+    assert not agree(_groups(same_from=0.41))
+    assert not agree(_groups(may_be_one=()))
+
+
+@pytest.mark.logic
+def test_the_text_has_a_line_per_group_and_says_labels_are_local() -> None:
+    """The first line says how far a label holds; a pair is one group where the space's purpose is not known."""
+    assert str(_groups()).splitlines() == [
+        "2 groups of 5 embeddings. Labels are local to this list.",
+        "P0: 2",
+        "P1: 1",
+        "P0 and P1 may be one group (similarity 0.31)",
+        "1 unsure (near-a-group 1); 1 left out (small-group 1)",
+    ]
+
+
+@pytest.mark.logic
+def test_a_pair_may_be_one_person_only_in_a_space_that_tells_people_apart() -> None:
+    """The word follows what the space's backend declares."""
+    taken = REGISTRY.snapshot()
+    try:
+        REGISTRY.add_task(
+            TaskSpec(
+                name="t.embed",
+                version="1",
+                kind="transform",
+                inputs={"audio": "Audio"},
+                outputs={"embedding": "Embedding"},
+                params=TaskParams,
+            )
+        )
+        REGISTRY.add_backend(
+            BackendSpec(
+                task="t.embed",
+                name="voice",
+                version="1",
+                stack="fake",
+                env=Env.host(),
+                devices=("cpu",),
+                batch_invariant=True,
+                worker="senselab_worker.fake",
+                load_stub={},
+                models=(VOICE,),
+                embedding_purpose="tells-people-apart",
+            )
+        )
+        assert "P0 and P1 may be one person (similarity 0.31)" in str(_groups())
+    finally:
+        REGISTRY.restore(taken)

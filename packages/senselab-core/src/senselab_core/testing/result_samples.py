@@ -1,10 +1,11 @@
-"""Samples of `LayerEmbeddings` and `RecognizerAgreement`, for the value contracts."""
+"""Samples of `EmbeddingGroups`, `LayerEmbeddings` and `RecognizerAgreement`, for the value contracts."""
 
 from collections.abc import Callable
 
 import numpy
 
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
 from senselab_core.kernel.results import Intervals, LayerEmbeddings, RecognizerAgreement
 
 Register = Callable[..., None]
@@ -17,6 +18,7 @@ def register_result_samples(register: Register) -> None:
     """Register the samples of this module's types with `register` (`values.register_samples`)."""
     _register_layers(register)
     _register_agreement(register)
+    _register_groups(register)
 
 
 def _register_layers(register: Register) -> None:
@@ -68,4 +70,46 @@ def _register_agreement(register: Register) -> None:
         RecognizerAgreement,
         lambda: [sample(0.2, "no-verified-producer"), sample(0.4, "unfitted")],
         invalid_updates=[{"estimate": None}, {"measures": None}, {"format": "recognizer-agreement@2.0"}],
+    )
+
+
+def _register_groups(register: Register) -> None:
+    def sample(space: str, **fields: object) -> EmbeddingGroups:
+        return EmbeddingGroups.model_validate(
+            {
+                "space": space,
+                "same_from": 0.4,
+                "different_below": 0.3,
+                "label": ("P0", "P1", None),
+                "status": ("grouped", "grouped", "unsure"),
+                "reason": (None, None, "near-a-group"),
+                "nearest": (None, "P1", "P0"),
+                "similarity": [numpy.nan, 0.5, 0.35],
+                "second_nearest": ("P1", "P0", "P1"),
+                "second_similarity": [0.31, 0.2, 0.1],
+            }
+            | fields
+        )
+
+    register(
+        GroupPair,
+        lambda: [
+            GroupPair(first="P0", second="P1", similarity=0.31),
+            GroupPair(first="P0", second="P2", similarity=0.32),
+        ],
+        invalid_updates=[{"similarity": 2.0}, {"first": ""}],
+    )
+    register(
+        EmbeddingGroups,
+        lambda: [
+            sample("s", may_be_one=(GroupPair(first="P0", second="P1", similarity=0.31),)),
+            sample("t", same_from=0.5),
+        ],
+        invalid_updates=[
+            {"label": ("P0", "P1", "P0")},
+            {"status": ("grouped", "grouped", "grouped")},
+            {"reason": (None, None, None)},
+            {"different_below": 0.6},
+            {"similarity": numpy.array([0.1])},
+        ],
     )
