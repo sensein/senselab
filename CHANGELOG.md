@@ -7,7 +7,8 @@
 
 #### 🚀 Enhancement
 
-- `video.face_embeddings` (2.x) finds the faces in each tile of a video and gives each a vector that tells people apart, so that `signal.group_embeddings` can say which faces are one person's. Whether it confuses people was not tested. Its two models are refused by default, as they point to training data with non-commercial terms: the error has the line that allows them.
+- `video.face_embeddings` (2.x) finds the faces in each tile of a video and gives each a vector to compare, so that `signal.group_embeddings` can group the faces of one person. How well it tells people apart was not tested. Its two models are refused by default, as they point to training data with non-commercial terms: the error has the line that allows them
+  ([#1058](https://github.com/sensein/senselab/pull/1058)).
 - `video.localize_events` (2.x) has a second, experimental backend, `glimmer` (Muse Glimmer 1.5 30B), and the `sweep_events` pipeline asks it window by window. What it adds over guessing is fewer made-up answers, hardly more starts: on 24 short public videos with 59 events it found 32 to 39 starts within a second in four runs, with 12 to 19 of 64 to 70 answers made up; a guess every 4 s finds 35, with 64 of 122 made up, and the default backend 19, with 3 of 31. It hears no sound, and takes about 3.5 GPU minutes for a minute of video, against 6 seconds. The default backend and its results do not change ([#988](https://github.com/sensein/senselab/issues/988)).
 
 #### 🐛 Bug Fix
