@@ -47,11 +47,13 @@ class Standardize:
     """Re-encode a video to one seek-friendly H.264 and AAC MP4, keeping its native timestamps.
 
     The output is H.264 High, `yuv420p`, AAC, `+faststart`, metadata stripped, no B-frames, a keyframe every
-    `round(fps)` frames, rotation applied, odd sizes cropped to even, the first video and first audio stream only. It is
-    on the input's clock. A source that already conforms is remuxed, and one whose audio alone differs has only the
-    audio re-encoded. A file with no video stream or no frame, or one that cannot be read, is an `Absent` output; an
-    output that fails its check (frame count, timestamps within the tolerance, GOP, no B-frames, geometry, audio) is a
-    content fault and leaves no file.
+    `round(fps)` frames, rotation applied, odd sizes cropped to even, the first video and first audio stream only,
+    also where only a later audio stream has a decoder. It is on the input's clock. A source that already conforms is
+    remuxed, and one whose audio alone differs has only the audio re-encoded. A file with no video stream (`no-video`)
+    or no frame (`no-frames`), or whose data is no video (`unreadable`), is an `Absent` output; a file that could not
+    be probed in time, or whose codec this build of FFmpeg does not decode, is a fault. An output that fails its check
+    (frame count, timestamps within the tolerance, GOP, no B-frames, geometry, audio) is a content fault and leaves no
+    file.
     """
 
     inputs = {"video": Video}

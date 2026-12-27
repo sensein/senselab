@@ -151,7 +151,7 @@ def _plain(video_start: int = 0, audio_start: int = 0, audio_index: int = 1) -> 
 
 
 def _real(fake: _Fake) -> Any:  # noqa: ANN401 - the loaded state
-    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio))
+    return worker.State(worker.PyAvEngine(fake.probe, fake.decode_audio, lambda _source: []))
 
 
 def _handle(state: Any, video: Video, **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - the loaded state

@@ -235,7 +235,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         batches.flush()
         return {"affect": found.wire(COLUMNS, batches.rows, video["anchor"]["clock_id"])}
 
-    results = per_item(items, injected(params), measure)
+    results = per_item(items, injected(params), measure, ("affect",))
     for result in results:
         if (
             params["face"] == LARGEST
