@@ -1007,23 +1007,27 @@ def _warn_too_short(profile: ExecutionProfile, session: Any) -> None:  # noqa: A
 def check_storage_roots(profile: ExecutionProfile, store: Path | None = None, run_root: Path | None = None) -> None:
     """Refuse the result store's root and the run directory root as a run's storage check would.
 
-    They are `store` and the runs under `run_root`, each the cache's when None. For runs kept in `store` its root is
-    checked alone: a check makes the directory, and a store is laid out in an empty one.
+    They are `store` and the runs under `run_root`, each the cache's when None. A check makes a folder in the root, and
+    a store is laid out in an empty one, so the store is laid out first;
+    runs kept in `store` are not checked again.
 
     A root whose nearest existing ancestor this process cannot write is not judged, so a plan over a read-only shared
     cache still reads it; a run fails where it writes.
 
     Raises:
         StorageUnsupported, LeaseBoundError: as `warm.check_storage`.
+        StoreIdentityMismatch, StoreLayoutMismatch: as `portable.open_store`.
     """
     from senselab_core.runtime.execution.events import runs_root  # noqa: PLC0415 - execution imports the planner
+    from senselab_core.runtime.execution.portable import open_store  # noqa: PLC0415 - needs pydra
     from senselab_core.runtime.execution.run import results_root  # noqa: PLC0415 - as above
     from senselab_core.runtime.execution.warm import check_storage  # noqa: PLC0415 - needs pydra
 
-    roots = [results_root() if store is None else Path(store)]
-    if store is None or run_root != store:
-        roots.append(runs_root(run_root))
-    check_storage(profile, *(root for root in roots if _writable(root)))
+    results = results_root() if store is None else Path(store)
+    if _writable(results):
+        open_store(results, results)
+    roots = {results, results if store is not None and run_root == store else runs_root(run_root)}
+    check_storage(profile, *(root for root in sorted(roots) if _writable(root)))
 
 
 def _writable(root: Path) -> bool:

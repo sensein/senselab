@@ -37,6 +37,7 @@ from senselab_core.runtime import locks
 from senselab_core.runtime.call import InputUnreadable, bind_input, bind_shared
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution.events import (
+    CHOSEN_STORE,
     Event,
     EventLog,
     PoolHold,
@@ -945,6 +946,20 @@ def _over(run: Run, hand_back: Callable[..., None]) -> None:
         hand_back(held=run.held, keep=not marked)
 
 
+def _warn_other_store(placed: Plan) -> None:
+    """Log a warning when `placed` keeps another store than the one chosen in this context (`CHOSEN_STORE`)."""
+    chosen = CHOSEN_STORE.get()
+    if chosen is None or placed.store == Path(chosen).absolute():
+        return
+    kept = cache_root() if placed.store is None else placed.store
+    logger.warning(
+        "this plan was made for the store in %s and writes its inputs and results there, not in %s from sl.use; "
+        "make the plan inside sl.use, or give plan.run(store=...)",
+        kept,
+        chosen,
+    )
+
+
 def start(
     placed: Plan,
     session: Any = None,  # noqa: ANN401 - a PoolSession; pydra is imported only once a run starts
@@ -982,6 +997,8 @@ def start(
     profile = placed.execution if placed.execution is not None else default
     if profile.identity_digest() != placed.placement.profile_digest:
         raise OtherProfile(placed.hash, "give the session to run on")
+    if session is None and store is None:
+        _warn_other_store(placed)
     store, run_root = placed.roots(store, run_root) if session is None else chosen_roots(store, run_root, session)
     run_dir = run_dir_of(placed.hash, run_root)
     store = Path(store) if store is not None else results_root()

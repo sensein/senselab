@@ -947,9 +947,9 @@ def default_session(
     closed at exit by the process that opened it, and a forked child opens its own. Every run started without a session,
     and every call, uses it, so a model stays resident from one to the next for the profile's idle window. A process
     holds one current session: a run of another profile, store, run root or worker classes retires it (no new run goes
-    to it), as does a run that ends held (`QueueHeld`), so that the next run is a fresh attempt. A retired session is
-    closed, and its directory deleted, once its last live run ends. Callers that ask at once for a key with no session
-    wait for the one that opens it.
+    to it), as does a run that ends held (`QueueHeld`), so that the next run is a fresh attempt, and as does the
+    deletion of its directory. A retired session is closed, and its directory deleted, once its last live run ends.
+    Callers that ask at once for a key with no session wait for the one that opens it.
     """
     runs = Path(run_root).absolute() if run_root is not None else cache_root()
     key = (
@@ -962,7 +962,7 @@ def default_session(
     try:
         with _DEFAULTS_LOCK:
             found = _DEFAULTS.get(key)
-            if found is None:
+            if found is None or not found.root.is_dir():
                 for held in _DEFAULTS.values():
                     (_RETIRED if _LIVE.get(id(held), 0) else idle).append(held)
                 _DEFAULTS.clear()

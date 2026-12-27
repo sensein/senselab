@@ -79,11 +79,16 @@ and deletes them after. A worker that is killed can leave some there. For data t
 
 **To remove a run**, delete `2x/runs/<plan hash>/`; it can then not be resumed. Its results stay, as other runs may use
 them. To remove everything, delete the chosen folder. End the Python processes that used it first: their workers wait in
-it for more work.
+it for more work. A later call in such a process makes the folder anew.
+
+A plan made outside `sl.use(store=...)` writes to the cache root, also when it is run inside; a warning then names both
+folders. Make the plan inside, or give `plan.run(store=...)`.
 
 `sl.resume(plan_hash)` looks for the run in the folder chosen when you call it. Runs made with `store=` before this
-version have their run folder in the cache root: `resume` does not find them. Run the plan again over the same store;
-finished jobs are read from it.
+version have their run folder, with their inputs, in the cache root. `resume` finds them only when no store is chosen,
+and goes on with the store they were made with, while the inputs stay in the cache root. To have all in the chosen
+folder, run the plan again there; finished jobs are read from it. The command line finds a run by its hash in the cache
+root only: give it the run's folder for a run in a chosen store.
 
 ## Caching
 

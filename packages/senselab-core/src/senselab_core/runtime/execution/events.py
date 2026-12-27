@@ -15,6 +15,7 @@ import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
@@ -546,6 +547,10 @@ class EventLog:
 def runs_root(root: Path | None = None) -> Path:
     """Return the directory holding every run: `<cache root>/2x/runs`."""
     return (cache_root() if root is None else Path(root)) / NAMESPACE / "runs"
+
+
+CHOSEN_STORE: ContextVar[Path | None] = ContextVar("senselab_chosen_store", default=None)
+"""The root of the result store chosen for the plans made in this context (`senselab.use`), None for the cache's."""
 
 
 def chosen_roots(

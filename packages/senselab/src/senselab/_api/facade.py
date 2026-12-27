@@ -16,6 +16,7 @@ from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
+from senselab_core.runtime.execution.events import CHOSEN_STORE
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.hardware import HardwareInfo
@@ -143,6 +144,8 @@ class use:  # noqa: N801 - a context manager used as a function
             store=store if store is not None else None if pool is not None else current.store,
         )
         self._token = _SESSION.set(self.session)
+        held = self.session.pool
+        self._store = CHOSEN_STORE.set(self.session.store if held is None else Path(held.store.path))
 
     def __enter__(self) -> Session:
         """Return the session in force."""
@@ -153,6 +156,7 @@ class use:  # noqa: N801 - a context manager used as a function
     ) -> None:
         """Restore the defaults in force before `use`."""
         _SESSION.reset(self._token)
+        CHOSEN_STORE.reset(self._store)
 
 
 class Dataset:

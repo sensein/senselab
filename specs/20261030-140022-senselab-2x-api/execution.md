@@ -1118,10 +1118,16 @@ The new branch is the restacked RFC series (one linear chain) with pydra `main` 
   the default session keeps its pool under the run root.
 - **The command line** runs a stored run in the directory and on the store it has.
 - **`resume`** has no second place to look: it names the directory it searched. A run made with a store before this has
-  its directory in the cache.
-- **The layout.** A store is laid out only in an empty directory, so it is opened before the pool's directory is made,
-  and the check at planning probes the store's root alone when the runs are inside it.
-- **A folder that is deleted** takes the pool with it. Idle workers then end by themselves, but the pool logs errors, so
+  its directory in the cache; `resume` finds it with no store chosen, and goes on in the store its manifest names.
+- **The layout.** A store is laid out only in an empty directory. So the check at planning lays it out before it probes,
+  as a session does before it makes the pool's directory. Else a second process sees the first one's probe directory and
+  is refused, and a process killed at the probe leaves the root refused for good; the cache's store had this fault too.
+  Several openers of one empty root are safe: pydra links a complete header, and who loses the link reads the winner's.
+- **Another store than the plan's.** A plan keeps its store, also inside `senselab.use` of another. The input is
+  private, so `start` warns: `senselab.use` sets `events.CHOSEN_STORE`, a context variable, as core cannot see the
+  facade's session.
+- **A folder that is deleted** takes the pool with it. The next run in the process opens a new default session, as the
+  directory of the held one is gone. Idle workers end by themselves, but the pool logs errors, so
   `check_robustness` closes the default session in its temporary directory before it deletes that.
 - **What stays in the cache** has no content of an input: resolved model commits, model identities, measures, the
   records of clip digests, environments. Two stores then share them.

@@ -1,6 +1,10 @@
 """A store chosen with `sl.use` holds everything a plan, a run and a call write about their data."""
 
 import contextlib
+import os
+import shutil
+import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,7 +20,7 @@ from senselab_core import cli
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.events import runs_root
-from senselab_core.runtime.execution.run import Run
+from senselab_core.runtime.execution.run import Run, results_root
 from senselab_core.runtime.execution.warm import PoolSession, close_default_sessions
 from senselab_core.runtime.planner import NoRun
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -38,6 +42,36 @@ def chosen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.setattr(tempfile, "tempdir", None)
     yield tmp_path / "chosen"
     close_default_sessions()
+
+
+CHECK = """
+import os, sys
+from pathlib import Path
+from senselab_core.runtime.execution.portable import open_store
+from senselab_core.runtime.execution.run import results_root
+from senselab_core.runtime.planner import check_storage_roots
+from senselab_core.runtime.profiles import ExecutionProfile
+
+store = Path(sys.argv[1]) if sys.argv[1] else None
+
+def die(event, args):
+    if event == "os.mkdir" and os.path.basename(os.fsdecode(args[0])).startswith(".pydra-pool-probe-"):
+        os._exit(9)
+
+if sys.argv[2] == "killed":
+    sys.addaudithook(die)
+print("ready", flush=True)
+sys.stdin.readline()
+check_storage_roots(ExecutionProfile.load(), store, store)
+open_store(store or results_root(), store or results_root())
+"""
+"""The check of a new store that every plan makes, and its first use. A killed one ends as it makes its probe folder."""
+
+
+def _checking(store: Path | str, how: str) -> subprocess.Popen[str]:
+    command = [sys.executable, "-c", CHECK, str(store), how]
+    pipe = subprocess.PIPE
+    return subprocess.Popen(command, stdin=pipe, stdout=pipe, stderr=pipe, text=True, env=dict(os.environ))
 
 
 def _records() -> Dataset:
@@ -118,3 +152,63 @@ def test_the_command_line_runs_a_run_in_the_store_it_is_in(chosen: Path) -> None
     again = cli.run_plan(run.run_dir, ExecutionProfile.load()).run()
     assert again.wait(60).done and again.run_dir == run.run_dir and Path(again.store().path) == chosen
     assert not runs_root().exists()
+
+
+@pytest.mark.parametrize("cache", [False, True])
+def test_a_process_killed_while_it_checks_a_new_store_leaves_it_usable(chosen: Path, cache: bool) -> None:
+    """A store, chosen or the cache's, is laid out before anything else is made in it, so the next run takes it."""
+    killed = _checking("" if cache else chosen, "killed")
+    killed.communicate("go\n", timeout=60)
+    assert killed.returncode == 9
+    ((results_root() if cache else chosen) / ".pydra-pool-probe-left").mkdir()
+    with sl.use(store=None if cache else chosen):
+        assert not _echo_namespace()["Echo"](salt="s").map(_records()).failures
+
+
+@pytest.mark.parametrize("cache", [False, True])
+def test_processes_that_start_together_on_a_new_store_all_get_it(chosen: Path, cache: bool) -> None:
+    """Four processes, each ready before any of them begins, check one new store, chosen or the cache's."""
+    several = [_checking("" if cache else chosen, "alive") for _ in range(4)]
+    for process in several:
+        assert process.stdout is not None and process.stdout.readline() == "ready\n"
+    for process in several:
+        assert process.stdin is not None
+        process.stdin.write("go\n")
+        process.stdin.flush()
+    errors = [process.communicate(timeout=60)[1] for process in several]
+    assert [p.returncode for p in several] == [0] * 4, errors
+
+
+def test_a_store_deleted_between_two_calls_is_made_anew(chosen: Path) -> None:
+    """The next call in the same process, and a run of a plan made before, work in the new folder."""
+    echo = _echo_namespace()["Echo"](salt="s")
+    with sl.use(store=chosen):
+        planned = sl.plan(echo, _records())
+        first = echo({"v": MARK})
+        shutil.rmtree(chosen)
+        assert echo({"v": MARK}).outputs == first.outputs
+        shutil.rmtree(chosen)
+        assert planned.run().wait(60).done
+        assert not echo.map(_records()).failures
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+def test_a_plan_made_for_another_store_warns_when_it_is_run(
+    chosen: Path, pooled: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The warning names the folder the plan keeps, the chosen one and the ways on; a store given to `run` has none."""
+    planned = sl.plan(_echo_namespace()["Echo"](salt="s"), _records())
+    with contextlib.ExitStack() as stack:
+        pool = None
+        if pooled:
+            pool = PoolSession(ExecutionProfile.load(), chosen.with_name("pool"), chosen)
+            stack.callback(pool.close)
+        stack.enter_context(sl.use(pool=pool) if pooled else sl.use(store=chosen))
+        caplog.clear()
+        assert planned.run().wait(60).done
+        [said] = [r.getMessage() for r in caplog.records if "sl.use" in r.getMessage()]
+        assert str(chosen) in said and str(runs_root().parent.parent) in said and "store=" in said
+        caplog.clear()
+        assert planned.run(store=chosen.with_name("given")).wait(60).done
+    assert planned.run().wait(60).done
+    assert not [r for r in caplog.records if "sl.use" in r.getMessage()]
