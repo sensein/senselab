@@ -64,10 +64,10 @@ runs only on request, such as the aligner that Qwen's speech recognition loads f
 
 It last ran on December 27, 2026, on Linux, on CPUs and NVIDIA GPUs: 111 runs, some backends on both. Offline, none tried
 to reach another computer. Online, 95 tried none and 16 tried only the Hub. Four of these 16, the backends that start a
-vLLM server, stopped there. Two things are not in these numbers:
+vLLM server, stopped there.
 
-- the `glimmer` backend of `video.localize_events`, which was added later
-- the `pyfeat` backend on a CPU, which did not start on that system; on a GPU it ran, and tried to reach nothing
+The `pyfeat` backend on a CPU did not start in that run. It was repaired and run alone the same day, and tried to reach
+nothing. The `glimmer` backend of `video.localize_events` was added later and is not in these numbers.
 
 ## Limits
 
