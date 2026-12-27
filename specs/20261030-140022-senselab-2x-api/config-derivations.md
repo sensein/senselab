@@ -2431,8 +2431,13 @@ as scaling the upright one does. An ordinary phone video has both, shared chroma
 
 A tracker is held open for 40 s and the process stays 5 s after it closes. MediaPipe 1.1.1 sends when it closes, and its
 captured report had entries near 30 s and 40 s. The kernel kills the process at the first IPv4 or IPv6 socket any of its
-code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. Sockets that were open
-before the filter are not covered. A second run opens one from C code toward 192.0.2.1, an address reserved for
+code opens (seccomp, on every thread), so a run that ends normally opened none and nothing can leave. The filter is in place
+before the model loads, because the check of the bundle's dtypes already imports MediaPipe. The bundle is in the hub cache by
+then, and the hub client returns a cached file of a full commit without asking for it. It does ask the Hub once a day for a
+list of agents to name in its user agent, also when the file is cached (huggingface_hub 2.7.0), unless it is offline or its
+telemetry is off, so the test sets senselab's offline variables. MediaPipe does not read them. Sockets that were open before
+the filter are not covered: by then the worker's own module, numpy and the standard library are imported, and neither
+MediaPipe nor the hub client. A second run opens one from C code toward 192.0.2.1, an address reserved for
 documentation, and must be killed: that shows the filter catches one.
 
 ### The call
