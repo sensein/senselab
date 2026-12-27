@@ -70,11 +70,11 @@ class RealWorkers:
     def __call__(self, task: str, name: str, model_id: str | None = None) -> WorkerClient | HostWorker:
         """Stop the workers started before, then return a started worker of backend `name` of `task`.
 
-        The worker loads `model_id`, one of the backend's declared models, in place of its first.
+        The worker loads `model_id`, one of the backend's declared models or its task's default when it declares none.
         Faults are injected per request, by `params["_fault"]`.
 
         Raises:
-            ValueError: `task` has no backend `name`, or `model_id` is not one it declares.
+            ValueError: `task` has no backend `name`, or `model_id` is none of these.
             As `ensure_env` and `WorkerClient`.
         """
         found = [b for b in packaged().registry.backends(task) if b.name == name]
@@ -82,12 +82,13 @@ class RealWorkers:
             raise ValueError(f"{task!r} has no backend {name!r}")
         backend = found[0]
         self.close()
-        if model_id is not None and model_id not in backend.models:
+        catalogue = packaged().catalogue
+        runs = catalogue.backend_entry(backend)
+        if model_id not in (None, *backend.models, None if runs is None else runs.id):
             raise ValueError(
                 f"backend {name!r} of {task!r} does not declare model {model_id!r}; it declares {backend.models}"
             )
-        catalogue = packaged().catalogue
-        entry = catalogue.entry(model_id) if model_id else catalogue.backend_entry(backend)
+        entry = catalogue.entry(model_id) if model_id else runs
         model = (
             None
             if entry is None

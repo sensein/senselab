@@ -1,5 +1,6 @@
 """`RealWorkers`: a backend's worker starts under the python of the env the packaged opener returns."""
 
+import dataclasses
 import json
 import platform
 import stat
@@ -122,6 +123,20 @@ def test_a_worker_may_be_started_on_a_declared_model_and_not_on_another(env_pyth
     assert (
         isinstance(worker, WorkerClient) and "outputs" in worker.run([{"id": "a", "inputs": {"payload": "a"}}], {})[0]
     )
+    with pytest.raises(ValueError, match="does not declare model 'other/model'"):
+        workers(fake.ECHO.name, "fake-isolated", "other/model")
+    workers.close()
+
+
+def test_a_backend_that_declares_no_model_is_started_on_its_tasks_default_by_name(env_python: Path) -> None:
+    """It takes any model its task's calls may name; the one it runs when none is named may be asked for."""
+    registry = Registry()
+    registry.add_task(fake.ECHO)
+    registry.add_backend(BACKEND.model_copy(update={"models": ()}))
+    use_packaged(dataclasses.replace(packaged(), registry=registry))
+    workers = RealWorkers(ExecutionProfile.load())
+    worker = workers(fake.ECHO.name, "fake-isolated", TOY)
+    assert "outputs" in worker.run([{"id": "a", "inputs": {"payload": "a"}}], {})[0]
     with pytest.raises(ValueError, match="does not declare model 'other/model'"):
         workers(fake.ECHO.name, "fake-isolated", "other/model")
     workers.close()
