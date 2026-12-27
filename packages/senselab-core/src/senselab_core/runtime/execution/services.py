@@ -3,9 +3,10 @@
 A `ServiceRegistry` is a directory, one per host and set of visible devices (`service_registry`). A service whose
 identity is an `Attestation` is named `svc-<identity digest>`:
 
-- `<name>.json` is its `service-entry@1.0` entry, `{identity, endpoint}`;
+- `<name>.json` is its `service-entry@2.0` entry, `{identity, endpoint, lease}`;
 - `<name>.lease` is the lease its server's process holds (`locks.lease`), renewed by pydra's heartbeat; the entry is
-  live while that lease is, so the entry carries no heartbeat;
+  live while that lease is, so the entry carries no heartbeat. It names the process: one that is gone, on this host,
+  holds nothing, whatever the lease's age. An entry counts only under the lease it was published under;
 - `<name>.consumers/<uuid>.lease` is one consumer's lease, renewed the same way.
 
 A `svc:<id>` resource class is served by a pool worker that starts each server it needs, registers it
@@ -40,12 +41,13 @@ logger = logging.getLogger("senselab")
 
 
 class ServiceEntry(Formatted):
-    """A `service-entry@1.0` document: the identity a running server attests and the endpoint it answers at."""
+    """A `service-entry@2.0` document: what a running server attests, its endpoint and its lease's token."""
 
     format: FormatTag = SERVICE_ENTRY_FORMAT
     port_value: ClassVar[bool] = False
     identity: Attestation
     endpoint: NonEmptyStr
+    lease: NonEmptyStr
 
 
 class ServiceRegistry:
@@ -56,6 +58,8 @@ class ServiceRegistry:
         lease: The profile's `lease`: every registration and consumer lease is taken under it.
         vllm: The profile's `vllm` section, whose `request_s` bounds a consumer's request; the packaged profile's
             when None.
+        process_probe_s: The profile's `supervisor.start_time_probe_s`, which bounds a read of a holder's process;
+            the packaged profile's when None.
         clock: The clock every lease and every consumed-since reading is timed on.
     """
 
@@ -65,12 +69,16 @@ class ServiceRegistry:
         *,
         lease: JobLease,
         vllm: VllmSettings | None = None,
+        process_probe_s: float | None = None,
         clock: Clock = SystemClock(),  # noqa: B008 - stateless
     ) -> None:
         """Use `root` under `lease`; nothing is made until a lease is taken."""
         self.root = Path(root)
         self.lease, self.clock = lease, clock
         self.vllm = vllm if vllm is not None else ExecutionProfile.packaged().vllm
+        if process_probe_s is None:
+            process_probe_s = ExecutionProfile.packaged().supervisor.start_time_probe_s
+        self.process_probe_s = process_probe_s
 
     @staticmethod
     def name(identity: Attestation) -> str:
@@ -85,6 +93,7 @@ class ServiceRegistry:
             mode=self.lease.mode,
             max_wait=0.0,
             clock=self.clock,
+            process_probe_s=self.process_probe_s,
         )
 
     def _kept(self, resource: Path) -> tuple[locks.DirectoryLease, contextlib.ExitStack]:
@@ -102,8 +111,14 @@ class ServiceRegistry:
             raise
         return lease, stack
 
-    def _live(self, resource: Path) -> bool:
-        return locks.live(resource, locks.settings(self.lease), clock=self.clock)
+    def _live(self, resource: Path, token: str | None = None) -> bool:
+        return locks.live(
+            resource,
+            locks.settings(self.lease),
+            clock=self.clock,
+            process_probe_s=self.process_probe_s,
+            token=token,
+        )
 
     def reserve(self, identity: Attestation) -> "ServiceLease":
         """Take the registration lease of `identity`, renewed until the `ServiceLease` closes, and publish nothing yet.
@@ -138,7 +153,7 @@ class ServiceRegistry:
         return service
 
     def lookup(self, identity: Attestation) -> ServiceEntry | None:
-        """Return the entry of the service attesting `identity`, None unless it is registered under a live lease."""
+        """Return the entry of the service attesting `identity`; None unless its own lease is live."""
         name = self.name(identity)
         try:
             entry = ServiceEntry.model_validate_json((self.root / f"{name}.json").read_bytes())
@@ -147,7 +162,7 @@ class ServiceRegistry:
         except ValidationError as err:
             logger.warning("service entry %s cannot be read: %s", self.root / f"{name}.json", err)
             return None
-        if entry.identity != identity or not self._live(self.root / name):
+        if entry.identity != identity or not self._live(self.root / name, entry.lease):
             return None
         return entry
 
@@ -196,16 +211,17 @@ class ServiceLease:
         self._consumed = registry.clock.now()
 
     def publish(self, endpoint: str) -> ServiceEntry:
-        """Write the entry `{identity, endpoint}` while the lease is proven held; consumed as of now.
+        """Write the entry, with the token of the lease, while that is proven held; consumed as of now.
 
         Raises:
             LeaseLost: the lease was taken over.
         """
-        entry = ServiceEntry(identity=self.identity, endpoint=endpoint)
-        if not self._lease.prove():
+        token = self._lease.token_dir
+        if token is None or not self._lease.prove():
             raise locks.LeaseLost(
                 f"the service lease {self._lease.lockfile} was taken over before it published", self._lease.lockfile
             )
+        entry = ServiceEntry(identity=self.identity, endpoint=endpoint, lease=token.name)
         write_atomically(
             self.registry.root / f"{self.registry.name(self.identity)}.json", entry.model_dump_json().encode()
         )
@@ -243,7 +259,7 @@ class ConsumerLease:
     """A consumer of the service attesting `identity`, live while its lease beats; a `workers.Server` of it.
 
     Each request goes to the endpoint of the live entry. Its reply is refused (`StaleAttestation`) unless it names the
-    attested model and the entry, read again after it, still names that endpoint.
+    attested model and the entry, read again after it, is still the same.
 
     Attributes:
         label: The served model, as a message names it.
@@ -290,7 +306,7 @@ class ConsumerLease:
     def _request(self, send: Callable[[str], Any]) -> Attested:
         entry = self._entry()
         body = send(entry.endpoint)
-        if self._entry().endpoint != entry.endpoint:
+        if self._entry() != entry:
             raise StaleAttestation(f"the service of {self.label} was replaced while it answered")
         return attest_reply(body, self.identity, self.label)
 
@@ -335,7 +351,13 @@ def service_registry(
     servers of each card are registered, and consumed, apart. Its leases are timed on `clock`.
     """
     root = profile.env_root("server") / "services" / host_token() / device_set(environ=environ)
-    return ServiceRegistry(root, lease=profile.lease, vllm=profile.vllm, clock=clock)
+    return ServiceRegistry(
+        root,
+        lease=profile.lease,
+        vllm=profile.vllm,
+        process_probe_s=profile.supervisor.start_time_probe_s,
+        clock=clock,
+    )
 
 
 __all__ = [

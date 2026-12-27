@@ -566,7 +566,8 @@ def read_start_time(pid: int, probe_s: float) -> str | None:
     """Return the start time of process `pid`, or None when no process has that pid.
 
     On Linux it is field 22 of `/proc/<pid>/stat`; elsewhere it is `ps -o lstart=`, which may take `probe_s` seconds
-    and exits 1 with no output for a pid no process has. The supervisor's keeper runs this function's source.
+    and exits 1 with no output for a pid no process has, in one locale and time zone for every caller. The
+    supervisor's keeper runs this function's source.
 
     Raises:
         LookupError: the start time cannot be read (`/proc` unreadable, `ps` missing, failing or too slow).
@@ -584,7 +585,8 @@ def read_start_time(pid: int, probe_s: float) -> str | None:
         return data[data.rfind(b")") + 2 :].split()[19].decode()
     try:
         argv = ["ps", "-o", "lstart=", "-p", str(pid)]
-        out = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=probe_s)
+        same = {**os.environ, "LC_ALL": "C", "TZ": "UTC0"}
+        out = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=probe_s, env=same)
     except (OSError, subprocess.SubprocessError) as err:
         raise LookupError(f"ps: {err}") from err
     found = " ".join(out.stdout.split())

@@ -39,6 +39,77 @@ HOLDER = textwrap.dedent(
 """A holder in its own process: takes the lease, says so, and holds it until killed."""
 
 
+PROBE_S = 5.0
+
+
+DYING = textwrap.dedent(
+    """
+    import os, sys
+    from pathlib import Path
+    from senselab_core.runtime import locks
+    from senselab_core.runtime.execution_settings import JobLease
+
+    settings, probe_s = locks.settings(JobLease.model_validate_json(sys.argv[2])), float(sys.argv[3])
+    held = locks.lease(Path(sys.argv[1]), settings=settings, process_probe_s=probe_s)
+    held.__enter__()
+    print(locks.process_name(probe_s), flush=True)
+    os._exit(0)
+    """
+)
+"""A holder in its own process: takes the lease, names itself, and ends without a release."""
+
+
+def _left_by_a_dead_process(resource: Path) -> str:
+    """Leave the lease on `resource` of a process that has ended; return its `process_name`."""
+    argv = [sys.executable, "-c", DYING, str(resource), JOB.model_dump_json(), str(PROBE_S)]
+    return subprocess.run(argv, capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+
+
+def test_a_named_process_has_ended_only_once_it_is_gone_from_this_host(tmp_path: Path) -> None:
+    """Gone is no such pid, or a pid a later process has; another host, namespace or form is never judged gone."""
+    mine = locks.process_name(PROBE_S)
+    assert mine is not None and not locks.process_ended(mine, PROBE_S)
+    host, namespace, pid, start = mine.split(":", 3)
+    assert locks.process_ended(f"{host}:{namespace}:{pid}:an earlier {start}", PROBE_S), "a reused pid"
+    gone = _left_by_a_dead_process(tmp_path / "resource")
+    assert gone.startswith(f"{host}:{namespace}:") and locks.process_ended(gone, PROBE_S)
+    rest = gone.split(":", 2)[2]
+    for other in (f"another:{namespace}:{rest}", f"{host}:another:{rest}", "", "a name", f"{host}:{namespace}:x:y"):
+        assert not locks.process_ended(other, PROBE_S), other
+
+
+def test_a_process_that_cannot_be_read_has_not_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A live process `/proc` does not show, and one whose start time cannot be read, are not gone."""
+    mine = locks.process_name(PROBE_S)
+    assert mine is not None
+
+    def hidden(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 1, "", "")
+
+    def unreadable(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        raise OSError("no ps")
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(subprocess, "run", hidden)
+    assert not locks.process_ended(mine, PROBE_S)
+    monkeypatch.setattr(subprocess, "run", unreadable)
+    assert not locks.process_ended(mine, PROBE_S) and locks.process_name(PROBE_S) is None
+
+
+@pytest.mark.parametrize("probe_s", [PROBE_S, None])
+def test_a_lease_of_an_ended_process_is_free_at_once_where_asked(tmp_path: Path, probe_s: float | None) -> None:
+    """Within its stale bound, a lease whose process is gone is not live and is taken over; without a probe it holds."""
+    resource, settings = tmp_path / "resource", locks.settings(ExecutionProfile.packaged().lease)
+    _left_by_a_dead_process(resource)
+    assert locks.live(resource, settings, process_probe_s=probe_s) is (probe_s is None)
+    try:
+        with locks.lease(resource, settings=settings, max_wait=0.0, process_probe_s=probe_s):
+            taken = True
+    except locks.LeaseTimeout:
+        taken = False
+    assert taken is (probe_s is not None)
+
+
 def _one_attempt(path: Path, clock: Clock) -> "locks.DirectoryLease | None":
     """Return the lease on `path` taken in one attempt on `clock`, None when a holder kept it."""
     try:

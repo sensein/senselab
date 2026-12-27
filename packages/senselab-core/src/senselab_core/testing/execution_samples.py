@@ -539,8 +539,8 @@ def register_state_samples(register: Register) -> None:
     register(
         ServiceEntry,
         lambda: [
-            ServiceEntry(identity=attested[0], endpoint="http://127.0.0.1:8000"),
-            ServiceEntry(identity=attested[1], endpoint="http://127.0.0.1:8001"),
+            ServiceEntry(identity=attested[0], endpoint="http://127.0.0.1:8000", lease="a" * 32),
+            ServiceEntry(identity=attested[1], endpoint="http://127.0.0.1:8001", lease="a" * 32),
         ],
-        invalid_updates=[{"format": "service-entry@2.0"}, {"endpoint": ""}],
+        invalid_updates=[{"format": "service-entry@1.0"}, {"endpoint": ""}, {"lease": ""}],
     )
