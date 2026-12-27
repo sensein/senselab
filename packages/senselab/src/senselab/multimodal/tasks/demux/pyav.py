@@ -18,7 +18,7 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.units import NS_PER_S
 
-from senselab.item_faults import per_item
+from senselab.item_faults import absent, per_item
 from senselab.multimodal.frames import check_init
 
 WORKER_MODULE = "senselab.multimodal.tasks.demux.pyav"
@@ -68,28 +68,29 @@ class NoAudioStream(ContentFault):
     """The video has no audio stream: its audio is `Absent` (`no-audio`), a result, not a failure of the call."""
 
 
-NO_AUDIO: dict[str, Any] = {"format": "absent@1.0", "cause_class": "content", "cause": "no-audio", "source": None}
+NO_AUDIO = absent("no-audio")
 """The wire form of the audio of a video with no audio stream."""
 
 
 def choose_audio(streams: Sequence[Mapping[str, Any]], stream: int | None) -> Mapping[str, Any]:
-    """Return the audio stream `stream` names, or the first when None.
+    """Return the audio stream `stream` names, or when None the first that has a decoder.
 
     Raises:
         NoAudioStream: if there is no audio stream and `stream` names none.
+        MissingDecoder: if this build of FFmpeg decodes none, or not the one `stream` names.
         ContentFault: if `stream` is not the index of an audio stream.
     """
     audio = [s for s in streams if s["kind"] == "audio"]
     if not audio and stream is None:
         raise NoAudioStream("the video has no audio stream")
     if stream is None:
-        return audio[0]
+        return container.decodable(next((s for s in audio if s["codec"] is not None), audio[0]))
     found = [s for s in audio if s["index"] == stream]
     if not found:
         raise ContentFault(
             f"stream {stream} is not an audio stream; the audio streams are {[s['index'] for s in audio]}"
         )
-    return found[0]
+    return container.decodable(found[0])
 
 
 class StubEngine:
@@ -111,18 +112,27 @@ class PyAvEngine:
         self,
         probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.streams,
         decode: Callable[[BinaryIO, int], container.Decoded] = container.decode_audio,
+        unknown: Callable[[BinaryIO], list[int]] = container.unknown_streams,
     ) -> None:
-        """Read streams with `probe` and samples with `decode`, PyAV's by default."""
-        self._probe, self._decode = probe, decode
+        """Read streams with `probe`, samples with `decode` and those of no known kind with `unknown`, PyAV's."""
+        self._probe, self._decode, self._unknown = probe, decode, unknown
 
     def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:
         """Return the audio stream of the checked file `video` names.
 
         Raises:
             ContentFault: if the file differs from its stamp, has no such audio stream, or does not decode.
+            MissingDecoder: if its sound has no decoder, or its only sound may be a stream of no known kind.
         """
         streams = through_checked(video, self._probe)
-        chosen = choose_audio(streams, stream)
+        try:
+            chosen = choose_audio(streams, stream)
+        except NoAudioStream:
+            if unknown := through_checked(video, self._unknown):
+                raise container.MissingDecoder(
+                    f"FFmpeg does not know the kind of streams {unknown}, and the video has no other sound"
+                ) from None
+            raise
         start = int(chosen["start_ns"])
         decoded = through_checked(video, lambda file: self._decode(file, chosen["index"]))
         first = start if decoded.first_ns is None else decoded.first_ns
@@ -169,4 +179,4 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             return {"audio": NO_AUDIO}
         return {"audio": audio_wire(on_video_clock(placed), placed.sampling_rate, video["anchor"])}
 
-    return per_item(items, injected(params), audio)
+    return per_item(items, injected(params), audio, ("audio",))

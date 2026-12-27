@@ -72,6 +72,16 @@ group is computed anew if there is a value now. Two cases are not listed yet, an
 before the group that takes an absent value itself and gives a result for the recording, and a second step over the same
 group that takes the first one's absent result.
 
+A video file that cannot be read as one is no failure: its record has an `Absent` output with the cause `unreadable`,
+which is stored. `results.left_out` lists each such file by record and input, for any pipeline, with what each group
+went without; the printed `results` say how many records are in it.
+
+A wav, mp4, mov, mkv or webm file says in its header how long it is. When one ends before that, as after a copy that
+stopped, its result is of the part that is there: the run warns once, and `results.cut_inputs` lists each such file by
+record and input, with the bytes it states and holds. Not seen are: a cut mpegts, avi or other file, a live webm or a
+streamed wav that states no length, and a fragmented mp4 that ends between two parts. An mp4 cut before its index
+cannot be read at all, and is in `results.left_out`.
+
 ```python
 import csv
 from collections.abc import Mapping
@@ -107,6 +117,8 @@ for failed, fault in results.failures:
         print(fault.message)
     else:  # a record, or a group that has none
         print("failed", getattr(failed, "id", failed), fault.message)
+for gone in results.left_out:  # such as "input 'video' of 'visit1': unreadable (tiles[0].tiles)"
+    print(gone)
 ```
 
 Next: the [task list](tasks.html), or [Concepts](concepts.html) for what happens underneath.

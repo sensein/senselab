@@ -51,6 +51,7 @@ def test_one_warning_names_the_first_cut_files_and_the_results_hold_all(
     whole = paths[1].stat().st_size
     cut = [CutInput(f"r{i}", "audio", whole, whole - FRAMES) for i in (0, 2, 3, 4, 5)]
     assert run.results().cut_inputs == cut == Run(run.run_dir).results().cut_inputs
+    assert repr(run.results()) == "<results of 6 records, 5 in results.cut_inputs>"
     [said] = [r.getMessage() for r in caplog.records if "before their header says" in r.getMessage()]
     assert "do: 5;" in said and "`results.cut_inputs`" in said
     assert [c.record in said for c in cut] == [True] * NAMED_CUT + [False] * 2

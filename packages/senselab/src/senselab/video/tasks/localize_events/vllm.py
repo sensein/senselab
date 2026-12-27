@@ -21,7 +21,7 @@ from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S, frame_at
 
-from senselab.item_faults import init_model, per_item, wire_audio
+from senselab.item_faults import absent, init_model, per_item, wire_audio
 from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, at_rate, native_rate
 from senselab.multimodal.vllm_engine import EngineState, OfflineEngine, Refused, settings_of
 from senselab.signal.tasks.windowing import intervals_wire
@@ -51,7 +51,9 @@ STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
 STUB_MAX_FRAMES = 8
 """The stub engine refuses a window holding more frames than this, as the real one refuses one too long."""
-TOO_LONG: dict[str, Any] = {"format": "absent@1.0", "cause_class": "content", "cause": "too-long", "source": None}
+OUTPUTS = ("segments", "points")
+"""The output ports of the task."""
+TOO_LONG = absent("too-long")
 """Both outputs of an item whose shortest window is still refused."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
@@ -382,7 +384,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         try:
             rows = sorted(answered.ask(0, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
         except Refused:
-            return {"segments": TOO_LONG, "points": TOO_LONG}
+            return dict.fromkeys(OUTPUTS, TOO_LONG)
         step = time_step_ns(engine.temporal_patch, fps, params["reply_resolution_s"])
         clock = video["anchor"]["clock_id"]
         spans = [r for r in rows if r[0] not in points]
@@ -390,9 +392,9 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         segments["label"] = numpy.array([r[0] for r in spans], dtype=str)
         return {"segments": segments, "points": _events_wire([r for r in rows if r[0] in points], clock, step)}
 
-    results = per_item(items, injected(params), localize)
+    results = per_item(items, injected(params), localize, OUTPUTS)
     for item, result in zip(items, results, strict=True):
-        if "outputs" in result:
-            key = str(item["id"])
+        key = str(item["id"])
+        if "outputs" in result and key in counted:
             result["notes"] = [validation(BACKEND, counted[key], where[key])]
     return results

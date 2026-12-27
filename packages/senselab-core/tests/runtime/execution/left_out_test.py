@@ -5,7 +5,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from elements_fixture import ADMITTED, COUNTED, FRAGILE, HEAR, JOIN, SPLIT, packaged_here
+from elements_fixture import ADMITTED, COUNTED, FRAGILE, HEAR, JOIN, KEPT, MAYBE, SPLIT, TITLE, packaged_here
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
 from senselab_core.kernel.declare import TaskSpec
@@ -217,6 +217,50 @@ def test_a_list_that_is_gone_from_the_store_is_not_called_empty(tmp_path: Path, 
     assert (gone.record, gone.gone, gone.cause) == ("r1", True, None)
     assert "is not known" in str(gone) and "empty" not in str(gone)
     assert results.failures == []
+
+
+def _unread(record: str, source: str, port: str) -> LeftOut:
+    return LeftOut(record, port, source, cause_class="content", cause="unreadable", input="name")
+
+
+@pytest.mark.parametrize("after", [None, TITLE, KEPT], ids=["alone", "a step after it", "a step that accepts"])
+def test_a_file_that_cannot_be_read_is_named_by_record_and_input(tmp_path: Path, after: TaskSpec | None) -> None:
+    """Whatever follows, each is named once, and the printed results say how many; another absence is no such file."""
+    nodes, edges = [task("m", MAYBE)], [edge("input.name", "m.maybe", "map")]
+    spans = ["b", "unreadable", "content", "unreadable"]
+    if after is not None:
+        nodes.append(task("t", after))
+        edges.append(edge("m.value", f"t.{next(iter(after.inputs))}"))
+    placed = lineage_plan(nodes, edges, spans, outputs={"out": f"{nodes[-1]['id']}.value"})
+    [results] = _results(tmp_path, placed)
+    assert results.left_out == [_unread(f"r{i}", f"m[{i}].value", "maybe") for i in (1, 3)]
+    assert str(results.left_out[0]) == "input 'name' of 'r1': unreadable (m[1].value)"
+    assert repr(results) == "<results of 4 records, 2 in results.left_out>" and results.failures == []
+
+
+@pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
+def test_a_file_a_group_went_without_is_named_once(tmp_path: Path, reader: TaskSpec) -> None:
+    """The group's note and the record's are one line, with the input; so it is when the whole group is absent."""
+    [some, none] = _results(tmp_path, _heard(["b", "unreadable", "c"], reader), _heard(["unreadable"], reader))
+    assert some.left_out == [_unread("r1", "s[1].segments", "spans")] and some.failures == []
+    assert none.left_out == [_unread("r0", "s[0].segments", "spans")]
+
+
+def test_a_group_whose_task_accepts_an_absence_names_the_file_it_did_without(tmp_path: Path) -> None:
+    """On the group's own result; an absence that says something of the recording is not named."""
+    nodes = [task("m", MAYBE), {**task("j", ADMITTED), "over": "site"}]
+    edges = [edge("input.name", "m.maybe", "map"), edge("m.value", "j.admitted")]
+    placed = lineage_plan(nodes, edges, ["b", "unreadable", "content"], outputs=OUTPUTS, groups=["p"] * 3)
+    [results] = _results(tmp_path, placed)
+    assert [(gone.record, gone.cause) for gone in _given(results)[1].left_out] == [("r1", "unreadable")]
+    assert results.left_out == [_unread("r1", "m[1].value", "maybe")]
+
+
+def test_results_without_a_file_that_cannot_be_read_say_only_how_many_they_are(tmp_path: Path) -> None:
+    """An environment absence of a group is in the same list."""
+    [whole, waiting] = _results(tmp_path, _plan(["b", "c"]), _plan(["b", f"review:{tmp_path / 'never'}"]))
+    assert repr(whole) == "<results of 2 records>" and whole.left_out == []
+    assert [(gone.record, gone.cause, gone.input) for gone in waiting.left_out] == [("r1", "awaiting-review", None)]
 
 
 def _without_segments(run: Run) -> Reader:

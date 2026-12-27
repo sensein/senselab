@@ -17,7 +17,10 @@ from senselab_worker.units import NS_PER_S
 
 __all__ = [
     "Decoded",
+    "MissingDecoder",
     "NotAContainer",
+    "UnreadableContainer",
+    "decodable",
     "decode_audio",
     "jitter_ns",
     "library_version",
@@ -27,11 +30,20 @@ __all__ = [
     "streams",
     "streams_of",
     "ticks_ns",
+    "unknown_streams",
 ]
 
 
 class NotAContainer(ContentFault):
     """The file is not a container PyAV opens."""
+
+
+class UnreadableContainer(NotAContainer):
+    """The file's bytes are no container: FFmpeg found invalid data when it opened them."""
+
+
+class MissingDecoder(ContentFault):
+    """This build of FFmpeg has no decoder for the stream that is read; the file may be fine."""
 
 
 class Decoded(NamedTuple):
@@ -85,24 +97,30 @@ def open_container(av: Any, source: BinaryIO) -> Any:  # noqa: ANN401 - an av co
     """Return the container `av` opens on `source`.
 
     Raises:
-        NotAContainer: if PyAV cannot open it.
+        UnreadableContainer: if its bytes are no container.
+        NotAContainer: if PyAV cannot open it for another cause.
     """
     try:
         return av.open(source)
+    except av.error.InvalidDataError as exc:
+        raise UnreadableContainer(f"not a container: {exc}") from exc
     except av.error.FFmpegError as exc:
         raise NotAContainer(f"not a container PyAV opens: {exc}") from exc
 
 
 def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
     """Return the plain form of stream `s`, or None for a kind a video does not hold."""
-    start = ticks_ns(s.start_time, s.time_base) or 0
+    if s.type not in {"video", "audio"}:
+        return None
+    context = s.codec_context
     base = {
         "index": s.index,
-        "codec": s.codec_context.name,
-        "start_ns": start,
+        "codec": None if context is None else context.name,
+        "start_ns": ticks_ns(s.start_time, s.time_base) or 0,
         "duration_ns": ticks_ns(s.duration, s.time_base),
     }
-    context = s.codec_context
+    if context is None:
+        return {**base, "kind": s.type}
     if s.type == "video":
         stated = next((r for r in (s.guessed_rate, s.base_rate, s.average_rate) if r), None)
         rate = None if stated is None else Fraction(stated.numerator, stated.denominator)
@@ -114,14 +132,12 @@ def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
             "frame_rate": rate,
             "frames": s.frames or None,
         }
-    if s.type == "audio":
-        return {
-            **base,
-            "kind": "audio",
-            "sampling_rate": float(context.sample_rate),
-            "channels": context.layout.nb_channels,
-        }
-    return None
+    return {
+        **base,
+        "kind": "audio",
+        "sampling_rate": float(context.sample_rate),
+        "channels": context.layout.nb_channels,
+    }
 
 
 _TURNS = {(0, 0, 0, 0): 0, (1, 0, 0, 1): 0, (0, -1, 1, 0): 90, (-1, 0, 0, -1): 180, (0, 1, -1, 0): 270}
@@ -189,7 +205,10 @@ def probe(source: BinaryIO) -> list[dict[str, Any]]:
     av = load_av()
     with open_container(av, source) as opened:
         found = streams_of(opened)
-        return [{**s, **_upright_size(av, opened, s)} if s["kind"] == "video" else s for s in found]
+        return [
+            {**s, **_upright_size(av, opened, s)} if s["kind"] == "video" and s["codec"] is not None else s
+            for s in found
+        ]
 
 
 def streams(source: BinaryIO) -> list[dict[str, Any]]:
@@ -207,9 +226,36 @@ def streams_of(opened: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - an av con
     """Return the video and audio streams of the open container `opened`, each as plain fields; no frame is decoded.
 
     A stream with no start time starts at zero. A video stream's `stored_width` and `stored_height` are those of its
-    frames as stored, before any rotation the file states.
+    frames as stored, before any rotation the file states. A stream that this build of FFmpeg has no decoder for has
+    `codec` None and no field of its frames or samples: `decodable` refuses it where it is the one to read.
     """
     return [found for s in opened.streams if (found := _stream(s)) is not None]
+
+
+def decodable(stream: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return `stream`, a plain form of `streams_of`.
+
+    Raises:
+        MissingDecoder: if this build of FFmpeg has no decoder for it.
+    """
+    if stream["codec"] is None:
+        raise MissingDecoder(
+            f"stream {stream['index']}, of kind {stream['kind']}, has a codec that this build of FFmpeg cannot decode"
+        )
+    return stream
+
+
+def unknown_streams(source: BinaryIO) -> list[int]:
+    """Return the index of each stream of the container open on `source` of which FFmpeg does not know the kind.
+
+    Such a one may be sound. Timecode, chapters and a camera's data have a kind of their own.
+
+    Raises:
+        NotAContainer: if PyAV cannot open it.
+        ModuleNotFoundError: if `av` is not installed.
+    """
+    with open_container(load_av(), source) as opened:
+        return [s.index for s in opened.streams if s.type == "unknown"]
 
 
 def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av container and its decoded frames

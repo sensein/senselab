@@ -24,7 +24,7 @@ def _never_decoded(*_: object) -> Any:  # noqa: ANN401 - the decoder's result, n
 
 def demuxed_silent(video: Video, params: Mapping[str, Any]) -> dict[str, Any]:
     """Return demux's outputs for `video` read as a file with no audio stream, under the node's `params`."""
-    engine = demux_worker.PyAvEngine(lambda _source: VIDEO_ONLY, _never_decoded)
+    engine = demux_worker.PyAvEngine(lambda _source: VIDEO_ONLY, _never_decoded, lambda _source: [])
     item = {"id": "a", "inputs": {"video": wire_form(video)}}
     [result] = demux_worker.handle(demux_worker.State(engine), [item], {**params, "backend_params": {}})
     assert "outputs" in result, result.get("error")

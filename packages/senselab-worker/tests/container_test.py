@@ -159,6 +159,39 @@ def test_a_file_av_cannot_open_is_not_a_container(monkeypatch: pytest.MonkeyPatc
         container.decode_audio(io.BytesIO(), 0)
 
 
+def test_only_data_that_is_no_container_is_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FFmpeg's "invalid data" at the open says so of the bytes; another error does not, nor does a read that failed."""
+    install(monkeypatch, None, fake_av.InvalidDataError("Invalid data found when processing input"))
+    with pytest.raises(container.UnreadableContainer):
+        container.streams(io.BytesIO())
+    install(monkeypatch, None, fake_av.Error("Input/output error"))
+    with pytest.raises(container.NotAContainer) as raised:
+        container.streams(io.BytesIO())
+    assert not isinstance(raised.value, container.UnreadableContainer)
+    install(monkeypatch, None, OSError("the disk is gone"))
+    with pytest.raises(OSError, match="the disk is gone"):
+        container.streams(io.BytesIO())
+
+
+@pytest.mark.parametrize("kind", ["video", "audio"])
+def test_a_stream_without_a_decoder_is_refused_where_it_is_read(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    """PyAV gives it no codec context: it is listed without one, and it faults its own file alone, not the env."""
+    install(monkeypatch, Container([Stream(0, kind, codec=None)], []))
+    [found] = container.probe(io.BytesIO())
+    assert (found["kind"], found["codec"]) == (kind, None)
+    with pytest.raises(container.MissingDecoder, match="stream 0") as raised:
+        container.decodable(found)
+    assert isinstance(raised.value, ContentFault)
+
+
+def test_a_track_of_other_data_is_left_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A camera's timecode track has no codec context either, and is no stream of a video; one of no kind is told."""
+    streams = [Stream(0, "audio", sample_rate=RATE), Stream(1, "data", codec=None), Stream(2, "unknown", codec=None)]
+    install(monkeypatch, Container(streams, []))
+    assert [s["index"] for s in container.streams(io.BytesIO())] == [0]
+    assert container.unknown_streams(io.BytesIO()) == [2]
+
+
 def test_decoding_joins_the_frames_as_float32_in_the_streams_rate(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every frame of the stream is converted to planar float32 once and joined in order."""
     frames = [Frame(n * BLOCK, value=n) for n in range(3)]

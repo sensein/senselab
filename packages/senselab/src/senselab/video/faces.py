@@ -30,7 +30,12 @@ def by_size(sides: Sequence[Sequence[float]] | numpy.ndarray, face: str) -> list
 
 
 def several(backend: str, table: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Return the note that some tile had more than one face in so many frames of the wire form `table`; none for 0."""
+    """Return the note that some tile had more than one face in so many frames of the wire form `table`.
+
+    There is none for 0 frames, nor for an absent form.
+    """
+    if "values" not in table:
+        return []
     counts = numpy.asarray(table["values"])[:, list(table["value_names"]).index("n_faces")]
     frames = numpy.unique(numpy.asarray(table["start_ns"])[counts > 1]).size
     return [validation(backend, {SEVERAL: int(frames)})] if frames else []

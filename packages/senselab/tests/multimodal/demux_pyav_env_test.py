@@ -14,7 +14,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.contracts import batch_invariance_cases, probed_sizes, started_by
+from senselab_core.testing.contracts import batch_invariance_cases, probe_request, probed_sizes, started_by
 from senselab_core.testing.synth_video import AVI_AUDIO_RATE, avi_audio, synth_video, write_avi
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass
@@ -140,6 +140,29 @@ def test_a_rewritten_video_is_a_content_fault_in_the_env(real_worker: RealWorker
     assert (
         result["error"]["fault"] is FaultClass.CONTENT and "changed since it was opened" in result["error"]["message"]
     )
+
+
+def test_a_sound_without_a_decoder_faults_its_own_video_alone(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """Apple's spatial sound is listed without a decoder: a content fault, beside which the batch goes on.
+
+    A task on the pictures reads the same file.
+    """
+    whole = _container(_python(real_worker), tmp_path / "aac.mp4", ("mpeg4", "aac"), 44_100)
+    spatial = tmp_path / "apac.mp4"
+    before, sound, after = whole.read_bytes().rpartition(b"mp4a")
+    assert sound
+    spatial.write_bytes(before + b"apac" + after.replace(b"esds", b"dapa", 1))
+    items = [
+        {"id": str(i), "inputs": {"video": wire_form(video_io.open_video(path))}}
+        for i, path in enumerate((whole, spatial, whole))
+    ]
+    first, fault, last = real_worker("multimodal.demux", "pyav").run(items, PARAMS)
+    assert numpy.array_equal(_audio(first).read(), _audio(last).read())
+    assert fault["error"]["fault"] is FaultClass.CONTENT and "of kind audio" in fault["error"]["message"]
+    [backend] = REGISTRY.backends("video.frame_metrics")
+    request = probe_request(REGISTRY.spec("video.frame_metrics"), backend)
+    [seen] = real_worker("video.frame_metrics", backend.name).run([items[1]], request)
+    assert "outputs" in seen, seen["error"]
 
 
 def test_batch_invariant_pyav(real_worker: RealWorkers, site_profile: Callable[..., ExecutionProfile]) -> None:

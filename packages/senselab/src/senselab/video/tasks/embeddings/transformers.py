@@ -20,7 +20,7 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import UnsupportedInput
 from senselab_worker.precision import EXACT, check_module, computing
 
-from senselab.item_faults import init_model, per_item
+from senselab.item_faults import absent, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate
 
 WORKER_MODULE = "senselab.video.tasks.embeddings.transformers"
@@ -28,12 +28,7 @@ VJEPA2_VITL = "facebook/vjepa2-vitl-fpc64-256"
 VJEPA2_VITG = "facebook/vjepa2-vitg-fpc64-256"
 STUB_DIMENSION = 192
 STUB_FRAMES_PER_CLIP = 4
-TOO_SHORT: dict[str, Any] = {
-    "format": "absent@1.0",
-    "cause_class": "content",
-    "cause": "too-short",
-    "source": None,
-}
+TOO_SHORT = absent("too-short")
 """The output of an item with fewer frames than a clip."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
@@ -167,4 +162,4 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         vector = state.model.embed(state.frames.pixels(video, taken[:count]))
         return {"embedding": {"format": "embedding@1.0", "vector": vector, "space": state.space}}
 
-    return per_item(items, injected(params), embed)
+    return per_item(items, injected(params), embed, ("embedding",))
