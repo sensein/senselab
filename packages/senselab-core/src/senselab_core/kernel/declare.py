@@ -57,14 +57,12 @@ LIST_PORT = re.compile(rf"^list\[({PORT_NAME}|list\[{PORT_NAME}\])\]$")
 
 def list_item(port_type: str) -> str | None:
     """Return `T` of a `list[T]` port type, None for any other."""
-    found = LIST_PORT.match(port_type)
-    return found[1] if found else None
+    return found[1] if (found := LIST_PORT.match(port_type)) else None
 
 
 def member_type(port_type: str) -> str:
     """Return the type of what a port holds, out of every list around it."""
-    item = list_item(port_type)
-    return port_type if item is None else member_type(item)
+    return member_type(item) if (item := list_item(port_type)) else port_type
 
 
 OUTPUT_AFFECTING: frozenset[str] = frozenset({"batch_formation", "chunk_grid"})
@@ -212,6 +210,10 @@ class TaskParams(DeclaredParams):
 
 class BackendParams(DeclaredParams):
     """Base for a backend's params, validated against the chosen backend only."""
+
+    def needed_device_memory(self, stated: int | None) -> int | None:
+        """Return the bytes of device memory these params need; the backend's `stated` figure unless overridden."""
+        return stated
 
 
 class NonCanonicalParams(TypeError):
@@ -633,8 +635,9 @@ class BackendSpec(Frozen):
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
     packaged files its implementation reads (`DataPath`). `device_memory_bytes` is the device memory, in bytes, a GPU
-    must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
-    much. `launch_variables` are environment variables its worker's process is started with, over the profile's
+    must have for it to run (`None` where it declares none), unless its params need another
+    (`BackendParams.needed_device_memory`): placement refuses a host none of whose cards has that much.
+    `launch_variables` are environment variables its worker's process is started with, over the profile's
     (`launch.worker_variables`), and so enter the worker's launch digest.
     """
 
