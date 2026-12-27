@@ -936,7 +936,7 @@ class audio:
     ) -> Result:
         """Run `audio.EmbeddingCentre` on the inputs: exactly `audio.EmbeddingCentre(model, **params)(...)`.
 
-        Subtract a `centre` of an embedding's space from it: the `centred` embedding, in the same space.
+        Subtract a `centre` of an embedding's space from it: the `centred` embedding, in a space of its own.
         """
         return _audio_EmbeddingCentre(
             model,
