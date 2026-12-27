@@ -350,6 +350,7 @@ ENV_IMPORTS = {
     "mediapipe-face": ("isolated", ["mediapipe", "av", "huggingface_hub"]),
     "nemo": ("isolated", ["torch", "nemo.collections.asr", "nemo.collections.speechlm2"]),
     "opencv": ("isolated", ["cv2", "av"]),
+    "opencv-face": ("isolated", ["cv2", "av", "huggingface_hub"]),
     "opensmile": ("isolated", ["opensmile"]),
     "pii-spans": ("isolated", ["torch", "transformers"]),
     "praat": ("isolated", ["parselmouth"]),

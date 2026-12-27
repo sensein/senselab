@@ -128,4 +128,5 @@ ports:
   video.localize_events.audio: sound
   video.face_landmarks.tiles: tiles
   video.facial_affect.tiles: tiles
+  video.face_embeddings.tiles: tiles
   video.gaze.faces: faces

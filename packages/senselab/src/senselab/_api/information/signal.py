@@ -269,6 +269,9 @@ ABOUT: dict[str, About] = {
             "A `band` that is too low merges people into one group. One that is too high splits a person or leaves "
             "many embeddings out as `small-group`, which does not mean that the recordings are bad.",
             "A value is for one model. Centered embeddings and those of another model need their own.",
+            "Faces that are small, cut by the edge, turned or blurred can end in another person's group. Leave out the "
+            "small and the cut ones first, by the `face_height_px` and the box that `video.face_embeddings` gives, as "
+            "its example does.",
             "The task was tested on made-up vectors only. Nothing was measured on real voices or faces, of adults or "
             "of children.",
             "People who look or sound alike, such as parents, children and siblings, can end in one group, and no line "

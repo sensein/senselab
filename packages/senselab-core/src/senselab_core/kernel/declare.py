@@ -27,7 +27,7 @@ from senselab_worker.faults import ContentFault
 import senselab_core.kernel.time  # noqa: F401 - importing it defines the time types
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, StrMap, refuse_unknown
 from senselab_core.kernel._kinds import MAPPINGS, SEQUENCES, UNIONS, plain, wrong_kind
-from senselab_core.kernel._param_values import ParamValue, ParamValues, check_values, non_empty, one_of
+from senselab_core.kernel._param_values import ParamValues, check_values, non_empty, one_of
 from senselab_core.kernel._precision import check_declared
 from senselab_core.kernel.absent import AbsentMode
 from senselab_core.kernel.companions import Companion, check_companions
@@ -44,6 +44,7 @@ from senselab_core.kernel.identity import (
     ResolvedModel,
     SliceName,
 )
+from senselab_core.kernel.offers import Offers, check_offers
 from senselab_core.kernel.results import Embedded, Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 
@@ -347,7 +348,8 @@ class TaskSpec(Frozen):
     accepts absences may hold `Absent` elements. `by_position` names the list input ports whose elements' positions
     the task gives in its outputs or reads a meaning from: no `drop` may come before one, in the task or in a graph.
     `same_rows` names output ports of `ROWED` types whose rows are of the same things, in one order, such as faces and
-    their embeddings: outputs that differ in their number of rows are refused.
+    their embeddings: outputs that differ in their number of rows are refused. A task with an output of each of these
+    types has to say it, or `()` when their rows are of different things.
     """
 
     name: NonEmptyStr
@@ -366,10 +368,18 @@ class TaskSpec(Frozen):
     span_keyed: tuple[NonEmptyStr, ...] = ()
     input_forms: StrMap = FrozenMapping({})
     by_position: tuple[NonEmptyStr, ...] = ()
-    same_rows: tuple[NonEmptyStr, ...] = ()
+    same_rows: tuple[NonEmptyStr, ...] | None = None
 
     @model_validator(mode="after")
     def _same_rows_name_outputs_with_rows(self) -> "TaskSpec":
+        if self.same_rows is None:
+            rowed = [p for p, kind in self.outputs.items() if kind in ROWED]
+            if {self.outputs[p] for p in rowed} == set(ROWED):
+                raise ValueError(
+                    f"{self.name}: name the outputs of {rowed} whose rows are of the same things in same_rows, or say "
+                    "that none are with same_rows=()"
+                )
+            return self
         wrong = sorted(p for p in self.same_rows if self.outputs.get(p) not in ROWED)
         if wrong or len(self.same_rows) == 1:
             raise ValueError(f"{self.name}: same_rows names two or more outputs of {ROWED}, not {self.same_rows}")
@@ -572,36 +582,6 @@ class ServerConfig(Frozen):
     """
 
     settings: Params
-
-
-class Fixed(Frozen):
-    """The values a task param is limited to where one of `names` is chosen, and why.
-
-    `values` are matched as `supports` values are: the same value of the same type.
-    """
-
-    names: Annotated[tuple[NonEmptyStr, ...], Field(min_length=1)]
-    param: NonEmptyStr
-    values: Annotated[tuple[ParamValue, ...], Field(min_length=1)]
-    reason: NonEmptyStr
-
-
-class Offers(Frozen):
-    """The values a subset-valued task param may hold, for each value of the param that selects the list.
-
-    `param` is a task param holding a tuple of names, or None for all of them; `by` is a task param whose value
-    picks which entry of `values` those names must lie in. Each `fixed` entry limits another task param where the
-    names chosen include one of its own.
-    """
-
-    param: NonEmptyStr
-    by: NonEmptyStr
-    values: Annotated[
-        Mapping[str, tuple[NonEmptyStr, ...]],
-        AfterValidator(lambda v: FrozenMapping({k: tuple(x) for k, x in v.items()})),
-        PlainSerializer(dict),
-    ]
-    fixed: tuple[Fixed, ...] = ()
 
 
 TunableValue = bool | int | float | str
@@ -845,7 +825,7 @@ class Registry:
         """
         check_canonical_params(spec.params)
         backends = self._task_backends(spec.task)
-        for check in (_check_supports, _check_offers, _check_input_types, check_companions, check_purpose):
+        for check in (_check_supports, check_offers, _check_input_types, check_companions, check_purpose):
             check(spec, self._tasks[spec.task])
         if spec.name in backends:
             raise DuplicateDeclaration(
@@ -906,22 +886,6 @@ def backend_label(registry: "Registry", backend: BackendSpec) -> str:
     """Return the name `backend` is known by in `registry`: its own, or `<task>/<backend>` when tasks share the name."""
     shared = sum(b.name == backend.name for t in registry.tasks() for b in registry.backends(t.name)) > 1
     return f"{backend.task}/{backend.name}" if shared else backend.name
-
-
-def _check_offers(backend: BackendSpec, task: TaskSpec) -> None:
-    """Refuse an `offers` whose `param` or `by` is no param of `task`."""
-    if backend.offers is None:
-        return
-    unknown = sorted(
-        {backend.offers.param, backend.offers.by, *(f.param for f in backend.offers.fixed)}
-        - set(task.params.model_fields)
-    )
-    if unknown:
-        raise ValueError(f"backend {backend.name!r} offers on {unknown}, not params of {task.name!r}")
-    listed = {n for names in backend.offers.values.values() for n in names}
-    stray = sorted({n for f in backend.offers.fixed for n in f.names} - listed)
-    if stray:
-        raise ValueError(f"backend {backend.name!r} has fixed values for {stray}, which it does not offer")
 
 
 def _check_input_types(backend: BackendSpec, task: TaskSpec) -> None:
@@ -1000,7 +964,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     span_keyed: tuple[str, ...] = (),
     input_forms: Mapping[str, str] = FrozenMapping({}),
     by_position: tuple[str, ...] = (),
-    same_rows: tuple[str, ...] = (),
+    same_rows: tuple[str, ...] | None = None,
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.

@@ -523,6 +523,53 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
     ),
+    "video.face_embeddings": About(
+        questions=("events-in-video",),
+        outputs={
+            "faces": Output(
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
+                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                units=f"{_NS} on the video's clock; shares of the tile's sides and scores without a unit; "
+                "`face_height_px` in pixels of the picture the face was found in.",
+                resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
+                "every frame of a slower video. A tile without a face is one row.",
+                columns={"sface": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
+            ),
+            "embeddings": Output(
+                measures="A vector for each row of `faces`, in the same order, made to tell people apart: those of one "
+                "person's face should be more alike than those of two. Whether they are was not tested here.",
+                units="128 numbers of length 1, without a unit; compare two by their cosine.",
+                resolution="The rows of `faces`. A row without a face (`no-face`), with one too small to be read "
+                "(`too-small`), or for which the model gave no usable numbers (`invalid-vector`) has none.",
+            ),
+        },
+        use="Seeing which faces of a recording, or of several, are the same person's, such as how long each person is "
+        "in view. The task compares nobody itself: `signal.group_embeddings` does.",
+        limits=(
+            "The vectors identify people, also ones who did not agree to it. Keep and share them as you do the video.",
+            "How often two people are taken for one, or one for two, was not tested here, on adults or on children. "
+            "Relatives look alike: they can end in one group, and nothing says so.",
+            "Every face found is embedded, whatever its size and turn. Vectors of small, cut, turned or blurred faces "
+            "can look like another person's. One portrait against itself at 160 pixels high had a cosine of 0.94 at 80 "
+            "pixels, 0.78 at 40 and 0.62 at 30, and of 0.57 to 0.65 with half of the face cut off: an example, not a "
+            "limit to use. `face_height_px` has the height the model saw; a box within about 1 % of the "
+            "tile's edge may be that of a cut face.",
+            "Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960 wide, from "
+            "22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are found in a smaller copy "
+            "of the tile. The numbers rest on one person, from the front, enlarged for all faces above 115 pixels.",
+            "Two errors with close faces are rare: a wrong box can stand in the place of a face in front of a close "
+            "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
+            "`face_height_px` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
+            "A face on a poster, a screen or a photograph in the room is a face.",
+            "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
+            "go by the longer side, so theirs can be another face.",
+            "The cards of both models point to training data with non-commercial terms, so both are refused until you "
+            "allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of photographs collected "
+            "from the web; which of them trained this file is not stated.",
+        ),
+        backends={"sface": "The only backend: OpenCV's YuNet and SFace, on the CPU."},
+        example=CODE_EXAMPLES["video.face_embeddings"],
+    ),
     "video.facial_affect": About(
         questions=("emotion-and-affect",),
         outputs={
