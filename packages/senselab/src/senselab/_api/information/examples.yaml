@@ -72,9 +72,9 @@ signal.group_embeddings: |
   from senselab_core.kernel.wire import from_wire_form
 
   task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
-  visits = ["visit1", "visit2", "visit10"]
+  files = {"visit1": "visit1.wav", "visit2": "visit2.wav", "visit10": "visit10.wav"}
   dataset = sl.Dataset.from_records(
-      [{"id": v, "entities": {"family": "f1"}, "inputs": {"audio": f"{v}.wav"}} for v in visits]
+      [{"id": visit, "entities": {"family": "f1"}, "inputs": {"audio": file}} for visit, file in files.items()]
   )
 
   # Recordings of one speaker each: one embedding per recording, grouped within each family.
@@ -107,7 +107,7 @@ signal.group_embeddings: |
           print(recording, f"{start / 1e9:.1f} s", label or reason)
 
   # Embeddings you already have: one call per family; the rows are in the order of the list.
-  embeddings = [sl.audio.embeddings(f"{v}.wav").outputs["embedding"] for v in visits]
+  embeddings = [sl.audio.embeddings(file).outputs["embedding"] for file in files.values()]
   groups = task(embeddings).outputs["groups"]
   print(groups)
 signal.detect_peaks: |

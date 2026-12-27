@@ -26,15 +26,16 @@ from senselab._api.packaged import packaged_registry
 from senselab.evaluation import Comparison, RobustnessCheck, check_robustness, compare, conditions
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
+from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Embedding, Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.execution.executor import FaultRecord
-from senselab_core.runtime.execution.results import Output, ResultSet
+from senselab_core.runtime.execution.results import Group, Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
@@ -121,18 +122,36 @@ def _check_pipeline(plan: Any, records: list[Record]) -> None:  # noqa: ANN401 -
 
 
 def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Plan`
-    """Return a sample of every graph output for each record, and one more record that failed."""
-    tasks = {node.id: node.task for node in plan.graph.nodes}
+    """Return a sample of every graph output for each record or group, and one more record that failed."""
+    nodes = {node.id: node for node in plan.graph.nodes}
     outputs: dict[str, object] = {}
+    grouped: dict[str, dict[str, object]] = {}
     for name, ref in plan.graph.outputs.items():
         node, port = split(ref)
-        kind = PACKAGED_REGISTRY.spec(tasks[node]).outputs[port]
-        if kind == "RegularSeries":  # audio, as the run's JSON form holds it
+        kind = PACKAGED_REGISTRY.spec(nodes[node].task).outputs[port]
+        if (key := nodes[node].over) is not None:
+            of_turns = any(n.task == "signal.crop" for n in nodes.values())
+            grouped.setdefault(key, {})[name] = _groups(len(records) * (INTERVALS if of_turns else 1))
+        elif kind == "RegularSeries":  # audio, as the run's JSON form holds it
             outputs[name] = wire_form(Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000))
         else:
             outputs[name] = WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {}
     fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
-    return ResultSet([*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)])
+    ids = tuple(r.id for r in records)
+    return ResultSet(
+        [*((r, Output(outputs)) for r in records), (Record(id="broken", inputs={}), fault)],
+        groups={k: (tuple(held), [(Group(k, "sample", ids), Output(held))]) for k, held in grouped.items()},
+    )
+
+
+INTERVALS = 2
+"""How many rows the sample `Intervals` of a contract has."""
+
+
+def _groups(count: int) -> object:
+    """Return the groups of `count` embeddings that are all alike, as a run's JSON form holds them."""
+    alike = [Embedding(vector=[1.0, 0.0], space="sample")] * count
+    return wire_form(group(alike, GroupEmbeddingsParams(band=(0.4, 0.6))))
 
 
 SAMPLES = {

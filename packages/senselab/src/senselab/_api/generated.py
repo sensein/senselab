@@ -3273,6 +3273,7 @@ class signal:
             band: tuple[float, float] | None = None,
             min_group_fraction: float = 0.05,
             max_clustered: int = 2000,
+            max_pairs: int = 100,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -3282,6 +3283,7 @@ class signal:
                     "band": band,
                     "min_group_fraction": min_group_fraction,
                     "max_clustered": max_clustered,
+                    "max_pairs": max_pairs,
                 },
                 backend_params,
             )
@@ -3292,6 +3294,7 @@ class signal:
             band: tuple[float, float] | None = UNSET,
             min_group_fraction: float = UNSET,
             max_clustered: int = UNSET,
+            max_pairs: int = UNSET,
         ) -> "signal.GroupEmbeddings":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -3299,6 +3302,7 @@ class signal:
                     "band": band,
                     "min_group_fraction": min_group_fraction,
                     "max_clustered": max_clustered,
+                    "max_pairs": max_pairs,
                 },
             )
 
@@ -3348,17 +3352,19 @@ class signal:
         band: tuple[float, float] | None = None,
         min_group_fraction: float = 0.05,
         max_clustered: int = 2000,
+        max_pairs: int = 100,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.GroupEmbeddings` on the inputs: exactly `signal.GroupEmbeddings(model, **params)(...)`.
 
-        Sort `embeddings` of one space into `groups` of like ones, such as one per person.
+        Sort `embeddings` into `groups` of like ones by `band`, which you give: the similarities of unlike and of like.
         """
         return _signal_GroupEmbeddings(
             model,
             band=band,
             min_group_fraction=min_group_fraction,
             max_clustered=max_clustered,
+            max_pairs=max_pairs,
             backend_params=backend_params,
         )(embeddings)
 
