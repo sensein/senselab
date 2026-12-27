@@ -83,7 +83,9 @@ record and input, with the bytes it states and holds. Not seen are: a cut mpegts
 streamed wav that states no length, a fragmented mp4 that ends between two parts, and a wav that lacks only a few
 hundred bytes and holds other data before its samples. An mp4 cut before its index cannot be read at all, and is in
 `results.left_out`. A run opened again from its directory looks at the files as they are now, and does not list one that
-is gone, was moved or was replaced: the warning of the run itself is the record.
+is gone, was moved or was replaced. Recordings opened in Python are not listed after a run is opened again. The run's
+warning names only the first three and counts the rest, so for the whole list ask for `results.cut_inputs` in the same
+session.
 
 ```python
 import csv

@@ -53,7 +53,7 @@ CLOSE = 1e-5
 """How far a score and a component of an embedding may be from 1.x's: the rounding of its float32."""
 SIDE = 960
 """The width and height of a square picture that nothing scales."""
-SIZES = {
+SIZES: dict[str, tuple[tuple[int, int], tuple[int, ...], int]] = {
     "square": ((SIDE, SIDE), (10, 20, 30, 40, 80, 160, 240, 320, 400, 480, 640, 800), 160),
     "upright": ((1080, 1920), (30, 45, 60, 80, 120, 200, 400, 600, 800, 1000, 1200, 1500), 200),
 }
@@ -66,8 +66,6 @@ CUT = tuple((height, percent) for height in (80, 160, 400) for percent in (0, 25
 """The height of a face, and how many percent of its width the left edge of the frame cuts off."""
 NARROW = 0.8
 """The width of the portrait's face, as a share of its height."""
-WIDTHS = (960, 640, 480, 320, 240)
-"""The values of `tile_width` they are looked at with: the packaged one, and smaller ones."""
 DRAW = """
 import sys
 
