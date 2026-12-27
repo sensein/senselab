@@ -3530,7 +3530,7 @@ What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on"
 
 ### gpu_hours
 
-A hard stop, not a budget to use. The estimate for all 29 tools that use a GPU is about 3.5 h, and 7 h if every tool that was not measured takes twice as long. 40 leaves room for runs that are repeated after a fix. The minutes per tool, with both passes over the recordings, loading and starting included, on an H100 on 2026-12-27:
+A hard stop, not a budget to use. The estimate for all 29 tools that use a GPU is about 3.5 h, and 7 h if every tool that was not measured takes twice as long; it stops there. The minutes per tool, with both passes over the recordings, loading and starting included, on an H100 on 2026-12-27:
 
 - Measured with the script: `audio.speech_to_text` with Whisper turbo 8.0, `text.pii_spans` on vLLM 5.2.
 - From one pass as the maker of another tool's input, times 3.3 (the two tools above took 3.5 and 3.1 times their one pass): Qwen3-ASR 4.3, the pyannote diarizer 3.4, Sortformer 3.8, the ECAPA embeddings 2.5, the AST classifier 1.9, the sentiment classifier 1.

@@ -2,7 +2,7 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
 
 # The GPU hours all runs that share an output directory may use together; the script then stops.
-gpu_hours: 40
+gpu_hours: 7
 # Seconds between two notes of the time a run has used.
 heartbeat_s: 30
 # Seconds a tool may take in all. None is started in a Slurm job with less left than this and the limit of one call.
