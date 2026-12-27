@@ -1,0 +1,5 @@
+format: device-memory@1.0
+# The device memory the transformers backend needs for a frame of the default `long_side_px`, in bytes; a larger
+# `long_side_px` needs more. No cuda class is placed on a card with less.
+# Derivation: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+device_memory_bytes: 11500000000

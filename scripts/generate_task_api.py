@@ -6,6 +6,7 @@ uv run python scripts/generate_task_api.py --check  # exit 1 if the committed mo
 
 import argparse
 import importlib
+import inspect
 import json
 import math
 import sys
@@ -24,6 +25,7 @@ from senselab_core.kernel.declare import kernel_types
 
 from senselab._api.call import callable_names
 from senselab._api.declarations import DECLARATION_MODULES
+from senselab._api.information import ABOUT
 
 OUTPUT = Path(__file__).resolve().parents[1] / "packages" / "senselab" / "src" / "senselab" / "_api" / "generated.py"
 RESERVED = frozenset({"self", "model", "backend_params"})
@@ -122,7 +124,15 @@ def _mapping(names: list[str]) -> list[str]:
     return ["{", *(f'    "{n}": {n},' for n in names), "}"] if names else ["{}"]
 
 
-def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str]:
+def _said(spec: TaskSpec, registry: Registry) -> str:
+    """Return the first paragraph of the docstring of the class that declares `spec`; empty if no module does."""
+    module = registry.module(spec.name)
+    held = vars(importlib.import_module(module)).values() if module else ()
+    docs = [inspect.getdoc(c) or "" for c in held if inspect.isclass(c) and getattr(c, "spec", None) is spec]
+    return " ".join(docs[0].split("\n\n")[0].split()) if docs else ""
+
+
+def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str], str, str]:
     qualified, _ = callable_names(spec)
     *namespace, segment = spec.name.split(".")
     cls, func = qualified.rsplit(".", 1)[-1], segment
@@ -143,6 +153,9 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
         ("typing", "Any"),
     ):
         imports.add(module, name)
+    exemplified = spec.name in ABOUT and bool(ABOUT[spec.name].example)
+    if exemplified:
+        imports.add("senselab._api.call", "with_example")
     params, optional = [], []
     for name, field in fields.items():
         default = _default(field, imports)
@@ -154,6 +167,7 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
     model = "model: ModelRef | str | None = None"
     summary = f"{spec.name} v{spec.version} ({spec.kind}): {', '.join(ports)} -> {', '.join(spec.outputs)}."
     names = list(fields)
+    ending = f'\n\n    {said}\n    """' if said else '"""'
     lines = [
         f"class {cls}(ConfiguredTask):",
         f'    """The configured, immutable task {summary}"""',
@@ -180,6 +194,7 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
         *_dict_arg(ports, "            "),
         "        )",
         "",
+        *([f'    @with_example("{spec.name}")'] if exemplified else []),
         *_signature("def __call__", ["self", *data], [], "Result", "    "),
         '        """Run this task on the inputs on a warm pool and return its one result."""',
         "        return self._run(",
@@ -192,13 +207,15 @@ def _render_task(spec: TaskSpec, imports: _Imports) -> tuple[list[str], str, str
         '        """Run this task on every record of the dataset and return its `ResultSet`.',
         "",
         "        A port reads `bind[port]`, else the record input of its name; the one port with neither reads the",
-        "        records' single input when no other port reads it.",
+        "        records' single input when no other port reads it. Kernel values in the records stay in memory, so such a",
+        "        run cannot be resumed by another process.",
         '        """',
         "        return self._map(dataset, bind)",
         *([""] if namespace else ["", ""]),
         *(["@staticmethod"] if namespace else []),
+        *([f'@with_example("{spec.name}")'] if exemplified else []),
         *_signature(f"def {func}", data, [model, *params, backend], "Result"),
-        f'    """Run `{qualified}` on the inputs: exactly `{qualified}(model, **params)(...)`."""',
+        f'    """Run `{qualified}` on the inputs: exactly `{qualified}(model, **params)(...)`.{ending}',
         f"    return {_alias(qualified)}(",
         "        model,",
         *(f"        {n}={n}," for n in names),
@@ -241,7 +258,7 @@ def render(registry: Registry = REGISTRY) -> str:
     tree: dict[str, Any] = {}
     exported: list[str] = []
     for spec in registry.tasks():
-        body, cls, func = _render_task(spec, imports)
+        body, cls, func = _render_task(spec, imports, _said(spec, registry))
         node = tree
         for part in spec.name.split(".")[:-1]:
             node = node.setdefault(part, {})

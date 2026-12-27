@@ -1,4 +1,4 @@
-"""`localize_events`: when the labelled events of a closed set occur in a video, window by window.
+"""`localize_events`: experimental, not for event times; a model's list of labeled events in a video, by window.
 
 `build(config)` takes one `Video` (`video`) and gives `segments` (`Intervals`) and `points` (`Events`) on the video's
 clock: `video.standardize` (`transient`), `multimodal.demux` of it mixed to mono (`signal.channels`) and resampled to
@@ -10,9 +10,9 @@ the model's rate (`signal.resample`), `signal.windows` of its frames, `signal.cr
 `length_s`, `hop_s`, `gap_s` and `min_duration_s`; the windows and the gap default to
 `video/data/localize_events.yaml`'s.
 
-The model's limits are in `video.localize_events`. The pipeline does not reduce the frames, and without sound the times
-are wrong in large ones: reduce a video larger than 640x360 first (`video.standardize` with `resolution=640`). That
-helps but does not make them safe: a reply can still be made up, so check times that matter against the video.
+With the default model about one event in three is found within a second of its start; many are missed and some answers
+are made up. The pipeline's page has the measured limits. The pipeline does not reduce the frames: reduce a larger video
+first (`video.standardize` with `resolution=640`).
 """
 
 from typing import Any

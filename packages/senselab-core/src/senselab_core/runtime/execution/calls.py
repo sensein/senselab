@@ -4,9 +4,10 @@ from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, packaged
+from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged, refuse_absent
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment
+from senselab_core.runtime.execution.lineage import given_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
@@ -52,12 +53,15 @@ def call(
         InconsistentInputs: inputs the task declares agree in clock are on different clocks.
         UnlistedSource, NoBackend, NoDevice, BackendParamsMismatch, UnsupportedParams, LicenseRefused,
             LicenseConflict, MissingProfileSlice, ModelResolutionError: as `plan`.
-        ValueError: the call names another task version or other inputs than the task's.
+        ValueError: the call names another task version or other inputs than the task's, or gives an input that is
+            not what its port takes (`InputMismatch`).
         CallFailed: the backend failed the item, or a hold or cancellation kept it from running.
     """
     spec = _checked(task)
-    bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
-    values = {port: value for port, (_, value) in bound.items()}
+    with naming(f"task {spec.name!r}"):
+        bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
+        values = {port: value for port, (_, value) in bound.items()}
+        refuse_absent(values, spec.accepting)
     spec.check_inputs(values)
     job_clocks(spec, {p: InputClocks.of_port(v) for p, v in values.items()})
     bound_call = TaskCall(
@@ -68,9 +72,8 @@ def call(
         model=task.model,
         backend_params=task.backend_params,
     )
-    placed = plan(
-        bound_call, config=config or RunConfig(), execution=profile or ExecutionProfile.load(), session=session
-    )
+    run_config = config or RunConfig()
+    placed = plan(bound_call, config=run_config, execution=profile or ExecutionProfile.load(), session=session)
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
@@ -98,5 +101,5 @@ def call(
         reused=reused,
         store=Path(run.store().path),
         lineage_digest=found.lineage,
-        given={port: given for port, (given, _) in bound.items()},
+        given=given_records(bound, run_config.identity_policy),
     )

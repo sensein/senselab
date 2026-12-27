@@ -284,6 +284,16 @@ def test_graph_digest_ignores_key_order() -> None:
 
 
 @pytest.mark.logic
+def test_a_list_port_is_mapped_over_a_list_of_lists() -> None:
+    """A `list[list[T]]` input maps one list per record into a `list[T]` port; its members' type is checked."""
+    edges = [("input.groups", "p.embeddings", "map")]
+    nodes = [_node("p", "speech.pool")]
+    assert _codes(_graph({"groups": "list[list[Embedding]]"}, nodes, edges)) == []
+    assert _codes(_graph({"groups": "list[list[Audio]]"}, nodes, edges)) == [("type_mismatch", "p", "embeddings")]
+    assert ("type_mismatch", None, "groups") in _codes(_graph({"groups": "list[list[Bogus]]"}, [], []))
+
+
+@pytest.mark.logic
 @pytest.mark.parametrize(
     "document",
     [
@@ -296,7 +306,7 @@ def test_graph_digest_ignores_key_order() -> None:
         {"edges": [{"source": "a.x", "target": "b.y", "position": 0}]},
         {"edges": [_collect("a.x", "b.y", 0), _collect("c.x", "b.y", 2)]},
         {"edges": [_collect("a.x", "b.y", 0), {"source": "c.x", "target": "b.y"}]},
-        {"inputs": {"x": "list[list[Audio]]"}},
+        {"inputs": {"x": "list[list[list[Audio]]]"}},
         {"inputs": {"a.b": "Audio"}},
         {"outputs": {"a.b": "e.v"}},
         {"inputs": {"x": "Audio"}, "input_absent": {"y": "accept"}},

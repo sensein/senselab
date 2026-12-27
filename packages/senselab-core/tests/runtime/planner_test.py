@@ -43,19 +43,19 @@ from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.keys import MissingProfileSlice
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, license_record
+from senselab_core.runtime.manifests import RecordBinding
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
 from senselab_core.runtime.placement import BackendParamsMismatch
 from senselab_core.runtime.planner import (
     CALL_NODE,
     InvalidGraph,
     NotRunYet,
-    RecordBinding,
     check_runnable,
     plan,
     resolve,
 )
 from senselab_core.runtime.precision import PrecisionUnknown
-from senselab_core.runtime.profiles import ExecutionProfile, NoDevice
+from senselab_core.runtime.profiles import DeviceTooSmall, ExecutionProfile, NoDevice
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 from senselab_core.testing.calibration_samples import UNIT, observation
 
@@ -89,6 +89,16 @@ class _Gain(BackendParams):
     """Params of the backend the test task is placed on."""
 
     gain: float = 1.0
+
+
+class _Roomy(BackendParams):
+    """Params of a backend that needs another amount of GPU memory by choice."""
+
+    small: bool = False
+
+    def needed_device_memory(self, stated: int | None) -> int | None:
+        """Return half the stated memory for the small choice."""
+        return stated // 2 if self.small and stated else stated
 
 
 class _Beam(BackendParams):
@@ -142,11 +152,12 @@ PAIR = SCORE.model_copy(
 TAIL = SCORE.model_copy(update={"name": "planner_test.tail", "outputs": {"tail": "json"}})
 SPLIT = SCORE.model_copy(update={"name": "planner_test.split", "outputs": {"items": "list[json]"}})
 GPU_ONLY = SCORE.model_copy(update={"name": "planner_test.gpu", "outputs": {"on_gpu": "json"}})
+ROOMY = SCORE.model_copy(update={"name": "planner_test.roomy", "outputs": {"roomy": "json"}})
 ISOLATED = SCORE.model_copy(update={"name": "planner_test.isolated", "outputs": {"boxed": "json"}})
 CAPPED = SCORE.model_copy(update={"name": "planner_test.capped", "outputs": {"capped": "json"}})
 
 REGISTRY = Registry()
-for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED, BOUNDED):
+for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED, BOUNDED, ROOMY):
     REGISTRY.add_task(_task)
 REGISTRY.add_backend(_backend("alpha", SCORE).model_copy(update={"params": _Gain}))
 REGISTRY.add_backend(_backend("beta", SCORE).model_copy(update={"params": _Beam}))
@@ -154,6 +165,9 @@ REGISTRY.add_backend(_backend("alpha", READS))
 REGISTRY.add_backend(_backend("alpha", BOUNDED))
 REGISTRY.add_backend(_backend("gamma", TAIL))
 REGISTRY.add_backend(_backend("cuda-only", GPU_ONLY, devices=("cuda",)))
+REGISTRY.add_backend(
+    _backend("roomy", ROOMY, devices=("cuda",)).model_copy(update={"params": _Roomy, "device_memory_bytes": 2**37})
+)
 REGISTRY.add_backend(_backend("boxed", ISOLATED, env=Env.isolated("boxed")))
 REGISTRY.add_backend(_backend("capped", CAPPED).model_copy(update={"supports": {"w": (1,)}}))
 
@@ -582,6 +596,15 @@ def test_a_model_whose_precision_is_not_known_is_refused_at_plan_time_naming_the
     _use(registry=registry)
     with pytest.raises(PrecisionUnknown, match="node 'call'.*declares no precision"):
         _plan(_call(), _records("x"))
+
+
+@pytest.mark.logic
+def test_a_calls_backend_params_reach_its_placement_and_decide_it() -> None:
+    """A card too small for the backend's defaults runs the call that asks for the choice needing less memory."""
+    with pytest.raises(DeviceTooSmall, match="node 'call'"):
+        _plan(_call(ROOMY), _records("x"), hardware=GPU)
+    placed = _plan(_call(ROOMY, backend_params={"roomy": {"small": True}}), _records("x"), hardware=GPU)
+    assert dict(placed.placement.nodes[CALL_NODE].backend_params) == {"small": True}
 
 
 @pytest.mark.logic

@@ -1,4 +1,4 @@
-"""Task and backend declarations, the registry that holds them, their JSON Schema, and the identity of a call.
+"""Task and backend declarations, the registry that holds them, and the identity of a call.
 
 Declarations only: no graph, planner or execution (ADR-001).
 """
@@ -24,7 +24,6 @@ from pydantic import (
     model_validator,
 )
 from pydantic.fields import FieldInfo
-from pydantic.json_schema import GenerateJsonSchema
 from senselab_worker.faults import ContentFault
 
 import senselab_core.kernel.results  # noqa: F401 - importing it defines the result types
@@ -52,14 +51,18 @@ TaskKind = Literal["transform", "fit"]
 
 PORT_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
 """A kernel port type name, a node id or a graph port name."""
-LIST_PORT = re.compile(rf"^list\[({PORT_NAME})\]$")
-"""A `list[T]` port type; group 1 is `T`."""
+LIST_PORT = re.compile(rf"^list\[({PORT_NAME}|list\[{PORT_NAME}\])\]$")
+"""A `list[T]` port type; group 1 is `T`, itself a list where a graph maps a list port over the records."""
 
 
 def list_item(port_type: str) -> str | None:
     """Return `T` of a `list[T]` port type, None for any other."""
-    found = LIST_PORT.match(port_type)
-    return found[1] if found else None
+    return found[1] if (found := LIST_PORT.match(port_type)) else None
+
+
+def member_type(port_type: str) -> str:
+    """Return the type of what a port holds, out of every list around it."""
+    return member_type(item) if (item := list_item(port_type)) else port_type
 
 
 OUTPUT_AFFECTING: frozenset[str] = frozenset({"batch_formation", "chunk_grid"})
@@ -207,6 +210,10 @@ class TaskParams(DeclaredParams):
 
 class BackendParams(DeclaredParams):
     """Base for a backend's params, validated against the chosen backend only."""
+
+    def needed_device_memory(self, stated: int | None) -> int | None:
+        """Return the bytes of device memory these params need; the backend's `stated` figure unless overridden."""
+        return stated
 
 
 class NonCanonicalParams(TypeError):
@@ -435,6 +442,11 @@ class TaskSpec(Frozen):
             )
         return value
 
+    @property
+    def accepting(self) -> frozenset[str]:
+        """The input ports that take an `Absent` as their value."""
+        return frozenset(port for port, mode in self.absent.items() if mode == "accept")
+
     @model_validator(mode="after")
     def _absent_modes_name_inputs(self) -> "TaskSpec":
         for port, mode in self.absent.items():
@@ -623,8 +635,9 @@ class BackendSpec(Frozen):
     maps a task param to the only values this backend takes (every value when the param is absent). `offers` lists,
     per value of one param, the names another, subset-valued, param may hold (`Offers`). `data_sources` names the
     packaged files its implementation reads (`DataPath`). `device_memory_bytes` is the device memory, in bytes, a GPU
-    must have for it to run (`None` where it declares none): placement refuses a host none of whose cards has that
-    much. `launch_variables` are environment variables its worker's process is started with, over the profile's
+    must have for it to run (`None` where it declares none), unless its params need another
+    (`BackendParams.needed_device_memory`): placement refuses a host none of whose cards has that much.
+    `launch_variables` are environment variables its worker's process is started with, over the profile's
     (`launch.worker_variables`), and so enter the worker's launch digest. `precision` is the torch dtype it runs a
     model in, by device kind, one for each of `devices` (empty for a backend without a model), and on CUDA where
     float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
@@ -1088,60 +1101,6 @@ def declare_module(registry: Registry, module: types.ModuleType) -> None:
     for spec in specs:
         if isinstance(spec, BackendSpec):
             registry.add_backend(spec, module.__name__)
-
-
-SCHEMA_DIALECT: str = GenerateJsonSchema.schema_dialect
-"""The JSON Schema dialect of every generated schema: 2020-12."""
-
-
-def json_schema(spec: TaskSpec, registry: Registry = REGISTRY) -> dict[str, Any]:
-    """Return the JSON Schemas of `spec`'s inputs, params, outputs and each of its backends' params in `registry`.
-
-    The result maps `inputs`, `params` and `outputs` to a schema each, and `backend_params` to a
-    mapping of backend name to schema. Every schema names `SCHEMA_DIALECT` in `$schema`. A port's
-    schema is titled by its kernel type name; its value's encoding is that type's format. A block's settings are
-    optional, as a call gives only those that change, except in a block given whole.
-
-    Raises:
-        UnknownTask: if `spec` is not declared in `registry`.
-    """
-    return {
-        "inputs": _ports_schema(f"{spec.name} inputs", spec.inputs),
-        "params": _model_schema(spec.params),
-        "backend_params": {b.name: _model_schema(b.params) for b in registry.backends(spec.name)},
-        "outputs": _ports_schema(f"{spec.name} outputs", spec.outputs),
-    }
-
-
-def _model_schema(model: type[BaseModel]) -> dict[str, Any]:
-    schema = model.model_json_schema()
-    for name in blocks(model):
-        schema["properties"][name] = _partial(schema["properties"][name], schema["$defs"])
-    return {"$schema": SCHEMA_DIALECT, **schema}
-
-
-def _partial(schema: Mapping[str, Any], defs: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the `schema` of a block with nothing required in it at any depth, but in a block given whole."""
-    if schema.get(WHOLE_KEY):
-        return dict(schema)
-    ref = schema.get("$ref", "").rpartition("/")[2]
-    out = {k: v for k, v in {**defs.get(ref, {}), **schema}.items() if k not in {"$ref", "required"}}
-    if "properties" in out:
-        out["properties"] = {n: _partial(p, defs) for n, p in out["properties"].items()}
-    if isinstance(out.get("additionalProperties"), Mapping):
-        out["additionalProperties"] = _partial(out["additionalProperties"], defs)
-    return out
-
-
-def _ports_schema(title: str, ports: Mapping[str, str]) -> dict[str, Any]:
-    return {
-        "$schema": SCHEMA_DIALECT,
-        "title": title,
-        "type": "object",
-        "properties": {port: {"title": t} for port, t in ports.items()},
-        "required": sorted(ports),
-        "additionalProperties": False,
-    }
 
 
 def call_identity(  # noqa: PLR0913 - keyword-only, one argument per identity component

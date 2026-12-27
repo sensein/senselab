@@ -32,6 +32,7 @@ FRAME_BACKENDS = [
     ("video.frame_metrics", "pyav"),
     ("video.describe_scene", "transformers"),
     ("video.describe_scene", "vllm"),
+    ("video.tiles", "opencv"),
 ]
 """The backends of tasks over single frames, which read a clip as they read a whole video."""
 AVI_LEVEL_STEP = 7
@@ -142,8 +143,11 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
     """Only the backends listed read clips; others read whole files."""
     import senselab.multimodal.tasks.demux.pyav_backend  # noqa: F401, PLC0415 - declares the backend
     import senselab.video.tasks.embeddings.transformers_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.face_landmarks.mediapipe_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.facial_affect.pyfeat_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.localize_events.vllm_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.standardize.ffmpeg_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.tiles.opencv_backend  # noqa: F401, PLC0415 - as above
 
     declared = {(b.task, b.name): b.reads_clips for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)}
     assert {k for k, v in declared.items() if v} == {
@@ -151,6 +155,8 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
         ("signal.crop", "pyav"),
         ("video.embeddings", "transformers"),
         ("video.localize_events", "vllm"),
+        ("video.face_landmarks", "mediapipe"),
+        ("video.facial_affect", "pyfeat"),
         *FRAME_BACKENDS,
     }
 
@@ -194,7 +200,7 @@ def test_a_clip_on_a_graph_edge_to_a_backend_that_does_not_read_clips_is_the_nod
     clip = _recorded_clip(_video())
     pipeline = sl.Pipeline("standardized_clip")
     pipeline.add(sl.video.Standardize(profile="archival"), video=pipeline.map(pipeline.input("videos", "list[Video]")))
-    records = sl.Dataset.from_records([{"id": "c", "inputs": {"videos": [json.loads(json.dumps(wire_form(clip)))]}}])
+    records = sl.Dataset.from_records([{"id": "c", "inputs": {"videos": json.loads(json.dumps(wire_form(clip)))}}])
     profile = ExecutionProfile.load(
         "laptop", {"devices": ["cpu"], "stack_preferences": {"video.standardize": ["ffmpeg"]}}
     )

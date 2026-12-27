@@ -23,6 +23,8 @@ IMPORT_NAMES = {
     "praat_parselmouth": "parselmouth",
     "nemo_toolkit": "nemo",
     "pillow": "PIL",
+    "opencv_python_headless": "cv2",
+    "py_feat": "feat",
 }
 """Import names that differ from their distribution's name."""
 

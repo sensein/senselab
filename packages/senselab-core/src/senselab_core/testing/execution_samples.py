@@ -165,8 +165,11 @@ def register_absent_read_samples(register: Register) -> None:
     )
     register(
         InputRead,
-        lambda: [InputRead(port="audio", port_identity=_INPUT), InputRead(port="text", port_identity=_PORT)],
-        invalid_updates=[{"port": ""}, {"port_identity": _OUTPUT}, {"kind": "value"}],
+        lambda: [
+            InputRead(port="audio", port_identity=_INPUT),
+            InputRead(port="text", port_identity=_PORT, position=1),
+        ],
+        invalid_updates=[{"port": ""}, {"position": -1}, {"port_identity": _OUTPUT}, {"kind": "value"}],
     )
     register(
         ValueRead,
@@ -187,6 +190,7 @@ def register_absent_read_samples(register: Register) -> None:
         AbsentValueRead,
         lambda: [
             absent,
+            absent.model_copy(update={"position": 1}),
             absent.model_copy(update={"producer": _PRODUCER}),
             absent.model_copy(update={"unnamed": True}),
         ],

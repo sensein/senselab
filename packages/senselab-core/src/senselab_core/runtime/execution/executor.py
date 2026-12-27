@@ -34,6 +34,7 @@ from senselab_core.kernel.identity import (
     ModelIdentity,
     OutputIdentity,
     gather_identity,
+    is_gather,
 )
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import ReuseName
@@ -465,7 +466,8 @@ class PlanFragment(Formatted):
     per job in the same order, where each upstream input's value is stored, by its producer's entry, or the accepted
     `Absent` it is (`AbsentRead`): one read for a plain edge or for an element of a list port (with its `item`), whose
     `port_identity` is the input's identity, and the gathered reads in position order for a `gather:` input, whose
-    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node.
+    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node. A `gather:` input
+    with no reads is a graph input given as a list.
     """
 
     format: FormatTag = PLAN_FRAGMENT_FORMAT
@@ -490,13 +492,12 @@ class PlanFragment(Formatted):
             raise ValueError(f"a fragment of {len(self.jobs)} jobs holds {len(self.reads)} read mappings")
         for index, (job, inputs) in enumerate(zip(self.jobs, self.inputs, strict=True)):
             read = self.job_reads(index)
-            gathers = {p for p, i in inputs.items() if i.startswith("gather:")}
-            if not gathers <= set(read) or not set(read) <= set(inputs):
-                raise ValueError(f"{job} reads ports {sorted(read)}; its gathers are {sorted(gathers)}")
+            if not set(read) <= set(inputs):
+                raise ValueError(f"{job} reads ports {sorted(read)}; its inputs are {sorted(inputs)}")
             for port, refs in read.items():
                 held = [r.port_identity for r in refs]
                 if inputs[port] != (
-                    gather_identity(held) if port in gathers else (held[0] if len(held) == 1 else None)
+                    gather_identity(held) if is_gather(inputs[port]) else (held[0] if len(held) == 1 else None)
                 ):
                     raise ValueError(f"{job} input {port!r} is not the identity of the values it reads")
         return self

@@ -57,10 +57,8 @@ from senselab_core.runtime.execution.job import Job, job_context
 from senselab_core.runtime.execution.lineage import (
     READS_ATTRIBUTE,
     READS_FORM,
-    DroppedRead,
     ReadRecord,
     lineage_digest,
-    read_records,
     used,
 )
 from senselab_core.runtime.execution.nodes import ENVIRONMENT as KEYED_ENV
@@ -182,8 +180,8 @@ class JobCarry:
     `job` is the senselab job, its upstream inputs as refs and no graph-input value; `inputs` locates each graph input
     by port (a file `held_form` wrote). `placement` is keyed by the formation the job's length picked; `context` is
     the lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in
-    the execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `dropped` holds the
-    absent members its ports dropped (`reads.dropped_reads`); `attempt` is the run attempt that
+    the execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `reads` is what
+    the job reads (`read_records`); `attempt` is the run attempt that
     submitted the job; `store` and `work` open the store its worker reads upstream entries from (`open_store`).
     `units` is the job's size (`fragments.job_units`): recording seconds, else held characters; None when unknown.
     """
@@ -205,7 +203,7 @@ class JobCarry:
     equivalence: Equivalence = field(default_factory=lambda: NO_EQUIVALENCE)
     lookup: bool = False
     units: float | None = None
-    dropped: tuple[DroppedRead, ...] = ()
+    reads: tuple[ReadRecord, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -270,7 +268,7 @@ class CarriedJob:
     @property
     def reads(self) -> tuple[ReadRecord, ...]:
         """What the job reads (`read_records`)."""
-        return read_records(self.job, self.carry.dropped)
+        return self.carry.reads
 
     def execute_context(self) -> ExecutionContext:
         """Return the context of running the job in this process: its env, host, numerics and decoder.

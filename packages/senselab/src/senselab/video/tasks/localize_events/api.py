@@ -174,7 +174,7 @@ class LocalizeEventsParams(TaskParams):
     span_keyed=("video",),
 )
 class LocalizeEvents:
-    """List when the labeled events of a closed set occur in one clip, as a video-language model answers.
+    """Experimental, not for event times: a video-language model's list of the labeled events it finds in one clip.
 
     The item is one clip (a `Video`, or a `Video` with a span) and its source recording's audio (`multimodal.demux` of
     the source), of which the clip's span is taken as `signal.crop` takes it; an `Absent` audio (a video without sound)
@@ -195,11 +195,9 @@ class LocalizeEvents:
     span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
     caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
-    Limits of the default model, measured on made-up clips; a result does not show them, so check times that matter
-    against the video. Without sound, times are mostly right at 640x360, where a reply can still be made up, wrong from
-    960x544 up, and not measured in between. Reduce a larger video first (`video.standardize` with `resolution=640`).
-    In long windows, what is seen late is placed too early: by 1 to 3 s from 29 s on in windows of 58 s at 2 frames a
-    second. The packaged rate and windows (2 a second, 30 s) were not measured for this.
+    With the default model about one event in three is found within a second of its start; many are missed and some
+    answers are made up. A result does not show it. The task's page has the measured limits, and when to reduce a video
+    first.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
     mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.

@@ -358,7 +358,9 @@ def test_placement_and_the_server_size_the_same_card(
         load_stub={},
         device_memory_bytes=SETTINGS["device_memory_bytes"],
     )
-    placed = resource_class(backend, ExecutionProfile.load("laptop"), with_visible(probe_hardware())) is not None
+    need = backend.params().needed_device_memory(backend.device_memory_bytes)
+    profile = ExecutionProfile.load("laptop")
+    placed = resource_class(backend, profile, with_visible(probe_hardware()), need_bytes=need) is not None
     try:
         with _server(env, tmp_path):
             started = True

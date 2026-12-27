@@ -15,7 +15,6 @@ import functools
 import json
 import logging
 import os
-import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -25,6 +24,7 @@ from senselab_worker.canonical import jcs_dumps
 
 from senselab_core.kernel.dataset import IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import keyed_value
+from senselab_core.kernel.declare import list_item
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.kernel.placement import PlanPlacement
@@ -32,7 +32,7 @@ from senselab_core.kernel.plan import LogicalPlan, slice_identity
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.signals import StaleSource
 from senselab_core.runtime import locks
-from senselab_core.runtime.call import InputUnreadable, bind_input
+from senselab_core.runtime.call import InputUnreadable, bind_input, bind_shared
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution.events import (
     Event,
@@ -73,7 +73,6 @@ RESULTS_DIR = "2x/results"
 """The default result store, `<cache root>/2x/results`."""
 ATTEMPTS_DIR = "attempts"
 POOL_DIRS = ("prov",)
-_LIST = re.compile(r"^list\[(.+)\]$")
 
 logger = logging.getLogger("senselab")
 T = TypeVar("T")
@@ -157,7 +156,7 @@ class InputsUnavailable(ValueError, Refused):
         records = sorted({record for record, _ in self.missing})
         super().__init__(
             f"inputs {ports} of records {records[:5]} were held in memory by the process that planned the run; run the"
-            " plan in that process, or give them as paths or JSON values"
+            " plan in that process, or give them as paths or JSON values (a `wire_form` with its arrays as lists)"
         )
 
 
@@ -309,9 +308,10 @@ def _memory(source: object) -> str | None:
 
 
 def port_types(placed: Plan) -> dict[str, str]:
-    """Return the type one record gives of each graph input of `placed`."""
+    """Return the type one record gives of each graph input of `placed`: `T` of a `list[T]` a `map` edge reads."""
+    mapped = {e.source for e in placed.graph.edges if e.kind == "map"}
     return {
-        port: (found[1] if (found := _LIST.match(declared)) else declared)
+        port: (list_item(declared) or declared) if f"input.{port}" in mapped else declared
         for port, declared in placed.graph.inputs.items()
     }
 
@@ -355,7 +355,7 @@ def bind_sources(placed: Plan) -> dict[InputIdentity, object]:
             if held is not None and held == expected and held not in placed.live:
                 missing.append((row.id, port))
                 continue
-            bound = _bound(port, types[port], source, placed.live) if held in (None, expected) else None
+            bound = _bound(port, types[port], source, placed.live, port in shared) if held in (None, expected) else None
             if isinstance(bound, InputUnreadable):
                 unreadable.append(bound)
             if not isinstance(bound, tuple) or bound[0] != expected:
@@ -370,17 +370,18 @@ def bind_sources(placed: Plan) -> dict[InputIdentity, object]:
 
 
 def _bound(
-    port: str, kind: str, source: object, live: Mapping[InputIdentity, object]
+    port: str, kind: str, source: object, live: Mapping[InputIdentity, object], shared: bool
 ) -> tuple[str, object] | InputUnreadable:
     """Return the identity and value of an input read from `source`, else why its file cannot be read.
 
-    A `{"memory": <identity>}` source is that identity's value in `live`, which holds it.
+    A `{"memory": <identity>}` source is that identity's value in `live`, which holds it; a `shared` input is bound by
+    `bind_shared`.
     """
     held = _memory(source)
     if held is not None:
         return held, live[held]
     try:
-        identity, value, _ = bind_input(port, kind, source)
+        identity, value, _ = (bind_shared if shared else bind_input)(port, kind, source)
     except InputUnreadable as err:
         return err
     return identity, value
@@ -685,7 +686,9 @@ def _durable(source: object) -> object:
     return json.loads(json.dumps(source, default=_source))
 
 
-def _kept(old: object, new: object, port: str, kind: str, expected: InputIdentity) -> object | None:
+def _kept(  # noqa: PLR0913 - the two sources, then what they are bound as
+    old: object, new: object, port: str, kind: str, expected: InputIdentity, *, shared: bool = False
+) -> object | None:
     """Return the source an input keeps, `old` recorded and `new` given; None when the two durable ones conflict.
 
     A durable source (a path or JSON value) is never replaced by a `{"memory": ...}` marker, and replaces one. Two
@@ -696,7 +699,7 @@ def _kept(old: object, new: object, port: str, kind: str, expected: InputIdentit
     if _memory(new) is not None:
         return old
     try:
-        identity = bind_input(port, kind, old)[0]
+        identity = (bind_shared if shared else bind_input)(port, kind, old)[0]
     except InputUnreadable:
         return new
     return new if identity == expected else None
@@ -720,7 +723,10 @@ def merged_sources(placed: Plan, run_dir: Path) -> dict[str, Any]:
         kept = {p: _kept(old.get(p), s, p, types[p], row.inputs[p]) for p, s in new.items()}
         conflicts += [(row.id, p) for p, s in kept.items() if s is None]
         merged_rows.append(kept)
-    shared = {p: _kept(held["shared"].get(p), s, p, types[p], rows[0].inputs[p]) for p, s in given["shared"].items()}
+    shared = {
+        p: _kept(held["shared"].get(p), s, p, types[p], rows[0].inputs[p], shared=True)
+        for p, s in given["shared"].items()
+    }
     conflicts += [("*", p) for p, s in shared.items() if s is None]
     if conflicts:
         raise ConflictingSources(conflicts)

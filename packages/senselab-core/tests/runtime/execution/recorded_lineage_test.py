@@ -360,10 +360,11 @@ def test_a_context_is_of_an_entry_only_with_its_outputs_and_its_lineage(tmp_path
 def test_what_a_job_reads_is_recorded_in_port_order() -> None:
     """`read_records` orders the ports by name, each followed by what it dropped, whatever order the inputs have."""
     identity = "content:" + "6" * 64
-    job: Any = SimpleNamespace(call=SimpleNamespace(inputs={"b": identity, "a": identity}), upstream={})
+    call = SimpleNamespace(inputs={"b": identity, "a": identity})
+    job: Any = SimpleNamespace(call=call, upstream={}, values={"a": "x", "b": "x"})
     dropped = [lineage.DroppedRead(port="a", position=0, cause_class="content", cause="unfitted")]
     given = {p: lineage.InputRead(port=p, port_identity=identity) for p in "ab"}
-    assert lineage.read_records(job, dropped) == (given["a"], *dropped, given["b"])
+    assert lineage.read_records(job, dropped, RunConfig().identity_policy) == (given["a"], *dropped, given["b"])
 
 
 def test_the_entities_an_activity_used_are_what_it_read() -> None:

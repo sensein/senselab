@@ -1,0 +1,35 @@
+format: tiles-settings@1.0
+# What each key means is said by its field in video/tasks/tiles/settings.py.
+sample_frames: 48
+sample_margin: 0.01
+analysis_width: 960
+dark_level: 0.16
+gutter_fraction: 0.97
+min_tile_fraction: 0.12
+match_iou: 0.90
+signature_fraction: 0.02
+refine_iou: 0.5
+equalize_tolerance: 0.1
+label_width_fraction: 0.30
+label_height_fraction: 0.08
+border_inset_fraction: 0.012
+split:
+  sample_frames: 12
+  width: 1920
+  aspects: [1.7778, 1.3333]
+  aspect_tolerance: 0.05
+  max_grid: 4
+  seam_search_fraction: 0.04
+  seam_min_z: 8.0
+  seam_dominance: 3.0
+  seam_percentile: 99.0
+  seam_max_gutter_px: 8
+  seam_lags: [1, 3]
+  seam_band_inset: 0.05
+  face_width: 960
+  face_scale_step: 1.1
+  face_neighbors: 5
+  face_min_fraction: 0.5
+  face_max_straddle: 0.2
+  face_gap_widths: 1.0
+  face_cell_aspects: [1.25, 2.0]

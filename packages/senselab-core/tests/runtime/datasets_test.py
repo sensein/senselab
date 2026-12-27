@@ -15,10 +15,20 @@ import senselab_core.runtime.fake_backend as fake
 import soundfile
 from layout_tree_fixture import make_tree, write_audio
 from senselab_core.kernel import prov as kprov
-from senselab_core.kernel.dataset import DATA_LOSS, Dataset, FileInput, IgnoredReason, InputManifest, ValueInput
+from senselab_core.kernel.dataset import (
+    DATA_LOSS,
+    Dataset,
+    FileInput,
+    HeldInput,
+    IgnoredReason,
+    InputManifest,
+    ValueInput,
+)
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.plan import plan_hash
+from senselab_core.kernel.results import Embedding
+from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import (
@@ -287,6 +297,26 @@ def test_from_mapping_is_records_by_id() -> None:
     assert dict(next(with_entities.records()).entities) == {"sub": "s0"}
     with pytest.raises(ValueError, match="no column 'sub'"):
         from_mapping({"a": {"audio": "a.wav"}}, entities=["sub"])
+
+
+@pytest.mark.logic
+def test_a_row_holds_kernel_values_and_lists_of_them() -> None:
+    """A kernel value, a list of them and their wire forms are held in memory; any other object names its row."""
+    one, two = (Embedding(vector=numpy.full(3, i, dtype=numpy.float32), space="s") for i in (1, 2))
+    rows: dict[str, dict[str, Any]] = {
+        "one": {"e": one},
+        "listed": {"e": [one, two]},
+        "wired": {"e": [wire_form(one), wire_form(two)]},
+    }
+    held = {r.id: r.inputs["e"] for r in from_mapping(rows).records()}
+    assert held["one"] == HeldInput(value=one)
+    assert held["listed"] == held["wired"] == HeldInput(value=(one, two))
+    [row] = from_records([{"id": "one", "inputs": {"e": one}}]).records()
+    assert row.inputs["e"] == held["one"]
+    unordered = ({one, two}, (v for v in (one, two)), numpy.array([one, two], object))
+    for cell in ([one, 3], [[one], [two]], {"a": one}.values(), *unordered):
+        with pytest.raises(UnsupportedCell, match="row 'r' column 'e' holds a .*, not a path"):
+            from_mapping({"r": {"e": cell}})
 
 
 @pytest.mark.logic

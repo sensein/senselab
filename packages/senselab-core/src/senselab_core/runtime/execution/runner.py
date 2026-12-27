@@ -76,7 +76,7 @@ from senselab_core.runtime.execution.fragments import (
     node_fragment,
 )
 from senselab_core.runtime.execution.job import code_license, job_context, job_decoder, read_held_input, stale
-from senselab_core.runtime.execution.lineage import DroppedRead
+from senselab_core.runtime.execution.lineage import DroppedRead, read_records
 from senselab_core.runtime.execution.nodes import (
     ENVIRONMENT,
     KeyedLockUnreadable,
@@ -1063,7 +1063,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             code_license=licensed,
             context=context,
             run=run,
-            dropped=missing,
+            reads=read_records(job, missing, run.identity_policy),
             attempt=attempt,
             decoder=decoder,
             store=Path(session.store.path),

@@ -12,6 +12,7 @@ from typing import cast
 from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import INPUT, PATH_SEPARATOR, LeafEdge, LoopNode, split
+from senselab_core.kernel.identity import is_gather
 from senselab_core.kernel.rounds import at_round, edges_into, round_of
 from senselab_core.runtime.execution.ancestry import (
     AbsentNode,
@@ -196,7 +197,9 @@ class RunLineage:
         found: list[Followed] = []
         for read in self.recorded[job].reads:
             if isinstance(read, InputRead):
-                found.append((read, None, next(names[read.port].get(read.port_identity, iter(())), None)))
+                bound = names[read.port]
+                identity = read.port_identity if read.position is None else next(filter(is_gather, bound), "")
+                found.append((read, None, next(bound.get(identity, iter(())), None)))
             elif read.producer is None:
                 found.append((read, None, None))
             else:
@@ -206,13 +209,16 @@ class RunLineage:
         return found
 
     def _names(self, job: Job, edges: Sequence[LeafEdge]) -> dict[str, Iterator[str]]:
-        """Return the names of the graph inputs `edges` read for `job`, by their identity, in position order."""
+        """Return the names of the graph inputs `edges` read for `job`, by their identity, in position order.
+
+        A list bound member by member has one name for all of them.
+        """
         found: dict[str, list[str]] = {}
         for edge in edges:
             if split(edge.source)[0] == INPUT:
                 for identity, name in self._inputs(job, edge):
                     found.setdefault(identity, []).append(name)
-        return {identity: iter(held) for identity, held in found.items()}
+        return {i: itertools.repeat(held[0]) if is_gather(i) else iter(held) for i, held in found.items()}
 
     def _given_to(self, job: Job) -> dict[str, "_Given"]:
         """Return who gave each value each port of `job` was given."""

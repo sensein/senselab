@@ -44,7 +44,8 @@ class Edge:
 
     `output` is None when `node` is a leaf, `item` when the whole port was read; `node` is an index of `Lineage.nodes`.
     `absent` is `<class>: <cause>` when the value was an `Absent`. `dropped` says that the port dropped it from its
-    list, where it was at `position`, None when it stood for the whole list.
+    list, where it was at `position`, None when it stood for the whole list. `position` is also that of a member of a
+    list given as an input.
     """
 
     port: str
@@ -92,7 +93,7 @@ class SourceNode:
 
 @dataclass(frozen=True)
 class AbsentNode:
-    """An `Absent` no job stored: a gate's, or a node's absent when the plan was made."""
+    """An `Absent` no job stored: a gate's, a node's absent when the plan was made, or one given as an input."""
 
     cause_class: AbsentClass
     cause: str
@@ -157,13 +158,14 @@ class Lineage:
             origin = f"{edge.output}{'' if edge.item is None else f'[{edge.item}]'} of {numbers[edge.node]}"
         else:
             origin = _named(node)
+        port = edge.port if edge.dropped or edge.position is None else f"{edge.port}[{edge.position}]"
         if edge.absent is None:
-            return f"{edge.port}: {origin}"
+            return f"{port}: {origin}"
         origin = "no job stored it" if isinstance(node, AbsentNode) else origin
         if not edge.dropped:
-            return f"{edge.port}: absent ({edge.absent}): {origin}"
+            return f"{port}: absent ({edge.absent}): {origin}"
         where = "the whole list" if edge.position is None else f"position {edge.position}"
-        return f"{edge.port}: dropped {where}, absent ({edge.absent}): {origin}"
+        return f"{port}: dropped {where}, absent ({edge.absent}): {origin}"
 
 
 def _made(node: EntryNode) -> str:
@@ -204,13 +206,13 @@ class Step(Protocol):
 
 @dataclass(frozen=True)
 class GivenToCall:
-    """The job of a direct call: every input is a value given to the call. `inputs` holds each port's identity."""
+    """The job of a direct call: every input is a value given to the call. `given` is what it read of them."""
 
-    inputs: tuple[tuple[str, str], ...]
+    given: tuple[ReadRecord, ...]
 
     def reads(self) -> Sequence[Followed]:
         """Return each input, none of which a job of the call gave."""
-        return [(InputRead(port=p, port_identity=i), None, "a value given to the call") for p, i in self.inputs]
+        return [(read, None, "a value given to the call") for read in self.given]
 
 
 def ancestry(context: ReadContext, result: Stored, step: Step | None = None) -> Lineage:
@@ -287,7 +289,7 @@ class _Walk:
     def edge(self, read: ReadRecord, step: "Step | UnrecordedNode | None", name: str | None) -> Edge:
         """Return the edge of `read`, its node visited."""
         if isinstance(read, InputRead):
-            return Edge(read.port, None, None, self.visit(SourceNode(read.port_identity, name)))
+            return Edge(read.port, None, None, self.visit(SourceNode(read.port_identity, name)), position=read.position)
         given = read.producer
         if isinstance(step, UnrecordedNode):
             edge = Edge(read.port, None, None, self.visit(step))
@@ -301,8 +303,7 @@ class _Walk:
         if isinstance(read, ValueRead):
             return edge
         dropped = isinstance(read, DroppedRead)
-        position = read.position if isinstance(read, DroppedRead) else None
-        return replace(edge, absent=f"{read.cause_class}: {read.cause}", dropped=dropped, position=position)
+        return replace(edge, absent=f"{read.cause_class}: {read.cause}", dropped=dropped, position=read.position)
 
 
 def _entry(read: ReadContext, named: Stored) -> tuple[EntryNode | UnrecordedNode, tuple[ReadRecord, ...]]:

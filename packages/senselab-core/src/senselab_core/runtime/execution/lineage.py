@@ -1,14 +1,16 @@
 """What a job read, as its entry and its activities record it: `read_records`, and the `lineage` digest over it."""
 
-from collections.abc import Iterator, Sequence
-from typing import Annotated, Literal
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Annotated, Literal, cast
 
 from pydantic import Field, TypeAdapter
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import Frozen, NonEmptyStr
-from senselab_core.kernel.absent import AbsentClass
-from senselab_core.kernel.identity import ContentIdentity, InputIdentity
+from senselab_core.kernel.absent import Absent, AbsentClass
+from senselab_core.kernel.content import input_identity
+from senselab_core.kernel.identity import ContentIdentity, IdentityPolicy, InputIdentity, is_gather
+from senselab_core.runtime.execution.absence import absent_read, to_pydra
 from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, Hex64, Producer, Read
 from senselab_core.runtime.execution.job import Job
 
@@ -17,11 +19,15 @@ LINEAGE_TAG = "lineage@1"
 
 
 class InputRead(Frozen):
-    """A graph input read on input port `port`: the identity it was bound under."""
+    """A graph input read on input port `port`: the identity it was bound under.
+
+    `position` is that of a member of a list given as the input, None for an input that is one value.
+    """
 
     kind: Literal["input"] = "input"
     port: NonEmptyStr
     port_identity: InputIdentity
+    position: Annotated[int, Field(ge=0)] | None = None
 
 
 class ValueRead(Frozen):
@@ -37,7 +43,8 @@ class ValueRead(Frozen):
 class AbsentValueRead(Frozen):
     """An accepted `Absent` read on input port `port`: its class and cause, content identity and hasher digest.
 
-    `producer` is the output port that stored it, None when no job did; `unnamed` as `AbsentRead`'s.
+    `producer` is the output port that stored it, None when no job did; `unnamed` as `AbsentRead`'s. `position` is that
+    of a member of a list given as a graph input, None for any other.
     """
 
     kind: Literal["absent"] = "absent"
@@ -48,6 +55,7 @@ class AbsentValueRead(Frozen):
     port_hasher: Hex64
     producer: Producer | None = None
     unnamed: bool = False
+    position: Annotated[int, Field(ge=0)] | None = None
 
 
 class DroppedRead(Frozen):
@@ -74,15 +82,36 @@ READS_ATTRIBUTE = "senselab:reads"
 """The attribute of every execution and reuse listing what its job read."""
 
 
-def read_records(job: Job, dropped: Sequence[DroppedRead]) -> tuple[ReadRecord, ...]:
-    """Return what `job` reads, by port, in position order, and after them the members of `dropped` the port dropped."""
+def read_records(job: Job, dropped: Sequence[DroppedRead], policy: IdentityPolicy) -> tuple[ReadRecord, ...]:
+    """Return what `job` reads, by port, in position order, and after them the members of `dropped` the port dropped.
+
+    `job.values` holds the value of each graph input.
+    """
     found: list[ReadRecord] = []
     for port, identity in sorted(job.call.inputs.items()):
         if port in job.upstream:
             found += [_record(port, ref) for ref in job.upstream[port].refs]
         else:
-            found.append(InputRead(port=port, port_identity=identity))
+            found += given_records({port: (identity, job.values[port])}, policy)
         found += [read for read in dropped if read.port == port]
+    return tuple(found)
+
+
+def given_records(given: Mapping[str, tuple[InputIdentity, object]], policy: IdentityPolicy) -> tuple[ReadRecord, ...]:
+    """Return the records of values given on ports, each with the identity it was bound under, in port order.
+
+    A list bound member by member has one for each member, and an `Absent` one of its class and cause.
+    """
+    found: list[ReadRecord] = []
+    for port, (identity, value) in sorted(given.items()):
+        members = enumerate(cast("list[object]", value)) if is_gather(identity) else [(None, value)]
+        for position, member in members:
+            if isinstance(member, Absent):
+                absent = _record(port, absent_read(to_pydra(member), None, policy))
+                found.append(absent.model_copy(update={"unnamed": False, "position": position}))
+            else:
+                own = identity if position is None else input_identity(member)
+                found.append(InputRead(port=port, port_identity=own, position=position))
     return tuple(found)
 
 

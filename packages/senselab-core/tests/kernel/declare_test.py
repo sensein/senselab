@@ -17,7 +17,6 @@ import pytest
 from pydantic import BaseModel, Field, ValidationError, create_model
 from senselab_core.kernel._base import NonEmptyStr
 from senselab_core.kernel.declare import (
-    SCHEMA_DIALECT,
     WHOLE_KEY,
     BackendParams,
     BackendSpec,
@@ -40,13 +39,13 @@ from senselab_core.kernel.declare import (
     call_identity,
     check_canonical_params,
     declare_module,
-    json_schema,
     kernel_types,
     merged,
     task,
 )
 from senselab_core.kernel.identity import CallIdentity, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
 from senselab_core.kernel.results import Annotation, Embedding, Metric, TextSpans
+from senselab_core.kernel.schemas import SCHEMA_DIALECT, json_schema
 from senselab_core.kernel.signals import Audio, RegularSeries, Text
 
 COMMIT = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
