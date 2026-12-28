@@ -234,7 +234,9 @@ serve: it stops with an error on the commit after a tag such as `v2.0.0.dev1`, a
 
 Siblings are pinned to the full version, commit included. A pin on a plain version, such as `==2.0.0.dev1`, also admits a
 build of a later commit; no index can hold one, and `senselab_core` refuses at import a worker of another version. The
-version enters no stored key: a result is keyed by declared code versions and an environment by the files of the worker.
+version enters no stored key: a result is keyed by declared code versions, an environment by the files of the worker, and
+the wheel set of the context leaves out senselab's own distributions. With them in it, a tool that runs in the caller's
+Python, such as `signal.resample`, computed again after every commit.
 
 ### tool.ruff.lint.mccabe
 
