@@ -142,25 +142,26 @@ ABOUT: dict[str, About] = {
                 resolution="One value per call.",
             ),
             "evidence": Output(
-                measures="One row per rule, in rule order, labelled by the rule's reason: the value read (NaN when "
-                "not measured), its threshold, whether it fired, whether it was not measured, and how many NaN "
-                "readings were left out.",
-                units="`start_ns`/`end_ns` are empty spans at 0 on the `untimed` clock; `value` and `threshold` are "
-                "in the unit of the column read, or `s` for span durations, and unitless for `count` (the "
-                "evidence columns carry unit `1`); `fired`, `missing` and `missing_count` are unitless.",
-                resolution="One row per rule.",
+                measures="Which rules fired, and what each read. A row's label is the whole rule, such as "
+                "`loud: mean of frames.level > 0.5`; `value` is what it read, `threshold` what that was compared "
+                "with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings were left out.",
+                units="`value` and `threshold` in the unit of the column read, `s` for durations and none for a "
+                "`count`; the others have none.",
+                resolution="One row per rule, on no recording's clock.",
             ),
         },
-        use="Deciding, from measures already made, whether a pipeline should take a next step, such as a person "
-        "looking at a recording, and keeping the evidence for that decision. The rules are params, so a researcher "
-        "reads and changes them in one place.",
+        use="Deciding whether a pipeline takes a step, such as asking a person to look at a recording: `answer` can be "
+        "the gate of a `route`. The rules stand in one place, where you read and change them.",
         limits=(
-            "A column a present measure does not carry is refused, not treated as not measured.",
-            "There is no `covered_fraction` statistic: no input states the length to cover.",
+            "A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an `Intervals`.",
+            "A missing measure, an empty one, or a column with only missing readings has no value, and `if_missing` "
+            "says whether the rule fires. The exception is `count` over a measure that is there, which reads 0.",
+            "Readings are finite or missing: an `Intervals` holds no infinite value.",
+            "A column that a measure does not carry is an error, also in a measure with no rows.",
             "Comparisons are exact, with no tolerance.",
-            "A rule on an absent measure or with no measured value fires exactly when its `if_missing` says so.",
         ),
         backends={"numpy": "The only backend: no model."},
+        example=CODE_EXAMPLES["labels.check_rules"],
     ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),

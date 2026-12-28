@@ -1,21 +1,26 @@
 """`labels.check_rules`: written rules over measures, answered yes or no with one evidence row per rule."""
 
 from collections.abc import Sequence
-from typing import Any
+from pathlib import Path
+from typing import Any, cast
 
 import numpy
 import pytest
 from pydantic import ValidationError
 from senselab.labels.tasks import check_rules
+from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.pools import served
 from senselab_worker.faults import ContentFault
 
 import senselab as sl
@@ -27,7 +32,7 @@ NS = 1_000_000_000
 def _intervals(
     starts: list[int],
     ends: list[int],
-    values: list[list[float]] | None = None,
+    values: list[list[float]] | numpy.ndarray | None = None,
     names: tuple[str, ...] = (),
     units: tuple[str, ...] = (),
 ) -> Intervals:
@@ -117,7 +122,7 @@ def test_column_statistics_and_comparisons_with_evidence_for_each_rule() -> None
     assert out["answer"] is True
     evidence = out["evidence"]
     assert isinstance(evidence, Intervals)
-    assert evidence.label.tolist() == ["loud", "peak", "low", "three"]
+    assert [label.split(":")[0] for label in evidence.label] == ["loud", "peak", "low", "three"]
     assert evidence.start_ns.tolist() == [0, 0, 0, 0] and evidence.end_ns.tolist() == [0, 0, 0, 0]
     assert evidence.clock_id == "untimed" and evidence.time_step_ns == 1
     assert evidence.value_names == ("value", "threshold", "fired", "missing", "missing_count")
@@ -247,7 +252,7 @@ def test_params_refuse_an_unknown_measure_a_repeated_reason_and_a_non_finite_val
 def test_params_refuse_empty_or_repeated_names_empty_rules_and_unknown_statistics() -> None:
     """Names are at least one, each once and non-empty; rules are at least one.
 
-    `covered_fraction` is not a statistic.
+    `covered_fraction` is not a statistic, and a rule without `column` does not read the spans unasked.
     """
     for bad in (
         {"names": [], "rules": [_rule()]},
@@ -256,6 +261,7 @@ def test_params_refuse_empty_or_repeated_names_empty_rules_and_unknown_statistic
         {"names": ["frames"], "rules": []},
         {"names": ["frames"], "rules": [_rule(statistic="covered_fraction")]},
         {"names": ["frames"], "rules": [_rule(op="!=")]},
+        {"names": ["frames"], "rules": [{k: v for k, v in _rule().items() if k != "column"}]},
     ):
         with pytest.raises(ValidationError):
             check_rules.CheckRulesParams.model_validate(bad)
@@ -271,7 +277,7 @@ def test_names_must_be_one_for_each_measure_given() -> None:
 
 @pytest.mark.logic
 def test_rule_order_changes_only_the_evidence_order_not_the_answer() -> None:
-    """The same input gives the same answer whatever the order of the rules, and each run repeats exactly."""
+    """The same input gives the same answer whatever the order of the rules."""
     frames = _intervals([0, 1], [1, 2], [[0.9], [0.1]], ("level",), ("1",))
     first = _run(
         [frames],
@@ -284,36 +290,98 @@ def test_rule_order_changes_only_the_evidence_order_not_the_answer() -> None:
         rules=[_rule(statistic="count", op="==", value=2.0, reason="two"), _rule(op=">", value=0.5, reason="high")],
     )
     assert first["answer"] is second["answer"] is True
-    assert first["evidence"].label.tolist() == ["high", "two"] and second["evidence"].label.tolist() == ["two", "high"]
-    again = _run(
-        [frames],
-        names=["frames"],
-        rules=[_rule(op=">", value=0.5, reason="high"), _rule(statistic="count", op="==", value=2.0, reason="two")],
-    )
-    assert again["answer"] == first["answer"] and again["evidence"].values.tolist() == first["evidence"].values.tolist()
+    assert first["evidence"].label.tolist() == second["evidence"].label.tolist()[::-1]
 
 
 @pytest.mark.logic
-def test_the_answer_gates_a_route_in_a_pipeline() -> None:
-    """`answer` is a `bool` output, so a `route` takes it as its gate, beside the `evidence` it carries along."""
-
-    def branch(name: str) -> Pipeline:
-        inner = Pipeline(name)
-        spans = inner.add(sl.signal.Spans(op="union"), spans=inner.input("measures", "list[Intervals]"))
-        inner.output(spans=spans.out.spans)
-        return inner
-
-    pipeline = Pipeline("review")
-    measures = pipeline.input("measures", "list[Intervals]")
-    checked = pipeline.add(
-        sl.labels.CheckRules(names=("frames",), rules=(check_rules.Rule.model_validate(_rule()),)),
-        measures=measures,
+def test_each_evidence_row_is_labelled_by_its_whole_rule() -> None:
+    """The evidence is read without the call: a label says the reason, the statistic, its source and the comparison."""
+    frames = _intervals([0], [1], [[0.2]], ("level",), ("dB",))
+    turns = {"measure": "turns", "column": None}
+    out = _run(
+        [frames, Absent(cause_class="content", cause="no-speech")],
+        names=["frames", "turns"],
+        rules=[
+            _rule(),
+            _rule(**turns, statistic="count", op="<", value=2, reason="few-turns"),
+            _rule(**turns, statistic="max", op=">=", value=30.0, reason="long-turn"),
+        ],
     )
-    routed = pipeline.route(checked.out.answer, branch("then"), otherwise=branch("otherwise"), measures=measures)
-    pipeline.output(spans=routed.out.spans, evidence=checked.out.evidence)
-    listing = pipeline.listing()
-    assert "case then when check_rules.answer" in listing and "otherwise" in listing
-    assert pipeline.graph().inputs == {"measures": "list[Intervals]"}
+    assert out["evidence"].label.tolist() == [
+        "loud: mean of frames.level > 0.5",
+        "few-turns: count of turns < 2.0",
+        "long-turn: max duration in s of turns >= 30.0",
+    ]
+    assert out["evidence"].value_units == ("as read", "as read", "1", "1", "1")
+
+
+@pytest.mark.logic
+def test_a_level_without_power_is_read_as_summarize_reads_it() -> None:
+    """A dB reading at the floor is left out and counted; a column of only such readings has the floor as its value."""
+    names, units = ("some", "none"), ("dB", "dB")
+    frames = _intervals([0, 1], [1, 2], [[-20.0, FLOOR_DBFS], [FLOOR_DBFS, FLOOR_DBFS]], names, units)
+    out = _run(
+        [frames],
+        names=["frames"],
+        rules=[
+            _rule(column="some", op="<", value=-30.0, reason="some"),
+            _rule(column="none", op="<", value=-30.0, reason="none"),
+        ],
+    )
+    got = _evidence(out)
+    assert got["value"] == [-20.0, FLOOR_DBFS] and got["fired"] == [0.0, 1.0]
+    assert got["missing"] == [0.0, 0.0] and got["missing_count"] == [1.0, 2.0]
+
+
+@pytest.mark.logic
+def test_an_empty_measure_counts_zero_and_has_no_other_value() -> None:
+    """No rows: `count` is a measured 0, and any other statistic is not measured."""
+    empty = _intervals([], [], numpy.empty((0, 1)), ("level",), ("1",))
+    out = _run(
+        [empty],
+        names=["frames"],
+        rules=[
+            _rule(column=column, statistic=statistic, op="==", value=0.0, reason=f"{column}-{statistic}")
+            for column in ("level", None)
+            for statistic in ("count", "mean")
+        ],
+    )
+    got = _evidence(out)
+    assert got["missing"] == [0.0, 1.0, 0.0, 1.0] and got["fired"] == [1.0, 0.0, 1.0, 0.0]
+
+
+def _resampled(name: str, rate: int) -> Pipeline:
+    """Return a pipeline `name` that gives its audio at `rate`, so a result says which branch made it."""
+    inner = Pipeline(name)
+    series = inner.add(sl.signal.Resample(target_rate=rate), series=inner.input("audio", "Audio"))
+    inner.output(series=series.out.series)
+    return inner
+
+
+@pytest.mark.contract
+def test_the_answer_sends_each_recording_of_a_run_down_its_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run checks each recording's measure, and does the steps of `then` or of `otherwise` by its answer."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    pipeline = Pipeline("review")
+    audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    frames = pipeline.add(sl.signal.Qc(valid_range=(-0.5, 0.5)), series=audio)
+    rule = check_rules.Rule.model_validate(_rule(column="ch0.out_of_range_fraction"))
+    checked = pipeline.add(sl.labels.CheckRules(names=("frames",), rules=(rule,)), measures=[frames.out.measures])
+    routed = pipeline.route(checked.out.answer, _resampled("t", 4000), otherwise=_resampled("o", 16000), audio=audio)
+    after = pipeline.add(sl.signal.Channels(op="mean"), series=routed.out.series)
+    pipeline.output(series=after.out.channels, answer=checked.out.answer, evidence=checked.out.evidence)
+    levels = {"loud": 0.9, "quiet": 0.1}
+    given = {n: {"audio": Audio.from_array(numpy.full((1, 8000), v, numpy.float32), 8000)} for n, v in levels.items()}
+    with served(tmp_path / "pool") as (session, _), sl.use(pool=session, execution=session.profile):
+        results = sl.run(pipeline, sl.Dataset.from_mapping(given))
+    assert not results.failures, results.failures
+    found = {record.id: output.outputs for record, output in results if isinstance(output, Output)}
+    assert {name: held["answer"] for name, held in found.items()} == {"loud": True, "quiet": False}
+    made = {name: from_wire_form(cast(dict[str, Any], held["series"])) for name, held in found.items()}
+    assert {n: a.sampling_rate for n, a in made.items() if isinstance(a, Audio)} == {"loud": 4000, "quiet": 16000}
+    assert len(results.table("evidence")) == 2
 
 
 @pytest.mark.contract

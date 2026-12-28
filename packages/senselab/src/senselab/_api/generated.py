@@ -2081,6 +2081,7 @@ class labels:
                 },
             )
 
+        @with_example("labels.check_rules")
         def __call__(
             self,
             measures: object | Absent,
@@ -2107,6 +2108,7 @@ class labels:
             return self._map(dataset, bind)
 
     @staticmethod
+    @with_example("labels.check_rules")
     def check_rules(
         measures: object | Absent,
         *,
