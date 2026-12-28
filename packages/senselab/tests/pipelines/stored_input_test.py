@@ -1,6 +1,7 @@
 """A record that names an output of a stored result: its worker reads the store, and its lineage goes on behind it."""
 
 import json
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -159,6 +160,19 @@ def test_a_stored_input_that_is_gone_is_refused_at_planning(tmp_path: Path) -> N
     for wrong in (gone, unknown):
         with pytest.raises(InputUnreadable, match="record 'a'.*not in the store"):
             sl.run(sl.signal.Resample(target_rate=16000), RecordSet([Record(id="a", inputs={"x": wrong})]))
+
+
+def test_a_stored_input_gone_since_planning_fails_its_record_alone(tmp_path: Path) -> None:
+    """The other record is computed."""
+    sound = _sound(tmp_path)
+    placed = sl.plan(sl.signal.Resample(target_rate=16000), _stored(sound, "audio"))
+    [folder] = (tmp_path / "store").glob(f"results@*/*/{_made(sound).entries['audio'].checksum}")
+    shutil.rmtree(folder)
+    run = placed.run()
+    assert run.wait(timeout=120).done
+    results = run.results()
+    assert [fault.type for _, fault in results.failures] == ["UpstreamMissing"]
+    assert isinstance(results[1][1], Output)
 
 
 def test_the_record_of_a_stored_input_holds_no_path(tmp_path: Path) -> None:

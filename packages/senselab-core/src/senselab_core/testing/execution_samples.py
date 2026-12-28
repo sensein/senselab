@@ -33,6 +33,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.lineage import AbsentValueRead, DroppedRead, InputRead, ValueRead
 from senselab_core.runtime.execution.services import ServiceEntry
+from senselab_core.runtime.execution.stored_inputs import StoredRead
 from senselab_core.runtime.site_placement import CurrentValues
 
 Register = Callable[..., None]
@@ -296,6 +297,12 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"length_ns": -1},
             {"item": -1},
         ],
+    )
+    read = StoredRead(ref=_STORED, task="t", declared="Audio", key=InputRef(input_identity=_PORT, input_hasher=_HASHER))
+    register(
+        StoredRead,
+        lambda: [read, read.model_copy(update={"declared": "Video"})],
+        invalid_updates=[{"ref": {}}, {"key": {}}, {"task": 1}],
     )
     register(
         ElementRef,

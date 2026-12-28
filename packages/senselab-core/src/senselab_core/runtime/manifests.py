@@ -73,7 +73,7 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     inputs: Mapping[str, object],
     accepting: Collection[str],
     placed: Collection[str] = (),
-    stored: OpenStored | None = None,
+    open_stored: OpenStored | None = None,
 ) -> Bound:
     """Return the records' manifest, the sources its inputs are read from, the live values and the resolved bind.
 
@@ -101,7 +101,7 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
         bind = record_bind(dataset, record, bind)
         clocks = _clocks_given(bound, placed)
         built, rows, live = sourced_manifest(
-            dataset, record, bind=bind, accepting=accepting, clocks=clocks, placed=placed, stored=stored
+            dataset, record, bind=bind, accepting=accepting, clocks=clocks, placed=placed, open_stored=open_stored
         )
         manifest = InputManifest(
             rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)

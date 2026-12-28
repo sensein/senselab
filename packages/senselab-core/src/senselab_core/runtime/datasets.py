@@ -454,13 +454,13 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     accepting: Collection[str] = (),
     clocks: ClocksGiven | None = None,
     placed: Collection[str] = (),
-    stored: OpenStored | None = None,
+    open_stored: OpenStored | None = None,
 ) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
     """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
     A source is what `bind_input` reads the input from: the file's path as text, or the JSON value; an input held in
     memory is `{"memory": <identity>}`, its value the live value of that identity. An output of a stored result is
-    opened by `stored`, which gives its source.
+    opened by `open_stored`, which gives its source.
 
     Each port binds to the record input of the same name; `bind[port]` names another input instead (for a layout, a
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
@@ -490,10 +490,10 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
                     f"it has {sorted(record.inputs)}"
                 )
             if isinstance(ref, StoredInput):
-                if stored is None:
+                if open_stored is None:
                     raise ValueError(f"record {record.id!r} names a stored output, and no store is given")
                 with naming(f"record {record.id!r}"):
-                    value, source = stored(ref)
+                    value, source = open_stored(ref)
             elif isinstance(ref, FileInput):
                 if port_type not in kernel_types() or port_type == "Text":
                     raise ValueError(f"port {port!r} is a {port_type}, which is not read from a file")

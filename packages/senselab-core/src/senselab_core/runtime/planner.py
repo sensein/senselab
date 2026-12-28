@@ -489,7 +489,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     resolver: Resolver = PROCESS_RESOLVER,
     admit: Callable[[ModelRef], None] | None = None,
     allow_ignored: bool = False,
-    stored: OpenStored | None = None,
+    open_stored: OpenStored | None = None,
 ) -> Resolved:
     """Return the logical plan of `target` over `dataset`, its input manifest and the sources of its inputs.
 
@@ -543,7 +543,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         *(graph, dataset, call, spec, bind or {}, inputs or {}),
         accepting=accepting_inputs(leaves, specs),
         placed=placed_inputs(leaves, specs),
-        stored=stored,
+        open_stored=open_stored,
     )
     record_groups(graph, manifest)
     plan = LogicalPlan(
@@ -1015,7 +1015,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         resolver=resolver,
         admit=lambda ref: profile.check_source(ref, catalogue),
         allow_ignored=allow_ignored,
-        stored=lambda ref: read_stored(ref, store, config.identity_policy),
+        open_stored=lambda ref: read_stored(ref, store, config.identity_policy),
     )
     overrides = load_overrides(placement)
     placed = place(found.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides)
