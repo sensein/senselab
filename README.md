@@ -60,8 +60,8 @@ The engine is not to interpret the data or repeat what pydra does.
 
 ## Status
 
-2.x has no release yet, and nothing of it is on PyPI. To try it on your own recordings, install a test build:
-[how to get and install the wheels](docs_site/install.md#a-test-build).
+2.x has no release yet. To try it on your own recordings, install a test build:
+[how to get and install one](docs_site/install.md#a-test-build).
 
 - Phase 1 delivered `senselab-worker`, the subprocess worker runtime (standard library and numpy), and
   `senselab-core`, the kernel (values, identity, formats) and the runtime (result store, data fetch, locks,
@@ -118,6 +118,8 @@ The engine is not to interpret the data or repeat what pydra does.
 - `scripts/release_gate.py dist --build --dev` builds the wheel and sdist of each of the three distributions and checks
   them: one version, exact pins, the tracked files and no other, and that each installs. The version is that of the last
   `v2.*` tag (`hatch_version.py`). CI also installs the wheels outside the checkout and runs them (`2x-build.yaml`).
+- `2x-publish.yaml` uploads each merge into `2x/phase-4` that changes the packages to PyPI, as `2.0.0.devN`, once the tests
+  and the install check of that commit have passed. It is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
 - senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
   downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
