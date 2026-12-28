@@ -96,6 +96,7 @@ from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.calibration import RunCalibration
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.compare import Difference, IdentitySection, RunConfigFile, Threshold, Thresholds
+from senselab_core.runtime.downloads import FetchRecord
 from senselab_core.runtime.env_builds import EnvRecord
 from senselab_core.runtime.equivalence import EquivalenceEvidence, EvidenceSide
 from senselab_core.runtime.execution_settings import ResourceClass
@@ -929,6 +930,11 @@ def _register_catalogue_samples() -> None:
 
 
 def _register_runtime_samples() -> None:
+    register_samples(
+        FetchRecord,
+        lambda: [FetchRecord(state="started"), FetchRecord(state="complete", unused=("*.bin",), files={"a": 3})],
+        invalid_updates=[{"state": "x"}, {"files": {"a": -1}}],
+    )
     register_samples(
         DataFile,
         lambda: [_data_file(), _data_file("c.wav")],

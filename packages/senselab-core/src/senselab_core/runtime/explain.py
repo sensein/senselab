@@ -62,6 +62,13 @@ def _labelled(value: float | None, unit: str, source: str | None, why: str) -> s
     return f"unmeasured ({why})" if value is None or source is None else f"{value:.3g} {unit} (measured: {source})"
 
 
+MISSING = (
+    "will be refused when run, unless it lacks models alone and its results are stored: "
+    "it is offline, and this is not on this computer:"
+)
+"""What a plan says before the models and envs an offline run of it lacks."""
+
+
 @dataclass(frozen=True)
 class NodeSized:
     """What `size` gave a node: its grant, its sizing (None when unmeasured) and why a time figure may be missing."""
@@ -293,12 +300,14 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
     absent: Mapping[str, Absent] | None = None,
     ignored: Mapping[IgnoredReason, Sequence[str]] | None = None,
     refused: str = "",
+    missing: str = "",
 ) -> str:
     """Return the plan hash and envs to build, then per node in graph order its placement, licenses and sizing.
 
     A node in `absent` (`Plan.absent`) is named absent at plan time, with its cause, after its own line. `sizing`
     gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`). `ignored` (`Plan.ignored`)
-    is listed after the envs, and then `refused` (`Plan.refusal_text`).
+    is listed after the envs, then `refused` (`Plan.refusal_text`) and `missing`
+    (`Plan.missing_text`).
     """
     builds = ", ".join(placement.env_builds) or "none"
     lines = [
@@ -306,6 +315,7 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
         f"envs to build: {builds}",
         *ignored_lines(ignored or {}),
         *(["will be refused when run, by its license policy:", refused] if refused else []),
+        *([MISSING, missing] if missing else []),
     ]
     for n in leaf_graph(logical.graph).nodes:
         if n.id in placement.nodes:

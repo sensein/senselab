@@ -91,6 +91,7 @@ from senselab_core.runtime.keys import MIXED, Call, fixed_formation
 from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
+from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
 from senselab_core.runtime.site_placement import ClassPlacement
@@ -468,7 +469,7 @@ def worker_classes(
     share; every class requires its memory (`mem_required`), so a worker that reads none exits at start. A GPU
     class's `memory_cap_bytes` is each worker's device grant, so its device memory is the cap times
     `workers_per_device`; without a cap, the worker reads its
-    card's. A cuda class's workers, a service class's aside, run with `cuda_env`.
+    card's. A cuda class's workers, a service class's aside, run with `cuda_env`, and all with `network_variables`.
 
     Raises:
         ClassTimeTooShort: the time Slurm gives the workers of a class in `placements`, `time_s` in whole minutes, is
@@ -507,7 +508,7 @@ def worker_classes(
                 time=None if resource.time_s is None else int(resource.time_s),
                 max_workers=resource.max_workers,
                 substrate_args=args,
-                env={**allocator, **OPT_OUTS},
+                env={**allocator, **OPT_OUTS, **network_variables(profile.network)},
                 tags=frozenset({resource.device}),
                 quantum_jobs=profile.pool.quantum_items,
                 quantum_s=profile.pool.quantum_s,

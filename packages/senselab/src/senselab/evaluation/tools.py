@@ -36,6 +36,7 @@ from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.execution.run import Run
 from senselab_core.runtime.execution.run import start as start_run
 from senselab_core.runtime.licenses import LicenseRefused
+from senselab_core.runtime.network import Offline
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, UnlistedSource
 from senselab_core.runtime.vllm_server import ServerFailed, ServiceUnavailable
@@ -60,7 +61,7 @@ CONVERTS = "compare(..., convert=True) averages the channels and resamples to th
 NoValue = Literal["failed", "refused", "absent", "not_run", "missing"]
 """Why a tool gave no value for a record."""
 
-REFUSALS = (LicenseRefused, LicenseConflict, NoBackend, NoDevice, UnlistedSource)
+REFUSALS = (LicenseRefused, LicenseConflict, NoBackend, NoDevice, Offline, UnlistedSource)
 """The errors that say this host, profile or license policy cannot run a tool that is itself rightly given."""
 MACHINE_TYPES = frozenset({"MemoryError", "StoreUnavailable", "EventWriteFailed", "Unplaceable"}) | {
     c.__name__ for c in (WorkerOOMKilled, ServiceUnavailable, ServerFailed, *REFUSALS)

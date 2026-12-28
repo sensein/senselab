@@ -36,6 +36,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.workers import RealWorkers, fake_parameters
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, ResourceFault
+from senselab_worker.stage import stage_url
 
 RATE = 16_000
 FRAME = 1_600
@@ -239,9 +240,9 @@ def _served(body: bytes, calls: list[str]) -> Callable[[str, Path], None]:
 def test_a_url_file_is_staged_once_and_checked_by_its_digest(tmp_path: Path) -> None:
     """The first call downloads and verifies; the second reads the kept file, offline too; no partial file is left."""
     calls: list[str] = []
-    path = worker.stage_url("https://host/f.pt", SHA, tmp_path / "c", _served(BODY, calls), offline=False)
+    path = stage_url("https://host/f.pt", SHA, tmp_path / "c", _served(BODY, calls), offline=False)
     assert path.read_bytes() == BODY and calls == ["https://host/f.pt"]
-    assert worker.stage_url("https://host/f.pt", SHA, tmp_path / "c", _served(b"", calls), offline=True) == path
+    assert stage_url("https://host/f.pt", SHA, tmp_path / "c", _served(b"", calls), offline=True) == path
     assert len(calls) == 1 and [p.name for p in (tmp_path / "c").iterdir()] == [path.name]
 
 
@@ -250,11 +251,11 @@ def test_a_url_file_of_another_digest_is_refused_and_not_kept(tmp_path: Path) ->
     """Bytes other than the pinned ones are never loaded; a damaged kept file is fetched again."""
     calls: list[str] = []
     with pytest.raises(ValueError, match="sha256"):
-        worker.stage_url("https://host/f.pt", SHA, tmp_path, _served(b"other", calls), offline=False)
+        stage_url("https://host/f.pt", SHA, tmp_path, _served(b"other", calls), offline=False)
     assert not list(tmp_path.iterdir())
-    path = worker.stage_url("https://host/f.pt", SHA, tmp_path, _served(BODY, calls), offline=False)
+    path = stage_url("https://host/f.pt", SHA, tmp_path, _served(BODY, calls), offline=False)
     path.write_bytes(b"damaged")
-    assert worker.stage_url("https://host/f.pt", SHA, tmp_path, _served(BODY, calls), offline=False) == path
+    assert stage_url("https://host/f.pt", SHA, tmp_path, _served(BODY, calls), offline=False) == path
     assert path.read_bytes() == BODY and len(calls) == 3
 
 
@@ -263,7 +264,7 @@ def test_offline_an_unstaged_url_file_is_an_error_naming_it(tmp_path: Path) -> N
     """Offline nothing is downloaded: the error says which file is missing and how to stage it."""
     calls: list[str] = []
     with pytest.raises(FileNotFoundError, match="https://host/f.pt"):
-        worker.stage_url("https://host/f.pt", SHA, tmp_path, _served(BODY, calls), offline=True)
+        stage_url("https://host/f.pt", SHA, tmp_path, _served(BODY, calls), offline=True)
     assert not calls
 
 

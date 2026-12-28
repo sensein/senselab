@@ -58,6 +58,7 @@ from senselab_core.runtime.call import (
     pin_model,
 )
 from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.downloads import missing_text
 from senselab_core.runtime.explain import (
     NodeSized,
     class_needs,
@@ -665,6 +666,11 @@ class Plan:
         """Raise `LicenseRefused` when the plan's license policy refuses a model or tool it uses."""
         refuse(self._run_config, self.refusals)
 
+    @property
+    def missing_text(self) -> str:
+        """What this plan needs that is not on this computer when it runs offline, and how to fetch it; else empty."""
+        return "" if self.execution is None else missing_text(self, self.execution)
+
     def model_refs(self) -> tuple["PlannedModel", ...]:
         """Return each pinned model each node runs, in graph order: its own, if any, then its backend's companions.
 
@@ -786,6 +792,7 @@ class Plan:
             absent=self.absent,
             ignored=self.ignored,
             refused=self.refusal_text,
+            missing=self.missing_text,
         )
 
     def _reading(  # noqa: PLR0913 - what a plan is read against

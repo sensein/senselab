@@ -1,14 +1,20 @@
 """`convert=True` of `.map` and `sl.run`: recordings in another form than the model takes, on a stand-in for it."""
 
 import functools
+import hashlib
+import json
 import logging
+import threading
 from collections.abc import Iterator
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy
 import pytest
 import soundfile
 from api_test import _this_interpreter
+from huggingface_hub import constants
 from senselab._api.call import ApiError
 from senselab._api.facade import plan_map, session
 from senselab._api.packaged import CATALOGUE
@@ -19,7 +25,8 @@ from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, RegularSeries
 from senselab_core.runtime.audio_form import OtherForm
-from senselab_core.runtime.call import Packaged, use_packaged
+from senselab_core.runtime.call import Packaged, packaged, use_packaged
+from senselab_core.runtime.downloads import NotOnThisComputer
 from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.synth_video import synth_video
@@ -108,6 +115,101 @@ def test_convert_shares_its_results_with_the_pipeline_written_by_hand(
     assert "2 of 3 recordings needed it, and all 3 go through it" in caplog.text
     assert _entries(results) == _entries(_by_hand(folder))
     assert _entries(results) == _entries(sl.run(sl.audio.Diarize(), sl.Dataset.files(folder), convert=True))
+
+
+def _hub(files: dict[str, bytes], commit: str) -> type[BaseHTTPRequestHandler]:
+    """Return the handler of a hub whose every repository holds `files` at `commit`."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            """Answer with the list of the files, or with one; any other path is not there."""
+            digests = {name: hashlib.sha1(body, usedforsecurity=False).hexdigest() for name, body in files.items()}
+            tree = [{"type": "file", "path": n, "size": len(b), "oid": digests[n]} for n, b in files.items()]
+            name = self.path.partition(f"/resolve/{commit}/")[2]
+            listed = f"/tree/{commit}" in self.path
+            body = files.get(name, json.dumps(tree).encode() if listed else b"")
+            self.send_response(200 if name in files or listed else 404)
+            self.send_header("Content-Length", str(len(body)))
+            if name in files:
+                self.send_header("ETag", f'"{digests[name]}"')
+                self.send_header("X-Repo-Commit", commit)
+            self.end_headers()
+            if self.command == "GET":
+                self.wfile.write(body)
+
+        do_HEAD = do_GET  # noqa: N815 - the name http.server asks for
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - http.server's name
+            """Print nothing."""
+
+    return Handler
+
+
+@pytest.fixture
+def offline(stand_in: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:  # noqa: ARG001 - set first
+    """Use an offline profile, an empty model cache and a hub on this computer, which only a fetch asks."""
+    commit = CATALOGUE.default("audio.diarize").revision
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _hub({"config.yaml": b"pipeline: {}"}, commit))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}"
+    for name, value in {
+        "ENDPOINT": url,
+        "HUGGINGFACE_CO_URL_TEMPLATE": url + "/{repo_id}/resolve/{revision}/{filename}",
+        "HF_HOME": str(tmp_path / "hf"),
+        "HF_HUB_CACHE": str(tmp_path / "hf" / "hub"),
+        "HF_XET_CACHE": str(tmp_path / "hf" / "xet"),
+        "AGENT_HARNESSES_PATH": str(tmp_path / "hf" / "agents.json"),
+        "HF_HUB_OFFLINE": False,
+    }.items():
+        monkeypatch.setattr(constants, name, value)
+    roots = {"isolated": str(tmp_path / "envs"), "server": str(tmp_path / "envs")}
+    offline = ExecutionProfile.load("laptop", {"devices": ["cpu"], "network": "offline", "env_roots": roots})
+    try:
+        with sl.use(execution=offline):
+            yield
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.usefixtures("offline")
+def test_an_offline_run_that_converts_is_refused_until_its_model_is_fetched(folder: Path) -> None:
+    """The form is asked for first; the converted run is refused by its command, and runs after `fetch`."""
+    model, data = CATALOGUE.default("audio.diarize").ref, sl.Dataset.files(folder)
+    with pytest.raises(OtherForm, match="convert=True"):
+        sl.run(sl.audio.Diarize(), data)
+    with pytest.raises(NotOnThisComputer, match="this run is offline") as refused:
+        sl.run(sl.audio.Diarize(), data, convert=True)
+    assert f"- model {model} (used by 'call')" in str(refused.value)
+    line = str(refused.value).splitlines()[-1]
+    needed = f"signal.channels/numpy:cpu signal.resample/numpy-sinc:cpu audio.diarize/pyannote:cpu={model}"
+    assert line == f"senselab fetch {needed} --profile YOUR_PROFILE.yaml"
+    with pytest.raises(ApiError) as mapped:
+        sl.audio.Diarize().map(data, convert=True)
+    assert mapped.value.envelope.code == "not_on_this_computer"
+    with pytest.warns(UserWarning, match="not on this computer"):
+        planned = sl.plan(sl.audio.Diarize(), data, convert=True)
+    assert sl.fetch(planned).fetched == (f"model {model}",)
+    assert len(_entries(sl.run(sl.audio.Diarize(), data, convert=True))) == 3
+
+
+@pytest.mark.usefixtures("offline")
+def test_an_offline_plan_names_what_its_conversion_steps_lack(folder: Path) -> None:
+    """A step that `convert=True` adds is looked at as every node is: here, one with an environment of its own."""
+    held, registry = packaged(), Registry()
+    for task in held.registry.tasks():
+        registry.add_task(task)
+        for backend in held.registry.backends(task.name):
+            own = {"env": Env.isolated("pyannote"), "requirements": ()} if task.name == "signal.resample" else {}
+            registry.add_backend(type(backend)(**{**dict(backend), **own}))
+    use_packaged(replace(held, registry=registry))
+    try:
+        with pytest.warns(UserWarning, match="not on this computer"):
+            lacking = sl.plan(sl.audio.Diarize(), sl.Dataset.files(folder), convert=True).missing_text
+    finally:
+        use_packaged(held)
+    assert "- environment 'pyannote' for cpu (used by 'audio_rate')" in lacking
+    assert f"- model {CATALOGUE.default('audio.diarize').ref} (used by 'call')" in lacking
 
 
 @pytest.mark.usefixtures("stand_in")
