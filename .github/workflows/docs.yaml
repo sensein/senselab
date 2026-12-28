@@ -11,7 +11,8 @@ on:
 
 jobs:
   build-docs:
-    if: ${{ !github.event.release.prerelease }}
+    # The root of the site is 1.x's.
+    if: ${{ !github.event.release.prerelease && !startsWith(github.event.release.tag_name, 'v2.') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

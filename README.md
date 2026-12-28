@@ -60,7 +60,8 @@ The engine is not to interpret the data or repeat what pydra does.
 
 ## Status
 
-2.x is in Phase 3 and has no release yet.
+2.x has no release yet, and nothing of it is on PyPI. To try it on your own recordings, install a test build:
+[how to get and install the wheels](docs_site/install.md#a-test-build).
 
 - Phase 1 delivered `senselab-worker`, the subprocess worker runtime (standard library and numpy), and
   `senselab-core`, the kernel (values, identity, formats) and the runtime (result store, data fetch, locks,
@@ -112,6 +113,9 @@ The engine is not to interpret the data or repeat what pydra does.
   the declarations, the catalogue and `senselab._api.information` (what each output measures, its units and time
   resolution, research use, limits and backend choice); then the API and developer references.
   `scripts/build_docs.py <dir>` builds it (needs the `docs` group).
+- `scripts/release_gate.py dist --build --dev` builds the wheel and sdist of each of the three distributions and checks
+  them: one version, exact pins, the tracked files and no other, and that each installs. The version is that of the last
+  `v2.*` tag (`hatch_version.py`). CI also installs the wheels outside the checkout and runs them (`2x-build.yaml`).
 - senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
   downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
@@ -139,7 +143,7 @@ The repository is a uv workspace; the packages are under `packages/`. The interp
 ```bash
 git clone https://github.com/sensein/senselab.git
 cd senselab
-git checkout 2.x
+git checkout 2x/phase-4
 uv sync --locked --all-extras --group dev --group test --group benchmarks   # uv sync removes what it is not told to keep: pass the full set
 uv run pre-commit install
 ```
