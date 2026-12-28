@@ -68,6 +68,49 @@ ABOUT: dict[str, About] = {
             "canary-qwen": "NVIDIA Canary-Qwen 2.5B: English only, inputs up to 40 s, text without word times.",
         },
     ),
+    "audio.word_consensus": About(
+        questions=("what-was-said", "evaluating-models"),
+        outputs={
+            "transcript": Output(
+                measures="One transcript of the recording, with every word that any recognizer read. Where they read "
+                "different words at one place it has the one that most read, and of equally many that of the "
+                "transcript you list first.",
+                units="Text; each word has a span, `start_ns`/`end_ns`, the medians of the recognizers' starts and "
+                "ends in integer nanoseconds, and none where no recognizer gave a time. Where the medians run against "
+                "the order of the words, neighbors share one.",
+                resolution="One segment. The grid of the times is the coarsest of the transcripts.",
+            ),
+            "agreement": Output(
+                measures="Per word of `transcript`: the share of the recognizers that read it (`agreement`), how many "
+                "read any word at that place (`read_by`) and how many of them timed it (`timed_by`), and how far "
+                "their starts and ends lie apart. Then per word and recognizer what it read there: `text`, `span`, "
+                "`confidence`, and whether it is the word of `transcript` (`agrees`).",
+                units="`agreement` is a fraction, from 0 to 1, of the recognizers whose transcript was not absent, "
+                "one that heard nothing included. `start_spread_s` and `end_spread_s` are in s, the latest less the "
+                "earliest, NaN where fewer than two gave a time. `span` is in integer nanoseconds.",
+                resolution="One row per word, the same rows as the words of `transcript`, and one per word and "
+                "recognizer: `word` is the row of the word and `recognizer` the place, from 0, of the transcript in "
+                "your list.",
+            ),
+        },
+        use="One transcript to work with where no single recognizer is good enough, and the words to check by hand: "
+        "those that few recognizers read, or that they place at different times. Which agreement is enough and whose "
+        "times to use are your choice, made from `agreement` as in the example, without running a recognizer again.",
+        limits=(
+            "Agreement is not accuracy: recognizers trained on similar data make the same mistakes.",
+            "A word that one recognizer made up is in `transcript` too, with a low `agreement`; nothing is left out "
+            "for you.",
+            "All transcripts must be of one recording, as made by `audio.speech_to_text` from the same file. "
+            "Recognizers that tidy speech lower the agreement on fillers and repetitions that were said.",
+            "A number written `20` and `twenty`, or two spellings of a word, are different words.",
+            "In scripts written without spaces each letter is a word, with the time of the recognizer's word it is "
+            "part of. So are the parts of a compound such as `ice-cream`.",
+            "An hour of speech from three recognizers, 10,000 words each, takes some 20 seconds; time grows with the "
+            "square of the length. Cut longer recordings into parts first.",
+        ),
+        backends={"numpy": "The only backend: an alignment of the words, no model."},
+        example=CODE_EXAMPLES["audio.word_consensus"],
+    ),
     "audio.align": About(
         questions=("what-was-said", "speech-rate-and-pauses"),
         outputs={
