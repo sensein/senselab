@@ -236,7 +236,7 @@ def test_frozenmapping_has_no_mutable_reach() -> None:
 
 
 @pytest.mark.contract
-@settings(max_examples=200, deadline=None)
+@settings(max_examples=200)
 @given(n=st.integers())
 def test_value_digest_tells_ints_from_strings(n: int) -> None:
     """An int, its decimal text and a mapping spelling the out-of-range marker digest differently."""

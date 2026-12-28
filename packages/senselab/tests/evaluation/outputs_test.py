@@ -90,7 +90,9 @@ def test_the_part_of_a_difference_is_of_the_largest_number(first: Any, second: A
 
 
 def _samples(port: str) -> list[Any]:
-    """The kernel's own samples of each type that an output port `port` can hold."""
+    """The kernel's own samples of each type that an output port `port` can hold, and both answers of a `bool`."""
+    if port == "bool":
+        return [True, False]
     types = sorted(registered_types(), key=lambda t: f"{t.__module__}.{t.__qualname__}")
     return [v for t in types for v in samples_of(t) if isinstance(v, kernel_types()[port])]
 

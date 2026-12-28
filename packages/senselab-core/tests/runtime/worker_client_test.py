@@ -450,7 +450,7 @@ _ERROR_FIELDS = st.fixed_dictionaries(
 
 
 @pytest.mark.logic
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=300)
 @given(error=_JSON | _ERROR_FIELDS)
 def test_fatal_decode_is_total(error: object) -> None:
     """Any JSON value as a fatal's error decodes to a record: text fields are strings, an unknown fault is a gap."""
@@ -853,7 +853,7 @@ def _fits(items: list[dict[str, Any]], params: dict[str, Any], limit: int) -> bo
 
 
 @pytest.mark.contract
-@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(max_examples=40, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(sizes=st.lists(st.integers(0, 1500), min_size=1, max_size=6), params_size=st.integers(0, 1500))
 def test_oversize_is_value_too_large_per_item_where_attributable(
     small_line_worker: WorkerClient, sizes: list[int], params_size: int
