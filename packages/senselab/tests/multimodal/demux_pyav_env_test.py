@@ -66,6 +66,60 @@ decoded = container.decode_audio(open(sys.argv[1], "rb"), audio["index"])
 print(json.dumps({"start_ns": audio["start_ns"], "shape": decoded.samples.shape, "first_ns": decoded.first_ns}))
 """
 
+RANGES = """
+import io, json, re, sys
+import av
+import numpy
+from fractions import Fraction
+from senselab_worker import container
+
+path, codec, rate, start, keep = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), float(sys.argv[5])
+out = av.open(path, "w", options={} if path.endswith(".webm") else {"movflags": "faststart"})
+audio = out.add_stream(codec, rate=rate)
+audio.cctx.layout = "mono"
+audio.cctx.open()
+size = audio.cctx.frame_size or 1024
+k = numpy.arange(4 * rate)
+tone = 0.4 * numpy.sin(2 * numpy.pi * (200 + 900 * k / k.size) * k / rate)
+sound = (tone + 0.05 * numpy.random.default_rng(0).standard_normal(k.size)).astype(numpy.float32)
+to_format = av.AudioResampler(format=audio.cctx.format.name, layout="mono", rate=rate)
+for at in range(0, k.size - size + 1, size):
+    frame = av.AudioFrame.from_ndarray(sound[None, at : at + size], format="fltp", layout="mono")
+    frame.sample_rate, frame.pts, frame.time_base = rate, start + at, Fraction(1, rate)
+    for made in to_format.resample(frame):
+        out.mux(audio.encode(made))
+out.mux(audio.encode())
+out.close()
+data = open(path, "rb").read()
+data = data[: int(len(data) * keep)]
+
+
+def read(low, high):
+    try:
+        return container.decode_audio(io.BytesIO(data), 0, lambda first_ns: (low, high)).samples
+    except Exception as error:
+        return type(error).__name__
+
+
+whole = read(0, sys.maxsize)
+ends = [(0, 1), (size - 3, size + 3), (rate + 7, 2 * rate), (4 * rate - 5000, 4 * rate + 9), (9 * rate, 10 * rate)]
+
+
+def same(low, high):
+    got = read(low, high)
+    if isinstance(got, str) or isinstance(whole, str):
+        return isinstance(got, str) and isinstance(whole, str) and got == whole
+    return numpy.array_equal(got, whole[:, low:high])
+
+
+equal = [same(low, high) for low, high in ends]
+container.SEEKABLE = re.compile("")
+sought = all(same(low, high) for low, high in ends)
+fault = whole if isinstance(whole, str) else None
+print(json.dumps({"fault": fault, "equal": equal, "equal_if_sought": sought}))
+"""
+"""Make a sound file, keep a part of its bytes, and compare ranges of it with the whole decode, then with a seek."""
+
 
 def _python(real_worker: RealWorkers) -> str:
     [backend] = REGISTRY.backends("multimodal.demux")
@@ -130,6 +184,44 @@ def test_a_millisecond_time_base_is_decoded_whole(
     decoded = json.loads(_in_env(python, DECODE, str(path)))
     audio, _ = _demux(real_worker, path)
     assert audio.sampling_rate == rate and audio.frames >= decoded["shape"][1]
+
+
+@pytest.mark.parametrize(
+    ("name", "codec", "sought"),
+    [
+        ("pcm.mov", "pcm_s16le", True),
+        ("flac.mp4", "flac", True),
+        ("alac.m4a", "alac", True),
+        ("aac.mp4", "aac", False),
+        ("opus.webm", "libopus", True),
+        ("mp3.mp4", "libmp3lame", False),
+    ],
+)
+@pytest.mark.parametrize("start", [0, 12_347])
+def test_a_range_of_a_real_file_is_that_of_the_whole_decode(  # noqa: PLR0913 - a case and the fixtures
+    real_worker: RealWorkers,
+    tmp_path: Path,
+    name: str,
+    codec: str,
+    sought: bool,
+    start: int,  # noqa: FBT001
+) -> None:
+    """Bit for bit, at the start, across packets, at and past the end, also in a stream that starts late.
+
+    After a seek, AAC with noise substitution, FFmpeg's default, and MP3 give other samples, so they are not sought. The
+    timestamps of WebM say too little for a seek.
+    """
+    found = json.loads(_in_env(_python(real_worker), RANGES, str(tmp_path / name), codec, "48000", str(start), "1"))
+    assert (found["equal"], found["equal_if_sought"]) == ([True] * 5, sought)
+
+
+@pytest.mark.parametrize(("name", "codec"), [("pcm.mov", "pcm_s16le"), ("flac.mp4", "flac"), ("aac.mp4", "aac")])
+def test_a_range_of_a_cut_file_is_that_of_the_whole_decode(
+    real_worker: RealWorkers, tmp_path: Path, name: str, codec: str
+) -> None:
+    """Before the cut it is read; across it and behind it, it is what the whole gives there: its fault, or its end."""
+    found = json.loads(_in_env(_python(real_worker), RANGES, str(tmp_path / name), codec, "48000", "0", "0.6"))
+    assert found["equal"] == ([True] * 5 if found["fault"] is None else [False, False, False, True, True])
 
 
 def test_a_rewritten_video_is_a_content_fault_in_the_env(real_worker: RealWorkers, tmp_path: Path) -> None:

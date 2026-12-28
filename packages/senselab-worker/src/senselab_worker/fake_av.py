@@ -109,11 +109,16 @@ class Resampler:
 
 
 class Container:
-    """An opened container of `streams` whose every decode yields `frames`."""
+    """An opened container of `streams` whose every decode yields `frames`, after a seek from the frame it landed on.
+
+    `decoded` counts the frames yielded and `sought` holds the ticks of each seek.
+    """
 
     def __init__(self, streams: list[Stream], frames: Sequence[Frame | Picture]) -> None:
         """Hold `streams` and `frames`."""
-        self.streams, self._frames = streams, frames
+        self.streams, self._frames, self._at = streams, frames, 0
+        self.decoded = 0
+        self.sought: list[int] = []
 
     def __enter__(self) -> "Container":
         """Return the container."""
@@ -125,7 +130,14 @@ class Container:
 
     def decode(self, stream: Stream) -> Iterator[Frame | Picture]:
         """Yield the frames."""
-        yield from self._frames
+        for frame in self._frames[self._at :]:
+            self.decoded += 1
+            yield frame
+
+    def seek(self, ticks: int, *, stream: Stream) -> None:  # noqa: ARG002 - the frames are of one stream
+        """Go to the last audio frame stamped at `ticks` or before."""
+        self.sought.append(ticks)
+        self._at = max(i for i, f in enumerate(self._frames) if isinstance(f, Frame) and (f.pts or 0) <= ticks)
 
 
 class Patcher(Protocol):

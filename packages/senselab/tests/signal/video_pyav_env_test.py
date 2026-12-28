@@ -23,7 +23,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.contracts import batch_invariance_cases, probed_sizes, started_by
 from senselab_core.testing.synth_video import synth_video, write_avi
 from senselab_core.testing.workers import RealWorkers
-from senselab_worker.faults import FaultClass, UnsupportedInput
+from senselab_worker.faults import FaultClass
 from senselab_worker.units import frame_at
 
 import senselab as sl
@@ -505,14 +505,23 @@ def test_windows_then_whole_demux_then_crop_of_the_audio_gives_each_window_its_s
         assert part.frames == stop - first and numpy.array_equal(part.read(), whole[:, first:stop])
 
 
-def test_demux_of_a_clip_is_refused_naming_the_composition(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """A clip has no audio of its own in the env either: the refusal names demux of the source and a crop."""
-    mp4, _ = _clips(_python(real_worker), tmp_path / "src")
-    [form] = _crop(real_worker, mp4, _spans(mp4, (5, 15)))["outputs"]["clips"]
-    [result] = real_worker("multimodal.demux", "pyav").run(
-        [{"id": "a", "inputs": {"video": wire_form(_held(form))}}], {"stream": None, "backend_params": {}}
-    )
-    assert result["error"]["type"] == "UnsupportedInput" and "signal.crop" in result["error"]["message"]
+@pytest.mark.parametrize(("container", "vcodec", "acodec"), [*AUDIO_CASES, ("mp4", "libx264", "flac")])
+def test_the_demux_of_a_clip_is_the_slice_of_its_sources(
+    real_worker: RealWorkers, tmp_path: Path, container: str, vcodec: str, acodec: str
+) -> None:
+    """The sound of each clip is, sample for sample, the crop of the whole video's sound by the clip's span."""
+    path = tmp_path / f"a.{container}"
+    _in_env(_python(real_worker), MAKE_AUDIO, str(path), vcodec, acodec)
+    video = video_io.open_video(path)
+    whole = _demux(real_worker, video)
+    cut = _crop(real_worker, video, _spans(video, (0, 3), (7, 21), (38, 45), step=NS // 25))
+    clips = [_held(form) for form in cut["outputs"]["clips"]]
+    for clip in clips:
+        assert clip.span is not None
+        first, stop = (frame_at(t, whole.sampling_rate) for t in (clip.span.start_ns, clip.span.end_ns))
+        sound = _demux(real_worker, clip)
+        assert stop <= whole.frames and numpy.array_equal(sound.read(), whole.read()[:, first:stop])
+        assert sound.anchor == clip.anchor
 
 
 def test_a_rewritten_video_is_a_content_fault_in_the_env(real_worker: RealWorkers, tmp_path: Path) -> None:
@@ -652,8 +661,7 @@ def test_crop_over_a_video_runs_through_the_runtime_and_a_clip_is_read_again(
             sl.signal.windows(forged, length_s=0.2)
         nested = sl.signal.crop(clips[1], _intervals(clips[1], (0, 5))).outputs["clips"]
         assert isinstance(nested, list) and nested[0].source == mp4.source
-        with pytest.raises(UnsupportedInput, match="does not read clips"):
-            sl.multimodal.demux(clips[0])
+        assert isinstance(sl.multimodal.demux(clips[0]).outputs["audio"], Audio)
 
 
 def test_per_item_time_and_peak_memory_of_a_crop_at_1_and_100_items(
