@@ -4286,3 +4286,15 @@ decode fails. So a seek that finds no frame is followed by a decode from the sta
 
 A jump of the timestamps before a range that is sought is not seen, and the range lies where the file's timestamps say. A
 whole decode refuses such a file. A fault after a range is not seen with any codec.
+
+Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process of its own on one cluster node,
+2026-12-28. The samples of each pair have one hash. Memory is the peak of the process.
+
+| Sound | Range | Whole decode, cut | Range | Frames read |
+| --- | --- | --- | --- | --- |
+| AAC | from 300 s | 4.9 s, 4.1 GB | 0.27 s, 71 MB | 14,532 of 168,750 |
+| AAC | from 3590 s | 4.9 s, 4.1 GB | 3.0 s, 71 MB | 168,750 of 168,750 |
+| FLAC | from 300 s | 5.4 s, 4.1 GB | 0.04 s, 63 MB | 106 of 37,500 |
+| FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
+
+The whole hour takes as long and as much memory as before.
