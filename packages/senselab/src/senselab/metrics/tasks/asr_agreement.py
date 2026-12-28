@@ -20,7 +20,7 @@ load = _worker.load
 
 @task(
     name="metrics.asr_agreement",
-    version="1",
+    version="2",
     kind="transform",
     constraints=(
         InputsAgree(ports=("primary", "secondary"), property="clock_id"),
@@ -43,6 +43,9 @@ class AsrAgreement:
     edits over the longer count, `inter_system_disagreement`; and the primary's word confidences. An undefined value is
     NaN. None of them is an error rate of the primary: `metrics.wer` measures that against a reference.
 
+    Words are compared without case and punctuation; in scripts written without spaces, such as Chinese, Japanese and
+    Thai, each letter counts as a word.
+
     `estimate`, a predicted error rate, is always `Absent` (`no-verified-producer`).
 
     Memory grows about linearly with the length of the transcripts.
@@ -59,6 +62,7 @@ class AsrAgreement:
     worker=WORKER_MODULE,
     **{
         **_worker.HOST_BACKEND,
+        "version": "2",
         "requirements": ("numpy", "pyyaml"),
         "data_sources": (_agreement.DEFAULTS_FILE,),
     },

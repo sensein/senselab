@@ -21,6 +21,21 @@ audio.speaker_enrollment: |
   paths = ["rec1.wav", "rec2.wav"]  # one speaker's recordings
   dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
   results = sl.run(pipeline, dataset)
+audio.word_consensus: |
+  import numpy
+  import senselab as sl
+
+  whisper = sl.audio.speech_to_text("interview.wav").outputs["transcript"]
+  model = "Qwen/Qwen3-ASR-1.7B@7278e1e70fe206f11671096ffdd38061171dd6e5"
+  qwen = sl.audio.speech_to_text("interview.wav", model=model).outputs["transcript"]
+  outputs = sl.audio.word_consensus([whisper, qwen]).outputs
+  agreement = outputs["agreement"]
+  words = [word for segment in outputs["transcript"].segments for word in segment.children]
+
+  # Your rules: the words both read, each at the time the second recognizer gave it.
+  times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
+  for i in numpy.flatnonzero(agreement.agreement == 1):
+      print(words[i].text, times[i], agreement.start_spread_s[i])
 evaluation.compare: |
   import senselab as sl
 

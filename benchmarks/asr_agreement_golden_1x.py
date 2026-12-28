@@ -21,7 +21,7 @@ CASES = 12
 WORDS = (1, 5, 20, 60)
 """The numbers of primary words a case draws from."""
 VOCABULARY = (
-    "So I think, we should go. Yes don't [UM] uh, Hmm <unk> (maybe) well-known café twenty 20 rock'n'roll - it’s"
+    "So I think, we should go. Yes don't [UM] uh, Hmm <unk> (maybe) well-known café twenty 20 rock'n'roll - it's"
 ).split()
 """Words, fillers, markers, numbers and punctuation the normalisation treats differently."""
 GAPS_S = (0.0, 0.1, 0.5)

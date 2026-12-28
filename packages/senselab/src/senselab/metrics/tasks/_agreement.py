@@ -1,7 +1,6 @@
 """The params and arithmetic of `metrics.asr_agreement`."""
 
 import math
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -19,6 +18,7 @@ from senselab_worker.faults import ContentFault
 
 from senselab.metrics.tasks._edits import edit_distance
 from senselab.untimed import UNTIMED
+from senselab.words import tokens, written
 
 DEFAULTS_FILE = "metrics/data/asr_agreement.yaml"
 
@@ -37,18 +37,6 @@ MEASURES: tuple[tuple[str, str], ...] = (
 """The name and unit of each column measured on the two transcripts."""
 
 UNTIMED_STEP_NS = 1  # invariant: the smallest step, for a primary without times
-
-_MARKER = re.compile(r"[\[<][^\]>]*[\]>]")
-_PUNCTUATION = re.compile(r"[^\w\s']")
-
-
-def tokens(text: str, fillers: frozenset[str] = frozenset()) -> list[str]:
-    """Return the normalised words of `text`, without `fillers`.
-
-    `[...]` and `<...>` markers go with their contents, letters are lowercased, and punctuation but the apostrophe
-    separates words. Numbers and spellings stay as written.
-    """
-    return [w for w in _PUNCTUATION.sub(" ", _MARKER.sub(" ", text).lower()).split() if w not in fillers]
 
 
 @cache
@@ -95,18 +83,10 @@ class _Word:
 
 def _words(transcript: Transcript, fillers: frozenset[str]) -> list[_Word]:
     """Return the words of `transcript` in order; a segment that divides into none is one untimed, unscored entry."""
-    found = []
-    for segment in transcript.segments:
-        for node in segment.children or (segment,):
-            timed = node.span if segment.children else None
-            found.append(
-                _Word(
-                    tokens(node.text, fillers),
-                    node.confidence if segment.children else None,
-                    None if timed is None else timed.start_ns + timed.end_ns,
-                )
-            )
-    return found
+    return [
+        _Word(tokens(w.text, fillers), w.confidence, None if w.span is None else w.span.start_ns + w.span.end_ns)
+        for w in written(transcript)
+    ]
 
 
 def _measured(primary: Sequence[_Word], secondary: Sequence[_Word], low_threshold: float) -> list[float]:

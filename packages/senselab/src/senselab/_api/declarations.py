@@ -61,6 +61,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.classify.yamnet_backend",
     "senselab.audio.tasks.enhancement.speechbrain_backend",
     "senselab.audio.tasks.scene_quality.brouhaha_backend",
+    "senselab.audio.tasks.word_consensus.consensus",
     "senselab.audio.tasks.redact.mask",
     "senselab.audio.tasks.turn_taking.backchannels",
     "senselab.audio.tasks.turn_taking.maai_backend",

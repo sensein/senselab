@@ -28,7 +28,7 @@ groups:
     line: 197
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 79eb9cb84d6cc77c51a03199e9c9e828383df8cfa99aa591b34e06b15b6d6fbd
+    sha256: 5c4a17812e0c69499ffd1d66839931cf780ee7031580e2b4c3f3b05eb8b27307
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1161,7 +1161,7 @@ groups:
     line: 124
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 79eb9cb84d6cc77c51a03199e9c9e828383df8cfa99aa591b34e06b15b6d6fbd
+    sha256: 5c4a17812e0c69499ffd1d66839931cf780ee7031580e2b4c3f3b05eb8b27307
     owner: 1b
     status: open
     former_defaults: {}
@@ -1302,10 +1302,8 @@ groups:
   - name: consensus_align_sources
     task: audio.word_consensus
     params:
-      grouping: sequence
-      similarity: orthographic
-      timing: consensus
-    backend:
+      point_width_s:
+    backend: numpy
     model:
     replaces: src/senselab/audio/workflows/triage/consensus.py:align_sources
     line: 443
@@ -1313,8 +1311,8 @@ groups:
     source: src/senselab/audio/workflows/triage/consensus.py
     sha256: 8c72c127455a43c6f6b18e766021d7860aaadece99c43ef6707d48bcb35710a8
     pool_sha256: 6344dec015e2bb99dd1ed4c90a8fc9b330eaba54997fb4e8ab6f0338d39b33e6
-    owner: deferred (triage)
-    status: open
+    owner: Phase 5
+    status: ported
     former_defaults:
       duration_s: None
   - name: consensus_arbitrate_time
@@ -2112,7 +2110,7 @@ groups:
     line: 173
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 79eb9cb84d6cc77c51a03199e9c9e828383df8cfa99aa591b34e06b15b6d6fbd
+    sha256: 5c4a17812e0c69499ffd1d66839931cf780ee7031580e2b4c3f3b05eb8b27307
     owner: 1b
     status: open
     former_defaults: {}

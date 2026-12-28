@@ -9,6 +9,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.packaged import packaged_registry
+from senselab.audio.tasks.word_consensus.consensus import WordConsensusParams, consensus
 from senselab.evaluation import check_robustness
 from senselab.evaluation.outputs import (
     ABOUT_INPUT,
@@ -89,7 +90,9 @@ def test_the_part_of_a_difference_is_of_the_largest_number(first: Any, second: A
 
 
 def _samples(port: str) -> list[Any]:
-    """The kernel's own samples of each type that an output port `port` can hold."""
+    """The kernel's own samples of each type that an output port `port` can hold, and both answers of a `bool`."""
+    if port == "bool":
+        return [True, False]
     types = sorted(registered_types(), key=lambda t: f"{t.__module__}.{t.__qualname__}")
     return [v for t in types for v in samples_of(t) if isinstance(v, kernel_types()[port])]
 
@@ -138,7 +141,9 @@ def test_a_check_says_that_a_recording_without_a_sample_is_empty(tmp_path: Path)
 NO_ROW, NO_SAMPLE = numpy.zeros(0, int), numpy.zeros((1, 0))
 HR = (ChannelInfo(name="hr", type="hr", units="bpm"),)
 NO_GROUP = RegularGroup(channels=HR, sampling_rate=1.0, data=NO_SAMPLE)
+NO_WORD = consensus([Transcript(segments=())], WordConsensusParams())[1]
 NOTHING = [
+    NO_WORD,
     Transcript(segments=()),
     PlainText(content=""),
     TextSpans(text=PlainText(content="a").identity, length=1, start=NO_ROW, end=NO_ROW, label=[]),
@@ -208,6 +213,9 @@ def test_a_nan_that_a_type_declares_as_missing_is_no_sign() -> None:
     """A row without an embedding, whose cause the type holds beside it."""
     rows = EmbeddingRows(vectors=numpy.array([[1.0, 0.0], [math.nan] * 2]), missing=(None, "too-small"), space="s")
     assert implausible({"faces": rows}, 5.0, {}, 0) == {} and unmeasured(rows) == ()
+    word = Transcript(segments=(TranscriptNode(text="a", children=(TranscriptNode(text="a"),)),))
+    agreement = consensus([word], WordConsensusParams())[1]
+    assert implausible({"agreement": agreement}, 5.0, {}, 0) == {}
 
 
 @pytest.mark.parametrize("value", ["thank you", 0.7, {"language": "en", "sure": 0.7}, _turns()])
