@@ -7,6 +7,7 @@ per item, each item alone. `torch` and `transformers` load when the model is bui
 The model, its adapters and its vocabulary are for non-commercial use (CC-BY-NC-4.0).
 """
 
+import itertools
 import math
 from collections.abc import Mapping
 from typing import Any
@@ -77,7 +78,7 @@ STUB_STEP_SAMPLES = 16
 
 
 class StubModel:
-    """The fake stack's model: uniform emissions over a small vocabulary, so every text of it aligns."""
+    """The fake stack's model: over a small vocabulary, blank grows with each frame, so a text aligns early."""
 
     step_samples = STUB_STEP_SAMPLES
     blank = 0
@@ -87,9 +88,11 @@ class StubModel:
         """Select the adapter `adapter`; the stub has one vocabulary."""
 
     def emission(self, samples: numpy.ndarray) -> numpy.ndarray:
-        """Return `(frames, vocabulary)` log-probabilities, flat, for the frames of `samples`."""
+        """Return `(frames, vocabulary)` log-probabilities for `samples`: blank grows, the rest is even."""
         frames = max(0, (samples.size - RECEPTIVE_FIELD_SAMPLES) // STUB_STEP_SAMPLES + 1)
-        return numpy.full((frames, len(self.vocabulary)), -math.log(len(self.vocabulary)), dtype=numpy.float32)
+        logits = numpy.zeros((frames, len(self.vocabulary)), dtype=numpy.float32)
+        logits[:, self.blank] = numpy.arange(1, frames + 1) / max(1, frames)
+        return ctc.log_softmax(logits)
 
 
 class Library:
@@ -198,15 +201,16 @@ def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  #
         raise ContentFault("no character of a segment is in the vocabulary of the language's adapter")
     around = window(samples, region, padded=False)
     emission = model.emission(around.samples)
-    if emission.shape[0] < len(target):
+    needed = len(target) + sum(a == b for a, b in itertools.pairwise(target))
+    if emission.shape[0] < needed:
         raise ContentFault(
-            f"a segment of {len(target)} characters needs more than the {emission.shape[0]} frames of its span"
+            f"a segment of {len(target)} characters needs {needed} frames, one more between two equal characters, and "
+            f"its span has {emission.shape[0]}"
         )
-    grid = ctc.trellis(emission, target, model.blank)
-    path = ctc.backtrack(grid, emission, target, model.blank)
-    if path is None:
+    tokens = ctc.align(emission, target, model.blank, model.vocabulary.get(ctc.WORD_DELIMITER))
+    if tokens is None:
         raise ContentFault("the text of a segment cannot be aligned to its audio")
-    placed = ctc.aligned_words(words, ranges, ctc.merged(path), model.step_samples)
+    placed = ctc.aligned_words(words, ranges, tokens, model.step_samples)
     return [shifted(_within(word, around.samples.size), around.origin) for word in placed]
 
 

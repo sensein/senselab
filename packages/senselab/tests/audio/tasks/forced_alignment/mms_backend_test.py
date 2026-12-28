@@ -92,8 +92,9 @@ def test_a_segment_with_no_character_in_the_vocabulary_is_a_content_fault() -> N
 
 
 @pytest.mark.logic
-def test_text_longer_than_its_frames_is_a_content_fault() -> None:
-    """A segment of 600 characters in a half second of 24 frames cannot be aligned."""
+@pytest.mark.parametrize(("count", "needed"), [(600, 1199), (20, 39)])
+def test_text_longer_than_its_frames_is_a_content_fault(count: int, needed: int) -> None:
+    """In a half second of 24 frames, 600 characters have no room, nor have 20 equal ones and the blanks between."""
 
     class Coarse(mms.StubModel):
         step_samples = 320
@@ -102,8 +103,8 @@ def test_text_longer_than_its_frames_is_a_content_fault() -> None:
             frames = max(0, (samples.size - mms.RECEPTIVE_FIELD_SAMPLES) // 320 + 1)
             return numpy.full((frames, len(self.vocabulary)), -3.0, dtype=numpy.float32)
 
-    [result] = _run([fx.item("a", fx.tone(0.5), fx.segment("a" * 600))], model=Coarse())
-    assert isinstance(result["error"], ContentFault) and "frames" in str(result["error"])
+    [result] = _run([fx.item("a", fx.tone(0.5), fx.segment("a" * count))], model=Coarse())
+    assert isinstance(result["error"], ContentFault) and f"{needed} frames" in str(result["error"])
 
 
 @pytest.mark.logic
@@ -509,7 +510,7 @@ def test_a_word_the_segment_cuts_or_that_is_wholly_in_its_context_keeps_its_text
     [segment] = fx.read(result).segments
     ab, cd, ef = segment.children
     assert (ab.text, ab.span, cd.text, ef.text, ef.span) == ("ab", None, "cd", "ef", None)
-    assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_800_000_000)
+    assert cd.span is not None and (cd.span.start_ns, cd.span.end_ns) == (1_400_000_000, 1_620_000_000)
     assert segment.span is not None and (segment.span.start_ns, segment.span.end_ns) == (1_000_000_000, 2_000_000_000)
     assert segment.text == "ab cd ef"
 

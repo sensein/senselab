@@ -13,10 +13,11 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     audio_rate=EXPECTED_RATE,
     worker=WORKER_MODULE,
     supports={"language": (None, *LANGUAGES)},
-    **{**TRANSFORMERS_HOST, "name": "mms", "version": "5"},
+    **{**TRANSFORMERS_HOST, "name": "mms", "version": "6"},
 )
 class Mms:
-    """MMS-1B-All CTC alignment of each segment's words, a frame a character; not for commercial use (CC-BY-NC-4.0).
+    """MMS-1B-All CTC alignment of each segment's words; not for commercial use (CC-BY-NC-4.0).
 
-    Words after a pause can be placed before it, with a confidence near 0; one segment per sentence helps.
+    A word holds the frames of its characters and not the silence around it; it starts a little late and ends a little
+    early.
     """
