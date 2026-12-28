@@ -227,14 +227,14 @@ a script that needs a split carries a per-file ignore naming its register entry.
 `1.4.0-alpha.14`, which no other pattern of digits keeps out. A tag is `v` and the PEP 440 version as written, which
 replaces H-R43's grammar (no `v`, or `X.Y.Z-alpha.N`).
 
-setuptools-scm's `guess-next-dev` refuses to go on from a tag such as `v2.0.0.dev1` ("choosing custom numbers for the
-`.devX` distance is not supported"), so every build, `uv sync` included, would fail from the commit after it. Its other
-schemes give `2.0.1.devN`, above `2.0.0a1`, or an invalid version. Between `2.0.0.dev1` and `2.0.0a1` PEP 440 has
-`2.0.0.devM` and `2.0.0a0.devN`; the first would collide with a later dev tag, so a commit after a dev tag is
-`2.0.0a0.devN`. It then also sorts above `2.0.0.dev2`: test builds are installed by file or exact version, never by range.
+A commit that is not on a tag adds its distance and id to the last tag's version, `2.0.0.dev1+5.g0123abcde`, or to
+`2.0.0.dev0` when there is no tag. Such a version sorts after its tag and before the next tag of any kind, names the code
+a tester ran, and is refused by PyPI, as is every version with a local segment. setuptools-scm's `guess-next-dev` cannot
+serve: it stops with an error on the commit after a tag such as `v2.0.0.dev1`, and with it `uv sync`.
 
-Without a `v2.*` tag, or without git, the version is `2.0.0.dev0`: above 1.x, below `2.0.0.dev1`, and the same for every
-commit, since PEP 440 has no room for a count below `2.0.0.dev1` but another release number.
+Siblings are pinned to the full version, commit included. A pin on a plain version, such as `==2.0.0.dev1`, also admits a
+build of a later commit; no index can hold one, and `senselab_core` refuses at import a worker of another version. The
+version enters no stored key: a result is keyed by declared code versions and an environment by the files of the worker.
 
 ### tool.ruff.lint.mccabe
 

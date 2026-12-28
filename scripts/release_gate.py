@@ -5,13 +5,13 @@ Usage::
     uv run --no-project --with packaging python scripts/release_gate.py dist --build
         [--dev] [--tag TAG --prerelease true|false] [--floor VERSION]
 
-``--build`` first builds the wheel and sdist of every distribution into ``dist``. ``--dev`` accepts a test build,
-``.devN``, too. Exit status 0 means four checks passed over one listing of ``dist/``:
+``--build`` first builds the wheel and sdist of every distribution into ``dist``. ``--dev`` accepts a test build
+too, ``.devN`` or a commit after a tag. Exit status 0 means four checks passed over one listing of ``dist/``:
 
 - the version is ``X.Y.Z`` or ``X.Y.Z(a|b|rc)N``, shared by every file, at or above the floor, equal to the tag
   without its ``v`` and matching the prerelease flag;
 - each distribution pins its siblings with ``==`` to the version in ``dist/`` and pins nothing else of the set;
-- each wheel holds the files git tracks in its distribution's source directory, no other, and does not require pydra;
+- each wheel holds the files git tracks in its distribution's source directory, no other, and its license texts, and does not require pydra;
 - each distribution's wheel installs, with its siblings' wheels, into a fresh venv and its packages import.
 
 The floor defaults to ``[tool.senselab.release] RELEASE_FLOOR`` in the root pyproject.
@@ -42,7 +42,16 @@ DEPENDS_ON: dict[str, tuple[str, ...]] = {
     "senselab-worker": (),
 }
 DISTRIBUTIONS = tuple(DEPENDS_ON)
+_PYDRA_LICENSE = "src/senselab_core/vendor/pydra/LICENSE"
+LICENSES: dict[str, dict[str, str]] = {
+    "senselab": {"LICENSE.md": "LICENSE.md"},
+    "senselab-core": {"LICENSE.md": "LICENSE.md", _PYDRA_LICENSE: f"packages/senselab-core/{_PYDRA_LICENSE}"},
+    "senselab-worker": {"LICENSE.md": "LICENSE.md"},
+}
+"""The license texts each wheel holds, by their path in its metadata, and the file of the checkout each must equal."""
 _NUMBER = r"(?:0|[1-9][0-9]*)"
+COMMIT_GRAMMAR = re.compile(rf"\+{_NUMBER}\.g[0-9a-f]+")
+"""What `hatch_version.py` adds to a version for a commit that is not on a tag."""
 VERSION_GRAMMAR = re.compile(rf"{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:(?:a|b|rc){_NUMBER})?(?:\.dev{_NUMBER})?")
 
 
@@ -57,7 +66,12 @@ def release_floor() -> Version:
 
 
 def version_problem(text: str, *, dev: bool = False) -> str | None:
-    """Return why ``text`` is not a releasable version string, or ``None`` when it is one or, with ``dev``, a dev one."""
+    """Return why ``text`` is not a releasable version string, or ``None`` when it is one.
+
+    With ``dev``, a dev version passes, and so does one of a commit after a tag.
+    """
+    if dev:
+        text = COMMIT_GRAMMAR.sub("", text)
     try:
         version = Version(text)
     except InvalidVersion:
@@ -140,7 +154,7 @@ def check_versions(
 ) -> None:
     """Require one shared releasable version at or above ``floor``, equal to ``tag`` when given.
 
-    With ``dev``, dev versions pass too, from the first one of the floor's release on.
+    With ``dev``, test builds pass too, from the first dev version of the floor's release on.
 
     Raises:
         GateError: If the files disagree, the version is not releasable, is below ``floor``, is not the tag's, or
@@ -192,18 +206,22 @@ def check_pins(files: list[Path]) -> None:
                 raise GateError(f"{name} requires {pin}, not exactly {pin.name}=={version}")
 
 
+def _holds(archive: zipfile.ZipFile, member: str, content: bytes) -> bool:
+    return member in archive.namelist() and archive.read(member) == content
+
+
 def _names(paths: set[str]) -> str:
     return ", ".join(sorted(paths)[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
 
 
 def check_contents(files: list[Path], root: Path = ROOT) -> None:
-    """Require each wheel to hold the files git tracks in its source directory under ``root``, and not to need pydra.
+    """Require each wheel to hold the files git tracks in its source directory under ``root`` and its license texts.
 
     Raises:
-        GateError: If a wheel lacks or alters a tracked file, holds another, or requires pydra.
+        GateError: If a wheel lacks or alters a tracked file or a license text, holds another file, or requires pydra.
     """
     for path in (p for p in files if p.suffix == ".whl"):
-        _, name, _ = parse_name(path)
+        _, name, version = parse_name(path)
         if any(canonicalize_name(r.name) == "pydra" for r in requirements(path)):
             raise GateError(f"{name} requires pydra, which senselab-core vendors")
         source = root / "packages" / name / "src"
@@ -211,10 +229,13 @@ def check_contents(files: list[Path], root: Path = ROOT) -> None:
         with zipfile.ZipFile(path) as archive:
             held = {m for m in archive.namelist() if not m.endswith("/") and not m.split("/")[0].endswith(".dist-info")}
             changed = {m for m in tracked & held if archive.read(m) != (source / m).read_bytes()}
+            texts = {f"{path.name.split('-')[0]}-{version}.dist-info/licenses/{t}": f for t, f in LICENSES[name].items()}
+            unlicensed = {m for m, f in texts.items() if not _holds(archive, m, (root / f).read_bytes())}
         for paths, what in (
             (tracked - held, "lacks the tracked"),
             (held - tracked, "holds the untracked"),
             (changed, "differs from the checkout in"),
+            (unlicensed, "lacks, or has another, license text"),
         ):
             if paths:
                 raise GateError(f"{path.name} {what} {_names(paths)}")

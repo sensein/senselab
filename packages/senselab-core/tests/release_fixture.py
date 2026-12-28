@@ -23,8 +23,10 @@ WORKSPACE_FILES = (
     "README.md",
     "LICENSE.md",
     "SECURITY.md",
+    "packages/senselab-core/LICENSE.md",
     "packages/senselab-core/pyproject.toml",
     "packages/senselab-core/hatch_pin_loader.py",
+    "packages/senselab-worker/LICENSE.md",
     "packages/senselab-worker/pyproject.toml",
 )
 WORKSPACE_TREES = ("packages/senselab-core/src", "packages/senselab-worker/src", "packages/senselab/src")

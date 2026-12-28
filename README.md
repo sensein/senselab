@@ -143,7 +143,7 @@ The repository is a uv workspace; the packages are under `packages/`. The interp
 ```bash
 git clone https://github.com/sensein/senselab.git
 cd senselab
-git checkout 2.x
+git checkout 2x/phase-4
 uv sync --locked --all-extras --group dev --group test --group benchmarks   # uv sync removes what it is not told to keep: pass the full set
 uv run pre-commit install
 ```

@@ -329,6 +329,14 @@ def test_publish_builds_every_package_and_gates_before_upload() -> None:
 
 
 @pytest.mark.logic
+def test_a_2x_release_leaves_the_1x_site_alone() -> None:
+    """The workflow that replaces the root of the docs site on a release does not run for a ``v2.*`` tag."""
+    jobs = yaml.safe_load((REPO / ".github/workflows/docs.yaml").read_text())["jobs"]
+    assert "!startsWith(github.event.release.tag_name, 'v2.')" in jobs["build-docs"]["if"].split(" && ")[-1]
+    assert jobs["publish-docs"]["needs"] == "build-docs"
+
+
+@pytest.mark.logic
 def test_a_ci_job_selects_the_core_env_tests() -> None:
     """Some 2x-tests.yaml job runs the ``env`` tier over the core tests, so the release regressions run in CI."""
     workflow = yaml.safe_load((REPO / ".github/workflows/2x-tests.yaml").read_text())
@@ -424,19 +432,7 @@ HOOKS = [
 
 @pytest.mark.logic
 @pytest.mark.parametrize(("path", "pyproject", "pins"), HOOKS)
-@pytest.mark.parametrize("version", ["2.0.0+g1234", "2.0.0+local", "2.0.0+a.1", "1.0+1"])
-def test_pin_hook_refuses_a_local_segment(
-    path: str, pyproject: str, pins: tuple[str, ...], version: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Both the shared hook and core's loader raise rather than write ``==X+local``."""
-    hook = _load_hook(path, monkeypatch).PinHook(str(REPO), {"pins": list(pins), "dependencies": ["numpy"]})
-    with pytest.raises(ValueError, match="local"):
-        hook.update({"version": version})
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize(("path", "pyproject", "pins"), HOOKS)
-@pytest.mark.parametrize("version", ["2.0.0", "2.0.0a3", "2.1.0rc1", "10.20.30", "1.4.0a12.dev90"])
+@pytest.mark.parametrize("version", ["2.0.0", "2.0.0a3", "2.1.0rc1", "10.20.30", "2.0.0.dev1+3.g0123abc"])
 def test_versions_are_pinned_equal(
     path: str, pyproject: str, pins: tuple[str, ...], version: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -483,30 +479,32 @@ def test_release_gate_installs_dist(tagged_workspace: Callable[..., Path], tmp_p
 
 
 _ORDER = [
-    ([], 0),
-    (["1.4.0-alpha.14"], 2),
-    (["v2.0.0.dev1"], 0),
-    (["v2.0.0.dev1"], 2),
-    (["v2.0.0a1"], 0),
-    (["v2.0.0a1"], 2),
-    (["v2.0.0"], 0),
-    (["v2.0.0"], 2),
+    ([], 0, "2.0.0.dev0+1"),
+    (["1.4.0-alpha.14"], 2, "2.0.0.dev0+3"),
+    (["v2.0.0.dev1"], 0, "2.0.0.dev1"),
+    (["v2.0.0.dev1"], 2, "2.0.0.dev1+2"),
+    (["v2.0.0.dev2"], 0, "2.0.0.dev2"),
+    (["v2.0.0a1"], 0, "2.0.0a1"),
+    (["v2.0.0a1"], 2, "2.0.0a1+2"),
+    (["v2.0.0"], 0, "2.0.0"),
 ]
-"""Tag histories in the order their versions must sort; the first two have no 2.x tag and share one version."""
+"""Tag histories in the order their versions must sort, each with its version up to the commit's id."""
 
 
 @pytest.mark.env
 @pytest.mark.network
 def test_versions_follow_the_tags_in_order(tagged_workspace: Callable[..., Path], tmp_path: Path) -> None:
-    """Only a ``v2.*`` tag sets the version; a build after a tag sorts after it and before the next stage."""
+    """A tag is the version; a later commit adds its distance and its id, and sorts before the next tag."""
     found = []
-    for i, (tags, after) in enumerate(_ORDER):
-        out = tmp_path / str(i)
-        files = build(tagged_workspace(tags, after), out, "--wheel", "--package", "senselab-worker")
-        found += [gate.parse_name(p)[2] for p in files if p.suffix == ".whl"]
-    assert found[:3] == ["2.0.0.dev0", "2.0.0.dev0", "2.0.0.dev1"] and found[4] == "2.0.0a1" and found[6] == "2.0.0"
-    ordered = [Version(v) for v in found[1:]]
-    assert Version("1.999") < ordered[0] and ordered == sorted(set(ordered))
+    for i, (tags, after, expected) in enumerate(_ORDER):
+        root, out = tagged_workspace(tags, after), tmp_path / str(i)
+        files = build(root, out, "--wheel", "--package", "senselab-worker")
+        (version,) = [gate.parse_name(p)[2] for p in files if p.suffix == ".whl"]
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout
+        start, _, commit = version.partition(".g")
+        assert start == expected and head.startswith(commit) and bool(commit) == ("+" in expected)
+        found.append(Version(version))
+    assert Version("1.999") < found[0] and found == sorted(set(found))
 
 
 @pytest.mark.env
@@ -526,17 +524,27 @@ def test_one_tag_versions_and_pins_the_three_distributions(
 
 @pytest.mark.logic
 def test_a_dev_build_passes_only_when_asked_for(fabricate: Callable[..., Path]) -> None:
-    """With ``dev`` a ``.devN`` version from 2.0.0.dev0 on passes; the other refusals stand."""
-    gate.check_versions(_release(fabricate, "2.0.0.dev0"), FLOOR, dev=True)
-    gate.check_versions(_release(fabricate, "2.0.0a0.dev7"), FLOOR, dev=True)
-    for version in ("1.4.0a15.dev3", "2.0.0.dev1+g1", "2.0.0.post1.dev1"):
+    """With ``dev`` a ``.devN`` version or one with a commit passes from 2.0.0.dev0 on; the other refusals stand."""
+    for version in ("2.0.0.dev0", "2.0.0.dev0+2860.g7a79f97", "2.0.0.dev1+5.g0123abc", "2.0.0a1+1.gabcdef0"):
+        wheels = _release(fabricate, version)
+        gate.check_versions(wheels, FLOOR, dev=True)
+        gate.check_pins(wheels)
+        if version != "2.0.0.dev0":
+            with pytest.raises(gate.GateError, match="local"):
+                gate.check_versions(wheels, FLOOR)
+    for version in ("1.4.0a15.dev3+1.gabcdef0", "2.0.0.dev1+5.gabcdef0.dirty", "2.0.0.dev1+cu126", "2.0.0.post1.dev1"):
         with pytest.raises(gate.GateError):
             gate.check_versions(_release(fabricate, version), FLOOR, dev=True)
 
 
+LICENSES = {
+    "senselab-worker": {"LICENSE.md": "terms\n"},
+    "senselab-core": {"LICENSE.md": "terms\n", "src/senselab_core/vendor/pydra/LICENSE": "pydra's\n"},
+    "senselab": {"LICENSE.md": "terms\n"},
+}
 SOURCES = {
     "senselab-worker": {"senselab_worker/__init__.py": "\n", "senselab_worker/data/rules.yaml": "a: 1\n"},
-    "senselab-core": {"senselab_core/__init__.py": "\n", "senselab_core/vendor/pydra/__init__.py": "\n"},
+    "senselab-core": {"senselab_core/__init__.py": "\n", "senselab_core/vendor/pydra/LICENSE": "pydra's\n"},
     "senselab": {"senselab/__init__.py": "\n", "senselab/data/catalogue.yaml": "b: 1\n"},
 }
 
@@ -550,6 +558,7 @@ def source_tree(tmp_path: Path) -> Path:
             path = root / "packages" / name / "src" / member
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
+    (root / "LICENSE.md").write_text("terms\n")
     for args in (["init", "-q"], ["add", "-A"]):
         subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
     return root
@@ -565,12 +574,14 @@ def source_tree(tmp_path: Path) -> Path:
         ("added", "senselab/audio/old.py"),
         ("changed", "differs"),
         ("pydra", "requires pydra"),
+        ("license", "LICENSE"),
+        ("other license", "LICENSE"),
     ],
 )
 def test_wheels_hold_exactly_the_tracked_sources(
     name: str, change: str, reason: str | None, fabricate: Callable[..., Path], source_tree: Path
 ) -> None:
-    """A wheel that lacks a tracked file, holds another, or requires pydra is refused, whichever wheel it is."""
+    """A wheel that differs from the tracked files, requires pydra or lacks a license text is refused, whichever."""
     modules = dict(SOURCES[name])
     last = list(modules)[-1]
     if change == "missing":
@@ -580,6 +591,13 @@ def test_wheels_hold_exactly_the_tracked_sources(
     elif change == "changed":
         modules[last] = "other\n"
     requires = ["pydra>=1.0a13"] if change == "pydra" else []
+    texts = dict(LICENSES[name])
+    if change == "license":
+        texts.popitem()
+    elif change == "other license":
+        texts["LICENSE.md"] = "other\n"
+    inside = f"{name.replace('-', '_')}-2.0.0.dist-info/licenses"
+    modules |= {f"{inside}/{path}": text for path, text in texts.items()}
     wheels = [fabricate(name, "2.0.0", requires, modules)]
     if reason is None:
         gate.check_contents(wheels, source_tree)

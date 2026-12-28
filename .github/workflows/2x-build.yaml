@@ -1,7 +1,7 @@
 name: 2x-build
 
 # Builds the three wheels and sdists, checks them (scripts/release_gate.py), installs the wheels in a clean environment
-# outside the checkout and runs them there. The files are kept as the artifact `senselab-dist`; nothing is published.
+# outside the checkout and runs them there. The files are kept as an artifact named by their commit; nothing is published.
 on:
   pull_request:
     branches: [2.x, 2x/**]
@@ -51,9 +51,12 @@ jobs:
         uv venv --python 3.13 installed
         uv pip install --python installed "$dist"/senselab-*.whl "$dist"/senselab_core-*.whl "$dist"/senselab_worker-*.whl
         installed/bin/python -I "$GITHUB_WORKSPACE/scripts/check_installed.py"
+    - name: The commit that was built
+      id: built
+      run: echo "commit=$(git rev-parse --short=10 HEAD)" >> "$GITHUB_OUTPUT"
     - name: Keep the wheels and sdists
       uses: actions/upload-artifact@v5
       with:
-        name: senselab-dist
+        name: senselab-dist-${{ steps.built.outputs.commit }}
         path: dist/
         if-no-files-found: error
