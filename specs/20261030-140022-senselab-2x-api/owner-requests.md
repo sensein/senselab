@@ -204,3 +204,7 @@ be a future enhancement. the voice dataset is bids-like."
   marked as not implemented. "there are also pipelines inside the triage pipeline that would be useful tools, so having a
   pipeline be a tool is also something [to] address". So the useful parts of a pipeline are packaged by themselves, and a
   packaged pipeline is used just as a tool.
+- On senselab's `Pipeline` as a layer over pydra's workflow (2026-12-28): "any reason why the p object isn't just a wrapper
+  around pydra's?"; the dataset adapter "is a good senselab component for now"; a pipeline that is a tool "should also be
+  callable". On doing it after the first release: "if we release it fixes our api, not a good thing to change after
+  release". So the public API of pipelines is settled, and this change made, before 2.0.0a1 (#1117, #1124).
