@@ -31,6 +31,7 @@ from senselab_core.runtime.profiles import (
     UnlistedSource,
     WrittenFormsGiven,
     _has,
+    cpu_fallback,
     packaged_profiles,
     resolve_execution,
     resource_class,
@@ -226,6 +227,56 @@ def _cards(*cards: tuple[str, int]) -> HardwareInfo:
         for i, (name, gib) in enumerate(cards)
     )
     return HardwareInfo(cpu_count=1, memory_bytes=1, gpus=gpus, apple_silicon=False, platform="linux-x86_64")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("second", [48, 96])
+def test_cpu_fallback_names_the_card_that_was_judged(second: int) -> None:
+    """The first card is too small, so the step is on the CPU for its memory, whatever a second card holds."""
+    gib = 2**30
+    backend = _backend("b1", "one", devices=("cuda", "cpu"), device_memory_bytes=73 * gib)
+    hardware = _cards(("GPU", 32), ("GPU", second))
+    assert resolve_execution(TASK, _entry(), _profile(), hardware, _registry(backend), CAT).device == "cpu"
+    assert cpu_fallback(backend, _profile(), hardware, need_bytes=73 * gib, device="cpu") == 32 * gib
+
+
+@pytest.mark.logic
+def test_cpu_fallback_is_none_without_a_declared_need() -> None:
+    """A backend declaring no device memory is placed on the CPU for no memory reason."""
+    backend = _backend("b1", "one", devices=("cuda", "cpu"))
+    assert cpu_fallback(backend, _profile(), _cards(("GPU", 32)), need_bytes=None, device="cpu") is None
+
+
+@pytest.mark.logic
+def test_cpu_fallback_is_none_when_the_profile_has_no_graphics_card() -> None:
+    """No card on the host, or no GPU class in the profile, leaves no card passed over for memory."""
+    gib = 2**30
+    backend = _backend("b1", "one", devices=("cuda", "cpu"), device_memory_bytes=73 * gib)
+    assert cpu_fallback(backend, _profile(), NO_GPU, need_bytes=73 * gib, device="cpu") is None
+    no_gpu = {n: c for n, c in _profile().resource_classes.items() if c.device != "cuda"}
+    profile = _profile().model_copy(update={"resource_classes": no_gpu})
+    assert cpu_fallback(backend, profile, _cards(("GPU", 32)), need_bytes=73 * gib, device="cpu") is None
+
+
+@pytest.mark.logic
+def test_cpu_fallback_is_none_when_cpu_is_asked_first() -> None:
+    """A profile listing `cpu` before `cuda` puts the step on the CPU by its own order, not for memory."""
+    gib = 2**30
+    backend = _backend("b1", "one", devices=("cuda", "cpu"), device_memory_bytes=73 * gib)
+    profile = _profile(devices=["cpu", "cuda"])
+    hardware = _cards(("GPU", 32))
+    assert resolve_execution(TASK, _entry(), profile, hardware, _registry(backend), CAT).device == "cpu"
+    assert cpu_fallback(backend, profile, hardware, need_bytes=73 * gib, device="cpu") is None
+
+
+@pytest.mark.logic
+def test_cpu_fallback_is_none_when_a_card_has_enough_memory() -> None:
+    """Placement does not judge a card busy: a card holding the need runs the step, so no card is passed over."""
+    gib = 2**30
+    backend = _backend("b1", "one", devices=("cuda", "cpu"), device_memory_bytes=40 * gib)
+    hardware = _cards(("GPU", 80))
+    assert resolve_execution(TASK, _entry(), _profile(), hardware, _registry(backend), CAT).device == "cuda"
+    assert cpu_fallback(backend, _profile(), hardware, need_bytes=40 * gib, device="cpu") is None
 
 
 @pytest.mark.logic
