@@ -44,6 +44,7 @@
 - `json_form` (2.x) writes a stored result as JSON with the number type of its arrays, so the result keeps its key when it is given back as JSON. Two kinds of input get new keys, and their results are computed again: evaluation scores of `Trials` with 32-bit arrays, and a list given to a `list[json]` input that holds a mapping of exactly the keys `dtype`, `shape` and `values` ([#978](https://github.com/sensein/senselab/issues/978)).
 - A list of labels (2.x) with a text that ends in a NUL, as in fixed-width fields, is refused; it was read without the NUL. Strip the NUL, or pass a numpy array, which is held without it ([#978](https://github.com/sensein/senselab/issues/978)).
 - `text.pii_spans` (2.x) faults an item whose answer was cut off at the token limit, instead of accepting a complete-looking answer and missing the spans it had not reached. Stored results are computed again ([#864](https://github.com/sensein/senselab/issues/864)).
+- `video.localize_events` with backend `vllm` (2.x) gives the right times for events in a clip whose first frame comes late: above one period of `fps`, sound and frames are both sent from the first frame on. Before, the sound started earlier and the times were off by the gap, which the result's provenance now holds ([#847](https://github.com/sensein/senselab/issues/847)).
 
 #### 💥 Breaking Change
 

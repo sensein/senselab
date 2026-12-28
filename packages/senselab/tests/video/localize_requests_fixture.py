@@ -61,16 +61,27 @@ class Recorder(worker.StubEngine):
 
 
 def sent(
-    line: frames.Timeline, fps: str | None, engine: Recorder, min_window_s: float = MIN_WINDOW_S
+    line: frames.Timeline, fps: str | None, engine: Recorder, min_window_s: float = MIN_WINDOW_S, audio: bool = True
 ) -> dict[str, Any]:
-    """Return the worker's result for an item with timeline `line` and counted audio, asked at `fps`."""
+    """Return the worker's result for an item with timeline `line`, asked at `fps`.
+
+    With `audio`, its counted audio is over the item's span; without, an absent one is given.
+    """
     end = line.on_source()[1][1]
-    samples = numpy.arange(frame_at(end, engine.audio_rate), dtype=numpy.float32)[None, :]
-    audio = {
-        "format": "audio@3.0",
-        "groups": {"audio": {"sampling_rate": float(engine.audio_rate), "data": samples}},
-        "anchor": {"clock_id": "a", "absolute_start_ns": None},
-    }
+    audio_value: dict[str, Any] = (
+        {
+            "format": "audio@3.0",
+            "groups": {
+                "audio": {
+                    "sampling_rate": float(engine.audio_rate),
+                    "data": numpy.arange(frame_at(end, engine.audio_rate), dtype=numpy.float32)[None, :],
+                }
+            },
+            "anchor": {"clock_id": "a", "absolute_start_ns": None},
+        }
+        if audio
+        else {"format": "absent@1.0", "cause_class": "content", "cause": "no-audio"}
+    )
     params: dict[str, Any] = {
         "instruction": "List them.",
         "labels": [{"name": "square", "definition": "a square"}, {"name": "tone", "definition": "a beep"}],
@@ -91,7 +102,7 @@ def sent(
     }
     state = worker.State(None, None, Indices(line))  # type: ignore[arg-type]
     state.engine, state.settings = engine, {}
-    item = {"id": "a", "inputs": {"video": {"anchor": {"clock_id": "v"}}, "audio": audio}}
+    item = {"id": "a", "inputs": {"video": {"anchor": {"clock_id": "v"}}, "audio": audio_value}}
     [result] = worker.handle(state, [item], params)
     return result
 

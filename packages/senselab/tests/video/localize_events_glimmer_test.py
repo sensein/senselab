@@ -29,7 +29,7 @@ NS = 1_000_000_000
 LABELS = {"square": "a red square is on screen", "tone": "a light flashes"}
 SPECS = {b.name: b for b in REGISTRY.backends("video.localize_events")}
 BASELINE_KEYED = {
-    "version": "5",
+    "version": "6",
     "models": ("Qwen/Qwen3-Omni-30B-A3B-Instruct",),
     "batch_invariant": True,
     "output_affecting": (),

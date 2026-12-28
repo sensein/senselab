@@ -46,6 +46,9 @@ note's spans of this name run from each instant to its frame."""
 PASSED_OVER = "passed_over"
 """The count of the instants that a frame reads just too early for, so that the next one is sent (`Taken.passed_over`);
 the note's spans of this name run from each instant to its frame."""
+FIRST_FRAME_GAP = "first_frame_gap"
+"""The count that is 1 when the item's first frame is after its start; the note's span of this name runs from the
+item's start to its first frame."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
@@ -374,15 +377,20 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         line = state.frames.timeline(video)
         fps = _fps(line, params["fps"])
         shown = fill(line, fps)
-        counts = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT), 0) | shown.counts
+        counts = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT, FIRST_FRAME_GAP), 0) | shown.counts
         counted[str(item["id"])], where[str(item["id"])] = counts, shown.spans_ns
         audio, counts[AUDIO_FILLED] = clip_audio(
             item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])
         )
         counts[AUDIO_ABSENT] = int(audio is None)
+        gap = int(line.times_ns[0])
+        if gap > 0:
+            counts[FIRST_FRAME_GAP] = 1
+            where[str(item["id"])][FIRST_FRAME_GAP] = [(0, gap)]
+        start = gap if Fraction(gap) * fps > NS_PER_S else 0
         answered = _Item(state, engine, video, shown, fps, audio, params, counts)
         try:
-            rows = sorted(answered.ask(0, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
+            rows = sorted(answered.ask(start, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
         except Refused:
             return dict.fromkeys(OUTPUTS, TOO_LONG)
         step = time_step_ns(engine.temporal_patch, fps, params["reply_resolution_s"])

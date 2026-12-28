@@ -183,7 +183,7 @@
         "senselab.video.tasks.localize_events.glimmer": "f5521474350ce8523a57f31e555ae9de72a02657c9bb851ff27bc1846f3acf4f",
         "senselab.video.tasks.localize_events.glimmer_backend": "04076fe80baed447e3eeed08b7e2bd0da671a612d6b0d972f134d204f1d19f96",
         "senselab.video.tasks.localize_events.reply": "8aa88d7202543ec579c1f52502bf873f18dfe58156258143281a1be15fda4c11",
-        "senselab.video.tasks.localize_events.vllm": "cf3895467aff1df45cfaca6abf24db309d77a6d8a0925280a33a72a51387b2f8",
+        "senselab.video.tasks.localize_events.vllm": "64b27b498c40d97dac41e9acb8daf4405cc1999df34446997a1e874cf0662008",
         "senselab.video.tasks.localize_events.vllm_backend": "d9c5791dd7eefe24c17b76daf1e47f84bc2a9b7bcbbe41f03d5c6bd9fd0757e7",
         "senselab.video.tasks.packaged": "3836a8caf4847272028aa7c3e6ab74ff0e06ea43f8b57d9a2596b488bea69fdd",
         "senselab.video.tasks.rate": "181b2042dabf2259f9731b27073dddb0ec335da7bee9e247adf906ecfb24787b",
@@ -3442,7 +3442,7 @@
             ]
         },
         "video.localize_events/vllm": {
-            "version": "5",
+            "version": "6",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
