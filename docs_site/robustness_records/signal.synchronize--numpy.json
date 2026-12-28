@@ -8,15 +8,15 @@
         "backend_version": "1",
         "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
         "model_revision": null,
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
         "setting": "1d9d8d7e526812dfe793e6dac9f40c16ddbd8c16d7dd3c5e05bb4fc48425fbd0"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {},
-    "seconds": 81.8,
+    "seconds": 98.3,
     "tried": [
         {
             "recording": "child_1",
@@ -145,6 +145,12 @@
             "generated": true,
             "fault_type": "ContentFault",
             "reason": "0 windows match in both series within max_offset_s (0.1 s) at a correlation of 0.5 or more with one best lag; a drift needs 2. Widen max_offset_s if the lag is larger, or the signal is too periodic to align by correlation",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "refused",
+            "fault_type": "ContentFault",
             "repeat": "same"
         },
         {

@@ -5,18 +5,18 @@
     "model": "Qwen/Qwen3-ASR-1.7B",
     "versions": {
         "task_version": "1",
-        "backend_version": "4",
+        "backend_version": "5",
         "env_lock": "be9be553a5304212bb7acca897889a157b945a741ce440267f4e7643199ce565",
         "model_revision": "7278e1e70fe206f11671096ffdd38061171dd6e5",
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
         "setting": "cb147d7e46b0c99c9f926c00466e8a31887cd5105d93a5b97cc8b87b83f48a80"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "NVIDIA H100 80GB HBM3",
     "inputs": {},
-    "seconds": 3.5,
+    "seconds": 4.4,
     "tried": [
         {
             "recording": "child_1",
@@ -74,7 +74,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "TooLong",
-            "reason": "qwen-asr takes at most 120000000000 ns of audio, got 300000000000; segment the audio first (for example by voice activity detection) and give each segment its span",
+            "reason": "qwen-asr takes at most 120 s of audio, got 300 s; segment the audio first (for example by voice activity detection) and give each segment its span",
             "repeat": "same"
         },
         {
@@ -121,24 +121,29 @@
             "recording": "rate_44100",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "qwen-asr takes 16000 Hz audio, got 44100.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (qwen-asr) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_48000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "qwen-asr takes 16000 Hz audio, got 48000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (qwen-asr) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_8000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "qwen-asr takes 16000 Hz audio, got 8000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (qwen-asr) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
             "repeat": "same"
         },
         {
@@ -152,16 +157,16 @@
             "recording": "six_channels",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "qwen-asr takes mono audio, got 6 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (qwen-asr) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
             "recording": "stereo",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "qwen-asr takes mono audio, got 2 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (qwen-asr) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {

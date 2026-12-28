@@ -8,15 +8,15 @@
         "backend_version": "1",
         "env_lock": "78fb9ba1fc4e978542dafbccb0739c1dfbb85324b966c8b4ee9781c63704c414",
         "model_revision": "2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996",
-        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
         "setting": "53d9a55d7a024bbc503d3be67dc2d9929e90b01094a03edb7a80e261c7c6a7ed"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "NVIDIA H100 80GB HBM3",
     "inputs": {},
-    "seconds": 4.9,
+    "seconds": 4.7,
     "tried": [
         {
             "recording": "clean",
@@ -92,24 +92,29 @@
             "recording": "rate_44100",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "sortformer takes 16000 Hz audio, got 44100.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (sortformer) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_48000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "sortformer takes 16000 Hz audio, got 48000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (sortformer) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_8000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "sortformer takes 16000 Hz audio, got 8000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (sortformer) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
             "repeat": "same"
         },
         {
@@ -123,16 +128,16 @@
             "recording": "six_channels",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "sortformer takes mono audio, got 6 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (sortformer) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
             "recording": "stereo",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "sortformer takes mono audio, got 2 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (sortformer) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {

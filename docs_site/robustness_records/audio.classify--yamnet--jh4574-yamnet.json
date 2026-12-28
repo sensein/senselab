@@ -8,15 +8,15 @@
         "backend_version": "1",
         "env_lock": "601499963264d893cbb7211314cf6dc48b589ba33413da05af19e7adea781f66",
         "model_revision": "da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7",
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
         "setting": "ebe833a818e2ea3c79d90da8adca2fc7217c4dd3095eb3f7d7d071c9e92ef191"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {},
-    "seconds": 4.9,
+    "seconds": 6.6,
     "tried": [
         {
             "recording": "child_1",
@@ -107,24 +107,29 @@
             "recording": "rate_44100",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "yamnet takes 16000 Hz audio, got 44100.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_48000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "yamnet takes 16000 Hz audio, got 48000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_8000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "yamnet takes 16000 Hz audio, got 8000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
             "repeat": "same"
         },
         {
@@ -137,16 +142,16 @@
             "recording": "six_channels",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "yamnet takes mono audio, got 6 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
             "recording": "stereo",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "yamnet takes mono audio, got 2 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {

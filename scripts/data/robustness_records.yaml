@@ -39,6 +39,9 @@ notes:
     It is given each recording twice, as its two series, in windows of 1 s, since the recordings are short. It refuses
     a sound that repeats, as a voice does within a window, because several lags fit it equally well; one with several
     channels; and one too short for two windows.
+  video.localize_events: >-
+    It is asked for a red square, as in its example. No video made by senselab shows one, so that it finds nothing there
+    is no sign that it can find an event.
   video.standardize--nvenc: It makes the smaller copy that is thrown away after use, the one profile it takes.
 
 # The recordings beside the generated ones (packages/senselab/src/senselab/evaluation/data/robustness.yaml): a file of a

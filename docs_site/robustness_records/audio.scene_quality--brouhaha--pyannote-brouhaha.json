@@ -8,15 +8,15 @@
         "backend_version": "2",
         "env_lock": "08387066e6b667d88307b7f6409ebd6685120fd17503ed58d168e61d457c0014",
         "model_revision": "c93c9b537732dd50c28c0366c73f560c3a7aeb02",
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
         "setting": "d210960ca5705c47d638086722ad6fb6ce0ed9183aa60d02b619e87c5e6bc9a6"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "NVIDIA H100 80GB HBM3",
     "inputs": {},
-    "seconds": 4.0,
+    "seconds": 3.1,
     "tried": [
         {
             "recording": "child_1",
@@ -107,24 +107,29 @@
             "recording": "rate_44100",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "brouhaha takes 16000 Hz audio, got 44100.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.scene_quality (brouhaha) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_48000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "brouhaha takes 16000 Hz audio, got 48000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.scene_quality (brouhaha) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_8000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "brouhaha takes 16000 Hz audio, got 8000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.scene_quality (brouhaha) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
             "repeat": "same"
         },
         {
@@ -137,16 +142,16 @@
             "recording": "six_channels",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "brouhaha takes mono audio, got 6 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.scene_quality (brouhaha) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
             "recording": "stereo",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "brouhaha takes mono audio, got 2 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.scene_quality (brouhaha) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
@@ -160,7 +165,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "brouhaha needs at least 61937500 ns of audio, got 20000000",
+            "reason": "brouhaha needs at least 0.0619375 s of audio, got 0.02 s",
             "repeat": "same"
         },
         {

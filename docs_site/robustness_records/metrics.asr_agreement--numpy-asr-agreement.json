@@ -8,11 +8,11 @@
         "backend_version": "1",
         "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
         "model_revision": null,
-        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
-        "setting": "bfd0e504e52b885df8b55d22509980af72f303e75b0cbf2746c1bdf3b2ea05c2"
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
+        "setting": "2f6d28662d5d840920032ff514adcef5e97fb0cada76b44907710351a8b796e4"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {
@@ -160,6 +160,17 @@
             "status": "not_run",
             "generated": true,
             "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "mean_confidence",
+                "min_confidence",
+                "low_confidence_fraction"
+            ]
         },
         {
             "recording": "silence",

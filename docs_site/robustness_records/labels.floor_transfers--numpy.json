@@ -8,11 +8,11 @@
         "backend_version": "1",
         "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
         "model_revision": null,
-        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
         "setting": "d1dd7944c51db8bde1c3dc36a169b8ccf463b89d3dff9b2de587b12c8cad8951"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {
@@ -229,6 +229,21 @@
             "status": "not_run",
             "generated": true,
             "without": "audio.diarize"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "offset_mean_s",
+                "offset_median_s",
+                "gap_share",
+                "overlap_share",
+                "no_gap_no_overlap_share",
+                "answers",
+                "answer_offset_mean_s",
+                "answer_offset_median_s"
+            ]
         },
         {
             "recording": "silence",

@@ -3782,7 +3782,7 @@ What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on"
 
 ### gpu_hours
 
-A hard stop, not a budget to use. The first run of all tools, on an H100 on 2026-12-27, took 1.2 h. Before it the estimate was 3.5 h, and 7 h if every tool that was not measured took twice as long; the stop stays there. The estimated minutes per tool, with both passes over the recordings, loading and starting included:
+A hard stop, not a budget to use. The first run of all tools, on an H100 on 2026-12-27, took 1.2 h, and the third, on 2026-12-28, whose records are in the repository, 1.4 h; all runs together 4.2 h. Before it the estimate was 3.5 h, and 7 h if every tool that was not measured took twice as long; the stop stays there. The estimated minutes per tool, with both passes over the recordings, loading and starting included:
 
 - Measured with the script: `audio.speech_to_text` with Whisper turbo 8.0, `text.pii_spans` on vLLM 5.2.
 - From one pass as the maker of another tool's input, times 3.3 (the two tools above took 3.5 and 3.1 times their one pass): Qwen3-ASR 4.3, the pyannote diarizer 3.4, Sortformer 3.8, the ECAPA embeddings 2.5, the AST classifier 1.9, the sentiment classifier 1.
@@ -3823,7 +3823,7 @@ The names the pool, PyTorch and vLLM give a lack of memory. A tool on a GPU that
 
 ### notes
 
-A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it. The aligners get a transcript of sounds without words (#1026): MMS refused seven of them, as Whisper had written no letter it knows.
+A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it. The aligners get a transcript of sounds without words (#1026): in the first run MMS refused seven of them, as Whisper had written no letter it knows. `video.localize_events` looks for what its example names, which none of the generated videos shows, so an empty answer is the right one and shows nothing.
 
 ### recordings
 

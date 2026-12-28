@@ -8,15 +8,15 @@
         "backend_version": "3",
         "env_lock": "ccf8f81ca5df9d12ac392f97e2ea7ae737b936edec8c06991664da506f47b020",
         "model_revision": "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee",
-        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
         "setting": "040acd2ccb58e2e51e4c904b2da2d4ba66a5066418625912614938557b79988f"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "NVIDIA H100 80GB HBM3",
     "inputs": {},
-    "seconds": 10.4,
+    "seconds": 10.7,
     "tried": [
         {
             "recording": "clean",
@@ -92,24 +92,29 @@
             "recording": "rate_44100",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "pyannote takes 16000 Hz audio, got 44100.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (pyannote) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_48000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "pyannote takes 16000 Hz audio, got 48000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (pyannote) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
             "repeat": "same"
         },
         {
             "recording": "rate_8000",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "pyannote takes 16000 Hz audio, got 8000.0 Hz; resample it first",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (pyannote) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
             "repeat": "same"
         },
         {
@@ -123,16 +128,16 @@
             "recording": "six_channels",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "pyannote takes mono audio, got 6 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (pyannote) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
             "recording": "stereo",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "pyannote takes mono audio, got 2 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.diarize (pyannote) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
@@ -146,7 +151,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "pyannote needs at least 61937500 ns of audio, got 20000000",
+            "reason": "pyannote needs at least 0.0619375 s of audio, got 0.02 s",
             "repeat": "same"
         },
         {

@@ -8,20 +8,34 @@
         "backend_version": "1",
         "env_lock": "16d0a8d753e743e5557bc7f6a604279cb5aedae832d60b1b0748c63f3d368d9f",
         "model_revision": "4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa",
-        "recordings": "bc417fc8e5c33a66f32a7da2d4ff13c08b2efb53d67af60541e76196e46355e9",
+        "recordings": "3221afa5813bb0cbf3377ab03a281471f1cf7ba126032d0400ebe3555c8431b1",
         "setting": "199b4b45977c3e88f206894721814dd5cdc549319b1dbde8c1b2a5d6deb52b5b"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "video",
     "device": "NVIDIA H100 80GB HBM3",
     "inputs": {
         "audio": "multimodal.demux"
     },
-    "seconds": 322.1,
+    "seconds": 385.0,
     "tried": [
         {
+            "recording": "clip",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
             "recording": "large_frames",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_rate_sound",
             "status": "empty",
             "generated": true,
             "reason": "its output is empty",
@@ -62,6 +76,13 @@
             "recording": "one_person",
             "status": "refused",
             "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "phone",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
             "repeat": "same"
         },
         {

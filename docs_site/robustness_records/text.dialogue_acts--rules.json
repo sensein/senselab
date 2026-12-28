@@ -8,18 +8,18 @@
         "backend_version": "1",
         "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
         "model_revision": null,
-        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
-        "setting": "23750c8409cdb11924297fec775a35ebb4163d3dabfa64c51e34ce99e3f6e793"
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
+        "setting": "d7644d2c823fc2048f4a963d6cf5ae795bdc37fb8e4e0783b1d6dd5f8be9c28b"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {
         "transcript": "audio.speech_to_text with openai/whisper-large-v3-turbo",
         "speakers": "audio.diarize with pyannote/speaker-diarization-community-1"
     },
-    "seconds": 0.1,
+    "seconds": 0.3,
     "tried": [
         {
             "recording": "clean",
@@ -53,8 +53,10 @@
         },
         {
             "recording": "long",
-            "status": "ran",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the backend `rules` is for English, and the transcript is in language 'ja'; use the backend `vllm`, and give the lists ['fillers_other', 'fillers_uh', 'fillers_um', 'stopwords'] in `lexicon`, or give `language=` to the speech recognition if it was detected wrongly",
             "repeat": "same"
         },
         {
@@ -108,6 +110,11 @@
             "status": "not_run",
             "generated": true,
             "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same"
         },
         {
             "recording": "silence",

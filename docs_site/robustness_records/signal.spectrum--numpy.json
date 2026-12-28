@@ -8,17 +8,17 @@
         "backend_version": "3",
         "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
         "model_revision": null,
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
         "setting": "11787ad14655c5d19746cdd3fd69c8a458c257f9986a84e5c6c7e1c2386e6d9f"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {
         "spans": "signal.windows"
     },
-    "seconds": 47.2,
+    "seconds": 49.4,
     "tried": [
         {
             "recording": "child_1",
@@ -123,6 +123,11 @@
             "generated": true,
             "fault_type": "UnsupportedInput",
             "reason": "bands {'high': (2000.0, 8000.0)} reach past Nyquist 4000.0 Hz at 8000.0 Hz; pass `bands` that fit this rate",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
             "repeat": "same"
         },
         {

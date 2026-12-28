@@ -8,15 +8,15 @@
         "backend_version": "2",
         "env_lock": "f8fba4cb26136c06678f739981ea9bb51c0f134739c77c6162a62d0717ec0ebb",
         "model_revision": null,
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
         "setting": "896d566eb4551d5d16fc41907c209124ee3820759187f3c3d7ae496a7cdd2ee1"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {},
-    "seconds": 24.6,
+    "seconds": 41.0,
     "tried": [
         {
             "recording": "child_1",
@@ -180,6 +180,14 @@
             ]
         },
         {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
             "recording": "silence",
             "status": "ran",
             "generated": true,
@@ -193,16 +201,16 @@
             "recording": "six_channels",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "opensmile takes mono audio, got 6 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.voice_features (opensmile) takes mono audio; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
             "recording": "stereo",
             "status": "refused",
             "generated": true,
-            "fault_type": "ContentFault",
-            "reason": "opensmile takes mono audio, got 2 channels",
+            "fault_type": "OtherForm",
+            "reason": "audio.voice_features (opensmile) takes mono audio; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
             "repeat": "same"
         },
         {
@@ -220,7 +228,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "opensmile needs at least 60000000 ns of audio",
+            "reason": "opensmile needs at least 0.06 s of audio, got 0.02 s",
             "repeat": "same"
         },
         {

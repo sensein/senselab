@@ -5,34 +5,34 @@
     "model": "facebook/mms-1b-all",
     "versions": {
         "task_version": "1",
-        "backend_version": "3",
+        "backend_version": "6",
         "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
         "model_revision": "3d33597edbdaaba14a8e858e2c8caa76e3cec0cd",
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
-        "setting": "d28b04bd9b9597e7c37080c467977e85b5e413dcde47e45e764c2e02dec2dae3"
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
+        "setting": "92a6104b85a06ff0c628431d588bf986031641917c60d9c4170ad2eae1794a14"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "NVIDIA H100 80GB HBM3",
     "inputs": {
         "transcript": "audio.speech_to_text with openai/whisper-large-v3-turbo"
     },
-    "seconds": 0.6,
+    "seconds": 0.3,
     "tried": [
         {
             "recording": "child_1",
-            "status": "ran",
+            "status": "refused",
             "status_only": true
         },
         {
             "recording": "child_2",
-            "status": "ran",
+            "status": "refused",
             "status_only": true
         },
         {
             "recording": "child_3",
-            "status": "ran",
+            "status": "refused",
             "status_only": true
         },
         {
@@ -40,7 +40,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -48,19 +48,23 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
             "recording": "distant",
-            "status": "ran",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
             "recording": "echo",
-            "status": "ran",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -68,21 +72,23 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
             "recording": "long",
             "status": "refused",
             "generated": true,
-            "fault_type": "TooLong",
-            "reason": "mms places at most 60000000000 ns of audio in a segment, got 300000000000; segment the audio first (for example by voice activity detection) and give each segment its span",
+            "fault_type": "ContentFault",
+            "reason": "mms takes language ['ar', 'ca', 'cs', 'da', 'de', 'el', 'en', 'es', 'fa', 'fi', 'fr', 'he', 'hi', 'hu', 'it', 'ko', 'ml', 'nl', 'nn', 'no', 'pl', 'pt', 'ru', 'te', 'tr', 'uk', 'ur', 'vi'], and the transcript is in 'ja'; use another aligner, or give `language=` to the speech recognition if it was detected wrongly (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run)",
             "repeat": "same"
         },
         {
             "recording": "low_level",
-            "status": "ran",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -96,13 +102,15 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
             "recording": "noise",
-            "status": "ran",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -110,7 +118,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -138,9 +146,16 @@
             "without": "audio.speech_to_text"
         },
         {
-            "recording": "silence",
+            "recording": "read_sentence_1",
             "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -157,8 +172,10 @@
         },
         {
             "recording": "two_speakers",
-            "status": "ran",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -172,7 +189,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         },
         {
@@ -180,7 +197,7 @@
             "status": "refused",
             "generated": true,
             "fault_type": "ContentFault",
-            "reason": "no character of a segment is in the vocabulary of the language's adapter",
+            "reason": "mms aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
             "repeat": "same"
         }
     ]

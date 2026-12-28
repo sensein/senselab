@@ -5,21 +5,21 @@
     "model": "google/gemma-4-31B-it-qat-w4a16-ct",
     "versions": {
         "task_version": "1",
-        "backend_version": "1",
+        "backend_version": "2",
         "env_lock": "2964db41cc32f89a975630f6dc748583a6fc8677d41ab252281698cddab5df8a",
         "model_revision": "52f3f65bc7a02d555763bc923bd1d9094898219d",
-        "recordings": "0c2a09432914709aa24840710cf97f6514dbf3640d8fc279858b5ff10bcbe6d9",
-        "setting": "6690bca56361b35acaf7f0a9d5bd93153343f7bb9d4fe1f0c66c76dea23d7c8a"
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
+        "setting": "f0873621008b6a870f4a4c4f59bede3f788a59d0e17a10d07b68e62089be78d3"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "NVIDIA H100 80GB HBM3",
     "inputs": {
         "transcript": "audio.speech_to_text with openai/whisper-large-v3-turbo",
         "speakers": "audio.diarize with pyannote/speaker-diarization-community-1"
     },
-    "seconds": 92.3,
+    "seconds": 93.0,
     "tried": [
         {
             "recording": "clean",
@@ -53,8 +53,10 @@
         },
         {
             "recording": "long",
-            "status": "ran",
+            "status": "refused",
             "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the packaged lexicon of text.dialogue_acts is for English, and the transcript is in language 'ja'; give its lists ['fillers_other', 'fillers_uh', 'fillers_um', 'stopwords'] in `lexicon`, or give `language=` to the speech recognition if it was detected wrongly",
             "repeat": "same"
         },
         {
@@ -108,6 +110,11 @@
             "status": "not_run",
             "generated": true,
             "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same"
         },
         {
             "recording": "silence",

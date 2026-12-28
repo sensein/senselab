@@ -8,11 +8,11 @@
         "backend_version": "1",
         "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
         "model_revision": null,
-        "recordings": "ecfc05b3ef014073b369d417b967547fbc3000a2c818aa08ad67159ccc59cd79",
-        "setting": "1ec9695a645d8b13a75db93c1928d2752ce7a0d5d28419e418e50dd989399f29"
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
+        "setting": "9d6a9e9e1d5b482d82f67f9adcf6dceee70a41976b29d2cee108e99793804855"
     },
-    "commit": "9044d3b0dbf69b843b8a21df107fae07f1fcda1a",
-    "date": "2026-12-27",
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
     "kind": "audio",
     "device": "cpu",
     "inputs": {
@@ -23,17 +23,17 @@
     "tried": [
         {
             "recording": "child_1",
-            "status": "ran",
+            "status": "refused",
             "status_only": true
         },
         {
             "recording": "child_2",
-            "status": "ran",
+            "status": "refused",
             "status_only": true
         },
         {
             "recording": "child_3",
-            "status": "ran",
+            "status": "refused",
             "status_only": true
         },
         {
@@ -127,6 +127,11 @@
             "status": "not_run",
             "generated": true,
             "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same"
         },
         {
             "recording": "silence",
