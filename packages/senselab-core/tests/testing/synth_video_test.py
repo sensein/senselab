@@ -47,6 +47,14 @@ def test_the_sound_has_the_rate_and_channels_given(tmp_path: Path) -> None:
     assert sound_form(path) == (48000, 2) and sound_form(write_avi(tmp_path / "plain.avi", frames=1)) == (8000, 1)
 
 
+def test_the_tone_is_the_one_given(tmp_path: Path) -> None:
+    """Two files that differ in it alone hold other sound."""
+    low, high = (write_avi(tmp_path / f"{hz}.avi", frames=2, tone_hz=hz).read_bytes() for hz in (300, 600))
+    plain = write_avi(tmp_path / "plain.avi", frames=2).read_bytes()
+    assert len({low, high, plain}) == 3 and len(low) == len(high)
+    assert write_avi(tmp_path / "same.avi", frames=2, tone_hz=440).read_bytes() == plain
+
+
 def test_a_rate_that_leaves_part_of_a_sound_sample_per_frame_is_refused(tmp_path: Path) -> None:
     """The sound of a frame is a whole number of samples."""
     write_avi(tmp_path / "slow.avi", frames=1, fps=AVI_FPS // 5)

@@ -3227,6 +3227,12 @@ frames, what V-JEPA 2 reads: it says that a shorter video has no result, and ref
 the model that hears video takes; `low_rate_sound` keeps 8 kHz, so that its refusal is seen, and `phone` is upright with stereo
 sound at 48 kHz.
 
+### tone_hz
+
+`multimodal.demux` puts the sound of each video on a clock of its own, and a run refuses equal sounds on two clocks (#1035). With one tone
+for all, the sounds of videos of one length were equal, and `video.localize_events` could not be planned. Steps of 20 Hz from 440 Hz
+tell them apart; the pitch itself means nothing.
+
 ## packages/senselab/src/senselab/multimodal/frames.py (#841)
 
 One chooser takes frames at a rate, 1.x's rule (`iter_frames` of the facial analysis at `156acfc2`): the first frame at or after
@@ -3806,7 +3812,7 @@ A tool with params of its own, or with one recording for two inputs, is not trie
 
 ### recordings
 
-Beside the generated ones, one real recording for each condition that a recipe imitates worst: a far microphone in a room with several people (AMI), speech in loud noise and on a radio channel (Apollo 8), children, people seen from afar and from the side (AMI's corner camera), a face near the camera with sound, and a scene with nobody in it. The frames of each video were looked at before it was described. All licenses allow the use and are in the manifests. Children's recordings are kept more strictly than their license asks: only the status leaves the machine that ran them (`status_only`). Three clips are enough to see whether a tool runs. The texts are written for this: the lengths (0, 1, 9 and 20 000 words) go from nothing to more than any model here reads at once, and the invented person holds each kind of identifier once.
+Beside the generated ones, one real recording for each condition that a recipe imitates worst: a far microphone in a room with several people (AMI), speech in loud noise and on a radio channel (Apollo 8), children, people seen from afar and from the side (AMI's corner camera), a face near the camera with sound, and a scene with nobody in it. The frames of each video were looked at before it was described. All licenses allow the use and are in the manifests. Children's recordings are kept more strictly than their license asks: only the status leaves the machine that ran them (`status_only`). Three clips are enough to see whether a tool runs. A sentence of LibriSpeech, 3.5 s, is the one short recording of clear adult speech: without it two of the three aligners refused everything, as the generated sounds have no words and the other speech is longer than they take or in Icelandic. The texts are written for this: the lengths (0, 1, 9 and 20 000 words) go from nothing to more than any model here reads at once, and the invented person holds each kind of identifier once.
 
 ### producers
 

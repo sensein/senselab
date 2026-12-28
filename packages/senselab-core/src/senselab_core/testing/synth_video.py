@@ -50,9 +50,9 @@ def _frame(index: int, seed: int, pixels: int) -> bytes:
     return rows.astype(numpy.uint8).tobytes()
 
 
-def _tone(first: int, count: int, rate: int = AVI_AUDIO_RATE, channels: int = 1) -> bytes:
+def _tone(first: int, count: int, rate: int = AVI_AUDIO_RATE, channels: int = 1, hz: float = AVI_TONE_HZ) -> bytes:
     t = numpy.arange(first, first + count).repeat(channels) / rate
-    wave = AVI_AMPLITUDE * numpy.sin(2 * numpy.pi * AVI_TONE_HZ * t)
+    wave = AVI_AMPLITUDE * numpy.sin(2 * numpy.pi * hz * t)
     return numpy.round(wave * PCM_FULL_SCALE).astype("<i2").tobytes()
 
 
@@ -153,13 +153,15 @@ def write_avi(  # noqa: PLR0913 - one argument per property of the synthetic vid
     dropped: Collection[int] = (),
     audio_rate: int = AVI_AUDIO_RATE,
     audio_channels: int = 1,
+    tone_hz: float = AVI_TONE_HZ,
 ) -> Path:
     """Write an AVI of `frames` 24-bit RGB frames and 16-bit audio of a tone, and return `path`.
 
     The video is `side` pixels wide (a multiple of 4) and `height` high (`side` when None), at `fps`; the audio has
-    `audio_rate` Hz and the same tone in each of `audio_channels`, each frame followed by its samples. Without `sound`
-    there is no audio stream. The frames numbered in `dropped` are left out and those after them keep their times, so
-    the frame rate is uneven. The bytes depend only on the arguments; `seed` is the frames' gradient phase.
+    `audio_rate` Hz and the same tone of `tone_hz` in each of `audio_channels`, each frame followed by its
+    samples. Without `sound` there is no audio stream. The frames numbered in `dropped` are left out and those after
+    them keep their times, so the frame rate is uneven. The bytes depend only on the arguments; `seed` is the frames'
+    gradient phase.
 
     Raises:
         ValueError: if `frames` is below 1, or `audio_rate` is no multiple of `fps`.
@@ -175,7 +177,7 @@ def write_avi(  # noqa: PLR0913 - one argument per property of the synthetic vid
     for n in range(frames):
         chunks = [(b"00db", b"" if n in dropped else _frame(n, seed, side * height))]
         if sound:
-            chunks.append((b"01wb", _tone(n * per_frame, per_frame, audio_rate, audio_channels)))
+            chunks.append((b"01wb", _tone(n * per_frame, per_frame, audio_rate, audio_channels, tone_hz)))
         for tag, body in chunks:
             index += tag + struct.pack("<III", AVIIF_KEYFRAME, 4 + len(movi), len(body))
             movi += _chunk(tag, body)

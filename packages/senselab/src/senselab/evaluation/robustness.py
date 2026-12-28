@@ -17,6 +17,7 @@ from senselab_core.kernel._base import Frozen, FrozenMapping, thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.runtime.audio_form import OtherForm
+from senselab_core.runtime.call import InputMismatch
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -344,6 +345,10 @@ def _read(value: object) -> object:
     return parts[0] if parts and all(isinstance(p, Absent) for p in parts) else held
 
 
+_NOT_TAKEN = frozenset({OtherForm.__name__, InputMismatch.__name__})
+"""The types of the faults of a recording that was left out before the tool ran."""
+
+
 def _status(answer: Answer, settings: CheckSettings) -> tuple[Status, str]:
     """Return what became of a tool on a recording, and why it gave no output."""
     fault, none = answer.fault, answer.none
@@ -357,7 +362,7 @@ def _status(answer: Answer, settings: CheckSettings) -> tuple[Status, str]:
         return "stopped", f"stopped after the time limit of {settings.time_limit_s:g} s"
     if answer.unasked or of_machine(fault):
         return "blocked", fault.message
-    return "refused" if fault.refusal or fault.type == OtherForm.__name__ else "failed", fault.message
+    return "refused" if fault.refusal or fault.type in _NOT_TAKEN else "failed", fault.message
 
 
 def _checked(

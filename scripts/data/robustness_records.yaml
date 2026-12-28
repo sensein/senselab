@@ -30,7 +30,8 @@ memory_faults: [ResourceExhausted, ResourceFault, OutOfMemoryError, VllmOutOfMem
 notes:
   audio.align: >-
     The recordings made by senselab have no words, and the transcript is what Whisper heard in them, such as a single
-    syllable or a full stop. A refusal of such a transcript says nothing about speech.
+    syllable or a full stop. A refusal of such a transcript says nothing about speech. The aligners also refuse what is
+    longer than they take at once.
   signal.activity: >-
     It is given the sound itself, on a scale from -1 to 1, and looks for values of 0.1 or more. The level of its example
     is for a track in dB.
@@ -45,6 +46,7 @@ notes:
 recordings:
   audio:
     meeting: {about: 'seventeen minutes of a meeting of four people, from a microphone on the table', manifest: ami-es2004a, file: ES2004a.Array1-01.wav, duration_s: 1049.354688}
+    read_sentence: {about: 'an adult reading a sentence of a book aloud, in English', manifest: librispeech-test-clean, file: test-clean.tar.gz, members: 1}
     radio_noise: {about: 'people talking on the radio over the noise of a rocket launch, 1968', manifest: apollo-8-liftoff, file: Apollo_8_liftoff.ogg, duration_s: 132.3}
     child: {about: 'a child reading a sentence aloud, in Icelandic', manifest: samromur-children, file: dev.tar.gz, members: 3, child: true, status_only: true}
   video:

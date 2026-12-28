@@ -24,6 +24,7 @@ from senselab.video.tasks.localize_events.api import Label
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, RegularSeries
+from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import Packaged, packaged, use_packaged
 from senselab_core.runtime.downloads import NotOnThisComputer
@@ -312,6 +313,19 @@ def test_a_check_says_that_a_tool_refuses_another_form(folder: Path) -> None:
     found = {i.recording: i for i in check.items}
     assert {n: i.status for n, i in found.items()} == {"a.wav": "ran", "b.wav": "refused", "c.wav": "refused"}
     assert "Before it, use signal.channels" in found["b.wav"].reason
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_a_check_goes_on_without_a_recording_equal_to_another_on_another_clock() -> None:
+    """As the sound of two muted videos is: the second is refused, the reason names both, and the others run."""
+    level = {"a": 0.0, "b": 0.0, "c": 0.5}
+    sound = {n: Audio.from_array(numpy.full((1, 16_000), x, numpy.float32), 16_000) for n, x in level.items()}
+    clock = {n: {"anchor": TimeAnchor(clock_id=n, absolute_start_ns=None)} for n in level}
+    data = sl.Dataset.from_mapping({n: {"audio": s.model_copy(update=clock[n])} for n, s in sound.items()})
+    check = check_robustness({"model": sl.audio.Diarize()}, data, CheckSettings(repeat=False))
+    found = {i.recording: i for i in check.items}
+    assert {n: i.status for n, i in found.items()} == {"a": "ran", "b": "refused", "c": "ran"}
+    assert "record 'a'" in found["b"].reason and "record 'b'" in found["b"].reason
 
 
 @pytest.mark.usefixtures("stand_in")

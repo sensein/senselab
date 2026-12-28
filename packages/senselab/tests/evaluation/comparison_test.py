@@ -1,5 +1,6 @@
 """`compare` with functions, given outputs and a metric function: what is counted, pooled, paired and ordered."""
 
+import functools
 import json
 import wave
 from collections.abc import Callable, Mapping
@@ -18,7 +19,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, Record
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Metric
-from senselab_core.runtime.call import InputUnreadable
+from senselab_core.runtime.call import InputMismatch, InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import NotRun
@@ -682,3 +683,28 @@ def test_unreadable_records_are_found_by_halves(bad: set[int]) -> None:
     assert set(unread) == {f"r{n:02d}" for n in bad}
     assert (kept or ()) == tuple(r.id for r in records if r.id not in unread)
     assert len(bad) > 1 or len(planned) <= 14
+
+
+def test_a_record_one_run_cannot_keep_apart_from_another_is_left_out() -> None:
+    """The later of the two, with what the plan said of both; a mismatch of a record alone is the task's."""
+    records = tuple(Record(id=i, inputs={}) for i in "abcfe")
+
+    def plan(dataset: Dataset, alone: str = "") -> str:
+        ids = "".join(r.id for r in dataset.records())
+        if "e" in ids:
+            raise InputUnreadable("no such file")
+        for one, other in ("ac", "cf"):
+            if one in ids and other in ids:
+                raise InputMismatch(f"{one} and {other} hold the same content")
+        if alone and alone in ids:
+            raise InputMismatch(f"{alone} is no audio")
+        return ids
+
+    kept, left = plan_readable(plan, RecordSet(records), records)
+    assert kept == "abf"
+    assert {i: a.fault.message for i, a in left.items() if a.fault} == {
+        "c": "a and c hold the same content",
+        "e": "no such file",
+    }
+    with pytest.raises(InputMismatch, match="b is no audio"):
+        plan_readable(functools.partial(plan, alone="b"), RecordSet(records[:4]), records[:4])

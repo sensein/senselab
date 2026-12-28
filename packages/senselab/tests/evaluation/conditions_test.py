@@ -127,6 +127,14 @@ def test_the_sound_of_the_videos_is_what_speech_models_take_but_for_two(tmp_path
     assert SETTINGS["video"]["conditions"]["clip"]["frames"] == 64
 
 
+def test_no_two_videos_have_the_same_sound(tmp_path: Path) -> None:
+    """A run refuses equal sound of two videos, as each has a clock of its own; lengths are made equal to see it."""
+    held = [name for name, own in SETTINGS["video"]["conditions"].items() if own.get("sound", True)]
+    form = {"frames": 2, "fps": 5, "width": 4, "height": 4, "sound_rate": 16000, "sound_channels": 1, "dropped": []}
+    files = [c.make(tmp_path).read_bytes() for c in conditions("video", dict.fromkeys(held, form)) if c.name in held]
+    assert len(files) == len(held) > 1 and len(set(files)) == len(files)
+
+
 def test_a_wrong_change_is_refused() -> None:
     """An unknown kind, condition or setting and a value out of range each say so."""
     with pytest.raises(ValueError, match="'audio' or 'video'"):
