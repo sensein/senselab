@@ -150,7 +150,7 @@
         "senselab.transformers_classifier": "c3e16af2ae267f49717da44d1b7968a823bf8da1656b1cd8f2a88f878affd93c",
         "senselab.transformers_host": "1e8759874b926880d00e44d341a1a8f44ad1f12348fa3343afb0a47b9ba3c76a",
         "senselab.untimed": "49029872882ff39e6a48e1042fa8e0efbe7d2375d532d92b6633de86895f86b5",
-        "senselab.video.backend": "45937789d2d66b5570f9ef66e1c25188fa7d9b85c2f67d2cc42bfbfa38705cc2",
+        "senselab.video.backend": "a8149c5ab1bc97caf48aa97503b6146cce3043c5d6aba612bf06bdf8d9526ade",
         "senselab.video.faces": "473b8c9f5bc44627433a9297850dcbe67e1c974789d0f9cfb6328eb7cfe74726",
         "senselab.video.params": "7d1d8047c4e91ffad09bf436e9c09bb91f3893753f8703f9cbb8d0fc17b5936a",
         "senselab.video.tasks.describe_scene.api": "20876b31681f62e4c84a6de893275d3354ae4999bdb90f965c88caa287093e1e",
@@ -3206,7 +3206,7 @@
             ]
         },
         "video.face_embeddings/sface": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",

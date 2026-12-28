@@ -79,10 +79,10 @@ class FaceEmbeddings:
     follow a person, use `all` and look at `face_score`.
 
     With `largest`, a result's record counts the frames in which another face of a tile had a higher score than the one
-    taken (`frames_where_another_face_scored_higher`, under `senselab:validation`). It says "look at these frames", not
-    that they are wrong. It also counts good frames, as the scores of two real faces differ a little. It misses a wrong
-    box that is the only one of its tile or has the highest score. To see which frames, and to judge, run `all`: it has
-    a row for each face, with its `face_score`.
+    taken (`frames_where_another_face_scored_higher`, under `senselab:validation`; absent when there are none). It says
+    "look at these frames", not that they are wrong. It also counts good frames, as the scores of two real faces differ
+    a little. It misses a wrong box that is the only one of its tile or has the highest score. To see which frames, and
+    to judge, run `all`: it has a row for each face, with its `face_score`.
 
     Limit: the cards of both models point to training data with non-commercial terms, so both are refused until you
     allow them. Which data trained this file of SFace is not stated; the authors' repository names CASIA-WebFace,
