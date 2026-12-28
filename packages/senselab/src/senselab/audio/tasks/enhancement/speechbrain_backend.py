@@ -8,6 +8,7 @@ from senselab_core.kernel.declare import BackendParams, Env, backend
 from senselab.audio.tasks.enhancement.speechbrain import (
     DEFAULT_MEMORY_BUDGET_GB,
     DEFAULT_SILENCE_PEAK,
+    EXPECTED_RATE,
     MIN_INPUT_NS,
     MODEL_ID,
     WORKER_MODULE,
@@ -71,6 +72,8 @@ class SepformerParams(BackendParams):
     task="audio.enhance",
     name="sepformer",
     version="2",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="speechbrain",
     env=Env.isolated("speechbrain"),
     models=(MODEL_ID,),

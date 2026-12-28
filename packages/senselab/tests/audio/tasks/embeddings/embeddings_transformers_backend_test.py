@@ -102,6 +102,15 @@ def _samples(seconds: float, seed: int = 0) -> numpy.ndarray:
 
 
 @pytest.mark.contract
+@pytest.mark.parametrize("params", [{}, {"layers": "all", "pool": "none"}], ids=["pooled", "every-frame"])
+def test_a_recording_and_its_wire_form_give_the_same_outputs(params: dict[str, Any]) -> None:
+    """The backend reads a recording itself, as a call in this process passes it, as it reads its wire form."""
+    audio = _tone()
+    [held], [wired] = _stub([{"id": "a", "inputs": {"audio": audio}}], **params), _stub([_item("a", audio)], **params)
+    numpy.testing.assert_equal(held["outputs"], wired["outputs"])
+
+
+@pytest.mark.contract
 def test_output_is_an_embedding_in_the_models_space() -> None:
     """The output round-trips as `embedding@1.0`, finite, in the space the stub names."""
     out = from_wire_form(_stub([_item("a", _tone())])[0]["outputs"]["embedding"])

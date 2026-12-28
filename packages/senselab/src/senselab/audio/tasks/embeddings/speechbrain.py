@@ -13,7 +13,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.embeddings.common import State, StubModel, handle_items
 from senselab.audio.tasks.pinned_speechbrain import load_pinned
-from senselab.item_faults import init_model
+from senselab.item_faults import init_model, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.embeddings.speechbrain"
 MODEL_ID = "speechbrain/spkrec-ecapa-voxceleb"
@@ -74,4 +74,6 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         ValueError: on a backend param, which this backend takes none, or a `layers` or `pool` but the output layer
             mean-pooled.
     """
-    return handle_items(state, items, params, "speechbrain", EXPECTED_RATE, MIN_INPUT_NS, layered=False)
+    return handle_items(
+        state, items, params, "speechbrain", EXPECTED_RATE, MIN_INPUT_NS, layered=False, read=mono_samples
+    )

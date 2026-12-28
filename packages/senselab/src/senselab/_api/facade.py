@@ -30,6 +30,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
 from senselab._api.call import ApiError, ConfiguredTask, reraise
+from senselab._api.convert import plan_task
 from senselab._api.languages import warn_of_run
 from senselab.unread import unread_windows
 
@@ -184,8 +185,29 @@ def _target(target: Graph | TaskCall | ConfiguredTask | Pipeline) -> Graph | Tas
     return target._task_call() if isinstance(target, ConfiguredTask) else target  # noqa: SLF001
 
 
-class PlanKwargs(TypedDict, total=False):
-    """The keyword arguments of `plan` and `run`, those of `senselab_core.runtime.planner.plan`."""
+def _over_records(target: Pipeline) -> Graph:
+    """Return the graph of `target` to run over records: one with a single input that is no list runs once per record.
+
+    A graph with another input, or with one that is read in another way than whole, is returned as it is.
+    """
+    graph = target.graph()
+    kinds = list(graph.inputs.values())
+    reads = [e for e in graph.edges if e.source.startswith("input.")]
+    if len(kinds) != 1 or kinds[0].startswith("list[") or any(e.kind != "plain" for e in reads):
+        return graph
+    [(name, kind)] = graph.inputs.items()
+    edges = tuple(e.model_copy(update={"kind": "map"}) if e in reads else e for e in graph.edges)
+    return Graph(
+        inputs={name: f"list[{kind}]"},
+        input_absent=graph.input_absent,
+        nodes=graph.nodes,
+        edges=edges,
+        outputs=graph.outputs,
+    )
+
+
+class RuntimeKwargs(TypedDict, total=False):
+    """The keyword arguments of `plan` and `run` that `senselab_core.runtime.planner.plan` takes."""
 
     config: RunConfig | None
     dataset_profile: DatasetProfile | None
@@ -199,6 +221,12 @@ class PlanKwargs(TypedDict, total=False):
     allow_ignored: bool
 
 
+class PlanKwargs(RuntimeKwargs, total=False):
+    """The keyword arguments of `plan` and `run`."""
+
+    convert: bool
+
+
 def plan(
     target: Graph | TaskCall | ConfiguredTask | Pipeline,
     dataset: DatasetProtocol | None = None,
@@ -208,8 +236,10 @@ def plan(
 
     `plan_kwargs` are those of `senselab_core.runtime.planner.plan` (`bind`, `inputs`, `execution`, `config`, ...) and
     override the session's. A configured task is planned as its call, over the dataset's records, and a pipeline as
-    its checked graph. A session's pool supplies the store and run root the plan's storage is checked on. It warns of
-    the models and tools the run config's license policy refuses (`Plan.refusals`): running the plan raises
+    its checked graph, once per record when its one input is a single recording. With `convert=True` the recordings of
+    a configured task have their channels averaged and are resampled, when one has another form than its model takes
+    (`plan_task`). A session's pool supplies the store and run root the plan's storage is checked on. It warns of the
+    models and tools the run config's license policy refuses (`Plan.refusals`): running the plan raises
     `LicenseRefused`.
     """
     planned = plan_on(session(), target, dataset, **plan_kwargs)
@@ -223,13 +253,33 @@ def plan_on(
     current: Session,
     target: Graph | TaskCall | ConfiguredTask | Pipeline,
     dataset: DatasetProtocol | None = None,
-    **plan_kwargs: Unpack[PlanKwargs],
+    *,
+    convert: bool = False,
+    **plan_kwargs: Unpack[RuntimeKwargs],
 ) -> Plan:
-    """Return `plan` with `current` as the session's defaults."""
+    """Return `plan` with `current` as the session's defaults.
+
+    Raises:
+        ApiError: `convert=True` for another target than a configured task over a dataset.
+    """
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
     plan_kwargs.setdefault("store", current.store)
-    return plan_runtime(_target(target), dataset, session=current.pool, **plan_kwargs)
+
+    def planned(of: Graph | TaskCall) -> Plan:
+        return plan_runtime(of, dataset, session=current.pool, **plan_kwargs)
+
+    if isinstance(target, ConfiguredTask) and dataset is not None:
+        return plan_task(one_node_graph(target._task_call(), target.registry), planned, convert=convert)  # noqa: SLF001
+    if convert:
+        raise ApiError(
+            "convert_not_taken",
+            "convert=True is for one task over a dataset",
+            "in a pipeline, put sl.signal.Channels and sl.signal.Resample before the step that needs them",
+        )
+    if isinstance(target, Pipeline) and dataset is not None:
+        return planned(_over_records(target))
+    return planned(_target(target))
 
 
 def results_on(current: Session, planned: Plan) -> ResultSet:
@@ -305,11 +355,18 @@ def resume(
     return _ended(started)
 
 
-def plan_map(current: Session, task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> Plan:
+def plan_map(
+    current: Session,
+    task: ConfiguredTask,
+    dataset: DatasetProtocol,
+    bind: Mapping[str, str] | None,
+    *,
+    convert: bool = False,
+) -> Plan:
     """Return `task` over every record of `dataset`, planned with `current` as the session's defaults.
 
     A port reads `bind[port]`, else the record input of its name; the one port with neither reads the records' single
-    input when no other port reads it.
+    input when no other port reads it. `convert` is as in `plan`.
     """
     if not isinstance(getattr(dataset, "ignored", None), Mapping):
         raise ApiError(
@@ -319,13 +376,15 @@ def plan_map(current: Session, task: ConfiguredTask, dataset: DatasetProtocol, b
         )
     graph = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
     with naming(f"task {task.name!r}"):
-        return plan_on(current, graph, dataset, bind=dict(bind or {}))
+        return plan_task(graph, lambda g: plan_on(current, g, dataset, bind=dict(bind or {})), convert=convert)
 
 
-def map_over(task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> ResultSet:
+def map_over(
+    task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None, *, convert: bool = False
+) -> ResultSet:
     """Run `task` on every record of `dataset`, its ports bound as in `plan_map`."""
     current = session()
     try:
-        return results_on(current, plan_map(current, task, dataset, bind))
+        return results_on(current, plan_map(current, task, dataset, bind, convert=convert))
     except Exception as error:
         reraise(error)

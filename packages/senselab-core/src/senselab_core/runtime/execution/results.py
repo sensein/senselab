@@ -5,6 +5,7 @@
 """
 
 import functools
+import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec, list_item
+from senselab_core.kernel.formats import readable
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
@@ -29,13 +31,16 @@ from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
-from senselab_core.runtime.execution.absence import ENVIRONMENT, UNREADABLE, Absences, absences_in
+from senselab_core.runtime.execution.absence import ABSENT_FORMAT, ENVIRONMENT, UNREADABLE, Absences, absences_in
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
 from senselab_core.runtime.execution.outputs import as_stored, served_form
+from senselab_core.runtime.execution.table import Table, rows_of
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.store import output_identity
+
+logger = logging.getLogger("senselab")
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
@@ -286,6 +291,40 @@ class ResultSet:
         key = self._grouped.get(port)
         held = [(r.id, o) for r, o in self] if key is None else [(g.value, o) for g, o in self.groups[key]]
         return {name: o.outputs[port] if isinstance(o, Output) else o for name, o in held}
+
+    def table(self, port: str) -> Table:
+        """Return output `port` of all records as rows: the record's id or the group's key, then the output's columns.
+
+        Each interval, event or text span is a row, as is each segment of a transcript, without the times of the words
+        in it, and a single value such as a metric is one. Times are in seconds, a column measured with a unit is in
+        that unit, and a missing value is None. A record that failed or has no output has no row, and a warning counts
+        them; one whose output is there and empty, such as a recording without speech, has no row and is not counted. A
+        `Table` is a list of mappings, which `pandas.DataFrame` takes as it is, and `to_csv` writes it.
+
+        Raises:
+            KeyError: a record or group that gave outputs has no output `port`.
+            TypeError: the output is of a type without rows, such as sound or an embedding.
+        """
+        held, key = self.outputs(port), self._grouped.get(port, "record")
+        gone, columns = 0, {key: None}
+        rows: list[dict[str, Any]] = []
+        for name, output in held.items():
+            kind = output.get("format") if isinstance(output, Mapping) else None
+            if isinstance(output, FaultRecord | NotRun | Absent) or readable(ABSENT_FORMAT, kind):
+                gone += 1
+                continue
+            try:
+                found = rows_of(output, {key: name})
+            except TypeError as err:
+                raise TypeError(f"output {port!r} is of type {err}, not rows; outputs({port!r}) gives it") from None
+            rows += found
+            columns |= dict.fromkeys(found.columns)
+        if gone:
+            logger.warning(
+                "%d of %d %ss have no %r and so no row: see results.failures and results.left_out",
+                *(gone, len(held), key, port),
+            )
+        return Table(rows, columns)
 
     def lineage(self, output: str, of: str | None = None) -> "Lineage":
         """Return what made graph output `output`, back to the run's inputs; print it to read.

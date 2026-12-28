@@ -388,7 +388,7 @@ Fields: {_api.field_names(RunStatus)}.
 
 {_api.doc(results_module.ResultSet)}
 
-{_api.members(results_module.ResultSet, ("outputs", "to_frame"))}
+{_api.members(results_module.ResultSet, ("outputs", "table", "to_frame"))}
 Properties:
 
 {_api.properties(results_module.ResultSet, ("failures", "left_out", "cut_inputs", "shared", "groups"))}

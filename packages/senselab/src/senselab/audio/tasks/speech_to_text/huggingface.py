@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import BackendParams, Env, backend
+from senselab_core.kernel.declare import MODEL_RATE, BackendParams, Env, backend
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
@@ -70,6 +70,8 @@ class TransformersParams(BackendParams):
     task="audio.speech_to_text",
     name="transformers",
     version="9",
+    audio_channels=1,
+    audio_rate=MODEL_RATE,
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
