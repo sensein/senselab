@@ -42,16 +42,16 @@
         "senselab.audio.tasks.speaker_similarity.similarity": "372d66933eea768e37bd1283cb586d597c594fee0ad170fed3aaf5e2ec95e0e6",
         "senselab.audio.tasks.speech_to_text.canary_qwen": "d61da8b3055f74151f874bdc4ad2c86983e9c9f37f9b87ae07d419cfe9f1a4f3",
         "senselab.audio.tasks.speech_to_text.canary_qwen_backend": "572c8356efe8a7f05aa0804c0ca36ea4d5609cde94f19f35c57050016a32775b",
-        "senselab.audio.tasks.speech_to_text.crisperwhisper": "81ba70c5bdf22708b01c92b8b1a555a2bb987a4c7c29a70023ea7b7945a3a7fb",
-        "senselab.audio.tasks.speech_to_text.crisperwhisper_backend": "821c9e6b011a7bdebefa7dcd3208c634fc05493172df688bec1d76fa038b7d66",
+        "senselab.audio.tasks.speech_to_text.crisperwhisper": "dc1ba63fa52cb750b19583ab021ba258196dfa937a1ab4027a0dda692c1913c8",
+        "senselab.audio.tasks.speech_to_text.crisperwhisper_backend": "f2d7a6b19f4510b145803f72651558595a7dc5445449e4fac5c42df7317df61d",
         "senselab.audio.tasks.speech_to_text.heard_language": "42d93ef4d64187dab7424c6be7692d98f88ef2adaac348417505cc529f2b8dc2",
-        "senselab.audio.tasks.speech_to_text.huggingface": "026f061b0208e5f9d98547315ec808d7f02340179dcda4f6a12e4de3e9bca8d3",
+        "senselab.audio.tasks.speech_to_text.huggingface": "89ebf2e1c508b2bb3e2f0c322209f23d8915508a6419c6095d2b0296b6333825",
         "senselab.audio.tasks.speech_to_text.qwen_asr": "ad0c18c88685bd24eba9a9ae1d6fcbaa1a3c347b16aa7d42570cf24f293a0e65",
         "senselab.audio.tasks.speech_to_text.qwen_asr_backend": "07d99e20bc46d65d3e4c2276fd5dada0a0dc1c45fd5589ca7009f6fdf7616dad",
-        "senselab.audio.tasks.speech_to_text.settings": "c8f7b62b4b76c3eca87958097db04454d0eecff02070d4cdae9abd6018ac3378",
-        "senselab.audio.tasks.speech_to_text.token_confidence": "4f4d18014bd7721fbaf9e94efd4a7e8099e2fc53ccc03731aa2abfc04b45102d",
+        "senselab.audio.tasks.speech_to_text.settings": "743b8f39640d18f088761b50951b2b89d107016161ca58df2eead5e0851513d4",
+        "senselab.audio.tasks.speech_to_text.token_confidence": "253533e583366322f71767e5277de7cc3cc939fb5ba5f1c941da574d0ea76d42",
         "senselab.audio.tasks.speech_to_text.transcript_wire": "25aae895251c7fb440ada796d0e2567762d67579c03f511e5fa2287fda52f136",
-        "senselab.audio.tasks.speech_to_text.whisper_frontend": "be8c850b3c39e0942f6c1e094abc74383cfa49528a868961042fe311ef9de079",
+        "senselab.audio.tasks.speech_to_text.whisper_frontend": "bd1364ae56d038382ab8a3422ae90ca929c65a3b3a14b2a188e9e65c2190532f",
         "senselab.audio.tasks.speech_to_text.window_confidence": "742c831baa7444b7034eda041ada04eab8f4b81aab4f15f784846eb20a6d734a",
         "senselab.audio.tasks.turn_taking.backchannels": "978550bf448097855320996de2598d15c09453af7fb9679055477307496dec93",
         "senselab.audio.tasks.turn_taking.events": "75b3623fc0df77ac4a66a99ef8cf8bd981517db8c08714c1696990171cd6c009",
@@ -874,7 +874,7 @@
             ]
         },
         "audio.speech_to_text/crisperwhisper": {
-            "version": "4",
+            "version": "5",
             "sources": [
                 "senselab.audio.tasks.speech_to_text.crisperwhisper",
                 "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
@@ -917,7 +917,7 @@
             ]
         },
         "audio.speech_to_text/transformers": {
-            "version": "9",
+            "version": "10",
             "sources": [
                 "senselab._api.declarations",
                 "senselab.audio.tasks.item_audio",
