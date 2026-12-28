@@ -1,7 +1,9 @@
 # Install
 
-senselab 2.x runs on Python 3.11 to 3.15. It is not on PyPI yet: `pip install senselab` gives 1.x. Install a test build, or
-work from source.
+senselab 2.x runs on Python 3.11 to 3.15. `pip install senselab` gives 1.x. Install a test build, or work from source.
+
+To stay on 1.x with its pre-releases, ask for `senselab~=1.4.0a4`, or add `<2`. Without a limit, `senselab>=1.4.0a4` and
+`--pre` also take a test build of 2.x.
 
 ## A test build
 
@@ -9,8 +11,21 @@ work from source.
 first release, and stored results may be computed again.
 
 You need [uv](https://docs.astral.sh/uv/) on your `PATH`, also later: senselab builds the environments of its tools with
-it. A test build is three wheels, `senselab`, `senselab-core` and `senselab-worker`, that need each other at the same
-version. Get them into a folder `senselab-test/dist`, outside any checkout of senselab, in one of two ways:
+it. Then, in a new folder outside any checkout of senselab:
+
+```bash
+uv venv --python 3.13
+uv pip install "senselab>=2.0.0.dev0"
+```
+
+This takes the newest test build from PyPI, `2.0.0.devN`, where N grows with each change of 2.x. If it finds no such
+version, the first one is not up yet: use the wheels below.
+
+### From wheels
+
+A test build is three wheels, `senselab`, `senselab-core` and `senselab-worker`, that need each other at the same
+version. For a build that is not on PyPI, get them into a folder `senselab-test/dist`,
+outside any checkout of senselab, in one of two ways:
 
 - **Download them** from the
   [run of 2x-build for the tag](https://github.com/sensein/senselab/actions/workflows/2x-build.yaml?query=event%3Apush+branch%3Av2.0.0.dev1)
@@ -28,17 +43,20 @@ uv venv --python 3.13
 uv pip install dist/*.whl
 ```
 
-Add `"senselab[torch]"` to the last line for the tools that run PyTorch in your own Python. Save the script of the
-[quick start](quickstart.html) (`docs_site/quickstart.py` in the repository) as `quickstart.py` and run it; it needs no
-model. The second line prints the version, which belongs in every report of a problem:
+### Try it
+
+For the tools that run PyTorch in your own Python, write `"senselab[torch]>=2.0.0.dev0"`, or add `"senselab[torch]"` after
+the wheels. Save the script of the [quick start](quickstart.html) (`docs_site/quickstart.py` in the repository) as
+`quickstart.py` and run it; it needs no model. The second line prints the version, which belongs in every report of a problem:
 
 ```bash
 .venv/bin/python quickstart.py
 .venv/bin/python -c "from importlib.metadata import version; print(version('senselab'))"
 ```
 
-On Windows, write `.venv\Scripts\python.exe` for `.venv/bin/python`. `2.0.0.dev1` is the build of a tag;
-`2.0.0.dev1+5.g0123abcde` is that of the commit `0123abcde`, five after it.
+On Windows, write `.venv\Scripts\python.exe` for `.venv/bin/python`. A version such as `2.0.0.dev7267` is from
+PyPI, `2.0.0.dev1` is the build of a tag, and `2.0.0.dev1+5.g0123abcde` is your own build of the commit `0123abcde`, five
+after that tag.
 
 ## From source
 
@@ -54,8 +72,6 @@ uv run python docs_site/quickstart.py
 
 The last line runs the [quick start](quickstart.html). The `torch` extra installs PyTorch and transformers into your
 environment, for the backends that run in your own Python; leave it out if you only need the others.
-
-Once the first 2.x pre-release is published, `pip install --pre "senselab[torch]"` will install it.
 
 ## What else is installed, and when
 
