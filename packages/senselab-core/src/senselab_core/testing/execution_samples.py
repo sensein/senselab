@@ -12,6 +12,7 @@ from senselab_core.runtime.execution.events import Event, LoopEnd, PlacementReco
 from senselab_core.runtime.execution.executor import (
     AbsentRead,
     Carried,
+    CutFile,
     ElementRef,
     EncodeMode,
     EntryAddress,
@@ -517,6 +518,12 @@ def register_ending_samples(register: Register) -> None:
             {"languages": ()},
             {"probabilities": (0.5, 1.5)},
         ],
+    )
+    read = "content:" + "a" * 64
+    register(
+        CutFile,
+        lambda: [CutFile(input=read, stated=2, held=1), CutFile(input=read, stated=1, held=0)],
+        invalid_updates=[{"input": "a"}, {"stated": 0}, {"held": -1}],
     )
     register(
         EncodeMode,

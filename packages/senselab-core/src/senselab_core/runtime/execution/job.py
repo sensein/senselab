@@ -39,6 +39,7 @@ from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io, video_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware, packaged
+from senselab_core.runtime.cut_files import cut
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
 from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, FaultRecord, JobRef, Read
@@ -133,6 +134,24 @@ def job_length_ns(job: Job) -> int | None:
             elif _is_recording(up.declared if ref.item is None else (list_item(up.declared) or up.declared)):
                 return None
     return max(lengths, default=None)
+
+
+def cut_files_of(job: Job) -> list[dict[str, object]]:
+    """Return a `CutFile` record of each file `job` reads as a graph input that is cut (`cut_files.cut`)."""
+    held = [
+        (job.call.inputs[port], member)
+        for port, value in job.values.items()
+        if port not in job.upstream
+        for member in (value if isinstance(value, list) else [value])
+    ]
+    files = [(of, v.source) for of, v in held if isinstance(v, Video)] + [
+        (of, g.source)
+        for of, v in held
+        if isinstance(v, Recording)
+        for g in v.groups.values()
+        if isinstance(g, RegularGroup) and g.source
+    ]
+    return [{"input": of, **found._asdict()} for of, path in files if (found := cut(path)) is not None]
 
 
 def job_text_chars(job: Job) -> int | None:

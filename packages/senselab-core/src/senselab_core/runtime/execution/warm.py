@@ -53,7 +53,7 @@ from senselab_core.runtime.execution.executor import (
     Unplaced,
     Validation,
 )
-from senselab_core.runtime.execution.job import Job, read_inputs, recording_span_ns
+from senselab_core.runtime.execution.job import Job, cut_files_of, read_inputs, recording_span_ns
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
     PORTS,
@@ -322,6 +322,7 @@ def _settled(
         encodings=encodings,
         validations=validations,
         languages=languages,
+        cut=cut_files_of(job),
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(outputs),
     )
