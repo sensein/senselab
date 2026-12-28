@@ -25,7 +25,7 @@ class VllmParams(EngineParams):
 @backend(
     task="video.localize_events",
     name="vllm",
-    version="6",
+    version="7",
     audio_channels=1,
     audio_rate=MODEL_RATE,
     stack="vllm",

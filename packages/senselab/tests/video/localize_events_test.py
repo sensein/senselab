@@ -61,6 +61,7 @@ COUNTS = (
     worker.LATE_FRAMES,
     worker.PASSED_OVER,
     worker.FIRST_FRAME_GAP,
+    worker.UPSCALED_FRAMES,
 )
 
 
@@ -836,7 +837,14 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
         return SimpleNamespace(llm_engine=SimpleNamespace(model_config=settled, engine_core=core))
 
     vision = SimpleNamespace(vision_config=SimpleNamespace(temporal_patch_size=2))
-    loaded = SimpleNamespace(feature_extractor=SimpleNamespace(sampling_rate=16000), thinker_config=vision)
+    loaded = SimpleNamespace(
+        feature_extractor=SimpleNamespace(sampling_rate=16000),
+        thinker_config=vision,
+        valid_processor_kwargs=None,
+        video_processor=SimpleNamespace(patch_size=16, merge_size=2),
+        tokenizer=SimpleNamespace(init_kwargs={}),
+        _merge_kwargs=lambda *_, **__: {"videos_kwargs": {"size": {"shortest_edge": 131072}}},
+    )
     auto = SimpleNamespace(from_pretrained=lambda name, revision: loaded)  # noqa: ARG005
     monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(AutoProcessor=auto, AutoConfig=auto))
     monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(LLM=start))
@@ -844,7 +852,8 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
     state = worker.State({"source": "hf", "id": "org/m", "identity": "0" * 40}, "bfloat16", frames.StubFrames())
     settings = _params(fps="5")["backend_params"]["settings"]
     if refusal is None:
-        assert state.started(settings) is state.engine
+        engine = state.started(settings)
+        assert engine is state.engine and engine.video_limit == (131072, 32)
     else:
         with pytest.raises(PrecisionMismatch, match=refusal):
             state.started(settings)
@@ -902,6 +911,21 @@ def test_a_frame_smaller_than_the_processor_reads_unscaled_is_refused(side: int,
             worker.check_frame_size(frames)
     else:
         worker.check_frame_size(frames)
+
+
+@logic
+@pytest.mark.parametrize(
+    ("width", "height", "counted"),
+    [(16, 8, True), (24, 11, True), (16, 16, False)],
+    ids=["below", "below-once-rounded", "at"],
+)
+def test_the_frames_the_processor_enlarges_are_counted_once(width: int, height: int, counted: bool) -> None:
+    """Frames are counted when their sides, rounded to the processor's step, are below its area; halving adds none."""
+    video = synth_video(scratch_directory() / f"upscaled-{width}-{height}.avi", frames=100, side=width, height=height)
+    [result] = _run([_item(video, _audio(4.0))], fps="5", min_window_s=0.5)
+    counts = result["notes"][0]["counts"]
+    assert counts["refused"] > 0
+    assert counts[worker.UPSCALED_FRAMES] == (20 if counted else 0)
 
 
 @logic
