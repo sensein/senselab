@@ -674,8 +674,10 @@ its digest in the key (#850).
   folder nor the process that planned the run keeps a copy.
 - **The job's `reads` name the producer.** An entry keeps the reads it was first made from, so a run that was given the
   value by hand still finds the producer of the first run there, under "the same content was first made from".
-- **Behind a stored input a run knows only what each entry records.** Those hops are always printed under that heading,
-  since another job with an equal value may have made the entry first.
+- **Lineage is a graph, and the mark belongs to the path.** Behind a stored input a run knows only what each entry
+  records, and another job with an equal value may have made the entry first. So every read on every path behind it is
+  printed under that heading. A path through the run's own jobs is not marked, also where both lead to one entry.
+- **Not built:** a stored absence as an input. It is refused at planning, also for a task that takes an absence.
 - **Two records of equal content and different origin** share a key, and each keeps the origin it was given.
 
 ### Alternatives rejected
