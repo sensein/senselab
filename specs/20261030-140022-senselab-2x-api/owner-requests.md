@@ -175,3 +175,6 @@ be a future enhancement. the voice dataset is bids-like."
   before a tool is called unused, and what they use comes first.
 - On stored sound (2026-12-28): "senselab should always use FLAC to ensure space is optimized". So every sound that
   senselab writes, for the user or into its store, is FLAC; uncompressed arrays and WAV are not used for it.
+- On what provenance tracks (2026-12-28): "keep it at inputs and outputs not what is done inside (except for noting that
+  in provenance activity)". So the graph links whole inputs to whole outputs. A tool that joins or mixes recordings
+  notes on its activity how it did so; no link says which channel or stretch of an output came from which input.
