@@ -122,14 +122,15 @@ def _hub(files: dict[str, bytes], commit: str) -> type[BaseHTTPRequestHandler]:
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
-            """Answer with the list of the files, or with one."""
+            """Answer with the list of the files, or with one; any other path is not there."""
             digests = {name: hashlib.sha1(body, usedforsecurity=False).hexdigest() for name, body in files.items()}
             tree = [{"type": "file", "path": n, "size": len(b), "oid": digests[n]} for n, b in files.items()]
             name = self.path.partition(f"/resolve/{commit}/")[2]
-            body = files[name] if name else json.dumps(tree).encode()
-            self.send_response(200)
+            listed = f"/tree/{commit}" in self.path
+            body = files.get(name, json.dumps(tree).encode() if listed else b"")
+            self.send_response(200 if name in files or listed else 404)
             self.send_header("Content-Length", str(len(body)))
-            if name:
+            if name in files:
                 self.send_header("ETag", f'"{digests[name]}"')
                 self.send_header("X-Repo-Commit", commit)
             self.end_headers()
@@ -157,6 +158,7 @@ def offline(stand_in: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         "HF_HOME": str(tmp_path / "hf"),
         "HF_HUB_CACHE": str(tmp_path / "hf" / "hub"),
         "HF_XET_CACHE": str(tmp_path / "hf" / "xet"),
+        "AGENT_HARNESSES_PATH": str(tmp_path / "hf" / "agents.json"),
         "HF_HUB_OFFLINE": False,
     }.items():
         monkeypatch.setattr(constants, name, value)
