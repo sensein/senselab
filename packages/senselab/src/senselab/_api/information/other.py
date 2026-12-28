@@ -577,8 +577,8 @@ ABOUT: dict[str, About] = {
             'With `face="largest"` a result\'s record counts the frames in which another face of a tile had a higher '
             'score than the one taken (`frames_where_another_face_scored_higher`). It says "look at these frames", not '
             "that they are wrong: it also counts good frames with two people, whose scores differ a little, and it "
-            "misses a wrong box that is alone in its tile or has the highest score. To see which frames, and to judge, run "
-            "`all`, which has a row for each face with its `face_score`.",
+            "misses a wrong box that is alone in its tile or has the highest score. To see which frames, and to judge, "
+            "run `all`, which has a row for each face with its `face_score`.",
             "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
             "go by the longer side, so theirs can be another face.",
             "The cards of both models point to training data with non-commercial terms, so both are refused until you "
