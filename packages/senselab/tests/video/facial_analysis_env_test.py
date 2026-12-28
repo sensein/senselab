@@ -92,7 +92,7 @@ shown = {}
 for size in (left, right):
     scale = size / 66
     pixels = frame.to_ndarray(format="rgb24", width=round(frame.width * scale), height=round(frame.height * scale))
-    top, side = round(27 * scale), round(123 * scale)
+    top, side = round(14 * scale), round(103 * scale)
     shown[size] = pixels[top : top + round(118 * scale), side : side + round(117 * scale)]
 out = av.open(path, "w")
 stream = out.add_stream("mpeg4", rate=10)
@@ -126,7 +126,7 @@ stream = out.add_stream("mpeg4", rate={FPS})
 context = stream.codec_context
 context.width, context.height, context.pix_fmt, context.bit_rate = 1280, 720, "yuv420p", 8_000_000
 for i in range({FRAMES}):
-    head = large[80 + i : 80 + i + height, 230 : 230 + width]
+    head = large[42 + i : 42 + i + height, 170 : 170 + width]
     canvas = numpy.full((720, 1280, 3), 26, numpy.uint8)
     for (x, y), tile in zip({TILES}, (head, head[:, ::-1] if i < int(sys.argv[3]) else 120), strict=True):
         canvas[y : y + height, x : x + width] = tile
@@ -150,7 +150,7 @@ stream = out.add_stream("mpeg4", rate={FPS})
 context = stream.codec_context
 context.width, context.height, context.pix_fmt, context.bit_rate = 720, 1280, "yuv420p", 8_000_000
 for i in range({FRAMES}):
-    shown = large[i : i + 1280, 730 : 730 + 720].copy()
+    shown = large[i : i + 1280, 610 : 610 + 720].copy()
     for packet in stream.encode(av.VideoFrame.from_ndarray(shown, format="rgb24")):
         out.mux(packet)
 for packet in stream.encode():
