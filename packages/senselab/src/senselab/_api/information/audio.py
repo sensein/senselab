@@ -158,7 +158,8 @@ ABOUT: dict[str, About] = {
             "With several people speaking at once into a distant microphone, about one word in six of `mms` starts "
             "more than 0.2 seconds off. Speech that the transcript leaves out also moves the words around it.",
             "In very quiet recordings the word times of `mms` still depend a little on the level.",
-            "`pasketti-phonetic` returns the phones it hears, not the given text.",
+            "`pasketti-phonetic` returns the phones it hears, not the given text: a search for names does not find "
+            "them there, so `speech_pii` refuses it.",
         ),
         backends={
             "qwen-aligner": "Qwen3 forced aligner: many languages, segments up to 180 s.",
