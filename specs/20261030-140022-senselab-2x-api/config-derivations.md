@@ -2736,6 +2736,9 @@ goes off. `TILES` and `SIZE` draw two 632 x 356 tiles, near 16:9, on a 1280 x 72
 wide enough for the gutter rule, so the split and its face detector do not run here. The photograph is enlarged three
 times, so its face is about 200 pixels wide. The mean of 120 of the camera that is off is above `dark_level`.
 
+The photograph was replaced on 2026-12-28 by one of the same width, whose face is about as large and turned to the same side.
+What this file says of "one photograph" or "the photograph" from before then was measured on the earlier one.
+
 ### Bounds
 
 - `CLOSE`, an absolute difference from 1.x by table and unit, both sides on one device. The models are given the same bytes and

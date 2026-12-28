@@ -48,7 +48,7 @@ stream = out.add_stream("libx264rgb", rate=10, options={{"qp": "0", "g": "10", "
 stream.width, stream.height, stream.pix_fmt = *((540, 960) if degrees % 180 else (960, 540)), "rgb24"
 packets, drawn = [], []
 for i in range(30):
-    head = large[60 + i : 60 + i + height, 172 : 172 + width]
+    head = large[31 + i : 31 + i + height, 127 : 127 + width]
     canvas = numpy.full((540, 960, 3), 26, numpy.uint8)
     for (x, y), tile in zip({TILES}, (head, head[:, ::-1] if i < 24 else 120), strict=True):
         canvas[y : y + height, x : x + width] = tile
