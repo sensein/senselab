@@ -133,6 +133,35 @@ ABOUT: dict[str, About] = {
         limits=("Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",),
         backends={"numpy": "The only backend: no model."},
     ),
+    "labels.check_rules": About(
+        questions=("recording-quality",),
+        outputs={
+            "answer": Output(
+                measures="True when any rule fires, False when none does.",
+                units="A boolean.",
+                resolution="One value per call.",
+            ),
+            "evidence": Output(
+                measures="One row per rule, in rule order, labelled by the rule's reason: the value read (NaN when "
+                "not measured), its threshold, whether it fired, whether it was not measured, and how many NaN "
+                "readings were left out.",
+                units="`start_ns`/`end_ns` are empty spans at 0 on the `untimed` clock; `value` and `threshold` are "
+                "in the unit of the column read, or `s` for span durations, and unitless for `count` (the "
+                "evidence columns carry unit `1`); `fired`, `missing` and `missing_count` are unitless.",
+                resolution="One row per rule.",
+            ),
+        },
+        use="Deciding, from measures already made, whether a pipeline should take a next step, such as a person "
+        "looking at a recording, and keeping the evidence for that decision. The rules are params, so a researcher "
+        "reads and changes them in one place.",
+        limits=(
+            "A column a present measure does not carry is refused, not treated as not measured.",
+            "There is no `covered_fraction` statistic: no input states the length to cover.",
+            "Comparisons are exact, with no tolerance.",
+            "A rule on an absent measure or with no measured value fires exactly when its `if_missing` says so.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+    ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),
         outputs=_metric(
