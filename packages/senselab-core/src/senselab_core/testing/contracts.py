@@ -344,11 +344,6 @@ def _embedding(item: str, port: str) -> dict[str, Any]:
     return wire_form(Embedding(vector=rng.standard_normal(8).astype(numpy.float32) + 1.0, space="contract-space"))
 
 
-def _embeddings(item: str, port: str) -> list[object]:
-    """Return the wire forms of three embeddings of one space, one direction each."""
-    return [_embedding(item, f"{port}{i}") for i in range(3)]
-
-
 def _embedded(item: str, port: str) -> list[object]:
     """Return the wire forms of two embeddings as rows, with a third row missing, and of one more, a direction each."""
     one, *others = (_embedding(item, f"{port}{i}") for i in range(3))
@@ -373,10 +368,11 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Intervals": _intervals,
     "Events": _events,
     "Embedding": _embedding,
-    "list[Embedding]": _embeddings,
+    "list[Embedding]": lambda item, port: [_embedding(item, f"{port}{i}") for i in range(3)],
     "list[Embedded]": _embedded,
     "list[Timed]": _timed,
     "list[Intervals]": _timed,
+    "list[Transcript]": lambda item, port: [_transcript(item, f"{port}{i}") for i in range(3)],
     "Trials": _trials,
     "TextSpans": _text_spans,
 }

@@ -1,4 +1,4 @@
-"""Samples of `EmbeddingGroups`, `EmbeddingRows`, `LayerEmbeddings` and `RecognizerAgreement` for the contracts."""
+"""Samples of the result types with rows and columns, for the contracts."""
 
 from collections.abc import Callable
 
@@ -7,6 +7,8 @@ import numpy
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
 from senselab_core.kernel.results import EmbeddingRows, Intervals, LayerEmbeddings, RecognizerAgreement
+from senselab_core.kernel.time import Span
+from senselab_core.kernel.word_agreement import WordAgreement
 
 Register = Callable[..., None]
 
@@ -18,6 +20,7 @@ def register_result_samples(register: Register) -> None:
     """Register the samples of this module's types with `register` (`values.register_samples`)."""
     _register_rows(register)
     _register_layers(register)
+    _register_word_agreement(register)
     _register_agreement(register)
     _register_groups(register)
 
@@ -142,5 +145,49 @@ def _register_groups(register: Register) -> None:
             {"lowest_similarity": numpy.array([0.7])},
             {"may_be_one_count": 2},
             {"absent_cause": ()},
+        ],
+    )
+
+
+def _register_word_agreement(register: Register) -> None:
+    nan = float("nan")
+    spans = [Span(start_ns=start, end_ns=start + 10, clock_id="c") for start in (0, 5, 20)]
+
+    def sample(spread: float) -> WordAgreement:
+        return WordAgreement.model_validate(
+            {
+                "transcripts": 3,
+                "absent_source": [1],
+                "absent_cause": ("unreadable",),
+                "agreement": [1.0, 0.5],
+                "read_by": [2, 1],
+                "timed_by": [2, 0],
+                "start_spread_s": [spread, nan],
+                "end_spread_s": [spread, nan],
+                "word": [0, 0, 1],
+                "recognizer": [0, 2, 0],
+                "text": ("Good", "good", "day."),
+                "agrees": [True, True, True],
+                "confidence": [0.9, nan, 0.8],
+                "span": (spans[0], spans[1], None),
+            }
+        )
+
+    register(
+        WordAgreement,
+        lambda: [sample(5e-9), sample(0.2)],
+        invalid_updates=[
+            {"transcripts": 2},
+            {"absent_source": numpy.array([0])},
+            {"agreement": numpy.array([1.0, 1.0])},
+            {"agrees": numpy.array([True, True, False])},
+            {"read_by": numpy.array([1, 2])},
+            {"timed_by": numpy.array([1, 0])},
+            {"start_spread_s": numpy.array([nan, nan])},
+            {"end_spread_s": numpy.array([0.1, 0.1])},
+            {"word": numpy.array([0, 0, 2])},
+            {"recognizer": numpy.array([0, 0, 0])},
+            {"text": ("Good", "good")},
+            {"span": (spans[0], Span(start_ns=0, end_ns=1, clock_id="d"), None)},
         ],
     )
