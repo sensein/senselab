@@ -18,7 +18,7 @@ has these ideas already (tasks, workflows, splitting and combining), and sensela
 | Part | What it is |
 |---|---|
 | Data types | The `x` and `y`: recordings, videos, text, intervals, embeddings, with their time and identity |
-| Functions | Tools and pipelines, all declared, cached and traced the same way |
+| Functions | Tools and pipelines, all declared and traced the same way; a pipeline is cached step by step |
 | Engine | What runs them: pydra for the graph, caching and running; senselab adds model environments, licenses and provenance |
 
 What holds for every function:
@@ -54,6 +54,7 @@ The engine is not to interpret the data or repeat what pydra does.
 - `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
 - `speech_pii` needs a margin and a fill from the user; it is to have safe defaults (#1117).
 - Pipelines do not list their rules and defaults in one place yet (#1117).
+- Some defaults and rules cannot be changed yet, and some are written only in the code (#922, #923).
 - pydra does not record which result an input came from; senselab does this itself for now (#1119).
 - The runner still checks, reads and fingerprints recordings before a run, which belongs to the tools or to pydra.
 
