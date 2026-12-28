@@ -3333,6 +3333,11 @@ at the packaged 2 fps, the requests are those of version 5: it is the spacing of
 between two frames keep the same requests. `first_frame_gap` records every gap. It concerns a whole video, or a clip span made by hand:
 `signal.crop` starts a clip's extent at its first frame, so the clips of the `localize_events` pipeline have no gap.
 
+**Version 7: enlarged frames are counted (#879).** `upscaled_frames` counts the frames the processor enlarges. It rounds each side to a multiple of 32 (`patch_size` times
+`merge_size`) and enlarges when that area is below its limit for video, so 484 x 272, just above the limit, is enlarged too. The limit is the one a
+call merges from the processor's defaults, 131072 pixels. `video_processor.size` of the pinned model says 3136, which is the limit of an image, read from its
+`preprocessor_config.json`. Measured with transformers 5.19.0: 320 x 240 becomes 448 x 320 and 352 x 352 becomes 384 x 384, while 384 x 384 stays.
+
 The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
 (`tests/video/localize_requests_fixture.py`, first recorded at 290f6351b): seven standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks,
 whole videos and clips, stated and unstated rates. The 165 requests that fit one window are the same. All 660 that were halved moved, for every kind of item:
