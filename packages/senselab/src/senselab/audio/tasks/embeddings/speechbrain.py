@@ -25,9 +25,9 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 MIN_INPUT_FRAMES = max(d * (k - 1) // 2 for k, d in ENCODER_KERNELS_DILATIONS) + 1
 MIN_INPUT_NS = (MIN_INPUT_FRAMES - 1) * FBANK_HOP_SAMPLES * NS_PER_S // EXPECTED_RATE
-TRAINING_LENGTH_NS = 3 * NS_PER_S
-"""The length, in ns, of the pieces the model was trained on, the `sentence_len: 3.0` of SpeechBrain's VoxCeleb
-recipe `train_ecapa_tdnn.yaml`."""
+TRAINING_LENGTHS_NS = {MODEL_ID: 3 * NS_PER_S}
+"""The length, in ns, of the pieces a model was trained on: `sentence_len: 3.0` of SpeechBrain's VoxCeleb recipe
+`train_ecapa_tdnn.yaml`."""
 
 
 class Encoder:
@@ -64,27 +64,21 @@ def load(init: dict[str, Any]) -> State:
     """
     model = init_model(init, _INIT_KEYS, "speechbrain")
     if model is None:
-        return State(StubModel(), f"stub:{MODEL_ID}")
+        return State(StubModel(), f"stub:{MODEL_ID}", TRAINING_LENGTHS_NS[MODEL_ID])
     return State(
-        Encoder(model, str(init.get("device", "cpu")), str(init["dtype"])), f"{model['id']}@{model['identity']}"
+        Encoder(model, str(init.get("device", "cpu")), str(init["dtype"])),
+        f"{model['id']}@{model['identity']}",
+        TRAINING_LENGTHS_NS.get(str(model["id"])),
     )
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one result per item, `{"outputs": ..., "notes": [<validation>]}`, or its typed fault.
+    """Return one result per item, `{"outputs": ...}` with a `validation` note for a known model, or its typed fault.
 
     Raises:
         ValueError: on a backend param, which this backend takes none, or a `layers` or `pool` but the output layer
             mean-pooled.
     """
     return handle_items(
-        state,
-        items,
-        params,
-        "speechbrain",
-        EXPECTED_RATE,
-        MIN_INPUT_NS,
-        layered=False,
-        read=mono_samples,
-        training_length_ns=TRAINING_LENGTH_NS,
+        state, items, params, "speechbrain", EXPECTED_RATE, MIN_INPUT_NS, layered=False, read=mono_samples
     )

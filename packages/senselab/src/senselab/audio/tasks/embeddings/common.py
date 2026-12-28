@@ -55,10 +55,14 @@ class StubModel:
 
 @dataclass(frozen=True)
 class State:
-    """A loaded backend: the model (a stub or an encoder with `embed`) and the space its vectors live in."""
+    """A loaded backend: the model (a stub or an encoder with `embed`) and the space its vectors live in.
+
+    `training_length_ns` is the length of the pieces the model was trained on, None when it is not known.
+    """
 
     model: Any  # noqa: ANN401 - a StubModel or an encoder
     space: str
+    training_length_ns: int | None = None
 
 
 def _choice(params: dict[str, Any], name: str, allowed: tuple[str, ...]) -> str:
@@ -130,17 +134,15 @@ def handle_items(  # noqa: PLR0913 - the loaded state, the request, and the audi
     *,
     layered: bool,
     read: Callable[[dict[str, Any], FakeFaults, int, str, int | None], tuple[numpy.ndarray, str]],
-    training_length_ns: int | None = None,
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"embedding": ..., "layer_embeddings": ...}}` per item, or its typed fault.
 
-    The output layer mean-pooled is an `embedding@1.0` wire form and `layer_embeddings` is `Absent`; any other
-    `layers` and `pool` is a `layer-embeddings@1.0` form, which only a `layered` backend gives. Each item is
-    embedded alone, so no item is padded to another's length. `who` names the backend in a fault, `rate` is the
-    sampling rate it takes and `min_input_ns` the shortest input. `training_length_ns`, when given, is the length of
-    the pieces the model was trained on: each successful result then carries a `validation` note counting
-    `shorter_than_training`, 1 when the item is shorter than it. `read` gives an item's mono samples and clock id, as
-    `senselab.item_faults.mono_samples` does for a wire form.
+    The output layer mean-pooled is an `embedding@1.0` wire form and `layer_embeddings` is `Absent`; any other `layers`
+    and `pool` is a `layer-embeddings@1.0` form, which only a `layered` backend gives. Each item is embedded alone, so
+    no item is padded to another's length. `who` names the backend in a fault, `rate` is the sampling rate it takes and
+    `min_input_ns` the shortest input. `read` gives an item's mono samples and clock id, as
+    `senselab.item_faults.mono_samples` does for a wire form. With a `training_length_ns`, each result has a
+    `validation` note that counts `shorter_than_training`.
 
     Raises:
         ValueError: on a backend param, a `layers` or `pool` outside the task's, or a choice a backend that is not
@@ -170,8 +172,8 @@ def handle_items(  # noqa: PLR0913 - the loaded state, the request, and the audi
                     "layer_embeddings": layer_wire(state, samples, clock_id, rate, *choice),
                 }
             result: dict[str, Any] = {"outputs": outputs}
-            if training_length_ns is not None:
-                shorter = samples.size * NS_PER_S // rate < training_length_ns
+            if state.training_length_ns is not None:
+                shorter = samples.size * NS_PER_S // rate < state.training_length_ns
                 result["notes"] = [validation(who, {SHORTER_THAN_TRAINING: int(shorter)})]
             results.append(result)
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault

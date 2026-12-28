@@ -16,7 +16,7 @@
 - `sl.evaluation.compare(..., convert=True)` (2.x) brings the recordings to the channels and rate each task takes. Without it, a recording in another form fails for that task alone, and the comparison goes on ([#915](https://github.com/sensein/senselab/issues/915))
 - `signal.channels` with `mean` (2.x) refuses channels that cancel each other; before, it gave silence
 - `sl.Dataset.files` (2.x) reads the sound files of a folder at all levels, of a pattern or of a list, one record each, and videos with `kind="video"`. It opens each file to see what it is. A message counts the files left out, `ignored` names them, and a run is refused when one of them may be a recording: a broken sound file, a linked folder, or sound in M4A, which `multimodal.demux` reads and `files` does not yet ([#1051](https://github.com/sensein/senselab/issues/1051)). `Dataset.layout` raises `NoRecordings` when it finds none, where it gave an empty dataset ([#811](https://github.com/sensein/senselab/issues/811)).
-- `audio.embeddings` with backend `speechbrain` (2.x) says in the result's provenance when the audio was shorter than the 3 s pieces the model was trained on (`shorter_than_training`), as a vector of a short piece may tell speakers apart less well ([#932](https://github.com/sensein/senselab/issues/932)).
+- `audio.embeddings` with its default model (2.x) says in the result's provenance when the audio was shorter than the 3 s pieces the model was trained on (`shorter_than_training`), as a vector of a short piece may tell speakers apart less well ([#932](https://github.com/sensein/senselab/issues/932)).
 
 #### 🐛 Bug Fix
 
