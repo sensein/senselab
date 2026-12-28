@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 from senselab.signal.tasks import mask_by_label as mask
 from senselab.signal.tasks import series
@@ -155,7 +155,6 @@ def test_labels_are_distinct_and_exclude_top_k(params: dict[str, Any]) -> None:
 
 
 @pytest.mark.logic
-@settings(deadline=None)
 @given(
     spans=st.lists(st.tuples(st.integers(0, 199), st.integers(1, 80)), min_size=1, max_size=8),
     ramp=st.integers(0, 60),

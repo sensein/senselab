@@ -90,6 +90,7 @@ import senselab.labels.tasks.membership
 import senselab.labels.tasks.floor_transfers
 import senselab.labels.tasks.overlaps
 import senselab.labels.tasks.entrainment
+import senselab.labels.tasks.check_rules
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
 import senselab.audio.tasks.embedding_centring.mean
@@ -109,6 +110,7 @@ import senselab.text.tasks.valence
 from collections.abc import Mapping
 from os import PathLike
 from senselab._api.call import ConfiguredTask, UNSET, with_example
+from senselab.labels.tasks.check_rules import Rule
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
@@ -1315,7 +1317,7 @@ class audio:
         )(transcripts)
 
     class Redact(ConfiguredTask):
-        """The configured, immutable task audio.redact v2 (transform): audio, spans, transcript -> audio, masked."""
+        """The configured, immutable task audio.redact v3 (transform): audio, spans, transcript -> audio, masked."""
 
         name = "audio.redact"
 
@@ -1326,6 +1328,7 @@ class audio:
             pad_s: float,
             fill: Literal["silence", "bleep"],
             bleep_hz: float | None = None,
+            expand_to_neighbors: bool = False,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1335,6 +1338,7 @@ class audio:
                     "pad_s": pad_s,
                     "fill": fill,
                     "bleep_hz": bleep_hz,
+                    "expand_to_neighbors": expand_to_neighbors,
                 },
                 backend_params,
             )
@@ -1345,6 +1349,7 @@ class audio:
             pad_s: float = UNSET,
             fill: Literal["silence", "bleep"] = UNSET,
             bleep_hz: float | None = UNSET,
+            expand_to_neighbors: bool = UNSET,
         ) -> "audio.Redact":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -1352,6 +1357,7 @@ class audio:
                     "pad_s": pad_s,
                     "fill": fill,
                     "bleep_hz": bleep_hz,
+                    "expand_to_neighbors": expand_to_neighbors,
                 },
             )
 
@@ -1409,6 +1415,7 @@ class audio:
         pad_s: float,
         fill: Literal["silence", "bleep"],
         bleep_hz: float | None = None,
+        expand_to_neighbors: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `audio.Redact` on the inputs: exactly `audio.Redact(model, **params)(...)`.
@@ -1420,6 +1427,7 @@ class audio:
             pad_s=pad_s,
             fill=fill,
             bleep_hz=bleep_hz,
+            expand_to_neighbors=expand_to_neighbors,
             backend_params=backend_params,
         )(audio, spans, transcript)
 
@@ -2121,6 +2129,101 @@ class labels:
             seed=seed,
             backend_params=backend_params,
         )(turns)
+
+    class CheckRules(ConfiguredTask):
+        """The configured, immutable task labels.check_rules v1 (transform): measures -> answer, evidence."""
+
+        name = "labels.check_rules"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            names: tuple[str, ...],
+            rules: tuple[Rule, ...],
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "names": names,
+                    "rules": rules,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            names: tuple[str, ...] = UNSET,
+            rules: tuple[Rule, ...] = UNSET,
+        ) -> "labels.CheckRules":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "names": names,
+                    "rules": rules,
+                },
+            )
+
+        def call(
+            self,
+            measures: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "measures": measures,
+                },
+            )
+
+        @with_example("labels.check_rules")
+        def __call__(
+            self,
+            measures: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "measures": measures,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("labels.check_rules")
+    def check_rules(
+        measures: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        names: tuple[str, ...],
+        rules: tuple[Rule, ...],
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `labels.CheckRules` on the inputs: exactly `labels.CheckRules(model, **params)(...)`.
+
+        Apply written rules to measures and answer yes or no, with the evidence for each rule.
+        """
+        return _labels_CheckRules(
+            model,
+            names=names,
+            rules=rules,
+            backend_params=backend_params,
+        )(measures)
 
 
 class metrics:
@@ -7085,6 +7188,7 @@ _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
 _audio_VoiceFeatures = audio.VoiceFeatures
 _audio_WordConsensus = audio.WordConsensus
+_labels_CheckRules = labels.CheckRules
 _labels_Entrainment = labels.Entrainment
 _labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership

@@ -350,7 +350,7 @@ def test_defaults_declared_per_member() -> None:
 
 
 @pytest.mark.logic
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60)
 @given(
     rows=st.lists(st.tuples(st.integers(0, 40), st.integers(1, 20), st.sampled_from("ab")), max_size=8),
     guesses=st.lists(st.tuples(st.integers(0, 40), st.integers(1, 20), st.sampled_from("ab")), max_size=8),

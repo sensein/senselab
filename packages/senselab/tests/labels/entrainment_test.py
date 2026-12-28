@@ -98,7 +98,7 @@ def test_nothing_to_measure_is_a_content_fault() -> None:
 
 
 @pytest.mark.logic
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60)
 @given(st.lists(st.tuples(st.sampled_from("ABC"), st.integers(-50, 50)), min_size=1, max_size=20))
 def test_the_distance_to_other_turns_is_the_mean_over_each_pair(drawn: list[tuple[str, int]]) -> None:
     """The ranked sums give the mean a loop over the partner's other turns gives."""

@@ -1,7 +1,7 @@
 {
     "format": "code-versions@3",
     "modules": {
-        "senselab._api.declarations": "987b58f1c1ee5809d09cf2c8267bcd2993317fc3aab33056de9da1ccd30734e1",
+        "senselab._api.declarations": "f28fda66acb17b4d64c82040e5725fcde82a179bf7fce6c99da9c23c2aae109d",
         "senselab.absences": "8e042924b988c69dac8ba984a45a3cb0df258a827cd2c418ee2f9e20da35d29f",
         "senselab.audio.tasks.classify.common": "8806b0363f3532e331e91216c7c03084baae01189b6b5d2489284184e96b060e",
         "senselab.audio.tasks.classify.transformers": "f7bf12b43d96ef19e8f6935d736a7b68ceee7535616fad1ba8671e49abe56ded",
@@ -31,7 +31,7 @@
         "senselab.audio.tasks.item_audio": "89fe29051927fda6d402ab36a214a9c1d67c55c6d5384b8fedc749835a6896e6",
         "senselab.audio.tasks.pinned_speechbrain": "74cc00231a32a6abe803b2953d76c4a75c7833a87ced4be8f559ba42716514eb",
         "senselab.audio.tasks.qwen_env": "be0c6a600c324abf4ed4a41ffc739c0a1f454bec59526cef9af051c689cb6903",
-        "senselab.audio.tasks.redact.mask": "f050e5ffda498eed725a3763bf7a71fb81a71e8215c0baf6b1f42d0a2a0e3dbd",
+        "senselab.audio.tasks.redact.mask": "e64099925cc978b415af21b66866736c1737b5a18a284845bcf47ec85757b247",
         "senselab.audio.tasks.scene_quality.brouhaha": "912984514e5ece1bfbdd6fee5587f621d1f1f5b462c475f4e4a4a2ee0cb0cf2d",
         "senselab.audio.tasks.scene_quality.brouhaha_backend": "88aefeed21b1a9c615f78bd7e29a45eaff5fc5aab9b45f1ce6910864ab24237a",
         "senselab.audio.tasks.speaker_diarization.pyannote": "b24b829c01a33d312e541f0cbb92814c9aa1759104854455b2687e5a9e95916e",
@@ -75,6 +75,7 @@
         "senselab.label_names": "dab8f3244def3ba4b76e57700040c44f2811e80d64f9f4fb0778c905dcb70539",
         "senselab.labels.tasks._settings": "e332e54e0293e3f6ebada117c66fe4fd5c6d76fc11bf4be35e7b87972ccd8f15",
         "senselab.labels.tasks._table": "4da9e41c3c3fd1fbc4e90f2796b99c0fb26c71a121d6543f92f88754d3f236c3",
+        "senselab.labels.tasks.check_rules": "9cd231008f24d4efbac1112012dee31a0ccf25e41f85b7877b3db1bb173dd947",
         "senselab.labels.tasks.entrainment": "7e8ffdb03307a650442cffe6f69932f09706ed3fec5a91d59bc7782ff81c2cf7",
         "senselab.labels.tasks.floor_transfers": "71059a327135ac5a7f665ad6a14fed20fc86e89f0c2e392c7b3ec1bd88ec6c21",
         "senselab.labels.tasks.membership": "afe64aa770ba70c9c37a976c29e2d1d04822c34200dcd73ef81ca2b27cfee08f",
@@ -734,7 +735,7 @@
             ]
         },
         "audio.redact": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.audio.tasks.redact.mask",
                 "senselab.signal.tasks.series",
@@ -758,7 +759,7 @@
             ]
         },
         "audio.redact/numpy": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.audio.tasks.redact.mask",
                 "senselab.signal.tasks.series",
@@ -1160,6 +1161,60 @@
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",
                 "senselab.words",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "labels.check_rules": {
+            "version": "1",
+            "sources": [
+                "senselab.labels.tasks.check_rules",
+                "senselab.signal.tasks.floor",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.summarize",
+                "senselab.signal.tasks.windowing",
+                "senselab.untimed",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "labels.check_rules/numpy": {
+            "version": "1",
+            "sources": [
+                "senselab.labels.tasks.check_rules",
+                "senselab.signal.tasks.floor",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.summarize",
+                "senselab.signal.tasks.windowing",
+                "senselab.untimed",
                 "senselab_core.kernel.embedding_groups",
                 "senselab_core.kernel.embedding_space",
                 "senselab_core.kernel.media",

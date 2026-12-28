@@ -126,7 +126,7 @@ def test_an_overlap_with_a_backchannel_does_not_compete() -> None:
 
 
 @pytest.mark.logic
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=100)
 @given(st.lists(st.tuples(st.sampled_from("ABC"), st.integers(0, 30), st.integers(0, 10)), max_size=12))
 def test_every_overlap_of_two_speakers_is_found_once(drawn: list[tuple[str, int, int]]) -> None:
     """The sweep finds the pairs that comparing every span with every other finds."""

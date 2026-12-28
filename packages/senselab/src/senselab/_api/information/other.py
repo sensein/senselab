@@ -133,6 +133,41 @@ ABOUT: dict[str, About] = {
         limits=("Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",),
         backends={"numpy": "The only backend: no model."},
     ),
+    "labels.check_rules": About(
+        questions=("recording-quality",),
+        outputs={
+            "answer": Output(
+                measures="True when any rule fires, False when none does.",
+                units="A boolean.",
+                resolution="One value per call.",
+            ),
+            "evidence": Output(
+                measures="Which rules fired, and what each read. A row's label is the whole rule, such as "
+                "`loud: mean of frames.level > 0.5 [dB]`; `value` is what it read, `threshold` what that was compared "
+                "with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings were left out.",
+                units="`value` and `threshold` in the unit in brackets in the row's label, `s` for durations and none "
+                "for a `count`; the others have none.",
+                resolution="One row per rule, on no recording's clock.",
+            ),
+        },
+        use="Deciding whether a pipeline takes a step, such as asking a person to look at a recording: `answer` can be "
+        "the gate of a `route`. The rules stand in one place, where you read and change them.",
+        limits=(
+            "A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an `Intervals`.",
+            "A missing measure, an empty one, or a column in which nothing was measured has no value, and `if_missing` "
+            "says whether the rule fires. The exception is `count` over a measure that is there, which reads 0.",
+            "In a dB column a reading without power, as in digital silence, is left out of every statistic, `min` too. "
+            "`missing_count` says how many were, so a recording that is mostly silent is judged on the rest.",
+            "A rule in another unit than its column is refused. Two measures that share a column name and a unit, "
+            "given in another order than `names`, are not noticed.",
+            "Readings are finite or missing: an `Intervals` holds no infinite value.",
+            "A column that a measure does not carry is an error, also in a measure with no rows; so is a rule on the "
+            "spans of a measure without times, such as a single value.",
+            "Comparisons are exact, with no tolerance.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+        example=CODE_EXAMPLES["labels.check_rules"],
+    ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),
         outputs=_metric(
@@ -708,6 +743,9 @@ PIPELINES: dict[str, PipelineAbout] = {
             "when all recordings are in one language you know.",
             "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
             "would not be masked. No setting accepts it: shorten the audio.",
+            "Words are masked at their own times, widened by `pad_s`, so a part of a name can stay audible. To mask "
+            "from the word before to the word after, give the pipeline's `audio`, `spans` and `transcript` to "
+            "`audio.redact` with `expand_to_neighbors`.",
         ),
     ),
     "localize_events": PipelineAbout(

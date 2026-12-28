@@ -401,7 +401,7 @@ def test_a_sensors_own_range_and_minimum_runs_replace_the_types(run: Run) -> Non
 
 
 @pytest.mark.logic
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40)
 @given(seed=st.integers(0, 50), window=st.integers(1, 9), block=st.integers(1, 40))
 def test_discontinuities_do_not_depend_on_the_size_of_the_blocks_they_are_found_in(
     seed: int, window: int, block: int

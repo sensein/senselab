@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 
 import pytest
-from hypothesis import example, given, settings
+from hypothesis import example, given
 from hypothesis import strategies as st
 from senselab.audio.tasks.word_consensus import alignment
 from senselab.metrics.tasks import expected_words, wer
@@ -243,7 +243,6 @@ def _every(expected: Sequence[str], said: Sequence[str]) -> Iterator[Pairs]:
 
 
 @given(expected=st.lists(st.sampled_from("abc"), max_size=5), said=st.lists(st.sampled_from("abc"), max_size=5))
-@settings(deadline=None)
 @example(expected=["a", "b"], said=["c", "c", "a"])
 def test_no_alignment_has_fewer_edits_or_as_few_and_more_words_as_expected(
     expected: list[str], said: list[str]
@@ -259,7 +258,6 @@ def test_no_alignment_has_fewer_edits_or_as_few_and_more_words_as_expected(
 
 
 @given(expected=LETTERS, between=st.lists(LETTERS, min_size=7, max_size=7))
-@settings(deadline=None)
 def test_a_text_said_whole_and_in_order_counts_each_word_the_first_time_it_can(
     expected: list[str], between: list[list[str]]
 ) -> None:
@@ -274,7 +272,6 @@ def test_a_text_said_whole_and_in_order_counts_each_word_the_first_time_it_can(
 
 
 @given(expected=LETTERS, said=LETTERS)
-@settings(deadline=None)
 def test_of_a_word_several_times_in_a_row_the_first_ones_count(expected: list[str], said: list[str]) -> None:
     """In the words said and in those expected."""
     found = expected_words._align(expected, said)
@@ -351,7 +348,6 @@ _WORDS = ["aa", "bb", "cc", "dog", "cat", "the"]
     expected=st.lists(st.sampled_from(_WORDS), min_size=1, max_size=8),
     said=st.lists(st.sampled_from(_WORDS), max_size=8),
 )
-@settings(deadline=None)
 def test_the_counts_give_metrics_wer_on_the_same_words(expected: list[str], said: list[str]) -> None:
     """Replaced, left-out and added over the expected words is `metrics.wer` with `normalise="none"`.
 
