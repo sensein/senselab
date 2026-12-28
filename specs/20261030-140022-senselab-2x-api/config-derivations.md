@@ -1284,16 +1284,16 @@ Only one word of one letter stands before a pause of 0.5 s or more, so that case
 
 Share of words of which more than 5 ms stays outside the mask, on either side, without the 20 ms that `audio.redact` adds for the time step:
 
-| | words | `pad_s` 0.1 | 0.2 | 0.3 | 0.5 | from the word before to the word after | the same and 0.1 |
-|---|---|---|---|---|---|---|---|
-| LibriSpeech, all words | 9,467 | 20.5 % | 1.7 % | 0.4 % | 0.1 % | 9.9 % | 0 |
-| before a pause of 0.5 s or more | 159 | 45.9 % | 3.8 % | 1.3 % | 1.3 % | 11.3 % | 0 |
-| AMI, headset | 1,437 | 34.0 % | 18.9 % | 14.4 % | 10.2 % | 23.7 % | 1.4 % |
-| AMI, table microphone | 1,437 | 36.8 % | 20.8 % | 16.0 % | 10.9 % | 32.6 % | 4.0 % |
-| AMI, headset, overlapping speech | 2,252 | 34.1 % | 20.6 % | 15.5 % | 10.7 % | 21.5 % | 2.2 % |
-| AMI, table microphone, overlapping speech | 2,252 | 43.8 % | 29.4 % | 22.1 % | 15.5 % | 40.0 % | 14.6 % |
+| | words | `pad_s` 0.1 | 0.2 | 0.3 | 0.5 | with the words beside it, 0.1 | the same, 0.3 | the same, 0.3, first and last word to the recording's edge |
+|---|---|---|---|---|---|---|---|---|
+| LibriSpeech, all words | 9,467 | 20.5 % | 1.7 % | 0.4 % | 0.1 % | 4.2 % | 0.1 % | 0 |
+| before a pause of 0.5 s or more | 159 | 45.9 % | 3.8 % | 1.3 % | 1.3 % | 1.9 % | 0 | 0 |
+| AMI, headset | 1,437 | 34.0 % | 18.9 % | 14.4 % | 10.2 % | 5.0 % | 1.5 % | 0.3 % |
+| AMI, table microphone | 1,437 | 36.8 % | 20.8 % | 16.0 % | 10.9 % | 5.9 % | 2.4 % | 1.2 % |
+| AMI, headset, overlapping speech | 2,252 | 34.1 % | 20.6 % | 15.5 % | 10.7 % | 5.6 % | 2.3 % | 0.4 % |
+| AMI, table microphone, overlapping speech | 2,252 | 43.8 % | 29.4 % | 22.1 % | 15.5 % | 13.0 % | 7.4 % | 5.7 % |
 
-"From the word before to the word after" is from the end of the one to the start of the other, or to the end of the recording. The end alone is covered by it in all 159 words before a pause in LibriSpeech; what it misses there is at the start, as the word before sometimes ends late. In AMI the reference makes these shares larger than they are, by an unknown part.
+The last three columns mask from the start of the word before to the end of the word after, as a span over the three words does. The first and last word of a recording have no such neighbor on one side, and there only `pad_s` widens the mask: with 0.3 a part of the last word stays in 1.0 % of 480 recordings of LibriSpeech, and in 19.3, 16.9, 26.7 and 24.7 % of the 83, 83, 150 and 150 of AMI, in the order of the table. A span is over text and cannot reach the recording's edge; a second run on the output, with a `pad_s` as long as the way to the edge, can, and the last column has it. The page of `audio.redact` advises this. In AMI the reference makes these shares larger than they are, by an unknown part. Each transcript measured holds one speaker's words, so a neighbor in the text that another speaker says is not measured; it can start earlier than the word, and then the mask ends only `pad_s` after it, hence the advice to take the neighbors in time.
 
 Gaps between words are too long by the early end and the late start: 180 ms at the median in LibriSpeech where the reference has a gap, 100 where it has none. Of 8,987 pairs of words, 622 have a gap of 0.2 s or more in the reference and 1,204 here.
 

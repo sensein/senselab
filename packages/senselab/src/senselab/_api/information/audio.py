@@ -342,9 +342,13 @@ ABOUT: dict[str, About] = {
             "transcript first for word-precise masks.",
             "The times of an aligned word can miss its first and last sounds, which then stay audible unless `pad_s` "
             "covers them. With `mms`, 0.3 covers 99.6 % of words of read English, but only 84 to 86 % in meetings, "
-            "less when people talk at once. Safest is to let each span also take in the word before and the word "
-            "after, with `pad_s` at 0.1 or more, which masks those words too. Listen to the result before you share "
-            "it, above all at the first and last word of a recording.",
+            "less when people talk at once.",
+            "The safest mask runs from the word before to the word after, with `pad_s` at 0.3 or more; it hides those "
+            "words too. You make these spans yourself, with `TextSpans.over`. Take the words that come before and "
+            "after in time, whoever speaks them. The first and last word of a recording have no such neighbor, and no "
+            "span reaches past them: redact them in a second run on the output, with a `pad_s` that reaches the "
+            "recording's start or end. With `mms` this covers every word measured in read English and 94 to 99.7 % "
+            "in meetings, so listen to the result before you share it.",
             "The voice itself still identifies the speaker.",
         ),
         backends={"numpy": "The only backend: no model."},
