@@ -1,15 +1,16 @@
 """What every `audio.embeddings` worker shares: its loaded state, the stub model and the per-item `handle`."""
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import numpy
-from senselab_worker.fake import injected
+from senselab_worker.fake import FakeFaults, injected
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
-from senselab.item_faults import NOT_REQUESTED, in_seconds, mono_samples
+from senselab.item_faults import NOT_REQUESTED, in_seconds
 
 STUB_DIMENSION = 192
 STUB_OUTPUT_LAYER = 2
@@ -125,13 +126,15 @@ def handle_items(  # noqa: PLR0913 - the loaded state, the request, and the audi
     min_input_ns: int,
     *,
     layered: bool,
+    read: Callable[[dict[str, Any], FakeFaults, int, str, int | None], tuple[numpy.ndarray, str]],
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"embedding": ..., "layer_embeddings": ...}}` per item, or its typed fault.
 
     The output layer mean-pooled is an `embedding@1.0` wire form and `layer_embeddings` is `Absent`; any other
     `layers` and `pool` is a `layer-embeddings@1.0` form, which only a `layered` backend gives. Each item is embedded
     alone, so no item is padded to another's length. `who` names the backend in a fault, `rate` is the sampling rate it
-    takes and `min_input_ns` the shortest input.
+    takes and `min_input_ns` the shortest input. `read` gives an item's mono samples and clock id, as
+    `senselab.item_faults.mono_samples` does for a wire form.
 
     Raises:
         ValueError: on a backend param, a `layers` or `pool` outside the task's, or a choice a backend that is not
@@ -146,7 +149,7 @@ def handle_items(  # noqa: PLR0913 - the loaded state, the request, and the audi
     results: list[dict[str, Any]] = []
     for item in items:
         try:
-            samples, clock_id = mono_samples(item, faults, rate, who, min_input_ns)
+            samples, clock_id = read(item, faults, rate, who, min_input_ns)
             if layered:
                 check_length(state.model, samples, rate, choice[0])
             if choice == DEFAULT_CHOICE:

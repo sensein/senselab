@@ -3,7 +3,7 @@
 from importlib import resources
 
 from pydantic import Field
-from senselab_core.kernel.declare import Env, backend
+from senselab_core.kernel.declare import MODEL_RATE, Env, backend
 
 from senselab.multimodal.backend import FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
 from senselab.multimodal.vllm_settings import LAUNCH_VARIABLES, EngineParams, EngineSettings, engine_settings
@@ -26,6 +26,8 @@ class VllmParams(EngineParams):
     task="video.localize_events",
     name="vllm",
     version="5",
+    audio_channels=1,
+    audio_rate=MODEL_RATE,
     stack="vllm",
     env=Env.isolated("vllm-video"),
     models=(QWEN3_OMNI,),

@@ -120,6 +120,12 @@ def test_a_load_is_serialised_only_when_true() -> None:
     assert FaultRecord.model_validate(loaded.model_dump(mode="json")) == loaded
 
 
+def test_a_fault_of_the_pool_has_no_query_of_an_address() -> None:
+    """The query can hold a signature."""
+    fault = {"kind": "resource", "type": "E", "message": "503 for https://files.example/a?X-Signature=secret"}
+    assert FaultRecord.from_pool(fault, "TaskError").message == "503 for https://files.example/a"
+
+
 def test_a_load_that_failed_on_the_pool_is_read_as_one() -> None:
     """The pool says in which phase a fault was stated."""
     from senselab_core.runtime.execution.warm import classify  # noqa: PLC0415 - the pool classifier needs pydra

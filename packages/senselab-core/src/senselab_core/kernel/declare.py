@@ -8,7 +8,7 @@ import types
 import typing
 from collections.abc import Callable, Mapping, Set
 from enum import Enum
-from typing import Annotated, Any, Literal, TypeVar
+from typing import Annotated, Any, Final, Literal, TypeVar
 
 from pydantic import (
     AfterValidator,
@@ -340,7 +340,9 @@ class TaskSpec(Frozen):
     slice to the `module:function` that checks its value at plan time: `function(value, params)` raises `LookupError`
     for a value the slice lacks and `ValueError` for one it should not have. `bounded_by_input` names the params that
     are durations in seconds the model's `max_input` bounds, which a plan refuses above it. `span_keyed` names the
-    `Video` input ports whose clip enters the key by its span on its source's clock as well as by its frames.
+    `Video` input ports whose clip enters the key by its span on its source's clock as well as by its frames, and
+    `source_keyed` the input ports whose clip does by the content of its source file too: those an output names the
+    source of, or takes sound from.
     `input_forms` maps an input port to the `module:function` that makes the contract harness's value for it of the one
     generated for its type, `function(value) -> value` on kernel values: for a port that takes only some values of its
     type, such as audio of two channels, or outputs that hold content only for some, such as gaps. A form returns a
@@ -366,6 +368,7 @@ class TaskSpec(Frozen):
     slice_checks: StrMap = FrozenMapping({})
     bounded_by_input: tuple[NonEmptyStr, ...] = ()
     span_keyed: tuple[NonEmptyStr, ...] = ()
+    source_keyed: tuple[NonEmptyStr, ...] = ()
     input_forms: StrMap = FrozenMapping({})
     by_position: tuple[NonEmptyStr, ...] = ()
     same_rows: tuple[NonEmptyStr, ...] | None = None
@@ -398,6 +401,8 @@ class TaskSpec(Frozen):
         wrong = sorted(p for p in self.span_keyed if self.inputs.get(p) != "Video")
         if wrong:
             raise ValueError(f"{self.name}: span_keyed names {wrong}, which are not Video input ports")
+        if wrong := sorted(p for p in self.source_keyed if self.inputs.get(p) not in ("Video", "Sequenced")):
+            raise ValueError(f"{self.name}: source_keyed names {wrong}, which are not input ports of one video")
         return self
 
     @model_validator(mode="after")
@@ -608,6 +613,10 @@ def reserved_variable(name: str) -> bool:
     return name in RESERVED_VARIABLE_NAMES or name.startswith(RESERVED_VARIABLE_PREFIXES)
 
 
+MODEL_RATE: Final = "model"
+"""The `audio_rate` of a backend that takes the rate its model's processor names."""
+
+
 class BackendSpec(Frozen):
     """A declared implementation of a task.
 
@@ -624,6 +633,8 @@ class BackendSpec(Frozen):
     backend's outputs and so enter its call identity, held sorted and once each; `chunk_grid` names the grid its worker
     cuts an item into when that grid is not a backend param; `min_input_ns` the shortest audio, in ns, it accepts, which
     its worker refuses shorter than with a `ContentFault` before the model runs (`None` for no minimum);
+    `audio_channels` and `audio_rate` the number of channels and the rate in Hz of the audio it accepts, others being
+    a `ContentFault` too (`None` for any, `MODEL_RATE` for the rate of its model's processor);
     `min_frame_px` the smallest side, in pixels, of a video it accepts (`None` for no minimum);
     `empty_outputs_allowed` how many of the batch-invariance case's items may leave an output port empty (every item
     fills every port by default); `reads_clips` whether
@@ -662,6 +673,8 @@ class BackendSpec(Frozen):
     requirements: tuple[NonEmptyStr, ...] = ()
     chunk_grid: NonEmptyStr | None = None
     min_input_ns: int | None = Field(default=None, gt=0)
+    audio_channels: int | None = Field(default=None, gt=0)
+    audio_rate: Annotated[int, Field(gt=0)] | Literal["model"] | None = None
     min_frame_px: int | None = Field(default=None, gt=0)
     empty_outputs_allowed: int = Field(default=0, ge=0)
     reads_clips: bool = False
@@ -962,6 +975,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     slice_checks: Mapping[str, str] = FrozenMapping({}),
     bounded_by_input: tuple[str, ...] = (),
     span_keyed: tuple[str, ...] = (),
+    source_keyed: tuple[str, ...] = (),
     input_forms: Mapping[str, str] = FrozenMapping({}),
     by_position: tuple[str, ...] = (),
     same_rows: tuple[str, ...] | None = None,
@@ -974,7 +988,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     whose type it preserves (`TaskSpec.like`); `replaces` names the task names it retires (`Registry.add_task`);
     `data_sources` the packaged files it reads (`TaskSpec.data_sources`); `slice_checks` the plan-time checks of its
     slices (`TaskSpec.slice_checks`); `bounded_by_input` the params bounded by the model's input (`TaskSpec`);
-    `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`); `input_forms` the contract harness's
+    `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`), `source_keyed`
+    those keyed by its source file too; `input_forms` the contract harness's
     form of a port's value (`TaskSpec.input_forms`); `by_position` the list ports read by position and
     `same_rows` the outputs with a row for each of the same things (`TaskSpec`).
 
@@ -1003,6 +1018,7 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             slice_checks=slice_checks,
             bounded_by_input=bounded_by_input,
             span_keyed=span_keyed,
+            source_keyed=source_keyed,
             input_forms=input_forms,
             by_position=by_position,
             same_rows=same_rows,

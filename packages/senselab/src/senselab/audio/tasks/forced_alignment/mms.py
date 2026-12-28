@@ -7,6 +7,7 @@ per item, each item alone. `torch` and `transformers` load when the model is bui
 The model, its adapters and its vocabulary are for non-commercial use (CC-BY-NC-4.0).
 """
 
+import itertools
 import math
 from collections.abc import Mapping
 from typing import Any
@@ -63,22 +64,22 @@ LANGUAGES = {
     "he": "heb",
     "vi": "vie",
     "ko": "kor",
-    "ur": "urd",
+    "ur": "urd-script_arabic",
     "te": "tel",
     "hi": "hin",
     "ca": "cat",
     "ml": "mal",
-    "no": "nor",
+    "no": "nob",
     "nn": "nno",
 }
-"""The languages the backend takes, ISO 639-1 to the ISO 639-3 code of the adapter; the scripts it needs no
-romanisation for."""
+"""The languages the backend takes, ISO 639-1 to the code of the adapter, which names the script when there are several;
+the scripts it needs no romanisation for. `no` is Bokmål."""
 ADAPTER_FILES = ("config.json", "model.safetensors", "preprocessor_config.json", "tokenizer_config.json", "vocab.json")
 STUB_STEP_SAMPLES = 16
 
 
 class StubModel:
-    """The fake stack's model: uniform emissions over a small vocabulary, so every text of it aligns."""
+    """The fake stack's model: over a small vocabulary, blank grows with each frame, so a text aligns early."""
 
     step_samples = STUB_STEP_SAMPLES
     blank = 0
@@ -88,9 +89,11 @@ class StubModel:
         """Select the adapter `adapter`; the stub has one vocabulary."""
 
     def emission(self, samples: numpy.ndarray) -> numpy.ndarray:
-        """Return `(frames, vocabulary)` log-probabilities, flat, for the frames of `samples`."""
+        """Return `(frames, vocabulary)` log-probabilities for `samples`: blank grows, the rest is even."""
         frames = max(0, (samples.size - RECEPTIVE_FIELD_SAMPLES) // STUB_STEP_SAMPLES + 1)
-        return numpy.full((frames, len(self.vocabulary)), -math.log(len(self.vocabulary)), dtype=numpy.float32)
+        logits = numpy.zeros((frames, len(self.vocabulary)), dtype=numpy.float32)
+        logits[:, self.blank] = numpy.arange(1, frames + 1) / max(1, frames)
+        return ctc.log_softmax(logits)
 
 
 class Library:
@@ -100,7 +103,7 @@ class Library:
         """Download the base files at the model's commit and load the base model from that local snapshot."""
         import huggingface_hub  # noqa: PLC0415 - loads when the model is built
         import torch  # noqa: PLC0415 - as above
-        from transformers import Wav2Vec2ForCTC  # noqa: PLC0415 - as above
+        from transformers import Wav2Vec2FeatureExtractor, Wav2Vec2ForCTC  # noqa: PLC0415 - as above
 
         self.name, self.commit = str(model["id"]), str(model["identity"])
         self.download = huggingface_hub.snapshot_download
@@ -108,13 +111,14 @@ class Library:
         self.device = device
         self.model = Wav2Vec2ForCTC.from_pretrained(self.path, dtype=getattr(torch, dtype)).to(device).eval()  # type: ignore[arg-type]
         check_module(self.model, dtype, self.name)
+        self.extractor = Wav2Vec2FeatureExtractor.from_pretrained(self.path)
         self.step_samples = math.prod(self.model.config.conv_stride)
         self.adapter: str | None = None
         self.vocabulary: dict[str, int] = {}
         self.blank = 0
 
     def use(self, adapter: str) -> None:
-        """Load the adapter `adapter` (an ISO 639-3 code) and its vocabulary, from the pinned snapshot."""
+        """Load the adapter `adapter` (a value of `LANGUAGES`) and its vocabulary, from the pinned snapshot."""
         if adapter == self.adapter:
             return
         from transformers import Wav2Vec2CTCTokenizer  # noqa: PLC0415 - loads when the model is built
@@ -129,11 +133,15 @@ class Library:
         self.adapter = adapter
 
     def emission(self, samples: numpy.ndarray) -> numpy.ndarray:
-        """Return the log-softmax of the model's logits for `samples`, `(frames, vocabulary)` float32."""
+        """Return the log-softmax of the model's logits for `samples`, `(frames, vocabulary)` float32.
+
+        The samples are scaled as the model's extractor does.
+        """
         import torch  # noqa: PLC0415 - loads when the model is built
 
+        inputs = self.extractor(samples, sampling_rate=EXPECTED_RATE, return_tensors="pt")
         with torch.inference_mode():
-            logits = self.model(torch.from_numpy(samples)[None, :].to(self.device)).logits
+            logits = self.model(inputs["input_values"].to(self.device)).logits
             return torch.log_softmax(logits, dim=-1)[0].cpu().numpy()
 
 
@@ -197,15 +205,16 @@ def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  #
         )
     around = window(samples, region, padded=False)
     emission = model.emission(around.samples)
-    if emission.shape[0] < len(target):
+    needed = len(target) + sum(a == b for a, b in itertools.pairwise(target))
+    if emission.shape[0] < needed:
         raise ContentFault(
-            f"a segment of {len(target)} characters needs more than the {emission.shape[0]} frames of its span"
+            f"a segment of {len(target)} characters needs {needed} frames, one more between two equal characters, and "
+            f"its span has {emission.shape[0]}"
         )
-    grid = ctc.trellis(emission, target, model.blank)
-    path = ctc.backtrack(grid, emission, target, model.blank)
-    if path is None:
+    tokens = ctc.align(emission, target, model.blank, model.vocabulary.get(ctc.WORD_DELIMITER))
+    if tokens is None:
         raise ContentFault("the text of a segment cannot be aligned to its audio")
-    placed = ctc.aligned_words(words, ranges, ctc.merged(path), model.step_samples)
+    placed = ctc.aligned_words(words, ranges, tokens, model.step_samples)
     return [shifted(_within(word, around.samples.size), around.origin) for word in placed]
 
 

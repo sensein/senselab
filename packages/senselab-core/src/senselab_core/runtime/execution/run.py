@@ -39,6 +39,7 @@ from senselab_core.runtime import locks
 from senselab_core.runtime.call import InputUnreadable, bind_input, bind_shared, input_binding
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.cut_files import cut
+from senselab_core.runtime.downloads import refuse_missing
 from senselab_core.runtime.execution.events import (
     CHOSEN_STORE,
     Event,
@@ -1040,6 +1041,21 @@ def _over(run: Run, hand_back: Callable[..., None]) -> None:
         hand_back(held=run.held, keep=not marked)
 
 
+def _computed(
+    placed: Plan,
+    values: Mapping[InputIdentity, object],
+    store: Path,
+    run_root: Path | None,
+    profile: ExecutionProfile,
+) -> frozenset[str]:
+    """Return the nodes of `placed` whose results `store` may not all hold."""
+    from senselab_core.runtime.execution.plan_walk import nodes_to_compute  # noqa: PLC0415 - imports this module
+
+    if not store.is_dir():
+        return frozenset(placed.placement.nodes)
+    return nodes_to_compute(placed, values, store, run_root, profile)
+
+
 def _warn_other_store(placed: Plan) -> None:
     """Log a warning when `placed` keeps another store than the one chosen in this context (`CHOSEN_STORE`)."""
     chosen = CHOSEN_STORE.get()
@@ -1077,6 +1093,7 @@ def start(
 
     Raises:
         LicenseRefused: the plan's license policy refuses a model or tool it uses (`Plan.refusals`).
+        NotOnThisComputer: the run is offline and lacks an env, or a model of a node `store` does not serve.
         OtherProfile: the plan was placed under another profile than the session's or the packaged default's.
         ValueError: `store` or `run_root` is not the session's, or the session places a class of the plan otherwise.
         PlacementAnswerRefused: an explicit placement value or the site hook's answer is refused.
@@ -1098,8 +1115,9 @@ def start(
     store, run_root = placed.roots(store, run_root) if session is None else chosen_roots(store, run_root, session)
     run_dir = run_dir_of(placed.hash, run_root)
     store = Path(store) if store is not None else results_root()
-    store.mkdir(parents=True, exist_ok=True)
     values = bind_sources(placed) if values is None else values
+    refuse_missing(placed, profile, functools.partial(_computed, placed, values, store, run_root, profile))
+    store.mkdir(parents=True, exist_ok=True)
     request = functools.partial(placed.placement_request, values=values, store=store, root=run_root)
     placements, held = _placements(placed, request)
     opened = _session_for(session, profile, store, placements, run_root)

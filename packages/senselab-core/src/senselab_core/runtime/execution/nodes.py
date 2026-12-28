@@ -44,6 +44,7 @@ from senselab_core.runtime.execution.absence import to_pydra
 from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.execution.executor import (
     Carried,
+    ClipSpanNs,
     ElementRef,
     GraphScope,
     InputRef,
@@ -51,6 +52,7 @@ from senselab_core.runtime.execution.executor import (
     PortRef,
     ResultRef,
     WorkerSpec,
+    source_of,
 )
 from senselab_core.runtime.execution.fragments import (
     absent_source,
@@ -321,23 +323,31 @@ class SpanUnrecorded(ValueError, Refused):
     """A span-keyed port was given a reference whose value's span was never recorded: it is never keyed by frames."""
 
 
-def span_keyed(value: object) -> object:
+def source_keyed(value: object) -> object:
+    """Return a port input of a source-keyed port (`TaskSpec.source_keyed`): as `span_keyed`, by its source file too."""
+    return span_keyed(value, "source_keyed", 3)
+
+
+def span_keyed(value: object, by: str = "span_keyed", parts: int = 2) -> object:
     """Return a port input of a span-keyed port (`TaskSpec.span_keyed`): a clip's reference keyed by its span.
+
+    `by` is the field of the reference that is set, and `parts` how many of a `ClipSpanNs` that takes.
 
     A reference whose recorded span is None (a whole video), an `Absent` and any other value are returned unchanged.
 
     Raises:
-        SpanUnrecorded: a reference whose result or binding recorded no span for its value.
+        SpanUnrecorded: a reference whose result or binding recorded no span for its value, or not all `parts`.
     """
     if isinstance(value, InputRef | ElementRef | PortRef):
-        if not value.span_recorded:
+        span = {InputRef: "input_span_ns", ElementRef: "element_span_ns", PortRef: "port_span_ns"}[type(value)]
+        held = getattr(value, span)
+        if not value.span_recorded or (held is not None and len(held) < parts):
             raise SpanUnrecorded(
                 f"a span-keyed port reads {type(value).__name__} {value.model_dump(mode='json')} whose span was never "
                 "recorded; its result predates span records, so run its producer again"
             )
-        span = {InputRef: "input_span_ns", ElementRef: "element_span_ns", PortRef: "port_span_ns"}[type(value)]
-        if getattr(value, span) is not None:
-            return value.model_copy(update={"span_keyed": True})
+        if held is not None:
+            return value.model_copy(update={by: True})
     return value
 
 
@@ -369,7 +379,7 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
     """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are.
 
     Each port input takes an `Absent` in the mode its task declares for the port (`TaskSpec.absent`), and a
-    span-keyed port's clip is keyed by its span (`span_keyed`). The class
+    span-keyed port's clip is keyed by its span (`span_keyed`), a source-keyed one's by its source file too. The class
     declares its batched call (`run_nodes`) and each job's units (`node_units`); `senselab_unbatched` is the class
     without them, which a job is submitted through when its backend is not batched (`warm.batched`).
     """
@@ -377,6 +387,7 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
     spec = packaged().registry.spec({n.id: n for n in placed.graph.nodes}[node].task)
     ports = {split(e.target)[1] for e in placed.graph.edges if split(e.target)[0] == node}
     converters: dict[str, Callable[[object], object]] = dict.fromkeys(spec.span_keyed, span_keyed)
+    converters |= dict.fromkeys(spec.source_keyed, source_keyed)
     converters |= dict.fromkeys(joined_ports(placed.graph, node), joined_lists)
     inputs: dict[str, Any] = {
         "worker": Annotated[WorkerSpec | dict, ProvidedBy(given.provider, keyed=False)],
@@ -536,15 +547,17 @@ def row_inputs(placed: Plan, row: int, refs: InputRefs) -> dict[str, object]:
     return {f"{GRAPH_INPUT}{g}": refs[held[g]] for g in graph_inputs(placed)}
 
 
-def _spanned(form: dict[str, object], span_ns: tuple[int, int] | None, ref: InputRef | ElementRef | PortRef) -> object:
-    """Return `form` with the span a span-keyed reference is keyed by, as `span_ns`."""
-    return {**form, "span_ns": list(span_ns)} if ref.span_keyed and span_ns is not None else form
+def _spanned(form: dict[str, object], span: ClipSpanNs | None, ref: InputRef | ElementRef | PortRef) -> object:
+    """Return `form` with the span a reference is keyed by, as `span_ns`, and the content root of its `source`."""
+    if span is None or not (ref.span_keyed or ref.source_keyed):
+        return form
+    return {**form, "span_ns": list(span[:2])} | ({"source": source_of(span)} if ref.source_keyed else {})
 
 
 def reference_form(value: object) -> object:
     """Return a node input's reference as a record reads it: `{identity, hasher}`, or a list of them for a gather.
 
-    A clip keyed by its span (`span_keyed`) adds its `span_ns`.
+    A clip keyed by its span (`span_keyed`) adds its `span_ns`, one keyed by its source file its `source` too.
 
     An accepted `Absent` is `{absent: <cause>}`, its pydra cause.
     """

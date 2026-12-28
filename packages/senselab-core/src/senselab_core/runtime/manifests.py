@@ -20,6 +20,9 @@ from senselab_core.runtime.call import (
 )
 from senselab_core.runtime.datasets import record_bind, sourced_manifest
 
+Bound = tuple[InputManifest, dict[str, Any], dict[InputIdentity, object], dict[str, str], ClocksGiven]
+"""What `bind_manifest` returns."""
+
 
 class RecordBinding(ValueError):
     """A graph over a dataset whose inputs the records and the broadcast values do not bind; `ports` names them."""
@@ -51,7 +54,13 @@ def _record_ports(graph: Graph) -> tuple[dict[str, str], dict[str, str]]:
         else:
             broadcast[port] = declared
     if not record:
-        raise RecordBinding(tuple(sorted(graph.inputs)), "a graph over a dataset maps at least one list[T] input")
+        port, kind = next(iter(sorted(graph.inputs.items())), ("audio", "Audio"))
+        listed = kind if list_item(kind) else f"list[{kind}]"
+        raise RecordBinding(
+            tuple(sorted(graph.inputs)),
+            "a graph over a dataset maps at least one list[T] input, one element per record, such as "
+            f'pipeline.map(pipeline.input("{port}", "{listed}"))',
+        )
     return record, broadcast
 
 
@@ -63,14 +72,16 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     bind: Mapping[str, str],
     inputs: Mapping[str, object],
     accepting: Collection[str],
-) -> tuple[InputManifest, dict[str, Any], dict[InputIdentity, object], dict[str, str]]:
+    placed: Collection[str] = (),
+) -> Bound:
     """Return the records' manifest, the sources its inputs are read from, the live values and the resolved bind.
 
     The sources are `{"rows": [{port: source}], "shared": {port: source}}`, a row per manifest row and the broadcast
     inputs once (`_source`); the live values are those of the `{"memory": <identity>}` sources, by identity. Over a
     dataset each row holds its record's identity for every record-bound input and the broadcast identity of every
     other input. The resolved bind is `bind` with any automatic binding added (`record_bind`). `accepting` names the
-    graph inputs that may be an `Absent` (`accepting_inputs`).
+    graph inputs that may be an `Absent` (`accepting_inputs`), `placed` those read by a task that keys a clip's place
+    (`placed_inputs`). The last part is what each input is, by identity.
     """
     live: dict[InputIdentity, object] = {}
     if dataset is not None:
@@ -87,43 +98,45 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
         refuse_absent({port: value for port, (_, value, _) in bound.items()}, accepting)
         shared = {port: identity for port, (identity, _, _) in bound.items()}
         bind = record_bind(dataset, record, bind)
-        clocks = _clocks_given(bound)
-        built, rows, live = sourced_manifest(dataset, record, bind=bind, accepting=accepting, clocks=clocks)
+        clocks = _clocks_given(bound, placed)
+        built, rows, live = sourced_manifest(
+            dataset, record, bind=bind, accepting=accepting, clocks=clocks, placed=placed
+        )
         manifest = InputManifest(
             rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)
         )
         sources = {port: _source(inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
-        return manifest, {"rows": rows, "shared": sources}, live, bind
+        return manifest, {"rows": rows, "shared": sources}, live, bind, clocks
     if bind or inputs:
         raise ValueError("bind and inputs name the inputs of a graph over a dataset; there is no dataset")
     if call is None or spec is None:
         if graph.inputs:
             raise ValueError(f"the graph has inputs {sorted(graph.inputs)}; they are bound from a dataset's records")
-        return InputManifest(), {"rows": [], "shared": {}}, live, {}
+        return InputManifest(), {"rows": [], "shared": {}}, live, {}, {}
     return _call_manifest(call, spec)
 
 
-def _call_manifest(
-    call: TaskCall, spec: TaskSpec
-) -> tuple[InputManifest, dict[str, Any], dict[InputIdentity, object], dict[str, str]]:
+def _call_manifest(call: TaskCall, spec: TaskSpec) -> Bound:
     """Return what `bind_manifest` does for a call on its own inputs."""
     if set(call.inputs) != set(spec.inputs):
         raise ValueError(f"{call.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(call.inputs)}")
     bound = {port: bind_input(port, spec.inputs[port], value) for port, value in call.inputs.items()}
     refuse_absent({port: value for port, (_, value, _) in bound.items()}, spec.accepting)
-    _clocks_given(bound)
+    clocks = _clocks_given(bound, {*spec.span_keyed, *spec.source_keyed})
     live: dict[InputIdentity, object] = {}
     identities = {port: identity for port, (identity, _, _) in bound.items()}
     manifest = InputManifest(rows=(ManifestRow(id=ITEM_ID, entities={}, inputs=identities),))
     row = {port: _source(call.inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
-    return manifest, {"rows": [row], "shared": {}}, live, {}
+    return manifest, {"rows": [row], "shared": {}}, live, {}, clocks
 
 
-def _clocks_given(bound: Mapping[str, tuple[InputIdentity, object, str | None]]) -> ClocksGiven:
-    """Return the clocks of the inputs `bound` by port (`refuse_two_clocks`)."""
+def _clocks_given(
+    bound: Mapping[str, tuple[InputIdentity, object, str | None]], placed: Collection[str]
+) -> ClocksGiven:
+    """Return the clocks of the inputs `bound` by port, those in `placed` keyed by place (`refuse_two_clocks`)."""
     given: ClocksGiven = {}
     for port, (identity, value, _) in bound.items():
-        refuse_two_clocks(given, f"input {port!r}", identity, value)
+        refuse_two_clocks(given, f"input {port!r}", identity, value, placed=port in placed)
     return given
 
 
@@ -136,6 +149,16 @@ def accepting_inputs(leaves: LeafGraph, specs: Mapping[str, TaskSpec]) -> set[st
         if source == INPUT and node in specs and port not in specs[node].accepting
     }
     return set(leaves.inputs) - refused
+
+
+def placed_inputs(leaves: LeafGraph, specs: Mapping[str, TaskSpec]) -> set[str]:
+    """Return the inputs of `leaves` that a task in `specs` reads by a port that keys a clip's place."""
+    read = [(split(e.source), split(e.target)) for e in leaves.edges]
+    return {
+        name
+        for (source, name), (node, port) in read
+        if source == INPUT and node in specs and port in (*specs[node].span_keyed, *specs[node].source_keyed)
+    }
 
 
 def _source(given: object, identity: InputIdentity, value: object, live: dict[InputIdentity, object]) -> object:

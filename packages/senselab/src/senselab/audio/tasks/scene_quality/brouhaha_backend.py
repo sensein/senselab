@@ -5,7 +5,7 @@ from pathlib import Path
 from senselab_core.kernel.declare import Env, backend
 
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
-from senselab.audio.tasks.scene_quality.brouhaha import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.scene_quality.brouhaha import EXPECTED_RATE, MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -19,6 +19,8 @@ _WORKER_SOURCES = {
     task="audio.scene_quality",
     name="brouhaha",
     version="2",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="brouhaha",
     env=Env.isolated("brouhaha"),
     models=(MODEL_ID,),

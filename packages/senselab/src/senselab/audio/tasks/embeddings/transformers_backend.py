@@ -4,6 +4,7 @@ from senselab_core.kernel.declare import backend
 
 from senselab.audio.tasks.embeddings.memory import PROFILE_FILE
 from senselab.audio.tasks.embeddings.transformers import (
+    EXPECTED_RATE,
     MIN_INPUT_NS,
     WAV2VEC2_MODEL,
     WHISPER_MODEL,
@@ -17,6 +18,8 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     models=(WAV2VEC2_MODEL, WHISPER_MODEL),
     worker=WORKER_MODULE,
     min_input_ns=MIN_INPUT_NS,
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     data_sources=(PROFILE_FILE,),
     **{**TRANSFORMERS_HOST, "version": "4", "precision": {"cuda": "float32", "cpu": "float32"}},
 )

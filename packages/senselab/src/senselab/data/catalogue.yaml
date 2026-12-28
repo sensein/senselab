@@ -1,4 +1,4 @@
-format: catalogue@2.4
+format: catalogue@2.5
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
 # the model is the default of.
@@ -69,6 +69,7 @@ entries:
   tasks: [audio.embeddings]
   backends: [transformers]
   stacks: [transformers]
+  unused: ['*.msgpack', pytorch_model*, model.fp32-*, model.safetensors.index.fp32.json]
   default_for: []
   input:
     audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
@@ -313,6 +314,7 @@ entries:
   tasks: [audio.align]
   backends: [mms]
   stacks: [transformers]
+  unused: [pytorch_model.bin, adapter.*.bin]
   default_for: []
   max_input: {samples: 960000, sampling_rate: 16000}
   input:
@@ -341,6 +343,7 @@ entries:
   tasks: [video.embeddings]
   backends: [transformers]
   stacks: [transformers]
+  unused: [original/*]
   default_for: [video.embeddings]
   license:
     expression: MIT
@@ -352,6 +355,7 @@ entries:
   tasks: [video.embeddings]
   backends: [transformers]
   stacks: [transformers]
+  unused: [original/*]
   default_for: []
   license:
     expression: Apache-2.0
@@ -364,6 +368,8 @@ entries:
   backends: [vllm]
   stacks: [vllm]
   default_for: [video.localize_events]
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: Apache-2.0
     source: Qwen/Qwen3-Omni-30B-A3B-Instruct README.md at 26291f793822fb6be9555850f06dfe95f2d7e695 (license other, license_name apache-2.0; the repository ships no license file)

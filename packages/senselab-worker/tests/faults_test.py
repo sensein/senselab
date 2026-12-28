@@ -133,6 +133,21 @@ def _pong(n: int) -> None:
 
 
 @pytest.mark.logic
+def test_error_record_has_no_query_of_an_address() -> None:
+    """The query can hold a signature; the cause of an error is in its traceback."""
+    said = "503 for url 'https://files.example/a/b?X-Signature=secret&Key=1' (id 7)"
+    try:
+        try:
+            raise OSError(said)
+        except OSError as cause:
+            raise RuntimeError(f"no file: {cause}") from cause
+    except RuntimeError as exc:
+        record = error_record(exc)
+    assert record["message"] == "no file: 503 for url 'https://files.example/a/b' (id 7)"
+    assert record["traceback"].count("https://files.example/a/b'") == 2 and "secret" not in json.dumps(record)
+
+
+@pytest.mark.logic
 def test_error_record_keeps_last_eight_frames() -> None:
     """The traceback holds at most the last 8 frames."""
     try:

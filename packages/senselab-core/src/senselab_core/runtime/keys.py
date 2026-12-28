@@ -20,7 +20,7 @@ from senselab_core.kernel.identity import (
     ProfileSliceIdentity,
     ResolvedModel,
 )
-from senselab_core.kernel.media import Video
+from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import slice_identity
 from senselab_core.kernel.refused import Refused
@@ -314,7 +314,7 @@ def graph_input_identity(manifest_identity: InputIdentity, value: object, policy
     """
     quantises = any(h.canonical != "exact" for h in policy.types.values())
     keyed = content_identity(value, policy) if quantises else None
-    span = (value.span.start_ns, value.span.end_ns) if isinstance(value, Video) and value.span is not None else None
+    span = clip_span(value)
     if keyed is None or keyed.hasher == EXACT_SLICE:
         return InputRef(
             input_identity=manifest_identity, input_hasher=EXACT_SLICE, input_span_ns=span, span_recorded=True
