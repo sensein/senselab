@@ -2883,6 +2883,10 @@ The test fails if a picture gives no face, if the median cosine of the pairs of 
 pairs of different people, or if it is not above that of the pairs chosen as alike. These conditions were written before
 the first run. Pairs that overlap are printed and are no fault. No threshold and no accuracy is taken from the result.
 
+Each picture is made into a video, as the task takes no picture: three equal frames, of which the first counts; the
+longer side at most 1920 pixels, that of a common HD video, and never enlarged; MPEG-4 at 20 Mbit/s, a high rate so that
+compression changes the faces little. These were chosen and not measured, and other values would give other cosines.
+
 The first run passed. Cosines of all pairs:
 
 | Pairs | Number | Lowest | 5 % | 25 % | Median | 75 % | 95 % | Highest |
@@ -2893,8 +2897,8 @@ The first run passed. Cosines of all pairs:
 
 Two pairs of one person are no higher than the highest of different people: 0.226 and 0.235, both with the picture
 `p02/2`, whose counted box is no face (below). 28 pairs of different people are no lower than 0.226. The
-pairs of one person that are 18 to 23 years apart have 0.51 to 0.80, and no fall with the years is seen in the 31 pairs.
-That is no finding on aging, and says nothing about children, whose faces change quickly.
+pairs of one person that are 18 to 23 years apart have 0.51 to 0.80, and no fall with the years is seen. That rests on
+four such pairs, of three people. It is no finding on aging, and says nothing about children, whose faces change quickly.
 
 Diagnosis after the numbers: in `p02/2` and `p10/1` the detector found two faces. The test prints since then the box, the
 score, the height and the likeness of each face of such a picture. The last column is the median cosine with the person's
