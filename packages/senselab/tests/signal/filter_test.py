@@ -19,7 +19,7 @@ from senselab_worker.faults import ContentFault
 LOCK_RECORDS = packaged_lock_records("senselab")
 RATE = 1000
 N = 4000
-SLOW = settings(max_examples=15, deadline=None)
+SLOW = settings(max_examples=15)
 INTERIOR = slice(N // 4, -N // 4)
 """The samples away from the edges, where the narrowest stop band (a notch's, about 2 Hz) has settled."""
 

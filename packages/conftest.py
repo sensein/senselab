@@ -4,6 +4,7 @@ The `model` sub-marker (loads weights or needs a backend env, ORCD only) goes wi
 A `gpu` test is skipped on a host with no GPU. A `vllm_server(starts=n)` test gets the timeout
 `n * (vllm.startup_s + envs.server_start_margin_s)` of the test profile. Any other test with no `timeout` mark gets its
 tier's budget from `senselab/tests/data/tier_budgets.json`, or the `--timeout` of the command line when one is given.
+A random case of a Hypothesis test has no time limit of its own.
 """
 
 from __future__ import annotations
@@ -85,6 +86,16 @@ def workers_status(installed: Path | None, packages: Path) -> str:
         f"{WORKERS_ONLY}: this venv holds another checkout's packages; a test that starts a worker without "
         "`source_tree_python` runs that code, and its result is not evidence"
     )
+
+
+def pytest_configure() -> None:
+    """Load the Hypothesis profile `untimed`, the default one without a `deadline`, where Hypothesis is installed."""
+    if importlib.util.find_spec("hypothesis") is None:
+        return
+    from hypothesis import settings  # noqa: PLC0415 - not in every environment
+
+    settings.register_profile("untimed", parent=settings(), deadline=None)
+    settings.load_profile("untimed")
 
 
 def pytest_report_header() -> list[str]:

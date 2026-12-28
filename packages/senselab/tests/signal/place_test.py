@@ -22,7 +22,7 @@ from senselab_worker.units import NS_PER_S
 LOCK_RECORDS = packaged_lock_records("senselab")
 PARENT = "parent-clock"
 STEP = 1_000_000
-SLOW = settings(max_examples=25, deadline=None)
+SLOW = settings(max_examples=25)
 
 
 def _spans(starts: list[int], ends: list[int]) -> Intervals:
