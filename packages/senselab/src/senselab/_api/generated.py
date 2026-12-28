@@ -1224,7 +1224,7 @@ class audio:
         )(audio)
 
     class Redact(ConfiguredTask):
-        """The configured, immutable task audio.redact v2 (transform): audio, spans, transcript -> audio, masked."""
+        """The configured, immutable task audio.redact v3 (transform): audio, spans, transcript -> audio, masked."""
 
         name = "audio.redact"
 
@@ -1235,6 +1235,7 @@ class audio:
             pad_s: float,
             fill: Literal["silence", "bleep"],
             bleep_hz: float | None = None,
+            expand_to_neighbors: bool = False,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1244,6 +1245,7 @@ class audio:
                     "pad_s": pad_s,
                     "fill": fill,
                     "bleep_hz": bleep_hz,
+                    "expand_to_neighbors": expand_to_neighbors,
                 },
                 backend_params,
             )
@@ -1254,6 +1256,7 @@ class audio:
             pad_s: float = UNSET,
             fill: Literal["silence", "bleep"] = UNSET,
             bleep_hz: float | None = UNSET,
+            expand_to_neighbors: bool = UNSET,
         ) -> "audio.Redact":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -1261,6 +1264,7 @@ class audio:
                     "pad_s": pad_s,
                     "fill": fill,
                     "bleep_hz": bleep_hz,
+                    "expand_to_neighbors": expand_to_neighbors,
                 },
             )
 
@@ -1318,6 +1322,7 @@ class audio:
         pad_s: float,
         fill: Literal["silence", "bleep"],
         bleep_hz: float | None = None,
+        expand_to_neighbors: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `audio.Redact` on the inputs: exactly `audio.Redact(model, **params)(...)`.
@@ -1329,6 +1334,7 @@ class audio:
             pad_s=pad_s,
             fill=fill,
             bleep_hz=bleep_hz,
+            expand_to_neighbors=expand_to_neighbors,
             backend_params=backend_params,
         )(audio, spans, transcript)
 

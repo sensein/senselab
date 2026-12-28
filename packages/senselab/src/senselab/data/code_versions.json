@@ -30,7 +30,7 @@
         "senselab.audio.tasks.item_audio": "89fe29051927fda6d402ab36a214a9c1d67c55c6d5384b8fedc749835a6896e6",
         "senselab.audio.tasks.pinned_speechbrain": "74cc00231a32a6abe803b2953d76c4a75c7833a87ced4be8f559ba42716514eb",
         "senselab.audio.tasks.qwen_env": "be0c6a600c324abf4ed4a41ffc739c0a1f454bec59526cef9af051c689cb6903",
-        "senselab.audio.tasks.redact.mask": "f050e5ffda498eed725a3763bf7a71fb81a71e8215c0baf6b1f42d0a2a0e3dbd",
+        "senselab.audio.tasks.redact.mask": "e64099925cc978b415af21b66866736c1737b5a18a284845bcf47ec85757b247",
         "senselab.audio.tasks.scene_quality.brouhaha": "912984514e5ece1bfbdd6fee5587f621d1f1f5b462c475f4e4a4a2ee0cb0cf2d",
         "senselab.audio.tasks.scene_quality.brouhaha_backend": "88aefeed21b1a9c615f78bd7e29a45eaff5fc5aab9b45f1ce6910864ab24237a",
         "senselab.audio.tasks.speaker_diarization.pyannote": "b24b829c01a33d312e541f0cbb92814c9aa1759104854455b2687e5a9e95916e",
@@ -711,7 +711,7 @@
             ]
         },
         "audio.redact": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.audio.tasks.redact.mask",
                 "senselab.signal.tasks.series",
@@ -732,7 +732,7 @@
             ]
         },
         "audio.redact/numpy": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.audio.tasks.redact.mask",
                 "senselab.signal.tasks.series",

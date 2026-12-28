@@ -565,6 +565,283 @@ def test_segments_without_words_are_each_masked_over_their_own_span() -> None:
         assert _zeroed(fx.samples(out)).tolist() == list(want)
 
 
+NEIGHBOR_CASES: dict[str, tuple[Any, str, int, tuple[int, int]]] = {
+    "from the word before to the word after": (
+        [("hello Alice today", (0, 700), [("hello", 0, 100), ("Alice", 300, 400), ("today", 600, 700)])],
+        "Alice",
+        0,
+        (100, 600),
+    ),
+    "a long silence is masked, and widened by pad_s": (
+        [("hello Alice today", (0, 1900), [("hello", 0, 100), ("Alice", 200, 300), ("today", 1800, 1900)])],
+        "Alice",
+        50,
+        (50, 1850),
+    ),
+    "the first word, from the start": (
+        [("Alice today", (300, 700), [("Alice", 300, 400), ("today", 600, 700)])],
+        "Alice",
+        0,
+        (0, 600),
+    ),
+    "the last word, to the end": (
+        [("hello Alice", (0, 400), [("hello", 0, 100), ("Alice", 300, 400)])],
+        "Alice",
+        0,
+        (100, 2000),
+    ),
+    "the only word, the whole recording": ([("Alice", (300, 400), [("Alice", 300, 400)])], "Alice", 0, (0, 2000)),
+    "in time, not in the order of the text": (
+        [
+            ("Alice", (300, 400), [("Alice", 300, 400)]),
+            ("hey", (200, 350), [("hey", 200, 350)]),
+            ("hello there", (0, 600), [("hello", 0, 100), ("there", 500, 600)]),
+        ],
+        "Alice",
+        0,
+        (100, 500),
+    ),
+    "an overlapping word before, and none earlier, to the start": (
+        [("hey Alice there", (250, 600), [("hey", 250, 350), ("Alice", 300, 400), ("there", 500, 600)])],
+        "Alice",
+        100,
+        (0, 600),
+    ),
+    "an overlapping word after, and none later, to the end": (
+        [("hello Alice hey", (0, 450), [("hello", 0, 100), ("Alice", 300, 400), ("hey", 350, 450)])],
+        "Alice",
+        100,
+        (0, 2000),
+    ),
+    "a word inside the masked word": (
+        [
+            ("hello Alice today", (0, 700), [("hello", 0, 100), ("Alice", 300, 400), ("today", 600, 700)]),
+            ("ja", (330, 360), [("ja", 330, 360)]),
+        ],
+        "Alice",
+        0,
+        (100, 600),
+    ),
+    "a word of the same times": (
+        [
+            ("hello Alice today", (0, 700), [("hello", 0, 100), ("Alice", 300, 400), ("today", 600, 700)]),
+            ("Bobby", (300, 400), [("Bobby", 300, 400)]),
+        ],
+        "Alice",
+        0,
+        (100, 600),
+    ),
+    "words without a time": (
+        [
+            (
+                "a b Alice c d",
+                (0, 900),
+                [("a", 0, 100), ("b", None, None), ("Alice", 300, 400), ("c", None, None), ("d", 800, 900)],
+            )
+        ],
+        "Alice",
+        0,
+        (100, 800),
+    ),
+    "words without a duration": (
+        [
+            (
+                "a b Alice c d",
+                (0, 900),
+                [("a", 0, 100), ("b", 300, 300), ("Alice", 300, 400), ("c", 400, 400), ("d", 800, 900)],
+            )
+        ],
+        "Alice",
+        0,
+        (100, 800),
+    ),
+    "a word without a letter": (
+        [
+            (
+                "hello Alice, today",
+                (0, 700),
+                [("hello", 0, 100), ("Alice", 300, 400), (",", 400, 420), ("today", 600, 700)],
+            )
+        ],
+        "Alice",
+        0,
+        (100, 600),
+    ),
+    "a segment without words": (
+        [
+            ("hello Alice", (0, 400), [("hello", 0, 100), ("Alice", 300, 400)]),
+            ("well then", (400, 800), []),
+            ("today", (900, 1000), [("today", 900, 1000)]),
+        ],
+        "Alice",
+        0,
+        (100, 900),
+    ),
+    "a span over a word and a segment without words": (
+        [
+            ("hello Alice", (0, 400), [("hello", 0, 100), ("Alice", 300, 400)]),
+            ("Smith", (500, 800), []),
+            ("today", (900, 1000), [("today", 900, 1000)]),
+        ],
+        "Alice Smith",
+        0,
+        (100, 900),
+    ),
+    "a word its segment spells differently": (
+        [
+            ("hello", (0, 100), [("hello", 0, 100)]),
+            ("Alice", (300, 400), [("Alys", 320, 380)]),
+            ("today", (600, 700), [("today", 600, 700)]),
+        ],
+        "Alice",
+        0,
+        (100, 600),
+    ),
+    "a span over several words": (
+        [
+            (
+                "a Alice Smith b",
+                (0, 700),
+                [("a", 0, 100), ("Alice", 300, 400), ("Smith", 450, 500), ("b", 600, 700)],
+            )
+        ],
+        "Alice Smith",
+        0,
+        (100, 600),
+    ),
+}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("case", NEIGHBOR_CASES)
+def test_expand_to_neighbors_masks_from_the_word_before_to_the_word_after(case: str) -> None:
+    """Every sample from the one bound to the other is silent, no other is, and the interval says the same."""
+    parts, name, pad_ms, (first, stop) = NEIGHBOR_CASES[case]
+    transcript = fx.segmented(parts)
+    spans = [fx.over(fx.joined(transcript), name, "NAME")]
+    out, masked = fx.redact(fx.audio(), transcript, spans, pad_s=pad_ms / 1000, expand_to_neighbors=True)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(first, stop))
+    assert _rows(masked) == [(first * MS, stop * MS, "NAME")]
+
+
+@pytest.mark.logic
+def test_expand_to_neighbors_is_off_unless_asked_for() -> None:
+    """Without the option, and with it False, only the word and `pad_s` are masked."""
+    transcript = fx.words(WORDS, times={"Smith": (900 * MS, 1000 * MS), "today": (1100 * MS, 1200 * MS)})
+    spans = [fx.over(WORDS, "Alice", "NAME")]
+    for off in ({}, {"expand_to_neighbors": False}):
+        _, masked = fx.redact(fx.audio(), transcript, spans, pad_s=0.05, **off)
+        assert _rows(masked) == [(250 * MS, 450 * MS, "NAME")]
+
+
+@pytest.mark.logic
+def test_expand_to_neighbors_makes_masked_words_in_a_row_one_mask() -> None:
+    """`Alice` and `Smith`, each with its span, are one mask up to `today`: neither ends the other's mask."""
+    transcript = fx.words(WORDS, times={"Smith": (450 * MS, 500 * MS), "today": (600 * MS, 700 * MS)})
+    spans = [fx.over(WORDS, "Smith", "B"), fx.over(WORDS, "Alice", "A")]
+    out, masked = fx.redact(fx.audio(), transcript, spans, expand_to_neighbors=True)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(300, 600))
+    assert [(a, b, set(label.split("+"))) for a, b, label in _rows(masked)] == [(300 * MS, 600 * MS, {"A", "B"})]
+
+
+@pytest.mark.logic
+def test_expand_to_neighbors_widens_by_the_time_step_the_transcript_declares() -> None:
+    """On a 20 ms grid the word before may end, and the word after start, a step into the mask's side."""
+    entries = [("hello", 0, 100), ("Alice", 300, 400), ("today", 600, 700)]
+    transcript = fx.timed_segment("hello Alice today", entries, step_ns=20 * MS)
+    spans = [fx.over("hello Alice today", "Alice", "NAME")]
+    _, masked = fx.redact(fx.audio(), transcript, spans, pad_s=0.01, expand_to_neighbors=True)
+    assert _rows(masked) == [(70 * MS, 630 * MS, "NAME")]
+
+
+@pytest.mark.logic
+def test_expand_to_neighbors_bleeps_every_channel_and_ends_at_the_last_sample() -> None:
+    """A bleep fills the expanded mask in both channels, to the last sample at a rate that divides no second."""
+    rate, frames = 11025.0, 22051
+    a = fx.audio(frames=frames, rate=rate, channels=2)
+    transcript = fx.words("hello Alice", times={"hello": (0, 100 * MS), "Alice": (300 * MS, 400 * MS)})
+    spans = [fx.over("hello Alice", "Alice", "NAME")]
+    out, _ = fx.redact(a, transcript, spans, fill="bleep", bleep_hz=440.0, expand_to_neighbors=True)
+    first = int(0.1 * rate)
+    before, after = fx.samples(a), fx.samples(out)
+    peak = numpy.abs(before[:, first:]).max()
+    tone = peak * numpy.sin(2 * numpy.pi * 440.0 * numpy.arange(frames - first) / rate)
+    assert numpy.array_equal(after[:, :first], before[:, :first])
+    assert numpy.allclose(after[:, first:], tone, atol=1e-2)
+
+
+_Entry = tuple[str, int | None, int | None]
+_Part = tuple[str, tuple[int, int], list[_Entry]]
+
+
+@st.composite
+def _spoken(draw: st.DrawFn) -> tuple[list[_Part], list[str], list[int]]:
+    """Return segments of words that may overlap, the segments' names in order, and the names that are masked.
+
+    A segment has no words, words that spell another text, or words that may lack a time or a letter. The last ones
+    may be one word with no duration, which is never masked.
+    """
+    parts: list[_Part] = []
+    names: list[str] = []
+    for _ in range(draw(st.integers(1, 4))):
+        kind = draw(st.sampled_from(["words", "words", "wordless", "mismatched"]))
+        first = at = end = draw(st.integers(0, 900))
+        own: list[str] = []
+        entries: list[_Entry] = []
+        for _ in range(draw(st.integers(1, 4))):
+            own.append(f"w{len(names) + len(own)}")
+            end = at + draw(st.integers(1, 200))
+            timed = kind == "mismatched" or draw(st.sampled_from([True, True, True, False]))
+            said = "qq" if kind == "mismatched" and at == first else own[-1]
+            entries.append((said, at, end) if timed else (said, None, None))
+            if draw(st.booleans()):
+                entries.append(("...", end, end + draw(st.integers(0, 30))))
+            at += draw(st.integers(0, 250))
+        parts.append((" ".join(own), (first, end + draw(st.integers(0, 50))), [] if kind == "wordless" else entries))
+        names += own
+    chosen = draw(st.lists(st.integers(0, len(names) - 1), min_size=1, max_size=4, unique=True))
+    points = draw(st.lists(st.integers(0, 1900), max_size=2))
+    parts += [("uh", (at, at), [("uh", at, at)]) for at in points]
+    return parts, names, chosen
+
+
+@pytest.mark.logic
+@given(
+    spoken=_spoken(),
+    reach=st.integers(1, 3),
+    pad_ms=st.integers(0, 120),
+    step_ms=st.sampled_from([0, 20]),
+)
+@settings(max_examples=150, deadline=None)
+def test_expand_to_neighbors_masks_what_its_words_say_and_never_less_than_without_it(
+    spoken: tuple[list[_Part], list[str], list[int]],
+    reach: int,
+    pad_ms: int,
+    step_ms: int,
+) -> None:
+    """The mask is that of each span grown to the nearest word that is not masked, and holds the mask without it."""
+    parts, names, chosen = spoken
+    transcript = fx.segmented(parts, step_ns=step_ms * MS or 1)
+    text, audio = fx.joined(transcript), fx.audio(channels=2)
+    ranges = [(i, min(i + reach, len(names))) for i in chosen]
+    spans = [(text.index(names[i]), text.index(names[j - 1]) + len(names[j - 1]), "N") for i, j in ranges]
+    hidden = {names[k] for i, j in ranges for k in range(i, j)}
+    heard = [(a, b) for _, _, e in parts for w, a, b in e if w not in {*hidden, "...", "uh"} and a is not None and b]
+    want: set[int] = set()
+    for span in spans:
+        own = _rows(fx.redact(audio, fx.segmented(parts), [span])[1])
+        low, high = own[0][0] // MS, own[0][1] // MS
+        before = max((b for _, b in heard if b <= low), default=0)
+        after = min((a for a, _ in heard if a >= high), default=fx.FRAMES)
+        want |= set(range(max(0, before - pad_ms - step_ms), min(fx.FRAMES, after + pad_ms + step_ms)))
+    plain, _ = fx.redact(audio, transcript, spans, pad_s=pad_ms / 1000)
+    out, masked = fx.redact(audio, transcript, spans, pad_s=pad_ms / 1000, expand_to_neighbors=True)
+    silent = set(_zeroed(fx.samples(out)).tolist())
+    assert silent == want
+    assert set(_zeroed(fx.samples(plain)).tolist()) <= silent
+    assert {t for a, b, _ in _rows(masked) for t in range(a // MS, b // MS)} == silent
+
+
 _STEMS = ["bob", "smith", "amy", "x", "ab"]
 _KINDS = ["words", "wordless", "mismatched", "untimed word"]
 _FRAMES = 4000

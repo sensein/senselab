@@ -332,7 +332,8 @@ ABOUT: dict[str, About] = {
             "audio": Output(
                 measures="The recording with the identifying words silenced or replaced by a tone.",
                 units="Audio samples, at the input's sampling rate.",
-                resolution="Masks start and end at the word times of the transcript, widened by `pad_s`.",
+                resolution="Masks start and end at the word times of the transcript, widened by `pad_s`; with "
+                "`expand_to_neighbors`, from the end of the word before to the start of the word after in time.",
             ),
             "masked": Output(
                 measures="Where the audio was masked, labeled by the category of what was removed.",
@@ -347,12 +348,11 @@ ABOUT: dict[str, About] = {
             "The times of an aligned word can miss its first and last sounds, which then stay audible unless `pad_s` "
             "covers them. With `mms`, 0.3 covers 99.6 % of words of read English, but only 84 to 86 % in meetings, "
             "less when people talk at once.",
-            "The safest mask runs from the word before to the word after, with `pad_s` at 0.3 or more; it hides those "
-            "words too. You make these spans yourself, with `TextSpans.over`. Take the words that come before and "
-            "after in time, whoever speaks them. The first and last word of a recording have no such neighbor, and no "
-            "span reaches past them: redact them in a second run on the output, with a `pad_s` that reaches the "
-            "recording's start or end. With `mms` this covers every word measured in read English and 94 to 99.7 % "
-            "in meetings, so listen to the result before you share it.",
+            "With `expand_to_neighbors`, a mask runs from the end of the word before to the start of the word after, "
+            "in time and whoever speaks, widened by `pad_s`. The first and the last word are masked to the start and "
+            "the end of the recording. Use it when a part of a name must not stay audible.",
+            "It also masks the silence beside a word, however long, and speech there that has no word times. A "
+            "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",
         ),
         backends={"numpy": "The only backend: no model."},

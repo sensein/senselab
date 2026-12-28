@@ -666,6 +666,9 @@ PIPELINES: dict[str, PipelineAbout] = {
             "when all recordings are in one language you know.",
             "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
             "would not be masked. No setting accepts it: shorten the audio.",
+            "Words are masked at their own times, widened by `pad_s`, so a part of a name can stay audible. To mask "
+            "from the word before to the word after, give the pipeline's `audio`, `spans` and `transcript` to "
+            "`audio.redact` with `expand_to_neighbors`.",
         ),
     ),
     "localize_events": PipelineAbout(
