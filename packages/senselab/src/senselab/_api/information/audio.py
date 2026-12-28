@@ -397,15 +397,21 @@ ABOUT: dict[str, About] = {
             "It removes only what the spans name, at the precision of the transcript's word times; align the "
             "transcript first for word-precise masks.",
             "The times of an aligned word can miss its first and last sounds, which then stay audible unless `pad_s` "
-            "covers them. With `mms`, 0.3 covers 99.6 % of words of read English, but only 84 to 86 % in meetings, "
-            "less when people talk at once.",
+            "covers them. With `mms`, 0.3 covers 99.7 % of words of read English to within 5 ms, but only 85 to 86 % "
+            "in meetings, and 79 to 85 % when people talk at once.",
             "With `expand_to_neighbors`, a mask runs from the end of the word before to the start of the word after, "
             "in time and whoever speaks, widened by `pad_s`. The first and the last word are masked to the start and "
-            "the end of the recording. Use it when a part of a name must not stay audible, with `pad_s` at 0.3: with "
-            "word times of `mms`, a part of a word then stayed outside the mask for none of 9,467 words of read "
-            "English and for 0.6 to 2.1 % in meetings, against 0.3 % and 14 to 15 % without it. When people talked at "
-            "once it was up to 9 %, so listen to the result before you share it. A transcript with the words of "
-            "several people was not measured.",
+            "the end of the recording. It leaves less of a name audible than `pad_s` alone, but it is no guarantee. "
+            "With word times of `mms` and `pad_s` at 0.3, more than 5 ms of a word stayed outside the mask for none of "
+            "9,467 words of read English. In meetings it was 0.6 % of words at a headset and 2.1 % at a table "
+            "microphone, and when people talked at once 0.7 and 9.2 %.",
+            "Where the time of the word or of one near it is wrong, a whole word can stay audible: at the table "
+            "microphone, when people talked at once, 82 of 2,252 words were wholly outside the mask, the longest of "
+            "3.5 s. Listen to the result before you share it. A transcript with the words of several people was not "
+            "measured.",
+            "For more safety, let the span take in the words before and after too, with `expand_to_neighbors` on. In "
+            "the same meetings this left 0 and 0.4 %, and when people talked at once 0.1 and 3.6 %; it hides those "
+            "words too.",
             "It also masks the silence beside a word, however long, and speech there that has no word times. A "
             "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",
