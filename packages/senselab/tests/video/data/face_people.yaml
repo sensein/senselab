@@ -1,0 +1,156 @@
+# Pictures of ten people, for the comparison of the vectors of `video.face_embeddings` (face_people_test.py).
+# How they were chosen: config-derivations.md, the section of this file. The choice is fixed: nothing is
+# added, dropped or replaced after a number is seen. A person has a label here and no name.
+
+source: NASA
+terms:
+  address: https://www.nasa.gov/nasa-brand-center/images-and-media/
+  read: 2026-12-27
+  words: >-
+    NASA content – images, audio, video, and media files used in the rendition of 3-dimensional models, such as texture
+    maps and polygon data in any format – generally are not subject to copyright in the United States. You may use this
+    material for educational or informational purposes, including photo collections, textbooks, public exhibits, computer
+    graphical simulations and Internet Web pages. … NASA should be acknowledged as the source of the material. … If a
+    NASA image, audio, video or media includes an identifiable person, using the media for commercial purposes may
+    infringe that person’s right of privacy or publicity, and permission should be obtained from the person.
+
+# Pairs of people chosen as alike.
+alike: [[p01, p02], [p04, p05], [p06, p07], [p08, p09]]
+
+# `year` is the picture's. `dated` is there where NASA's caption and its library give two dates: the caption's is taken.
+people:
+  p01:
+  - id: s97-10246
+    url: https://images-assets.nasa.gov/image/s97-10246/s97-10246~orig.jpg
+    sha256: 9c0f9100cee4fab5ec01e5fee7669037c45f8554cf3aa29f1f4797c703e2bd97
+    year: 1997
+  - id: jsc2008e005286
+    url: https://images-assets.nasa.gov/image/jsc2008e005286/jsc2008e005286~orig.jpg
+    sha256: f81b49c80e40219146416b32ddfb8a03118d9df38c7eb4274f51830ba76ccecc
+    year: 2008
+    dated: 2008 in the caption, 2007-02-16 in the library
+  - id: NHQ202009160005
+    url: https://images-assets.nasa.gov/image/NHQ202009160005/NHQ202009160005~orig.jpg
+    sha256: 5bb5cf18f80d3c960e9b1612e06dbc121462e6f9c0e5eb4ed285a0c65fab6dcc
+    year: 2020
+  p02:
+  - id: JSC2003-00590
+    url: https://images-assets.nasa.gov/image/JSC2003-00590/JSC2003-00590~orig.jpg
+    sha256: 58441561fb5c42d77ba49006936704d37355625adcdf831c4f7459f87f68bbbc
+    year: 2003
+  - id: JSC2003-00678
+    url: https://images-assets.nasa.gov/image/JSC2003-00678/JSC2003-00678~orig.jpg
+    sha256: 6fb6a1b2ff26cf8cf91d00df7ffd5a75a4d455716349db268d93eb3ef68016f8
+    year: 2003
+    dated: January 2003 in the caption, 2003-10-16 in the library
+  - id: KSC-06pd2636
+    url: https://images-assets.nasa.gov/image/KSC-06pd2636/KSC-06pd2636~orig.jpg
+    sha256: d1a0739a0d540ac559d0c8d03b9f5f595bdf1a68d8d1bb671920bdc5c5b629c3
+    year: 2006
+  p03:
+  - id: jsc2017e067121
+    url: https://images-assets.nasa.gov/image/jsc2017e067121/jsc2017e067121~orig.jpg
+    sha256: a5c0d2d24a2838277af25f38d110e951ad927b5eb1d4190ee54091acf9ac8e74
+    year: 2017
+  - id: NHQ202009150003
+    url: https://images-assets.nasa.gov/image/NHQ202009150003/NHQ202009150003~orig.jpg
+    sha256: 6d9b4b61cd7b253e7d0e20601a975fdc2f75a2629960042226966e7221434668
+    year: 2020
+  - id: jsc2021e037768_alt
+    url: https://images-assets.nasa.gov/image/jsc2021e037768_alt/jsc2021e037768_alt~orig.jpg
+    sha256: 7a7536821783691d1c7b58f5ee7cb601abbeaaa2f4703e755a15c5dbb4271b78
+    year: 2021
+  - id: jsc2026e035015_alt
+    url: https://images-assets.nasa.gov/image/jsc2026e035015_alt/jsc2026e035015_alt~orig.jpg
+    sha256: 35b78b9571f420c80d0b33bd3d2ee2f3b4f5de47e8f4beb82ed743b56351a27e
+    year: 2025
+    dated: 2025-10-20 in the caption, 2026-04-24 in the library
+  p04:
+  - id: S86-37233
+    url: https://images-assets.nasa.gov/image/S86-37233/S86-37233~orig.jpg
+    sha256: 876562af6b170efa812b7a50785aa5c89fcb209b27f46bc0635559edc2c505bd
+    year: 1986
+  - id: S91-49083
+    url: https://images-assets.nasa.gov/image/S91-49083/S91-49083~orig.jpg
+    sha256: 82726cfdb5dbf4a54adc319718cbe3b439065bd6e994252eba59bf5a0b7c64fb
+    year: 1991
+  - id: 200907290001HQ
+    url: https://images-assets.nasa.gov/image/200907290001HQ/200907290001HQ~large.jpg
+    sha256: 8d0ae2d383153141e149a1f366f63ba2e17808035a331e1145ee79870757c20e
+    year: 2009
+  p05:
+  - id: s78-35290
+    url: https://images-assets.nasa.gov/image/s78-35290/s78-35290~orig.jpg
+    sha256: ec6e79d0f176c77e5834604579c9df1ba6d9dd3d0b86faa172ae167e617e883d
+    year: 1978
+    dated: 1978-01-31 in the caption, 1978-09-20 in the library
+  - id: S92-48766
+    url: https://images-assets.nasa.gov/image/S92-48766/S92-48766~orig.jpg
+    sha256: 682c1ce1f1637791d0a9d4c235234d8b06c6e79476f172697845d69f150b5725
+    year: 1992
+  p06:
+  - id: jsc2018e095073_alt
+    url: https://images-assets.nasa.gov/image/jsc2018e095073_alt/jsc2018e095073_alt~orig.jpg
+    sha256: c9d1054dd50010477099b093e73aaff95759ab19099c143f5c18cb0b298ae96a
+    year: 2018
+  - id: iss059e087869
+    url: https://images-assets.nasa.gov/image/iss059e087869/iss059e087869~orig.jpg
+    sha256: 3c5ba87c1aa7d115571172d1794af664007da9c11ba5b9aa07375c6f3600fa1a
+    year: 2019
+    dated: 2019-06-03 in the caption, 2019-06-02 in the library
+  - id: NHQ202009160004
+    url: https://images-assets.nasa.gov/image/NHQ202009160004/NHQ202009160004~orig.jpg
+    sha256: 7383e388fcb5f36b539ddb8c9daa91f4792f74c4fd776c99050ca84bb141d377
+    year: 2020
+  p07:
+  - id: jsc2010e008396
+    url: https://images-assets.nasa.gov/image/jsc2010e008396/jsc2010e008396~orig.jpg
+    sha256: ff5f7fc59596ef01564a58a011f258ceef34f737a75b09a789e4299c19e012aa
+    year: 2009
+  - id: NHQ201704270004
+    url: https://images-assets.nasa.gov/image/NHQ201704270004/NHQ201704270004~large.jpg
+    sha256: 9927a27a7e1984261d71f66f8edf824d2880f9cca575680d08bdc7bac4827fea
+    year: 2017
+  - id: iss064e013899
+    url: https://images-assets.nasa.gov/image/iss064e013899/iss064e013899~orig.jpg
+    sha256: 45ef3ca4bc262d5173bddf24a4e24ccab27a4f2df4e880971aff45a64b2375c4
+    year: 2020
+  p08:
+  - id: KSC-2009-3525
+    url: https://images-assets.nasa.gov/image/KSC-2009-3525/KSC-2009-3525~orig.jpg
+    sha256: fd1b020d8dea4134b8cfe52f124c46622a8b9f62141245ddc8580a25ca042e47
+    year: 2009
+  - id: jsc2020e002539_alt
+    url: https://images-assets.nasa.gov/image/jsc2020e002539_alt/jsc2020e002539_alt~orig.jpg
+    sha256: b41645b9b908f7e48a5831389ebbfa0a21d7776436e4545fd08460bbff71463b
+    year: 2020
+  - id: iss063e087971
+    url: https://images-assets.nasa.gov/image/iss063e087971/iss063e087971~orig.jpg
+    sha256: 83cc62fe38e0dfca3321933355f1fceedfec3573243bbda3ab2eb2d1cc057237
+    year: 2020
+  p09:
+  - id: JSC2004e07440
+    url: https://images-assets.nasa.gov/image/JSC2004e07440/JSC2004e07440~orig.jpg
+    sha256: 547abe6c69966c05d043f038b9725e55dd5bf451f4a6eacc0631ff7721a498e9
+    year: 2004
+  - id: jsc2011e028490
+    url: https://images-assets.nasa.gov/image/jsc2011e028490/jsc2011e028490~orig.jpg
+    sha256: f0160f37178fd6b93c0fe5429b734cd62afcc1fb134d7a22618cc25b0adbbd2b
+    year: 2011
+  - id: iss073e0606547
+    url: https://images-assets.nasa.gov/image/iss073e0606547/iss073e0606547~orig.jpg
+    sha256: 3d3c666bffc02bbb09287372bfb8052a2b3ad86680d79200f2c93867a1551340
+    year: 2025
+  p10:
+  - id: jsc2017e067117
+    url: https://images-assets.nasa.gov/image/jsc2017e067117/jsc2017e067117~orig.jpg
+    sha256: 08f7dac4dcba2ea4030f0ec634b338fed92f45a6f1a7de426fdd0ffb57ee8aee
+    year: 2017
+  - id: jsc2024e052605_alt
+    url: https://images-assets.nasa.gov/image/jsc2024e052605_alt/jsc2024e052605_alt~orig.jpg
+    sha256: 4807d6ff31c34867ab51319a7787ba6f616edd7e7d1d10921716d856715bcc9f
+    year: 2024
+  - id: iss073e1049692
+    url: https://images-assets.nasa.gov/image/iss073e1049692/iss073e1049692~orig.jpg
+    sha256: 586aed1d1fab81218c4b182f7a2c70649947e3ba01f77b058e48b3fc360afb20
+    year: 2025

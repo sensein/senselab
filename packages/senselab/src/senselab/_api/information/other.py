@@ -544,7 +544,8 @@ ABOUT: dict[str, About] = {
             ),
             "embeddings": Output(
                 measures="A vector for each row of `faces`, in the same order, made to tell people apart: those of one "
-                "person's face should be more alike than those of two. Whether they are was not tested here.",
+                "person's face should be more alike than those of two. On photographs of ten adults they were, with "
+                "some overlap.",
                 units="128 numbers of length 1, without a unit; compare two by their cosine.",
                 resolution="The rows of `faces`. A row without a face (`no-face`), with one too small to be read "
                 "(`too-small`), or for which the model gave no usable numbers (`invalid-vector`) has none.",
@@ -554,8 +555,17 @@ ABOUT: dict[str, About] = {
         "in view. The task compares nobody itself: `signal.group_embeddings` does.",
         limits=(
             "The vectors identify people, also ones who did not agree to it. Keep and share them as you do the video.",
-            "How often two people are taken for one, or one for two, was not tested here, on adults or on children. "
-            "Relatives look alike: they can end in one group, and nothing says so.",
+            "Nothing was measured on children, whose faces change quickly, or on relatives, who look alike: they can "
+            "end in one group, and nothing says so.",
+            "People were compared on 30 photographs of ten adults only, mostly posed and well lit. The median cosine "
+            "was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people. The "
+            "two overlap: 0.23 to 0.86 for one person, -0.16 to 0.36 for different people. In the two lowest "
+            "pairs of one person, 0.23 and 0.24, one box was a helmet, taken as the largest face. This does not say "
+            "how often two people are taken for one, or one for two, and gives no value to use as a limit or as a "
+            "`band`.",
+            "The ten people were chosen to differ, and to include pairs alike by sex, age and appearance, but so few "
+            "show no difference between groups. The pictures were photographs, not frames of a moving, compressed "
+            "video, and of people in public life, whom the model may have seen in its training.",
             "Every face found is embedded, whatever its size and turn. Vectors of small, cut, turned or blurred faces "
             "can look like another person's. One portrait against itself at 160 pixels high had a cosine of 0.94 at 80 "
             "pixels, 0.78 at 40 and 0.62 at 30, and of 0.57 to 0.65 with half of the face cut off: an example, not a "
@@ -568,6 +578,9 @@ ABOUT: dict[str, About] = {
             "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
             "`face_height_px` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
             "A face on a poster, a screen or a photograph in the room is a face.",
+            'With `face="largest"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30 '
+            "photographs a box was found that is no face, and in 1 of them it was the largest. With several people in "
+            "view, or to follow a person, use `all` and look at `face_score`.",
             "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
             "go by the longer side, so theirs can be another face.",
             "The cards of both models point to training data with non-commercial terms, so both are refused until you "
