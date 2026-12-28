@@ -215,6 +215,16 @@ def test_a_malformed_section_is_refused(section: Any, match: str) -> None:  # no
 
 
 @pytest.mark.logic
+def test_an_aligner_that_writes_other_words_than_the_recognizers_is_refused_before_the_run() -> None:
+    """A name would not be found in the phones; the message names the aligner and what to choose instead."""
+    with pytest.raises(PipelineError) as refused:
+        speech_pii.build(_config(align_model="drivendata/pasketti-phonetic"))
+    message = str(refused.value)
+    assert "drivendata/pasketti-phonetic writes the words it hears" in message
+    assert speech_pii.packaged_settings()["align_model"] in message and "facebook/mms-1b-all" in message
+
+
+@pytest.mark.logic
 def test_no_config_and_another_profile_kind_are_refused_and_the_listing_is_built_from_the_example() -> None:
     """The margin and fill have no default, so a build without a run config is refused; `EXAMPLE` builds the listing."""
     for config in (None, load_profile("execution", "laptop")):
