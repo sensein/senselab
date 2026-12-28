@@ -2,6 +2,7 @@
 
 import dataclasses
 import inspect
+import logging
 import re
 import subprocess
 from collections.abc import Callable, Iterator
@@ -25,7 +26,7 @@ from senselab_core.kernel.graph import Graph, task_nodes
 from senselab_core.kernel.identity import ModelRef, ReusePolicy
 from senselab_core.kernel.license import License
 from senselab_core.kernel.plan import plan_hash, slice_identity
-from senselab_core.runtime import planner
+from senselab_core.runtime import placement, planner
 from senselab_core.runtime.calibration import (
     Estimate,
     EstimateSource,
@@ -153,11 +154,12 @@ TAIL = SCORE.model_copy(update={"name": "planner_test.tail", "outputs": {"tail":
 SPLIT = SCORE.model_copy(update={"name": "planner_test.split", "outputs": {"items": "list[json]"}})
 GPU_ONLY = SCORE.model_copy(update={"name": "planner_test.gpu", "outputs": {"on_gpu": "json"}})
 ROOMY = SCORE.model_copy(update={"name": "planner_test.roomy", "outputs": {"roomy": "json"}})
+BIG = SCORE.model_copy(update={"name": "planner_test.big", "outputs": {"big": "json"}})
 ISOLATED = SCORE.model_copy(update={"name": "planner_test.isolated", "outputs": {"boxed": "json"}})
 CAPPED = SCORE.model_copy(update={"name": "planner_test.capped", "outputs": {"capped": "json"}})
 
 REGISTRY = Registry()
-for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED, BOUNDED, ROOMY):
+for _task in (SCORE, READS, PAIR, TAIL, GPU_ONLY, ISOLATED, SPLIT, CAPPED, BOUNDED, ROOMY, BIG):
     REGISTRY.add_task(_task)
 REGISTRY.add_backend(_backend("alpha", SCORE).model_copy(update={"params": _Gain}))
 REGISTRY.add_backend(_backend("beta", SCORE).model_copy(update={"params": _Beam}))
@@ -168,6 +170,7 @@ REGISTRY.add_backend(_backend("cuda-only", GPU_ONLY, devices=("cuda",)))
 REGISTRY.add_backend(
     _backend("roomy", ROOMY, devices=("cuda",)).model_copy(update={"params": _Roomy, "device_memory_bytes": 2**37})
 )
+REGISTRY.add_backend(_backend("big", BIG, devices=("cuda", "cpu")).model_copy(update={"device_memory_bytes": 2**37}))
 REGISTRY.add_backend(_backend("boxed", ISOLATED, env=Env.isolated("boxed")))
 REGISTRY.add_backend(_backend("capped", CAPPED).model_copy(update={"supports": {"w": (1,)}}))
 
@@ -605,6 +608,49 @@ def test_a_calls_backend_params_reach_its_placement_and_decide_it() -> None:
         _plan(_call(ROOMY), _records("x"), hardware=GPU)
     placed = _plan(_call(ROOMY, backend_params={"roomy": {"small": True}}), _records("x"), hardware=GPU)
     assert dict(placed.placement.nodes[CALL_NODE].backend_params) == {"small": True}
+
+
+@pytest.mark.logic
+def test_calls_in_a_loop_say_a_cpu_fallback_once(caplog: pytest.LogCaptureFixture) -> None:
+    """A step on the CPU for want of card memory is said with both figures, once per process and card."""
+    placement._SAID.clear()
+    smaller = dataclasses.replace(GPU, gpus=tuple(dataclasses.replace(g, memory_bytes=2**34) for g in GPU.gpus))
+    with caplog.at_level(logging.WARNING, logger="senselab"):
+        for hardware in (GPU, GPU, GPU, smaller):
+            placed = _plan(_call(BIG), _records("x"), hardware=hardware)
+            assert placed.placement.nodes[CALL_NODE].device == "cpu"
+    said = [r.getMessage() for r in caplog.records if "too little device memory" in r.getMessage()]
+    assert len(said) == 2
+    for field in ("'planner_test.big'", "'big'", "137.4 GB", "68.7 GB", "may be very slow"):
+        assert field in said[0], field
+    assert "17.2 GB" in said[1]
+
+
+@pytest.mark.logic
+def test_two_steps_on_the_cpu_for_want_of_device_memory_warn_once(caplog: pytest.LogCaptureFixture) -> None:
+    """Two steps passed over for memory give one warning naming each once, not one per step."""
+    placement._SAID.clear()
+    graph = Graph.model_validate(
+        {
+            "inputs": {"text": "list[json]"},
+            "nodes": [
+                {"id": "a", "task": BIG.name, "task_version": "1"},
+                {"id": "b", "task": BIG.name, "task_version": "1"},
+            ],
+            "edges": [
+                {"source": "input.text", "target": "a.text", "kind": "map"},
+                {"source": "a.big", "target": "b.text", "kind": "plain"},
+            ],
+            "outputs": {"big": "b.big"},
+        }
+    )
+    with caplog.at_level(logging.WARNING, logger="senselab"):
+        placed = _plan(graph, _records("x"), hardware=GPU)
+    assert {p.device for p in placed.placement.nodes.values()} == {"cpu"}
+    said = [r.getMessage() for r in caplog.records if "too little device memory" in r.getMessage()]
+    assert len(said) == 1
+    for field in ("node 'a'", "node 'b'", "137.4 GB", "68.7 GB"):
+        assert field in said[0], field
 
 
 @pytest.mark.logic

@@ -213,6 +213,10 @@ class Embeddings:
     choice of `layers` and `pool` is one `LayerEmbeddings`, a stack of layers by frames, and `embedding` is `Absent`.
     A backend that does not give a choice refuses it at plan time. `layers="all"` runs the model with every hidden
     layer held, so its items are limited in length (a content fault names the limit).
+
+    With the default model, the result's provenance has the count `shorter_than_training` under `senselab:validation`:
+    1 for audio shorter than the 3.0 s pieces the model was trained on, else 0. A vector of a shorter piece may tell
+    speakers apart less well; how much less was not measured here.
     """
 
     inputs = {"audio": Audio}

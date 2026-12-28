@@ -7,6 +7,7 @@ import hashlib
 import itertools
 import json
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from fractions import Fraction
 from typing import Any
 
@@ -40,8 +41,8 @@ class Indices:
         return self.line
 
     def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray) -> numpy.ndarray:  # noqa: ARG002
-        """Return the indices asked."""
-        return numpy.asarray(indices, dtype=numpy.int64)
+        """Return the indices asked, each as a frame of one pixel."""
+        return numpy.asarray(indices, dtype=numpy.int64).reshape(-1, 1, 1)
 
 
 class Recorder(worker.StubEngine):
@@ -53,8 +54,8 @@ class Recorder(worker.StubEngine):
         self.windows: list[worker.Window] = []
 
     def answer(self, window: worker.Window) -> str:
-        """Keep `window`; return the reply."""
-        self.windows.append(window)
+        """Keep `window`, its frames as their indices; return the reply."""
+        self.windows.append(replace(window, frames=window.frames.ravel()))
         if len(window.frames) > self.limit:
             raise Refused(f"{len(window.frames)} frames")
         return self.reply

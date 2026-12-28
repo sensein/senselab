@@ -9,9 +9,9 @@
         "senselab.audio.tasks.classify.yamnet_backend": "f6d49761d2501393bc68f4b7804261135d28c5facfe493300d2f173d9a00f8ba",
         "senselab.audio.tasks.embedding_centring.centre": "8c3635afd2835132316364abc475a5b475dde6e40430f5e21a5bab1fcd1026de",
         "senselab.audio.tasks.embedding_centring.mean": "3c51a5b351d9d45943d0c355c8bbd386127c48f287562a48f985ac752510ca80",
-        "senselab.audio.tasks.embeddings.common": "cfc21863d2ad2abfa54061d3b383f94a98152c9b1349cc625ad8f0c8f29dc8fd",
+        "senselab.audio.tasks.embeddings.common": "0daaa9900980a7c5c47acd073ca19266d045b901334bcb10c4bc6dbb17a7ca26",
         "senselab.audio.tasks.embeddings.memory": "8bc47e23a5b35bf1092163c1b4e067d9fd49f6bdb064d2ba99eefdfb679e7090",
-        "senselab.audio.tasks.embeddings.speechbrain": "a40b4749c87803ab9006ba7fec99212fa985a5534b7065ad0d3f2128f03b7444",
+        "senselab.audio.tasks.embeddings.speechbrain": "bcead0ae76953cde3b1b6b29a4492b544c8c1e7ff7648ca6661d2d50294dadd4",
         "senselab.audio.tasks.embeddings.speechbrain_backend": "89fd31b8722ae93a0d6ebf118a320fe28b7fc8db0f364f7fac359dc73d67472b",
         "senselab.audio.tasks.embeddings.transformers": "8daf529d2a16e1394622f1fd023a3a98360fbe57763b8190c623dd29faab19e1",
         "senselab.audio.tasks.embeddings.transformers_backend": "67ef5375585d2e1454db6080dc831cd890bbf6520bf8bbcbc2b162499068db7e",
@@ -183,7 +183,7 @@
         "senselab.video.tasks.localize_events.glimmer": "f5521474350ce8523a57f31e555ae9de72a02657c9bb851ff27bc1846f3acf4f",
         "senselab.video.tasks.localize_events.glimmer_backend": "04076fe80baed447e3eeed08b7e2bd0da671a612d6b0d972f134d204f1d19f96",
         "senselab.video.tasks.localize_events.reply": "8aa88d7202543ec579c1f52502bf873f18dfe58156258143281a1be15fda4c11",
-        "senselab.video.tasks.localize_events.vllm": "64b27b498c40d97dac41e9acb8daf4405cc1999df34446997a1e874cf0662008",
+        "senselab.video.tasks.localize_events.vllm": "e8fed36dc69e31e3896d22f1209de06110d6649ddd0f2e683fbad69e98f7ada1",
         "senselab.video.tasks.localize_events.vllm_backend": "d9c5791dd7eefe24c17b76daf1e47f84bc2a9b7bcbbe41f03d5c6bd9fd0757e7",
         "senselab.video.tasks.packaged": "3836a8caf4847272028aa7c3e6ab74ff0e06ea43f8b57d9a2596b488bea69fdd",
         "senselab.video.tasks.rate": "181b2042dabf2259f9731b27073dddb0ec335da7bee9e247adf906ecfb24787b",
@@ -296,7 +296,7 @@
         "senselab_core.runtime.licenses": "6435354d5533d5ae5cb68be0939db6677a1dc2cb40a6c321d4d9ee34a9e8b965",
         "senselab_core.runtime.locks": "b9707975683317de3ff06d90c0c566fa97d629e32a50284d19e4bfdca1f467c7",
         "senselab_core.runtime.network": "6afda61e67fb69e78df05a3d13984f44efb1f19ebaf9058e074f104108ded901",
-        "senselab_core.runtime.profiles": "3ac4a9ba1d9d59cf4316ff9073ea5fe79518963e8a3dcfc610dda0b7c4d49be8",
+        "senselab_core.runtime.profiles": "6b81e74fdada2524fbdcc5c77fb7d605cb9e470b724be6fff44dbe42cd4c8095",
         "senselab_core.runtime.provenance": "eb01e405a5177e9d33a8f7283453c7b8c2548fb8cbd3edccd9284758e86d1b12",
         "senselab_core.runtime.retry": "c6f5fd98623e5659b569ebf0d7d0e5e598c4e05eee765d877d40fdb4d70c70c7",
         "senselab_core.runtime.stamping": "edccc36b608e01db38e0833d2fe627b1425f9bba8629f1d36609781f4acf9f3d",
@@ -646,7 +646,7 @@
             ]
         },
         "audio.embeddings/speechbrain": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab.audio.tasks.embeddings.common",
                 "senselab.audio.tasks.embeddings.speechbrain",
@@ -657,6 +657,7 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
@@ -680,6 +681,7 @@
                 "senselab_worker.container",
                 "senselab_worker.fake",
                 "senselab_worker.hashing",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
@@ -3442,7 +3444,7 @@
             ]
         },
         "video.localize_events/vllm": {
-            "version": "6",
+            "version": "7",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
