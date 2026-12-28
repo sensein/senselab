@@ -23,7 +23,7 @@ MODEL_ID = "google/gemma-4-31B-it-qat-w4a16-ct"
 STUB_CATEGORY = "ID"
 _DIGITS = re.compile(r"\d+")
 MAX_NEW_TOKENS = 2048
-"""Generation bound of every backend: the longest answer read; a longer one is cut and fails to parse."""
+"""Generation bound of every backend: the longest answer read; a longer one is cut off and faults."""
 
 TEXT_OPEN = "<text>\n"
 TEXT_CLOSE = "\n</text>"

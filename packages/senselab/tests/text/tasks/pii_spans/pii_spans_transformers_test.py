@@ -1,5 +1,8 @@
 """The `transformers` backend of `text.pii_spans`: prompt from the profile slice, parsed spans, faults, worker."""
 
+import sys
+from contextlib import nullcontext
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -57,6 +60,57 @@ def _spans(result: dict[str, Any]) -> TextSpans:
 def _answer(*spans: tuple[str, str, Any]) -> str:
     quoted = ", ".join(f'{{"quote": "{q}", "category": "{c}", "score": {s}}}' for q, c, s in spans)
     return f'Here you go:\n```json\n{{"spans": [{quoted}]}}\n```'
+
+
+class _Ids(list[int]):
+    """A row of token ids, with a `shape` and `tolist` for a slice, as a tensor row gives."""
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return (1, len(self))
+
+    def __getitem__(self, at: Any) -> Any:  # noqa: ANN401 - an index or a slice
+        out = super().__getitem__(at)
+        return _Ids(out) if isinstance(at, slice) else out
+
+    def tolist(self) -> list[int]:
+        return list(self)
+
+
+class _Inputs(dict[str, Any]):
+    """A tokenizer's output: `input_ids` of two prompt ids, and a `to` that keeps it."""
+
+    def to(self, _device: str) -> "_Inputs":
+        return self
+
+
+class _Tokenizer:
+    """A tokenizer that prompts with two ids and decodes every answer as the one span object."""
+
+    def apply_chat_template(self, *_args: object, **_kwargs: object) -> _Inputs:
+        return _Inputs(input_ids=_Ids([1, 2]))
+
+    def decode(self, _ids: Any, **_kwargs: Any) -> str:  # noqa: ANN401 - the decoded token ids
+        return _answer(("555", "CONTACT", 0.9))
+
+
+class _Model:
+    """A model whose next answer is the next queued list of new token ids, after two prompt ids."""
+
+    device = "cpu"
+
+    def __init__(self, answers: list[list[int]], ends: int | list[int]) -> None:
+        self.answers = [list(answer) for answer in answers]
+        self.generation_config = SimpleNamespace(eos_token_id=ends)
+
+    def generate(self, **_kwargs: object) -> list[_Ids]:
+        return [_Ids([1, 2, *self.answers.pop(0)])]
+
+
+def _generator(answers: list[list[int]], ends: int | list[int] = 99) -> worker.Generator:
+    generator = object.__new__(worker.Generator)
+    generator.tokenizer, generator.model = _Tokenizer(), _Model(answers, ends)
+    return generator
 
 
 @pytest.mark.logic
@@ -184,6 +238,35 @@ def test_faults_stay_with_their_item() -> None:
     faulted = _run(items, faults={"fail_items": ["a"], "oom_items": ["b"]})
     assert isinstance(faulted[0]["error"], ContentFault) and isinstance(faulted[1]["error"], ResourceFault)
     assert numpy.array_equal(_spans(faulted[2]).start, _spans(clean[2]).start)
+
+
+@pytest.mark.logic
+def test_a_cut_off_answer_faults_its_item_and_not_its_batch_mate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A complete span object cut off at the limit faults its item, naming the cut-off; the next item is accepted."""
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(inference_mode=nullcontext))
+    results = worker.handle(
+        engine.State(_generator([[1] * engine.MAX_NEW_TOKENS, [1, 99]])),
+        [_item("a", "Call me on 555-0100 today."), _item("b", "Dial 555 then 0100.")],
+        PARAMS,
+    )
+    assert isinstance(results[0]["error"], ContentFault)
+    assert "cut off" in str(results[0]["error"]) and str(engine.MAX_NEW_TOKENS) in str(results[0]["error"])
+    assert _spans(results[1]).label.tolist() == ["CONTACT"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("ends", [99, [98, 99]])
+def test_an_answer_at_the_limit_ending_with_an_end_token_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, ends: int | list[int]
+) -> None:
+    """An answer of exactly `MAX_NEW_TOKENS` tokens whose last one is an end token is complete, one id or a list."""
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(inference_mode=nullcontext))
+    [result] = worker.handle(
+        engine.State(_generator([[1] * (engine.MAX_NEW_TOKENS - 1) + [99]], ends)),
+        [_item("a", "Call me on 555-0100 today.")],
+        PARAMS,
+    )
+    assert _spans(result).label.tolist() == ["CONTACT"]
 
 
 @pytest.mark.logic

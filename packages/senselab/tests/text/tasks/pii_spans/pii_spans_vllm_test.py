@@ -22,6 +22,8 @@ from senselab.text.tasks.pii_spans import (
 from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.results import TextSpans
+from senselab_core.kernel.signals import PlainText
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, Result, TaskCall, use_packaged
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import EnvHandle
@@ -37,7 +39,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_core.testing.workers import RealWorkers
-from senselab_worker.faults import FaultClass
+from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault
 from senselab_worker.precision import PrecisionMismatch
 
 LOCK_RECORDS = packaged_lock_records("senselab")
@@ -250,6 +252,68 @@ def test_call_fails_the_item_when_the_answer_is_not_spans(
     with pytest.raises(CallFailed) as raised:
         _run(_call(), execution=_profile(tmp_path, "vllm"), store=tmp_path / "results")
     assert raised.value.failure.fault_class is FaultClass.CONTENT
+
+
+class _Reply:
+    """A server reply holding one choice, as `ServerModel.answer` reads it."""
+
+    def __init__(self, content: str, finish_reason: str | None) -> None:
+        self.body = {"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]}
+
+
+class _Server:
+    """A server whose next chat answer is the next queued reply."""
+
+    def __init__(self, replies: list[_Reply]) -> None:
+        self.replies = list(replies)
+
+    def chat(self, _messages: Any, *, sampling: Any) -> _Reply:  # noqa: ANN401 - the server's signature
+        return self.replies.pop(0)
+
+
+_PII_PARAMS: dict[str, Any] = {
+    "profile": {
+        "instruction": "Mark identifiers.",
+        "categories": [{"name": "CONTACT", "description": "contact details"}],
+        "families": [],
+    },
+    "family": None,
+    "backend_params": {},
+}
+
+
+def _pii_item(name: str, content: str) -> dict[str, Any]:
+    return {"id": name, "inputs": {"text": PlainText(content=content).model_dump()}}
+
+
+@pytest.mark.logic
+def test_a_cut_off_answer_faults_its_item_and_not_its_batch_mate() -> None:
+    """A complete span object cut off at the limit faults its item, naming the cut-off; the next item is accepted."""
+    server = _Server(
+        [
+            _Reply(ANSWER, "length"),
+            _Reply('{"spans": [{"quote": "555", "category": "CONTACT", "score": 0.8}]}', "stop"),
+        ]
+    )
+    results = worker.handle(
+        engine.State(worker.ServerModel(server)),
+        [_pii_item("a", TEXT), _pii_item("b", "Dial 555 then 0100.")],
+        _PII_PARAMS,
+    )
+    assert isinstance(results[0]["error"], ContentFault)
+    assert "cut off" in str(results[0]["error"]) and str(engine.MAX_NEW_TOKENS) in str(results[0]["error"])
+    out = from_wire_form(results[1]["outputs"]["spans"])
+    assert isinstance(out, TextSpans) and out.label.tolist() == ["CONTACT"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("reason", ["abort", None])
+def test_an_answer_the_server_gave_up_is_not_accepted(reason: str | None) -> None:
+    """A complete span object that did not end by itself is the server's fault, not an answer."""
+    [result] = worker.handle(
+        engine.State(worker.ServerModel(_Server([_Reply(ANSWER, reason)]))), [_pii_item("a", TEXT)], _PII_PARAMS
+    )
+    assert isinstance(result["error"], InfrastructureFault) and repr(reason) in str(result["error"])
 
 
 @pytest.mark.logic
