@@ -3,7 +3,7 @@
 import json
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import cast
 
@@ -68,6 +68,15 @@ def _resampled(records: Dataset, rate: int = 16000) -> ResultSet:
     results = sl.run(sl.signal.Resample(target_rate=rate), records)
     assert not results.failures
     assert check_provenance(_folder(results)).problems == ()
+    return results
+
+
+def _twice(records: Dataset) -> ResultSet:
+    pipeline = sl.Pipeline("twice")
+    first = pipeline.add(sl.signal.Resample(target_rate=8000), series=pipeline.input("x", "Audio"))
+    pipeline.output(series=pipeline.add(sl.signal.Resample(target_rate=16000), series=first.out.series).out.series)
+    results = sl.run(pipeline, records)
+    assert not results.failures
     return results
 
 
@@ -136,6 +145,24 @@ def test_two_origins_of_one_content_stay_apart(tmp_path: Path) -> None:
     assert _made(results).entries == _made(results, 1).entries
     for record, given in (("a", first), ("b", second)):
         assert f"entry {given.checksum.removeprefix('python-')[:12]}" in _said(results, record)
+
+
+@pytest.mark.parametrize("ran", [_resampled, _twice])
+def test_a_later_run_of_equal_sound_does_not_give_its_origin_to_an_earlier_one(
+    tmp_path: Path, ran: Callable[[Dataset], ResultSet]
+) -> None:
+    """The runs share a folder: a result asked for its lineage before the later run keeps it, else it is replaced."""
+    one, two = _sound(tmp_path, names=("a",)), _sound(tmp_path, stream=0, names=("a",))
+    origins = [f"entry {_names(_made(o), 'audio').checksum.removeprefix('python-')[:12]}" for o in (one, two)]
+    asked, late = ran(_stored(one, "audio")), ran(_stored(one, "audio"))
+    before = _said(asked)
+    assert origins[0] in before
+    assert "not recorded" not in before
+    second = ran(_stored(two, "audio"))
+    assert _folder(second) == _folder(asked)
+    assert origins[1] in _said(second)
+    assert _said(asked) == before
+    assert "not recorded: replaced" in _said(late)
 
 
 def test_every_hop_behind_a_stored_input_is_marked(tmp_path: Path) -> None:

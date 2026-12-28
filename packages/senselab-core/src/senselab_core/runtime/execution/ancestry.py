@@ -108,7 +108,8 @@ class UnrecordedNode:
 
     `not-in-store`: the entry does not exist. `damaged`: what is stored of it, or was moved to the store's quarantine,
     fails its checks. `replaced`: it records another output identity or lineage digest than the entry that read it
-    names, or its digest is not that of its reads. `job-unknown`: which of the asker's jobs gave it cannot be told.
+    names, or its digest is not that of its reads, or a later attempt of the run read something else.
+    `job-unknown`: which of the asker's jobs gave it cannot be told.
     """
 
     reason: Literal["not-in-store", "damaged", "replaced", "producer-unnamed", "job-unknown"]

@@ -28,6 +28,7 @@ from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM,
 from senselab_core.runtime.execution.portable import EXTERNAL_ATTRIBUTE, LINEAGE_ATTRIBUTE, StoredContexts
 from senselab_core.runtime.execution.records import ELEMENT_ATTRIBUTE
 from senselab_core.runtime.execution.results import JobReader, LeftOut, Pattern
+from senselab_core.runtime.execution.run import latest_attempt
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.provenance import ProvStore
 
@@ -105,13 +106,17 @@ class RunLineage:
         self.placed = placed
         self.jobs = jobs
         self.run_dir = run_dir
+        self.replaced: set[Job] = set()
         self.leaves = {n.id: n for n in placed.graph.nodes}
         loops = [n for n in placed.logical.graph.nodes if isinstance(n, LoopNode)]
         self.until = {n.id: f"{n.id}{PATH_SEPARATOR}{n.body.outputs[n.until]}" for n in loops}
 
     @functools.cached_property
     def recorded(self) -> Mapping[Job, Recorded]:
-        """What each job's latest activity records."""
+        """What each job's latest activity records.
+
+        `replaced` is then the jobs with activities that differ, of which the latest may be of a later attempt.
+        """
         found: dict[Job, tuple[datetime, Recorded]] = {}
         for activity in ProvStore.read(self.run_dir).activities():
             node = activity.node()
@@ -121,10 +126,15 @@ class RunLineage:
             element = cast("list[int]", kprov.literal_value(node[ELEMENT_ATTRIBUTE]))
             job = association["prov:hadRole"]["senselab:nodeId"], tuple(element)
             ended = cast(datetime, kprov.literal_value(node["prov:endedAtTime"]))
+            reads = READS_FORM.validate_python(kprov.literal_value(node[READS_ATTRIBUTE]))
+            held = Recorded(reads, str(kprov.literal_value(node[LINEAGE_ATTRIBUTE])), external_reads(node))
+            if job in found and found[job][1] != held:
+                self.replaced.add(job)
             if job not in found or found[job][0] <= ended:
-                reads = READS_FORM.validate_python(kprov.literal_value(node[READS_ATTRIBUTE]))
-                lineage = str(kprov.literal_value(node[LINEAGE_ATTRIBUTE]))
-                found[job] = ended, Recorded(reads, lineage, external_reads(node))
+                found[job] = ended, held
+        if self.replaced:
+            latest = latest_attempt(self.run_dir)
+            self.replaced &= {job for job, event in self.jobs.latest.items() if event.attempt != latest}
         return {job: held for job, (_, held) in found.items()}
 
     @functools.cached_property
@@ -150,6 +160,8 @@ class RunLineage:
         job = event.job.node, event.job.element
         if job not in self.recorded:
             raise LookupError(f"the run's provenance records no activity of {job[0]}{list(job[1])}")
+        if job in self.replaced:
+            return Lineage((UnrecordedNode("replaced", event.entry),))
         result = Stored(event.entry, event.output, self.recorded[job].lineage)
         return ancestry(contexts, result, RunStep(self, job))
 
@@ -264,8 +276,10 @@ class RunLineage:
             yield found
 
     def _step(self, job: Job, entry: EntryAddress) -> Giver:
-        """Return `job`, which gave `entry`, when the run's provenance records it."""
-        return RunStep(self, job) if job in self.recorded else UnrecordedNode("job-unknown", entry)
+        """Return `job`, which gave `entry`, when the run's provenance records it and no later attempt replaced it."""
+        if job not in self.recorded:
+            return UnrecordedNode("job-unknown", entry)
+        return UnrecordedNode("replaced", entry) if job in self.replaced else RunStep(self, job)
 
     def _inputs(self, job: Job, edge: LeafEdge) -> Iterator[tuple[str, str]]:
         """Yield each record's identity of the graph input `edge` reads for `job`, and what a user knows it by."""
