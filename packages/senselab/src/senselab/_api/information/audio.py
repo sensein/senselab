@@ -350,7 +350,11 @@ ABOUT: dict[str, About] = {
             "less when people talk at once.",
             "With `expand_to_neighbors`, a mask runs from the end of the word before to the start of the word after, "
             "in time and whoever speaks, widened by `pad_s`. The first and the last word are masked to the start and "
-            "the end of the recording. Use it when a part of a name must not stay audible.",
+            "the end of the recording. Use it when a part of a name must not stay audible, with `pad_s` at 0.3: with "
+            "word times of `mms`, a part of a word then stayed outside the mask for none of 9,467 words of read "
+            "English and for 0.6 to 2.1 % in meetings, against 0.3 % and 14 to 15 % without it. When people talked at "
+            "once it was up to 9 %, so listen to the result before you share it. A transcript with the words of "
+            "several people was not measured.",
             "It also masks the silence beside a word, however long, and speech there that has no word times. A "
             "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",

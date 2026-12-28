@@ -572,6 +572,12 @@ NEIGHBOR_CASES: dict[str, tuple[Any, str, int, tuple[int, int]]] = {
         0,
         (100, 600),
     ),
+    "words that touch, only the word": (
+        [("hello Alice today", (200, 500), [("hello", 200, 300), ("Alice", 300, 400), ("today", 400, 500)])],
+        "Alice",
+        0,
+        (300, 400),
+    ),
     "a long silence is masked, and widened by pad_s": (
         [("hello Alice today", (0, 1900), [("hello", 0, 100), ("Alice", 200, 300), ("today", 1800, 1900)])],
         "Alice",
@@ -812,7 +818,7 @@ def _spoken(draw: st.DrawFn) -> tuple[list[_Part], list[str], list[int]]:
     pad_ms=st.integers(0, 120),
     step_ms=st.sampled_from([0, 20]),
 )
-@settings(max_examples=150, deadline=None)
+@settings(max_examples=150)
 def test_expand_to_neighbors_masks_what_its_words_say_and_never_less_than_without_it(
     spoken: tuple[list[_Part], list[str], list[int]],
     reach: int,

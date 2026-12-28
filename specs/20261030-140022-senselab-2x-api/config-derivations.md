@@ -1300,7 +1300,19 @@ Share of words of which more than 5 ms stays outside the mask, on either side, w
 | AMI, headset, overlapping speech | 2,252 | 34.1 % | 20.6 % | 15.5 % | 10.7 % | 5.6 % | 2.3 % | 0.4 % |
 | AMI, table microphone, overlapping speech | 2,252 | 43.8 % | 29.4 % | 22.1 % | 15.5 % | 13.0 % | 7.4 % | 5.7 % |
 
-The last three columns mask from the start of the word before to the end of the word after, as a span over the three words does. The first and last word of a recording have no such neighbor on one side, and there only `pad_s` widens the mask: with 0.3 a part of the last word stays in 1.0 % of 480 recordings of LibriSpeech, and in 19.3, 16.9, 26.7 and 24.7 % of the 83, 83, 150 and 150 of AMI, in the order of the table. A span is over text and cannot reach the recording's edge; a second run on the output, with a `pad_s` as long as the way to the edge, can, and the last column has it. The page of `audio.redact` advises this. In AMI the reference makes these shares larger than they are, by an unknown part. Each transcript measured holds one speaker's words, so a neighbor in the text that another speaker says is not measured; it can start earlier than the word, and then the mask ends only `pad_s` after it, hence the advice to take the neighbors in time.
+The last three columns mask from the start of the word before to the end of the word after, as a span over the three words does. The first and last word of a recording have no such neighbor on one side, and there only `pad_s` widens the mask: with 0.3 a part of the last word stays in 1.0 % of 480 recordings of LibriSpeech, and in 19.3, 16.9, 26.7 and 24.7 % of the 83, 83, 150 and 150 of AMI, in the order of the table. A span is over text and cannot reach the recording's edge; a second run on the output, with a `pad_s` as long as the way to the edge, can, and the last column has it. In AMI the reference makes these shares larger than they are, by an unknown part. Each transcript measured holds one speaker's words, so a neighbor in the text that another speaker says is not measured; it can start earlier than the word, and then the mask ends only `pad_s` after it, hence the advice to take the neighbors in time.
+
+`expand_to_neighbors` of `audio.redact` masks from the end of the word before to the start of the word after, or to the recording's edge, and needs no second run. Measured on 2026-12-28 with the tool itself, on the same words and stored word times, each word masked alone. The share of words of which more than 5 ms stays outside the mask, with the 20 ms that the tool adds for the time step:
+
+| | words | `pad_s` 0.1 | 0.3 | with `expand_to_neighbors`, 0.1 | 0.3 | mask with 0.3, median and 95th percentile: without, with |
+|---|---|---|---|---|---|---|
+| LibriSpeech | 9,467 | 11.6 % | 0.3 % | 0.03 % | 0 | 0.78, 1.12 s; 1.04, 1.68 s |
+| AMI, headset | 1,437 | 28.4 % | 13.8 % | 1.3 % | 0.6 % | 0.76, 1.04 s; 1.00, 2.28 s |
+| AMI, table microphone | 1,437 | 29.8 % | 15.0 % | 3.9 % | 2.1 % | 0.76, 1.08 s; 1.00, 2.22 s |
+| AMI, headset, overlapping speech | 2,252 | 28.7 % | 14.9 % | 1.9 % | 0.7 % | 0.76, 1.04 s; 1.00, 2.23 s |
+| AMI, table microphone, overlapping speech | 2,252 | 37.6 % | 21.3 % | 14.2 % | 9.2 % | 0.76, 1.16 s; 1.00, 2.12 s |
+
+Without the 20 ms the shares for `pad_s` alone are those of the table before, and with `expand_to_neighbors` at 0.1 they are 0.04, 1.4, 4.0, 2.2 and 14.6 %. What stays is a neighbor whose own time is wrong. A neighbor with no duration or no letter does not end a mask, nor does a segment without words: its span is not known to start where speech starts. Transcripts that hold the words of several people were not measured.
 
 Gaps between words are too long by the early end and the late start: 180 ms at the median in LibriSpeech where the reference has a gap, 100 where it has none. Of 8,987 pairs of words, 622 have a gap of 0.2 s or more in the reference and 1,204 here.
 
