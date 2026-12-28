@@ -3327,10 +3327,10 @@ sent as 21 and 19 frames for 10 s of sound each. Now each frame sent is at its i
   Version 3 sent such a frame, one more than the item's sound has room for.
 
 **Version 6: a late first frame (#847).** The model takes the first frame and the first sample as one moment. When an item's first frame came later than
-its start, the sound ran ahead of the frames by that gap, and every reply time was early by it. Above one period of `fps`, the first window now starts at the first
+its start, the frames ran ahead of their sound by that gap, and an event seen was reported early by it; one heard was not. Above one period of `fps`, the first window now starts at the first
 frame, with sound and reply times cut and offset as for the second half of a split window; the sound before it is not sent. Up to one period, 0.5 s
 at the packaged 2 fps, the requests are those of version 5: it is the spacing of the frames, so an event is not placed more finely by them, and clips cut
-between two frames keep their stored results' requests. `first_frame_gap` records every gap. It concerns a whole video, or a clip span made by hand:
+between two frames keep the same requests. `first_frame_gap` records every gap. It concerns a whole video, or a clip span made by hand:
 `signal.crop` starts a clip's extent at its first frame, so the clips of the `localize_events` pipeline have no gap.
 
 The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
