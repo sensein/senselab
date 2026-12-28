@@ -140,6 +140,8 @@ Benchmark, re-runnable with one command (needs only the cached model and the rep
 uv run python specs/20261017-104000-video-scene-description/bench_vlm.py --long-side 896 672 --repeats 2
 ```
 
+The figures below are of the pictures of people that `tutorial_images/` held until 2026-12-28.
+
 It composes five 1920x1080 call frames from the public tutorial images (two-tile gallery, 2x2
 gallery with a camera-off tile, speaker view with a thumbnail, single full frame, 3x3 gallery with a
 camera-off tile), downsizes them to each `long_side`, and prints one JSON line per size.
