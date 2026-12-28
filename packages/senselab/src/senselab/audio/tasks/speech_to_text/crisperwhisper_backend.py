@@ -45,7 +45,7 @@ class CrisperWhisperParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="crisperwhisper",
-    version="4",
+    version="5",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     stack="crisperwhisper",

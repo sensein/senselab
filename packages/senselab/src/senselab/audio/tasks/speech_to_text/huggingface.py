@@ -21,7 +21,7 @@ from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import FakeFaults, injected, without_fault
-from senselab_worker.faults import FaultClass, InfrastructureFault, classify
+from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, classify
 from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
@@ -69,7 +69,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="9",
+    version="10",
     audio_channels=1,
     audio_rate=MODEL_RATE,
     stack="transformers",
@@ -184,6 +184,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
 
     Items that pass the checks run in one pipeline call, of the placed batch or of `batch_size` windows when given.
+    One that lost text at `max_new_tokens` is a content fault.
     If it raises a content or unclassified fault, each runs alone so a fault stays with its item; a resource-class
     fault propagates for the pool to split.
     """
@@ -244,6 +245,7 @@ def _transcribe(
         detections(state.pipe.model) as windows,
     ):
         outputs = state.pipe(inputs, **kwargs)
+    lost = _cut_off(state.pipe, blocks, counts, len(prepared))
     given = None if task.language is None else _code(task.language)
     detected = (
         [None] * len(prepared)
@@ -254,6 +256,10 @@ def _transcribe(
     decode = None if tokenizer is None else (lambda token: str(tokenizer.decode([token])))
     results: list[dict[str, Any]] = []
     for i, (p, out, found) in enumerate(zip(prepared, outputs, detected, strict=True)):
+        if lost[i]:
+            told = f"the transcript was cut off at {tuning.max_new_tokens} tokens"
+            results.append({"error": ContentFault(f"{told}; raise max_new_tokens or shorten the audio")})
+            continue
         read = transcript(
             out,
             task.timestamps,
@@ -326,6 +332,23 @@ def _detected(
         raise InfrastructureFault(f"{len(windows)} windows with a language for items of {list(counts)} windows")
     ends = list(itertools.accumulate(counts))
     return [heard(windows[end - count : end], least) for end, count in zip(ends, counts, strict=True)]
+
+
+def _cut_off(pipe: Any, blocks: Blocks, counts: Sequence[int], items: int) -> list[bool]:  # noqa: ANN401 - as above
+    """Return whether each item lost text at the token limit, from the `blocks` of all windows and `counts` of each.
+
+    Raises:
+        InfrastructureFault: the decodes recorded are not those of the windows, so none can be called complete.
+    """
+    if not callable(getattr(pipe.model, "generate", None)):
+        return [False] * items
+    if len(counts) != items or sum(counts) != len(blocks.cut_off):
+        raise InfrastructureFault(
+            f"{len(blocks.cut_off)} decodes recorded for items of {list(counts)} windows: "
+            "whether the transcripts are complete is not known"
+        )
+    flags = iter(blocks.cut_off)
+    return [any([next(flags) for _ in range(count)]) for count in counts]
 
 
 def _block(blocks: Blocks, count: int, index: int) -> dict[str, Any] | None:

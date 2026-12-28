@@ -17,13 +17,14 @@ import shutil
 import tempfile
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.precision import check_module, check_precision
 from senselab_worker.units import NS_PER_S
 
@@ -283,6 +284,7 @@ class Library:
 
         Raises:
             ValueError: the model does not know `language`; the library would decode without one.
+            ContentFault, InfrastructureFault: as `_check_complete`.
         """
         import soundfile  # noqa: PLC0415 - loads in the engine only
 
@@ -335,6 +337,7 @@ class Library:
         def decode(token: int) -> str:
             return str(engine.tokenizer.decode([token]))
 
+        _check_complete([w.ids for w in windows], engine.eot_id, max_new_tokens)
         captured = len(windows)
         chunks = getattr(result, "chunks", None) or []
         kept = [len(chunk.text.split()) for chunk in chunks]
@@ -351,8 +354,7 @@ class Library:
             blocks = [logprob_block(w.ids, w.token_logprob or [], special) for w in scored_windows]
             encode_reused = sum(w.reused for w in scored_windows)
         words = [(str(w.word or w.text), float(w.start), float(w.end)) for w in getattr(result, "words", None) or []]
-        confidences: list[float | None] = [None] * len(words)
-        mean = None
+        confidences, mean = cast("list[float | None]", [None] * len(words)), None
         if blocks:
             merged = merge_confidence_blocks(blocks)
             scored = [
@@ -373,6 +375,21 @@ class Library:
             time.perf_counter() - scoring + capture.scoring_s if confidence else 0.0,
             encode_reused if blocks else 0,
         )
+
+
+def _check_complete(windows: Sequence[Sequence[int]], end: int | None, limit: int) -> None:
+    """Refuse a transcript with a window of `limit` ids and no `end` among them.
+
+    The library does not go on from there: the next window starts at a fixed time.
+
+    Raises:
+        ContentFault: a window was cut off at `limit`.
+        InfrastructureFault: no window was recorded, so whether one was cut off is not known.
+    """
+    if not windows:
+        raise InfrastructureFault("no window was recorded: whether the transcript is complete is not known")
+    if any(len(ids) >= limit and end not in ids for ids in windows):
+        raise ContentFault(f"the transcript was cut off at {limit} tokens; raise max_new_tokens or shorten the audio")
 
 
 def _check_known(engine: Any, language: str) -> None:  # noqa: ANN401 - an engine of the library

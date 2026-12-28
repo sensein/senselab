@@ -1,9 +1,12 @@
 """`pipelines.speech_pii`: a video's soundtrack, transcribed, aligned, searched for PII and redacted."""
 
+import os
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
+import canned_cut_off_fixture
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
@@ -18,6 +21,7 @@ from senselab.signal.tasks import series
 from senselab.text.tasks.pii_spans import transformers as pii_worker
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import REGISTRY, TaskSpec
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
@@ -31,6 +35,7 @@ from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.synth_video import scratch_directory, synth_video
 from senselab_worker.units import NS_PER_S
+from silent_run_fixture import silent_recording
 from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
@@ -49,6 +54,12 @@ NOISE = 0.005
 """The amplitude of the background, under the stub aligner's voicing level of 0.01."""
 BURST_AT, BURST_S = 1, 1
 """Seconds into each third at which a burst of speech starts, and how long it lasts; the thirds are 4 s apart."""
+MODEL_STEPS = {
+    "audio.speech_to_text": "transformers",
+    "audio.align": "qwen-aligner",
+    "text.pii_spans": "transformers",
+}
+"""The backend whose own worker code and stub model do each step that runs a model."""
 PROTOCOL_PORTS = {"Text", "RegularSeries", "Sequenced", "Timed"}
 """The port types that are protocols: a concrete type satisfies one without being it."""
 
@@ -577,3 +588,29 @@ def test_a_video_with_no_audio_stream_gives_absent_outputs() -> None:
     assert modes and set(modes.values()) == {"propagate"}
     fed = {source.partition(".")[0] for source in graph.outputs.values()}
     assert fed <= {target.partition(".")[0] for target in modes}
+
+
+@pytest.mark.logic
+def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Of two videos, the one whose transcript lost its end fails at the recognizer and gives no audio."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+    canned: dict[str, dict[str, Any]] = {n.task: {} for n in _nodes().values()}
+    for task, name in MODEL_STEPS.items():
+        [real] = [b for b in REGISTRY.backends(task) if b.name == name]
+        kept = {k: getattr(real, k) for k in ("name", "stack", "models", "recorded_precision")}
+        canned[task] = {**kept, "precision": {"cpu": "bfloat16"}}
+    videos = {name: synth_video(tmp_path / f"{name}.avi", frames=n) for name, n in (("whole", 50), ("cut", 100))}
+    records = sl.Dataset.from_records([{"id": k, "inputs": {"video": str(v.source)}} for k, v in videos.items()])
+    built = speech_pii.build(_config())
+    with silent_recording(built, ("audio",), tmp_path, canned_cut_off_fixture.__name__, canned) as (pipeline, _):
+        results = sl.run(pipeline, records)
+        assert results.run is not None
+        ended = {(e.node, e.kind) for e in results.run.events() if e.kind in ("failed", "blocked")}
+    [(record, fault)] = results.failures
+    assert isinstance(record, Record) and record.id == "cut" and fault.fault == "content"
+    assert fault.message == "the transcript was cut off at 128 tokens; raise max_new_tokens or shorten the audio"
+    steps = {f"speech_pii/{step}" for step in ("align", "pii", "redact")}
+    assert ended == {("speech_pii/asr", "failed"), *((step, "blocked") for step in steps)}
+    audio = results.outputs("audio")
+    assert isinstance(audio["whole"], Mapping) and not isinstance(audio["cut"], Mapping)

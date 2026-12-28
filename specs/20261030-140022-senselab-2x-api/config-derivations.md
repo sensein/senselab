@@ -3997,6 +3997,50 @@ once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
 
+`loses_the_end`, `crisperwhisper._check_complete` (#918): a transcript that lost text at `max_new_tokens` is a content fault.
+Whether a stop at the limit loses text depends on what decodes the rest of the window:
+
+- Whisper in transformers, without timestamps: one decode per window, so no end token means a lost end. The end token is
+  read from the raw `sequences`; the plain output leaves it out.
+- Whisper in transformers, with segment or word timestamps: it decodes again from the last pair of adjacent timestamps and
+  loses nothing. Without such a pair, or with a single timestamp last, it takes the window as done and the rest is lost.
+- CrisperWhisper 2.0.1, both engines: the next window starts at a fixed time, so a window of `max_new_tokens` ids
+  without the end token lost its end. Ids below the limit with no end token are whole: the sampled decode of the
+  library's fallback leaves the end token out.
+
+Measured on 2026-12-28 on an H100 (jobs 34942529, 34947061 and 34952670), transformers 5.16.1, whose decoding with timestamps
+differs from the pinned 5.22.1 in form only: 30 YODAS2 recordings of 1.5 to 8 minutes, the first of its English, Hindi and
+Telugu parts (the speech in them is not always in that language), FLEURS test (60 English, 24 Hindi and 24 Telugu
+utterances, the language given) and three AMI recordings. Ten YODAS2 recordings with under ten words a window are left out.
+Whisper large-v3 turbo, tokens per decode at a limit of 444, and windows that lost their end at 128 and at 444:
+
+| Windows | none: median, largest that ended | lost at 128, 444 | word: median, largest that ended | lost at 128, 444 |
+|---|---|---|---|---|
+| FLEURS English, 60 | 25, 47 | 0, 0 | 27, 55 | 0, 0 |
+| FLEURS Hindi, 24 | 133, 220 | 13, 0 | 136, 222 | 9, 0 |
+| FLEURS Telugu, 24 | 230, 407 | 20, 2 | 244, 430 | 21, 4 |
+| YODAS2 English, 90 | 58, 128 | 0, 0 | 37, 134 | 3, 1 |
+| YODAS2 Hindi, 79 | 240, 425 | 59, 8 | 190, 428 | 55, 18 |
+| YODAS2 Telugu, 95 | 59, 291 | 20, 12 | 49, 405 | 17, 12 |
+| AMI, 169 | 31, 120 | 1, 1 | 20, 159 | 3, 2 |
+
+With segment timestamps the lost windows differ from those with words by two at most in each cell. The rule held: the recordings accepted at 128 have
+as many words as at 444 (6,340 and 6,340 without timestamps, 6,570 and 6,556 with segments, 5,166 and 5,179 with words, a run of
+one phrase counted once). Of 26 windows without timestamps that were cut off at 444, 22 repeat one phrase to the limit and
+four are speech, in Hindi and Telugu.
+
+CrisperWhisper 2.0 turbo at 256 and 380 tokens, the same recordings: 67 windows of 468 lost their end at 256 with `ct2` and 75 of
+478 with `transformers`. The recordings accepted at 256 have 7,617 words there and 7,604 at 380 with `ct2`, and 7,040 at both
+with `transformers`.
+
+The largest usable `max_new_tokens`: Whisper has 448 positions for the prompt and the new tokens. The prompt of `transformers`
+has 4 tokens without timestamps and 3 with, so 444. The prompt of `crisperwhisper` has 9 and grows with the words of the window
+before, to 157 in windows that were decoded; 380 failed on 9 recordings with `ct2` and 10 with `transformers`, 256 on 3 and 2.
+
+Time on four recordings, 20 minutes in all, that reach the limit, with `transformers` in batches of 16 windows, at 128 and at
+444: without timestamps 5 and 9 s,
+with segments 10 and 21 s, with words 20 and 48 s; the peak memory is 4.6 GiB, and 8.8 GiB with words at 444.
+
 ## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
 
 How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows

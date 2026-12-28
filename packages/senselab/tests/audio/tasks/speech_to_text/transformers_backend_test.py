@@ -8,11 +8,13 @@ from typing import Any
 
 import numpy
 import pytest
+from limited_whisper_fixture import END, Limited
 from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
     drop_encoder_attentions,
+    loses_the_end,
     merge_confidence_blocks,
     word_confidences,
 )
@@ -314,6 +316,100 @@ def test_a_lone_items_partial_blocks_are_not_merged_into_a_confidence() -> None:
     blocks = Blocks([{"tokens": [1], "token_logprob": [-1.0], "avg_logprob": -1.0}])
     blocks.missed = 1
     assert hf._block(blocks, 1, 0) is None
+
+
+FIRST = 50365
+"""The first timestamp of the multilingual Whisper models."""
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("tokens", "timed", "lost"),
+    [
+        ([1, 2, END], False, False),
+        ([1, 2, 3], False, True),
+        ([FIRST, 1, FIRST + 4, END], True, False),
+        ([FIRST, 1, FIRST + 4, FIRST + 4, 2], True, False),
+        ([FIRST, 1, FIRST + 4, FIRST + 4], True, False),
+        ([FIRST, 1, 2, 3], True, True),
+        ([FIRST, 1, FIRST + 4], True, True),
+        ([FIRST, 1, FIRST + 4, FIRST + 4, 2, FIRST + 6], True, True),
+    ],
+    ids=["ended", "stopped", "ended-timed", "goes-on", "goes-on-at-the-pair", "no-pair", "single", "pair-then-single"],
+)
+def test_a_decode_loses_its_end_unless_it_ended_or_whisper_goes_on(tokens: list[int], timed: bool, lost: bool) -> None:
+    """With no end token, only a decode with a pair of timestamps that is not followed by a single last one goes on."""
+    assert loses_the_end(tokens, {END}, FIRST if timed else None) is lost
+
+
+def _scripted(decodes: list[list[list[int]]]) -> tuple[Any, Any]:
+    """Return a real Whisper and a logits processor that make its `n`-th decode emit `decodes[n]`, one list per row."""
+    model = tiny_whisper("en")
+    model.generation_config.eos_token_id = model.generation_config.pad_token_id = END
+    torch = importlib.import_module("torch")
+    left = list(decodes)
+    starts: list[int] = []
+
+    def script(input_ids: Any, scores: Any) -> Any:  # noqa: ANN401 - tensors
+        if not starts or input_ids.shape[1] <= starts[0]:
+            starts[:] = [input_ids.shape[1]]
+            script.rows = left.pop(0)  # type: ignore[attr-defined]
+        step = input_ids.shape[1] - starts[0]
+        out = torch.full_like(scores, float("-inf"))
+        for i, row in enumerate(script.rows):  # type: ignore[attr-defined]
+            out[i, row[step] if step < len(row) else END] = 0.0
+        return out
+
+    return model, script
+
+
+@pytest.mark.env
+@pytest.mark.parametrize(
+    ("timestamps", "decodes", "lost"),
+    [
+        (False, [[[1, 2, 3, 4], [1, 2, END]]], [True, False]),
+        (False, [[[1, 2, 3, END]]], [False]),
+        (True, [[[FIRST, 1, FIRST + 3, FIRST + 3]], [[FIRST, 2, FIRST + 5, END]]], [False]),
+        (True, [[[FIRST, 1, FIRST + 8, END], [FIRST, 1, 2, 3]]], [False, True]),
+    ],
+    ids=["a-row-cut-off", "ends-at-the-limit", "goes-on", "a-timed-row-cut-off"],
+)
+def test_the_pinned_whisper_says_which_row_lost_its_end(
+    timestamps: bool, decodes: list[list[list[int]]], lost: list[bool]
+) -> None:
+    """At a limit of four tokens, on the library's own decode loop and output; every scripted decode is used."""
+    model, script = _scripted(decodes)
+    transformers, torch = importlib.import_module("transformers"), importlib.import_module("torch")
+    with torch.no_grad(), capture_token_confidence(SimpleNamespace(model=model)) as blocks:
+        out = model.generate(
+            torch.randn(len(lost), 80, 16),
+            max_new_tokens=4,
+            return_timestamps=timestamps,
+            logits_processor=transformers.LogitsProcessorList([script]),
+        )
+    assert blocks.cut_off == lost and len(blocks) == len(lost)
+    said = {t for decode in decodes for row in decode for t in row if t < END}
+    assert said <= set((out["sequences"] if isinstance(out, dict) else out).flatten().tolist())
+
+
+@pytest.mark.logic
+def test_a_transcript_that_lost_its_end_is_a_content_fault_and_the_others_are_kept() -> None:
+    """The fault names the limit and the parameter that raises it, for the one item of the batch it is about."""
+    items = [{"id": str(n), "inputs": {"audio": _audio(n)}} for n in (1600, 1700, 1600)]
+    params = {**PARAMS, "backend_params": {"max_new_tokens": 2}}
+    first, cut, last = hf.handle(hf.State(Limited(1650), 16000, WHISPER_FRAME_NS), items, params)
+    assert "outputs" in first and "outputs" in last
+    assert isinstance(cut["error"], ContentFault)
+    assert str(cut["error"]) == "the transcript was cut off at 2 tokens; raise max_new_tokens or shorten the audio"
+
+
+@pytest.mark.logic
+def test_a_model_that_generates_and_records_no_decode_is_not_taken_as_complete() -> None:
+    """Whether its transcript lost text is not known, so it is a fault and not a transcript."""
+    pipe = Limited(1650)
+    pipe.model.generate = lambda sizes: sizes
+    [out] = hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), [{"id": "a", "inputs": {"audio": _audio()}}], PARAMS)
+    assert isinstance(out["error"], InfrastructureFault) and "not known" in str(out["error"])
 
 
 @pytest.mark.logic
