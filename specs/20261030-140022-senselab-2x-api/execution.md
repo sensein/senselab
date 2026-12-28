@@ -156,7 +156,7 @@ computed jobs move through the `ProbeState` of `calibration-probe.md` §7.1.
 - **Lookup.** The estimate is `MeasureSource.get(unit)`. It is used as it is when its unit of input is `none`, or it
   measures a slope and every known length of the jobs lies in the lengths it measured; otherwise `Probe.plan` plans
   over the held jobs against the roots' pooled observations and regime records, so only the strata they do not cover
-  are probed, and `bucket_edges` come from the backend's formation (`bucket_edges`) whether or not an estimate exists.
+  are probed.
   A plan with no `SINGLE` item, and no warm-up a batched phase could use (a batched phase needs a device memory fit),
   is not run: the unit is `Measured` by its estimate, else `Unmeasured`, and a unit probes at most once per run.
 - **PeerWait.** `MeasureRoots.probe_lease` returns the lease or `PeerProbing`. A unit that finds a peer's lease waits,
@@ -219,8 +219,7 @@ tested with a host of fake queues (`probe_machine_test.py`). What changed agains
   finished items' observations are written under the class of the worker that made each, and its parts return to
   `Resolving`; a finished unit is dropped, its put items keeping their sizing.
 - **Workers wanted** count quanta of jobs (`ceil(work / quantum_items)`), not items, so one-job items start no more
-  workers than a quantum of jobs does. The unmeasured unit's lengths and bucket edges are read in the kind its jobs
-  hold.
+  workers than a quantum of jobs does. The unmeasured unit's lengths are read in the kind its jobs hold.
 - **Evidence.** `local_probe_test.py` runs real `senselab execute` workers through `Local`: a run probes, a second run
   over the same measures root plans none and its estimate's source names the first's probe, a run after the env's
   `wheel_set` changed is another unit and probes again, and a run whose env is unbuilt when planned resolves at its
@@ -466,13 +465,10 @@ are recorded here (R-200).
   opens. A result from a refused env is never served, and a result whose context records no env license is recomputed
   unless the policy allows unlicensed hits; a reuse so allowed records `senselab:unlicensedReuse`, on every hit path
   including the lost race.
-- **The key is the request sent (R-187, P3-51, I-3).** A key holds the batch formation of the batch a job is sent
-  in (`request_components(backend, task, formation)`) and the backend's chunk grid. `form_batches` groups one node's jobs:
-  a batch-invariant backend takes any jobs up to the batch size as `mixed`, which is placement only; a backend that
-  declares `batch_formation` output-affecting is batched per length bucket of `batching@1.0`, keyed
-  `bucket:<grid id>:<index>`; any other call is sent alone as `single`. Whether a call is bucketed follows ADR-004's
-  2026-12-26 rule (a bucket-keying backend and a port read as a Recording type); a bucketed job's bucket comes from its
-  own length, so a key never depends on batch-mates (Task 18).
+- **The key is the request sent (R-187, P3-51, I-3).** A key holds the batch formation and the chunk grid of the
+  backend (`request_components(backend)`), each only when the backend declares it output-affecting. The formation is
+  `mixed` for a batch-invariant backend, whose jobs may share a request, and `single` for any other, whose jobs are sent
+  alone. A key never depends on a job's length or batch-mates (ADR-004).
 - **File-backed inputs are checked at run (R-121, executor part).** A file-backed input is checked against its stamp
   (`audio_io.check`) before its job is keyed; a rewritten or vanished file fails that job with `StaleSource`, a typed
   content fault (charged, never re-placed, since re-placing cannot make the file match), and nothing is sent or

@@ -81,7 +81,7 @@ fallback (`ladder.py:333`).
 | `params` | canonical JSON of the task call's `params` | a param that shapes cost (word timestamps, `num_speakers`, returned embeddings) |
 | `profile_slices` | the logical key's `profile_slices` | a slice is part of what the call computes; the key already holds it |
 | `chunk_grid` | the runtime `Placement`'s grid, whether or not the backend declares it output-affecting | chunk length sets padding and per-item cost |
-| `formation` | the runtime `Placement`'s `batch_formation`: `mixed`, `single`, or `bucket:<grid id>` (ADR-004, 2026-11-07); a placement whose formation is not yet decided has no unit | padding cost; whether a batch can be formed |
+| `formation` | the runtime `Placement`'s `batch_formation`: `mixed` or `single` (ADR-004); a placement whose formation is not yet decided has no unit | padding cost; whether a batch can be formed |
 | `model` | `(id, identity)`, both None without a model | different weights |
 | `env` | the env's fingerprinted context fields: `env_lock`, `wheel_set`, `driver` (only `torch_build`, such as `cu128` or `cpu`, never the index URL, and for a server `engine` and `engine_version`; any other key is refused), `platform`, `decoder` (the job's: a probe over file-backed and in-memory inputs measures two units), `numerics`; and `threads`, the worker launch's values of the variables `launch_environment.yaml` names `measured` (`OMP_NUM_THREADS`, `MKL_NUM_THREADS`, `OPENBLAS_NUM_THREADS`), each a positive count and anything else refused; no other variable of the family (a tool path, `OMP_PLACES`) enters; `{}` for a host env | library versions and builds: one lock installs torch from a host-chosen index (`envs.py:449-450`), so cu121 and cu128 builds differ in `wheel_set` and `driver` (R-229: an env rebuild doubled crisperwhisper's per-item time); thread counts set per-item time |
 | `service` | the `Attestation`'s `config_digest` for a server backend, else None | server settings (`max_num_seqs`, `gpu_memory_utilization`) |
@@ -318,9 +318,8 @@ commits, as they have since `code_version` was removed (T20R-8); no commit is bo
 
 ### 4.1 Inputs
 
-`Probe.plan(unit, candidates, prior, config, formation, seconds, *, bucket_edges) -> ProbePlan` (`seconds` is the
-warm-work budget, §4.5; `bucket_edges` are the input-unit edges of a `bucket:` formation's grid, empty otherwise; the plan
-returns the `WARMUP` and `SINGLE` items, and `Probe.plan_batched(plan, single_estimate, grant, config, seconds_left, *,
+`Probe.plan(unit, candidates, prior, config, formation, seconds, *, quantum_items) -> ProbePlan` (`seconds` is the
+warm-work budget, §4.5; the plan returns the `WARMUP` and `SINGLE` items, and `Probe.plan_batched(plan, single_estimate, grant, config, seconds_left, *,
 memory_headroom)` adds the `BATCHED` ones once `SINGLE` is estimated, the worker's grant (§6.3) giving their memory
 batch; `Probe.replace_served` swaps a `served` item for the next candidates of its stratum):
 
@@ -346,9 +345,7 @@ batch; `Probe.replace_served` swaps a `served` item for the next candidates of i
    discarded by the classifier and replaced by the next candidate of the same stratum, within the derived `probe_items` (§11).
 3. Drop all but one job of each key digest (M4, R-232).
 4. Cut the candidates that have a length into `calibration.length_strata` strata of equal count by input units; a cut
-   never splits equal lengths, and bucket edges never move it. On a bucketed formation each batched item draws its jobs
-   from one bucket, so its jobs' keys are unchanged; a stratum's items may come from different buckets, and its supply
-   at width w is Σ_b ⌊n_b / w⌋. Jobs without a length form one more stratum.
+   never splits equal lengths. A `single` formation has no batched items. Jobs without a length form one more stratum.
 5. Skip each (phase, stratum) that `prior` already covers with `calibration.min_requests` steady observations, and
    that no unlifted trusted `oom` record re-opens (§7.4): that is the stored timing reused instead of a run. A run whose lengths
    lie inside what `prior` covers plans nothing.
@@ -512,7 +509,7 @@ estimate is invariant to the order of observations.
 ```
 size(estimate: Estimate | None, grant: Grant, config: SizingSettings, work: LengthProfile) -> Sizing
 LengthProfile: the input units of each waiting job, in put order (None for a job whose length is not yet known)
-Sizing: batch(L) per length bucket, item cuts (job index ranges), workers, workers_per_device, predicted_s per job,
+Sizing: batch(L) per stratum, item cuts (job index ranges), workers, workers_per_device, predicted_s per job,
         and per figure whether it is measured
 ```
 
@@ -526,7 +523,7 @@ as an `Estimate` over recording seconds with no range, spread or oom, is deleted
 
 ### 6.2 Time, scaled to the run's lengths (S1, must-fix 1)
 
-- Per job at batch 1: `t(L) = r + u·L`; at the chosen batch B for its bucket: `(r_B + u_B·B·L_pad)/B`; under a
+- Per job at batch 1: `t(L) = r + u·L`; at the chosen batch B for its stratum: `(r_B + u_B·B·L_pad)/B`; under a
   measured regime k, times `ρ_k` (§7.3).
 - **Items are cut at the upper prediction** `t(L)·(1 + z·spread)` with `z = calibration.confidence` (I9), so about
   one item in twenty overruns at the configured confidence, whatever the spread; no separate dispersion threshold.
@@ -547,7 +544,7 @@ as an `Estimate` over recording seconds with no range, spread or oom, is deleted
 On a substrate whose workers share devices (`Local` with visible GPUs):
 
 1. With `device` unmeasured: one worker per device, batch 1.
-2. Otherwise, for the run's longest bucket length `L_max` and its chosen `B*`, the batch peak is
+2. Otherwise, for the run's longest job length `L_max` and its chosen `B*`, the batch peak is
    `P = resident + m0 + m1·B*·L_max`. Workers per device `w_d = max(1, ⌊memory_headroom·memory_cap / P⌋)`, lowered
    where a measured regime factor says more workers do not add throughput (`k/ρ_k` not increasing in k).
 3. Each worker's grant is `memory_cap / w_d`; every memory batch (§6.4) is computed against that share, so the
@@ -561,16 +558,14 @@ measured `k` whose `k/ρ_k` does not rise (ruling O-4).
 On Slurm each worker holds its own card: `w_d = 1` and the grant is the whole `memory_cap`. Ruling O-4: `w_d` is
 bounded by memory, and lowered only by a measured regime factor (§7.3).
 
-### 6.4 Batch per length bucket (S2, S3)
+### 6.4 Batch per stratum (S2, S3)
 
-For each length bucket of the run (the formation's grid for a bucketed backend, else the estimate's strata):
+For each stratum of the estimate:
 `B(L) = min(B*(L), memory batch at L, the item's jobs)`, the memory batch at L being
 `⌊(memory_headroom·grant − resident − m0)/(m1·L)⌋` with `m1` as §7.4 raises it. `B(L) = 1` when L lies above the
 measured range, or when device memory or batched time is unmeasured.
 An executor that does not split fragments asks `size` for its fragment size (`fragment_size`) and cuts a fragment into
-runs of equal batch at stratum boundaries; cutting at a formation grid's buckets takes the grid as `size`'s `bucket_edges` keyword, in the estimate's input units
-(T20R-7a-0): no item spans two buckets. The item's placement carries its bucket's
-batch; a fragment whose jobs fall in several buckets is cut at bucket boundaries.
+runs of equal batch at stratum boundaries.
 
 ### 6.5 Missing measure: the safe value per dimension (S5)
 
@@ -607,8 +602,7 @@ the in-process executor use by default, with `MeasureSource` over the profile's 
 or writes through it (T20R-7a). The env comes from one `EnvStates.get` (`Packaged.env_read`, raising `EnvUnreadable` for any
 cause; a built handle is kept under the env's identity, its env, worker overlay and requirements, so backends sharing a name and version across tasks read their own envs; an unbuilt env is read again), which the servable counts use too. The decoder is read from the
 plan's recorded sources (a path source of a port with a reader is file-backed, a JSON value is not, a `{"memory": ...}` source
-is as the live value, unresolved when this process does not hold it), else the unit is unresolved, as it is when the plan records no sources; a node fed by both has two units. A bucketed backend's formation is the
-grid's `bucket:<grid id>`. An unresolved unit says why: `hardware not yet seen on this host`, `this host reports no hardware
+is as the live value, unresolved when this process does not hold it), else the unit is unresolved, as it is when the plan records no sources; a node fed by both has two units. An unresolved unit says why: `hardware not yet seen on this host`, `this host reports no hardware
 class`, `the env of backend <b> is not built` (or `cannot be read`), `the node a slurm worker runs on is chosen at
 submission`, an unreadable server attestation, or `its jobs read both files and in-memory inputs, which are two units`.
 `explain` and logs name a unit by the first 12 hex digits of its digest, never an identifier. `explain` counts against the
@@ -1100,7 +1094,7 @@ Dated amendment text is in the ADR files, 2026-11-08:
 
 - **ADR-002**: measures are not results. `MeasureUnit` is a separate namespace (`measure-unit@1`) whose env part is
   the env's fingerprinted context fields; it never enters a logical key or a context fingerprint. A probe job is keyed
-  like any job; its batch never reaches its key; a batched probe item is formed within one bucket. A probe candidate is
+  like any job; its batch never reaches its key. A probe candidate is
   a job the reuse predicate (`ResultStore.admits`, the one `get` uses) would not serve.
 - **ADR-003**: the measures roots, layered and read in order, under the store's path, mode and lease rules:
   write-once files, the hardware index, the per-unit probe lease in the first writable root, the probe queue's serve
@@ -1361,7 +1355,7 @@ multi-node checks are submitted ORCD jobs, never run on login or claude-rc nodes
 
 ### T20R-6: `size` over estimates and lengths; one sizing site
 
-- **Scope.** §6: the new `size`; `split` by upper-predicted seconds; batch per bucket; device memory per card; worker
+- **Scope.** §6: the new `size`; `split` by upper-predicted seconds; batch per stratum; device memory per card; worker
   bound from the batch peak; regime factors; safe values; `profiles._batch_size` removed (its last caller);
   in-process executor and `explain()` on the new `size` with `MeasureSource` (UX-31 figures, labelled). The old
   function is renamed `size_row` and kept for the Pool's existing calls until T20R-7a.
@@ -1385,8 +1379,7 @@ multi-node checks are submitted ORCD jobs, never run on login or claude-rc nodes
   `replace_served`, budgets over warm probe work, servable jobs put at once (T20R-3's predicate), observation writes,
   release under §6 or the safe values; `workers_wanted` for probing units; the ladder's two reads (`pool.calibrated`
   becomes `pool.probes`; the `or calibrated(samples)` fallback is deleted, must-fix 5). The old calibration path is
-  left with no caller, for T20R-7a′. Also here: every unit the Pool reads or writes is built through `UnitResolver.unit`, the Pool passes `bucket_edges` from the
-  backend's formation whether or not it has an estimate, and holds one `ExtrapolationLog` per run; a probe of a stratum the estimate
+  left with no caller, for T20R-7a′. Also here: every unit the Pool reads or writes is built through `UnitResolver.unit`, and the Pool holds one `ExtrapolationLog` per run; a probe of a stratum the estimate
   does not cover before production on a unit with `u` unmeasured, and the Pool half of
   `test_the_pool_and_the_in_process_executor_size_one_unit_alike`. `execution.md` §3.2 updated.
 - **Files.** `runtime/execution/pool.py`, `benchmarks/scale/ladder.py` (the two reads only), `execution.md`.
