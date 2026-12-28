@@ -4,10 +4,9 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, TaskParams, TaskSpec
-from senselab_core.kernel.identity import CallIdentity, EnvLock, IdentityPolicy, policy_slice
+from senselab_core.kernel.identity import EnvLock, IdentityPolicy, policy_slice
 from senselab_core.kernel.plan import slice_identity
 from senselab_core.runtime.keys import (
     Call,
@@ -57,17 +56,6 @@ def test_output_affecting_enters_key_only_when_declared() -> None:
     assert (key.batch_formation, key.chunk_grid) == ("sorted:8", "30s")
     assert call_identity_of(CALL, replace(declared, batch_formation="other")).digest() != key.digest()
     assert call_identity_of(CALL, replace(declared, chunk_grid="other")).digest() != key.digest()
-
-
-@pytest.mark.logic
-def test_bucket_index_is_not_in_the_key() -> None:
-    """Two buckets of one grid give one call identity; another grid another; an indexed bucket is refused."""
-    declared = _placement(output_affecting=("batch_formation",))
-    one, two = (call_identity_of(CALL, replace(declared, batch_formation=f"bucket:g1:{i}")) for i in (0, 7))
-    assert one == two and one.batch_formation == "bucket:g1"
-    assert call_identity_of(CALL, replace(declared, batch_formation="bucket:g2:0")) != one
-    with pytest.raises(ValidationError, match="formation class"):
-        CallIdentity.model_validate({**one.model_dump(), "batch_formation": "bucket:g1:0"})
 
 
 @pytest.mark.logic

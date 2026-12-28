@@ -89,6 +89,23 @@ def wire_audio(wire: Mapping[str, Any]) -> tuple[numpy.ndarray, float, str]:
     return numpy.asarray(group["data"]), float(group["sampling_rate"]), str(wire["anchor"]["clock_id"])
 
 
+def refuse_other_form(who: str, channels: int, sampling_rate: float, rate: float | None = None) -> None:
+    """Refuse audio of more than one channel or at another rate than `rate`, None for any, naming the steps to `who`.
+
+    Raises:
+        ContentFault: it is of another form.
+    """
+    steps = []
+    if channels != 1:
+        steps.append('signal.channels with op="mean", or op="select" if each channel holds one speaker')
+    if rate not in (None, sampling_rate):
+        steps.append(f"signal.resample with target_rate={rate:g}")
+    if steps:
+        takes = "mono audio" if rate is None else f"mono audio at {rate:g} Hz"
+        got = f"{channels} channel{'' if channels == 1 else 's'} at {sampling_rate:g} Hz"
+        raise ContentFault(f"{who} takes {takes}, got {got}. Before it, use {', and '.join(steps)}")
+
+
 def mono_check(  # noqa: PLR0913 - the audio's three parts, the rate and name the backend takes, and its minimum
     samples: numpy.ndarray, sampling_rate: float, clock_id: str, rate: int, who: str, min_input_ns: int | None = None
 ) -> tuple[numpy.ndarray, str]:
@@ -96,10 +113,7 @@ def mono_check(  # noqa: PLR0913 - the audio's three parts, the rate and name th
 
     The fault is for stereo, a rate other than `rate`, or fewer than `min_input_ns` of audio.
     """
-    if samples.shape[0] != 1:
-        raise ContentFault(f"{who} takes mono audio, got {samples.shape[0]} channels")
-    if sampling_rate != rate:
-        raise ContentFault(f"{who} takes {rate} Hz audio, got {sampling_rate} Hz; resample it first")
+    refuse_other_form(who, samples.shape[0], sampling_rate, rate)
     if min_input_ns is not None and samples.shape[1] * NS_PER_S < min_input_ns * rate:
         raise ContentFault(
             f"{who} needs at least {in_seconds(min_input_ns)} of audio, "

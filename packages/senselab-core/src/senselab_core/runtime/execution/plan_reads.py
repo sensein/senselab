@@ -11,7 +11,6 @@ from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_decoder, packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.batching import BucketGrid, bucket_edges, keyed_formation
 from senselab_core.runtime.execution.fragments import (
     job_units,
     node_call,
@@ -22,7 +21,7 @@ from senselab_core.runtime.execution.job import Job, held_decoder, job_context, 
 from senselab_core.runtime.execution.lineage import read_records
 from senselab_core.runtime.execution.run import SourcesUnrecorded, port_types, recorded_sources
 from senselab_core.runtime.execution.workers import service_of
-from senselab_core.runtime.keys import Placement, request_components
+from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.measures import MeasureUnit
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -40,7 +39,6 @@ def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and wha
     *,
     profile: ExecutionProfile,
     run: RunConfig,
-    grid: BucketGrid,
     roots: tuple[Path, Path],
 ) -> list[Any]:
     """Return each job's compiled node task carrying what a lookup of it reads (`JobCarry`), in its plan-time context.
@@ -55,18 +53,16 @@ def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and wha
     code = env_license(backend)
     carried = []
     for job, task in zip(jobs, tasks, strict=True):
-        picked, _ = keyed_formation(job, backend, grid)
-        keyed = replace(placement, **request_components(backend, job.call.task, picked))
         decoder = job_decoder(job)
         carry = JobCarry(
             job=replace(job, values={}),
             key_digest=checksum_of(task),
-            placement=keyed,
+            placement=placement,
             env=env,
             expected=expected,
             profile=profile,
             code_license=code,
-            context=job_context(keyed, env, expected, profile, job.call, decoder, code),
+            context=job_context(placement, env, expected, profile, job.call, decoder, code),
             run=run,
             attempt=PLANNED,
             reads=read_records(job, (), run.identity_policy),
@@ -132,11 +128,3 @@ def node_work(
     """Return the input units of `node`'s jobs in the unit of `estimate`; None when they are not known at plan time."""
     jobs = None if values is None else node_jobs(placed, node, values)
     return None if jobs is None else LengthProfile(units=tuple(job_units(j, estimate.unit_kind) for j in jobs))
-
-
-def node_edges(placed: Plan, node: str, estimate: Estimate) -> tuple[float, ...]:
-    """Return the bucket edges, in the units of `estimate`, `node`'s jobs are cut on; none unless bucketed."""
-    registry = packaged().registry
-    call = node_call(placed, node, registry)
-    backend = placement_of_record(placed.placement.nodes[node], call, registry).backend
-    return bucket_edges(backend, call.task, estimate.unit_kind)

@@ -4,7 +4,7 @@ By the item's input ports: `text` gives its stem (`a~1` gives `a`) on `value`; `
 embedding of it on `vector`; `both` gives its value on `x` and on `y`; `left` and `right` give `<left>|<right>`;
 `vector` gives its first component as text, with `:<tag>` when a `tag` is given; `call` and `environment` give
 `<call>/<environment>`; `list` (`1,2`) gives its items on `numbers` and `vectors` the first component of each,
-`+`-joined; `value` gives `read:<value>`.
+`+`-joined; `audio` gives its identity; `value` gives `read:<value>`.
 """
 
 from typing import Any
@@ -35,6 +35,8 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
     if "vector" in inputs:
         tag = f":{inputs['tag']}" if "tag" in inputs else ""
         return {"value": repr(float(inputs["vector"].vector[0])) + tag}
+    if "audio" in inputs:
+        return {"value": inputs["audio"].identity}
     return {"value": f"read:{inputs['value']}"}
 
 
