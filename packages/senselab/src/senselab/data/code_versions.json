@@ -284,7 +284,7 @@
         "senselab_core.kernel.signals": "d324d49869c6f81d6e01c23cbaf391e69f50b2f83c2af44068ddfd2c8db8e5a8",
         "senselab_core.kernel.time": "d9dd11f73b42245997d7e506d56fd0bbd81a0c8a221ec1cc7e486afc21853be0",
         "senselab_core.kernel.wire": "48b3d5f727727ed07f4accd9674922c758db265e80b3257df12293716afdfebb",
-        "senselab_core.kernel.word_agreement": "d90629af0ce3e672142f55b3507e2e20df78a0e1527a3a25dca75c65e0e8ac9a",
+        "senselab_core.kernel.word_agreement": "50219e31b50d9992a8de2e6b3e41a91071c699b6af348ca4331370fafd2ca9d8",
         "senselab_core.runtime.audio_io": "413ee8b8739cfda9f3df1e8cdf0c76080fe6f4b2dc143e8f15b89163ba2984b7",
         "senselab_core.runtime.bep028": "e85a9691a954eb5615587c440eab2b7a2e0c09d538e47f31793b7252e5a1ec17",
         "senselab_core.runtime.calibration": "362ad855ddc2e2a373617e382b60c3f3266d1baf366bd8982be6b0838020810f",

@@ -215,7 +215,7 @@ types:
       transcripts: exact
       absent_source: exact
       absent_cause*: exact
-      agreement: {close: score}
+      agreement: exact
       read_by: exact
       timed_by: exact
       start_spread_s: {close: value}

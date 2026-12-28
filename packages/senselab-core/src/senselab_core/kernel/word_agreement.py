@@ -6,7 +6,14 @@ from typing import Annotated
 import numpy
 from pydantic import BeforeValidator, Field, model_validator
 
-from senselab_core.kernel._base import ArrayForm, NonEmptyStr, as_label_array, as_numeric_array, require_finite
+from senselab_core.kernel._base import (
+    ArrayForm,
+    NonEmptyStr,
+    as_label_array,
+    as_numeric_array,
+    frozen_array,
+    require_finite,
+)
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.places import PlaceArray, check_absent_places
 from senselab_core.kernel.time import Span
@@ -30,7 +37,7 @@ def _flags(v: object) -> numpy.ndarray:
     a = as_label_array(v)
     if a.dtype.kind != "b" and a.size:
         raise ValueError(f"flags are booleans, got {a.dtype}")
-    return a.astype(bool)
+    return frozen_array(a.astype(bool))
 
 
 FractionArray = Annotated[
