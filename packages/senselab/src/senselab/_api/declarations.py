@@ -213,6 +213,10 @@ class Embeddings:
     choice of `layers` and `pool` is one `LayerEmbeddings`, a stack of layers by frames, and `embedding` is `Absent`.
     A backend that does not give a choice refuses it at plan time. `layers="all"` runs the model with every hidden
     layer held, so its items are limited in length (a content fault names the limit).
+
+    With the `speechbrain` backend, each result's validation note counts `shorter_than_training`: 1 for audio
+    shorter than the 3.0 s pieces the model was trained on, 0 otherwise. A vector from a shorter piece may tell
+    speakers apart less well, and how much less was not measured here.
     """
 
     inputs = {"audio": Audio}

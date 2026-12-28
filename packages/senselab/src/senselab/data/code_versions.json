@@ -9,9 +9,9 @@
         "senselab.audio.tasks.classify.yamnet_backend": "f6d49761d2501393bc68f4b7804261135d28c5facfe493300d2f173d9a00f8ba",
         "senselab.audio.tasks.embedding_centring.centre": "8c3635afd2835132316364abc475a5b475dde6e40430f5e21a5bab1fcd1026de",
         "senselab.audio.tasks.embedding_centring.mean": "3c51a5b351d9d45943d0c355c8bbd386127c48f287562a48f985ac752510ca80",
-        "senselab.audio.tasks.embeddings.common": "cfc21863d2ad2abfa54061d3b383f94a98152c9b1349cc625ad8f0c8f29dc8fd",
+        "senselab.audio.tasks.embeddings.common": "f574d6472365ccbae34838fe68dcb2efe8c020a13915dfc308d29977d832fc4e",
         "senselab.audio.tasks.embeddings.memory": "8bc47e23a5b35bf1092163c1b4e067d9fd49f6bdb064d2ba99eefdfb679e7090",
-        "senselab.audio.tasks.embeddings.speechbrain": "a40b4749c87803ab9006ba7fec99212fa985a5534b7065ad0d3f2128f03b7444",
+        "senselab.audio.tasks.embeddings.speechbrain": "24563c27622458ed208d3a20e25f72f8aa913645ea45411012b0896b4911d401",
         "senselab.audio.tasks.embeddings.speechbrain_backend": "89fd31b8722ae93a0d6ebf118a320fe28b7fc8db0f364f7fac359dc73d67472b",
         "senselab.audio.tasks.embeddings.transformers": "8daf529d2a16e1394622f1fd023a3a98360fbe57763b8190c623dd29faab19e1",
         "senselab.audio.tasks.embeddings.transformers_backend": "67ef5375585d2e1454db6080dc831cd890bbf6520bf8bbcbc2b162499068db7e",
@@ -646,7 +646,7 @@
             ]
         },
         "audio.embeddings/speechbrain": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab.audio.tasks.embeddings.common",
                 "senselab.audio.tasks.embeddings.speechbrain",
@@ -657,6 +657,7 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
@@ -680,6 +681,7 @@
                 "senselab_worker.container",
                 "senselab_worker.fake",
                 "senselab_worker.hashing",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
