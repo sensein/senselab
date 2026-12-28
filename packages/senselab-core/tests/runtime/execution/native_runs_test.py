@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import GATE, HEAR, JOIN, KEPT, MAYBE, SPLIT, TITLE, packaged_here
+from elements_fixture import ECHO, FRAGILE, GATE, HEAR, JOIN, KEPT, MAYBE, SPLIT, TITLE, packaged_here
 from routes_fixture import branch, edge, task
 from runs_fixture import run_served
 from senselab_core.kernel.dataset import Record, ValueInput
@@ -99,6 +99,36 @@ JOINED = {
 }
 
 
+@native.Pipeline
+def chained(spans: Any) -> Any:  # noqa: ANN401
+    """Two steps on each segment, one of which fails on the letter `a`, then joined per recording and participant."""
+    parts = native.add(Tool(SPLIT), id="split", spans=spans)
+    same = native.add(Tool(ECHO), id="echo", echo=each(parts.segments))
+    heard = native.add(Tool(FRAGILE), id="hear", fragile=same.audio)
+    one = native.add(Tool(JOIN), id="one", values=gather(heard.value))
+    return native.add(Tool(JOIN), id="all", values=group(one.value, by="participant"))
+
+
+CHAINED = {
+    "inputs": {"spans": "list[json]"},
+    "nodes": [
+        task("split", SPLIT),
+        task("echo", ECHO),
+        task("hear", FRAGILE),
+        task("one", JOIN),
+        task("all", JOIN, over="participant"),
+    ],
+    "edges": [
+        edge("input.spans", "split.spans", "map"),
+        edge("split.segments", "echo.echo", "map"),
+        edge("echo.audio", "hear.fragile"),
+        edge("hear.value", "one.values", "gather"),
+        edge("one.value", "all.values"),
+    ],
+    "outputs": {"value": "all.value"},
+}
+
+
 def _records(rows: list[dict[str, str]], people: list[str]) -> RecordSet:
     return RecordSet(
         [
@@ -123,8 +153,9 @@ def _said(placed: Plan) -> tuple[Any, ...]:
     [
         (titled, ROUTED, [{"answer": a, "title": f"x{i}"} for i, a in enumerate(["yes", "no", "unknown", "yes"])]),
         (joined, JOINED, [{"spans": s} for s in ("b,c", "d", "a,e", "f,g")]),
+        (chained, CHAINED, [{"spans": s} for s in ("b,c", "d,a,e", "f", "g,h")]),
     ],
-    ids=["route", "each-gather-group"],
+    ids=["route", "each-gather-group", "two-steps-each"],
 )
 def test_a_function_runs_as_todays_graph(
     pipeline: native.Pipeline, document: dict[str, Any], rows: list[dict[str, str]], tmp_path: Path

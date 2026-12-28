@@ -163,13 +163,11 @@ def check_runnable(graph: Graph) -> None:
     except ValueError as err:
         raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
-    element_splits = _check_element_splits(flat, axes)
+    _check_element_splits(flat, axes)
     for e in flat.edges:
         target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect" and source == INPUT:
             raise NotRunYet(target, f"a collect of graph input {e.source}")
-        if e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
-            raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
     _check_groups(graph, axes)
     _check_hoisted(graph, axes)
     _check_routes(graph, flat, axes)

@@ -382,10 +382,9 @@ def each_clip(audio: Audio) -> Any:  # noqa: ANN401
     turns = native.add(sl.audio.Diarize(), id="turns", audio=rate.series)
     cut = native.add(sl.signal.Crop(), id="cut", series=rate.series, spans=turns.turns)
     heard = who(audio=native.each(cut.clips))
-    return native.add(sl.signal.Place(), id="place", elements=native.gather(heard.turns), spans=turns.turns).placed
+    return native.add(sl.signal.Place(), id="place", elements=native.gather(heard.turns), spans=cut.extents).placed
 
 
-@pytest.mark.xfail(strict=True, reason="pydra combines no list split of two steps under a split over records")
 @pytest.mark.usefixtures("stand_in")
 def test_a_pipeline_runs_on_each_item_of_a_list(tmp_path: Path) -> None:
     """Each step of the inner pipeline runs once for each clip."""

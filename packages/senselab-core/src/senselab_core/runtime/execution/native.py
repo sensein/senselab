@@ -257,7 +257,7 @@ class _Build:
     refs: Any = None
     prefix: str = ""
     gates: tuple[tuple[Any, ...], Any] = ((), None)
-    made: dict[str, tuple[Callable[[], Any], str]] = field(default_factory=dict)
+    made: dict[str, tuple[Callable[[], Any], str, str | None]] = field(default_factory=dict)
     tools: dict[str, Composable] = field(default_factory=dict)
     merged: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
     over: dict[str, str] = field(default_factory=dict)
@@ -291,7 +291,7 @@ def _state(lazy: Any) -> str | None:  # noqa: ANN401
 def _copy(build: _Build, lazy: Any, key: str | None) -> Any:  # noqa: ANN401
     """Return `lazy` read from a copy of its step combined over its items, or over the records of each group `key`."""
     source, wf = lazy._node, build.workflow()
-    make, own = build.made[source.name]
+    make, own, _ = build.made[source.name]
     row = f"{RECORDS}.{RECORD_FIELD}"
     path = source.name.removeprefix(NODE)
     name = f"{GATHERED}{path}" if key is None else f"{GROUPED}0{compiler.HOISTED}{path}"
@@ -321,7 +321,8 @@ def add(tool: Composable, *, id: str | None = None, **inputs: Any) -> Outputs:  
     name = compiler.node_name(path)
     values: dict[str, Any] = {}
     items: dict[str, Any] = {}
-    paired: list[str | None] = [_state(g) for g in (*build.gates[0], build.gates[1]) if g is not None]
+    gating = [_state(g) for g in (*build.gates[0], build.gates[1]) if g is not None]
+    paired: list[str | None] = [*gating]
     wired: dict[str, Any] = {}
     for port, value in inputs.items():
         how = value.how if isinstance(value, Marked) else "plain"
@@ -345,13 +346,17 @@ def add(tool: Composable, *, id: str | None = None, **inputs: Any) -> Outputs:  
     cls = tool_class(spec, given)
     cls.senselab_node = cls.senselab_unbatched.senselab_node = path
     constant = {"worker": None} if given is None else given.given()
-    upstream = tuple(f"_{n}" for n in sorted({p for p in paired if p is not None}))
+    read = sorted({p for p in paired if p is not None})
+    upstream = tuple(f"_{n}" for n in read)
+
+    # pydra pairs plain upstreams of one axis itself, and an explicit pair of them stops a later gather
+    named = any(gating) or any(n not in build.made for n in read if n != RECORDS)
 
     def make() -> Any:  # noqa: ANN401 - a pydra task
         task = cls(**constant, **values)
         if items:
             return task.split((*upstream, *items) if upstream else next(iter(items)), **items)
-        return task.split(upstream) if len(upstream) > 1 else task
+        return task.split(upstream) if len(upstream) > 1 and named else task
 
     try:
         task = make()
@@ -362,7 +367,9 @@ def add(tool: Composable, *, id: str | None = None, **inputs: Any) -> Outputs:  
     record = None if build.placed is None else build.placed.placement.nodes[path]
     resources = None if record is None else ComputeResources(tags=(record.resource_class,))
     wf.add(task, name=name, resources=resources, **gated)
-    build.made[name] = (make, next(iter(items), f"{RECORDS}.{RECORD_FIELD}"))
+    axes = [build.made[n][2] for n in read if n in build.made and build.made[n][2] is not None]
+    axis = f"{name}.{next(iter(items))}" if items else next(iter(axes), None)
+    build.made[name] = (make, next(iter(items), axis or f"{RECORDS}.{RECORD_FIELD}"), axis)
     build.tools[path] = tool
     lzout, state = wf[name].lzout, wf[name].state
     ports = {}

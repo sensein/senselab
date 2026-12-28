@@ -1,7 +1,7 @@
 # Pipelines on pydra's workflow: what the trial shows, and a plan
 
-**Worth doing: yes,** as step 2 onward below, with one change in pydra first. No stored result changes. The gain is one
-form for tools and pipelines, nesting to any depth, and about 600 lines fewer, not speed. The earlier estimate in
+**Worth doing: yes,** as the steps below. pydra need not change first. No stored result changes. The gain is one
+form for tools and pipelines, nesting to any depth, and about 850 lines fewer, not speed. The earlier estimate in
 #1124 (2,500 lines removed, 800 added) is too high.
 
 The trial does not remove anything. It writes the graph that today's planner reads off the workflow pydra constructed,
@@ -43,7 +43,7 @@ covers plain pipeline steps, not a pipeline mapped over items or one inside a ro
 
 Note: whichever form runs first in a process pays once for imports (1.1 and 3.4 s in two runs). The first round grows
 faster than the number of recordings, in both forms: pydra's `State.flatten` walks all recordings for each one. One
-nested workflow for each recording costs about 20 times the flat form at 1,000 (9.2 against 0.46 s), so steps are put in
+nested workflow for each recording costs more: 3.5 times the flat form over a whole run of 1,000, so steps are put in
 the outer workflow. Constructing must not hash the author's function: that took 5 to 12 s, because the hash walks every
 library it reaches. The trial gives pydra a constructor with its own name instead.
 
@@ -54,22 +54,54 @@ the function's name, and its settings. A test shows a recorded pin wins over the
 **Checksum mode of a pipeline: none.** Only inner jobs are stored. `workflow.define(version=)` is not needed, because the
 workflow is not a stored job, and `checksum=` is not needed: the trial met no case that the record does not cover.
 
-## Gaps found
+## Two gaps, both in senselab, and how they close
 
-1. **A list split of two steps, then `gather`, over records** is refused by today's planner ("not itself split over a
-   list"). With that check removed, pydra fails: "reads partial node ... through a splitter that cannot be expanded per
-   element". The same shape works in pydra for one recording. So a pipeline of several steps cannot run on each item of a
-   list, which triage needs. The trial holds it as an expected failure.
-2. **An existing fault, not found by the planner:** a step that reads a `gather` and also a per-recording step with two
-   inputs of its own passes planning, then fails for every recording with the message above. Example: crop by turns, run a
-   tool on each clip, then `signal.place(spans=cut.extents)`. With `spans=turns.turns` it runs.
-3. **Loops** were not tried. A loop needs a workflow class of its own.
+An earlier version of this plan said pydra had to change first. That was wrong.
+
+1. **Several steps on each item of a list, then `gather`, over records.** pydra runs this in one flat workflow. Two
+   things stopped it: today's planner refuses it ("not itself split over a list"), and the trial combined the last step
+   over `records.row`. It must combine over the item split where that began, `<first step>.<input>`.
+2. **`place(elements=gather(...), spans=cut.extents)`**, where `cut` has two inputs of its own, passed planning and then
+   failed for every recording. senselab names the pair of `cut`'s inputs in the splitter, although both have the records'
+   axis. Left to pydra, which pairs them itself, it runs.
+
+The changes are about 15 lines in `native.py` and 9 in today's `compiler.py` and `planner.py`. The former expected failure
+passes and now covers both gaps. Today's builder gives the same 22 checksums for it, flat and with one sub-workflow for
+each recording. Not covered: such a chain through a route.
+
+**Flat, not one sub-workflow for each recording.** Both were run on the pool worker:
+
+| | Flat | A sub-workflow for each recording |
+|---|---|---|
+| values, checksums, absences, failure of one item | same | same |
+| loads of a tool for 4 recordings | 1 | 1 |
+| one batch holds items of several recordings | yes (8 clips of 4) | yes |
+| `group` over records after it | yes | refused by today's planner |
+| processor seconds, 1,000 recordings (6,000 jobs, plain pydra) | 7.9 | 27.6 |
+| the same, 10,000 | 113 | over 540, stopped |
+
+The batch size was set by the test; no model was run. A failing item blocks its own recording and that recording's group,
+and no other. A second run on the same store serves every finished step.
+
+**Loops** were not tried. A loop needs a workflow class of its own.
+
+## Faults of plain pydra found on the way
+
+senselab avoids all three. None was filed.
+
+- `split(x=lazy)` under an outer split fails (`assert len(stack) >= 2`), while `split("x", x=lazy)` runs. Both should.
+  `_ordering` in `engine/state.py` treats a list of one name as the name and then adds the operator a second time. Fix:
+  return after the inner call, in its two one-element branches.
+- `Cut(a=r.out, b=t.out).split(("_r", "_t"))`, with `t` reading `r`, then a split over its list and a combine: "split over
+  an axis the node does not hold exactly once". Without the explicit pair it runs.
+- `Both(v=gathered.out, w=cut.out)` with no explicit pair: `'State' object has no attribute 'inputs'`. With
+  `split(("_g", "_c"))` it runs.
 
 ## Steps, each merged alone with the tests green
 
 | | Step | Removed | Added |
 |---|---|---|---|
-| 1 | pydra (fork): expand a combined split under an outer split (gaps 1 and 2); protocol check; `State.flatten` once per round | 0 | 150 to 300 |
+| 1 | Close the two gaps in today's compiler and planner; no change in pydra | 5 | 30 |
 | 2 | Tools take a step's output as input; `sl.pipeline`, `each`, `gather`, `group`, `route` beside today's builder (`native.py` 711 lines, measured) | 0 | 750 |
 | 3 | Packaged pipelines become functions; `sl.pipelines.<Name>`; settings with rules; safe defaults for `speech_pii` (#1086) | 250 | 200 |
 | 4 | Call on a file; `sl.tasks`, `sl.describe`, `.map` cover both | 80 | 150 |
@@ -81,7 +113,7 @@ Step 7 by file, estimated from the size of the functions that lose their caller:
 `execution/compiler.py` 500 of 753; `kernel/graph.py` 550 of 1,200 (wiring checks, inlining, splits); `runtime/planner.py`
 170 of 1,180 (what the runner cannot run); `kernel/graph_form.py` 70 of 145; the rest in the facade and `describe`. The
 graph stays as the record of a run, because the runner, the results, and the lineage read it (30 source files and 50 test
-files import it). Net: about 2,300 removed and 1,600 to 1,700 added, without tests. Tests of the builder (8 files) are
+files import it). Net: about 2,300 removed and 1,450 added, without tests. Tests of the builder (8 files) are
 rewritten.
 
 **For the first release:** steps 1 to 5 fix the public API. Steps 6 and 7 change nothing a user sees, if `sl.Pipeline` is
@@ -106,6 +138,6 @@ resumed after it; its results are still reused by a new run.
   the two and stops when they differ (to be built).
 - Python's `if` on a step's output is silently true in the trial, so a branch is chosen without a message. Step 2 must
   make it an error (a `__bool__` that raises, best in pydra).
-- Step 1 is the least certain: the size of the pydra change is a guess until it is tried.
+- `State.flatten` in pydra walks all recordings for each one. It is not needed first, but limits very large datasets.
 
 Drafted with AI assistance (Claude).

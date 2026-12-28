@@ -27,8 +27,7 @@ table = Join()(values=group(one.value, by="participant"))           # over the r
 out   = route(gate.ok, then=clean, otherwise=keep, audio=audio)     # one of two branches [T]
 ```
 
-A pipeline of one step can also be run with `each`. One of several steps cannot yet be gathered over a dataset, today or
-in the trial; it needs a change in pydra (`pipeline-plan.md`, step 1).
+`each` takes a pipeline as it takes a tool: `who(audio=each(cut.clips))` runs every step once for each clip **[T]**.
 
 ## Call it, set it, and use it in another one
 

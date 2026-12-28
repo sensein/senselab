@@ -617,7 +617,9 @@ class _Level:
         if items:
             names = tuple(f"_{u}" for u in sorted(paired))
             return task.split((*names, *items) if names else next(iter(items)), **items)
-        return _paired(task, paired)
+        # pydra pairs upstreams of one axis itself; an explicit pair of them stops a later gather
+        plain = not gated and all(p == RECORDS or p.startswith(NODE) for p in paired)
+        return task if plain else _paired(task, paired)
 
     def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:
         """Return the lazy source of `feed`, not a node's element split, and the stateful upstream it reads, if any.
@@ -750,4 +752,9 @@ class _Level:
         """Return the field a gather copy of `node` is combined over: its element field, or `records.row`."""
         if not any(map(element_axis, self.axes[node])):
             return f"{RECORDS}.{RECORD_FIELD}"
-        return next(port_input(f.port) for f in fed if f.edge.kind == "map" and f.source != INPUT)
+        own = next((port_input(f.port) for f in fed if f.edge.kind == "map" and f.source != INPUT), None)
+        if own is not None:
+            return own
+        source = next(f.source for f in fed if self.axes.get(f.source) == self.axes[node] and f.edge.kind == "plain")
+        held = self._combined_over(source, self._feeds(source))
+        return held if "." in held else f"{node_name(source)}.{held}"
