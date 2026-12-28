@@ -522,6 +522,60 @@ def test_one_tag_versions_and_pins_the_three_distributions(
     gate.check_contents(files, root)
 
 
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True)
+
+
+@pytest.mark.logic
+def test_every_merge_has_a_higher_number_and_a_rerun_the_same(tmp_path: Path) -> None:
+    """N is the number of commits of the checkout, so it grows along a branch, a merge that adds many included."""
+    _git(tmp_path, "init", "-q", "-b", "main")
+    found = []
+    for i in range(3):
+        _git(tmp_path, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", f"base {i}")
+        _git(tmp_path, "checkout", "-q", "-b", f"work{i}")
+        _git(tmp_path, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", f"work {i}")
+        _git(tmp_path, "checkout", "-q", "main")
+        _git(tmp_path, "merge", "-q", "--no-ff", "--no-gpg-sign", "-m", f"merge {i}", f"work{i}")
+        found.append(gate.pypi_version(tmp_path))
+    assert found == ["2.0.0.dev3", "2.0.0.dev6", "2.0.0.dev9"] and gate.pypi_version(tmp_path) == found[-1]
+    _git(tmp_path, "tag", "v2.0.0.dev1")
+    assert gate.pypi_version(tmp_path) == found[-1]
+
+
+@pytest.mark.logic
+def test_a_number_that_would_not_grow_is_refused(tmp_path: Path) -> None:
+    """A shallow clone lacks the commits to count, and after ``v2.0.0a1`` no ``2.0.0.devN`` is the newest build."""
+    origin, shallow = tmp_path / "origin", tmp_path / "shallow"
+    origin.mkdir()
+    _git(origin, "init", "-q")
+    for i in range(2):
+        _git(origin, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", f"c{i}")
+    _git(tmp_path, "clone", "-q", "--depth", "1", origin.as_uri(), str(shallow))
+    with pytest.raises(gate.GateError, match="shallow"):
+        gate.pypi_version(shallow)
+    _git(origin, "tag", "v2.0.0a1")
+    with pytest.raises(gate.GateError, match="v2.0.0a1"):
+        gate.pypi_version(origin)
+
+
+@pytest.mark.env
+@pytest.mark.network
+def test_a_build_for_pypi_has_its_number_and_repeats_to_the_byte(
+    tagged_workspace: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All six files carry ``2.0.0.devN`` and pin it, and a second build of the commit writes the same files."""
+    monkeypatch.setattr(gate, "check_installs", lambda files: None)
+    root = tagged_workspace(["1.4.0-alpha.14"], 2)
+    built = []
+    for out in (tmp_path / "first", tmp_path / "second"):
+        assert gate.main(out, build=True, dev=True, pypi=True, root=root) == 0
+        files = gate.dist_files(out)
+        assert {gate.parse_name(p)[2] for p in files} == {"2.0.0.dev3"}
+        built.append({p.name: p.read_bytes() for p in files})
+    assert built[0] == built[1]
+
+
 @pytest.mark.logic
 def test_a_dev_build_passes_only_when_asked_for(fabricate: Callable[..., Path]) -> None:
     """With ``dev`` a ``.devN`` version or one with a commit passes from 2.0.0.dev0 on; the other refusals stand."""

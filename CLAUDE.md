@@ -18,7 +18,8 @@ Guidance for work on **senselab 2.x** in this branch. 1.x guidance lives on `alp
 ## Branches and CI
 
 - 2.x work merges into the `2.x` integration branch, never `alpha`.
-- CI is `.github/workflows/2x-tests.yaml` and `2x-docs-preview.yaml`. Previews appear under
+- CI is `.github/workflows/2x-tests.yaml` and `2x-docs-preview.yaml`; on `2x/phase-4`, `2x-publish.yaml` runs the tests and
+  can upload a test build to PyPI. Previews appear under
   `/senselab/2x/pr-N/`. The 1.x workflows skip the 2.x bases.
 
 ## Commands

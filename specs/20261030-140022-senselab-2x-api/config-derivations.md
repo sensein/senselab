@@ -238,6 +238,13 @@ version enters no stored key: a result is keyed by declared code versions, an en
 the wheel set of the context leaves out senselab's own distributions. With them in it, a tool that runs in the caller's
 Python, such as `signal.resample`, computed again after every commit.
 
+PyPI takes a version once and none with a local segment, so a merge that is uploaded is `2.0.0.devN` (`pypi_version` in
+`scripts/release_gate.py`, passed to setuptools-scm as its pretend version). N is the number of commits in the history of
+the merge. A descendant always has more, so N grows on a branch that is never force-pushed. It depends on the commit
+alone, so a rerun has the same N, which the run number of a workflow would not give. The count of first parents, one per
+merge, can stand still or fall when the branch is fast-forwarded to a branch it was merged into. After a tag such as
+`v2.0.0a1`, `2.0.0.devN` would sort before the release, so the build then stops until the rule is changed.
+
 ### tool.ruff.lint.mccabe
 
 max-complexity 10: McCabe's own recommended ceiling (McCabe 1976, IEEE Trans. Software Eng. SE-2(4), 308-320, doi:10.1109/TSE.1976.233837) and

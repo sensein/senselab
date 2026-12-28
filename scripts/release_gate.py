@@ -3,10 +3,10 @@
 Usage::
 
     uv run --no-project --with packaging python scripts/release_gate.py dist --build
-        [--dev] [--tag TAG --prerelease true|false] [--floor VERSION]
+        [--dev] [--pypi] [--tag TAG --prerelease true|false] [--floor VERSION]
 
 ``--build`` first builds the wheel and sdist of every distribution into ``dist``. ``--dev`` accepts a test build
-too, ``.devN`` or a commit after a tag. Exit status 0 means four checks passed over one listing of ``dist/``:
+too, ``.devN`` or a commit after a tag. ``--pypi`` gives that build the version of `pypi_version`. Exit status 0 means four checks passed over one listing of ``dist/``:
 
 - the version is ``X.Y.Z`` or ``X.Y.Z(a|b|rc)N``, shared by every file, at or above the floor, equal to the tag
   without its ``v`` and matching the prerelease flag;
@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import email.parser
+import os
 import re
 import subprocess
 import sys
@@ -241,8 +242,26 @@ def check_contents(files: list[Path], root: Path = ROOT) -> None:
                 raise GateError(f"{path.name} {what} {_names(paths)}")
 
 
-def _run(*args: str, cwd: str) -> str:
-    done = subprocess.run(args, capture_output=True, text=True, cwd=cwd, check=False)
+def pypi_version(root: Path) -> str:
+    """Return ``X.Y.Z.devN`` for the test build of HEAD: the floor's release, and N commits in HEAD's history.
+
+    N is the same whenever HEAD is built, and higher at every commit that descends from it.
+
+    Raises:
+        GateError: If the clone lacks commits to count, or a ``v2.*`` tag of the history sorts after the version.
+    """
+    if _run("git", "rev-parse", "--is-shallow-repository", cwd=str(root)).strip() == "true":
+        raise GateError("a shallow clone cannot count its commits: fetch the whole history")
+    count = _run("git", "rev-list", "--count", "HEAD", cwd=str(root)).strip()
+    version = Version(f"{release_floor().base_version}.dev{count}")
+    for tag in _run("git", "tag", "--merged", "HEAD", "--list", "v2.*", cwd=str(root)).split():
+        if Version(tag[1:]) > version:
+            raise GateError(f"{version} sorts before {tag}: test builds after it need another version in pypi_version")
+    return str(version)
+
+
+def _run(*args: str, cwd: str, env: dict[str, str] | None = None) -> str:
+    done = subprocess.run(args, capture_output=True, text=True, cwd=cwd, env={**os.environ, **(env or {})}, check=False)
     if done.returncode != 0:
         raise GateError(f"{' '.join(args)} failed ({done.returncode}):\n{done.stdout}{done.stderr}")
     return done.stdout
@@ -292,6 +311,7 @@ def main(  # noqa: PLR0913 - one argument per command-line option
     *,
     build: bool = False,
     dev: bool = False,
+    pypi: bool = False,
     root: Path = ROOT,
     floor: str | None = None,
     tag: str | None = None,
@@ -299,11 +319,16 @@ def main(  # noqa: PLR0913 - one argument per command-line option
 ) -> int:
     """Run the checks over one listing of ``dist``; print the reason and return 1 on failure, else 0.
 
-    ``build`` first builds every distribution of the checkout ``root`` into ``dist``; ``dev`` accepts a dev version.
+    ``build`` first builds every distribution of the checkout ``root`` into ``dist``; ``dev`` accepts a dev version;
+    ``pypi`` gives the build, and requires, the version of `pypi_version`.
     """
     try:
+        env = {}
+        if pypi:
+            env["SETUPTOOLS_SCM_PRETEND_VERSION"] = version = pypi_version(root)
+            tag = f"v{version}"
         if build:
-            _run("uv", "build", "--all-packages", "--out-dir", str(dist.resolve()), cwd=str(root))
+            _run("uv", "build", "--all-packages", "--out-dir", str(dist.resolve()), cwd=str(root), env=env)
         files = dist_files(dist)
         lowest = Version(floor) if floor else release_floor()
         check_versions(files, lowest, tag=tag, prerelease=prerelease, dev=dev)
@@ -322,6 +347,7 @@ if __name__ == "__main__":
     parser.add_argument("dist", type=Path)
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--dev", action="store_true")
+    parser.add_argument("--pypi", action="store_true")
     parser.add_argument("--floor")
     parser.add_argument("--tag")
     parser.add_argument("--prerelease", choices=("true", "false"))
@@ -331,6 +357,7 @@ if __name__ == "__main__":
             arguments.dist,
             build=arguments.build,
             dev=arguments.dev,
+            pypi=arguments.pypi,
             floor=arguments.floor,
             tag=arguments.tag,
             prerelease=None if arguments.prerelease is None else arguments.prerelease == "true",

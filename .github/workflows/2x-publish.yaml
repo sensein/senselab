@@ -1,0 +1,86 @@
+name: 2x-publish
+
+# Uploads a test build of each merge into the phase branch to PyPI, as 2.0.0.devN (scripts/release_gate.py), once that
+# commit has passed the tests, the build and the install check. The repository variable PUBLISH_TEST_BUILDS turns it on:
+# unless it is `true`, everything runs and nothing is uploaded. PyPI knows the upload jobs by this file's name and their
+# environments (trusted publishing), so no secret is used.
+on:
+  push:
+    branches: [2x/phase-4]   # 2x-tests.yaml excludes the same branch: its tests run here
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/2x-tests.yaml
+
+  build:
+    uses: ./.github/workflows/2x-build.yaml
+    with:
+      pypi: true
+
+  # Whether the push changes what the packages are built from; documents alone do not.
+  code:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0   # the diff needs the commit before the push
+    - id: diff
+      env:
+        BEFORE: ${{ github.event.before }}
+      run: |
+        changed=true
+        if git diff --quiet "$BEFORE" HEAD -- packages pyproject.toml ':(glob)hatch_*.py'; then changed=false; fi
+        echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  # One job and one environment per distribution, because PyPI takes one pending publisher per environment. Each part is
+  # up before what needs it. A rerun skips the files that are up, and fails if one differs.
+  upload-worker:
+    needs: [tests, build, code]
+    if: github.repository == 'sensein/senselab' && vars.PUBLISH_TEST_BUILDS == 'true' && needs.code.outputs.changed == 'true'
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    environment: pypi-senselab-worker
+    permissions:
+      id-token: write
+    env:
+      DISTRIBUTION: senselab_worker
+    steps: &upload
+    - uses: actions/download-artifact@v6
+      with:
+        name: ${{ needs.build.outputs.artifact }}
+        path: dist
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: 0.13.9
+        enable-cache: false
+    - name: Upload the wheel and sdist
+      run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/"$DISTRIBUTION"-*
+
+  upload-core:
+    needs: [build, upload-worker]
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    environment: pypi-senselab-core
+    permissions:
+      id-token: write
+    env:
+      DISTRIBUTION: senselab_core
+    steps: *upload
+
+  upload-senselab:
+    needs: [build, upload-core]
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    environment: pypi-senselab
+    permissions:
+      id-token: write
+    env:
+      DISTRIBUTION: senselab
+    steps: *upload
