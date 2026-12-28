@@ -175,3 +175,39 @@ be a future enhancement. the voice dataset is bids-like."
   before a tool is called unused, and what they use comes first.
 - On stored sound (2026-12-28): "senselab should always use FLAC to ensure space is optimized". So every sound that
   senselab writes, for the user or into its store, is FLAC; uncompressed arrays and WAV are not used for it.
+- On what provenance tracks (2026-12-28): "keep it at inputs and outputs not what is done inside (except for noting that
+  in provenance activity)". So the graph links whole inputs to whole outputs. A tool that joins or mixes recordings
+  notes on its activity how it did so; no link says which channel or stretch of an output came from which input.
+- On what a tool does (2026-12-28), about `face="largest"` and what senselab reads before a run: senselab is a toolbox.
+  "it seems senselab is doing a lot of interpretation in both these streams, and that should be left to higher level
+  pipelines as appropriate". So a tool measures and returns what it found, with the model's scores; choosing (which
+  face, which person, what is good enough) is a step of a pipeline. Following a person and then taking features of
+  that person is the way for video, not one face picked in each frame.
+  Added the same day: "pipelines don't need to interpret, but certain pipelines can have rules". So a pipeline may simply
+  return what its tools measured; one that chooses or judges does it by rules it states.
+  And: "a robust pipeline does the right thing for a user. right thing can be opinionated but made clear".
+- On refusing recordings a model does not take, before a run (2026-12-28): "this should then be a consistency check task
+  rather than senselab doing it". So the runner does not look at channels and rate. A tool refuses what its model does
+  not take. Refined the same day: "a check task is too vague, it needs to be intentional. for example resample is an
+  intentional task that may conform everything to a common rate". So there is no general check task: a step has a
+  purpose of its own, such as bringing all recordings to one rate.
+- On provenance (2026-12-28): "pydra has a message layer that encodes provenance - why not reuse it or make sure that's a
+  core pydra feature that provnance can get passed alongside inputs". So the link from an input to the result it came
+  from belongs in pydra, and senselab keeps its own terms and the export. The four layers (data types, tools,
+  pipelines, engine) are in the README of the code branch; the changes to make before the release were agreed with it.
+- On what a tool and a pipeline are (2026-12-28): "tools do what tools do. a wrapped tool can be an entire complex pipeline
+  that someone created. effectively a tool or pipeline is simply y = f(x) where y and x can be multiples (and pydra's
+  framework already has those abstractions)". So they are one kind of thing, not two layers. This replaces the four
+  layers above: there are data types, functions (tools and pipelines) and the engine.
+- On triage (2026-12-28): "we can start using it in building the triage pipeline", from tools that exist, "without recreating
+  new tools"; "generating a consensus transcript should be a tool that exists"; functions that do not exist yet are
+  marked as not implemented. "there are also pipelines inside the triage pipeline that would be useful tools, so having a
+  pipeline be a tool is also something [to] address". So the useful parts of a pipeline are packaged by themselves, and a
+  packaged pipeline is used just as a tool.
+- On senselab's `Pipeline` as a layer over pydra's workflow (2026-12-28): "any reason why the p object isn't just a wrapper
+  around pydra's?"; the dataset adapter "is a good senselab component for now"; a pipeline that is a tool "should also be
+  callable". On doing it after the first release: "if we release it fixes our api, not a good thing to change after
+  release". So the public API of pipelines is settled, and this change made, before 2.0.0a1 (#1117, #1124).
+- On identity in that layer (2026-12-28): "senselab can continue to inject checksum identity as it does now - pydra's new
+  checksumming mode allows for various possibilities. senselab already has a notion of versioning a task in it". So
+  `CallIdentity` stays the keyed input of every tool, with the task's declared version.
