@@ -178,3 +178,8 @@ be a future enhancement. the voice dataset is bids-like."
 - On what provenance tracks (2026-12-28): "keep it at inputs and outputs not what is done inside (except for noting that
   in provenance activity)". So the graph links whole inputs to whole outputs. A tool that joins or mixes recordings
   notes on its activity how it did so; no link says which channel or stretch of an output came from which input.
+- On what a tool does (2026-12-28), about `face="largest"` and what senselab reads before a run: senselab is a toolbox.
+  "it seems senselab is doing a lot of interpretation in both these streams, and that should be left to higher level
+  pipelines as appropriate". So a tool measures and returns what it found, with the model's scores; choosing (which
+  face, which person, what is good enough) is a step of a pipeline. Following a person and then taking features of
+  that person is the way for video, not one face picked in each frame.
