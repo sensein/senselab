@@ -7,6 +7,7 @@ Each item is generated alone. `torch` and `transformers` load when the model is 
 from collections.abc import Mapping
 from typing import Any
 
+from senselab_worker.faults import ContentFault
 from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_model
@@ -43,7 +44,11 @@ class Generator:
         check_module(self.model, dtype, str(model["id"]), quantized="precision" in model)
 
     def generate(self, prompt: str) -> str:
-        """Return the model's greedy answer to `prompt`, at most `MAX_NEW_TOKENS` tokens."""
+        """Return the model's greedy answer to `prompt`, at most `MAX_NEW_TOKENS` tokens.
+
+        Raises:
+            ContentFault: the answer was cut off at `MAX_NEW_TOKENS`.
+        """
         import torch  # noqa: PLC0415 - loads when the generator is built
 
         inputs = self.tokenizer.apply_chat_template(
@@ -51,7 +56,13 @@ class Generator:
         ).to(self.model.device)
         with torch.inference_mode():
             generated = self.model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
-        return str(self.tokenizer.decode(generated[0][inputs["input_ids"].shape[-1] :], skip_special_tokens=True))
+        answer = generated[0][inputs["input_ids"].shape[-1] :]
+        if hasattr(answer, "tolist"):
+            answer = answer.tolist()
+        ends = self.model.generation_config.eos_token_id
+        if len(answer) >= MAX_NEW_TOKENS and answer[-1] not in ([ends] if isinstance(ends, int) else ends):
+            raise ContentFault(f"the answer was cut off at {MAX_NEW_TOKENS} tokens; give a shorter text")
+        return str(self.tokenizer.decode(answer, skip_special_tokens=True))
 
 
 def load(init: dict[str, Any]) -> State:

@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from senselab_worker.faults import ContentFault
 from senselab_worker.precision import check_quantized, quantized_config
 
 from senselab.item_faults import init_model
@@ -29,8 +30,15 @@ class ServerModel:
         self.server = server
 
     def generate(self, prompt: str) -> str:
-        """Return the server's answer to `prompt`; raises as `answer`."""
-        return self.answer(prompt)[0]
+        """Return the server's answer to `prompt`.
+
+        Raises:
+            ContentFault: the answer was cut off at `MAX_NEW_TOKENS`.
+        """
+        text, cut_off = self.answer(prompt)
+        if cut_off:
+            raise ContentFault(f"the answer was cut off at {MAX_NEW_TOKENS} tokens; give a shorter text")
+        return text
 
     def answer(self, prompt: str) -> tuple[str, bool]:
         """Return the server's answer to `prompt`, and whether it was cut off at `MAX_NEW_TOKENS`.
