@@ -15,9 +15,7 @@ video — through reproducible pipelines. uv for dependency management; the inte
 `_recursion_count` after 3.12.0, and `multiprocess` (a `datasets` dependency) calls it during
 teardown, so on 3.12.0 the resource tracker's child is never reaped and a finished process hangs —
 18 minutes per task, measured on a cluster array. See
-`specs/20260905-resource-tracker-teardown/`. CI's cpu and gpu matrices already default to 3.12;
-the macOS and pre-commit jobs lagged at 3.11 until 2026-09-05, which is part of why this went
-unseen.
+`specs/20260905-resource-tracker-teardown/`.
 
 ## Architecture
 
@@ -28,12 +26,12 @@ src/senselab/
 ├── audio/           # Audio processing (largest module)
 │   ├── data_structures/  # Audio, AudioClassificationResult
 │   ├── tasks/            # Processing operations by capability
-│   └── workflows/        # Composite pipelines (e.g., health_measurements)
+│   └── workflows/        # audio_analysis, triage, health_measurements, explore_conversation
 ├── video/           # Video processing
 │   ├── data_structures/  # Video, Pose
-│   └── tasks/            # pose_estimation, target_speaker_extraction, input_output
+│   └── tasks/            # facial_analysis, scene_description, pose_estimation, target_speaker_extraction, input_output
 ├── text/            # Text processing
-│   └── tasks/            # embeddings_extraction
+│   └── tasks/            # conversation_analysis, decision_model, embeddings_extraction, pii_detection, sentiment_analysis
 └── utils/           # Shared utilities
     ├── data_structures/  # SenselabDataset, DeviceType, SenselabModel, Language
     └── tasks/            # batching, dimensionality_reduction, pooling, etc.
@@ -68,9 +66,8 @@ Key audio processing capabilities in `audio/tasks/`:
 - Tests in `src/tests/` mirroring the package, named `*_test.py`
 - **Rationale does not go in code, and not in config either.** Docstrings and comments say what a
   thing is and how to call it; the measurement behind a choice, the failure that drove it and the
-  rejected alternatives go in `specs/`. This reverses an earlier convention, so much of the tree
-  still carries multi-paragraph rationale inline — move it out when you edit such a file rather
-  than extending it.
+  rejected alternatives go in `specs/`. Much of the tree still carries multi-paragraph rationale
+  inline; move it out when you edit such a file rather than extending it.
 - **A `derivation:` key in a config is a hashed value, not a comment — do not add one back.** The
   triage config carried 50 kB of English in a top-level `derivation:` string, 547 of its 779 lines.
   The loader hashes the merged mapping, so that prose sat inside `config_hash` and correcting a word
@@ -78,8 +75,7 @@ Key audio processing capabilities in `audio/tasks/`:
   `specs/20260817-triage-workflow-dag/config-derivations.md`, keyed by config section, and the
   config carries a short `#` description per section and per key. `#` comments are not hashed and
   can be corrected freely. Two tests enforce this: no config value may carry prose, and `derivation`
-  stays absent. An earlier version of this file said such a block "is not code and stays where it
-  is" — that was reversed by the owner on 2026-09-04.
+  stays absent.
 
 ## Traps that have cost time
 
@@ -87,17 +83,12 @@ Key audio processing capabilities in `audio/tasks/`:
   transformers + speechbrain independently — **535 MB resident per worker before any test runs**,
   plus a private copy of any model weights that worker loads. It has exhausted a 32 GB machine.
   Measured on a 16-core node, `-n 16` also buys nothing on the fast suites: 68 s against 70 s
-  serial, because the import cost equals the test time. Run the directory you changed instead.
-  There is a second, independent reason, now **partly fixed**: `ensure_venv` does
-  `shutil.rmtree(venv_dir)` before installing, and two workers wanting the same subprocess venv
-  would delete each other's tree mid-install. It has held a `FileLock` around the whole
-  marker-check / rmtree / install sequence since PR #444, gated on a `.senselab-installed`
-  completion marker, so that specific race is closed. The macOS CI job carried `-n auto` and hung for 5.5 hours
-  until GitHub's 6-hour ceiling killed it (run 31218624423) — all three workers stalled at the same
-  instant, nothing completed afterwards. Every CI job now runs serially and the macOS job carries
-  `timeout-minutes: 90`, so the next hang costs minutes. What the venv lock still lacks is a
-  heartbeat: a holder that dies mid-install blocks every waiter for the full 600 s timeout and then
-  raises, rather than being detected as dead and taken over.
+  serial, because the import cost equals the test time. Run only the test files you changed;
+  leave the full suite to CI.
+  It has also hung CI: all three workers stalled at once and the job ran to GitHub's 6-hour limit,
+  so every CI job runs serially.
+- **A dead `ensure_venv` lock holder is not detected.** The install runs under a `FileLock`; if the
+  holder dies mid-install, every waiter blocks for the full 600 s timeout and then raises.
 - **`uv sync` is subtractive.** It removes extras not named in the command, so always pass the full
   set (`--all-extras`).
 - **`uv sync` is also only half of setup, and the other half fails as a missing *import*.**
@@ -115,11 +106,10 @@ Key audio processing capabilities in `audio/tasks/`:
   `src/senselab/utils/tasks/cached_inference.py` rather than reasoning about which
   `artifacts/analyze_audio_cache/` entries survive. A stale entry that *looks* readable costs far
   more than recomputing one, and the wipe is automatic on every host.
-- **A cache key is the input's content plus the process, and nothing else (schema 24).** Keys carry
+- **A cache key is the input's content plus the process, and nothing else.** Keys carry
   the audio/text signature, the stage and its `STAGE_VERSIONS` number, the model id and its resolved
   40-hex commit, and every result-shaping parameter. The senselab version is provenance, not key:
-  hatch-vcs changes it on every commit, so keying on it missed on every run (the bump to 24 recomputes
-  everything once). The price is that a
+  hatch-vcs changes it on every commit, so keying on it would miss on every run. The price is that a
   `tasks/` change altering a stage's output must bump that stage's number. Triage's own result cache
   (`result_cache_key`, under `SENSELAB_CACHE/results/`) follows the same rule, and the
   `analyze_audio` cache's prune and schema wipe touch only its own top-level `*.json` entries.
@@ -133,8 +123,8 @@ Key audio processing capabilities in `audio/tasks/`:
   `revision`-ish key fails the test until it is reviewed and allowlisted. Recording a SHA while
   loading through a ref is the one outcome worse than recording nothing, because the provenance is
   then confidently wrong.
-- **Thresholds belong in `data/` with a written derivation, never as code literals.** Two defects
-  this session came from literals that were never fitted: a silhouette coefficient read directly as
+- **Thresholds belong in `data/` with a written derivation, never as code literals.** Unfitted
+  literals have caused real defects: a silhouette coefficient read directly as
   a probability, and a 2→10 dB HNR ramp under which ordinary voiced speech (median 8.12 dB) read as
   only partly voiced. Regenerate a profile from measured verdicts; do not hand-edit one.
 - **Pre-alpha: rename and replace outright.** No parallel fields, no aliases, no deprecation
@@ -184,8 +174,8 @@ validation recipes.
 Optional development tool for line-level CPU and memory profiling of any Python script or Jupyter notebook in the repo.
 
 ```bash
-# Install (opt-in; default uv sync is unaffected)
-uv sync --group profiling
+# Install (opt-in; name the full set, because uv sync removes what is not named)
+uv sync --all-extras --group dev --group docs --group profiling
 
 # Profile a script
 uv run python scripts/profile_with_scalene.py path/to/script.py
@@ -201,59 +191,14 @@ Reports are written to `artifacts/scalene/<target>_<timestamp>.html` (standalone
 
 See `specs/20260503-235625-scalene-profiling/quickstart.md` for the full option reference, and `scripts/profile_imports.py` for the separate cold-start import-time profiler.
 
-## Audio analysis: the uncertainty workflow
+## Audio analysis: `analyze_audio` and `adaptive_loop`
 
-Two entry points over one module, `senselab.audio.workflows.audio_analysis`:
+Active workflow development is in `triage`. The earlier uncertainty workflow
+(`scripts/analyze_audio.py`, `scripts/adaptive_loop.py`) is background unless you are working on it:
 
-```bash
-# Analyse: every model on the recording, content-addressably cached. Two arguments.
-uv run python scripts/analyze_audio.py audio.wav [--out DIR]
-
-# Adapt: the uncertainty-driven intervention loop over a completed run directory.
-uv run python scripts/adaptive_loop.py artifacts/analyze_audio/<run>/
-```
-
-**The CLI is two arguments.** Everything else is one versioned config with each value's derivation
-written beside it: `src/senselab/audio/workflows/audio_analysis/data/run_config/default.yaml`.
-Override with a partial YAML deep-merged over the packaged one; the merged mapping's hash is stamped
-into every artifact.
-
-```bash
-cat > variant.yaml <<'EOF'
-models:
-  asr: [openai/whisper-large-v3-turbo]
-uncertainty:
-  aggregator: mean
-EOF
-uv run python scripts/analyze_audio.py audio.wav --config variant.yaml
-```
-
-There are deliberately **no per-knob flags**. Seventy existed, and the shipped defaults of the four
-grid flags put the four axes on four spacings sharing zero bucket keys — disabling every cross-axis
-coupling while reporting that it had run. Adding a flag back is adding an unmeasured decision with a
-public interface; add a config key with its derivation instead.
-
-**The design and its reasoning live in the module's own docs**, which pdoc renders and which stay
-next to the code they describe:
-
-- [`workflows/audio_analysis/doc.md`](src/senselab/audio/workflows/audio_analysis/doc.md) — one grid,
-  one fold, L1-measures/L2-decides, the four axes and their voters, outputs, public API, the
-  background-scene and per-speaker-identity design.
-- `specs/20260728-221507-per-speaker-identity-scene/layered-architecture.md` — decisions D-1…D-27.
-- `specs/20260728-221507-per-speaker-identity-scene/l1-post-processing-register.md` — every L1/L2
-  boundary violation, one item each (numbered 1-27, no `F-*` ids), with its status and the
-  measurement behind it.
-- `specs/20260815-215106-analyze-audio-audit/register.md` — the audit's findings, `F-1`..`F-187`,
-  one row each with its tier, severity and what the triage graph should do about it. This is where
-  every `F-*` id lives; the L1/L2 register above holds none of them.
-- `specs/20260508-173136-compare-uncertainty/` — the comparator's contracts.
-- `specs/20260506-154425-audio-analysis-asr-extensions/` — the ASR backend extensions
-  (Canary-Qwen, Qwen3-ASR, MMS alignment) and the separable ASR/alignment caches.
-
-**Open items are tracked in the two registers above, not in this file.** Which one depends on what
-the item is: an L1 emitting a decision instead of a measurement goes in the first, a defect claim
-with a mechanism goes in the second.
-
-Three id namespaces stay distinct because all three once rendered as `S0`: a model's own speaker
-labels (`SPEAKER_00`, `spk0`), the pass-wide cluster harmonising labels across diarizers (`C0`), and
-the fused speaker id in `final/speakers.json` (`S0`). Identity repair adds a fourth, `R*`.
+- Design, configuration and outputs:
+  [`workflows/audio_analysis/doc.md`](src/senselab/audio/workflows/audio_analysis/doc.md).
+- Open items where L1 emits a decision instead of a measurement:
+  `specs/20260728-221507-per-speaker-identity-scene/l1-post-processing-register.md`.
+- Open defect claims with a mechanism (`F-*` ids):
+  `specs/20260815-215106-analyze-audio-audit/register.md`.

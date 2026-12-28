@@ -4,13 +4,13 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-Senselab is a Python package for processing and analyzing behavioral data (primarily voice/speech, but also text and video) using reproducible pipelines. It uses uv for dependency management and requires Python 3.11-3.12.
+Senselab is a Python package for processing and analyzing behavioral data (primarily voice/speech, but also text and video) using reproducible pipelines. It uses uv for dependency management and supports Python 3.11 to 3.14; `.python-version` pins the development interpreter.
 
 ## Build and Development Commands
 
 ```bash
 # Install dependencies (full development setup)
-uv sync --extra articulatory --extra text --extra video --group dev --group docs
+uv sync --all-extras --group dev --group docs
 
 # Install pre-commit hooks (required before committing)
 uv run pre-commit install
@@ -23,9 +23,6 @@ uv run pytest src/tests/audio/tasks/preprocessing_test.py
 
 # Run a specific test function
 uv run pytest src/tests/audio/tasks/preprocessing_test.py::test_function_name -v
-
-# Run tests in parallel
-uv run pytest -n auto
 
 # Type checking
 uv run mypy .
@@ -50,12 +47,12 @@ src/senselab/
 ├── audio/           # Audio processing (largest module)
 │   ├── data_structures/  # Audio, AudioClassificationResult
 │   ├── tasks/            # Processing operations by capability
-│   └── workflows/        # Composite pipelines (e.g., health_measurements)
+│   └── workflows/        # audio_analysis, triage, health_measurements, explore_conversation
 ├── video/           # Video processing
 │   ├── data_structures/  # Video, Pose
-│   └── tasks/            # pose_estimation, target_speaker_extraction, input_output
+│   └── tasks/            # facial_analysis, scene_description, pose_estimation, target_speaker_extraction, input_output
 ├── text/            # Text processing
-│   └── tasks/            # embeddings_extraction
+│   └── tasks/            # conversation_analysis, decision_model, embeddings_extraction, pii_detection, sentiment_analysis
 └── utils/           # Shared utilities
     ├── data_structures/  # SenselabDataset, DeviceType, SenselabModel, Language
     └── tasks/            # batching, dimensionality_reduction, pooling, etc.
@@ -94,7 +91,7 @@ Key audio processing capabilities in `audio/tasks/`:
 ## System Requirements
 
 - macOS requires ARM64 (Apple Silicon); Intel Macs are not supported
-- FFmpeg must be installed system-wide
+- FFmpeg shared libraries (version below 8) for `torchcodec`; see System Requirements in README.md
 - Docker required for some video models (MediaPipe-based estimators)
-- CUDA 12.8 libraries for GPU support
+- CUDA libraries for GPU support, matching the version the installed PyTorch wheels expect; check the host and `torch.version.cuda` rather than assuming a version
 - HuggingFace token (`HF_TOKEN` env var) for many models
