@@ -663,6 +663,9 @@ PIPELINES: dict[str, PipelineAbout] = {
             "When the recognizer hears nothing, nothing is searched or masked, and the sound comes back as it was: a "
             "recognizer that misses speech leaves it unmasked. The run then has an `unplaced` event of the alignment "
             "step: `no word to place`.",
+            "An `align_model` that listens instead of placing words, `pasketti-phonetic`, puts the IPA phones it hears "
+            "in place of the recognizer's words, so the search reads those, and where it hears none the words are "
+            "gone and nothing is masked there (`no word heard in the segment`). Do not mask with it.",
             "A recording with words whose language could not be told is refused. The language is a setting of the "
             "whole run, `pipelines.speech_pii.language` in the run config: run the refused recordings alone, with that "
             "set. About one in four single short sentences of children was refused when this was measured; set it from "

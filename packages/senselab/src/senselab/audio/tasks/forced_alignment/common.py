@@ -309,8 +309,8 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
 
     Each segment of an item's transcript is placed alone. One that cannot be (a content fault of its own) keeps its
     words with no span, and the item carries a note of it beside its outputs: its index, `backend`, and why. A segment
-    whose words `confine` left without a span has a note too. The item fails when no segment is placed, and when a
-    segment with no span is longer than the backend places.
+    whose words `confine` left without a span, or in which a recogniser heard none, has a note too. The item fails when
+    no segment is placed, and when a segment with no span is longer than the backend places.
     """
     results: list[dict[str, Any]] = []
     for item in items:
@@ -332,6 +332,8 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
                     placed, left = confine(placed, region, kind)
                     if left:
                         notes.append(unplaced(index, backend, ContentFault(left_message(left))))
+                    if not text.split():
+                        notes.append(unplaced(index, backend, ContentFault("no word heard in the segment")))
                 except ContentFault as fault:
                     if isinstance(fault, TooLong) and not region.spanned:
                         raise
