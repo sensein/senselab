@@ -412,3 +412,11 @@ ADR-002 amendment of this date. **State: designed, not built,** except the corre
 - **Contexts only.** Resolving a lineage reads recorded contexts and no output, as the 2026-12-08 clause requires.
 - **Correction.** The first 2026-12-01 text on elements says an `ElementRef` holds `key_digest`. It holds `entry`, the
   address (checksum and fingerprint) of the entry read, since 2026-12-08 (ADR-006 amendment of that date).
+
+## Amendment 2026-12-28: `senselab:externalReads` is written (#945)
+
+- **`senselab-vocab@3.2`** adds `senselab:externalReads`, as designed on 2026-12-26: a list of
+  `{checksum, fingerprint}`, one for each stored output the job was given from outside its run. An execution and a
+  `senselab:Reuse` both carry it. It holds no path and no record id.
+- **`check_provenance`** accepts a read of an entry that this list names.
+- **Lineage.** A run follows such a read into the store and marks what it finds there (ADR-002, amendment of this date).
