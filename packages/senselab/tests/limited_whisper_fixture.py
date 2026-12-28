@@ -15,6 +15,7 @@ class Limited:
     """The stub pipeline with a model that ends by itself on recordings of at most `most` samples, and no others."""
 
     feature_extractor = hf.StubPipeline.feature_extractor
+    device: Any = None
 
     def __init__(self, most: int) -> None:
         """Hold the longest recording whose decode ends."""
@@ -33,7 +34,7 @@ class Limited:
 
     def preprocess(self, item: dict[str, Any]) -> Iterator[Any]:
         """Give the one window of `item`."""
-        yield item
+        yield {**item, "stride": (len(item["array"]), 0, 0)}
 
     def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
         """Decode each recording and answer as the stub."""

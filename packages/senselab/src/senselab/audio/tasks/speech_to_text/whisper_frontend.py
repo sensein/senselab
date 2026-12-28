@@ -1,8 +1,10 @@
 """The Whisper front end shared by the Whisper backends of `audio.speech_to_text`: the shortest input, the time step."""
 
+from collections.abc import Sequence
 from fractions import Fraction
-from typing import Final
+from typing import Any, Final
 
+from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
 N_FFT = 400
@@ -12,6 +14,23 @@ MIN_INPUT_NS = N_FFT * NS_PER_S // RATE
 CHUNK_LENGTH_S: Final = 30  # invariant: every Whisper's window, `chunk_length`; the stubs' geometry
 MAX_SOURCE_POSITIONS = 1500
 """A Whisper's encoder positions per window (`max_source_positions`), the stubs' geometry."""
+POSITIONS: Final = (
+    448  # invariant: every Whisper's decoder positions, `max_target_positions`, for prompt and new tokens
+)
+CUT_OFF = "cut_off_windows"
+
+
+def cut_off_message(limit: int, most: int) -> str:
+    """Return what to tell the caller of a transcript cut off at `limit` tokens, where the model allows `most`."""
+    way_out = "shorten the audio, or set accept_cut_off to take it as it is"
+    if limit < most:
+        return f"the transcript was cut off at {limit} tokens; raise max_new_tokens (at most {most}), {way_out}"
+    return f"the transcript was cut off at {limit} tokens, the most the model allows; {way_out}"
+
+
+def cut_off_note(backend: str, windows: Sequence[tuple[int, int] | None]) -> dict[str, Any]:
+    """Return the note of the `windows` whose text was cut off, each its span in ns, or none when it is not known."""
+    return validation(backend, {CUT_OFF: len(windows)}, {CUT_OFF: [w for w in windows if w is not None]})
 
 
 def time_step_ns(chunk_length_s: float, max_source_positions: int) -> int:

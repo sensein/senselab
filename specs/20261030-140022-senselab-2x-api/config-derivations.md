@@ -4000,7 +4000,8 @@ once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
 
-`loses_the_end`, `crisperwhisper._check_complete` (#918): a transcript that lost text at `max_new_tokens` is a content fault.
+`loses_the_end`, `crisperwhisper._cut_off` (#918): a transcript that lost text at `max_new_tokens` is a content fault, unless the
+caller sets `accept_cut_off`.
 Whether a stop at the limit loses text depends on what decodes the rest of the window:
 
 - Whisper in transformers, without timestamps: one decode per window, so no end token means a lost end. The end token is
@@ -4027,22 +4028,36 @@ Whisper large-v3 turbo, tokens per decode at a limit of 444, and windows that lo
 | YODAS2 Telugu, 95 | 59, 291 | 20, 12 | 49, 405 | 17, 12 |
 | AMI, 169 | 31, 120 | 1, 1 | 20, 159 | 3, 2 |
 
-With segment timestamps the lost windows differ from those with words by two at most in each cell. The rule held: the recordings accepted at 128 have
-as many words as at 444 (6,340 and 6,340 without timestamps, 6,570 and 6,556 with segments, 5,166 and 5,179 with words, a run of
-one phrase counted once). Of 26 windows without timestamps that were cut off at 444, 22 repeat one phrase to the limit and
+With segment timestamps the lost windows differ from those with words by two at most in each cell. The rule held: the
+recordings accepted at 128 have as many words as at 444 (6,340 and 6,340 without timestamps, 6,570 and 6,556 with segments,
+5,166 and 5,179 with words, a run of one phrase counted once). Of 26 windows without timestamps that were cut off at 444, 22 repeat one phrase to the limit and
 four are speech, in Hindi and Telugu.
 
 CrisperWhisper 2.0 turbo at 256 and 380 tokens, the same recordings: 67 windows of 468 lost their end at 256 with `ct2` and 75 of
 478 with `transformers`. The recordings accepted at 256 have 7,617 words there and 7,604 at 380 with `ct2`, and 7,040 at both
 with `transformers`.
 
-The largest usable `max_new_tokens`: Whisper has 448 positions for the prompt and the new tokens. The prompt of `transformers`
-has 4 tokens without timestamps and 3 with, so 444. The prompt of `crisperwhisper` has 9 and grows with the words of the window
-before, to 157 in windows that were decoded; 380 failed on 9 recordings with `ct2` and 10 with `transformers`, 256 on 3 and 2.
+`max_new_tokens`: Whisper has 448 positions for the prompt and the new tokens. The prompt of `transformers` has 4 tokens without
+timestamps and 3 with, so its default and its largest value are 444: a lower one only cuts off speech. The prompt of
+`crisperwhisper` has 9 in the first window, so nothing above 439 can work, and it grows with the words of the window before,
+to 157 in windows that were decoded. Its default stays 256: 380 cuts off nearly as many windows, and fails on 9 recordings with
+`ct2` and 10 with `transformers`, where 256 fails on 3 and 2 (#1061).
 
 Time on four recordings, 20 minutes in all, that reach the limit, with `transformers` in batches of 16 windows, at 128 and at
-444: without timestamps 5 and 9 s,
-with segments 10 and 21 s, with words 20 and 48 s; the peak memory is 4.6 GiB, and 8.8 GiB with words at 444.
+444: without timestamps 5 and 9 s, with segments 10 and 21 s, with words 20 and 48 s; the peak memory is 4.6 GiB, and 8.8 GiB with
+words at 444. The model ran with eager attention there, as it does after a first call with word timestamps.
+
+`_attention_without_cudnn`: PyTorch gives cuDNN's attention the lengths a decode grows through, and cuDNN compiles for each new
+length and batch size. One run without timestamps at 444 took 973 s for that reason, where 128 took 29 s after it. Seconds for a
+recording whose lengths are new to the process (GPU jobs 34954637, 34955331, 34955574 and 34955697, H100):
+
+| torch, cuDNN | with cuDNN, new lengths | with cuDNN, again | without cuDNN, new lengths |
+|---|---|---|---|
+| 2.11.0, 9.19 | 67 to 80 | 1.4 | 1.5 |
+| 2.15.0, 9.26 (the lock) | 10 to 12 | 1.4 | 1.4 |
+
+With the lock's versions two of three recordings got the same words with and without it, and the third 99% of them. The same
+model and recordings then ran with this code, transformers 5.22.1: 1.1 to 1.7 s without timestamps, new lengths included.
 
 ## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
 

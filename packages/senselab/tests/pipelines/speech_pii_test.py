@@ -609,8 +609,20 @@ def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch
         ended = {(e.node, e.kind) for e in results.run.events() if e.kind in ("failed", "blocked")}
     [(record, fault)] = results.failures
     assert isinstance(record, Record) and record.id == "cut" and fault.fault == "content"
-    assert fault.message == "the transcript was cut off at 128 tokens; raise max_new_tokens or shorten the audio"
+    assert fault.message.startswith("the transcript was cut off at 444 tokens, the most the model allows")
     steps = {f"speech_pii/{step}" for step in ("align", "pii", "redact")}
     assert ended == {("speech_pii/asr", "failed"), *((step, "blocked") for step in steps)}
     audio = results.outputs("audio")
     assert isinstance(audio["whole"], Mapping) and not isinstance(audio["cut"], Mapping)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("given", [{"accept_cut_off": True}, {"backend_params": {"transformers": {}}}])
+def test_no_setting_lets_a_cut_off_transcript_through(given: dict[str, Any]) -> None:
+    """The settings refuse it, and the recognizer runs with the defaults of its backend, which refuse the transcript."""
+    with pytest.raises(PipelineError, match=next(iter(given))):
+        speech_pii.build(_config(**given))
+    assert not _nodes()["asr"].backend_params
+    backends = {b.name: b.params() for b in REGISTRY.backends("audio.speech_to_text")}
+    accepting = {name: p.accept_cut_off for name, p in backends.items() if hasattr(p, "accept_cut_off")}
+    assert accepting == {"transformers": False, "crisperwhisper": False}

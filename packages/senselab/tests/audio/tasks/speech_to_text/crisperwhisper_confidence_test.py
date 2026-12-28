@@ -2,6 +2,7 @@
 
 import importlib
 import zlib
+from types import SimpleNamespace
 from typing import Any
 
 import numpy
@@ -18,7 +19,7 @@ from senselab.audio.tasks.speech_to_text.window_confidence import (
     spliced_block,
     window_confidence,
 )
-from senselab_worker.faults import ContentFault, InfrastructureFault
+from senselab_worker.faults import InfrastructureFault
 from tiny_whisper_fixture import tiny_whisper
 
 VOCAB = 6
@@ -319,22 +320,30 @@ def test_confidence_is_of_the_final_ids_from_the_decodes_own_computation(kind: s
 @pytest.mark.env
 @pytest.mark.parametrize("confidence", [True, False])
 @pytest.mark.parametrize("kind", ["ct2", "transformers"])
-def test_a_window_that_stops_at_the_limit_without_the_end_token_fails(kind: str, confidence: bool) -> None:
+def test_a_window_that_stops_at_the_limit_without_the_end_token_is_cut_off(kind: str, confidence: bool) -> None:
     """The clean window has three ids and its end: at a limit of four it ended by itself; without its end it did not."""
     pytest.importorskip("torch")
     whole = _library(kind, CrisperWhisper(kind, "clean"))
-    assert whole.transcribe(numpy.zeros(160), "en", 4, confidence).words
+    assert whole.transcribe(numpy.zeros(160), "en", 4, confidence).cut_off == ()
     cut = _library(kind, CrisperWhisper(kind, "clean"))
     cut.model._engine.plan = [GEN[:-1]]
-    with pytest.raises(ContentFault, match="cut off at 3 tokens; raise max_new_tokens or shorten the audio"):
-        cut.transcribe(numpy.zeros(160), "en", 3, confidence)
+    assert cut.transcribe(numpy.zeros(160), "en", 3, confidence).cut_off == ((0, 10_000_000),)
 
 
 @pytest.mark.logic
 def test_a_transcript_of_which_no_window_was_seen_is_not_taken_as_complete() -> None:
     """The check has nothing to read, which is a fault of the capture and not of the recording."""
     with pytest.raises(InfrastructureFault, match="not known"):
-        cw._check_complete([], EOT, 8)
+        cw._cut_off([], EOT, 8, [], 160)
+
+
+@pytest.mark.logic
+def test_a_cut_off_window_is_where_its_chunk_is() -> None:
+    """Of two windows the second is cut off; with chunks that are not the windows, its place is not known."""
+    chunks = [SimpleNamespace(start_sec=0.0, end_sec=30.0), SimpleNamespace(start_sec=26.0, end_sec=40.5)]
+    windows = [[*GEN[:2], EOT], GEN[:3]]
+    assert cw._cut_off(windows, EOT, 3, chunks, 648_000) == ((26 * 10**9, 40_500_000_000),)
+    assert cw._cut_off(windows, EOT, 3, chunks[:1], 648_000) == (None,)
 
 
 @pytest.mark.env
