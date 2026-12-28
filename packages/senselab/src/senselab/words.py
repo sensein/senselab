@@ -1,0 +1,101 @@
+"""How the text of a transcript divides into words that are compared with another's, in any language."""
+
+import re
+import unicodedata
+from collections.abc import Sequence
+from functools import cache
+from typing import NamedTuple
+
+from senselab_core.kernel.results import Transcript
+from senselab_core.kernel.time import Span
+
+UNSPACED = frozenset({"AHOM", "CJK", "HIRAGANA", "IDEOGRAPHIC", "KATAKANA", "KHMER", "LAO", "MYANMAR", "TAI", "THAI"})
+"""Words of the Unicode names of letters of scripts written without spaces: each letter is compared as a word."""
+
+_MARKER = re.compile(r"[\[<][^\]>]*[\]>]")
+_APOSTROPHES = "'’ʼ"
+_PIECE = re.compile(r"[^SLU]*(?P<key>U[MF]*|L[LMF]*(?:AL[LMF]*)*)[^SLU]*")
+"""A word in a text of `_kind`s, with the punctuation beside it."""
+
+
+@cache
+def _kind(character: str) -> str:
+    """Return S(pace), A(postrophe), U(nspaced letter), L(etter, digit), M(ark), F(ormat character) or P(unctuation)."""
+    if character.isspace():
+        return "S"
+    if character in _APOSTROPHES:
+        return "A"
+    if character.isalnum():
+        name = unicodedata.name(character, "").replace("-", " ").split()
+        return "L" if UNSPACED.isdisjoint(name) else "U"
+    category = unicodedata.category(character)
+    return "M" if category[0] == "M" else "F" if category == "Cf" else "P"
+
+
+def _kinds(text: str) -> str:
+    return "".join(map(_kind, text))
+
+
+class Piece(NamedTuple):
+    """A word of a text: the `key` it is compared by, its `text` as written, and whether the next follows unspaced."""
+
+    key: str
+    text: str
+    glued: bool
+
+
+@cache
+def _key(word: str) -> str:
+    bare = "".join("'" if _kind(c) == "A" else c for c in word if _kind(c) != "F")
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", bare).casefold())
+
+
+def pieces(text: str) -> list[Piece]:
+    """Return the words of `text`.
+
+    `[...]` and `<...>` markers go with their contents. Punctuation separates words, but not an apostrophe inside one.
+    Of a script written without spaces (`UNSPACED`) each letter is a word, with its marks. The key has no case, width
+    or punctuation; numbers and spellings stay as written.
+    """
+    text = _MARKER.sub(lambda marker: " " * len(marker[0]), text)
+    kinds = _kinds(text)
+    return [
+        Piece(_key(text[slice(*m.span("key"))]), text[slice(*m.span())], kinds[m.end() : m.end() + 1] not in ("", "S"))
+        for m in _PIECE.finditer(kinds)
+    ]
+
+
+def tokens(text: str, fillers: frozenset[str] = frozenset()) -> list[str]:
+    """Return the key of each word of `text` (`pieces`), without `fillers`."""
+    return [piece.key for piece in pieces(text) if piece.key not in fillers]
+
+
+def joined(texts: Sequence[str], glued: Sequence[bool]) -> str:
+    """Return the written words `texts` as one text.
+
+    A space goes between two of them, unless the first is `glued` or both are of scripts written without spaces.
+    """
+    out = []
+    ends = [_kinds(text).translate({ord(c): None for c in "AMFP"}) for text in texts]
+    for i, text in enumerate(texts):
+        out.append(text)
+        if i + 1 < len(texts) and not glued[i] and (ends[i][-1:], ends[i + 1][:1]) != ("U", "U"):
+            out.append(" ")
+    return "".join(out)
+
+
+class Written(NamedTuple):
+    """A word of a transcript, or a segment that is not divided into words, with what was said of that word."""
+
+    text: str
+    span: Span | None
+    confidence: float | None
+
+
+def written(transcript: Transcript) -> list[Written]:
+    """Return the words of `transcript` in order; a segment without words is one entry without time or confidence."""
+    return [
+        Written(node.text, node.span, node.confidence) if segment.children else Written(segment.text, None, None)
+        for segment in transcript.segments
+        for node in segment.children or (segment,)
+    ]
