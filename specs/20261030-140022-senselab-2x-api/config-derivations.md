@@ -4209,8 +4209,8 @@ person's name.
 
 A clip's identity is that of its frames, so tasks that read pictures share results between equal clips. An output that
 names the clip's source is not made of its frames alone: `signal.crop` of a clip copies the source, so its key holds the
-source file's content and the span. Of the tasks that take a clip it is the only one whose output names the file. A
-whole video and sound have no span, and their keys stay.
+source file's content and the span. So does the key of `multimodal.demux`, whose sound is not in the frames. A whole
+video and sound have no span, and their keys stay.
 
 An entry records the span of each clip it holds, and now the source's content with it. One recorded before lacks it, so
 `signal.crop` of a video runs once more. Its clips have the same content, so nothing that reads them does. A run
@@ -4322,3 +4322,50 @@ of its peak; above the bound that is more than four steps, so it is never taken 
 One rule from the fields a type declares: an array is a column, a segment of a transcript a row, a single value one row;
 a field in ns is in seconds. Fields that name the clock, the content or the format are left out. An embedding is an array
 too, but its elements are no rows, so the types with rows are listed.
+
+## packages/senselab-worker/src/senselab_worker/container.py, `SEEKABLE` (#821)
+
+A range of a stream must have the samples that the whole decode gives there, or the same second of sound would differ with
+the clip it is cut from. Each codec was sought in made files, 2026-12-27, PyAV 19.1:
+
+| Codec | After a seek |
+| --- | --- |
+| PCM, FLAC, ALAC | the same samples at once, at the start, inside, at the end and past it |
+| AAC, Apple's encoder | the same after one frame |
+| AAC, FFmpeg's encoder | never the same in 7 of 8 files; the same in all 4 without noise substitution |
+| HE-AAC, HE-AACv2, Opus, AC-3 | never the same |
+| MP3 | the same after about four frames |
+
+No header says whether an AAC file uses noise substitution, so only PCM, FLAC and ALAC are sought and the rest is decoded
+from the start. Matroska and WebM time a frame to a millisecond, which does not say at which sample it starts: they are decoded from
+the start whatever the codec.
+
+A cut file has frames in its index that are not in its bytes. A seek there finds none, as past the end, while the whole
+decode fails. So a seek that finds no frame is followed by a decode from the start, which gives the fault or the end.
+
+A frame of FLAC or ALAC may have a timestamp that is one sample off, which the whole decode lets pass, as it counts
+samples. A sought range would lie one sample off, so the frame found must start a whole number of blocks after the
+first; if not, the range is read from the start. A block is the longer of the first frame, which an edit list may cut
+short, and the frame found, which may be the short last one. The frames of PCM have no fixed length to check.
+
+### SEEKABLE_FORMATS
+
+MP4 with its family, and AVI, have an index that says which packet holds a time. In other containers a seek may land
+elsewhere without a fault. Made files showed it: a cut MXF with PCM gave sound from up to 4.6 s earlier, and sound behind its cut; an intact Ogg with FLAC was wrong in 46 of 300 ranges
+at 44.1 kHz and in 31 of 300 at 48 kHz; cut DV and CAF files differed or failed. FLAC in AVI is not sought either: AVI
+does not time it to the sample.
+
+A jump of the timestamps before a range that is sought is not seen, and the range lies where the file's timestamps say. A
+whole decode refuses such a file. A fault after a range is not seen with any codec.
+
+Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process of its own on one cluster node,
+2026-12-28. The samples of each pair have one hash. Memory is the peak of the process.
+
+| Sound | Range | Whole decode, cut | Range | Frames read |
+| --- | --- | --- | --- | --- |
+| AAC | from 300 s | 4.9 s, 4.1 GB | 0.27 s, 71 MB | 14,532 of 168,750 |
+| AAC | from 3590 s | 4.9 s, 4.1 GB | 3.0 s, 71 MB | 168,750 of 168,750 |
+| FLAC | from 300 s | 5.4 s, 4.1 GB | 0.04 s, 63 MB | 106 of 37,500 |
+| FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
+
+The whole hour takes as long and as much memory as before.

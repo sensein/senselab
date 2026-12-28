@@ -1,22 +1,23 @@
 """Worker of backend `pyav` of `multimodal.demux`: one `audio@3.0` wire form per `video@3.0` item, or its typed fault.
 
-`load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. A clip (a video with a span) is refused: its audio
-is the crop of its source's. Imports are stdlib, numpy, `senselab_worker`, `senselab.item_faults` and
+`load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. Of a clip (a video with a span) only the samples in
+the span are held. Imports are stdlib, numpy, `senselab_worker`, `senselab.item_faults` and
 `senselab.multimodal.frames`; `av` loads when a container is first read.
 """
 
 import hashlib
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, NamedTuple
 
 import numpy
 from senselab_worker import container
 from senselab_worker.chunked import through_checked
 from senselab_worker.fake import injected
-from senselab_worker.faults import ContentFault, UnsupportedInput
-from senselab_worker.units import NS_PER_S
+from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab.item_faults import absent, per_item
 from senselab.multimodal.frames import check_init
@@ -28,10 +29,6 @@ STUB_RATE = 8000.0
 """The sampling rate of the stub's audio, in Hz."""
 STUB_SPAN = 8000
 """The stub's audio is one to this many samples, by the file's size, so items of a batch differ in length."""
-CLIP = (
-    "a clip has no audio of its own: demux its source video with `multimodal.demux`, then crop that audio with "
-    "`signal.crop` by the clip's spans"
-)
 
 
 @dataclass(frozen=True)
@@ -41,13 +38,11 @@ class State:
     engine: Any  # noqa: ANN401 - a stub engine or PyAV's
 
 
-@dataclass(frozen=True)
-class Placed:
-    """The samples of an audio stream, its rate, and its start after the container's start (negative: before it)."""
+class Sound(NamedTuple):
+    """The samples `(channels, n)` of a video or a clip from its start on, and their rate."""
 
     samples: numpy.ndarray
     sampling_rate: float
-    offset_ns: int
 
 
 def leading_samples(offset_ns: int, sampling_rate: float) -> int:
@@ -55,13 +50,12 @@ def leading_samples(offset_ns: int, sampling_rate: float) -> int:
     return round(Fraction(offset_ns) * Fraction(sampling_rate) / NS_PER_S)
 
 
-def on_video_clock(placed: Placed) -> numpy.ndarray:
-    """Return the samples from the container's start: `leading_samples` of silence first, or as many dropped."""
-    pad = leading_samples(placed.offset_ns, placed.sampling_rate)
-    if pad < 0:
-        return placed.samples[:, -pad:]
-    channels = placed.samples.shape[0]
-    return numpy.concatenate([numpy.zeros((channels, pad), dtype=numpy.float32), placed.samples], axis=1)
+def samples_of(video: Mapping[str, Any], sampling_rate: float) -> tuple[int, int]:
+    """Return the first sample of `video` from its container's start, and the one after its last."""
+    span = video.get("span")
+    if span is None:
+        return 0, sys.maxsize
+    return frame_at(span["start_ns"], sampling_rate), frame_at(span["end_ns"], sampling_rate)
 
 
 class NoAudioStream(ContentFault):
@@ -94,15 +88,15 @@ def choose_audio(streams: Sequence[Mapping[str, Any]], stream: int | None) -> Ma
 
 
 class StubEngine:
-    """The fake stack's engine: mono noise set by the video's identity, as long as its file's size says."""
+    """The fake stack's engine: mono noise set by the video's file, as long as the file's size says."""
 
-    def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:  # noqa: ARG002 - the stub has one stream
-        """Return the audio the stub gives `video`, from its identity and its stamp alone."""
-        seed = int.from_bytes(hashlib.sha256(str(video["identity"]).encode()).digest()[:8], "big")
+    def audio(self, video: Mapping[str, Any], stream: int | None) -> Sound:  # noqa: ARG002 - the stub has one stream
+        """Return the audio the stub gives `video`, from its stamp and its span alone."""
+        seed = int.from_bytes(hashlib.sha256(str(video["stamp"]["content"]).encode()).digest()[:8], "big")
         shape = (1, 1 + int(video["stamp"]["size"]) % STUB_SPAN)
         noise = numpy.random.default_rng(seed).standard_normal(shape)
         samples = numpy.clip(noise * STUB_AMPLITUDE, -1.0, 1.0).astype(numpy.float32)
-        return Placed(samples, STUB_RATE, 0)
+        return Sound(samples[:, slice(*samples_of(video, STUB_RATE))], STUB_RATE)
 
 
 class PyAvEngine:
@@ -111,14 +105,16 @@ class PyAvEngine:
     def __init__(
         self,
         probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.streams,
-        decode: Callable[[BinaryIO, int], container.Decoded] = container.decode_audio,
+        decode: Callable[[BinaryIO, int, container.Window], container.Decoded] = container.decode_audio,
         unknown: Callable[[BinaryIO], list[int]] = container.unknown_streams,
     ) -> None:
         """Read streams with `probe`, samples with `decode` and those of no known kind with `unknown`, PyAV's."""
         self._probe, self._decode, self._unknown = probe, decode, unknown
 
-    def audio(self, video: Mapping[str, Any], stream: int | None) -> Placed:
-        """Return the audio stream of the checked file `video` names.
+    def audio(self, video: Mapping[str, Any], stream: int | None) -> Sound:
+        """Return the audio stream of the checked file `video` names, from the start of the container or of the clip.
+
+        A stream that starts later is preceded by silence (`leading_samples`); one that starts earlier loses as many.
 
         Raises:
             ContentFault: if the file differs from its stamp, has no such audio stream, or does not decode.
@@ -133,10 +129,19 @@ class PyAvEngine:
                     f"FFmpeg does not know the kind of streams {unknown}, and the video has no other sound"
                 ) from None
             raise
-        start = int(chosen["start_ns"])
-        decoded = through_checked(video, lambda file: self._decode(file, chosen["index"]))
-        first = start if decoded.first_ns is None else decoded.first_ns
-        return Placed(decoded.samples, decoded.sampling_rate, first - min(int(s["start_ns"]) for s in streams))
+        origin, rate = min(int(s["start_ns"]) for s in streams), float(chosen["sampling_rate"])
+        low, high = samples_of(video, rate)
+
+        def lead(first_ns: int | None) -> int:
+            return leading_samples((int(chosen["start_ns"]) if first_ns is None else first_ns) - origin, rate)
+
+        def window(first_ns: int | None) -> tuple[int, int]:
+            return max(low - lead(first_ns), 0), max(high - lead(first_ns), 0)
+
+        decoded = through_checked(video, lambda file: self._decode(file, chosen["index"], window))
+        silence = min(max(lead(decoded.first_ns), low), high) - low
+        zeros = numpy.zeros((decoded.samples.shape[0], silence), dtype=numpy.float32)
+        return Sound(numpy.concatenate([zeros, decoded.samples], axis=1), decoded.sampling_rate)
 
 
 def load(init: Mapping[str, Any]) -> State:
@@ -171,12 +176,12 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     def audio(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
-        if video.get("span") is not None:
-            raise UnsupportedInput(CLIP)
         try:
-            placed = state.engine.audio(video, params.get("stream"))
+            sound = state.engine.audio(video, params.get("stream"))
         except NoAudioStream:
             return {"audio": NO_AUDIO}
-        return {"audio": audio_wire(on_video_clock(placed), placed.sampling_rate, video["anchor"])}
+        if video.get("span") is not None and not sound.samples.shape[1]:
+            return {"audio": NO_AUDIO}
+        return {"audio": audio_wire(sound.samples, sound.sampling_rate, video["anchor"])}
 
     return per_item(items, injected(params), audio, ("audio",))
