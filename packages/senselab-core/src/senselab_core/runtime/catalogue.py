@@ -48,6 +48,8 @@ PRECISION_FORMAT = "catalogue@2.3"
 """The catalogue format that added an entry's `precision`."""
 UNCLEAR_FORMAT = "catalogue@2.4"
 """The catalogue format that added an entry's `unclear`."""
+UNUSED_FORMAT = "catalogue@2.5"
+"""The catalogue format that added an entry's `unused`."""
 
 
 class UnknownModel(KeyError):
@@ -171,7 +173,8 @@ class CatalogueEntry(Frozen):
 
     The `id` is a hub id, a URL or a file of a package (`ModelRef`). The `revision` of a hub id is a commit or a digest
     of the weights; that of the others is the sha256 of the file. `unclear` says why the terms of a model are unclear
-    although its license is known.
+    although its license is known. `unused` holds the patterns (`fnmatch`) of the files of a hub id's revision that no
+    backend reads, which a fetch leaves out.
     """
 
     id: NonEmptyStr
@@ -185,6 +188,7 @@ class CatalogueEntry(Frozen):
     input: ModelInput | None = None
     precision: ModelPrecision | None = None
     unclear: NonEmptyStr | None = None
+    unused: tuple[NonEmptyStr, ...] = ()
     files: Annotated[Mapping[NonEmptyStr, str], AfterValidator(_digests)] = FrozenMapping({})
 
     @model_validator(mode="before")
@@ -260,6 +264,8 @@ class Catalogue(Formatted):
             raise ValueError(f"an entry's precision is a {PRECISION_FORMAT} field; declare that format")
         if any(e.unclear for e in self.entries) and later_minor(self.format, UNCLEAR_FORMAT):
             raise ValueError(f"an entry's unclear is a {UNCLEAR_FORMAT} field; declare that format")
+        if any(e.unused for e in self.entries) and later_minor(self.format, UNUSED_FORMAT):
+            raise ValueError(f"an entry's unused is a {UNUSED_FORMAT} field; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured
@@ -297,6 +303,12 @@ class Catalogue(Formatted):
         held = (e.precision for e in self.entries if (e.id, e.revision) == (model_id, revision))
         return next((p.value for p in held if p is not None), None)
 
+    def entry_of(self, model: ResolvedModel | None) -> "CatalogueEntry | None":
+        """Return the entry of the pinned `model`, or None if there is none."""
+        if model is None:
+            return None
+        return next((e for e in self.entries if (e.id, e.revision) == (model.ref.id, model.identity)), None)
+
     def input_targets(self, model_id: str) -> dict[str, Any]:
         """Return the input targets of model `model_id` by name, none when its entry states none.
 
@@ -330,6 +342,10 @@ class Catalogue(Formatted):
         """Return why the terms of `model` at its identity are unclear although its license is known, else None."""
         found = (e.unclear for e in self.entries if (e.id, e.revision) == (model.ref.id, model.identity))
         return next(found, None)
+
+    def unused_files(self, model_id: str, revision: str) -> tuple[str, ...]:
+        """Return the patterns of the files of `model_id` at `revision` that no backend reads."""
+        return next((e.unused for e in self.entries if (e.id, e.revision) == (model_id, revision)), ())
 
     def license_of(self, model: ResolvedModel) -> License | None:
         """Return the license record of `model` at its identity, None when no entry is of those weights."""

@@ -258,6 +258,7 @@ line-ending = "auto"
 [tool.codespell]
 skip = [
   "uv.lock",
+  "docs_site/robustness_records/*",
   "docs_style/pdoc-theme/syntax-highlighting.css",
   "./src",
   "*.cha",

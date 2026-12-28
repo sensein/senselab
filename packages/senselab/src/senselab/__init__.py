@@ -8,6 +8,7 @@ from senselab import audio, evaluation, labels, metrics, multimodal, signal, tex
 from senselab._api.describe import describe, models, packaged_pipelines, tasks, validate
 from senselab._api.facade import (
     Dataset,
+    fetch,
     plan,
     register_identity_policy,
     resume,
@@ -24,6 +25,7 @@ __all__ = [
     "audio",
     "describe",
     "evaluation",
+    "fetch",
     "labels",
     "metrics",
     "models",

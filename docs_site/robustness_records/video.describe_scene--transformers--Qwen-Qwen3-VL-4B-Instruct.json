@@ -1,0 +1,91 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.describe_scene",
+    "backend": "transformers",
+    "model": "Qwen/Qwen3-VL-4B-Instruct",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "3",
+        "env_lock": "55919308b861637d4a03b6f2e0e376887e515a853a5c02f60e1898582f8be504",
+        "model_revision": "ebb281ec70b05090aa6165b016eac8ec08e71b17",
+        "recordings": "3221afa5813bb0cbf3377ab03a281471f1cf7ba126032d0400ebe3555c8431b1",
+        "setting": "00a5d3a23f225f3be201933d479fd9165740971aa80e3cdd89c04f45c8565292"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "video",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 38.9,
+    "tried": [
+        {
+            "recording": "clip",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "large_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "low_rate_sound",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "nobody",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "phone",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

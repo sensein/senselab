@@ -651,6 +651,8 @@ PIPELINES: dict[str, PipelineAbout] = {
             "`pipelines.speech_pii.language` in the run config: run the refused recordings alone, with that set. About "
             "one in four single short sentences of children was refused when this was measured; set it from the start "
             "when all recordings are in one language you know.",
+            "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
+            "would not be masked. No setting accepts it: shorten the audio.",
         ),
     ),
     "localize_events": PipelineAbout(

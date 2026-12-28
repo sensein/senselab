@@ -37,9 +37,11 @@ from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows, Int
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import bind_input
+from senselab_core.runtime.downloads import Fetched
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
+from senselab_core.runtime.planner import Plan
 from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
 
@@ -300,6 +302,8 @@ def _tree(root: Path, code: str) -> None:
         _write(root / name)
         if "stereo" in name:
             _wav(root / name, 44100, 2)
+        if "audio.turn_taking(" in code:  # it takes a speaker in each of two channels
+            _wav(root / name, 16000, 2)
     for n in (1, 2):
         _write(root / "recordings" / f"clip{n}.wav")
         _write(root / "videos" / f"clip{n}.mp4")
@@ -315,7 +319,6 @@ def _values(page: str) -> dict[str, Any]:
     if not specs:
         return {}
     [item] = contract_items(specs[0], ids=("a",))
-
     return {port: _value(wire) for port, wire in item["inputs"].items()}
 
 
@@ -330,8 +333,8 @@ class _StandIn:
         self._plans = plans
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - whatever the package holds under `name`
-        if self._real is senselab and name in ("run", "plan"):
-            return self._run if name == "run" else self._plan
+        if self._real is senselab and name in ("run", "plan", "fetch"):
+            return {"run": self._run, "plan": self._plan, "fetch": self._fetch}[name]
         found = getattr(self._real, name)
         if found is compare:
             return self._compare
@@ -353,6 +356,10 @@ class _StandIn:
             assert any(dataset.records()), "the snippet's dataset has no record"
         self._plans.append(facade.plan(target, dataset, hardware=HOST, **kwargs))
         return self._plans[-1]
+
+    def _fetch(self, planned: Plan) -> Fetched:
+        """Download nothing: every model of the plan is said to be there."""
+        return Fetched(present=tuple(f"model {m.ref}" for m in planned.model_refs()))
 
     def _run(self, target: Any, dataset: Any = None, **kwargs: Any) -> ResultSet:  # noqa: ANN401
         plan = self._plan(target, dataset, **kwargs)
@@ -402,8 +409,8 @@ class _StandIn:
             def _run(self, inputs: Mapping[str, Any]) -> Any:  # noqa: ANN401
                 return stand_in._call(self, inputs)
 
-            def _map(self, dataset: Any, bind: Mapping[str, str] | None) -> ResultSet:  # noqa: ANN401
-                return stand_in._run(self, dataset, bind=bind)
+            def _map(self, dataset: Any, bind: Mapping[str, str] | None, **given: Any) -> ResultSet:  # noqa: ANN401
+                return stand_in._run(self, dataset, bind=bind, **given)
 
         return Answered
 

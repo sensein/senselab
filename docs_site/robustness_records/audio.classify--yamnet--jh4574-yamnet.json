@@ -1,0 +1,182 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.classify",
+    "backend": "yamnet",
+    "model": "jh4574/yamnet",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "601499963264d893cbb7211314cf6dc48b589ba33413da05af19e7adea781f66",
+        "model_revision": "da4cc123b28e38ceaf2e23d645d8c77bb3e29ff7",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
+        "setting": "ebe833a818e2ea3c79d90da8adca2fc7217c4dd3095eb3f7d7d071c9e92ef191"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {},
+    "seconds": 6.6,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.classify (yamnet) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

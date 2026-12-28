@@ -7,12 +7,14 @@ from senselab_core.kernel.declare import BackendParams, Env, backend
 
 from senselab.audio.tasks.speech_to_text.crisperwhisper import (
     DEFAULT_ENGINE,
+    EXPECTED_RATE,
     MAX_NEW_TOKENS,
     MODEL_ID,
+    MOST_NEW_TOKENS,
     WORKER_MODULE,
     Engine,
 )
-from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, LanguageProbability
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, AcceptCutOff, LanguageProbability
 from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
 
 _HERE = Path(__file__).parent
@@ -30,13 +32,14 @@ _WORKER_SOURCES = {
 
 
 class CrisperWhisperParams(BackendParams):
-    """Backend params of `crisperwhisper`: `engine`, `max_new_tokens`, `confidence` and `min_language_probability`.
+    """Backend params of `crisperwhisper`: its engine, tokens per window, the confidence pass, a language's bar.
 
     `confidence` defaults to true; false skips the confidence pass and leaves every confidence none.
     """
 
     engine: Engine = DEFAULT_ENGINE
-    max_new_tokens: int = Field(default=MAX_NEW_TOKENS, ge=1)
+    max_new_tokens: int = Field(default=MAX_NEW_TOKENS, ge=1, le=MOST_NEW_TOKENS)
+    accept_cut_off: AcceptCutOff = False
     confidence: bool = True
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
@@ -44,7 +47,9 @@ class CrisperWhisperParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="crisperwhisper",
-    version="4",
+    version="5",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="crisperwhisper",
     models=(MODEL_ID,),
     worker=WORKER_MODULE,

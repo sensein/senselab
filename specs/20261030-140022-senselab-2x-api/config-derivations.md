@@ -1188,7 +1188,7 @@ A group of its own: the BigCode OpenRAIL-M license a hub card names `bigcode-ope
 
 ## packages/senselab/src/senselab/audio/tasks/forced_alignment/ (Task 19)
 
-`RECEPTIVE_FIELD_SAMPLES` 400 and the step of 320 samples (20 ms at 16 kHz) of `mms` and `pasketti-phonetic` are those of the convolutional feature encoder both models share (kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2: the field is 1 + the sum of (kernel - 1) times the strides before it, the step their product); the step is read from the loaded model's `conv_stride` and the env tests read both from each pinned config, so a frame is never placed on a grid the model does not have. 1.x stretched `duration / frames` per segment instead of using the step, which differs from it by under one frame at every length. `MIN_INPUT_NS` of `mms` is the receptive field, the least audio with a frame; no minimum is declared, since text needs a frame for each character. `ctc.py` is the trellis of CTC forced alignment as 1.x had it (derived from WhisperX, whose BSD notice it carries), in numpy so that it imports in any env; a word's span is from the first frame of its first character to the last frame of its last, and a character the adapter's vocabulary lacks is dropped from the target. The MMS adapters are 1.x's `ISO_1_TO_3` minus Japanese and Chinese, which 1.x romanised with `uroman` (R-373). `MARGIN_SAMPLES` 8000 (0.5 s) and `NOISE_RMS` 1e-4 are shared by the three backends (`common.window`): a segment is decoded among up to 0.5 s of the audio on each side, the words found in that window are in samples of the audio, and `common.confine` keeps what is the segment's. A word that reaches across the segment's edge, or has no length, keeps its text and has no span (a part of it that lies inside the segment keeps its own); a word wholly in the context is the transcript's own word for a forced aligner (`mms`, `qwen-aligner`), which keeps it with no span, and a word the recogniser heard (`pasketti-phonetic`) that is no part of the segment, which drops it; every other word is in samples of the segment. The words `confine` leaves without a span are one note of their segment (`MAX_NAMED` 5 are named). `pasketti-phonetic` pads the window with noise of rms 1e-4, from a fixed seed, where the recording ends; `mms` and `qwen-aligner` take the real context only, which ends where the recording does. `pasketti-phonetic` emits a phone at the first and the last frame of its window wherever the speech is, so the first phone of a recording lies in the noise before it and joins the first word, which then reaches into the margin and has no span; so has the last word of a recording. The margin and the noise were chosen with the margin's frames set to blank, when the first and last word were placed from their own phones, as follows. Measured on the three fixture utterances with a second of silence added before, after or both, and the silence cut to one frame of the speech (seven variants each), the pasketti-phonetic first start and last end against MMS-1B-All's on the same variant, worst over utterances and variants, in 20 ms frames, and against its own shift (the variant's time minus the original's minus the silence moved):
+`RECEPTIVE_FIELD_SAMPLES` 400 and the step of 320 samples (20 ms at 16 kHz) of `mms` and `pasketti-phonetic` are those of the convolutional feature encoder both models share (kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2: the field is 1 + the sum of (kernel - 1) times the strides before it, the step their product); the step is read from the loaded model's `conv_stride` and the env tests read both from each pinned config, so a frame is never placed on a grid the model does not have. 1.x stretched `duration / frames` per segment instead of using the step, which differs from it by under one frame at every length. `MIN_INPUT_NS` of `mms` is the receptive field, the least audio with a frame; no minimum is declared, since text needs a frame for each character. `ctc.py` finds the likeliest CTC path (`align`, see "Search of `mms`" below), in numpy so that it imports in any env; it began as the trellis of 1.x (derived from WhisperX, whose BSD notice it carries); a word's span is from the first frame of its first character to the last frame of its last, and a character the adapter's vocabulary lacks is dropped from the target. The MMS adapters are 1.x's `ISO_1_TO_3` minus Japanese and Chinese, which 1.x romanised with `uroman` (R-373), with the names of the Norwegian and Urdu adapters corrected. `MARGIN_SAMPLES` 8000 (0.5 s) and `NOISE_RMS` 1e-4 are shared by the three backends (`common.window`): a segment is decoded among up to 0.5 s of the audio on each side, the words found in that window are in samples of the audio, and `common.confine` keeps what is the segment's. A word that reaches across the segment's edge, or has no length, keeps its text and has no span (a part of it that lies inside the segment keeps its own); a word wholly in the context is the transcript's own word for a forced aligner (`mms`, `qwen-aligner`), which keeps it with no span, and a word the recogniser heard (`pasketti-phonetic`) that is no part of the segment, which drops it; every other word is in samples of the segment. The words `confine` leaves without a span are one note of their segment (`MAX_NAMED` 5 are named). `pasketti-phonetic` pads the window with noise of rms 1e-4, from a fixed seed, where the recording ends; `mms` and `qwen-aligner` take the real context only, which ends where the recording does. `pasketti-phonetic` emits a phone at the first and the last frame of its window wherever the speech is, so the first phone of a recording lies in the noise before it and joins the first word, which then reaches into the margin and has no span; so has the last word of a recording. The margin and the noise were chosen with the margin's frames set to blank, when the first and last word were placed from their own phones, as follows. Measured on the three fixture utterances with a second of silence added before, after or both, and the silence cut to one frame of the speech (seven variants each), the pasketti-phonetic first start and last end against MMS-1B-All's on the same variant, worst over utterances and variants, in 20 ms frames, and against its own shift (the variant's time minus the original's minus the silence moved):
 
 | context, noise rms | vs MMS first start | vs MMS last end | own shift, start | own shift, end | median vs MMS |
 |---|---|---|---|---|---|
@@ -1202,9 +1202,112 @@ A group of its own: the BigCode OpenRAIL-M license a hub card names `bigcode-ope
 
 No setting meets 2 frames of MMS: the 6.0 frames at the start of the chosen setting are the size of the phone the margin took (the first word was placed from its second phone), not MMS's own movement. The setting with the smallest worst case against MMS, the smallest shift of its own and the smallest median is 0.5 s and 1e-4, which is kept. With the words that reach into the margin left without a span instead, the largest difference between the start of a `pasketti-phonetic` word and the start of the MMS word at the same index (the counts agree, 8, 9 and 17, on the three utterances and on every variant), over the first and last word excepted, is 3.25 frames, and `EDGE_FRAMES` is 4; an MMS word ends where the next one starts, so of the ends only the last word's is compared. On spans cut inside the first words of `6930-75918-0000` (frames 45-175, 35-72 and 0-70 of 20 ms; MMS's CONCORD is frames 29 to 61, RETURNED 63 to 83), a word the span cuts has no span in all three backends and every other word is placed inside the span: `mms` within 1 frame of MMS's words (`CUT_FRAMES` 1), `qwen-aligner` within 6 frames, one step of its 80 ms grid and the largest of its words differing from MMS's (`CUT_FRAMES` 6), `pasketti-phonetic` within 4 (`CUT_FRAMES` 4). In the first span `pasketti-phonetic` also leaves the last word (TENTS) without a span, the recording ending in it, and in the third the first, CONCORD, which starts at the recording's start; no other backend does. With the text of the whole utterance and spans that start after CONCORD (frames 62-175 and 70-175), `mms` keeps CONCORD with no span (RETURNED too from 70, which it places at 63-83 in the context) and places the rest within 1 frame of MMS. The Qwen3 aligner gives a word no length on the clean, uncut utterance as well: PLACE 112-112, and stretches the word before it, ITS, to 88-112 where MMS has 90-97 (1.x does the same, PLACE 2.24-2.24 s); the cause is the aligner's own, not text that does not match the audio. A word of no length is no placement, so it and the words that share its boundaries (the word before it that ends where it is, the word after it that starts there) have no span and are named in a note (`unspan_collapsed`, applied by `confine` to an aligner and to the word times of `qwen-asr`, which do not pass through it). In the two spans `qwen-aligner` keeps CONCORD, RETURNED, ITS, PLACE and AMIDST with no span (TO too from 70) and places TO, THE and TENTS within 6 frames; `WHOLE_FRAMES` is retired. The parity comparison skips a word 1.x gives no length and its neighbours (ITS and PLACE in the first utterance) and requires them to have no span. The Qwen3 aligner's 24 frames at the start and 32 at the end, when the audio was cut to a frame of the speech, were a word cut by an edge, which it now leaves without a span when the edge is a segment's; it and `mms` are not padded at a recording's end, so a recording that ends in a word has the word placed as it was. `DTYPE` float32 is the one precision `pasketti-phonetic` runs in: its card says WavLM's relative position bias gives NaNs in half precision, so the backend's `dtype` param admits no other value and the load refuses a model that is not float32.
 
+### Input of `mms`
+
+The pinned `preprocessor_config.json` says `do_normalize: true`: the model expects recordings shifted to mean 0 and scaled to variance 1. The worker loads the checkpoint's own `Wav2Vec2FeatureExtractor` and applies it to the window it decodes. 1.x, and version 4 of the backend, gave the model the samples as recorded.
+
+Measured on 2026-12-27 on an H100, at the recorded level and with the samples times 0.1 (20 dB quieter) and 0.01 (40 dB): 480 utterances of LibriSpeech dev-clean and dev-other with the public forced-alignment times, 83 excerpts of AMI meetings with the corpus's word times, each from a headset and from a table microphone, and 600 FLEURS test sentences in 25 languages, alone and as 300 pairs joined with a second of silence. Share of words whose start or end moves by more than 20 ms (one frame), and by more than 100 ms:
+
+| | words | unscaled to scaled, as recorded | unscaled, 20 dB quieter | unscaled, 40 dB quieter | scaled, 20 dB quieter | scaled, 40 dB quieter |
+|---|---|---|---|---|---|---|
+| LibriSpeech dev-clean | 10,370 | 0.4 %, 0.0 % | 0.8 %, 0.1 % | 17.2 %, 5.6 % | 0, 0 | 0.03 %, 0 |
+| LibriSpeech dev-other | 8,564 | 0.8 %, 0.1 % | 1.7 %, 0.1 % | 16.9 %, 1.8 % | 0, 0 | 0.1 %, 0.04 % |
+| AMI, headset | 2,874 | 8.4 %, 3.5 % | 22.8 %, 9.3 % | 71.0 %, 54.7 % | 0.2 %, 0.03 % | 2.2 %, 1.1 % |
+| AMI, table microphone | 2,874 | 28.0 %, 15.9 % | 60.7 %, 43.5 % | 97.6 %, 94.0 % | 7.4 %, 5.3 % | 14.1 %, 8.8 % |
+| FLEURS, 25 languages | 50,300 | 6.9 %, 4.0 % | 18.8 %, 13.1 % | 57.5 %, 45.4 % | 0.2 %, 0.1 % | 1.9 %, 0.9 % |
+
+By language, unscaled to scaled as recorded, more than 20 ms: Vietnamese 34.0 %, Arabic 25.7 %, Hindi 24.5 %, Ukrainian 22.7 %, Spanish 11.0 %, Russian 10.3 %, English 8.1 %, Hebrew 7.2 %, the other 17 under 2 %.
+
+Mean distance to the known times in ms, unscaled and scaled:
+
+| | as recorded | 20 dB quieter | 40 dB quieter |
+|---|---|---|---|
+| LibriSpeech dev-clean | 62.7, 63.7 | 63.4, 63.7 | 116.7, 63.6 |
+| LibriSpeech dev-other | 68.1, 69.3 | 67.8, 69.3 | 66.6, 69.3 |
+| AMI, headset | 91.4, 82.9 | 89.8, 83.1 | 985.1, 82.8 |
+| AMI, table microphone | 181.0, 135.9 | 358.0, 143.7 | 2715.0, 144.3 |
+
+What still moves is the extractor's floor: it adds 1e-7 to the variance, which counts in very quiet recordings. Without the floor at most 0.1 % of the words move by more than 20 ms at 40 dB quieter. The model's own preprocessing is kept.
+
+On the three utterances of `align_parity_test.py` the scaled and the unscaled input place every boundary within one frame of each other, so the bound against 1.x is unchanged. Of the first 200 of LibriSpeech test-clean, 26 have a boundary more than one frame away, the farthest 10 frames.
+
+`LANGUAGES` names the adapters as the model's `vocab.json` does: `nob` for `no` (there is no `nor`) and `urd-script_arabic` for `ur`, which has an adapter for each script. With `nor` and `urd` every recording in the two languages failed; with these names all 36 recordings of each are aligned.
+
+### Search of `mms`
+
+The search is the standard one for CTC, as in torchaudio's `forced_align` and in `ctc-forced-aligner`: a character may hold several frames, and blanks lie between characters and belong to none. In addition the path may hold the word delimiter `|` before the first character and after the last. Version 5 and 1.x let a character last one frame, gave the blanks after it to it, and began the path at the frame where the last character scored best.
+
+The reason is what the adapters emit in silence. In a second of silence between two FLEURS sentences, Arabic, Spanish, Vietnamese, Hindi, Russian and Ukrainian give `|` 0.83 to 1.0 and blank 0.17 or less; the other 21 languages measured give blank 0.99 or more. The old search paid for each such frame with a blank near 0, so ending before the pause won. The standard search holds `|` between words, but not after the last one, where the text has none; hence the optional `|` at both ends. It is optional because the other languages do not emit it there, and so that a short segment needs no more frames than before.
+
+Measured on 2026-12-27 on the same stored emissions (version 5 of the input), for the old search, the standard one, and the standard one with `|` at the ends, which is the one used:
+
+| FLEURS | old | standard | used |
+|---|---|---|---|
+| words in the wrong one of two joined sentences, six languages, of 3,293 | 1067 | 0 | 0 |
+| the same, 21 languages, of 10,463 | 211 | 5 | 5 |
+| last word ends over 200 ms from the last letter the model hears, six languages, of 216 recordings | 130 | 214 | 3 |
+| the same, 21 languages, of 756 | 30 | 26 | 20 |
+
+Against known times; "better" and "worse" count words that move by more than 20 ms towards or away from them, old to used:
+
+| | words | starts over 200 ms off: old, standard, used | starts better, worse | ends over 200 ms off: old, standard, used | ends better, worse | length of pauses of 0.5 s or more, median share: old, standard, used |
+|---|---|---|---|---|---|---|
+| LibriSpeech dev-clean | 5,185 | 0.6, 0.6, 0.6 % | 0, 2 | 7.2, 1.5, 1.5 % | 795, 1360 | 0.07, 1.27, 1.27 (70) |
+| LibriSpeech dev-other | 4,282 | 0.5, 0.5, 0.5 % | 4, 6 | 8.4, 1.3, 1.3 % | 876, 1019 | 0.08, 1.27, 1.27 (89) |
+| two utterances, 1 s between | 2,445 | 0.5, 0.5, 0.5 % | 1, 5 | 9.9, 1.5, 1.5 % | 509, 622 | 0.03, 1.13, 1.13 (116) |
+| two utterances, 5 s between | 2,445 | 0.5, 0.5, 0.5 % | 1, 5 | 9.9, 1.5, 1.5 % | 515, 625 | 0.01, 1.04, 1.04 (116) |
+| six words in the text that are not in the sound | 2,445 | 1.0, 0.7, 0.7 % | 13, 6 | 6.9, 1.7, 1.7 % | 433, 626 | 0.07, 1.25, 1.25 (36) |
+| an utterance in the middle that the text lacks | 2,445 | 28.7, 8.3, 8.3 % | 670, 78 | 34.8, 9.1, 9.1 % | 1037, 515 | not a pause |
+| utterances before and after that the text lacks | 1,135 | 67.3, 36.4, 28.5 % | 735, 70 | 68.5, 36.9, 29.2 % | 796, 184 | 0.06, 1.26, 1.26 (18) |
+| AMI, headset | 1,437 | 3.8, 2.9, 2.9 % | 30, 6 | 5.4, 17.7, 17.7 % | 228, 404 | none |
+| AMI, table microphone | 1,437 | 8.7, 6.0, 5.8 % | 90, 30 | 11.3, 19.2, 19.2 % | 338, 354 | none |
+| AMI, headset, overlapping speech | 2,252 | 6.6, 3.3, 3.3 % | 100, 20 | 9.1, 19.2, 19.2 % | 385, 636 | none |
+| AMI, table microphone, overlapping speech | 2,252 | 19.8, 16.4, 16.6 % | 237, 127 | 23.4, 26.4, 26.5 % | 642, 560 | none |
+| AMI, headset, with pauses | 555 | 3.8, 3.2, 3.2 % | 6, 3 | 8.5, 21.8, 21.8 % | 116, 156 | 0.02, 1.19, 1.19 (17) |
+| AMI, table microphone, with pauses | 555 | 5.9, 5.4, 5.4 % | 9, 4 | 9.9, 21.6, 21.6 % | 135, 146 | 0.02, 1.07, 1.07 (17) |
+
+The rise of ends over 200 ms off on AMI (5.4 to 17.7 % and 11.3 to 19.2 %) is partly explained by its reference. In the word files of its three meetings used here (ES2004a, IS1009a, TS3003a; all four speakers), 7,106 pairs of consecutive words of a speaker, punctuation left out, have no gap in 6,421 cases, 0.4 s or more in 685, and nothing in between: a word lasts through a short pause. On the headset, 255 of 1,437 words end over 200 ms before the reference, 238 of them with a start within 200 ms; in 72 % of the 238 the part left over is at least 10 dB quieter than the word, and in the other 28 %, about 5 % of all words, it is not, so these ends may be wrong. For the table microphone it is 10 % of 226, where the noise hides the difference.
+
+How far a word lies inside its reference, in ms at the 50th, 95th and 99th percentile, from the same stored output:
+
+| | words | end early | start late |
+|---|---|---|---|
+| LibriSpeech dev-clean and dev-other, all words | 9,467 | 40, 140, 210 | 60, 130, 180 |
+| before a pause of 0.5 s or more | 159 | 90, 180, 220 | 70, 140, 1030 |
+| before a pause of 0.2 to 0.5 s | 463 | 100, 210, 320 | 70, 120, 200 |
+| last word of a recording | 480 | 110, 210, 310 | 70, 120, 150 |
+| words of one letter | 350 | 10, 60, 250 | 60, 150, 210 |
+| AMI, headset, all words | 1,437 | 30, 810, 1570 | 60, 140, 360 |
+| AMI, table microphone, all words | 1,437 | 20, 780, 1500 | 70, 170, 640 |
+
+Only one word of one letter stands before a pause of 0.5 s or more, so that case is not measured; the 21 words of one to three letters there have 100, 190 and 230. In AMI 17 words stand before such a pause: the median is 210 ms on the headset and 90 on the table microphone. A character is emitted for a frame or two and not for its whole sound; no correction is added.
+
+Share of words of which more than 5 ms stays outside the mask, on either side, without the 20 ms that `audio.redact` adds for the time step:
+
+| | words | `pad_s` 0.1 | 0.2 | 0.3 | 0.5 | with the words beside it, 0.1 | the same, 0.3 | the same, 0.3, first and last word to the recording's edge |
+|---|---|---|---|---|---|---|---|---|
+| LibriSpeech, all words | 9,467 | 20.5 % | 1.7 % | 0.4 % | 0.1 % | 4.2 % | 0.1 % | 0 |
+| before a pause of 0.5 s or more | 159 | 45.9 % | 3.8 % | 1.3 % | 1.3 % | 1.9 % | 0 | 0 |
+| AMI, headset | 1,437 | 34.0 % | 18.9 % | 14.4 % | 10.2 % | 5.0 % | 1.5 % | 0.3 % |
+| AMI, table microphone | 1,437 | 36.8 % | 20.8 % | 16.0 % | 10.9 % | 5.9 % | 2.4 % | 1.2 % |
+| AMI, headset, overlapping speech | 2,252 | 34.1 % | 20.6 % | 15.5 % | 10.7 % | 5.6 % | 2.3 % | 0.4 % |
+| AMI, table microphone, overlapping speech | 2,252 | 43.8 % | 29.4 % | 22.1 % | 15.5 % | 13.0 % | 7.4 % | 5.7 % |
+
+The last three columns mask from the start of the word before to the end of the word after, as a span over the three words does. The first and last word of a recording have no such neighbor on one side, and there only `pad_s` widens the mask: with 0.3 a part of the last word stays in 1.0 % of 480 recordings of LibriSpeech, and in 19.3, 16.9, 26.7 and 24.7 % of the 83, 83, 150 and 150 of AMI, in the order of the table. A span is over text and cannot reach the recording's edge; a second run on the output, with a `pad_s` as long as the way to the edge, can, and the last column has it. The page of `audio.redact` advises this. In AMI the reference makes these shares larger than they are, by an unknown part. Each transcript measured holds one speaker's words, so a neighbor in the text that another speaker says is not measured; it can start earlier than the word, and then the mask ends only `pad_s` after it, hence the advice to take the neighbors in time.
+
+Gaps between words are too long by the early end and the late start: 180 ms at the median in LibriSpeech where the reference has a gap, 100 where it has none. Of 8,987 pairs of words, 622 have a gap of 0.2 s or more in the reference and 1,204 here.
+
+Not taken: `ctc-forced-aligner` gives half of the blanks after a word to it, which puts starts after a pause 0.3 to 2 s off. A star token (a symbol of probability 1) before every word takes up speech that the text lacks (8.3 to 1.6 % of starts in the middle case), but makes the table microphone worse (6.0 to 7.5 %).
+
+The confidence of a word is the mean probability of its characters in their own frames; blanks no longer count. Words that are not in the sound have 0.00 at the median, words that are 1.00. It ranks misplaced words in AMI (area under the curve 0.79 to 0.93) and not in LibriSpeech (0.55), so no limit is set.
+
+Time and memory, on random emissions of 60 symbols: 60 s with 900 characters 63 ms and 6 MB (old search 78 ms and 11 MB), with 1,500 characters 91 ms and 10 MB (122 ms and 18 MB). All 2,422 recordings, 8.1 hours, take 26 s of CPU time.
+
+No other backend uses this search: `pasketti-phonetic` reads the likeliest symbol of each frame (`decode`) and has no text to place, `qwen-aligner` and the recognizers predict times with their own models. The `speech_pii` pipeline aligns with `qwen-aligner` unless `align_model` says otherwise.
+
 ## packages/senselab/tests/audio/tasks/forced_alignment/align_parity_test.py (Task 19)
 
-`ROUND_NS` 500 000 is half of 1 ms: 1.x rounds every word time to the millisecond, so a 2.x time on the model's grid and the 1.x time differ by at most that beyond the frames bound. The frames bound is `transcript@3`'s in `comparison.yaml` (`{close: frames, frames: 1}`), read through `frames_of`, never restated. `UTTERANCES` 3 and `MIN_WORDS` 5: the first three LibriSpeech test-clean utterances hold 8, 9 and 17 words, so a boundary between words is compared on each, and a worker that spreads or stacks its words fails (`test_a_worker_that_spreads_or_stacks_its_words_fails_against_a_reference_of_several_words`).
+`ROUND_NS` 500 000 is half of 1 ms: 1.x rounds every word time to the millisecond, so a 2.x time on the model's grid and the 1.x time differ by at most that beyond the frames bound. The frames bound is `transcript@3`'s in `comparison.yaml` (`{close: frames, frames: 1}`), read through `frames_of`, never restated. The words of `mms` are held to the starts of 1.x, and may end earlier but not later than a frame after its end: 1.x counts the silence after a word as part of it, which is a fault ("Search of `mms`"). `UTTERANCES` 3 and `MIN_WORDS` 5: the first three LibriSpeech test-clean utterances hold 8, 9 and 17 words, so a boundary between words is compared on each, and a worker that spreads or stacks its words fails (`test_a_worker_that_spreads_or_stacks_its_words_fails_against_a_reference_of_several_words`).
 ## packages/senselab/src/senselab/data/catalogue.yaml (Task 18)
 
 ### nvidia/diar_sortformer_4spk-v1, nvidia/canary-qwen-2.5b, Qwen/Qwen3-1.7B
@@ -2633,6 +2736,9 @@ goes off. `TILES` and `SIZE` draw two 632 x 356 tiles, near 16:9, on a 1280 x 72
 wide enough for the gutter rule, so the split and its face detector do not run here. The photograph is enlarged three
 times, so its face is about 200 pixels wide. The mean of 120 of the camera that is off is above `dark_level`.
 
+The photograph was replaced on 2026-12-28 by one of the same width, whose face is about as large and turned to the same side.
+What this file says of "one photograph" or "the photograph" from before then was measured on the earlier one.
+
 ### Bounds
 
 - `CLOSE`, an absolute difference from 1.x by table and unit, both sides on one device. The models are given the same bytes and
@@ -3174,7 +3280,16 @@ has, so that a tool that needs one is seen, and are chosen, not measured:
 
 `defaults` is 3 s at 10 frames a second of 320 by 240, small enough to make in a moment. `small_frames` is under the input size of common
 detectors, `large_frames` is full HD, with 10 frames so that the file, which is not compressed, stays near 60 MB. `uneven_rate` leaves
-out single frames and runs of two and three, as a phone or a call does. `one_frame` has no movement to follow.
+out single frames and runs of two and three, as a phone or a call does. `one_frame` has no movement to follow. `clip` has 64
+frames, what V-JEPA 2 reads: it says that a shorter video has no result, and refuses a longer one. The sound is mono at 16 kHz, what
+the model that hears video takes; `low_rate_sound` keeps 8 kHz, so that its refusal is seen, and `phone` is upright with stereo
+sound at 48 kHz.
+
+### tone_hz
+
+`multimodal.demux` puts the sound of each video on a clock of its own, and a run refuses equal sounds on two clocks (#1035). With one tone
+for all, the sounds of videos of one length were equal, and `video.localize_events` could not be planned. Steps of 20 Hz from 440 Hz
+tell them apart; the pitch itself means nothing.
 
 ## packages/senselab/src/senselab/multimodal/frames.py (#841)
 
@@ -3270,13 +3385,25 @@ sent as 21 and 19 frames for 10 s of sound each. Now each frame sent is at its i
 - A half is split again at one of its own instants. One with a single instant, or shorter than twice `min_window_s`, is not split, and the item is
   `Absent` (`too-long`) as before. Each split leaves fewer instants on both sides, so it ends.
 - A half may be shorter than `min_window_s` by at most half a period, 0.25 s at 2 fps: the instant nearest the middle is at most that far from it.
-  The exception is an item whose first frame comes after its middle (#847): it is split at the instant after that frame, wherever that is.
+  The exception is an item whose first frame comes after its middle and at most one period after its start: it is split at the instant after that frame, wherever that is.
 - The halves' items are put together as they are. An interval across the split is two that touch there, and an instant exactly at the split that both
   halves report is there twice. The `localize_events` pipeline chains both within `gap_s`; the task alone does not.
-- An item's first window starts at the item's zero, not at an instant: a clip cut between two frames has its first frame up to one frame step later.
-  That offset, and the longer one of a clip that starts in a gap, stays in the first window (#847).
+- An item's first window starts at the item's zero, not at an instant, when its first frame comes at most one period later, as in a clip cut
+  between two frames. That offset stays in the first window. After a longer gap the window starts at the first frame (version 6).
 - An instant at or after the item's end is not sent: its frame belongs to the time after the item, though it may read just before the end.
   Version 3 sent such a frame, one more than the item's sound has room for.
+
+**Version 6: a late first frame (#847).** The model takes the first frame and the first sample as one moment. When an item's first frame came later than
+its start, the frames ran ahead of their sound by that gap, and an event seen was reported early by it; one heard was not. Above one period of `fps`, the first window now starts at the first
+frame, with sound and reply times cut and offset as for the second half of a split window; the sound before it is not sent. Up to one period, 0.5 s
+at the packaged 2 fps, the requests are those of version 5: it is the spacing of the frames, so an event is not placed more finely by them, and clips cut
+between two frames keep the same requests. `first_frame_gap` records every gap. It concerns a whole video, or a clip span made by hand:
+`signal.crop` starts a clip's extent at its first frame, so the clips of the `localize_events` pipeline have no gap.
+
+**Version 7: enlarged frames are counted (#879).** `upscaled_frames` counts the frames the processor enlarges. It rounds each side to a multiple of 32 (`patch_size` times
+`merge_size`) and enlarges when that area is below its limit for video, so 484 x 272, just above the limit, is enlarged too. The limit is the one a
+call merges from the processor's defaults, 131072 pixels. `video_processor.size` of the pinned model says 3136, which is the limit of an image, read from its
+`preprocessor_config.json`. Measured with transformers 5.19.0: 320 x 240 becomes 448 x 320 and 352 x 352 becomes 384 x 384, while 384 x 384 stays.
 
 The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
 (`tests/video/localize_requests_fixture.py`, first recorded at 290f6351b): seven standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks,
@@ -3710,7 +3837,7 @@ What `scripts/record_robustness.py` tries every tool on, for the docs' "Runs on"
 
 ### gpu_hours
 
-A hard stop, not a budget to use. The estimate for all 29 tools that use a GPU is about 3.5 h, and 7 h if every tool that was not measured takes twice as long; it stops there. The minutes per tool, with both passes over the recordings, loading and starting included, on an H100 on 2026-12-27:
+A hard stop, not a budget to use. The first run of all tools, on an H100 on 2026-12-27, took 1.2 h, and the third, on 2026-12-28, whose records are in the repository, 1.4 h; all runs together 4.2 h. Before it the estimate was 3.5 h, and 7 h if every tool that was not measured took twice as long; the stop stays there. The estimated minutes per tool, with both passes over the recordings, loading and starting included:
 
 - Measured with the script: `audio.speech_to_text` with Whisper turbo 8.0, `text.pii_spans` on vLLM 5.2.
 - From one pass as the maker of another tool's input, times 3.3 (the two tools above took 3.5 and 3.1 times their one pass): Qwen3-ASR 4.3, the pyannote diarizer 3.4, Sortformer 3.8, the ECAPA embeddings 2.5, the AST classifier 1.9, the sentiment classifier 1.
@@ -3741,6 +3868,8 @@ The other tasks tried on sound: those that tell speakers apart, take or give an 
 
 ### params
 
+The `on_level` of `signal.activity` in the example of the task, 12, is in dB over a floor; the sound given here is between -1 and 1, so with 12 no recording could give a span. 0.1 is 20 dB below the largest value, above the noise of most recordings and below a voice.
+
 nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
 
 ### memory_faults
@@ -3749,11 +3878,11 @@ The names the pool, PyTorch and vLLM give a lack of memory. A tool on a GPU that
 
 ### notes
 
-A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it.
+A tool with params of its own, or with one recording for two inputs, is not tried as the others are, so the page says how and what follows from it. The aligners get a transcript of sounds without words (#1026): in the first run MMS refused seven of them, as Whisper had written no letter it knows. `video.localize_events` looks for what its example names, which none of the generated videos shows, so an empty answer is the right one and shows nothing.
 
 ### recordings
 
-Beside the generated ones, one real recording for each condition that a recipe imitates worst: a far microphone in a room with several people (AMI), speech in loud noise and on a radio channel (Apollo 8), children, people seen from afar and from the side (AMI's corner camera), a face near the camera with sound, and a scene with nobody in it. The frames of each video were looked at before it was described. All licenses allow the use and are in the manifests. Children's recordings are kept more strictly than their license asks: only the status leaves the machine that ran them (`status_only`). Three clips are enough to see whether a tool runs. The texts are written for this: the lengths (0, 1, 9 and 20 000 words) go from nothing to more than any model here reads at once, and the invented person holds each kind of identifier once.
+Beside the generated ones, one real recording for each condition that a recipe imitates worst: a far microphone in a room with several people (AMI), speech in loud noise and on a radio channel (Apollo 8), children, people seen from afar and from the side (AMI's corner camera), a face near the camera with sound, and a scene with nobody in it. The frames of each video were looked at before it was described. All licenses allow the use and are in the manifests. Children's recordings are kept more strictly than their license asks: only the status leaves the machine that ran them (`status_only`). Three clips are enough to see whether a tool runs. A sentence of LibriSpeech, 3.5 s, is the one short recording of clear adult speech: without it two of the three aligners refused everything, as the generated sounds have no words and the other speech is longer than they take or in Icelandic. The texts are written for this: the lengths (0, 1, 9 and 20 000 words) go from nothing to more than any model here reads at once, and the invented person holds each kind of identifier once.
 
 ### producers
 
@@ -3937,6 +4066,65 @@ once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
 
+`loses_the_end`, `crisperwhisper._cut_off` (#918): a transcript that lost text at `max_new_tokens` is a content fault, unless the
+caller sets `accept_cut_off`.
+Whether a stop at the limit loses text depends on what decodes the rest of the window:
+
+- Whisper in transformers, without timestamps: one decode per window, so no end token means a lost end. The end token is
+  read from the raw `sequences`; the plain output leaves it out.
+- Whisper in transformers, with segment or word timestamps: it decodes again from the last pair of adjacent timestamps and
+  loses nothing. Without such a pair, or with a single timestamp last, it takes the window as done and the rest is lost.
+- CrisperWhisper 2.0.1, both engines: the next window starts at a fixed time, so a window of `max_new_tokens` ids
+  without the end token lost its end. Ids below the limit with no end token are whole: the sampled decode of the
+  library's fallback leaves the end token out.
+
+Measured on 2026-12-28 on an H100 (jobs 34942529, 34947061 and 34952670), transformers 5.16.1, whose decoding with timestamps
+differs from the pinned 5.22.1 in form only: 30 YODAS2 recordings of 1.5 to 8 minutes, the first of its English, Hindi and
+Telugu parts (the speech in them is not always in that language), FLEURS test (60 English, 24 Hindi and 24 Telugu
+utterances, the language given) and three AMI recordings. Ten YODAS2 recordings with under ten words a window are left out.
+Whisper large-v3 turbo, tokens per decode at a limit of 444, and windows that lost their end at 128 and at 444:
+
+| Windows | none: median, largest that ended | lost at 128, 444 | word: median, largest that ended | lost at 128, 444 |
+|---|---|---|---|---|
+| FLEURS English, 60 | 25, 47 | 0, 0 | 27, 55 | 0, 0 |
+| FLEURS Hindi, 24 | 133, 220 | 13, 0 | 136, 222 | 9, 0 |
+| FLEURS Telugu, 24 | 230, 407 | 20, 2 | 244, 430 | 21, 4 |
+| YODAS2 English, 90 | 58, 128 | 0, 0 | 37, 134 | 3, 1 |
+| YODAS2 Hindi, 79 | 240, 425 | 59, 8 | 190, 428 | 55, 18 |
+| YODAS2 Telugu, 95 | 59, 291 | 20, 12 | 49, 405 | 17, 12 |
+| AMI, 169 | 31, 120 | 1, 1 | 20, 159 | 3, 2 |
+
+With segment timestamps the lost windows differ from those with words by two at most in each cell. The rule held: the
+recordings accepted at 128 have as many words as at 444 (6,340 and 6,340 without timestamps, 6,570 and 6,556 with segments,
+5,166 and 5,179 with words, a run of one phrase counted once). Of 26 windows without timestamps that were cut off at 444, 22 repeat one phrase to the limit and
+four are speech, in Hindi and Telugu.
+
+CrisperWhisper 2.0 turbo at 256 and 380 tokens, the same recordings: 67 windows of 468 lost their end at 256 with `ct2` and 75 of
+478 with `transformers`. The recordings accepted at 256 have 7,617 words there and 7,604 at 380 with `ct2`, and 7,040 at both
+with `transformers`.
+
+`max_new_tokens`: Whisper has 448 positions for the prompt and the new tokens. The prompt of `transformers` has 4 tokens without
+timestamps and 3 with, so its default and its largest value are 444: a lower one only cuts off speech. The prompt of
+`crisperwhisper` has 9 in the first window, so nothing above 439 can work, and it grows with the words of the window before,
+to 157 in windows that were decoded. Its default stays 256: 380 cuts off nearly as many windows, and fails on 9 recordings with
+`ct2` and 10 with `transformers`, where 256 fails on 3 and 2 (#1061).
+
+Time on four recordings, 20 minutes in all, that reach the limit, with `transformers` in batches of 16 windows, at 128 and at
+444: without timestamps 5 and 9 s, with segments 10 and 21 s, with words 20 and 48 s; the peak memory is 4.6 GiB, and 8.8 GiB with
+words at 444. The model ran with eager attention there, as it does after a first call with word timestamps.
+
+`_attention_without_cudnn`: PyTorch gives cuDNN's attention the lengths a decode grows through, and cuDNN compiles for each new
+length and batch size. One run without timestamps at 444 took 973 s for that reason, where 128 took 29 s after it. Seconds for a
+recording whose lengths are new to the process (GPU jobs 34954637, 34955331, 34955574 and 34955697, H100):
+
+| torch, cuDNN | with cuDNN, new lengths | with cuDNN, again | without cuDNN, new lengths |
+|---|---|---|---|
+| 2.11.0, 9.19 | 67 to 80 | 1.4 | 1.5 |
+| 2.15.0, 9.26 (the lock) | 10 to 12 | 1.4 | 1.4 |
+
+With the lock's versions two of three recordings got the same words with and without it, and the third 99% of them. The same
+model and recordings then ran with this code, transformers 5.22.1: 1.1 to 1.7 s without timestamps, new lengths included.
+
 ## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
 
 How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
@@ -4012,3 +4200,121 @@ back to the top it did not end in 25 s, and it says nothing of a folder it canno
 person's name.
 
 **An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.
+
+## packages/senselab-core/src/senselab_core/kernel/declare.py, `source_keyed` (#1066)
+
+A clip's identity is that of its frames, so tasks that read pictures share results between equal clips. An output that
+names the clip's source is not made of its frames alone: `signal.crop` of a clip copies the source, so its key holds the
+source file's content and the span. Of the tasks that take a clip it is the only one whose output names the file. A
+whole video and sound have no span, and their keys stay.
+
+An entry records the span of each clip it holds, and now the source's content with it. One recorded before lacks it, so
+`signal.crop` of a video runs once more. Its clips have the same content, so nothing that reads them does. A run
+holds one value per content, so clips of equal frames from two places cannot both be its inputs for a task that keys their
+place, and are refused there. For tasks that read pictures only they are one value, as a black screen or a camera that is
+off gives many of them.
+
+## Fetching ahead of an offline run (#875)
+
+- **Refused at the start, warned at plan time**, as for licenses: a plan may be made before the fetch, and the fetch takes it.
+- **Offline** is `network: offline` or `HF_HUB_OFFLINE=1`; the second closes only the hub, so an environment can still be built.
+- **What is there.** The hub's cache does not say whether a repository is whole: a worker downloads only the files it reads,
+  and the folder of a commit exists from the first file on. `fetch` keeps its own record beside the files, `started` and then
+  `complete` with each file and its size. Without a record, a model counts as there, so that offline runs that worked before
+  the record existed go on; a link to nowhere is a lost file.
+- **Complete is judged by the Hub's file list**, names and sizes, not by the end of `snapshot_download`: when the Hub cannot
+  be asked, that returns the folder of the commit as it is. Nor does it replace a file that has another size than listed.
+- **A failed or killed fetch hides no model that worked.** The `started` record keeps the files that were there before.
+  One that names no file is overruled by the kept list, as an online run may have downloaded the model since.
+- **A part of a file (`*.incomplete`)** lies in a folder shared by all commits. It hides a model only if the library's kept
+  file list (`trees/<commit>.json`) has the file and its whole is missing. Files of the list without a part are warned of and
+  not refused: the workers of `mms`, `canary-qwen` and `pasketti-phonetic` download by name, and leave a list with most of its
+  files missing and a model that works. Offline there would be no way on.
+- **A record holds what was left out.** A pattern taken out of `unused` later makes the model missing until it is fetched again.
+- **Stored results.** Models are looked for before the store is read; the store is read only when one is missing. A shared
+  store can then be read by someone without the models. An environment is always needed, as a result's context names it.
+- **`unused`** is set for the repositories with the same weights in several formats, where it saves most. Sizes from the
+  hub's file lists of 2026-12-27:
+
+| Model | Whole repository | Fetched | Left out |
+|---|---|---|---|
+| `openai/whisper-large-v3` | 24.7 GB | 3.1 GB | the Flax and PyTorch files, the 32-bit copy |
+| `facebook/mms-1b-all` | 29.2 GB | 14.6 GB | the PyTorch files; the adapters of all languages stay |
+| `facebook/vjepa2-vitl-fpc64-256` | 6.4 GB | 1.3 GB | `original/` |
+| `facebook/vjepa2-vitg-fpc64-256` | 20.6 GB | 4.1 GB | `original/` |
+
+  A file list cannot prove that a worker does not read a file. On 2026-12-27 the worker of each row answered an example on a
+  CPU, with the network closed to it and a cache that held only what the fetch had downloaded.
+- **Rights in a shared cache.** The hub's library makes files by the umask of whoever downloads, so the next user of a group
+  cannot take its locks. New entries get the group and the group's rights of the cache's top folder; entries of before, or of
+  others, are never changed. The library itself gives the large files it shares between repositories the rights of the top
+  folder, read-only.
+- **The command** names the device beside each backend, as one plan may use several, and never a path: a profile that is not a
+  packaged one is `YOUR_PROFILE.yaml`. An item without a model is an environment alone, as for a model that is a folder.
+- **Errors** lose the query of an address in a fetch's message, the log of a retry and every fault record, as a signed one is a
+  key to the file.
+
+## packages/senselab-core/src/senselab_core/runtime/audio_form.py, packages/senselab/src/senselab/_api/convert.py (#915)
+
+**Refused at planning.** A plan opens every file input to take its identity, so channels and rate are known before a
+model starts. The worker's own refusal stays for what planning cannot see: audio another step makes, a list of recordings
+given as one input, a branch of a route, and the rate of a model without a catalogue entry. A file that cannot be opened
+stops the plan with and without `convert=True`.
+
+**Never unasked.** Two channels may be two speakers, whom an average would mix.
+
+**All recordings or none go through the steps.** The identity of a sound read from a file is that of its bytes, and after
+any step that of its samples, so a mono 16 kHz file that has gone through both steps is another input although every
+sample is the same. If none needs a change the plan is the one without `convert=True`. Steps for some recordings only
+would keep the results of the others, and needs a choice per recording at a graph input, which the planner lacks.
+
+**`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `backend_audio_form_test.py` gives each
+worker mono and stereo at two rates. Where the model's publisher states the same:
+
+| Model | Rate | Where |
+| --- | --- | --- |
+| pyannote/speaker-diarization-community-1 | 16 kHz mono | README.md at the pinned revision |
+| nvidia/diar_sortformer_4spk-v1 | 16 kHz mono | README.md |
+| speechbrain/spkrec-ecapa-voxceleb | 16 kHz, one channel | README.md |
+| speechbrain/sepformer-wham16k-enhancement | 16 kHz | hyperparams.yaml, `sample_rate` |
+| pyannote/brouhaha | 16 kHz | config.yaml, `architecture.sincnet.sample_rate` |
+| nvidia/canary-qwen-2.5b | 16 kHz mono | README.md; config.json, `sample_rate` |
+| drivendata/pasketti-word | 16 kHz mono | README.md |
+| Qwen/Qwen3-ASR-1.7B, Qwen/Qwen3-ForcedAligner-0.6B | 16 kHz | `SAMPLE_RATE` of the qwen_asr package |
+| jh4574/yamnet | 16 kHz mono | README of YAMNet in tensorflow/models |
+| maai-kyoto/vap_en_kyoto | 16 kHz, one speaker in each of two channels | readme/vap.md of MaAI |
+| Qwen/Qwen3-Omni-30B-A3B-Instruct | 16 kHz | preprocessor_config.json, `sampling_rate` |
+
+`transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
+which the catalogue states. `opensmile` takes any rate.
+
+**In `evaluation.compare`** a recording in another form fails for that tool alone, as a file that cannot be read does: a
+form one tool takes may be another's. `convert=True` brings the recordings to the form of each tool, so tools may be
+given sound at different rates. The time of a tool is that of its own node, without the steps.
+
+**Of a mixed set, only what cannot be converted is refused.** A model for two speakers takes no mono recording, but a
+stereo one at another rate is resampled.
+
+## packages/senselab/src/senselab/signal/data/channels.yaml
+
+A channel and the same with its sign turned do not add up to exact zero in a file of whole numbers: rounding, and full
+scale having one more negative step, leave up to one step.
+Only sound has a full scale. Channels in another unit cancel at exact zero alone. A bound for channels that cancel in
+part needs measured recordings (#1069).
+
+### silence_peak_fs
+
+One step of 16 bits, 2^-15, the
+coarsest format in common use; it covers 24 bits and float.
+
+### sound_peak_fs
+
+Four such steps, 2^-13, for each channel averaged. Dither of 16 bits peaks at two steps, so two
+channels of dither, which must stay below eight, pass. A single channel with sound among n silent ones has a mean of 1/n
+of its peak; above the bound that is more than four steps, so it is never taken for silence.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/table.py (#915)
+
+One rule from the fields a type declares: an array is a column, a segment of a transcript a row, a single value one row;
+a field in ns is in seconds. Fields that name the clock, the content or the format are left out. An embedding is an array
+too, but its elements are no rows, so the types with rows are listed.

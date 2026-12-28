@@ -58,7 +58,11 @@ class Handler(BaseHTTPRequestHandler):
             {
                 "model": served,
                 "choices": [
-                    {"index": 0, "message": {"role": "assistant", "content": os.environ.get("FAKE_VLLM_CONTENT", "ok")}}
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": os.environ.get("FAKE_VLLM_CONTENT", "ok")},
+                        "finish_reason": "stop",
+                    }
                 ],
             }
         )

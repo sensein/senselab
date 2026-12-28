@@ -442,13 +442,14 @@ def record_bind(dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] 
     raise ValueError(f"{missing}; {held}; {cause}")
 
 
-def sourced_manifest(
+def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     dataset: Dataset,
     ports: Mapping[str, str],
     *,
     bind: Mapping[str, str] | None = None,
     accepting: Collection[str] = (),
     clocks: ClocksGiven | None = None,
+    placed: Collection[str] = (),
 ) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
     """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
@@ -459,7 +460,7 @@ def sourced_manifest(
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
     read as `bind_input` reads a path for the port's type, so its identity is the one a run keys on and comes from
     the file's content. An `Absent` is given only to a port in `accepting`. `clocks` holds the run's other inputs
-    (`refuse_two_clocks`).
+    and `placed` the ports that a task keys a clip's place by (`refuse_two_clocks`).
 
     Raises:
         InputMismatch, InputUnreadable: as `bind_input`, `refuse_absent` and `refuse_two_clocks`, naming the record.
@@ -489,7 +490,8 @@ def sourced_manifest(
             with naming(f"record {record.id!r}"):
                 identity, bound, _ = bind_input(port, port_type, value)
                 refuse_absent({port: bound}, accepting)
-            refuse_two_clocks(clocks, f"input {port!r} of record {record.id!r}", identity, bound)
+            where = f"input {port!r} of record {record.id!r}"
+            refuse_two_clocks(clocks, where, identity, bound, placed=port in placed)
             identities[port], read[port] = identity, value
             if isinstance(ref, HeldInput):
                 live[identity], read[port] = bound, {"memory": identity}

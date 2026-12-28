@@ -37,6 +37,7 @@ class CropParams(TaskParams):
     version="4",
     kind="transform",
     like={"clips": "series"},
+    source_keyed=("series",),
     constraints=(InputsAgree(ports=("series", "spans"), property="clock_id"),),
 )
 class Crop:
@@ -53,7 +54,8 @@ class Crop:
     A video is cut by the `pyav` backend, and nothing is written: a clip is its source file with a span on the
     source's clock, and a clip of a clip is a span of the same source. A clip's identity is the root of its source's
     frames in the span, so clips of equal frames cut from two containers, or at two spans, are one value; its audio
-    is not in it, and a task that reads the span's audio keys the span as well (`TaskSpec.span_keyed`).
+    is not in it, and a task that reads the span's audio keys the span as well (`TaskSpec.span_keyed`). A clip cut
+    again is of its own source, whatever clip of equal frames was cut before (`TaskSpec.source_keyed`).
     """
 
     inputs = {"series": Sequenced, "spans": Intervals}

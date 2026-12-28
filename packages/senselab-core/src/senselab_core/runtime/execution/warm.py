@@ -35,7 +35,7 @@ from senselab_worker.faults import ContentFault, FaultClass, ProtocolError, Unsu
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
-from senselab_core.kernel.media import Video
+from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
@@ -91,6 +91,7 @@ from senselab_core.runtime.keys import MIXED, Call, fixed_formation
 from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
+from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
 from senselab_core.runtime.site_placement import ClassPlacement
@@ -162,20 +163,22 @@ def worker_store(root: Path, work: Path) -> PortableStore:
     return found
 
 
-def _span(value: object) -> list[int] | None:
-    return [value.span.start_ns, value.span.end_ns] if isinstance(value, Video) and value.span is not None else None
-
-
 def recorded_spans(
     read: Mapping[str, object], lists: set[str]
-) -> tuple[dict[str, list[list[int] | None]], dict[str, list[int] | None]]:
-    """Return the span on its source's clock of each item of each port of `lists` in `read`, and of each other port.
+) -> tuple[dict[str, list[list[object] | None]], dict[str, list[object] | None]]:
+    """Return each clip's span on its source's clock and that source's content (`clip_span`), by port.
+
+    They are those of each item of each port of `lists` in `read`, and of each other port.
 
     A value that is not a clip (a whole video, an `Absent`, any other type) has None, so every item and port of a
     result has a recorded span or a recorded None.
     """
-    elements = {p: [_span(v) for v in typing.cast(list[object], read[p])] for p in sorted(lists)}
-    return elements, {p: _span(v) for p, v in read.items() if p not in lists}
+
+    def listed(span: tuple[object, ...] | None) -> list[object] | None:
+        return None if span is None else list(span)
+
+    elements = {p: [listed(clip_span(v)) for v in typing.cast(list[object], read[p])] for p in sorted(lists)}
+    return elements, {p: listed(clip_span(v)) for p, v in read.items() if p not in lists}
 
 
 def read_held(locator: Path) -> object:
@@ -466,7 +469,7 @@ def worker_classes(
     share; every class requires its memory (`mem_required`), so a worker that reads none exits at start. A GPU
     class's `memory_cap_bytes` is each worker's device grant, so its device memory is the cap times
     `workers_per_device`; without a cap, the worker reads its
-    card's. A cuda class's workers, a service class's aside, run with `cuda_env`.
+    card's. A cuda class's workers, a service class's aside, run with `cuda_env`, and all with `network_variables`.
 
     Raises:
         ClassTimeTooShort: the time Slurm gives the workers of a class in `placements`, `time_s` in whole minutes, is
@@ -505,7 +508,7 @@ def worker_classes(
                 time=None if resource.time_s is None else int(resource.time_s),
                 max_workers=resource.max_workers,
                 substrate_args=args,
-                env={**allocator, **OPT_OUTS},
+                env={**allocator, **OPT_OUTS, **network_variables(profile.network)},
                 tags=frozenset({resource.device}),
                 quantum_jobs=profile.pool.quantum_items,
                 quantum_s=profile.pool.quantum_s,

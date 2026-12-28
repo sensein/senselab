@@ -8,15 +8,19 @@ from typing import Any
 
 import numpy
 import pytest
+from limited_whisper_fixture import END, Limited
+from pydantic import ValidationError
 from senselab.audio.tasks.speech_to_text import huggingface as hf
+from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
     drop_encoder_attentions,
+    loses_the_end,
     merge_confidence_blocks,
     word_confidences,
 )
-from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
+from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS, cut_off_message
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -314,6 +318,156 @@ def test_a_lone_items_partial_blocks_are_not_merged_into_a_confidence() -> None:
     blocks = Blocks([{"tokens": [1], "token_logprob": [-1.0], "avg_logprob": -1.0}])
     blocks.missed = 1
     assert hf._block(blocks, 1, 0) is None
+
+
+FIRST = 50365
+"""The first timestamp of the multilingual Whisper models."""
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("tokens", "timed", "lost"),
+    [
+        ([1, 2, END], False, False),
+        ([1, 2, 3], False, True),
+        ([FIRST, 1, FIRST + 4, END], True, False),
+        ([FIRST, 1, FIRST + 4, FIRST + 4, 2], True, False),
+        ([FIRST, 1, FIRST + 4, FIRST + 4], True, False),
+        ([FIRST, 1, 2, 3], True, True),
+        ([FIRST, 1, FIRST + 4], True, True),
+        ([FIRST, 1, FIRST + 4, FIRST + 4, 2, FIRST + 6], True, True),
+    ],
+    ids=["ended", "stopped", "ended-timed", "goes-on", "goes-on-at-the-pair", "no-pair", "single", "pair-then-single"],
+)
+def test_a_decode_loses_its_end_unless_it_ended_or_whisper_goes_on(tokens: list[int], timed: bool, lost: bool) -> None:
+    """With no end token, only a decode with a pair of timestamps that is not followed by a single last one goes on."""
+    assert loses_the_end(tokens, {END}, FIRST if timed else None) is lost
+
+
+def _scripted(decodes: list[list[list[int]]]) -> tuple[Any, Any]:
+    """Return a real Whisper and a logits processor that make its `n`-th decode emit `decodes[n]`, one list per row."""
+    model = tiny_whisper("en")
+    model.generation_config.eos_token_id = model.generation_config.pad_token_id = END
+    torch = importlib.import_module("torch")
+    left = list(decodes)
+    starts: list[int] = []
+
+    def script(input_ids: Any, scores: Any) -> Any:  # noqa: ANN401 - tensors
+        if not starts or input_ids.shape[1] <= starts[0]:
+            starts[:] = [input_ids.shape[1]]
+            script.rows = left.pop(0)  # type: ignore[attr-defined]
+        step = input_ids.shape[1] - starts[0]
+        out = torch.full_like(scores, float("-inf"))
+        for i, row in enumerate(script.rows):  # type: ignore[attr-defined]
+            out[i, row[step] if step < len(row) else END] = 0.0
+        return out
+
+    return model, script
+
+
+@pytest.mark.env
+@pytest.mark.parametrize(
+    ("timestamps", "decodes", "lost"),
+    [
+        (False, [[[1, 2, 3, 4], [1, 2, END]]], [True, False]),
+        (False, [[[1, 2, 3, END]]], [False]),
+        (True, [[[FIRST, 1, FIRST + 3, FIRST + 3]], [[FIRST, 2, FIRST + 5, END]]], [False]),
+        (True, [[[FIRST, 1, FIRST + 3, FIRST + 3]], [[FIRST, 2, 3, 4]]], [True]),
+        (True, [[[FIRST, 1, FIRST + 8, END], [FIRST, 1, 2, 3]]], [False, True]),
+    ],
+    ids=["a-row-cut-off", "ends-at-the-limit", "goes-on", "goes-on-and-is-cut-off", "a-timed-row-cut-off"],
+)
+def test_the_pinned_whisper_says_which_row_lost_its_end(
+    timestamps: bool, decodes: list[list[list[int]]], lost: list[bool]
+) -> None:
+    """At a limit of four tokens, on the library's own decode loop and output; every scripted decode is used."""
+    model, script = _scripted(decodes)
+    transformers, torch = importlib.import_module("transformers"), importlib.import_module("torch")
+    with torch.no_grad(), capture_token_confidence(SimpleNamespace(model=model)) as blocks:
+        out = model.generate(
+            torch.randn(len(lost), 80, 16),
+            max_new_tokens=4,
+            return_timestamps=timestamps,
+            logits_processor=transformers.LogitsProcessorList([script]),
+        )
+    assert blocks.cut_off == lost and len(blocks) == len(lost)
+    said = {t for decode in decodes for row in decode for t in row if t < END}
+    assert said <= set((out["sequences"] if isinstance(out, dict) else out).flatten().tolist())
+
+
+@pytest.mark.logic
+def test_a_transcript_that_lost_its_end_is_a_content_fault_and_the_others_are_kept() -> None:
+    """The fault names the limit and the parameter that raises it, for the one item of the batch it is about."""
+    items = [{"id": str(n), "inputs": {"audio": _audio(n)}} for n in (1600, 1700, 1600)]
+    params = {**PARAMS, "backend_params": {"max_new_tokens": 2}}
+    first, cut, last = hf.handle(hf.State(Limited(1650), 16000, WHISPER_FRAME_NS), items, params)
+    assert "outputs" in first and "outputs" in last
+    assert isinstance(cut["error"], ContentFault)
+    assert str(cut["error"]) == (
+        "the transcript was cut off at 2 tokens; raise max_new_tokens (at most 444), shorten the audio, "
+        "or in a call of your own set accept_cut_off to take it as it is"
+    )
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("device", ["cuda", "cpu"])
+def test_a_decode_on_a_gpu_runs_without_cudnn_attention(device: str) -> None:
+    """The process's own setting is as before after the call."""
+    enabled = pytest.importorskip("torch").backends.cuda.cudnn_sdp_enabled
+    seen: list[bool] = []
+
+    pipe = Limited(1650)
+    generate = pipe.model.generate
+
+    def watched(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - passthrough
+        seen.append(enabled())
+        return generate(*args, **kwargs)
+
+    pipe.model.generate = watched
+    pipe.device = SimpleNamespace(type=device)
+    before = enabled()
+    [done] = hf.handle(
+        hf.State(pipe, 16000, WHISPER_FRAME_NS), [{"id": "a", "inputs": {"audio": _audio(1600)}}], PARAMS
+    )
+    assert "outputs" in done and enabled() == before
+    assert seen == [before and device == "cpu"]
+
+
+@pytest.mark.logic
+def test_a_caller_may_accept_a_cut_off_transcript_and_is_told_what_was_cut() -> None:
+    """Every item has a transcript and a note that counts its cut-off windows and says where they are."""
+    items = [{"id": str(n), "inputs": {"audio": _audio(n)}} for n in (1600, 3200)]
+    params = {**PARAMS, "backend_params": {"accept_cut_off": True}}
+    whole, cut = hf.handle(hf.State(Limited(1650), 16000, WHISPER_FRAME_NS), items, params)
+    assert whole["notes"][-1] == {"backend": "transformers", "counts": {"cut_off_windows": 0}}
+    assert cut["outputs"]["transcript"]["segments"]
+    assert cut["notes"][-1] == {
+        "backend": "transformers",
+        "counts": {"cut_off_windows": 1},
+        "spans_ns": {"cut_off_windows": [[0, 200_000_000]]},
+    }
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("params", "most"), [(hf.TransformersParams, 444), (CrisperWhisperParams, 439)])
+def test_a_limit_the_model_can_never_take_is_refused_with_the_largest_one(params: type[Any], most: int) -> None:
+    """At the largest limit the fault does not advise a higher one."""
+    assert params(max_new_tokens=most).accept_cut_off is False
+    with pytest.raises(ValidationError, match=f"less than or equal to {most}"):
+        params(max_new_tokens=most + 1)
+    with pytest.raises(ValidationError, match="less than or equal to 30"):
+        hf.TransformersParams(chunk_length_s=31)
+    told = cut_off_message(most, most)
+    assert "raise" not in told and "accept_cut_off" in told and f"{most} tokens" in told
+
+
+@pytest.mark.logic
+def test_a_model_that_generates_and_records_no_decode_is_not_taken_as_complete() -> None:
+    """Whether its transcript lost text is not known, so it is a fault and not a transcript."""
+    pipe = Limited(1650)
+    pipe.model.generate = lambda sizes: sizes
+    [out] = hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), [{"id": "a", "inputs": {"audio": _audio()}}], PARAMS)
+    assert isinstance(out["error"], InfrastructureFault) and "not known" in str(out["error"])
 
 
 @pytest.mark.logic
@@ -669,13 +823,18 @@ def test_a_model_that_is_no_whisper_is_refused_for_its_timestamps_before_its_enc
 
 
 class _Windowed:
-    """A pipeline that cuts each input into windows of 1600 samples, as the real one does while it runs."""
+    """A pipeline that cuts each input into windows of 1600 samples, 200 of them shared with each neighbor."""
 
     model = hf.StubPipeline.model
 
     def preprocess(self, item: dict[str, Any]) -> Iterator[Any]:
         """Give the windows of `item`."""
-        yield from range(0, len(item["array"]), 1600)
+        size = len(item["array"])
+        for start in range(0, size, 1200):
+            last = start + 1600 >= size
+            yield {"stride": (min(1600, size - start), 200 if start else 0, 0 if last else 200)}
+            if last:
+                return
 
     def run(self, *sizes: int) -> None:
         """Cut inputs of `sizes` samples."""
@@ -687,9 +846,11 @@ class _Windowed:
 def test_the_windows_of_a_batch_are_given_back_to_their_recordings() -> None:
     """Three recordings of three, one and two windows, detected in one call: each has the languages of its own."""
     pipe = _Windowed()
-    with hf._windows(pipe) as counts:
-        pipe.run(4000, 1600, 3200)
-    assert counts == [3, 1, 2] and "preprocess" not in vars(pipe)
+    with hf._windows(pipe) as cut:
+        pipe.run(4000, 1600, 2800)
+    assert cut == [[(0, 1600), (1200, 2800), (2400, 4000)], [(0, 1600)], [(0, 1600), (1200, 2800)]]
+    assert "preprocess" not in vars(pipe)
+    counts = [len(spans) for spans in cut]
     windows = [("fr", 0.99), ("en", 0.3), ("fr", 0.98), ("de", 0.9), ("en", 0.95), ("fr", 0.95)]
     found = hf._detected(pipe, windows, counts, 3, 0.8)
     assert [h.language for h in found if h is not None] == ["fr", "de", "und"]

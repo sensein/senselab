@@ -2,22 +2,12 @@
 
 import string
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 
 import numpy
 
 from senselab.audio.tasks.forced_alignment.common import Word
 
 WORD_DELIMITER = "|"
-
-
-@dataclass(frozen=True)
-class Point:
-    """Frame `time` at which token `token` of the target was emitted, with the model's probability `score` there."""
-
-    token: int
-    time: int
-    score: float
 
 
 def log_softmax(logits: numpy.ndarray) -> numpy.ndarray:
@@ -52,47 +42,45 @@ def targets(
     return words, ranges, sequence
 
 
-def trellis(emission: numpy.ndarray, tokens: Sequence[int], blank: int) -> numpy.ndarray:
-    """Return the CTC trellis `(frames + 1, tokens + 1)` of the log `emission` `(frames, symbols)` for `tokens`."""
-    frames, count = emission.shape[0], len(tokens)
-    grid = numpy.empty((frames + 1, count + 1), dtype=numpy.float32)
-    grid[0, 0] = 0
-    grid[1:, 0] = numpy.cumsum(emission[:, blank], dtype=numpy.float32)
-    grid[0, -count:] = -numpy.inf
-    grid[-count:, 0] = numpy.inf
-    for t in range(frames):
-        grid[t + 1, 1:] = numpy.maximum(grid[t, 1:] + emission[t, blank], grid[t, :-1] + emission[t, tokens])
-    return grid
+def align(
+    emission: numpy.ndarray, tokens: Sequence[int], blank: int, edge: int | None = None
+) -> list[tuple[int, int, int, float]] | None:
+    """Return `(target index, start frame, end frame, mean probability)` per token of `tokens`, `end` exclusive.
 
-
-def backtrack(grid: numpy.ndarray, emission: numpy.ndarray, tokens: Sequence[int], blank: int) -> list[Point] | None:
-    """Return the best path through `grid`, one `Point` per frame it spends on a token, or None when there is none."""
-    j = grid.shape[1] - 1
-    start = int(numpy.argmax(grid[:, j]))
-    path: list[Point] = []
-    for t in range(start, 0, -1):
-        stayed = grid[t - 1, j] + emission[t - 1, blank]
-        changed = grid[t - 1, j - 1] + emission[t - 1, tokens[j - 1]]
-        moved = changed > stayed
-        path.append(Point(j - 1, t - 1, float(numpy.exp(emission[t - 1, tokens[j - 1] if moved else blank]))))
-        if moved:
-            j -= 1
-            if j == 0:
-                return path[::-1]
-    return None
-
-
-def merged(path: Sequence[Point]) -> list[tuple[int, int, int, float]]:
-    """Return `(target index, start frame, end frame, mean score)` per target token, `end` exclusive."""
-    found = []
-    i = 0
-    while i < len(path):
-        k = i
-        while k < len(path) and path[k].token == path[i].token:
-            k += 1
-        found.append((path[i].token, path[i].time, path[k - 1].time + 1, sum(p.score for p in path[i:k]) / (k - i)))
-        i = k
-    return found
+    It is the likeliest CTC path through the log `emission` `(frames, symbols)`: each token holds one frame or more,
+    with any number of `blank` frames before and after it, and at least one between two equal tokens. The path may
+    also hold the symbol `edge` before the first token and after the last. A token's frames are those the path emits
+    it in, so blanks belong to none. None when `emission` has fewer frames than the target needs.
+    """
+    around = [] if edge is None else [edge]
+    labels = numpy.full(2 * (len(tokens) + 2 * len(around)) + 1, blank)
+    labels[1::2] = [*around, *tokens, *around]
+    outer = 2 * len(around) + 2
+    skips = 3 + 2 * numpy.flatnonzero(labels[3::2] != labels[1:-2:2])
+    score = numpy.full(labels.size, -numpy.inf)
+    score[:outer] = 0.0
+    steps = numpy.zeros((emission.shape[0], labels.size), dtype=numpy.int8)
+    for t, frame in enumerate(emission):
+        if t:
+            before = score.copy()
+            numpy.greater(before[:-1], score[1:], out=steps[t, 1:], casting="unsafe")
+            numpy.maximum(before[:-1], score[1:], out=score[1:])
+            skipped = before[skips - 2] > score[skips]
+            steps[t, skips[skipped]] = 2
+            score[skips[skipped]] = before[skips[skipped] - 2]
+        score += frame[labels]
+    state = labels.size - outer + int(numpy.argmax(score[-outer:]))
+    if not numpy.isfinite(score[state]):
+        return None
+    frames: list[list[int]] = [[] for _ in range(labels.size)]
+    for t in range(emission.shape[0] - 1, -1, -1):
+        frames[state].append(t)
+        state -= int(steps[t, state])
+    first = 2 * len(around) + 1
+    return [
+        (k, held[-1], held[0] + 1, float(numpy.exp(emission[held, token]).mean()))
+        for k, (token, held) in enumerate(zip(tokens, frames[first::2], strict=False))
+    ]
 
 
 def aligned_words(
@@ -103,7 +91,8 @@ def aligned_words(
 ) -> list[Word]:
     """Return a `Word` per word of `words`, from its range's first token's start to its last token's end, in samples.
 
-    `placed` are the merged tokens of the target and `step` the samples of one frame; a word with no range is unplaced.
+    `placed` are the target's tokens as `align` returns them and `step` the samples of one frame; a word with no range
+    is unplaced.
     """
     result: list[Word] = []
     for text, found in zip(words, ranges, strict=True):
@@ -153,8 +142,8 @@ def decode(logits: numpy.ndarray, blank: int, symbols: Sequence[str], delimiter:
     return words
 
 
-# The trellis, backtrack and merge above follow the CTC forced alignment of 1.x, which derives from WhisperX
-# (https://github.com/m-bain/whisperX); its notice:
+# The forced alignment above began as that of 1.x, which derives from WhisperX (https://github.com/m-bain/whisperX);
+# its notice:
 #
 # Copyright (c) 2022, Max Bain
 # All rights reserved.

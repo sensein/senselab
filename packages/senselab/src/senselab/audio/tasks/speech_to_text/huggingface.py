@@ -16,19 +16,19 @@ from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import BackendParams, Env, backend
+from senselab_core.kernel.declare import MODEL_RATE, BackendParams, Env, backend
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import FakeFaults, injected, without_fault
-from senselab_worker.faults import FaultClass, InfrastructureFault, classify
+from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, classify
 from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard
-from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, LanguageProbability
+from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, AcceptCutOff, LanguageProbability
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
     capture_token_confidence,
@@ -41,6 +41,9 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     CHUNK_LENGTH_S,
     MAX_SOURCE_POSITIONS,
     MIN_INPUT_NS,
+    POSITIONS,
+    cut_off_message,
+    cut_off_note,
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model
@@ -49,6 +52,7 @@ from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
 EXPECTED_RATE = 16_000
+MOST_NEW_TOKENS = POSITIONS - 4  # invariant: the longest prompt of the pipeline: start, language, task, no timestamps
 LONGEST_CODE = 3
 """The letters of the longest code of a language; anything longer is its name."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
@@ -57,11 +61,13 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 class TransformersParams(BackendParams):
     """Backend params of `transformers`: tokens per window, window length in s, the pipeline batch, a language's bar.
 
+    Whisper hears 30 s at once, so a longer window would lose its rest.
     `batch_size` given is the pipeline's batch, in windows, unchanged; absent, every item of the request is one batch.
     """
 
-    max_new_tokens: int = Field(default=128, ge=1)
-    chunk_length_s: int = Field(default=30, ge=1)
+    max_new_tokens: int = Field(default=MOST_NEW_TOKENS, ge=1, le=MOST_NEW_TOKENS)
+    accept_cut_off: AcceptCutOff = False
+    chunk_length_s: int = Field(default=CHUNK_LENGTH_S, ge=1, le=CHUNK_LENGTH_S)
     batch_size: int | None = Field(default=None, ge=1)
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
@@ -69,7 +75,9 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="9",
+    version="10",
+    audio_channels=1,
+    audio_rate=MODEL_RATE,
     stack="transformers",
     worker=WORKER_MODULE,
     load_stub={"stub": True, "device": "cpu"},
@@ -182,6 +190,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
 
     Items that pass the checks run in one pipeline call, of the placed batch or of `batch_size` windows when given.
+    One that lost text at `max_new_tokens` is a content fault, or with `accept_cut_off` a transcript and a note.
     If it raises a content or unclassified fault, each runs alone so a fault stays with its item; a resource-class
     fault propagates for the pool to split.
     """
@@ -237,11 +246,14 @@ def _transcribe(
     inputs = [{"array": p.samples, "sampling_rate": state.sampling_rate} for p in prepared]
     special_ids = special_token_ids(state.pipe)
     with (
+        _attention_without_cudnn(state.pipe),
         capture_token_confidence(state.pipe, special_token_ids=special_ids) as blocks,
-        _windows(state.pipe) as counts,
+        _windows(state.pipe) as cut,
         detections(state.pipe.model) as windows,
     ):
         outputs = state.pipe(inputs, **kwargs)
+    counts = [len(spans) for spans in cut]
+    lost = _cut_off(state, blocks, cut, len(prepared))
     given = None if task.language is None else _code(task.language)
     detected = (
         [None] * len(prepared)
@@ -252,6 +264,9 @@ def _transcribe(
     decode = None if tokenizer is None else (lambda token: str(tokenizer.decode([token])))
     results: list[dict[str, Any]] = []
     for i, (p, out, found) in enumerate(zip(prepared, outputs, detected, strict=True)):
+        if lost[i] and not tuning.accept_cut_off:
+            results.append({"error": ContentFault(cut_off_message(tuning.max_new_tokens, MOST_NEW_TOKENS))})
+            continue
         read = transcript(
             out,
             task.timestamps,
@@ -263,9 +278,21 @@ def _transcribe(
             time_step_ns=state.time_step_ns,
             language=given if found is None else found.language,
         )
-        notes = {} if found is None else {"notes": [found.note("transformers")]}
-        results.append({"outputs": {"transcript": wire_form(read)}, **notes})
+        notes = [] if found is None else [found.note("transformers")]
+        notes += [cut_off_note("transformers", lost[i])] if tuning.accept_cut_off else []
+        results.append({"outputs": {"transcript": wire_form(read)}, **({"notes": notes} if notes else {})})
     return results
+
+
+def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[None]:  # noqa: ANN401 - as `_windows`
+    """Keep a `pipe` on a GPU from cuDNN's attention, which compiles anew for every length a decode reaches."""
+    if getattr(getattr(pipe, "device", None), "type", None) != "cuda":
+        return contextlib.nullcontext()
+    from torch.nn.attention import SDPBackend, sdpa_kernel  # noqa: PLC0415 - as in `load`
+
+    kept = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
+    without: contextlib.AbstractContextManager[None] = sdpa_kernel(kept)
+    return without
 
 
 def _code(language: str) -> str:
@@ -279,23 +306,28 @@ def _code(language: str) -> str:
 
 
 @contextlib.contextmanager
-def _windows(pipe: Any) -> Iterator[list[int]]:  # noqa: ANN401 - a transformers ASR pipeline or the stub
-    """Count, for the block, the windows `pipe` cuts each of its inputs into, in order."""
-    counts: list[int] = []
+def _windows(pipe: Any) -> Iterator[list[list[tuple[int, int]]]]:  # noqa: ANN401 - a transformers ASR pipeline or the stub
+    """Record, for the block, the windows `pipe` cuts each of its inputs into, in order: their spans in samples."""
+    cut: list[list[tuple[int, int]]] = []
     original = getattr(pipe, "preprocess", None)
     if original is None:
-        yield counts
+        yield cut
         return
 
-    def counting(*args: Any, **kwargs: Any) -> Iterator[Any]:  # noqa: ANN401 - passthrough
-        counts.append(0)
+    def recording(*args: Any, **kwargs: Any) -> Iterator[Any]:  # noqa: ANN401 - passthrough
+        spans: list[tuple[int, int]] = []
+        cut.append(spans)
+        end = 0
         for window in original(*args, **kwargs):
-            counts[-1] += 1
+            size, left, right = window["stride"]  # its samples, and those it shares with the window before and after
+            start = end - left
+            end = start + size - right
+            spans.append((start, start + size))
             yield window
 
-    pipe.preprocess = counting
+    pipe.preprocess = recording
     try:
-        yield counts
+        yield cut
     finally:
         del pipe.preprocess
 
@@ -324,6 +356,30 @@ def _detected(
         raise InfrastructureFault(f"{len(windows)} windows with a language for items of {list(counts)} windows")
     ends = list(itertools.accumulate(counts))
     return [heard(windows[end - count : end], least) for end, count in zip(ends, counts, strict=True)]
+
+
+def _cut_off(
+    state: State, blocks: Blocks, cut: Sequence[Sequence[tuple[int, int]]], items: int
+) -> list[list[tuple[int, int]]]:
+    """Return the spans in ns of the windows of each item that lost text at the token limit.
+
+    `blocks` are those of all windows and `cut` the windows' spans in samples, per item.
+
+    Raises:
+        InfrastructureFault: the decodes recorded are not those of the windows, so none can be called complete.
+    """
+    if not callable(getattr(state.pipe.model, "generate", None)):
+        return [[] for _ in range(items)]
+    if len(cut) != items or sum(map(len, cut)) != len(blocks.cut_off):
+        raise InfrastructureFault(
+            f"{len(blocks.cut_off)} decodes recorded for items of {[len(spans) for spans in cut]} windows: "
+            "whether the transcripts are complete is not known"
+        )
+    flags = iter(blocks.cut_off)
+    return [
+        [(a * NS_PER_S // state.sampling_rate, b * NS_PER_S // state.sampling_rate) for a, b in spans if next(flags)]
+        for spans in cut
+    ]
 
 
 def _block(blocks: Blocks, count: int, index: int) -> dict[str, Any] | None:

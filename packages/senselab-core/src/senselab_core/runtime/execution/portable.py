@@ -581,6 +581,13 @@ def unrecorded(context: Mapping[str, Any]) -> bool:
     return not isinstance(section, Mapping) or not all(k in section for k in REQUIRED)
 
 
+def sourceless(context: Mapping[str, Any]) -> bool:
+    """Whether an entry's recorded `context` has the span of a clip without the content of its source file."""
+    section = context[JOB]
+    held = [*section[PORT_SPANS].values(), *(s for spans in section[ELEMENT_SPANS].values() for s in spans)]
+    return any(span is not None and len(span) < 3 for span in held)  # noqa: PLR2004 - a `ClipSpanNs`
+
+
 def other_slice(context: Mapping[str, Any], policy: IdentityPolicy) -> bool:
     """Whether `policy` has another rule for a type an entry uses than its recorded `context` was taken under.
 
@@ -743,15 +750,16 @@ class SenselabReuse:
     ) -> Verdict:
         """Return what `run` does with `candidate` for the job of key digest `key` in `here`.
 
-        An entry that `refuses` is replaced. One with lost blobs, a retired wire format or a record without
-        the `REQUIRED` sections (`unrecorded`) is replaced at the job's own address, else skipped. One recorded under
-        other rules for a type it uses (`other_slice`) is replaced or skipped likewise, and `note` is called when it
-        would be served but for that.
-        One whose license the run refuses is refused; a sampled hit is verified; any other is served.
+        An entry that `refuses` is replaced. One with lost blobs, a retired wire format or a record without the
+        `REQUIRED` sections (`unrecorded`) or a clip's source (`sourceless`) is replaced at the job's own address, else
+        skipped. One recorded under other rules for a type it uses (`other_slice`) is replaced or skipped likewise, and
+        `note` is called when it would be served but for that. One whose license the run refuses is refused; a sampled
+        hit is verified; any other is served.
         """
         if refuses(candidate.context):
             return Verdict.REPLACE
-        if self._lost_blobs(candidate) or self._retired(candidate) or unrecorded(candidate.context):
+        lacking = unrecorded(candidate.context) or sourceless(candidate.context)
+        if lacking or self._lost_blobs(candidate) or self._retired(candidate):
             own = self._store is not None and str(candidate.entry.root) == self._store.path
             return Verdict.REPLACE if own and candidate.rank == 0 else Verdict.SKIP
         entry = StoredContext(

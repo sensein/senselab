@@ -387,6 +387,13 @@ def test_a_local_class_without_memory_budgets_the_hosts() -> None:
     assert {c.name: c.mem for c in warm.worker_classes(stated)}["cpu"] == 2**30
 
 
+def test_the_workers_of_an_offline_run_are_told_so() -> None:
+    """A host backend loads its model in the pool worker, whose libraries would otherwise ask the Hub, and wait."""
+    offline = PROFILE.model_copy(update={"network": "offline"})
+    assert {c.env.get("HF_HUB_OFFLINE") for c in warm.worker_classes(offline)} == {"1"}
+    assert {c.env.get("HF_HUB_OFFLINE") for c in warm.worker_classes(PROFILE)} == {None}
+
+
 @pytest.mark.parametrize("where", ["laptop", "cluster"])
 def test_every_pool_worker_runs_with_usage_reports_off(where: str) -> None:
     """A pool worker loads the host backends in its own process, so each class sets the variables, local or Slurm."""

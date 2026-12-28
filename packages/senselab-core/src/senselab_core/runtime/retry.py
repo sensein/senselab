@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typing import Annotated, TypeVar
 
 from pydantic import Field
+from senselab_worker.faults import without_queries
 
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.runtime.clock import Clock, SystemClock
@@ -49,7 +50,11 @@ def retry_on_transient_error(
                 raise
             wait = policy.first_backoff_s * 2**attempt
             logger.warning(
-                "Transient error on attempt %d/%d: %s. Retrying in %ss...", attempt + 1, policy.attempts, exc, wait
+                "Transient error on attempt %d/%d: %s. Retrying in %ss...",
+                attempt + 1,
+                policy.attempts,
+                without_queries(str(exc)),
+                wait,
             )
             clock.sleep(wait)
     raise AssertionError("unreachable: RetryPolicy.attempts is at least 1")

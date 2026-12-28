@@ -35,6 +35,11 @@ def clamp_ns(start_s: float | None, end_s: float | None, floor_ns: int, duration
     return start, end
 
 
+def in_seconds(duration_ns: float) -> str:
+    """Return a duration as a message gives it, such as `60 s` or `0.025 s`."""
+    return f"{duration_ns / NS_PER_S:.6g} s"
+
+
 def raise_injected(item_id: str, faults: FakeFaults) -> None:
     """Raise the content or resource fault `faults` injects for `item_id`, if any."""
     if item_id in faults.fail_items:
@@ -97,7 +102,8 @@ def mono_check(  # noqa: PLR0913 - the audio's three parts, the rate and name th
         raise ContentFault(f"{who} takes {rate} Hz audio, got {sampling_rate} Hz; resample it first")
     if min_input_ns is not None and samples.shape[1] * NS_PER_S < min_input_ns * rate:
         raise ContentFault(
-            f"{who} needs at least {min_input_ns} ns of audio, got {samples.shape[1] * NS_PER_S // rate}"
+            f"{who} needs at least {in_seconds(min_input_ns)} of audio, "
+            f"got {in_seconds(samples.shape[1] * NS_PER_S / rate)}"
         )
     return samples[0].astype(numpy.float32), clock_id
 

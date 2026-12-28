@@ -1,0 +1,79 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "metrics.span_f1",
+    "backend": "numpy-span-f1",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "b5f181b97fc8cad0a2eed24f5d56a0fd0620e0093ff59819c2a5b8c260278a0a",
+        "setting": "5b7cdc61978e57b05485ffdd548fcdae2860f5aa19733cf0041eb8155e238ac2"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "text",
+    "device": "cpu",
+    "inputs": {
+        "reference": "text.classify with cardiffnlp/twitter-roberta-base-sentiment-latest",
+        "hypothesis": "text.pii_spans with google/gemma-4-31B-it-qat-w4a16-ct"
+    },
+    "seconds": 0.0,
+    "tried": [
+        {
+            "recording": "blank",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "chinese",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "emoji",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "empty",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "icelandic",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "invented_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "not_run",
+            "generated": true,
+            "without": "text.pii_spans"
+        },
+        {
+            "recording": "one_word",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "sentence",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

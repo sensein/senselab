@@ -24,7 +24,7 @@ from senselab.evaluation.outputs import (
 from senselab.evaluation.plausibility import implausible, never_measured, same_answer, unmeasured
 from senselab.evaluation.robustness import CheckRow
 from senselab_core.kernel.declare import kernel_types, member_type
-from senselab_core.kernel.results import Embedding, Intervals, TextSpans, Transcript, TranscriptNode
+from senselab_core.kernel.results import Embedding, EmbeddingRows, Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.time import Span
 from senselab_core.runtime.audio_io import open_audio
@@ -202,6 +202,12 @@ def test_a_column_given_as_missing_is_named_and_no_sign() -> None:
     given = _table(wer=[0.5, math.nan], confidence=[math.nan] * 2)
     assert (implausible(given, 5.0, {}, 0), unmeasured(given)) == ({}, ("confidence",))
     assert set(implausible({"level": math.nan}, 5.0, {}, 0)) == {"no_value"}
+
+
+def test_a_nan_that_a_type_declares_as_missing_is_no_sign() -> None:
+    """A row without an embedding, whose cause the type holds beside it."""
+    rows = EmbeddingRows(vectors=numpy.array([[1.0, 0.0], [math.nan] * 2]), missing=(None, "too-small"), space="s")
+    assert implausible({"faces": rows}, 5.0, {}, 0) == {} and unmeasured(rows) == ()
 
 
 @pytest.mark.parametrize("value", ["thank you", 0.7, {"language": "en", "sure": 0.7}, _turns()])

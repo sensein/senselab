@@ -113,7 +113,9 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     path = [os.environ.get("PYTHONPATH"), str(Path(__file__).parents[1])]
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, path)))
     mit = license_record("MIT", source="lock", verified={"date": "2026-11-02", "how": "pep639"}, gated=False)
-    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, REGISTRY, lambda _: {"pkg": mit}))
+    previous = use_packaged(
+        Packaged(CATALOGUE, _this_interpreter, REGISTRY, lambda _: {"pkg": mit}, env_read=_this_interpreter)
+    )
     yield
     use_packaged(previous)
 

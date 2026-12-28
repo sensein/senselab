@@ -1,0 +1,236 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "text.turn_markers",
+    "backend": "numpy",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
+        "setting": "d7644d2c823fc2048f4a963d6cf5ae795bdc37fb8e4e0783b1d6dd5f8be9c28b"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {
+        "transcript": "audio.speech_to_text with openai/whisper-large-v3-turbo",
+        "speakers": "audio.diarize with pyannote/speaker-diarization-community-1"
+    },
+    "seconds": 0.2,
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the packaged lexicon of text.turn_markers is for English, and the transcript is in language 'ja'; give its lists ['discourse_markers', 'fillers_other', 'fillers_uh', 'fillers_um', 'hedges', 'politeness_apologizing', 'politeness_counterfactual_modal', 'politeness_deference_start', 'politeness_direct_question_start', 'politeness_direct_start', 'politeness_factuality', 'politeness_first_person', 'politeness_first_person_plural', 'politeness_first_person_start', 'politeness_gratitude', 'politeness_greeting', 'politeness_indicative_modal', 'politeness_indirect_btw', 'politeness_negative_lexicon', 'politeness_please', 'politeness_positive_lexicon', 'politeness_second_person', 'politeness_second_person_start', 'pronouns_i', 'pronouns_we', 'pronouns_you', 'stopwords'] in `lexicon`, or give `language=` to the speech recognition if it was detected wrongly",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "meeting",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "silence",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "no speaker is given for the transcript's words",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of lexical_alignment_mean, lexical_alignment",
+            "repeat": "same",
+            "missing": [
+                "lexical_alignment_mean",
+                "lexical_alignment"
+            ]
+        }
+    ]
+}

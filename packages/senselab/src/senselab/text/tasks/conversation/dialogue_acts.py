@@ -94,8 +94,7 @@ class DialogueActs:
     the rules and the sentence-final marks are for English. A transcript that names no language is read as English,
     which the run says. `rules` refuses one in another language, and `vllm` until the param `lexicon` gives the lists of
     function words and filled pauses, by which it tells what a turn says most. `vllm` runs on Linux only, and a plan for
-    another system is accepted and fails later. An offline plan is accepted although the environment or the weights of
-    `vllm` are missing; the run then fails when it prepares the environment or starts the server.
+    another system is accepted and fails later.
     """
 
     inputs = {"transcript": Transcript, "speakers": Intervals}

@@ -6,7 +6,8 @@ licenses and its upstream nodes'.
 """
 
 import functools
-from collections.abc import Callable, Iterator, Mapping
+import logging
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
@@ -26,7 +27,12 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import Placement, fixed_formation, request_components
 from senselab_core.runtime.precision import PrecisionUnknown, precision_of
-from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, resolve_execution
+from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, cpu_fallback, resolve_execution
+
+logger = logging.getLogger("senselab")
+
+_SAID: set[tuple[str, str, int, int]] = set()
+"""The CPU fallbacks this process has warned of: task, backend, memory needed and the card's."""
 
 HOUR_S: Final = 3600.0  # invariant: seconds in one hour
 
@@ -40,12 +46,6 @@ class BackendParamsMismatch(ValueError):
         self.node = node
         self.backend = backend
         self.errors = errors
-
-
-def _entry(catalogue: Catalogue, model: ResolvedModel | None) -> CatalogueEntry | None:
-    if model is None:
-        return None
-    return next((e for e in catalogue.entries if (e.id, e.revision) == (model.ref.id, model.identity)), None)
 
 
 def check_backend_params(node: TaskNode, registry: Registry) -> None:
@@ -130,7 +130,8 @@ def place_nodes(
     """Return each node's placement under `profile`, its backend params validated against the placed backend.
 
     A `slurm` substrate places onto the cluster's classes, so `hardware` is not consulted; a `local` one places onto
-    the classes this host has. A node with no entry for its placed backend takes that backend's defaults.
+    the classes this host has. A node with no entry for its placed backend takes that backend's defaults. A node
+    placed on the CPU for want of device memory (`cpu_fallback`) is warned of after all nodes are placed.
 
     Raises:
         BackendParamsMismatch: an entry names a backend the task does not declare, or the placed backend rejects it.
@@ -140,12 +141,13 @@ def place_nodes(
     """
     here = None if profile.substrate.kind == "slurm" else hardware
     placed: dict[NodePath, Placement] = {}
+    fallbacks: list[tuple[str, BackendSpec, int, int]] = []
     for node in leaf_graph(plan.graph).nodes:
         spec = registry.spec(node.task)
         try:
             placement = resolve_execution(
                 spec,
-                _entry(catalogue, plan.models[node.id]),
+                catalogue.entry_of(plan.models[node.id]),
                 profile,
                 here,
                 registry,
@@ -163,11 +165,36 @@ def place_nodes(
                 f"node {node.id!r}: backend {placement.backend.name!r} of {node.task!r} "
                 f"does not take {'; '.join(refused)}"
             )
-        _check_input_bounds(node, spec, _entry(catalogue, plan.models[node.id]))
+        _check_input_bounds(node, spec, catalogue.entry_of(plan.models[node.id]))
         _refuse_undeclared(node.node, registry)
         formation = fixed_formation(placement.backend, spec)
         placed[node.id] = replace(placement, **request_components(placement.backend, spec, formation))
+        need = placement.backend_params.needed_device_memory(placement.backend.device_memory_bytes)
+        if (
+            need is not None
+            and (card := cpu_fallback(placement.backend, profile, here, need_bytes=need, device=placement.device))
+            is not None
+        ):
+            fallbacks.append((node.id, placement.backend, need, card))
+    _warn_cpu_fallbacks(fallbacks)
     return placed
+
+
+def _warn_cpu_fallbacks(fallbacks: Sequence[tuple[str, BackendSpec, int, int]]) -> None:
+    """Log one warning of the CPU fallbacks for device memory not yet said in this process: a loop makes many calls."""
+    new = [f for f in fallbacks if (f[1].task, f[1].name, f[2], f[3]) not in _SAID]
+    if not new:
+        return
+    _SAID.update((backend.task, backend.name, need, card) for _, backend, need, card in new)
+    listed = "; ".join(
+        f"node {node!r} (task {backend.task!r}, backend {backend.name!r}): needs {need / 1e9:.1f} GB, "
+        f"the graphics card has {card / 1e9:.1f} GB"
+        for node, backend, need, card in new
+    )
+    logger.warning(
+        "steps will run on the CPU, which may be very slow, because the graphics card has too little device memory: %s",
+        listed,
+    )
 
 
 Companions = Mapping[str, ResolvedModel]

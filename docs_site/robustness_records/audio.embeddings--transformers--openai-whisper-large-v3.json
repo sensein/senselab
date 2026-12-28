@@ -1,0 +1,234 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.embeddings",
+    "backend": "transformers",
+    "model": "openai/whisper-large-v3",
+    "versions": {
+        "task_version": "2",
+        "backend_version": "4",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": "06f233fe06e710322aca913c1bc4249a0d71fce1",
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
+        "setting": "8ca0debc6d780ce638e42b17a252a9fc9b01a8cc41cc76299a535eec1e31159e"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 4.7,
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "long",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "meeting",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "rate_44100",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.embeddings (transformers) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.embeddings (transformers) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.embeddings (transformers) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "six_channels",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.embeddings (transformers) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.embeddings (transformers) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "very_short",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "transformers needs at least 0.025 s of audio, got 0.02 s",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "reason": "layer_embeddings is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "layer_embeddings"
+            ]
+        }
+    ]
+}

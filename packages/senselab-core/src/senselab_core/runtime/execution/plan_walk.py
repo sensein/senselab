@@ -6,6 +6,7 @@ store names is settled with that entry's context and `scalar_`/`elements_` membe
 asked in turn. Nothing is served, recorded, built or started, and no `port_` member is read.
 """
 
+import tempfile
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -24,7 +25,7 @@ from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, 
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_refs
 from senselab_core.runtime.execution.outcomes import stored_ref, summary_of
 from senselab_core.runtime.execution.plan_reads import carried_tasks
-from senselab_core.runtime.execution.portable import ruled_out
+from senselab_core.runtime.execution.portable import open_store, ruled_out
 from senselab_core.runtime.execution.providers import SenselabHost, SenselabWorker
 from senselab_core.runtime.execution.reads import Given, upstream_reads
 from senselab_core.runtime.execution.runner import (
@@ -387,6 +388,33 @@ class _Walk:
                 waiting.add(node)
                 deferred.append(node)
         return deferred
+
+
+def nodes_to_compute(
+    placed: Plan,
+    values: Mapping[InputIdentity, object],
+    root: Path,
+    run_root: Path | None,
+    profile: ExecutionProfile,
+) -> frozenset[str]:
+    """Return the task nodes of `placed` with a job that the store at `root` does not serve, or that cannot be told.
+
+    It writes nothing beside the store's layout.
+
+    Raises:
+        As `store_counts`.
+    """
+    with tempfile.TemporaryDirectory() as work:
+        counts = store_counts(
+            placed,
+            values,
+            store=open_store(root, Path(work), run_root=run_root),
+            work=Path(work),
+            run=placed.config if placed.config is not None else RunConfig(),
+            profile=profile,
+        ).values()
+    jobs = {round_of(placed.graph, n)[0] for c in counts for n, _, o in c.jobs if o in ("computed", "undetermined")}
+    return frozenset(jobs.union(*(c.deferred for c in counts)))
 
 
 def store_counts(  # noqa: PLR0913 - the plan and its values, the store and run, the profile and the env reads

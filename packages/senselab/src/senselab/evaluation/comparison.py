@@ -92,6 +92,8 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     references: Mapping[str, object] | None = None,
     group: str | Grouping | None = None,
     settings: CompareSettings | None = None,
+    *,
+    convert: bool = False,
 ) -> Comparison:
     """Run every tool on every recording and compare them by `metric`.
 
@@ -109,6 +111,9 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
         group: The entity or sidecar field naming the person of a recording, or `ONE_RECORDING_EACH` when every
             recording is of a different person. Intervals resample whole people; without `group` there are none.
         settings: The rest; see `CompareSettings`.
+        convert: Average the channels of the recordings and resample them to what each task takes, as
+            `.map(convert=True)` does. Without it a recording in another form fails for that task alone. A function is
+            called with the recording as it is.
 
     Raises:
         ValueError, TypeError, ApiError: the comparison cannot be made as asked. Raised before any tool runs.
@@ -120,7 +125,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     _check(tools, settings, records, judged=judged, between=between)
     people = _people(records, group, settings.intervals)
     known = _references(references, records, scorer)
-    reading = Reading(records, recordings, settings.bind, settings.port, scorer.accepts, scorer.read)
+    reading = Reading(records, recordings, settings.bind, settings.port, scorer.accepts, scorer.read, convert=convert)
     prepared = [prepare(name, tool, reading) for name, tool in tools.items()]
     if known:
         scorer.check(next(iter(known.values())))
@@ -147,7 +152,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
         tools=tuple(rows),
         outputs={tool: {i: a.value for i, a in given.items() if a.none is None} for tool, given in answers.items()},
         settings=thawed(settings.model_dump(mode="json"))
-        | {"group": group.value if isinstance(group, Grouping) else group},
+        | {"convert": convert, "group": group.value if isinstance(group, Grouping) else group},
         versions={name: version(name) for name in ("senselab", "senselab-core", "senselab-worker")},
         notes=_notes(settings.intervals, estimates, references, people, rows, ordered=ordered),
     )

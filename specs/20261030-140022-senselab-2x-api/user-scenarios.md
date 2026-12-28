@@ -535,6 +535,8 @@ account or dataset.
   2. In the enclave, the run makes no network attempt; anything missing is reported by name before
      work starts.
   3. Results are identical in identity to an online run of the same plan.
+- **State:** `sl.fetch(plan)` and `senselab fetch` get models and environments; a run that lacks some is refused at its
+  start (#875). Environments work only under the path they were built at. Reference data is not part of a plan.
 - **Never:** a run waits on network timeouts in an offline setting; a missing model is replaced by
   another one that happens to be present.
 - **Relates to:** P-4, P-6, P-25, ADR-007.

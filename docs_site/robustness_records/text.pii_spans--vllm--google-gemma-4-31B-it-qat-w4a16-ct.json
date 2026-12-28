@@ -1,0 +1,85 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "text.pii_spans",
+    "backend": "vllm",
+    "model": "google/gemma-4-31B-it-qat-w4a16-ct",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "2",
+        "env_lock": "2964db41cc32f89a975630f6dc748583a6fc8677d41ab252281698cddab5df8a",
+        "model_revision": "52f3f65bc7a02d555763bc923bd1d9094898219d",
+        "recordings": "b5f181b97fc8cad0a2eed24f5d56a0fd0620e0093ff59819c2a5b8c260278a0a",
+        "setting": "f2658dce2c8414cdd3980e43b57a2e9fbae311079db27d379dfdcb9b05677c17"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "text",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 10.3,
+    "tried": [
+        {
+            "recording": "blank",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "chinese",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "emoji",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "empty",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "icelandic",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "invented_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ServerRejected",
+            "reason": "HTTP 400: Bad Request: This model's maximum context length is 8192 tokens. However, you requested 2048 output tokens and your prompt contains at least 6145 input tokens, for a total of at least 8193 tokens. Please reduce the length of the input prompt or the number of requested output tokens. (parameter=input_tokens, valu",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_word",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "sentence",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        }
+    ]
+}

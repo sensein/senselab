@@ -39,7 +39,8 @@ Once the first 2.x pre-release is published, `pip install --pre "senselab[torch]
   must be on your `PATH`.
 - **The cache root.** Models, stored results and run state live under `~/.cache/senselab/hf`. Set
   `SENSELAB_CACHE` to an absolute path to put them elsewhere. A model is downloaded from the Hugging Face Hub the
-  first time it is used, at the commit the catalog pins.
+  first time it is used, at the commit the catalog pins. For computers without internet access, such as the nodes of
+  many clusters, [fetch models and environments ahead](network.html#run-without-internet-as-on-many-clusters).
 - **Gated models.** Some models, such as pyannote's diarization and Brouhaha, are gated: accept their terms on the
   Hub, then set `HF_TOKEN` to a token of that account. The Gated column of each task's model table says which.
 

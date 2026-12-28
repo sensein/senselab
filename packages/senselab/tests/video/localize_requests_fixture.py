@@ -7,6 +7,7 @@ import hashlib
 import itertools
 import json
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from fractions import Fraction
 from typing import Any
 
@@ -40,8 +41,8 @@ class Indices:
         return self.line
 
     def pixels(self, video: Mapping[str, Any], indices: numpy.ndarray) -> numpy.ndarray:  # noqa: ARG002
-        """Return the indices asked."""
-        return numpy.asarray(indices, dtype=numpy.int64)
+        """Return the indices asked, each as a frame of one pixel."""
+        return numpy.asarray(indices, dtype=numpy.int64).reshape(-1, 1, 1)
 
 
 class Recorder(worker.StubEngine):
@@ -53,24 +54,35 @@ class Recorder(worker.StubEngine):
         self.windows: list[worker.Window] = []
 
     def answer(self, window: worker.Window) -> str:
-        """Keep `window`; return the reply."""
-        self.windows.append(window)
+        """Keep `window`, its frames as their indices; return the reply."""
+        self.windows.append(replace(window, frames=window.frames.ravel()))
         if len(window.frames) > self.limit:
             raise Refused(f"{len(window.frames)} frames")
         return self.reply
 
 
 def sent(
-    line: frames.Timeline, fps: str | None, engine: Recorder, min_window_s: float = MIN_WINDOW_S
+    line: frames.Timeline, fps: str | None, engine: Recorder, min_window_s: float = MIN_WINDOW_S, audio: bool = True
 ) -> dict[str, Any]:
-    """Return the worker's result for an item with timeline `line` and counted audio, asked at `fps`."""
+    """Return the worker's result for an item with timeline `line`, asked at `fps`.
+
+    With `audio`, its counted audio is over the item's span; without, an absent one is given.
+    """
     end = line.on_source()[1][1]
-    samples = numpy.arange(frame_at(end, engine.audio_rate), dtype=numpy.float32)[None, :]
-    audio = {
-        "format": "audio@3.0",
-        "groups": {"audio": {"sampling_rate": float(engine.audio_rate), "data": samples}},
-        "anchor": {"clock_id": "a", "absolute_start_ns": None},
-    }
+    audio_value: dict[str, Any] = (
+        {
+            "format": "audio@3.0",
+            "groups": {
+                "audio": {
+                    "sampling_rate": float(engine.audio_rate),
+                    "data": numpy.arange(frame_at(end, engine.audio_rate), dtype=numpy.float32)[None, :],
+                }
+            },
+            "anchor": {"clock_id": "a", "absolute_start_ns": None},
+        }
+        if audio
+        else {"format": "absent@1.0", "cause_class": "content", "cause": "no-audio"}
+    )
     params: dict[str, Any] = {
         "instruction": "List them.",
         "labels": [{"name": "square", "definition": "a square"}, {"name": "tone", "definition": "a beep"}],
@@ -91,7 +103,7 @@ def sent(
     }
     state = worker.State(None, None, Indices(line))  # type: ignore[arg-type]
     state.engine, state.settings = engine, {}
-    item = {"id": "a", "inputs": {"video": {"anchor": {"clock_id": "v"}}, "audio": audio}}
+    item = {"id": "a", "inputs": {"video": {"anchor": {"clock_id": "v"}}, "audio": audio_value}}
     [result] = worker.handle(state, [item], params)
     return result
 
