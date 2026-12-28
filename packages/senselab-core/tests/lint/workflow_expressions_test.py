@@ -45,6 +45,7 @@ TRUSTED_FAMILIES = (
     re.compile(r"secrets\.[A-Za-z_][A-Za-z0-9_]*"),
     re.compile(r"vars\.[A-Za-z_][A-Za-z0-9_]*"),
     re.compile(r"steps\.[A-Za-z0-9_-]+\.(outputs\.[A-Za-z0-9_-]+|outcome|conclusion)"),
+    re.compile(r"jobs\.[A-Za-z0-9_-]+\.(outputs\.[A-Za-z0-9_-]+|result)"),
     re.compile(r"needs\.[A-Za-z0-9_-]+\.(outputs\.[A-Za-z0-9_-]+|result)"),
 )
 """Context families the repository sets: its secrets and variables, and the outputs its own steps and jobs write."""
@@ -382,6 +383,7 @@ def test_matrix_values_are_trusted_only_when_the_matrix_is_clean(matrix: str, ba
         "contains(github.event.pull_request.labels.*.name, 'full-matrix')",
         "steps.gpu-config.outputs.instance || vars.AWS_INSTANCE_TYPE",
         "hashFiles('**/uv.lock')",
+        "jobs.build.outputs.artifact-id",
         "toJSON(fromJSON('[1, 2]'))",
     ],
 )

@@ -9,10 +9,11 @@ from typing import Annotated, Literal
 import numpy
 from pydantic import BeforeValidator, Field, StringConstraints, model_validator
 
-from senselab_core.kernel._base import ArrayForm, Frozen, NonEmptyStr, as_int64_array, as_numeric_array, require_finite
+from senselab_core.kernel._base import ArrayForm, Frozen, NonEmptyStr, as_numeric_array, require_finite
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.embedding_space import embedding_purpose
 from senselab_core.kernel.formats import FormatTag, Formatted
+from senselab_core.kernel.places import PlaceArray, check_absent_places
 
 Cosine = Annotated[float, Field(ge=-1, le=1, allow_inf_nan=False)]
 Status = Literal["grouped", "unsure", "left_out"]
@@ -26,22 +27,10 @@ def _cosines(v: object) -> numpy.ndarray:
     return a
 
 
-def _places(v: object) -> numpy.ndarray:
-    a = as_int64_array(v, "places")
-    if numpy.any(a < 0):
-        raise ValueError("a place is counted from 0")
-    return a
-
-
 CosineArray = Annotated[
     numpy.ndarray,
     BeforeValidator(_cosines),
     ArrayForm(("number",), 1, None, "One cosine per embedding or per group, from -1 to 1; a NaN is a missing one."),
-]
-PlaceArray = Annotated[
-    numpy.ndarray,
-    BeforeValidator(_places),
-    ArrayForm(("integer",), 1, None, "One place per embedding, counting from 0."),
 ]
 
 
@@ -139,11 +128,7 @@ class EmbeddingGroups(Formatted):
 
     @model_validator(mode="after")
     def _check_absent(self) -> "EmbeddingGroups":
-        places = self.absent_source.tolist()
-        if len(places) != len(self.absent_cause) or any(a >= b for a, b in itertools.pairwise(places)):
-            raise ValueError("absent_source names each absent value once, in the order given, with one absent_cause")
-        if held := sorted(set(places) & set(self.source.tolist())):
-            raise ValueError(f"the values at {held} are absent and hold an embedding")
+        check_absent_places(self.absent_source, self.absent_cause, self.source)
         return self
 
     @model_validator(mode="after")

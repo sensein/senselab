@@ -208,3 +208,25 @@ types:
       stamp*: exact
       span: optional
       span.*: exact
+  word-agreement@1:
+    holds: word
+    fields:
+      format: exact
+      transcripts: exact
+      absent_source: exact
+      absent_cause*: exact
+      agreement: exact
+      read_by: exact
+      timed_by: exact
+      start_spread_s: {close: value}
+      end_spread_s: {close: value}
+      moved_s: {close: value}
+      word: exact
+      recognizer: exact
+      text*: exact
+      agrees*: exact
+      confidence: {close: probability}
+      span.*.start_ns: {close: time_ns}
+      span.*.end_ns: {close: time_ns}
+      span.*.clock_id: exact
+      span*: optional

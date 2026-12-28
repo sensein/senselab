@@ -20,7 +20,7 @@ from senselab_worker.units import NS_PER_S
 LOCK_RECORDS = packaged_lock_records("senselab")
 PARENT = "parent-clock"
 STEP = NS_PER_S // 10
-SLOW = settings(max_examples=50, deadline=None)
+SLOW = settings(max_examples=50)
 
 
 def _windows(pairs: list[tuple[float, float]]) -> Intervals:

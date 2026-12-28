@@ -9,6 +9,7 @@ from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.results import EmbeddingRows, Events, Intervals, Metric, TextSpans, Transcript
 from senselab_core.kernel.signals import BlobStamp, IrregularGroup, PlainText, Recording, RegularGroup
+from senselab_core.kernel.word_agreement import WordAgreement
 from senselab_core.runtime.audio_io import READER
 
 from senselab.evaluation.scoring import kernel_value
@@ -19,12 +20,17 @@ DERIVED = frozenset({"anchor", "blob", "clock_id", "identity", "source"})
 ABOUT_INPUT = frozenset({"extent", "length", "text", "time_step_ns"})
 """The other fields of a kernel value that say which recording it is of, not what the tool answered."""
 
-ROWS: Mapping[type[Frozen], tuple[str, ...]] = {IrregularGroup: ("timestamps_ns",), TextSpans: ("start",)}
+ROWS: Mapping[type[Frozen], tuple[str, ...]] = {
+    IrregularGroup: ("timestamps_ns",),
+    TextSpans: ("start",),
+    WordAgreement: ("agreement",),
+}
 """A field with a value for each row, of the types with rows that declare no clock field."""
 
 NAN_IS_MISSING: Mapping[type[Frozen], tuple[str, ...]] = {
     EmbeddingGroups: ("similarity", "second_similarity", "lowest_similarity"),
     EmbeddingRows: ("vectors",),
+    WordAgreement: ("start_spread_s", "end_spread_s", "moved_s", "confidence"),
 }
 """The fields in which a type gives NaN the sense missing, beside those `columns` reads with their units."""
 
