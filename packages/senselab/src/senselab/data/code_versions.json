@@ -89,7 +89,7 @@
         "senselab.metrics.tasks.der": "196253ba22aa40b27046695bda4e1b005bb706175ad884bc579eaa68f74f9903",
         "senselab.metrics.tasks.eer": "65ed279c54ffec14487693c54db430c1f413bc1cfd16ce2904ae3dee8da4f822",
         "senselab.metrics.tasks.event_detection": "8ec8f74dced0d5324b6040ff93e88f3a41b29bc3a812bb7112d3a470259440ec",
-        "senselab.metrics.tasks.interval_detection": "f14bbc551003af92604373fca9fbc4c430266bc7f34a1624ea9b250a4153269b",
+        "senselab.metrics.tasks.interval_detection": "b7a60d66edcb67221bc0cdff40ebbab85ff5d844edc6116932dafac2c734732c",
         "senselab.metrics.tasks.resample_error": "3679d5dc6dd90a55d2cf28e81e3c47d8b98bda8bc793a45d71420463aa762fd0",
         "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
         "senselab.metrics.tasks.wer": "58a0e048b7d7c0ff818405f68d327aeb5a2e34c1a1b8f4a7de3d1d960dade0e7",

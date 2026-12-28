@@ -315,6 +315,34 @@ def _predictions_text() -> str:
 """
 
 
+def _detection_text() -> str:
+    """Return the reference of `detection_report`, its settings and its result."""
+    return f"""## Detected events
+
+`metrics.interval_detection` and `metrics.event_detection` score one recording. `detection_report` scores a dataset.
+
+{_api.entry("senselab.evaluation.detection_report", evaluation.detection_report)}
+### `DetectionReport`
+
+{_api.doc(evaluation.DetectionReport)}
+
+{_api.properties(evaluation.DetectionReport, ("notes",))}
+
+{_api.members(evaluation.DetectionReport, ("to_dict", "to_frame"))}
+### `DetectionScore`
+
+{_api.doc(evaluation.DetectionScore)}
+
+### `PresenceScore`
+
+{_api.doc(evaluation.PresenceScore)}
+
+### `DetectionSettings`
+
+{_api.doc(evaluation.DetectionSettings)}
+"""
+
+
 def _band_text() -> str:
     """Return the reference of the band suggested for `signal.group_embeddings`."""
     return f"""## The band of a grouping
@@ -343,11 +371,13 @@ def evaluation_page() -> str:
 
 `senselab.evaluation.compare` compares tools on your own recordings, and `check_robustness` says whether they run at
 all on recordings of many kinds. `Table`, `Splits` and `classification_report` judge predictions made anywhere.
-`choose_band` suggests the setting of `signal.group_embeddings` from people you know.
+`detection_report` scores detected events. `choose_band` suggests the setting of
+`signal.group_embeddings` from people you know.
 
 {_comparison_text()}
 {_robustness_text()}
 {_predictions_text()}
+{_detection_text()}
 {_band_text()}"""
 
 

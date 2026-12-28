@@ -118,7 +118,8 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | #660 (head `87401965`, `fix/resample-float64`) | `audio/tasks/preprocessing/`, `utils/` | carried by `signal.resample`@3 (float64 sum, float32 output); C-20's reference is its head, pinned like `T` (provisional mark in `members.yaml`); reconciled when it merges |
 | #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head (Phase 4 Task 14); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
-| #646, #636, #625 | `video/tasks/` | left on 1.x; Phase 5 |
+| #646, #625 | `video/tasks/` | left on 1.x; Phase 5 |
+| #636 | `video/tasks/event_localization/` | the model call and the windows are `video.localize_events`, `signal.windows` and `signal.merge_windows`; its measures are `metrics.interval_detection`, `metrics.event_detection` and `evaluation.detection_report` (#910); the window-vote score of a merged event and `rasterize` are not ported |
 | #645 | `utils/evaluation/`, `utils/data_structures/events*` | in part: `senselab.evaluation` carries its `Table`, split check and `classification_report` (#898) and its group bootstrap, used by `compare` (#912); intervals in the report, tests between models, making splits and the probe follow (#898, #907, #908); its CLI and export are dropped; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
