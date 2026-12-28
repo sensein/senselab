@@ -476,6 +476,31 @@ def resource_class(
     return None
 
 
+def cpu_fallback(
+    backend: BackendSpec,
+    profile: ExecutionProfile,
+    hardware: HardwareInfo | None,
+    *,
+    need_bytes: int | None,
+    device: str,
+) -> int | None:
+    """Return the memory of the card passed over when `device` is `cpu` for want of device memory, else None.
+
+    The card is the one placement judges, the first visible one. It was passed over for its memory when it holds less
+    than `need_bytes` and `resource_class` without the need would place `backend` on an accelerator class.
+    """
+    if device != "cpu" or need_bytes is None or hardware is None:
+        return None
+    cards = _cards(hardware)
+    if not cards:
+        return None
+    memory = cards[0].memory_bytes
+    if memory >= need_bytes:
+        return None
+    without = resource_class(backend, profile, hardware, need_bytes=None)
+    return memory if without is not None and without[1].device != "cpu" else None
+
+
 def _host_devices(hardware: HardwareInfo) -> str:
     return f"{'cuda ' if _cards(hardware) else ''}{'mps ' if hardware.apple_silicon else ''}cpu"
 
