@@ -185,6 +185,9 @@ ABOUT: dict[str, About] = {
             "`level` is a mean of decibels, which is at or below the level of the mean power.",
             "Digital silence is left out only where the track reads the lowest level. Measure the level with `rms`: a "
             "`hilbert` envelope reads other low levels there, and they would be taken for the background.",
+            "On a linear track digital silence reads 0.0 and does count as background.",
+            "`signal.summarize` gives the lowest pause with `min`. Ask for `count` too: with a count of 0 no pause was "
+            "as long as `window_s`, and the `min` beside it (-138.47 dBFS) is no measurement.",
             "The `rms` level falls within `smooth_s` of digital silence, so keep `smooth_s` well below `window_s`.",
             "Full-scale dB depends on recording gain; it is not sound pressure level.",
         ),

@@ -14,8 +14,9 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_worker.faults import UnsupportedInput
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.floor import FLOOR_DBFS
+from senselab.signal.tasks.floor import unmeasured
 from senselab.signal.tasks.summarize import LEVEL_UNITS
+from senselab.signal.tasks.window_sums import window_sums
 
 WORKER_MODULE = "senselab.signal.tasks.background_level"
 
@@ -42,9 +43,10 @@ class BackgroundLevel:
     mean `level` in the track's units, and `measured_s`, its length. The mean of a track in decibels is a mean of
     decibels, which is at or below the level of the mean power. Of equally quiet stretches the first is taken.
 
-    A `dB` or `dBFS` sample at `FLOOR_DBFS` has no level, and no stretch holds one. A channel without a stretch, as in
-    digital silence or a track shorter than `window_s`, has a `level` of NaN, a `measured_s` of 0 and the whole track as
-    its row. Channels in several units are refused.
+    A `dB` or `dBFS` sample at `FLOOR_DBFS` has no level, and no stretch holds one. On a linear
+    track digital silence reads 0.0 and does count as background. A channel without a stretch, as in digital silence or
+    a track shorter than `window_s`, has a `level` of NaN, a `measured_s` of 0 and the whole track as its row. Channels
+    in several units are refused.
 
     To measure outside some spans, such as speech, cut the level at the pauses with `signal.crop`, measure each clip,
     and put the rows back with `signal.place`: the result is the background of each pause.
@@ -63,19 +65,11 @@ class Numpy:
 def quietest(values: numpy.ndarray, width: int) -> tuple[int, float] | None:
     """Return the first sample and the mean of the stretch of `width` samples of `values` whose mean is smallest.
 
-    A sample of `inf` is in no stretch. The result is None when every stretch holds one or there is none. Each sum is
-    over the stretch's own samples: those up to the end of a block of `width`, and those from the start of the next.
+    A sample of `inf` is in no stretch. The result is None when every stretch holds one or there is none.
     """
-    count = values.size - width + 1
-    if count < 1:
-        return None
-    blocks = numpy.concatenate((values, numpy.full(-values.size % width, numpy.inf))).reshape(-1, width)
-    sums = numpy.cumsum(blocks[:, ::-1], axis=1)[:, ::-1].reshape(-1)[:count]
-    ahead = numpy.cumsum(blocks, axis=1).reshape(-1)[width - 1 : values.size]
-    ahead[::width] = 0.0
-    sums += ahead
-    first = int(numpy.argmin(sums))
-    return (first, float(sums[first]) / width) if sums[first] < numpy.inf else None
+    sums = window_sums(values, width)
+    first = int(numpy.argmin(sums)) if sums.size else 0
+    return (first, float(sums[first]) / width) if sums.size and sums[first] < numpy.inf else None
 
 
 def load(init: dict[str, Any]) -> None:
@@ -97,7 +91,7 @@ def _work(inputs: Mapping[str, Any], params: BackgroundLevelParams) -> dict[str,
     for samples in series.samples_of(source):
         level = samples.astype(numpy.float64)
         if units[0] in LEVEL_UNITS:
-            level[samples == numpy.float32(FLOOR_DBFS)] = numpy.inf
+            level[unmeasured(samples)] = numpy.inf
         found = quietest(level, width)
         first, mean = found or (0, numpy.nan)
         firsts.append(first)

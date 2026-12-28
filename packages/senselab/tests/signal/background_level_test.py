@@ -118,6 +118,15 @@ def test_digital_silence_has_no_level_in_decibels_only(run: Run) -> None:
 
 
 @pytest.mark.logic
+def test_digital_silence_has_no_level_in_a_float64_track(run: Run) -> None:
+    """`FLOOR_DBFS` held in float64 is not the float32 value nearest to it, and is skipped all the same."""
+    channel = ChannelInfo(name="level", type="level", units="dBFS")
+    track = RegularGroup(channels=(channel,), sampling_rate=RATE, data=numpy.array([[FLOOR_DBFS] * 5 + [-60.0] * 5]))
+    assert track.read().dtype == numpy.float64
+    assert _rows(_background(run, track)) == [(0.5, 0.8, -60.0, 0.3)]
+
+
+@pytest.mark.logic
 def test_channels_in_two_units_are_refused(refused: Refused) -> None:
     """The levels of all channels are one column, which has one unit."""
     track = _track([-60.0] * 5, [1.0] * 5, units=("dBFS", "g"))

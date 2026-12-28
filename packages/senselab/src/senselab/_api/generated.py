@@ -3827,7 +3827,7 @@ class signal:
         )(elements, windows)
 
     class Envelope(ConfiguredTask):
-        """The configured, immutable task signal.envelope v2 (transform): series -> envelope."""
+        """The configured, immutable task signal.envelope v3 (transform): series -> envelope."""
 
         name = "signal.envelope"
 
@@ -4153,7 +4153,7 @@ class signal:
         )(series, spans)
 
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v1 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v2 (transform): series -> spans."""
 
         name = "signal.activity"
 

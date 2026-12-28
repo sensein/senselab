@@ -16,6 +16,7 @@ from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
 from senselab.signal.tasks.floor import FLOOR_AMPLITUDE
+from senselab.signal.tasks.window_sums import window_sums
 
 WORKER_MODULE = "senselab.signal.tasks.envelope"
 Method = Literal["hilbert", "rms"]
@@ -52,7 +53,7 @@ class EnvelopeParams(TaskParams):
         return self
 
 
-@task(name="signal.envelope", version="2", kind="transform", like={"envelope": "series"})
+@task(name="signal.envelope", version="3", kind="transform", like={"envelope": "series"})
 class Envelope:
     """The amplitude envelope of every channel of a regularly sampled series, at its rate and in its class.
 
@@ -68,7 +69,7 @@ class Envelope:
     Params = EnvelopeParams
 
 
-@series.host_backend("signal.envelope", WORKER_MODULE, requirements=("numpy", "scipy"), version="2")
+@series.host_backend("signal.envelope", WORKER_MODULE, requirements=("numpy", "scipy"), version="3")
 class Numpy:
     """The envelope in numpy and scipy."""
 
@@ -87,8 +88,10 @@ def envelope(x: numpy.ndarray, rate: float, method: str, smooth_s: float | None,
         raise ContentFault("a series without samples has no envelope")
     if method == "rms":
         assert smooth_s is not None
-        mean_square = ndimage.uniform_filter1d(x * x, _window(smooth_s, rate), axis=-1, mode="reflect")
-        out = numpy.sqrt(numpy.maximum(mean_square, 0.0))
+        width = _window(smooth_s, rate)
+        around = (width // 2, width - 1 - width // 2)
+        powers = (numpy.pad(row * row, around, mode="symmetric") for row in x)
+        out = numpy.sqrt(numpy.stack([window_sums(power, width) for power in powers]) / width)
     else:
         out = numpy.abs(scipy_signal.hilbert(x, axis=-1))
         if smooth_s is not None:
