@@ -34,6 +34,7 @@ from senselab.audio.tasks.forced_alignment.common import (
     window,
 )
 from senselab.audio.tasks.item_audio import mono_item_samples
+from senselab.item_faults import in_seconds
 from senselab.languages import ENGLISH
 
 WORKER_MODULE = "senselab.audio.tasks.forced_alignment.pasketti_phonetic"
@@ -166,8 +167,8 @@ def _recognise(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]
         )
     if length > MAX_INPUT_SAMPLES:
         raise TooLong(
-            f"pasketti-phonetic takes at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a "
-            f"segment, got {length * NS_PER_S // EXPECTED_RATE}"
+            f"pasketti-phonetic takes at most {in_seconds(MAX_INPUT_SAMPLES * NS_PER_S / EXPECTED_RATE)} of audio in a "
+            f"segment, got {in_seconds(length * NS_PER_S / EXPECTED_RATE)}"
         )
     around = window(samples, region, padded=True)
     logits = model.logits(around.samples)

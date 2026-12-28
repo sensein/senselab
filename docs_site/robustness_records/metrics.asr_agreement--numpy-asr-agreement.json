@@ -1,0 +1,245 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "metrics.asr_agreement",
+    "backend": "numpy-asr-agreement",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
+        "setting": "2f6d28662d5d840920032ff514adcef5e97fb0cada76b44907710351a8b796e4"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {
+        "primary": "audio.speech_to_text with openai/whisper-large-v3-turbo",
+        "secondary": "audio.speech_to_text with Qwen/Qwen3-ASR-1.7B",
+        "spans": "audio.diarize with pyannote/speaker-diarization-community-1"
+    },
+    "seconds": 0.1,
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer"
+            ]
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer"
+            ]
+        },
+        {
+            "recording": "distant",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer, inter_system_disagreement, mean_confidence, min_confidence, low_confidence_fraction",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer",
+                "inter_system_disagreement",
+                "mean_confidence",
+                "min_confidence",
+                "low_confidence_fraction"
+            ]
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer"
+            ]
+        },
+        {
+            "recording": "long",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer, inter_system_disagreement, mean_confidence, min_confidence, low_confidence_fraction",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer",
+                "inter_system_disagreement",
+                "mean_confidence",
+                "min_confidence",
+                "low_confidence_fraction"
+            ]
+        },
+        {
+            "recording": "meeting",
+            "status": "not_run",
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer"
+            ]
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer, mean_confidence, min_confidence, low_confidence_fraction",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer",
+                "mean_confidence",
+                "min_confidence",
+                "low_confidence_fraction"
+            ]
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer"
+            ]
+        },
+        {
+            "recording": "radio_noise",
+            "status": "not_run",
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "mean_confidence",
+                "min_confidence",
+                "low_confidence_fraction"
+            ]
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer, mean_confidence, min_confidence, low_confidence_fraction",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer",
+                "mean_confidence",
+                "min_confidence",
+                "low_confidence_fraction"
+            ]
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer, inter_system_disagreement, mean_confidence, min_confidence, low_confidence_fraction",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer",
+                "inter_system_disagreement",
+                "mean_confidence",
+                "min_confidence",
+                "low_confidence_fraction"
+            ]
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer"
+            ]
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "reason": "by_span is absent: not-requested; no row has a value of inter_system_wer",
+            "repeat": "same",
+            "missing": [
+                "by_span",
+                "inter_system_wer"
+            ]
+        }
+    ]
+}

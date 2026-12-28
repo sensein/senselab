@@ -1,12 +1,13 @@
 """What any output holds, whatever tool gave it: its numbers, its times, and how far it is from another output."""
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from typing import Any
 
 import numpy
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.results import Events, Intervals, Metric, TextSpans, Transcript
+from senselab_core.kernel.embedding_groups import EmbeddingGroups
+from senselab_core.kernel.results import EmbeddingRows, Events, Intervals, Metric, TextSpans, Transcript
 from senselab_core.kernel.signals import BlobStamp, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.runtime.audio_io import READER
 
@@ -20,6 +21,12 @@ ABOUT_INPUT = frozenset({"extent", "length", "text", "time_step_ns"})
 
 ROWS: Mapping[type[Frozen], tuple[str, ...]] = {IrregularGroup: ("timestamps_ns",), TextSpans: ("start",)}
 """A field with a value for each row, of the types with rows that declare no clock field."""
+
+NAN_IS_MISSING: Mapping[type[Frozen], tuple[str, ...]] = {
+    EmbeddingGroups: ("similarity", "second_similarity", "lowest_similarity"),
+    EmbeddingRows: ("vectors",),
+}
+"""The fields in which a type gives NaN the sense missing, beside those `columns` reads with their units."""
 
 
 class NotComparable(TypeError):
@@ -107,8 +114,10 @@ def columns(value: object, name: str = "output") -> Iterator[Column]:
     elif (numbers := _numbers(value)) is not None:
         yield Column(name, None, numbers.reshape(-1))
     else:
+        missing = next((names for held, names in NAN_IS_MISSING.items() if isinstance(value, held)), ())
         for part, held_part in (_parts(value) or {}).items():
-            yield from columns(held_part, name if isinstance(value, list | tuple) else part)
+            found = columns(held_part, name if isinstance(value, list | tuple) else part)
+            yield from (replace(c, may_miss=True) for c in found) if part in missing else found
 
 
 def times(value: object, step_ns: int = 0) -> Iterator[Times]:

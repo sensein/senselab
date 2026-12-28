@@ -95,11 +95,18 @@ video:
     width: 320
     height: 240
     sound: true
+    sound_rate: 16000
+    sound_channels: 1
+    tone_hz: 440
     dropped: []
+  # Each video with sound has a tone of its own: a run refuses equal sound of two videos (#1035).
   conditions:
     no_person: {about: a moving pattern and a tone}
-    small_frames: {about: very small frames, width: 64, height: 48}
-    large_frames: {about: 1920 by 1080 pixels, frames: 10, fps: 5, width: 1920, height: 1080}
-    uneven_rate: {about: frames missing at uneven intervals, dropped: [2, 3, 7, 11, 12, 13, 21, 26]}
+    clip: {about: '64 frames, as many as a model of video clips reads at once', frames: 64, tone_hz: 460}
+    phone: {about: 'upright, with stereo sound at 48 kHz, as phones record', width: 240, height: 320, sound_rate: 48000, sound_channels: 2, tone_hz: 480}
+    low_rate_sound: {about: sound sampled at 8 kHz, sound_rate: 8000, tone_hz: 500}
+    small_frames: {about: very small frames, width: 64, height: 48, tone_hz: 520}
+    large_frames: {about: 1920 by 1080 pixels, frames: 10, fps: 5, width: 1920, height: 1080, tone_hz: 540}
+    uneven_rate: {about: frames missing at uneven intervals, dropped: [2, 3, 7, 11, 12, 13, 21, 26], tone_hz: 560}
     no_sound: {about: no audio stream, sound: false}
-    one_frame: {about: a single frame, frames: 1}
+    one_frame: {about: a single frame, frames: 1, tone_hz: 580}

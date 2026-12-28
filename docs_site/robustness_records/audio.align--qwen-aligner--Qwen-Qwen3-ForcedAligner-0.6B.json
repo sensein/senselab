@@ -1,0 +1,203 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.align",
+    "backend": "qwen-aligner",
+    "model": "Qwen/Qwen3-ForcedAligner-0.6B",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "4",
+        "env_lock": "be9be553a5304212bb7acca897889a157b945a741ce440267f4e7643199ce565",
+        "model_revision": "c7cbfc2048c462b0d63a45797104fc9db3ad62b7",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
+        "setting": "e874e16d81c824099e08df6e0da4e2483423fc413c96b8debb60a781e1dffa31"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {
+        "transcript": "audio.speech_to_text with openai/whisper-large-v3-turbo"
+    },
+    "seconds": 0.8,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "refused",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "refused",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "refused",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "TooLong",
+            "reason": "qwen-aligner places at most 180 s of audio in a segment, got 300 s; segment the audio first (for example by voice activity detection) and give each segment its span",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "refused",
+            "fault_type": "TooLong",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.speech_to_text"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "qwen-aligner aligns one language, and this recording's could not be told: the speech recognition was not sure of one, or heard more than one; give `language=` (a packaged pipeline has it as `pipelines.<name>.language` of its run config, for the whole run), or cut the recording where the language changes",
+            "repeat": "same"
+        }
+    ]
+}

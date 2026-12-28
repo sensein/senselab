@@ -1,0 +1,194 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.speech_to_text",
+    "backend": "canary-qwen",
+    "model": "nvidia/canary-qwen-2.5b",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "2",
+        "env_lock": "78fb9ba1fc4e978542dafbccb0739c1dfbb85324b966c8b4ee9781c63704c414",
+        "model_revision": "b1469e1bba1cfe140205529c79c434ca47180960",
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
+        "setting": "8cf805742e1aa5bda1033867338969392506c789f7ffde64147bcfc16681f6a0"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 6.0,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "canary-qwen takes at most 40 s of audio, got 300 s; cut it first",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the transcript was cut off at 512 tokens; raise max_new_tokens or shorten the audio",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "refused",
+            "fault_type": "ContentFault",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "refused",
+            "fault_type": "ContentFault",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (canary-qwen) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (canary-qwen) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (canary-qwen) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (canary-qwen) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.speech_to_text (canary-qwen) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the transcript was cut off at 512 tokens; raise max_new_tokens or shorten the audio",
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "canary-qwen needs at least 0.08 s of audio, got 0.02 s",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}
