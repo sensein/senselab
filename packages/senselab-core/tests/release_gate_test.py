@@ -245,25 +245,25 @@ def test_release_gate_refuses_a_sibling_the_graph_does_not_give(extra: str, fabr
 @pytest.mark.parametrize(
     ("tag", "prerelease", "ok"),
     [
-        ("2.0.0", False, True),
-        ("2.0.0", None, True),
-        ("2.1.0rc1", True, True),
-        ("2.1.0-rc.1", True, True),
-        ("2.1.0-alpha.1", True, False),
-        ("v2.1.0rc1", True, False),
-        ("v2.0.0", False, False),
-        ("2.1.0", False, False),
-        ("2.0.0", True, False),
-        ("2.1.0rc1", False, False),
-        ("2.1.1", False, False),
+        ("v2.0.0", False, True),
+        ("v2.0.0", None, True),
+        ("v2.1.0rc1", True, True),
+        ("v2.1.0-rc.1", True, False),
+        ("2.1.0rc1", True, False),
+        ("2.0.0", False, False),
+        ("vv2.0.0", False, False),
+        ("v2.1.0", False, False),
+        ("v2.0.0", True, False),
+        ("v2.1.0rc1", False, False),
+        ("v2.1.1", False, False),
         ("garbage", None, False),
     ],
 )
 def test_release_gate_binds_the_version_to_the_tag_and_prerelease_flag(
     tag: str, prerelease: bool | None, ok: bool, fabricate: Callable[..., Path]
 ) -> None:
-    """The tag, canonical or ``X.Y.Z-(alpha|beta|rc).N``, names the built version; the prerelease flag matches."""
-    version = "2.1.0rc1" if tag.startswith("2.1.0") else "2.0.0"
+    """The tag is ``v`` and the built version as written; the prerelease flag matches."""
+    version = "2.1.0rc1" if "2.1.0" in tag else "2.0.0"
     wheels = _release(fabricate, version)
     if ok:
         gate.check_versions(wheels, FLOOR, tag=tag, prerelease=prerelease)
@@ -329,6 +329,14 @@ def test_publish_builds_every_package_and_gates_before_upload() -> None:
 
 
 @pytest.mark.logic
+def test_a_2x_release_leaves_the_1x_site_alone() -> None:
+    """The workflow that replaces the root of the docs site on a release does not run for a ``v2.*`` tag."""
+    jobs = yaml.safe_load((REPO / ".github/workflows/docs.yaml").read_text())["jobs"]
+    assert "!startsWith(github.event.release.tag_name, 'v2.')" in jobs["build-docs"]["if"].split(" && ")[-1]
+    assert jobs["publish-docs"]["needs"] == "build-docs"
+
+
+@pytest.mark.logic
 def test_a_ci_job_selects_the_core_env_tests() -> None:
     """Some 2x-tests.yaml job runs the ``env`` tier over the core tests, so the release regressions run in CI."""
     workflow = yaml.safe_load((REPO / ".github/workflows/2x-tests.yaml").read_text())
@@ -348,16 +356,17 @@ def test_every_workspace_member_is_a_published_distribution() -> None:
 
 
 _TAGS = [
-    (["2.0.0"], 0, True),
-    (["2.1.0"], 0, True),
-    (["2.1.0rc1"], 0, True),
-    (["2.0.0"], 2, False),
-    (["v2.0.0"], 0, False),
+    (["v2.0.0"], 0, True),
+    (["v2.1.0"], 0, True),
+    (["v2.1.0rc1"], 0, True),
+    (["v2.0.0"], 2, False),
+    (["2.0.0"], 0, False),
     ([], 0, False),
     (["1.9.0"], 0, False),
-    (["2.0.0rc1"], 0, True),
-    (["2.0.0a1"], 0, True),
-    (["2.0.0.post1"], 0, False),
+    (["v2.0.0rc1"], 0, True),
+    (["v2.0.0a1"], 0, True),
+    (["v2.0.0.dev1"], 0, False),
+    (["v2.0.0.post1"], 0, False),
 ]
 
 
@@ -367,7 +376,7 @@ _TAGS = [
 def test_version_from_the_tag_history_is_gated(
     tags: list[str], after: int, releasable: bool, tagged_workspace: Callable[..., Path], tmp_path: Path
 ) -> None:
-    """Whatever hatch-vcs writes for a tag history is releasable exactly when it is a floor-or-above tag build."""
+    """Whatever version is derived from a tag history is releasable exactly when it is a floor-or-above tag build."""
     root = tagged_workspace(tags, after)
     (wheel,) = [
         p for p in build(root, tmp_path / "out", "--wheel", "--package", "senselab-worker") if p.suffix == ".whl"
@@ -383,7 +392,7 @@ def test_version_from_the_tag_history_is_gated(
 @pytest.mark.network
 def test_sdists_are_self_contained_and_the_pin_is_exact(tagged_workspace: Callable[..., Path], tmp_path: Path) -> None:
     """The core sdist carries the hook loader and the shared hook as regular files, and its wheel pins the worker."""
-    root = tagged_workspace(["2.3.4"])
+    root = tagged_workspace(["v2.3.4"])
     files = build(root, tmp_path / "out", "--package", "senselab-core")
     (sdist,) = [p for p in files if p.name.endswith(".tar.gz")]
     (wheel,) = [p for p in files if p.suffix == ".whl"]
@@ -423,19 +432,7 @@ HOOKS = [
 
 @pytest.mark.logic
 @pytest.mark.parametrize(("path", "pyproject", "pins"), HOOKS)
-@pytest.mark.parametrize("version", ["2.0.0+g1234", "2.0.0+local", "2.0.0+a.1", "1.0+1"])
-def test_pin_hook_refuses_a_local_segment(
-    path: str, pyproject: str, pins: tuple[str, ...], version: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Both the shared hook and core's loader raise rather than write ``==X+local``."""
-    hook = _load_hook(path, monkeypatch).PinHook(str(REPO), {"pins": list(pins), "dependencies": ["numpy"]})
-    with pytest.raises(ValueError, match="local"):
-        hook.update({"version": version})
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize(("path", "pyproject", "pins"), HOOKS)
-@pytest.mark.parametrize("version", ["2.0.0", "2.0.0a3", "2.1.0rc1", "10.20.30", "1.4.0a12.dev90"])
+@pytest.mark.parametrize("version", ["2.0.0", "2.0.0a3", "2.1.0rc1", "10.20.30", "2.0.0.dev1+3.g0123abc"])
 def test_versions_are_pinned_equal(
     path: str, pyproject: str, pins: tuple[str, ...], version: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -462,13 +459,13 @@ def test_two_release_tags_on_one_commit_build_the_older_version(
     tagged_workspace: Callable[..., Path], tmp_path: Path
 ) -> None:
     """With 2.0.0 and 2.1.0rc1 on one commit the build is 2.0.0, so a release for the rc is refused by its tag."""
-    root = tagged_workspace(["2.0.0", "2.1.0rc1"])
+    root = tagged_workspace(["v2.0.0", "v2.1.0rc1"])
     (wheel,) = [
         p for p in build(root, tmp_path / "out", "--wheel", "--package", "senselab-worker") if p.suffix == ".whl"
     ]
-    gate.check_versions([wheel], FLOOR, tag="2.0.0", prerelease=False)
+    gate.check_versions([wheel], FLOOR, tag="v2.0.0", prerelease=False)
     with pytest.raises(gate.GateError, match="2.1.0rc1"):
-        gate.check_versions([wheel], FLOOR, tag="2.1.0rc1", prerelease=True)
+        gate.check_versions([wheel], FLOOR, tag="v2.1.0rc1", prerelease=True)
 
 
 @pytest.mark.env
@@ -476,6 +473,134 @@ def test_two_release_tags_on_one_commit_build_the_older_version(
 @pytest.mark.slow
 def test_release_gate_installs_dist(tagged_workspace: Callable[..., Path], tmp_path: Path) -> None:
     """Build every package from a tagged checkout; the gate installs each distribution at its floor Python."""
-    root = tagged_workspace([RELEASE_FLOOR])
-    build(root, root / "dist", "--all-packages")
-    assert gate.main(root / "dist", tag=RELEASE_FLOOR, prerelease=True) == 0
+    tag = f"v{RELEASE_FLOOR}"
+    root = tagged_workspace([tag])
+    assert gate.main(root / "dist", build=True, root=root, tag=tag, prerelease=True) == 0
+
+
+_ORDER = [
+    ([], 0, "2.0.0.dev0+1"),
+    (["1.4.0-alpha.14"], 2, "2.0.0.dev0+3"),
+    (["v2.0.0.dev1"], 0, "2.0.0.dev1"),
+    (["v2.0.0.dev1"], 2, "2.0.0.dev1+2"),
+    (["v2.0.0.dev2"], 0, "2.0.0.dev2"),
+    (["v2.0.0a1"], 0, "2.0.0a1"),
+    (["v2.0.0a1"], 2, "2.0.0a1+2"),
+    (["v2.0.0"], 0, "2.0.0"),
+]
+"""Tag histories in the order their versions must sort, each with its version up to the commit's id."""
+
+
+@pytest.mark.env
+@pytest.mark.network
+def test_versions_follow_the_tags_in_order(tagged_workspace: Callable[..., Path], tmp_path: Path) -> None:
+    """A tag is the version; a later commit adds its distance and its id, and sorts before the next tag."""
+    found = []
+    for i, (tags, after, expected) in enumerate(_ORDER):
+        root, out = tagged_workspace(tags, after), tmp_path / str(i)
+        files = build(root, out, "--wheel", "--package", "senselab-worker")
+        (version,) = [gate.parse_name(p)[2] for p in files if p.suffix == ".whl"]
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout
+        start, _, commit = version.partition(".g")
+        assert start == expected and head.startswith(commit) and bool(commit) == ("+" in expected)
+        found.append(Version(version))
+    assert Version("1.999") < found[0] and found == sorted(set(found))
+
+
+@pytest.mark.env
+@pytest.mark.network
+def test_one_tag_versions_and_pins_the_three_distributions(
+    tagged_workspace: Callable[..., Path], tmp_path: Path
+) -> None:
+    """``v2.0.0.dev1`` gives three wheels and sdists of 2.0.0.dev1, pinned exactly and holding the tracked sources."""
+    root = tagged_workspace(["1.4.0-alpha.14", "v2.0.0.dev1"])
+    build(root, tmp_path / "out", "--all-packages")
+    files = gate.dist_files(tmp_path / "out")
+    assert {gate.parse_name(p)[2] for p in files} == {"2.0.0.dev1"}
+    gate.check_versions(files, FLOOR, tag="v2.0.0.dev1", dev=True)
+    gate.check_pins(files)
+    gate.check_contents(files, root)
+
+
+@pytest.mark.logic
+def test_a_dev_build_passes_only_when_asked_for(fabricate: Callable[..., Path]) -> None:
+    """With ``dev`` a ``.devN`` version or one with a commit passes from 2.0.0.dev0 on; the other refusals stand."""
+    for version in ("2.0.0.dev0", "2.0.0.dev0+2860.g7a79f97", "2.0.0.dev1+5.g0123abc", "2.0.0a1+1.gabcdef0"):
+        wheels = _release(fabricate, version)
+        gate.check_versions(wheels, FLOOR, dev=True)
+        gate.check_pins(wheels)
+        if version != "2.0.0.dev0":
+            with pytest.raises(gate.GateError, match="local"):
+                gate.check_versions(wheels, FLOOR)
+    for version in ("1.4.0a15.dev3+1.gabcdef0", "2.0.0.dev1+5.gabcdef0.dirty", "2.0.0.dev1+cu126", "2.0.0.post1.dev1"):
+        with pytest.raises(gate.GateError):
+            gate.check_versions(_release(fabricate, version), FLOOR, dev=True)
+
+
+LICENSES = {
+    "senselab-worker": {"LICENSE.md": "terms\n"},
+    "senselab-core": {"LICENSE.md": "terms\n", "src/senselab_core/vendor/pydra/LICENSE": "pydra's\n"},
+    "senselab": {"LICENSE.md": "terms\n"},
+}
+SOURCES = {
+    "senselab-worker": {"senselab_worker/__init__.py": "\n", "senselab_worker/data/rules.yaml": "a: 1\n"},
+    "senselab-core": {"senselab_core/__init__.py": "\n", "senselab_core/vendor/pydra/LICENSE": "pydra's\n"},
+    "senselab": {"senselab/__init__.py": "\n", "senselab/data/catalogue.yaml": "b: 1\n"},
+}
+
+
+@pytest.fixture
+def source_tree(tmp_path: Path) -> Path:
+    """A git repository tracking `SOURCES` at each distribution's source directory."""
+    root = tmp_path / "repo"
+    for name, modules in SOURCES.items():
+        for member, text in modules.items():
+            path = root / "packages" / name / "src" / member
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+    (root / "LICENSE.md").write_text("terms\n")
+    for args in (["init", "-q"], ["add", "-A"]):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    return root
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("name", gate.DISTRIBUTIONS)
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ("none", None),
+        ("missing", "lacks"),
+        ("added", "senselab/audio/old.py"),
+        ("changed", "differs"),
+        ("pydra", "requires pydra"),
+        ("license", "LICENSE"),
+        ("other license", "LICENSE"),
+    ],
+)
+def test_wheels_hold_exactly_the_tracked_sources(
+    name: str, change: str, reason: str | None, fabricate: Callable[..., Path], source_tree: Path
+) -> None:
+    """A wheel that differs from the tracked files, requires pydra or lacks a license text is refused, whichever."""
+    modules = dict(SOURCES[name])
+    last = list(modules)[-1]
+    if change == "missing":
+        del modules[last]
+    elif change == "added":
+        modules["senselab/audio/old.py"] = "\n"
+    elif change == "changed":
+        modules[last] = "other\n"
+    requires = ["pydra>=1.0a13"] if change == "pydra" else []
+    texts = dict(LICENSES[name])
+    if change == "license":
+        texts.popitem()
+    elif change == "other license":
+        texts["LICENSE.md"] = "other\n"
+    inside = f"{name.replace('-', '_')}-2.0.0.dist-info/licenses"
+    modules |= {f"{inside}/{path}": text for path, text in texts.items()}
+    wheels = [fabricate(name, "2.0.0", requires, modules)]
+    if reason is None:
+        gate.check_contents(wheels, source_tree)
+    else:
+        with pytest.raises(gate.GateError, match=reason):
+            gate.check_contents(wheels, source_tree)

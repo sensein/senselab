@@ -221,6 +221,23 @@ stop_test.hang_s 5: the real seconds after which a wait nobody ends fails in the
 The root `[tool.ruff.lint]` limits, which `packages/ruff.toml` extends. A site over one carries a `noqa` with its reason;
 a script that needs a split carries a per-file ignore naming its register entry.
 
+### tool.hatch.version
+
+`hatch_version.py` gives the version (issue #770). Only `v2.*` tags are read, because the nearest tag of this history is 1.x's
+`1.4.0-alpha.14`, which no other pattern of digits keeps out. A tag is `v` and the PEP 440 version as written, which
+replaces H-R43's grammar (no `v`, or `X.Y.Z-alpha.N`).
+
+A commit that is not on a tag adds its distance and id to the last tag's version, `2.0.0.dev1+5.g0123abcde`, or to
+`2.0.0.dev0` when there is no tag. Such a version sorts after its tag and before the next tag of any kind, names the code
+a tester ran, and is refused by PyPI, as is every version with a local segment. setuptools-scm's `guess-next-dev` cannot
+serve: it stops with an error on the commit after a tag such as `v2.0.0.dev1`, and with it `uv sync`.
+
+Siblings are pinned to the full version, commit included. A pin on a plain version, such as `==2.0.0.dev1`, also admits a
+build of a later commit; no index can hold one, and `senselab_core` refuses at import a worker of another version. The
+version enters no stored key: a result is keyed by declared code versions, an environment by the files of the worker, and
+the wheel set of the context leaves out senselab's own distributions. With them in it, a tool that runs in the caller's
+Python, such as `signal.resample`, computed again after every commit.
+
 ### tool.ruff.lint.mccabe
 
 max-complexity 10: McCabe's own recommended ceiling (McCabe 1976, IEEE Trans. Software Eng. SE-2(4), 308-320, doi:10.1109/TSE.1976.233837) and

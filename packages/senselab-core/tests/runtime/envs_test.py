@@ -521,6 +521,21 @@ def test_reuse_and_rebuild_on_changed_lock(tmp_path: Path, uv_log: Path) -> None
     assert [c[0] for c in _calls(uv_log)].count("venv") == 2
 
 
+def test_a_wheel_set_leaves_out_senselab_itself(tmp_path: Path) -> None:
+    """Two commits of senselab with the same libraries share the results of the tools that run in the host env."""
+
+    def wheel_set(name: str, *installed: str) -> str:
+        for dist in installed:
+            (tmp_path / name / f"{dist}.dist-info").mkdir(parents=True)
+        return envs_module._wheel_set(tmp_path / name)
+
+    ours = ("senselab-{}", "senselab_core-{}", "senselab_worker-{}")
+    first = wheel_set("a", "numpy-2.0.0", *(o.format("2.0.0.dev1") for o in ours))
+    assert first == wheel_set("b", "numpy-2.0.0", *(o.format("2.0.0.dev1+1.gabcdef0") for o in ours))
+    assert first != wheel_set("c", "numpy-2.0.1", *(o.format("2.0.0.dev1") for o in ours))
+    assert first != wheel_set("d", "numpy-2.0.0", "senselab_plugin-1.0")
+
+
 def test_missing_wheel_is_cuda_compatibility_error(
     tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

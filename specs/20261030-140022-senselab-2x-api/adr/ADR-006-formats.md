@@ -918,3 +918,5 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   greatest probability of each when the model gives it. The stored entry holds it too (`senselab:language`,
   `senselab-vocab@3.1`), so a result served from the store says it again. An entry stored before says nothing.
 - An assumed language is never in the transcript: a later step would take it for one that was given or detected.
+- 2026-12-28: `wheel-set@1` of a host env leaves out `senselab`, `senselab-core` and `senselab-worker`, whose version names
+  a commit. Their code is keyed by the declared versions, as in an isolated env, whose wheel set never held them.
