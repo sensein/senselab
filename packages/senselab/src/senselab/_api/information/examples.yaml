@@ -226,6 +226,7 @@ labels.check_rules: |
           "statistic": "max",
           "op": ">",
           "value": 0.01,
+          "unit": "1",
           "if_missing": True,
       },
       {

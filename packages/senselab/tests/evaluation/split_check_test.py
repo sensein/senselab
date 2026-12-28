@@ -236,7 +236,7 @@ def test_other_protocols_and_folds_are_refused() -> None:
         Splits.from_table(table, "unseen_group").rows("test", fold=3)
 
 
-@settings(max_examples=150, deadline=None)
+@settings(max_examples=150)
 @given(st.lists(st.tuples(st.integers(0, 5), st.sampled_from(ROLES)), min_size=2, max_size=30))
 def test_a_group_is_refused_exactly_when_it_has_two_roles(rows: list[tuple[int, str]]) -> None:
     """Over any assignment of rows, the count of leaking groups is the one a direct count gives."""

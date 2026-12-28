@@ -26,7 +26,7 @@ import senselab as sl
 LOCK_RECORDS = packaged_lock_records("senselab")
 MEMBERS = Path(__file__).resolve().parents[3] / "consolidation" / "members.yaml"
 SPACE = "speechbrain/spkrec-ecapa-voxceleb@" + "a" * 40
-SLOW = settings(max_examples=60, deadline=None)
+SLOW = settings(max_examples=60)
 FINITE = st.floats(-100, 100, width=32, allow_nan=False)
 
 

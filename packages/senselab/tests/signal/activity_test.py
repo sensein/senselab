@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "signal_qc_1x.json").read_text())
 NS = 1_000_000_000
-SLOW = settings(max_examples=40, deadline=None)
+SLOW = settings(max_examples=40)
 
 
 def _track(values: Any, rate: float = 10.0, units: str = "dB") -> RegularGroup:  # noqa: ANN401

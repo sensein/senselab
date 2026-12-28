@@ -33,6 +33,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.lineage import AbsentValueRead, DroppedRead, InputRead, ValueRead
 from senselab_core.runtime.execution.services import ServiceEntry
+from senselab_core.runtime.execution.stored_inputs import StoredRead
 from senselab_core.runtime.site_placement import CurrentValues
 
 Register = Callable[..., None]
@@ -55,6 +56,14 @@ _STORED = UpstreamRef(
     port="value",
     port_identity=_PORT,
     port_hasher=_HASHER,
+)
+_READ = StoredRead(
+    ref=_STORED,
+    task="t",
+    declared="Audio",
+    key=InputRef(input_identity=_PORT, input_hasher=_HASHER),
+    port_type="Audio",
+    policy=_HASHER,
 )
 _PRODUCER = Producer(entry=_ENTRY, outputs=_OUTPUT, lineage=_LINEAGE, port="value")
 _GATHER = gather_identity([_PORT])
@@ -294,6 +303,11 @@ def register_ref_samples(register: Register, jobs: tuple[JobRef, ...], faults: t
             {"length_ns": -1},
             {"item": -1},
         ],
+    )
+    register(
+        StoredRead,
+        lambda: [_READ, _READ.model_copy(update={"declared": "Video"})],
+        invalid_updates=[{"ref": {}}, {"key": {}}, {"task": 1}, {"policy": "p"}],
     )
     register(
         ElementRef,

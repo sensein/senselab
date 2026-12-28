@@ -6,12 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import DROPPED, HEAR, JOIN, KEPT, MAYBE, SPLIT, STEP, THRESHOLDED, TITLE, packaged_here
+from elements_fixture import BOTH, DROPPED, HEAR, JOIN, KEPT, MAYBE, SPLIT, STEP, THRESHOLDED, TITLE, packaged_here
 from lineage_fixture import EQUAL, lineage_plan
 from loops_fixture import BODY, loop_plan, looped
 from routes_fixture import TWO_CASES, edge, route_plan, task
-from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.dataset import Record, StoredInput, ValueInput
 from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.kernel.graph import Graph
+from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.ancestry import (
     AbsentNode,
     Edge,
@@ -24,7 +26,7 @@ from senselab_core.runtime.execution.ancestry import (
 from senselab_core.runtime.execution.provenance_check import check_provenance
 from senselab_core.runtime.execution.results import Output, ResultSet, read_results
 from senselab_core.runtime.execution.run import bind_sources, start
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import PROV_DIR
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.portable.reuse import Miss
@@ -385,3 +387,55 @@ def test_what_has_no_lineage_is_named(tmp_path: Path) -> None:
     assert results.lineage("value", "r1").complete
     with pytest.raises(LookupError, match="not of a run"):
         ResultSet([(Record(id="a"), Output({"value": 1}))]).lineage("value", "a")
+
+
+@pytest.mark.parametrize("stored", ["left", "right"])
+@pytest.mark.parametrize("elsewhere", ["y", "x"], ids=["two branches", "diamond"])
+def test_only_the_paths_through_a_stored_input_are_marked(tmp_path: Path, stored: str, elsewhere: str) -> None:
+    """Every path through an entry another run made is marked and no other, also where both lead to one entry."""
+    made = "right" if stored == "left" else "left"
+    nodes = [task("t", TITLE), task("j", JOIN)]
+    edges = [edge("input.name", "t.title", "map"), {**edge("t.value", "j.values", "collect"), "position": 0}]
+    graph = {
+        "inputs": {"name": "list[json]", "other": "list[json]"},
+        "nodes": [task("t", TITLE), task("b", BOTH)],
+        "edges": [
+            edge("input.name", "t.title", "map"),
+            edge("t.value", f"b.{made}"),
+            edge("input.other", f"b.{stored}", "map"),
+        ],
+        "outputs": {"value": "b.value"},
+    }
+    with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
+
+        def ran(placed: Plan) -> ResultSet:
+            run = start(placed, session, values=bind_sources(placed))
+            assert run.wait(timeout=120).done
+            return run.results()
+
+        [(_, first)] = ran(lineage_plan(nodes, edges, [elsewhere], outputs={"value": "j.value"}))
+        assert isinstance(first, Output)
+        entry = first.entries["value"]
+        other = StoredInput(
+            checksum=entry.checksum,
+            fingerprint=entry.fingerprint,
+            outputs=first.identities["value"],
+            port="value",
+        )
+        record = Record(id="r0", inputs={"name": ValueInput(value="x"), "other": other})
+        placed = plan(
+            Graph.model_validate(graph), RecordSet([record]), execution=POOL_PROFILE, store=Path(session.store.path)
+        )
+        results = ran(placed)
+    found = results.lineage("value", "r0")
+    top = found.nodes[0]
+    [(_, plain)], [(_, joined)] = _read(found, top, made), _read(found, top, stored)
+    assert isinstance(top, EntryNode) and isinstance(plain, EntryNode) and isinstance(joined, EntryNode)
+    assert top.first_inputs is None and plain.first_inputs is None and joined.first_inputs is not None
+    assert [n for _, n in _read(found, plain)] == [
+        SourceNode(placed.manifest.rows[0].inputs["name"], "input 'name' of record 'r0'")
+    ]
+    [behind] = [found.nodes[e.node] for e in joined.first_inputs]
+    assert isinstance(behind, EntryNode) and behind.first_inputs is not None and joined.inputs == behind.inputs == ()
+    assert (behind.stored == plain.stored) == (elsewhere == "x")
+    assert str(found).count("the same content was first made from") == 2  # noqa: PLR2004 - the join and its title

@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 from senselab.labels.tasks import check_rules
 from senselab.signal.tasks.floor import FLOOR_DBFS
+from senselab.signal.tasks.summarize import Stat
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
@@ -92,13 +93,14 @@ def _evidence(out: dict[str, Any]) -> dict[str, list[float]]:
 
 
 def _rule(**overrides: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return one rule, the `mean` of column `level` of `frames` over 0.5, with overrides applied."""
+    """Return one rule, the `mean` of column `level` of `frames` over 0.5 of unit `1`, with overrides applied."""
     rule: dict[str, Any] = {
         "measure": "frames",
         "column": "level",
         "statistic": "mean",
         "op": ">",
         "value": 0.5,
+        "unit": None if overrides.get("statistic") == "count" else "1",
         "if_missing": False,
         "reason": "loud",
     }
@@ -108,7 +110,7 @@ def _rule(**overrides: Any) -> dict[str, Any]:  # noqa: ANN401
 @pytest.mark.logic
 def test_column_statistics_and_comparisons_with_evidence_for_each_rule() -> None:
     """Mean, max, min and count of a column are read, compared exactly, and reported row by row in rule order."""
-    frames = _intervals([0, 1, 2], [1, 2, 3], [[0.2], [0.8], [0.4]], ("level",), ("ratio",))
+    frames = _intervals([0, 1, 2], [1, 2, 3], [[0.2], [0.8], [0.4]], ("level",), ("1",))
     out = _run(
         [frames],
         names=["frames"],
@@ -142,8 +144,10 @@ def test_span_statistics_read_count_and_durations_in_seconds() -> None:
         names=["turns"],
         rules=[
             _rule(measure="turns", column=None, statistic="count", op=">=", value=3.0, reason="three-turns"),
-            _rule(measure="turns", column=None, statistic="max", op=">", value=6.0, reason="long-turn"),
-            _rule(measure="turns", column=None, statistic="mean", op="<", value=4.0, reason="short-on-average"),
+            _rule(measure="turns", column=None, statistic="max", op=">", value=6.0, unit="s", reason="long-turn"),
+            _rule(
+                measure="turns", column=None, statistic="mean", op="<", value=4.0, unit="s", reason="short-on-average"
+            ),
         ],
     )
     assert out["answer"] is True
@@ -158,7 +162,17 @@ def test_a_single_number_is_one_empty_row_on_the_untimed_clock() -> None:
     out = _run(
         [_single(0.42)],
         names=["transcript"],
-        rules=[_rule(measure="transcript", column="wer", statistic="mean", op=">", value=0.2, reason="high-error")],
+        rules=[
+            _rule(
+                measure="transcript",
+                column="wer",
+                statistic="mean",
+                op=">",
+                value=0.2,
+                unit="ratio",
+                reason="high-error",
+            )
+        ],
     )
     assert out["answer"] is True
     assert _evidence(out)["value"] == [0.42]
@@ -295,42 +309,88 @@ def test_rule_order_changes_only_the_evidence_order_not_the_answer() -> None:
 
 @pytest.mark.logic
 def test_each_evidence_row_is_labelled_by_its_whole_rule() -> None:
-    """The evidence is read without the call: a label says the reason, the statistic, its source and the comparison."""
+    """The evidence is read without the call: a label says the reason, the statistic, its source, and what with."""
     frames = _intervals([0], [1], [[0.2]], ("level",), ("dB",))
     turns = {"measure": "turns", "column": None}
     out = _run(
         [frames, Absent(cause_class="content", cause="no-speech")],
         names=["frames", "turns"],
         rules=[
-            _rule(),
+            _rule(unit="dB"),
             _rule(**turns, statistic="count", op="<", value=2, reason="few-turns"),
-            _rule(**turns, statistic="max", op=">=", value=30.0, reason="long-turn"),
+            _rule(**turns, statistic="max", op=">=", value=30.0, unit="s", reason="long-turn"),
         ],
     )
     assert out["evidence"].label.tolist() == [
-        "loud: mean of frames.level > 0.5",
+        "loud: mean of frames.level > 0.5 [dB]",
         "few-turns: count of turns < 2.0",
-        "long-turn: max duration in s of turns >= 30.0",
+        "long-turn: max duration of turns >= 30.0 [s]",
     ]
     assert out["evidence"].value_units == ("as read", "as read", "1", "1", "1")
 
 
 @pytest.mark.logic
-def test_a_level_without_power_is_read_as_summarize_reads_it() -> None:
-    """A dB reading at the floor is left out and counted; a column of only such readings has the floor as its value."""
-    names, units = ("some", "none"), ("dB", "dB")
-    frames = _intervals([0, 1], [1, 2], [[-20.0, FLOOR_DBFS], [FLOOR_DBFS, FLOOR_DBFS]], names, units)
-    out = _run(
-        [frames],
-        names=["frames"],
-        rules=[
-            _rule(column="some", op="<", value=-30.0, reason="some"),
-            _rule(column="none", op="<", value=-30.0, reason="none"),
-        ],
-    )
-    got = _evidence(out)
-    assert got["value"] == [-20.0, FLOOR_DBFS] and got["fired"] == [0.0, 1.0]
-    assert got["missing"] == [0.0, 0.0] and got["missing_count"] == [1.0, 2.0]
+@pytest.mark.parametrize("statistic", [s for s in Stat if s is not Stat.COUNT])
+@pytest.mark.parametrize(
+    ("readings", "unit"),
+    [([], "1"), ([], "dB"), ([float("nan")] * 2, "1"), ([float("nan")] * 2, "dB"), ([FLOOR_DBFS] * 2, "dB")],
+    ids=["empty", "empty-level", "nan", "nan-level", "floor"],
+)
+def test_if_missing_decides_when_nothing_was_measured(readings: list[float], statistic: Stat, unit: str) -> None:
+    """In a column of any unit, for every statistic but `count`."""
+    at = list(range(len(readings)))
+    column = numpy.array(readings).reshape(-1, 1)
+    frames = _intervals(at, [i + 1 for i in at], column, ("level",), (unit,))
+    rules = [
+        _rule(statistic=statistic, op="<", value=7.0, unit=unit, if_missing=said, reason=str(said))
+        for said in (False, True)
+    ]
+    got = _evidence(_run([frames], names=["frames"], rules=rules))
+    assert numpy.isnan(got["value"]).all() and got["missing"] == [1.0, 1.0] and got["fired"] == [0.0, 1.0]
+    assert got["missing_count"] == [float(len(readings))] * 2
+
+
+@pytest.mark.logic
+def test_a_reading_at_the_floor_is_left_out_and_counted() -> None:
+    """`min` is that of the readings with power, and `missing_count` says that there were others."""
+    frames = _intervals([0, 1], [1, 2], [[-20.0], [FLOOR_DBFS]], ("level",), ("dB",))
+    rule = _rule(statistic="min", op="<", value=-30.0, unit="dB")
+    got = _evidence(_run([frames], names=["frames"], rules=[rule]))
+    assert (got["value"], got["fired"], got["missing"], got["missing_count"]) == ([-20.0], [0.0], [0.0], [1.0])
+
+
+@pytest.mark.logic
+def test_a_rule_in_another_unit_than_its_column_is_refused_with_the_columns_unit() -> None:
+    """A threshold in ms is not compared with seconds."""
+    frames = _intervals([0], [1], [[0.2]], ("level",), ("s",))
+    error = _refused([frames], names=["frames"], rules=[_rule(unit="ms")])
+    assert isinstance(error, ContentFault) and "'loud'" in str(error)
+    assert "in 'ms'" in str(error) and "in 's'" in str(error)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("wrong", "said"),
+    [
+        ({"unit": None}, "'loud'.*needs the unit"),
+        ({"statistic": "count", "unit": "1"}, "'loud'.*no unit"),
+        ({"column": None, "unit": "ms"}, "'loud'.*'s'"),
+    ],
+    ids=["none", "of-a-count", "of-durations"],
+)
+def test_a_rule_says_its_unit_unless_it_counts(wrong: dict[str, Any], said: str) -> None:
+    """The refusal comes when the rule is written, and names it."""
+    with pytest.raises(ValidationError, match=said):
+        check_rules.Rule.model_validate(_rule(**wrong))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("statistic", ["count", "mean"])
+def test_the_spans_of_a_measure_without_times_are_not_read(statistic: str) -> None:
+    """A single number on the `untimed` clock has no spans to count or to time."""
+    rule = _rule(column=None, statistic=statistic, unit=None if statistic == "count" else "s")
+    error = _refused([_single(0.4)], names=["frames"], rules=[rule])
+    assert isinstance(error, ContentFault) and "'loud'" in str(error) and "'wer'" in str(error)
 
 
 @pytest.mark.logic
@@ -341,9 +401,9 @@ def test_an_empty_measure_counts_zero_and_has_no_other_value() -> None:
         [empty],
         names=["frames"],
         rules=[
-            _rule(column=column, statistic=statistic, op="==", value=0.0, reason=f"{column}-{statistic}")
-            for column in ("level", None)
-            for statistic in ("count", "mean")
+            _rule(column=column, statistic=statistic, unit=unit, op="==", value=0.0, reason=f"{column}-{statistic}")
+            for column, of in (("level", "1"), (None, "s"))
+            for statistic, unit in (("count", None), ("mean", of))
         ],
     )
     got = _evidence(out)

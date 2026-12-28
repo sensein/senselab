@@ -100,8 +100,8 @@ ABOUT: dict[str, About] = {
         "times to use are your choice, made from `agreement` as in the example, without running a recognizer again.",
         limits=(
             "Agreement is not accuracy: recognizers trained on similar data make the same mistakes.",
-            "A word that one recognizer made up is in `transcript` too, with a low `agreement`; nothing is left out "
-            "for you.",
+            "A word that one recognizer made up is in `transcript` too, with a low `agreement`; no word is left "
+            "out for you, but one that is only a symbol, such as `&` or `♪`, leaves no reading.",
             "All transcripts must be of one recording, as made by `audio.speech_to_text` from the same file. "
             "Recognizers that tidy speech lower the agreement on fillers and repetitions that were said.",
             "Where people speak at once and the recognizers write one after the other, the times run against the order "
