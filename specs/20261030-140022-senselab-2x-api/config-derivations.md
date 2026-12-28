@@ -810,13 +810,21 @@ The task holds both transcripts whole, so its memory grows about linearly with t
 
 Hesitations, removed from both transcripts, since one recogniser writes them and another leaves them out inconsistently. The list is a choice of 1.x, not fitted.
 
+Texts are divided into words by `senselab.words`, which `audio.word_consensus` uses too. Version 1 of the task had the rule of 1.x: lowercase, and cut at whatever Python's `\w` and the straight apostrophe do not match. Version 2 differs in these, found by comparing both rules on every assigned character between two letters and on the cases named here:
+
+- Division. A letter or digit of a script written without spaces is a word of its own (a Chinese sentence was one word). A vowel sign or other mark stays in its word (Hindi words were cut at them, and an accent written as a character of its own was dropped). A curly apostrophe is an apostrophe (it cut the word). A soft hyphen or another invisible format character is left out (it cut the word). `snake_case` is two words (it was one), and `_` alone is none.
+- Apostrophes at the edge of a word are left out: `'quoted'` is `quoted`, and `goin'` and `dogs'` lose theirs. One that stands alone is no word (it was one).
+- Spelling. Case is folded, not only lowered: `ß` is `ss`, and a final `ς` is `σ`. Letters and digits that Unicode calls compatible are the same: ligatures (`ﬁ` is `fi`), full and half width, the Arabic letter forms, mathematical letters, and raised or lowered letters (`5º` is `5o`). An accented letter is the same whether written as one character or two.
+
+A number that is no digit, such as `½`, `²`, `①` or `Ⅳ`, stays itself, as in version 1. Unicode's compatible form would make `1½` eleven halves and `10²` 102.
+
 ### low_confidence_threshold
 
 0.45: the highest confidence on a 0.05 grid below which the words of 1.x's CrisperWhisper 2.0 turbo were wrong at least half the time (51 % below 0.45, 47 % below 0.50), over 18,082 words of AMI meetings. It sets `low_confidence_fraction` only, and is unfitted for any other recogniser.
 
 ## packages/senselab/tests/metrics/asr_agreement_test.py
 
-- **Golden cases** (`data/asr_agreement_1x.json`, written by `benchmarks/asr_agreement_golden_1x.py` in a 1.x checkout at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; a rerun gives the same bytes): 12 pairs, 1.x's measures of random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. The script's vocabulary, gaps, word lengths and shares of words dropped, replaced and scored are choices, not measured: enough to give primaries with and without confidences, spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
+- **Golden cases** (`data/asr_agreement_1x.json`; its words have a straight apostrophe, since 1.x cut a word at a curly one and 2.x does not; written by `benchmarks/asr_agreement_golden_1x.py` in a 1.x checkout at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; a rerun gives the same bytes): 12 pairs, 1.x's measures of random synthetic words (seed 799, the issue number) of 1, 5, 20 or 60 primary words. The script's vocabulary, gaps, word lengths and shares of words dropped, replaced and scored are choices, not measured: enough to give primaries with and without confidences, spans with and without words, fillers, markers and punctuation. Each has three spans: the first third, the rest, and one past the end.
 - **`abs=1e-12`** on them: both sides do the same double-precision arithmetic on values of at most a few units or on exact counts, so the bound allows rounding only. It is not a measured tolerance.
 - **`max_size=80`** of the edit-distance property: past 64, so that the bit-parallel row is longer than one machine word.
 - **`extent_s` 1000**: longer than every synthetic transcript, so every word lies in the extent. `PRIMARY`, `SECONDARY` and the span bounds are invented, chosen so that the counts can be checked by hand.
@@ -3806,6 +3814,44 @@ default speaker model, SpeechBrain's 0.25 is the default argument of a generic p
 model's card nor its training configuration gives a threshold. 1.x used 0.25 for a pair and 0.45, 0.5 and 0.75 for
 groups, none with a derivation. The face model's 0.363 is OpenCV's value for that model alone. An entry needs the
 similarities within and between known people in that space, a centered space being one of its own.
+
+## packages/senselab/src/senselab/words.py
+
+`UNSPACED` lists the scripts whose words are not separated by spaces: Han, Hiragana, Katakana, Thai, Lao, Khmer, Myanmar and the Tai and Ahom scripts. The list is a statement about writing systems, not fitted. Where a word ends there takes a dictionary per language, and two recognizers cut differently, so a letter with its marks is the unit, as in the character error rate that these languages are scored with. Korean is written with spaces and is not in the list.
+
+## packages/senselab/src/senselab/audio/tasks/word_consensus/consensus.py
+
+### point_width_s
+
+0: a word that a recognizer gave as one instant stays an instant. 1.x read it over 0.32 s, the median duration of the timed words of one recognizer on one dataset (`profiles/adult_clinical_speech/word_timing.yaml` on `alpha`), which says nothing of another recognizer or other speakers. It is a param so that a pipeline can give the width that fits its recognizers.
+
+### The time of a word
+
+The median of the recognizers' times, which with three or more leaves out one that is far off, and the middle of two. It is a convention and says nothing of who is right; every recognizer's own time is in `agreement`. Where medians run backward, neighbors are joined and take the median of all their times, starting from single words, until none decreases (the pool-adjacent-violators algorithm with medians, as in 1.x). With two speakers at once, written one after the other, this moves words far while the recognizers agree on them: of 30 words of one speaker and 30 of the other, both from 0 to 30 s, half move, by up to 14.5 s. `moved_s` tells it.
+
+## packages/senselab/src/senselab/audio/tasks/word_consensus/alignment.py
+
+`SUBSTITUTION` 4 and `GAP` 3 are the costs of NIST's `sclite`, which 1.x used too: two different words side by side cost less than one word added and one dropped, 4 against 6, so a disagreement is one word with two readings. They are summed over every pair of transcripts. Times never outweigh them. Between alignments of equal cost the one with the smallest sum of distances of starts and ends is taken, in steps that let every sum fit in an int64: 17 ns for three transcripts of 1,000 words, 17 µs for three of 10,000 and 0.2 ms for five.
+
+1.x aligned every transcript with one of them, the reference, and joined what the others added there by its position. A word that two added was then one word only when both had it at the same position, and the result could depend on which was the reference. Here each transcript is aligned with all placed before it, and then each again with all others until none can be placed better. The alignment of three or more at the least cost of all takes a table as large as the product of all lengths, so it is not made. On 3,000 sets of three random sequences of 1 to 4 letters of 3, 58 (1.9 %) were not at the least cost. On 300 sets each of three kinds of sentences with random errors 5.3 %, 1.3 % and 0.7 % were not, and 26 %, 27 % and 10 % before the second step.
+
+The transcripts are taken in the order of their words and times, not of the list, so the list's order decides only which of equally many readings is the word.
+
+Differences from 1.x's `align_sources`, each on purpose:
+
+- Words that several recognizers add at one place are matched by the word, as above. In 12 synthetic recordings (`tests/audio/tasks/word_consensus/data/word_consensus_1x.json`) all of two recognizers have the same words, shares, times and spreads as 1.x. Of three, those that differ are aligned at the same or a lower cost.
+- A word made of many repetitions of one syllable votes like any other; 1.x left such a reading out of the choice.
+- A word without a time has none; 1.x gave it a time of no length between its neighbors. A time of 0 to 0 is one.
+- The spreads are missing, not 0, where fewer than two gave a time.
+- The agreement of a single transcript is 1; 1.x gave none.
+- `ice-cream` is two words, and a letter of an unspaced script is a word. What stands in brackets is read like any other word: a name can stand there, and nothing in the text tells it from `[UM]`. 1.x's list of bracketed sounds belongs to triage. `metrics.asr_agreement` does leave `[...]` and `<...>` out, as in 1.x.
+- No recognizer is chosen for its times (`arbitrate_time`, `word_arbitration.py`): that is a rule of a pipeline, and `span` of the agreement has what it needs.
+
+## packages/senselab/tests/audio/tasks/word_consensus/word_consensus_test.py
+
+- **Golden cases** (`data/word_consensus_1x.json`, written by `benchmarks/word_consensus_golden_1x.py` in a 1.x checkout at `a7150058f4`): 12 recordings of random words (seed 754, the issue number), half with two recognizers and half with three. The vocabulary, pace, shift of the times and shares of words dropped, replaced and added are choices: few words, so that many repeat, and errors in about a quarter.
+- **The properties** draw up to 4 transcripts of up to 6 words of 4: enough for repeated words, ties and times that contradict the order. The texts of the least-cost property have up to 9 letters of 3.
+- **4,000 words** of the memory test: enough that a table of numbers (8 bytes a cell) or of bytes would not fit under one byte a cell, while its run takes less than two seconds.
 
 ## packages/senselab/src/senselab/signal/tasks/group_embeddings.py
 

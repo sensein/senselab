@@ -1038,12 +1038,10 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     `nodes` are the graph runner's jobs of the compiled node, in the fragment's order, whose checksum each `JobCarry`
     names, and `dropped` what each dropped (`reads.dropped_reads`). No input is read: each job's graph inputs are held
     once per identity by `inputs` and located by port, and its upstream inputs are references. A job its clocks refuse
-    (`job_clocks`) fails here, before any lookup. The
-    backend's env is opened and its license checked once; each job's stamps are checked, its formation picked by its
-    length and its lookup context built: the context of running it when the session's workers run on this host
-    (`PoolSession.here`), else the declared one. The coordinator looks a job up
-    (`JobCarry.lookup`) in the first case, or under a `tolerant` policy with no verify sampling, the one rule no
-    measured numerics decide.
+    (`job_clocks`) fails here, before any lookup. The backend's env is opened and its license checked once; each job's
+    stamps are checked and its lookup context built: the context of running it when the session's workers run on this
+    host (`PoolSession.here`), else the declared one. The coordinator looks a job up (`JobCarry.lookup`) in the first
+    case, or under a `tolerant` policy with no verify sampling, the one rule no measured numerics decide.
 
     Raises:
         LicenseRefused: the run's policy refuses the backend's env or the model.

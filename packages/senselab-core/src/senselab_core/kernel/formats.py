@@ -18,7 +18,7 @@ _REPORTED: set[tuple[str, str]] = set()
 
 FORMAT_PATTERN = r"^[a-z0-9_.-]+@\d+\.\d+$"
 
-SENSELAB_VOCAB_FORMAT = "senselab-vocab@3.1"
+SENSELAB_VOCAB_FORMAT = "senselab-vocab@3.2"
 """The format of a `senselab:` vocabulary document, carried as its ontology node's `owl:versionInfo` (ADR-010)."""
 RETIRED_SENSELAB_VOCAB_FORMATS = frozenset({"senselab-vocab@1", "senselab-vocab@2"})
 """Vocabulary formats 2.x no longer reads, as `<name>@<major>`."""

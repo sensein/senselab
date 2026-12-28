@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset import Dataset, FileInput, Record
+from senselab_core.kernel.dataset import Dataset, FileInput, Record, StoredInput
 from senselab_core.kernel.graph import split
 from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.refused import Refused
@@ -287,15 +287,24 @@ def _prepare_outputs(name: str, given: Mapping[str, object], reading: Reading) -
 
 
 def _arguments(record: Record, reading: Reading) -> dict[str, object]:
-    """Return copies of what a function reads of `record`, so that it cannot change what the next tool is given."""
+    """Return copies of what a function reads of `record`, so that it cannot change what the next tool is given.
+
+    Raises:
+        TypeError: an input names a stored output, which only a task reads.
+    """
     names = reading.bind or {name: name for name in record.inputs}
-    held = {argument: record.inputs[name] for argument, name in names.items()}
-    return {
-        argument: Path(reading.dataset.locate(ref.path))
-        if isinstance(ref, FileInput)
-        else kernel_value(copy.deepcopy(ref.value))
-        for argument, ref in held.items()
-    }
+    found: dict[str, object] = {}
+    for argument, name in names.items():
+        ref = record.inputs[name]
+        if isinstance(ref, StoredInput):
+            raise TypeError(
+                f"input {name!r} of record {record.id!r} names a stored output, which a function cannot read"
+            )
+        if isinstance(ref, FileInput):
+            found[argument] = Path(reading.dataset.locate(ref.path))
+        else:
+            found[argument] = kernel_value(copy.deepcopy(ref.value))
+    return found
 
 
 def _check_arguments(name: str, function: Callable[..., object], reading: Reading) -> None:

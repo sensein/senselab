@@ -7,7 +7,7 @@
   graph node than the run has jobs with that key and node.
 - What a job of the run read, and what made one absent, is of a job it reads by the plan (`RunLineage.misnamed`).
 - Every entry an activity read, a dropped member's too, is one an execution of the run made or a Reuse of it served, by
-  its address and lineage digest.
+  its address and lineage digest, or is listed in its `senselab:externalReads`.
 
 Several executions of one key are allowed: one per execution context, and one per job of equal inputs.
 """
@@ -28,7 +28,7 @@ from senselab_core.runtime.execution.portable import LINEAGE_ATTRIBUTE
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE
 from senselab_core.runtime.execution.results import JobReader
 from senselab_core.runtime.execution.run import PLAN_FILE, load_plan
-from senselab_core.runtime.execution.run_lineage import RunLineage
+from senselab_core.runtime.execution.run_lineage import RunLineage, external_reads
 from senselab_core.runtime.provenance import PROV_DIR, ProvStore
 
 
@@ -156,7 +156,7 @@ def check_provenance(
         + (f" of lineage {lineage[:12]}" if e in stored else "")
         for a in (*executions, *reused)
         for e, lineage in _read(a)
-        if (e, lineage) not in held
+        if (e, lineage) not in held and e not in external_reads(a.node())
     ]
     problems += _misnamed(run_dir)
     jobs = _jobs_per_item(run_dir)

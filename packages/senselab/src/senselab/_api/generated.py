@@ -55,6 +55,7 @@ import senselab.audio.tasks.classify.transformers_backend
 import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
+import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
 import senselab.audio.tasks.turn_taking.backchannels
 import senselab.audio.tasks.turn_taking.maai_backend
@@ -1222,6 +1223,95 @@ class audio:
             hop_length_s=hop_length_s,
             backend_params=backend_params,
         )(audio)
+
+    class WordConsensus(ConfiguredTask):
+        """The configured, immutable task audio.word_consensus v1 (transform): transcripts -> transcript, agreement."""
+
+        name = "audio.word_consensus"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            point_width_s: float = 0.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "point_width_s": point_width_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            point_width_s: float = UNSET,
+        ) -> "audio.WordConsensus":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "point_width_s": point_width_s,
+                },
+            )
+
+        def call(
+            self,
+            transcripts: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "transcripts": transcripts,
+                },
+            )
+
+        @with_example("audio.word_consensus")
+        def __call__(
+            self,
+            transcripts: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "transcripts": transcripts,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("audio.word_consensus")
+    def word_consensus(
+        transcripts: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        point_width_s: float = 0.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `audio.WordConsensus` on the inputs: exactly `audio.WordConsensus(model, **params)(...)`.
+
+        Make one transcript of several recognizers' `transcripts` of one recording, and say how far they agree.
+        """
+        return _audio_WordConsensus(
+            model,
+            point_width_s=point_width_s,
+            backend_params=backend_params,
+        )(transcripts)
 
     class Redact(ConfiguredTask):
         """The configured, immutable task audio.redact v2 (transform): audio, spans, transcript -> audio, masked."""
@@ -2678,7 +2768,7 @@ class metrics:
         )(reference, hypothesis)
 
     class AsrAgreement(ConfiguredTask):
-        """The configured, immutable task metrics.asr_agreement v1 (transform): primary, secondary, spans -> recording, by_span."""
+        """The configured, immutable task metrics.asr_agreement v2 (transform): primary, secondary, spans -> recording, by_span."""
 
         name = "metrics.asr_agreement"
 
@@ -6908,6 +6998,7 @@ _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
 _audio_VoiceFeatures = audio.VoiceFeatures
+_audio_WordConsensus = audio.WordConsensus
 _labels_Entrainment = labels.Entrainment
 _labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership

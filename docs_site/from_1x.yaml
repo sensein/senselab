@@ -34,9 +34,14 @@ rows:
   status: planned
 - area: Speech to text
   1x: fuse_word_streams (ASR ensemble)
-  tasks: []
-  in_2x: audio.word_consensus
-  status: planned
+  tasks: [audio.word_consensus]
+  status: partial
+  note: Matches the words by sequence and keeps every one with its agreement; no weights, speakers or calibration.
+- area: Speech to text
+  1x: align_sources (consensus transcript of triage)
+  tasks: [audio.word_consensus]
+  status: partial
+  note: Any number of transcripts; no choice between recognizers' times, and no bracketed sounds.
 - area: Speech to text
   1x: WER, MER, WIL, WIP and CER
   tasks: [metrics.wer]
