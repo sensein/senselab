@@ -60,6 +60,8 @@ COUNTS = (
     worker.HELD_FRAMES,
     worker.LATE_FRAMES,
     worker.PASSED_OVER,
+    worker.FIRST_FRAME_GAP,
+    worker.UPSCALED_FRAMES,
 )
 
 
@@ -404,9 +406,11 @@ GAP_MS = [*range(0, 1000, 40), *range(3000, 4000, 40)]
 """Frames at 25 fps for 1 s, none for 2 s, then 1 s more."""
 
 
-def _sent(line: frames.Timeline, fps: str, reply: str = "[]", limit: int = 99) -> tuple[list[worker.Window], Any]:
+def _sent(
+    line: frames.Timeline, fps: str, reply: str = "[]", limit: int = 99, audio: bool = True
+) -> tuple[list[worker.Window], Any]:
     engine = localize_requests_fixture.Recorder(limit, reply)
-    result = localize_requests_fixture.sent(line, fps, engine)
+    result = localize_requests_fixture.sent(line, fps, engine, audio=audio)
     assert "outputs" in result, result.get("error")
     return engine.windows, result
 
@@ -452,7 +456,10 @@ def test_nothing_is_sent_before_the_first_frame_and_a_clip_holds_its_last_to_its
     windows, result = _sent(line, "5")
     held = [[900, 1100], [1300, 1500], [1700, 2500]] if clip else [[2400, 2600], [2800, 3000]]
     assert windows[0].frames.tolist() == ([0, 1, 2, 3, 3, 4, 4, 4, 4, 4] if clip else [0, 1, 2, 3, 3, 4])
-    assert result["notes"][0]["spans_ns"] == {worker.HELD_FRAMES: [[a * MS, b * MS] for a, b in held]}
+    assert result["notes"][0]["spans_ns"] == {
+        worker.HELD_FRAMES: [[a * MS, b * MS] for a, b in held],
+        worker.FIRST_FRAME_GAP: [[0, (500 if clip else 2000) * MS]],
+    }
 
 
 @logic
@@ -482,6 +489,48 @@ def test_a_frame_that_reads_just_beyond_the_tolerance_is_recorded_as_passed_over
     assert window.frames.tolist()[:4] == [0, 1, 4, 5]
     assert (note["counts"][worker.PASSED_OVER], note["counts"][worker.LATE_FRAMES]) == (1, 0)
     assert note["spans_ns"][worker.PASSED_OVER] == [[NS, 1040 * MS]]
+
+
+@logic
+def test_a_first_frame_one_period_after_the_start_is_recorded() -> None:
+    """At 5 fps the period is 200 000 000 ns: a first frame at it is sent from the start, and the gap is in the note."""
+    [window], result = _sent(frames.timeline_of([200_000_000 + i * STEP for i in range(11)], None), "5")
+    assert window.audio is not None and int(window.audio[0]) == 0
+    [note] = result["notes"]
+    assert note["counts"][worker.FIRST_FRAME_GAP] == 1
+    assert note["spans_ns"] == {worker.FIRST_FRAME_GAP: [[0, 200_000_000]]}
+
+
+@logic
+def test_a_first_frame_more_than_one_period_after_the_start_starts_at_the_first_frame() -> None:
+    """One ns over a period, the window's sound starts at the first frame, and so does an event at its 0 s."""
+    line = frames.timeline_of([200_000_001 + i * STEP for i in range(11)], None)
+    [window], result = _sent(line, "5", '[{"label": "square", "start_s": 0.0, "end_s": 0.1}]')
+    assert window.audio is not None and int(window.audio[0]) == frame_at(200_000_001, RATE)
+    assert _outputs(result)[0].start_ns.tolist() == [200_000_001]
+    [note] = result["notes"]
+    assert note["counts"][worker.FIRST_FRAME_GAP] == 1
+    assert note["spans_ns"] == {worker.FIRST_FRAME_GAP: [[0, 200_000_001]]}
+
+
+@logic
+def test_a_first_frame_more_than_one_period_after_the_start_without_sound_starts_at_the_first_frame() -> None:
+    """Without sound, too, an event at 0 s of the window is at the first frame."""
+    line = frames.timeline_of([200_000_001 + i * STEP for i in range(11)], None)
+    _, result = _sent(line, "5", '[{"label": "square", "start_s": 0.0, "end_s": 0.1}]', audio=False)
+    assert _outputs(result)[0].start_ns.tolist() == [200_000_001]
+    [note] = result["notes"]
+    assert note["counts"][worker.FIRST_FRAME_GAP] == 1
+    assert note["spans_ns"] == {worker.FIRST_FRAME_GAP: [[0, 200_000_001]]}
+
+
+@logic
+def test_a_first_frame_at_the_start_has_no_gap_record() -> None:
+    """A first frame at 0 ns counts no gap and gives no span for it."""
+    _, result = _sent(frames.timeline_of([i * STEP for i in range(11)], None), "5")
+    [note] = result["notes"]
+    assert note["counts"][worker.FIRST_FRAME_GAP] == 0
+    assert worker.FIRST_FRAME_GAP not in note.get("spans_ns", {})
 
 
 def _uneven_20s(early_ns: int, tick: Fraction) -> frames.Timeline:
@@ -558,9 +607,10 @@ def test_every_half_starts_at_an_instant_and_its_sound_there(  # noqa: PLR0913 -
     assert numpy.concatenate([w.frames for w in answered]).tolist() == whole.frames.tolist()
     sent_frames = numpy.cumsum([len(w.frames) for w in answered[:-1]])
     starts = [int(line.times_ns[0]) + round(k * NS / Fraction(fps)) for k in sent_frames.tolist()]
-    samples = numpy.cumsum([a.size for a in sounds[:-1]]).tolist()
+    first = int(line.times_ns[0]) if Fraction(int(line.times_ns[0])) * Fraction(fps) > NS else 0
+    samples = numpy.cumsum([frame_at(first, RATE), *(a.size for a in sounds[:-1])])[1:].tolist()
     assert samples == [frame_at(t, RATE) for t in starts]
-    assert _outputs(result)[0].start_ns.tolist() == [0, *starts]
+    assert _outputs(result)[0].start_ns.tolist() == [first, *starts]
     least = localize_requests_fixture.MIN_WINDOW_S - 1 / (2 * float(Fraction(fps)))
     assert all(w.audio is not None and w.audio.size >= least * RATE - 1 for w in engine.windows[1:])
 
@@ -787,7 +837,14 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
         return SimpleNamespace(llm_engine=SimpleNamespace(model_config=settled, engine_core=core))
 
     vision = SimpleNamespace(vision_config=SimpleNamespace(temporal_patch_size=2))
-    loaded = SimpleNamespace(feature_extractor=SimpleNamespace(sampling_rate=16000), thinker_config=vision)
+    loaded = SimpleNamespace(
+        feature_extractor=SimpleNamespace(sampling_rate=16000),
+        thinker_config=vision,
+        valid_processor_kwargs=None,
+        video_processor=SimpleNamespace(patch_size=16, merge_size=2),
+        tokenizer=SimpleNamespace(init_kwargs={}),
+        _merge_kwargs=lambda *_, **__: {"videos_kwargs": {"size": {"shortest_edge": 131072}}},
+    )
     auto = SimpleNamespace(from_pretrained=lambda name, revision: loaded)  # noqa: ARG005
     monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(AutoProcessor=auto, AutoConfig=auto))
     monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(LLM=start))
@@ -795,7 +852,8 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
     state = worker.State({"source": "hf", "id": "org/m", "identity": "0" * 40}, "bfloat16", frames.StubFrames())
     settings = _params(fps="5")["backend_params"]["settings"]
     if refusal is None:
-        assert state.started(settings) is state.engine
+        engine = state.started(settings)
+        assert engine is state.engine and engine.video_limit == (131072, 32)
     else:
         with pytest.raises(PrecisionMismatch, match=refusal):
             state.started(settings)
@@ -853,6 +911,21 @@ def test_a_frame_smaller_than_the_processor_reads_unscaled_is_refused(side: int,
             worker.check_frame_size(frames)
     else:
         worker.check_frame_size(frames)
+
+
+@logic
+@pytest.mark.parametrize(
+    ("width", "height", "counted"),
+    [(16, 8, True), (24, 11, True), (16, 16, False)],
+    ids=["below", "below-once-rounded", "at"],
+)
+def test_the_frames_the_processor_enlarges_are_counted_once(width: int, height: int, counted: bool) -> None:
+    """Frames are counted when their sides, rounded to the processor's step, are below its area; halving adds none."""
+    video = synth_video(scratch_directory() / f"upscaled-{width}-{height}.avi", frames=100, side=width, height=height)
+    [result] = _run([_item(video, _audio(4.0))], fps="5", min_window_s=0.5)
+    counts = result["notes"][0]["counts"]
+    assert counts["refused"] > 0
+    assert counts[worker.UPSCALED_FRAMES] == (20 if counted else 0)
 
 
 @logic

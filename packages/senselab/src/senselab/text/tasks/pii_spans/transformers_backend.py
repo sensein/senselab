@@ -21,7 +21,7 @@ _WORKER_SOURCES = {
 @backend(
     task="text.pii_spans",
     name="transformers",
-    version="1",
+    version="2",
     stack="transformers",
     env=Env.isolated("pii-spans"),
     models=(MODEL_ID,),

@@ -46,6 +46,11 @@ note's spans of this name run from each instant to its frame."""
 PASSED_OVER = "passed_over"
 """The count of the instants that a frame reads just too early for, so that the next one is sent (`Taken.passed_over`);
 the note's spans of this name run from each instant to its frame."""
+FIRST_FRAME_GAP = "first_frame_gap"
+"""The count that is 1 when the item's first frame is after its start; the note's span of this name runs from the
+item's start to its first frame."""
+UPSCALED_FRAMES = "upscaled_frames"
+"""The count of the frames answered about that the processor enlarges, their area being below its limit for video."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
@@ -74,6 +79,20 @@ class Window:
     points: frozenset[str]
 
 
+class VideoLimit(NamedTuple):
+    """The size below which a processor enlarges a video's frames: an area in pixels, and the step of a side.
+
+    The processor rounds each side to a multiple of `step`, then compares the area with `px`.
+    """
+
+    px: int
+    step: int
+
+    def enlarges(self, height: int, width: int) -> bool:
+        """Return whether a frame of `height` by `width` pixels is enlarged for its area."""
+        return round(height / self.step) * round(width / self.step) * self.step**2 < self.px
+
+
 def check_frame_size(frames: numpy.ndarray) -> None:
     """Refuse frames whose smaller side is below `MIN_FRAME_PX`, which the model's processor would upsample.
 
@@ -86,6 +105,18 @@ def check_frame_size(frames: numpy.ndarray) -> None:
             f"frames of {width}x{height} px are below the {MIN_FRAME_PX} px side the model reads without upsampling; "
             "give a larger video"
         )
+
+
+def video_limit(processor: Any) -> VideoLimit:  # noqa: ANN401 - a processor
+    """Return the size below which `processor` enlarges a frame of a video.
+
+    The area is the one a call merges from the processor's defaults; `video_processor.size` holds the limit of an image.
+    """
+    merged = processor._merge_kwargs(
+        processor.valid_processor_kwargs, tokenizer_init_kwargs=processor.tokenizer.init_kwargs
+    )
+    reader = processor.video_processor
+    return VideoLimit(int(merged["videos_kwargs"]["size"]["shortest_edge"]), reader.patch_size * reader.merge_size)
 
 
 def engine_request(processor: Any, window: Window, audio_rate: int) -> dict[str, Any]:  # noqa: ANN401 - a processor
@@ -106,6 +137,9 @@ def engine_request(processor: Any, window: Window, audio_rate: int) -> dict[str,
     return {"prompt": text, "multi_modal_data": data, "mm_processor_kwargs": kwargs}
 
 
+STUB_VIDEO_LIMIT = VideoLimit(px=256, step=8)
+
+
 class StubEngine:
     """The fake stack's engine: refuses more than `STUB_MAX_FRAMES` frames; else one item per label over the window.
 
@@ -115,6 +149,7 @@ class StubEngine:
 
     temporal_patch = STUB_TEMPORAL_PATCH
     audio_rate = STUB_AUDIO_RATE
+    video_limit = STUB_VIDEO_LIMIT
 
     def answer(self, window: Window) -> str:
         """Return the reply to `window`.
@@ -143,6 +178,7 @@ class Engine(OfflineEngine):
         config = AutoConfig.from_pretrained(str(model["id"]), revision=str(model["identity"]))
         self.temporal_patch = int(config.thinker_config.vision_config.temporal_patch_size)
         self.audio_rate = int(self.processor.feature_extractor.sampling_rate)
+        self.video_limit = video_limit(self.processor)
 
     def answer(self, window: Window) -> str:
         """Return the engine's reply to `window`.
@@ -287,6 +323,8 @@ class _Item:
             self.counts["refused"] += 1
             split = int(later[numpy.abs(later - (start_ns + half)).argmin()])
             return self.ask(start_ns, split) + self.ask(split, end_ns)
+        if self.engine.video_limit.enlarges(*window.frames.shape[1:3]):
+            self.counts[UPSCALED_FRAMES] += len(window.frames)
         rows, counts = parse(
             text,
             [name for name, _ in labels],
@@ -374,15 +412,22 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         line = state.frames.timeline(video)
         fps = _fps(line, params["fps"])
         shown = fill(line, fps)
-        counts = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT), 0) | shown.counts
+        counts = (
+            dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT, FIRST_FRAME_GAP, UPSCALED_FRAMES), 0) | shown.counts
+        )
         counted[str(item["id"])], where[str(item["id"])] = counts, shown.spans_ns
         audio, counts[AUDIO_FILLED] = clip_audio(
             item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])
         )
         counts[AUDIO_ABSENT] = int(audio is None)
+        gap = int(line.times_ns[0])
+        if gap > 0:
+            counts[FIRST_FRAME_GAP] = 1
+            where[str(item["id"])][FIRST_FRAME_GAP] = [(0, gap)]
+        start = gap if Fraction(gap) * fps > NS_PER_S else 0
         answered = _Item(state, engine, video, shown, fps, audio, params, counts)
         try:
-            rows = sorted(answered.ask(0, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
+            rows = sorted(answered.ask(start, line.end_ns), key=lambda r: (r[1], r[2], r[0]))
         except Refused:
             return dict.fromkeys(OUTPUTS, TOO_LONG)
         step = time_step_ns(engine.temporal_patch, fps, params["reply_resolution_s"])

@@ -3327,13 +3327,25 @@ sent as 21 and 19 frames for 10 s of sound each. Now each frame sent is at its i
 - A half is split again at one of its own instants. One with a single instant, or shorter than twice `min_window_s`, is not split, and the item is
   `Absent` (`too-long`) as before. Each split leaves fewer instants on both sides, so it ends.
 - A half may be shorter than `min_window_s` by at most half a period, 0.25 s at 2 fps: the instant nearest the middle is at most that far from it.
-  The exception is an item whose first frame comes after its middle (#847): it is split at the instant after that frame, wherever that is.
+  The exception is an item whose first frame comes after its middle and at most one period after its start: it is split at the instant after that frame, wherever that is.
 - The halves' items are put together as they are. An interval across the split is two that touch there, and an instant exactly at the split that both
   halves report is there twice. The `localize_events` pipeline chains both within `gap_s`; the task alone does not.
-- An item's first window starts at the item's zero, not at an instant: a clip cut between two frames has its first frame up to one frame step later.
-  That offset, and the longer one of a clip that starts in a gap, stays in the first window (#847).
+- An item's first window starts at the item's zero, not at an instant, when its first frame comes at most one period later, as in a clip cut
+  between two frames. That offset stays in the first window. After a longer gap the window starts at the first frame (version 6).
 - An instant at or after the item's end is not sent: its frame belongs to the time after the item, though it may read just before the end.
   Version 3 sent such a frame, one more than the item's sound has room for.
+
+**Version 6: a late first frame (#847).** The model takes the first frame and the first sample as one moment. When an item's first frame came later than
+its start, the frames ran ahead of their sound by that gap, and an event seen was reported early by it; one heard was not. Above one period of `fps`, the first window now starts at the first
+frame, with sound and reply times cut and offset as for the second half of a split window; the sound before it is not sent. Up to one period, 0.5 s
+at the packaged 2 fps, the requests are those of version 5: it is the spacing of the frames, so an event is not placed more finely by them, and clips cut
+between two frames keep the same requests. `first_frame_gap` records every gap. It concerns a whole video, or a clip span made by hand:
+`signal.crop` starts a clip's extent at its first frame, so the clips of the `localize_events` pipeline have no gap.
+
+**Version 7: enlarged frames are counted (#879).** `upscaled_frames` counts the frames the processor enlarges. It rounds each side to a multiple of 32 (`patch_size` times
+`merge_size`) and enlarges when that area is below its limit for video, so 484 x 272, just above the limit, is enlarged too. The limit is the one a
+call merges from the processor's defaults, 131072 pixels. `video_processor.size` of the pinned model says 3136, which is the limit of an image, read from its
+`preprocessor_config.json`. Measured with transformers 5.19.0: 320 x 240 becomes 448 x 320 and 352 x 352 becomes 384 x 384, while 384 x 384 stays.
 
 The requests of 165 items at a constant rate, each asked at five rates, were compared with those of version 3, which are those sent before #841 as well
 (`tests/video/localize_requests_fixture.py`, first recorded at 290f6351b): seven standard rates, ns, 1 ms, 1/600 s and 1/90000 s ticks,

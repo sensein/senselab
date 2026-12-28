@@ -15,6 +15,7 @@ from senselab.audio.tasks.embeddings import speechbrain as sb
 from senselab.audio.tasks.embeddings import (
     speechbrain_backend,  # noqa: F401 - declares the backend
 )
+from senselab.audio.tasks.embeddings import transformers as tf
 from senselab.audio.tasks.embeddings.common import STUB_DIMENSION
 from senselab.signal.tasks import crop, windows
 from senselab_core.kernel.absent import Absent
@@ -93,6 +94,23 @@ def test_input_shorter_than_the_frontend_minimum_is_a_content_fault() -> None:
     short, ok = _run([_item("s", _tone((n - 1) / 16000)), _item("o", _tone(n / 16000))])
     assert n == 640 and sb.MIN_INPUT_NS == 40_000_000 and isinstance(short["error"], ContentFault)
     assert _vector(ok).shape == (STUB_DIMENSION,)
+
+
+@pytest.mark.logic
+def test_audio_shorter_than_the_training_length_is_counted() -> None:
+    """One sample under 3.0 s counts `shorter_than_training` as 1, and exactly 3.0 s counts it as 0."""
+    n = 3 * RATE
+    short, exact = _run([_item("s", _tone((n - 1) / RATE)), _item("e", _tone(n / RATE))])
+    assert short["notes"] == [{"backend": "speechbrain", "counts": {"shorter_than_training": 1}}]
+    assert exact["notes"] == [{"backend": "speechbrain", "counts": {"shorter_than_training": 0}}]
+
+
+@pytest.mark.logic
+def test_transformers_results_have_no_shorter_than_training_note() -> None:
+    """The `transformers` backend gives no validation note, however short the audio."""
+    state = tf.load({"stub": True, "device": "cpu"})
+    [result] = tf.handle(state, [_item("a", _tone(1.0))], PARAMS)
+    assert "outputs" in result and "notes" not in result
 
 
 @pytest.mark.logic
@@ -222,7 +240,10 @@ def test_checkpoint_paths_outside_the_pinned_snapshot_are_named() -> None:
 def test_the_encoder_loads_at_the_commit_with_its_checkpoints_overridden_to_the_snapshot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The load names the 40-hex commit, overrides `pretrained_path` to the snapshot and refuses a path outside it."""
+    """The load names the 40-hex commit, overrides `pretrained_path` to the snapshot and refuses a path outside it.
+
+    The length of the training pieces is known for the default model alone.
+    """
     snapshot, commit = "/cache/snap", "a" * 40
     seen: dict[str, Any] = {}
 
@@ -252,6 +273,9 @@ def test_the_encoder_loads_at_the_commit_with_its_checkpoints_overridden_to_the_
     sb.Encoder(model, "cpu", "float32")
     assert seen["download"] == (sb.MODEL_ID, commit)
     assert seen["load"]["source"] == snapshot and seen["load"]["overrides"] == {"pretrained_path": snapshot}
+    for name, length in ((sb.MODEL_ID, 3 * NS), ("speechbrain/google_speech_command_xvector", None)):
+        state = sb.load({"model": {**model, "id": name}, "device": "cpu", "dtype": "float32"})
+        assert state.training_length_ns == length, name
     Classifier.paths = {"embedding_model": f"{sb.MODEL_ID}/embedding_model.ckpt"}
     with pytest.raises(RuntimeError, match="outside the pinned snapshot"):
         sb.Encoder(model, "cpu", "float32")

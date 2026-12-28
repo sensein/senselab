@@ -55,7 +55,7 @@ def served_backend(
     return backend(
         task=task,
         name="vllm",
-        version="1",
+        version="2",
         stack="vllm",
         env=Env.server("vllm-server"),
         models=(MODEL_ID,),
