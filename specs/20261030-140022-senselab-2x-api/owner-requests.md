@@ -186,3 +186,6 @@ be a future enhancement. the voice dataset is bids-like."
   Added the same day: "pipelines don't need to interpret, but certain pipelines can have rules". So a pipeline may simply
   return what its tools measured; one that chooses or judges does it by rules it states.
   And: "a robust pipeline does the right thing for a user. right thing can be opinionated but made clear".
+- On refusing recordings a model does not take, before a run (2026-12-28): "this should then be a consistency check task
+  rather than senselab doing it". So the runner does not look at channels and rate. A tool refuses what its model does
+  not take; checking a set of recordings first is a task of its own.
