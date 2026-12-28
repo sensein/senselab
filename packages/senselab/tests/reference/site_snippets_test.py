@@ -243,7 +243,7 @@ class _Called:
                 self.outputs[port] = _alike(INTERVALS)
                 continue
             if kind not in WIRE_INPUTS:
-                self.outputs[port] = _Result()
+                self.outputs[port] = SAMPLES.get((task, port)) or _Result()
                 continue
             wire = WIRE_INPUTS[kind]("a", port)
             if clock is not None and isinstance(wire, dict) and "anchor" not in wire:
