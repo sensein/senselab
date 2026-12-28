@@ -22,7 +22,7 @@ CUT_OFF = "cut_off_windows"
 
 def cut_off_message(limit: int, most: int) -> str:
     """Return what to tell the caller of a transcript cut off at `limit` tokens, where the model allows `most`."""
-    way_out = "shorten the audio, or set accept_cut_off to take it as it is"
+    way_out = "shorten the audio, or in a call of your own set accept_cut_off to take it as it is"
     if limit < most:
         return f"the transcript was cut off at {limit} tokens; raise max_new_tokens (at most {most}), {way_out}"
     return f"the transcript was cut off at {limit} tokens, the most the model allows; {way_out}"

@@ -372,9 +372,10 @@ def _scripted(decodes: list[list[list[int]]]) -> tuple[Any, Any]:
         (False, [[[1, 2, 3, 4], [1, 2, END]]], [True, False]),
         (False, [[[1, 2, 3, END]]], [False]),
         (True, [[[FIRST, 1, FIRST + 3, FIRST + 3]], [[FIRST, 2, FIRST + 5, END]]], [False]),
+        (True, [[[FIRST, 1, FIRST + 3, FIRST + 3]], [[FIRST, 2, 3, 4]]], [True]),
         (True, [[[FIRST, 1, FIRST + 8, END], [FIRST, 1, 2, 3]]], [False, True]),
     ],
-    ids=["a-row-cut-off", "ends-at-the-limit", "goes-on", "a-timed-row-cut-off"],
+    ids=["a-row-cut-off", "ends-at-the-limit", "goes-on", "goes-on-and-is-cut-off", "a-timed-row-cut-off"],
 )
 def test_the_pinned_whisper_says_which_row_lost_its_end(
     timestamps: bool, decodes: list[list[list[int]]], lost: list[bool]
@@ -404,7 +405,7 @@ def test_a_transcript_that_lost_its_end_is_a_content_fault_and_the_others_are_ke
     assert isinstance(cut["error"], ContentFault)
     assert str(cut["error"]) == (
         "the transcript was cut off at 2 tokens; raise max_new_tokens (at most 444), shorten the audio, "
-        "or set accept_cut_off to take it as it is"
+        "or in a call of your own set accept_cut_off to take it as it is"
     )
 
 
@@ -415,12 +416,14 @@ def test_a_decode_on_a_gpu_runs_without_cudnn_attention(device: str) -> None:
     enabled = pytest.importorskip("torch").backends.cuda.cudnn_sdp_enabled
     seen: list[bool] = []
 
-    class Pipe(Limited):
-        def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401
-            seen.append(enabled())
-            return super().__call__(inputs, **kwargs)
+    pipe = Limited(1650)
+    generate = pipe.model.generate
 
-    pipe = Pipe(1650)
+    def watched(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - passthrough
+        seen.append(enabled())
+        return generate(*args, **kwargs)
+
+    pipe.model.generate = watched
     pipe.device = SimpleNamespace(type=device)
     before = enabled()
     [done] = hf.handle(
@@ -452,6 +455,8 @@ def test_a_limit_the_model_can_never_take_is_refused_with_the_largest_one(params
     assert params(max_new_tokens=most).accept_cut_off is False
     with pytest.raises(ValidationError, match=f"less than or equal to {most}"):
         params(max_new_tokens=most + 1)
+    with pytest.raises(ValidationError, match="less than or equal to 30"):
+        hf.TransformersParams(chunk_length_s=31)
     told = cut_off_message(most, most)
     assert "raise" not in told and "accept_cut_off" in told and f"{most} tokens" in told
 

@@ -61,12 +61,13 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 class TransformersParams(BackendParams):
     """Backend params of `transformers`: tokens per window, window length in s, the pipeline batch, a language's bar.
 
+    Whisper hears 30 s at once, so a longer window would lose its rest.
     `batch_size` given is the pipeline's batch, in windows, unchanged; absent, every item of the request is one batch.
     """
 
     max_new_tokens: int = Field(default=MOST_NEW_TOKENS, ge=1, le=MOST_NEW_TOKENS)
     accept_cut_off: AcceptCutOff = False
-    chunk_length_s: int = Field(default=30, ge=1)
+    chunk_length_s: int = Field(default=CHUNK_LENGTH_S, ge=1, le=CHUNK_LENGTH_S)
     batch_size: int | None = Field(default=None, ge=1)
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 

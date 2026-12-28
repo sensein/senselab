@@ -107,7 +107,7 @@ def test_a_transcript_that_lost_its_end_is_a_fault_unless_the_caller_accepts_it(
     assert isinstance(refused["error"], ContentFault)
     assert str(refused["error"]) == (
         "the transcript was cut off at 256 tokens; raise max_new_tokens (at most 439), shorten the audio, "
-        "or set accept_cut_off to take it as it is"
+        "or in a call of your own set accept_cut_off to take it as it is"
     )
     [taken] = cw.handle(state, [_item("a", _tone())], {**PARAMS, "backend_params": {"accept_cut_off": True}})
     assert taken["outputs"]["transcript"]["segments"]
