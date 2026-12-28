@@ -62,6 +62,12 @@ Architect review §9 (R-45): the Plan mixed what is computed (identity) with whe
   (`bucket:<grid id>`, `single` or `mixed`), never a bucket's index; `request_components` refuses a formation off
   this rule.
 
+- **Amended 2026-12-28 (a stored output as an input, #945).** The manifest holds the content identity of an input that
+  names a stored output, so the plan's hash is that of the same value given in memory. Its place in the store is an
+  input source, in `inputs.json` beside the paths, and no part of the plan. A run of such inputs resumes in any process
+  that opens the store. Planning reads each value once, for its checks, and keeps none. An output the store lacks is
+  refused at planning, by record; one that is gone when its job starts is a gap of that job.
+
 ## Alternatives rejected
 - **A single hashed plan.** A hardware change becomes a new run, and resuming across sites is
   impossible.

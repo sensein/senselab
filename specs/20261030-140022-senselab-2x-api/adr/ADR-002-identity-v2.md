@@ -663,3 +663,23 @@ its digest in the key (#850).
   if it is quantized. This relaxes the refusal in the amendment of 2026-12-26.
 - **A precision mismatch** is a refusal held by the worker: it is not retried and does not rebuild the model.
 - **The check cannot see** a forward pass in another process, such as a vLLM engine; its dtype is a server argument.
+
+## Amendment 2026-12-28: an input can name an output of a stored result (#945)
+
+- **Two ways to give it.** A record names the entry, the output and the item (`StoredInput`). A direct call takes a
+  value a `Result` handed out; it is found by the object and its content. **Built:** the first. The second is designed.
+- **Keys are unchanged.** The input's key is the content identity of the value, as when it is held in memory. Both ways
+  share one entry, and either serves the other.
+- **The job reads it as an upstream value** (`Upstream`), from the entry, and checks its identity. Neither the run
+  folder nor the process that planned the run keeps a copy.
+- **The job's `reads` name the producer.** An entry keeps the reads it was first made from, so a run that was given the
+  value by hand still finds the producer of the first run there, under "the same content was first made from".
+- **Behind a stored input a run knows only what each entry records.** Those hops are always printed under that heading,
+  since another job with an equal value may have made the entry first.
+- **Two records of equal content and different origin** share a key, and each keeps the origin it was given.
+
+### Alternatives rejected
+- **The producer in the key.** Equal content would be computed again for each origin.
+- **The origin in `inputs.json`.** Two calls of one key share the run folder. The activity's `reads` is the record of
+  each call.
+- **A table of values compared by content.** It would join equal values of two results.
