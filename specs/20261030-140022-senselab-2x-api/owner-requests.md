@@ -173,3 +173,5 @@ be a future enhancement. the voice dataset is bids-like."
   would break"; the analysis of home videos uses movement measures and SAM 3; verdicts, many quality measures and
   transcript accuracy are part of triage. The proposal is withdrawn. The projects that build on senselab are searched
   before a tool is called unused, and what they use comes first.
+- On stored sound (2026-12-28): "senselab should always use FLAC to ensure space is optimized". So every sound that
+  senselab writes, for the user or into its store, is FLAC; uncompressed arrays and WAV are not used for it.
