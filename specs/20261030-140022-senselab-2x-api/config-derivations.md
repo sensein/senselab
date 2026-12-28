@@ -4258,19 +4258,17 @@ off gives many of them.
 - **Errors** lose the query of an address in a fetch's message, the log of a retry and every fault record, as a signed one is a
   key to the file.
 
-## packages/senselab-core/src/senselab_core/runtime/audio_form.py, packages/senselab/src/senselab/_api/convert.py (#915)
+## packages/senselab/src/senselab/item_faults.py, `refuse_other_form` (#915, #1117)
 
-**Refused at planning.** A plan opens every file input to take its identity, so channels and rate are known before a
-model starts. The worker's own refusal stays for what planning cannot see: audio another step makes, a list of recordings
-given as one input, a branch of a route, and the rate of a model without a catalogue entry. A file that cannot be opened
-stops the plan with and without `convert=True`.
+**A tool refuses, a pipeline converts.** The worker of a tool refuses a recording whose channels or rate its model does not
+take, and names the steps to put before it. The runner does not look at the form of a recording: it is one more rule for
+every input, and the worker's refusal is needed in any case for audio another step makes. A pipeline that takes any
+recording has both steps, without a check before them.
 
 **Never unasked.** Two channels may be two speakers, whom an average would mix.
 
-**All recordings or none go through the steps.** The identity of a sound read from a file is that of its bytes, and after
-any step that of its samples, so a mono 16 kHz file that has gone through both steps is another input although every
-sample is the same. If none needs a change the plan is the one without `convert=True`. Steps for some recordings only
-would keep the results of the others, and needs a choice per recording at a graph input, which the planner lacks.
+**The steps make another input.** The identity of a sound read from a file is that of its bytes, and after any step that of
+its samples, so a mono 16 kHz file that has gone through both steps is another input although every sample is the same.
 
 **`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `backend_audio_form_test.py` gives each
 worker mono and stereo at two rates. Where the model's publisher states the same:
@@ -4292,12 +4290,8 @@ worker mono and stereo at two rates. Where the model's publisher states the same
 `transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
 which the catalogue states. `opensmile` takes any rate.
 
-**In `evaluation.compare`** a recording in another form fails for that tool alone, as a file that cannot be read does: a
-form one tool takes may be another's. `convert=True` brings the recordings to the form of each tool, so tools may be
-given sound at different rates. The time of a tool is that of its own node, without the steps.
-
-**Of a mixed set, only what cannot be converted is refused.** A model for two speakers takes no mono recording, but a
-stereo one at another rate is resampled.
+**In `evaluation.compare`** a recording in another form is refused by that tool alone: a form one tool takes may be
+another's.
 
 ## packages/senselab/src/senselab/signal/data/channels.yaml
 

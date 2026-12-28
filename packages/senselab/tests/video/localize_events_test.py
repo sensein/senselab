@@ -381,12 +381,16 @@ def test_each_window_carries_its_own_span_of_the_audio() -> None:
 
 
 @logic
-@pytest.mark.parametrize("audio", [_audio(0.4, channels=2), _audio(0.4, rate=8000)], ids=["stereo", "8k"])
-def test_audio_the_model_does_not_take_is_refused(audio: dict[str, Any]) -> None:
-    """Stereo audio and another sampling rate are refused, naming the tasks that mix and resample it."""
+@pytest.mark.parametrize(
+    ("audio", "step"),
+    [(_audio(0.4, channels=2), "signal.channels"), (_audio(0.4, rate=8000), "signal.resample")],
+    ids=["stereo", "8k"],
+)
+def test_audio_the_model_does_not_take_is_refused(audio: dict[str, Any], step: str) -> None:
+    """Stereo audio and another sampling rate are refused, naming the task that mixes or resamples it."""
     [result] = _run([_item(_video(10), audio)], fps="5")
     assert isinstance(result["error"], ContentFault)
-    assert "signal.channels" in str(result["error"]) and "signal.resample" in str(result["error"])
+    assert step in str(result["error"])
 
 
 @logic
