@@ -2874,6 +2874,65 @@ Peak memory of the landmark worker on a call of two tiles analyzed at 10 frames 
 positions, gray means and six frames follow 1.x's own tests and are inputs. The test asks for equal boxes, and for equal confidences to
 pytest's default tolerance. `SETTINGS` and `PAIR` are inputs.
 
+## packages/senselab/tests/video/data/face_people.yaml
+
+The portrait in the other tests of `video.face_embeddings` is of one person, so it cannot show whether the vectors tell
+people apart. For that, 30 pictures of ten adults are compared in all pairs: 31 of one person, 404 of different people.
+
+The test fails if a picture gives no face, if the median cosine of the pairs of one person is not above that of the
+pairs of different people, or if it is not above that of the pairs chosen as alike. These conditions were written before
+the first run. Pairs that overlap are printed and are no fault. No threshold and no accuracy is taken from the result.
+
+Each picture is made into a video, as the task takes no picture: three equal frames, of which the first counts; the
+longer side at most 1920 pixels, that of a common HD video, and never enlarged; MPEG-4 at 20 Mbit/s, a high rate so that
+compression changes the faces little. These were chosen and not measured, and other values would give other cosines.
+
+The first run passed. Cosines of all pairs:
+
+| Pairs | Number | Lowest | 5 % | 25 % | Median | 75 % | 95 % | Highest |
+|---|---|---|---|---|---|---|---|---|
+| One person | 31 | 0.226 | 0.333 | 0.536 | 0.656 | 0.740 | 0.818 | 0.862 |
+| Different people | 404 | -0.157 | -0.041 | 0.049 | 0.112 | 0.154 | 0.247 | 0.357 |
+| Different people chosen as alike | 33 | -0.030 | -0.021 | 0.073 | 0.123 | 0.170 | 0.235 | 0.298 |
+
+Two pairs of one person are no higher than the highest of different people: 0.226 and 0.235, both with the picture
+`p02/2`, whose counted box is no face (below). 28 pairs of different people are no lower than 0.226. The
+pairs of one person that are 18 to 23 years apart have 0.51 to 0.80, and no fall with the years is seen. That rests on
+four such pairs, of three people. It is no finding on aging, and says nothing about children, whose faces change quickly.
+
+Diagnosis after the numbers: in `p02/2` and `p10/1` the detector found two faces. The test prints since then the box, the
+score, the height and the likeness of each face of such a picture. The last column is the median cosine with the person's
+other pictures. What each box shows was seen by looking at the picture.
+
+| Picture | Box | Area, share of the picture | Height | Score | Median cosine | Shows |
+|---|---|---|---|---|---|---|
+| `p02/2` | 0, counted | 0.0052 | 70 | 0.76 | 0.231 | the opening of a helmet held in the hand, with its mask |
+| `p02/2` | 1 | 0.0038 | 69 | 0.93 | 0.704 | the person's face |
+| `p10/1` | 0, counted | 0.0178 | 173 | 0.94 | 0.648 | the person's face |
+| `p10/1` | 1 | 0.0025 | 63 | 0.67 | 0.132 | a hand on a helmet, and a strap |
+
+So the two lowest pairs of one person come from a box that is no face, and not from a small face. This was seen after
+the numbers and changes nothing in what counts: the first table is the result, with the helmet in it. Two boxes give no
+value for the score.
+
+### source
+
+NASA, which its terms ask to be named. The pictures are fetched for the test and deleted after it.
+
+### terms
+
+NASA's words, from the address and on the day given there.
+
+### alike
+
+Four pairs of people alike by sex, age and appearance, which are harder to tell apart than people who differ.
+
+### people
+
+Chosen to differ, and to include the pairs of `alike`. Each has two to four pictures from different days, most of them
+years apart. The people, the pictures and this list were fixed before any number was seen; nothing is added, dropped or
+replaced afterwards. NASA does not version its files, so each is pinned by its sha256, and a changed one fails the test.
+
 ## packages/senselab/tests/video (tile_rows, tile_frames, face_landmarks, gaze and facial_affect tests)
 
 Their numbers are inputs, or values computed by hand from them: a 20 degree rotation, an iris a fifth of an eye off center,
