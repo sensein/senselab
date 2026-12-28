@@ -16,7 +16,8 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     **{**TRANSFORMERS_HOST, "name": "mms", "version": "6"},
 )
 class Mms:
-    """MMS-1B-All CTC alignment of each segment's words, a frame a character; not for commercial use (CC-BY-NC-4.0).
+    """MMS-1B-All CTC alignment of each segment's words; not for commercial use (CC-BY-NC-4.0).
 
-    A word holds the frames of its characters, so the silence around it is not part of it; ends come a little early.
+    A word holds the frames of its characters and not the silence around it; it starts a little late and ends a little
+    early.
     """

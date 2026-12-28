@@ -74,7 +74,7 @@ def test_a_token_is_placed_in_the_frames_the_emission_holds_it() -> None:
 @pytest.mark.parametrize("silence", [0, 1], ids=["blank", "delimiter"])
 def test_a_pause_keeps_its_length_whichever_symbol_the_model_holds_in_it(silence: int) -> None:
     """Words around a pause of 50 frames, and silence at both ends: the words after it start after it."""
-    frames = [silence] * 20 + [2, 3, 1] + [silence] * 50 + [4] + [silence] * 20
+    frames = [silence] * 20 + [2, 3] + [silence] * 50 + [1, 4] + [silence] * 20
     words, ranges, target = ctc.targets("ab c", DICTIONARY)
     placed = ctc.align(_peaked(frames, len(DICTIONARY)), target, 0, DICTIONARY["|"])
     assert placed is not None

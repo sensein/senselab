@@ -1266,7 +1266,36 @@ Against known times; "better" and "worse" count words that move by more than 20 
 | AMI, headset, with pauses | 555 | 3.8, 3.2, 3.2 % | 6, 3 | 8.5, 21.8, 21.8 % | 116, 156 | 0.02, 1.19, 1.19 (17) |
 | AMI, table microphone, with pauses | 555 | 5.9, 5.4, 5.4 % | 9, 4 | 9.9, 21.6, 21.6 % | 135, 146 | 0.02, 1.07, 1.07 (17) |
 
-The ends on AMI are no measure of this: in its reference no gap between words is shorter than 0.4 s and above 0, so a word lasts through a short pause. On the headset, 72 % of the parts that the reference still counts to a word, over 200 ms after the end found here, are at least 10 dB quieter than the word. Ends come early, at the median 40 ms in LibriSpeech and 20 to 30 ms in AMI, because a character is emitted for a frame or two and not for its whole sound; no correction is added.
+The rise of ends over 200 ms off on AMI (5.4 to 17.7 % and 11.3 to 19.2 %) is partly explained by its reference. In the word files of its three meetings used here (ES2004a, IS1009a, TS3003a; all four speakers), 7,106 pairs of consecutive words of a speaker, punctuation left out, have no gap in 6,421 cases, 0.4 s or more in 685, and nothing in between: a word lasts through a short pause. On the headset, 255 of 1,437 words end over 200 ms before the reference, 238 of them with a start within 200 ms; in 72 % of the 238 the part left over is at least 10 dB quieter than the word, and in the other 28 %, about 5 % of all words, it is not, so these ends may be wrong. For the table microphone it is 10 % of 226, where the noise hides the difference.
+
+How far a word lies inside its reference, in ms at the 50th, 95th and 99th percentile, from the same stored output:
+
+| | words | end early | start late |
+|---|---|---|---|
+| LibriSpeech dev-clean and dev-other, all words | 9,467 | 40, 140, 210 | 60, 130, 180 |
+| before a pause of 0.5 s or more | 159 | 90, 180, 220 | 70, 140, 1030 |
+| before a pause of 0.2 to 0.5 s | 463 | 100, 210, 320 | 70, 120, 200 |
+| last word of a recording | 480 | 110, 210, 310 | 70, 120, 150 |
+| words of one letter | 350 | 10, 60, 250 | 60, 150, 210 |
+| AMI, headset, all words | 1,437 | 30, 810, 1570 | 60, 140, 360 |
+| AMI, table microphone, all words | 1,437 | 20, 780, 1500 | 70, 170, 640 |
+
+Only one word of one letter stands before a pause of 0.5 s or more, so that case is not measured; the 21 words of one to three letters there have 100, 190 and 230. In AMI 17 words stand before such a pause: the median is 210 ms on the headset and 90 on the table microphone. A character is emitted for a frame or two and not for its whole sound; no correction is added.
+
+Share of words of which more than 5 ms stays outside the mask, on either side, without the 20 ms that `audio.redact` adds for the time step:
+
+| | words | `pad_s` 0.1 | 0.2 | 0.3 | 0.5 | from the word before to the word after | the same and 0.1 |
+|---|---|---|---|---|---|---|---|
+| LibriSpeech, all words | 9,467 | 20.5 % | 1.7 % | 0.4 % | 0.1 % | 9.9 % | 0 |
+| before a pause of 0.5 s or more | 159 | 45.9 % | 3.8 % | 1.3 % | 1.3 % | 11.3 % | 0 |
+| AMI, headset | 1,437 | 34.0 % | 18.9 % | 14.4 % | 10.2 % | 23.7 % | 1.4 % |
+| AMI, table microphone | 1,437 | 36.8 % | 20.8 % | 16.0 % | 10.9 % | 32.6 % | 4.0 % |
+| AMI, headset, overlapping speech | 2,252 | 34.1 % | 20.6 % | 15.5 % | 10.7 % | 21.5 % | 2.2 % |
+| AMI, table microphone, overlapping speech | 2,252 | 43.8 % | 29.4 % | 22.1 % | 15.5 % | 40.0 % | 14.6 % |
+
+"From the word before to the word after" is from the end of the one to the start of the other, or to the end of the recording. The end alone is covered by it in all 159 words before a pause in LibriSpeech; what it misses there is at the start, as the word before sometimes ends late. In AMI the reference makes these shares larger than they are, by an unknown part.
+
+Gaps between words are too long by the early end and the late start: 180 ms at the median in LibriSpeech where the reference has a gap, 100 where it has none. Of 8,987 pairs of words, 622 have a gap of 0.2 s or more in the reference and 1,204 here.
 
 Not taken: `ctc-forced-aligner` gives half of the blanks after a word to it, which puts starts after a pause 0.3 to 2 s off. A star token (a symbol of probability 1) before every word takes up speech that the text lacks (8.3 to 1.6 % of starts in the middle case), but makes the table microphone worse (6.0 to 7.5 %).
 

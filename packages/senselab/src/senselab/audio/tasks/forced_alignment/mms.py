@@ -7,6 +7,7 @@ per item, each item alone. `torch` and `transformers` load when the model is bui
 The model, its adapters and its vocabulary are for non-commercial use (CC-BY-NC-4.0).
 """
 
+import itertools
 import math
 from collections.abc import Mapping
 from typing import Any
@@ -200,9 +201,11 @@ def _place(model: Any, samples: numpy.ndarray, region: Region) -> list[Word]:  #
         raise ContentFault("no character of a segment is in the vocabulary of the language's adapter")
     around = window(samples, region, padded=False)
     emission = model.emission(around.samples)
-    if emission.shape[0] < len(target):
+    needed = len(target) + sum(a == b for a, b in itertools.pairwise(target))
+    if emission.shape[0] < needed:
         raise ContentFault(
-            f"a segment of {len(target)} characters needs more than the {emission.shape[0]} frames of its span"
+            f"a segment of {len(target)} characters needs {needed} frames, one more between two equal characters, and "
+            f"its span has {emission.shape[0]}"
         )
     tokens = ctc.align(emission, target, model.blank, model.vocabulary.get(ctc.WORD_DELIMITER))
     if tokens is None:
