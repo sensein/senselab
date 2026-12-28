@@ -30,7 +30,7 @@ ROWS: Mapping[type[Frozen], tuple[str, ...]] = {
 NAN_IS_MISSING: Mapping[type[Frozen], tuple[str, ...]] = {
     EmbeddingGroups: ("similarity", "second_similarity", "lowest_similarity"),
     EmbeddingRows: ("vectors",),
-    WordAgreement: ("start_spread_s", "end_spread_s", "confidence"),
+    WordAgreement: ("start_spread_s", "end_spread_s", "moved_s", "confidence"),
 }
 """The fields in which a type gives NaN the sense missing, beside those `columns` reads with their units."""
 

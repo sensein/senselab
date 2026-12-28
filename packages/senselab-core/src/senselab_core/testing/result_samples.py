@@ -164,6 +164,7 @@ def _register_word_agreement(register: Register) -> None:
                 "timed_by": [2, 0],
                 "start_spread_s": [spread, nan],
                 "end_spread_s": [spread, nan],
+                "moved_s": [spread, nan],
                 "word": [0, 0, 1],
                 "recognizer": [0, 2, 0],
                 "text": ("Good", "good", "day."),

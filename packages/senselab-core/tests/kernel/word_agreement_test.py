@@ -48,6 +48,9 @@ def test_no_word_is_a_value() -> None:
         ({"timed_by": [2, 1]}, "timed_by counts"),
         ({"end_spread_s": [NAN, NAN]}, "a word has a spread when"),
         ({"start_spread_s": [-0.1, NAN]}, "not negative"),
+        ({"moved_s": [-0.1, NAN]}, "not negative"),
+        ({"moved_s": [0.0, 0.0]}, "moved_s is NaN"),
+        ({"moved_s": [0.0]}, "words differ in length"),
         ({"confidence": [1.1, NAN, 0.8]}, "from 0 to 1"),
         ({"agrees": [1, 1, 0]}, "booleans"),
     ],
@@ -77,6 +80,7 @@ def test_two_values_that_differ_in_a_time_or_a_word_are_told_apart() -> None:
     for name, value in {
         "text": ("Good", "food", "day."),
         "start_spread_s": numpy.array([0.5, NAN]),
+        "moved_s": numpy.array([0.5, NAN]),
         "span": (held.span[0], held.span[0], None),
         "confidence": numpy.array([0.9, NAN, NAN]),
     }.items():

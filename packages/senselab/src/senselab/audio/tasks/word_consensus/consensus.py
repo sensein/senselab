@@ -58,12 +58,13 @@ class WordConsensus:
     how far these times lie apart. It also has what each recognizer read there, and when. No word is left out for a low
     agreement: choose the words, or a recognizer whose times to use, from `agreement`.
 
-    A word starts at the median of the recognizers' starts and ends at the median of their ends. Where these run
-    against the order of the words, neighbors share one median. A word nobody timed has no time.
+    A word starts at the median of the recognizers' starts and ends at the median of their ends. Where these run against
+    the order of the words, neighbors share one median, and `moved_s` of `agreement` says how far each was moved. A word
+    nobody timed has no time.
 
-    Words are compared without case and punctuation, and `[...]` and `<...>` markers are left out. Fillers and repeated
-    words count. In scripts written without spaces, such as Chinese, Japanese and Thai, each letter is a word. When a
-    recognizer's word is several here, such as `ice-cream`, each has the time of the whole.
+    Words are compared without case and punctuation. Fillers, repeated words and what stands in brackets count. In
+    scripts written without spaces, such as Chinese, Japanese and Thai, each letter is a word. When a recognizer's word
+    is several here, such as `ice-cream`, each has the time of the whole.
 
     A transcript without words counts as a recognizer that heard nothing. An `Absent` one is named in `absent_source`
     and does not count; with every one absent, or one whose cause is the environment's, both outputs are that absence.
@@ -151,6 +152,14 @@ def _spread_s(times: Sequence[int]) -> float:
     return (max(times) - min(times)) / NS_PER_S if len(times) > 1 else numpy.nan
 
 
+def _moved_s(times: Sequence[tuple[int, int]], span: Span | None) -> float:
+    """Return how far the start or end of `span`, whichever is farther, lies from the median of `times`."""
+    if span is None:
+        return numpy.nan
+    starts, ends = zip(*times, strict=True)
+    return max(abs(span.start_ns - _median(starts)), abs(span.end_ns - _median(ends))) / NS_PER_S
+
+
 def _segments(texts: Sequence[str], glued: Sequence[bool], spans: Sequence[Span | None]) -> tuple[TranscriptNode, ...]:
     """Return the words as one segment over those with a time, none for no words."""
     if not texts:
@@ -201,7 +210,7 @@ def consensus(
         time_step_ns=max(steps, default=None),
         language=_language(present),
     )
-    return transcript, _agreement(transcripts, rows, times)
+    return transcript, _agreement(transcripts, rows, times, spans)
 
 
 def _glued(read: Sequence[Sequence[_Reading]], columns: Sequence[Sequence[int]], texts: Sequence[str]) -> bool:
@@ -218,6 +227,7 @@ def _agreement(
     transcripts: Sequence[Transcript | Absent],
     rows: Sequence[tuple[int, int, _Reading, bool]],
     times: Sequence[Sequence[tuple[int, int]]],
+    spans: Sequence[Span | None],
 ) -> WordAgreement:
     absent = [(i, t.cause) for i, t in enumerate(transcripts) if isinstance(t, Absent)]
     word, recognizer = (numpy.array([row[k] for row in rows], dtype=numpy.int64) for k in (0, 1))
@@ -233,6 +243,7 @@ def _agreement(
         timed_by=numpy.array([len(held) for held in times], dtype=numpy.int64),
         start_spread_s=numpy.array([_spread_s([start for start, _ in held]) for held in times]),
         end_spread_s=numpy.array([_spread_s([end for _, end in held]) for held in times]),
+        moved_s=numpy.array([_moved_s(held, span) for held, span in zip(times, spans, strict=True)]),
         word=word,
         recognizer=recognizer,
         text=tuple(r.text for r in readings),

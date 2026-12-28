@@ -220,6 +220,7 @@ types:
       timed_by: exact
       start_spread_s: {close: value}
       end_spread_s: {close: value}
+      moved_s: {close: value}
       word: exact
       recognizer: exact
       text*: exact

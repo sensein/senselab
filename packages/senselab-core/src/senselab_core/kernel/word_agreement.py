@@ -26,10 +26,10 @@ def _fractions(v: object) -> numpy.ndarray:
     return a
 
 
-def _spreads(v: object) -> numpy.ndarray:
-    a = require_finite(as_numeric_array(v, 1), "a spread column", nan_is_missing=True)
+def _distances(v: object) -> numpy.ndarray:
+    a = require_finite(as_numeric_array(v, 1), "a column of distances", nan_is_missing=True)
     if numpy.any(a < 0):
-        raise ValueError("a spread is not negative")
+        raise ValueError("a distance is not negative")
     return a
 
 
@@ -45,10 +45,10 @@ FractionArray = Annotated[
     BeforeValidator(_fractions),
     ArrayForm(("number",), 1, None, "One fraction per row, from 0 to 1; a NaN is a missing one."),
 ]
-SpreadArray = Annotated[
+DistanceArray = Annotated[
     numpy.ndarray,
-    BeforeValidator(_spreads),
-    ArrayForm(("number",), 1, "s", "One spread per word; a NaN where fewer than two recognizers timed it."),
+    BeforeValidator(_distances),
+    ArrayForm(("number",), 1, "s", "One distance in time per word; a NaN is a missing one."),
 ]
 FlagArray = Annotated[
     numpy.ndarray, BeforeValidator(_flags), ArrayForm(("boolean",), 1, None, "One true or false per row.")
@@ -65,6 +65,8 @@ class WordAgreement(Formatted):
     One row per word of the transcript, in order: `agreement` is the share of those compared that read this word,
     `read_by` how many read any word at its place and `timed_by` how many of them gave it a time. `start_spread_s` and
     `end_spread_s` are the latest less the earliest start and end among these, NaN under two.
+    `moved_s` is how far the word's time in the transcript lies from the median of these times, at its start or its end,
+    whichever is farther: 0 unless the times run against the order of the words, and NaN for a word without a time.
 
     One row per word and recognizer that read any word there, in that order: `word` is the word's row, `text` and `span`
     the recognizer's own (None: it gave no time), `confidence` its own (NaN: none), and `agrees` whether it read the
@@ -79,8 +81,9 @@ class WordAgreement(Formatted):
     agreement: FractionArray
     read_by: PlaceArray
     timed_by: PlaceArray
-    start_spread_s: SpreadArray
-    end_spread_s: SpreadArray
+    start_spread_s: DistanceArray
+    end_spread_s: DistanceArray
+    moved_s: DistanceArray
     word: PlaceArray
     recognizer: PlaceArray
     text: tuple[NonEmptyStr, ...]
@@ -107,7 +110,8 @@ class WordAgreement(Formatted):
     @model_validator(mode="after")
     def _check_rows(self) -> "WordAgreement":
         words, rows = len(self.agreement), len(self.word)
-        if {len(c) for c in (self.read_by, self.timed_by, self.start_spread_s, self.end_spread_s)} != {words}:
+        columns = (self.read_by, self.timed_by, self.start_spread_s, self.end_spread_s, self.moved_s)
+        if {len(c) for c in columns} != {words}:
             raise ValueError("the columns of the words differ in length")
         if {len(c) for c in (self.recognizer, self.text, self.agrees, self.confidence, self.span)} != {rows}:
             raise ValueError("the columns of the readings differ in length")
@@ -131,4 +135,6 @@ class WordAgreement(Formatted):
         for spread in (self.start_spread_s, self.end_spread_s):
             if not numpy.array_equal(numpy.isnan(spread), self.timed_by < 2):  # noqa: PLR2004 - two times make a spread
                 raise ValueError("a word has a spread when two or more recognizers timed it, and else a NaN")
+        if not numpy.array_equal(numpy.isnan(self.moved_s), self.timed_by == 0):
+            raise ValueError("moved_s is NaN for the words that no recognizer timed, and for no other")
         return self

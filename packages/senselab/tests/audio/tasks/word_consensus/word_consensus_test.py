@@ -23,6 +23,7 @@ pytestmark = pytest.mark.logic
 CLOCK = "clock"
 SECOND = 1_000_000_000
 EXTENT_S = 100
+NAN = float("nan")
 GOLDEN = json.loads((Path(__file__).parent / "data" / "word_consensus_1x.json").read_text("utf-8"))
 Row = tuple[str, float | None, float | None]
 
@@ -123,6 +124,23 @@ def test_another_word_at_the_place_of_one_that_two_added_is_a_reading_of_it() ->
     assert agreement.agrees.tolist() == [True] * 4 + [False, True, True] + [True] * 4
 
 
+@pytest.mark.parametrize("make", [said, paced])
+@given(texts=st.lists(st.text() | st.text("[]<> ab-'½"), min_size=1, max_size=3))
+def test_every_word_of_every_recognizer_is_a_reading(make: Any, texts: list[str]) -> None:  # noqa: ANN401 - a maker
+    """Whatever a recognizer wrote, each letter and digit of it is in its readings, in order."""
+    _, agreement = compared(*map(make, texts))
+    for i, text in enumerate(texts):
+        mine = [t for t, who in zip(agreement.text, agreement.recognizer, strict=True) if who == i]
+        assert [c for t in mine for c in t if c.isalnum()] == [c for c in text if c.isalnum()]
+
+
+@pytest.mark.parametrize("make", [said, paced])
+def test_words_in_brackets_are_words(make: Any) -> None:  # noqa: ANN401 - a maker
+    """A name in brackets, or between two signs, is read like any other: a rule may drop it, the tool does not."""
+    assert compared(make("ask [John Smith] now"))[1].text == ("ask", "[John", "Smith]", "now")
+    assert compared(make("x < y said John Smith > ok"))[1].agreement.tolist() == [1] * 6
+
+
 def test_repeated_syllables_and_fillers_keep_their_vote() -> None:
     """A run of one syllable, a repeated word and a filler count like any other word, however often they come."""
     text = "um pa pa pa pa papapapapapapapapapapapapa uh"
@@ -139,6 +157,12 @@ def test_of_a_repeated_word_the_one_nearest_in_time_is_matched() -> None:
         assert [len(row) for row in table(agreement)] == [2 if k == i else 1 for k in range(3)]
 
 
+def test_a_word_without_a_time_does_not_pull_the_others() -> None:
+    """The timed `no` is matched with the `no` said at that time, though its recognizer read another without one."""
+    _, agreement = compared(of([("no", 1, 1), ("no", 5, 5), ("no", 20, 20)]), of([("no", 5, 5), ("no", None, None)]))
+    assert [len(row) for row in table(agreement)] == [1, 2, 2]
+
+
 def test_a_recognizer_that_heard_nothing_counts() -> None:
     """Silence is an answer: it lowers the agreement on every word, and changes no word."""
     transcript, agreement = compared(paced("yes please"), paced("yes please"), of([]), said(""))
@@ -146,7 +170,7 @@ def test_a_recognizer_that_heard_nothing_counts() -> None:
     assert agreement.compared == 4 and agreement.agreement.tolist() == [0.5, 0.5]
 
 
-@pytest.mark.parametrize("silent", [[of([])], [said(""), of([])], [said("[door slams]"), said(" ... ")]])
+@pytest.mark.parametrize("silent", [[of([])], [said(""), of([])], [said("[...]"), said(" ... ")]])
 def test_no_speech_is_an_empty_transcript(silent: list[Transcript]) -> None:
     """With no word from any recognizer there is no segment and no row, and it is not an error."""
     transcript, agreement = compared(*silent)
@@ -212,6 +236,22 @@ def test_times_that_contradict_the_order_of_the_words_are_put_in_order() -> None
     transcript, agreement = compared(of([("a", 5, 6), ("b", 1, 2), ("c", 8, 9)]))
     assert [w.span for w in words_of(transcript)] == [_span(3, 4), _span(3, 4), _span(8, 9)]
     assert agreement.span[:2] == (_span(5, 6), _span(1, 2))
+
+
+def test_how_far_a_time_was_moved_is_told() -> None:
+    """Two speakers at once, one written after the other: their words are moved, and `moved_s` says how far."""
+    rows = [(f"{who}{i}", i, i + 0.5) for who in "ab" for i in range(3)]
+    transcript, agreement = compared(of(rows), of(rows))
+    starts = [w.span.start_ns / SECOND for w in words_of(transcript) if w.span is not None]
+    assert starts == [0, 1, 1, 1, 1, 2]
+    assert agreement.moved_s.tolist() == [0, 0, 1, 1, 0, 0]
+    assert set(agreement.start_spread_s.tolist()) == {0.0}
+
+
+def test_a_median_a_width_and_a_missing_time_are_not_moves() -> None:
+    """A word at the median of its times, or read over `point_width_s`, was not moved; one without a time has none."""
+    _, agreement = compared(of([("a", 1, 1), ("b", None, None)]), of([("a", 3, 3)]), point_width_s=1.0)
+    assert agreement.moved_s.tolist() == [0, pytest.approx(NAN, nan_ok=True)]
 
 
 def test_an_instant_stays_one_unless_a_width_is_asked_for() -> None:
@@ -331,6 +371,18 @@ def test_every_reading_is_kept_once_in_order_and_times_are_in_order(drawn: list[
     assert [s.start_ns for s in spans] == sorted(s.start_ns for s in spans)
     assert [s.end_ns for s in spans] == sorted(s.end_ns for s in spans)
     assert all(0 <= s.start_ns <= s.end_ns <= EXTENT_S * SECOND for s in spans)
+
+
+@pytest.mark.parametrize("order", itertools.permutations(range(3)))
+def test_equally_good_alignments_are_chosen_without_regard_to_the_order_of_the_list(order: tuple[int, ...]) -> None:
+    """`b` can stand with the one `b` or beside the other `a`; which it is does not depend on who is listed first."""
+    texts = ("a", "a b", "b c")
+
+    def read(places: Sequence[int]) -> list[dict[int, str]]:
+        found = table(compared(*(said(texts[i]) for i in places))[1])
+        return [{places[who]: text for who, text in row.items()} for row in found]
+
+    assert read(order) == read(range(3))
 
 
 def _fewest(first: str, second: str) -> int:

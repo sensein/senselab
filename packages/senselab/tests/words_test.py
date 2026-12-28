@@ -18,6 +18,7 @@ pytestmark = pytest.mark.logic
         ("don't don’t", ["don't", "don't"]),
         ("'quoted' dogs' ", ["quoted", "dogs"]),
         ("[laughter] so <unk> yes [door slams]", ["so", "yes"]),
+        ("1½ x² Ⅳ", ["1½", "x²", "ⅳ"]),
         ("— ... ?", []),
         ("Straße STRASSE", ["strasse", "strasse"]),
         ("caf\u00e9 cafe\u0301", ["caf\u00e9", "caf\u00e9"]),
@@ -34,6 +35,17 @@ pytestmark = pytest.mark.logic
 def test_words_of_a_text(text: str, keys: list[str]) -> None:
     """Case, punctuation, width and markers do not tell words apart, and vowel signs do not cut one."""
     assert tokens(text) == keys
+
+
+def test_a_number_that_is_no_digit_does_not_run_into_one() -> None:
+    """One and a half is not eleven halves, nor ten squared 102."""
+    assert len({*tokens("1½"), *tokens("11⁄2"), *tokens("10²"), *tokens("102")}) == 5
+
+
+@given(st.text() | st.text("[]<> ab-'½"))
+def test_pieces_hold_every_letter_and_digit(text: str) -> None:
+    """Nothing that is written is lost, whatever brackets stand around it."""
+    assert [c for p in pieces(text) for c in p.text if c.isalnum()] == [c for c in text if c.isalnum()]
 
 
 def test_a_piece_keeps_how_it_was_written() -> None:
@@ -62,8 +74,8 @@ def test_characters_that_came_alone_are_joined_without_spaces() -> None:
 @given(st.lists(st.text()))
 def test_any_text_divides_and_a_space_ends_a_word(texts: list[str]) -> None:
     """No text raises, no word is empty or holds a space, and texts apart by a space divide as each does alone."""
-    each = [piece for text in texts for piece in pieces(text.replace("[", "").replace("<", ""))]
-    assert [p.key for p in each] == tokens(" ".join(t.replace("[", "").replace("<", "") for t in texts))
+    each = [piece for text in texts for piece in pieces(text)]
+    assert [p.key for p in each] == [p.key for p in pieces(" ".join(texts))]
     assert all(p.key and p.text and not p.text[0].isspace() and not p.text[-1].isspace() for p in each)
 
 

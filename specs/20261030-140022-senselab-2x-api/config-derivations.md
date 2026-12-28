@@ -793,7 +793,13 @@ The task holds both transcripts whole, so its memory grows about linearly with t
 
 Hesitations, removed from both transcripts, since one recogniser writes them and another leaves them out inconsistently. The list is a choice of 1.x, not fitted.
 
-Texts are divided into words by `senselab.words`, which `audio.word_consensus` uses too. Version 2 of the task divides three kinds of text otherwise than 1.x, whose rule kept only what Python's `\w` and the straight apostrophe match: a letter of a script written without spaces is a word of its own (1.x took a Chinese sentence for one word), a vowel sign or other mark stays in its word (1.x cut Hindi words at them), and a curly apostrophe is an apostrophe.
+Texts are divided into words by `senselab.words`, which `audio.word_consensus` uses too. Version 1 of the task had the rule of 1.x: lowercase, and cut at whatever Python's `\w` and the straight apostrophe do not match. Version 2 differs in these, found by comparing both rules on every assigned character between two letters and on the cases named here:
+
+- Division. A letter or digit of a script written without spaces is a word of its own (a Chinese sentence was one word). A vowel sign or other mark stays in its word (Hindi words were cut at them, and an accent written as a character of its own was dropped). A curly apostrophe is an apostrophe (it cut the word). A soft hyphen or another invisible format character is left out (it cut the word). `snake_case` is two words (it was one), and `_` alone is none.
+- Apostrophes at the edge of a word are left out: `'quoted'` is `quoted`, and `goin'` and `dogs'` lose theirs. One that stands alone is no word (it was one).
+- Spelling. Case is folded, not only lowered: `ß` is `ss`, and a final `ς` is `σ`. Letters and digits that Unicode calls compatible are the same: ligatures (`ﬁ` is `fi`), full and half width, the Arabic letter forms, mathematical letters, and raised or lowered letters (`5º` is `5o`). An accented letter is the same whether written as one character or two.
+
+A number that is no digit, such as `½`, `²`, `①` or `Ⅳ`, stays itself, as in version 1. Unicode's compatible form would make `1½` eleven halves and `10²` 102.
 
 ### low_confidence_threshold
 
@@ -3804,7 +3810,7 @@ similarities within and between known people in that space, a centered space bei
 
 ### The time of a word
 
-The median of the recognizers' times, which with three or more leaves out one that is far off, and the middle of two. It is a convention and says nothing of who is right; every recognizer's own time is in `agreement`. Where medians run backward, neighbors are joined and take the median of all their times, starting from single words, until none decreases (the pool-adjacent-violators algorithm with medians, as in 1.x).
+The median of the recognizers' times, which with three or more leaves out one that is far off, and the middle of two. It is a convention and says nothing of who is right; every recognizer's own time is in `agreement`. Where medians run backward, neighbors are joined and take the median of all their times, starting from single words, until none decreases (the pool-adjacent-violators algorithm with medians, as in 1.x). With two speakers at once, written one after the other, this moves words far while the recognizers agree on them: of 30 words of one speaker and 30 of the other, both from 0 to 30 s, half move, by up to 14.5 s. `moved_s` tells it.
 
 ## packages/senselab/src/senselab/audio/tasks/word_consensus/alignment.py
 
@@ -3821,7 +3827,7 @@ Differences from 1.x's `align_sources`, each on purpose:
 - A word without a time has none; 1.x gave it a time of no length between its neighbors. A time of 0 to 0 is one.
 - The spreads are missing, not 0, where fewer than two gave a time.
 - The agreement of a single transcript is 1; 1.x gave none.
-- `ice-cream` is two words, a letter of an unspaced script is a word, and a marker such as `[UM]` is left out. 1.x's list of bracketed sounds belongs to triage.
+- `ice-cream` is two words, and a letter of an unspaced script is a word. What stands in brackets is read like any other word: a name can stand there, and nothing in the text tells it from `[UM]`. 1.x's list of bracketed sounds belongs to triage. `metrics.asr_agreement` does leave `[...]` and `<...>` out, as in 1.x.
 - No recognizer is chosen for its times (`arbitrate_time`, `word_arbitration.py`): that is a rule of a pipeline, and `span` of the agreement has what it needs.
 
 ## packages/senselab/tests/audio/tasks/word_consensus/word_consensus_test.py

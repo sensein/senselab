@@ -83,11 +83,13 @@ ABOUT: dict[str, About] = {
             "agreement": Output(
                 measures="Per word of `transcript`: the share of the recognizers that read it (`agreement`), how many "
                 "read any word at that place (`read_by`) and how many of them timed it (`timed_by`), and how far "
-                "their starts and ends lie apart. Then per word and recognizer what it read there: `text`, `span`, "
+                "their starts and ends lie apart, and how far the word was moved from their median to keep the words "
+                "in order (`moved_s`). Then per word and recognizer what it read there: `text`, `span`, "
                 "`confidence`, and whether it is the word of `transcript` (`agrees`).",
                 units="`agreement` is a fraction, from 0 to 1, of the recognizers whose transcript was not absent, "
                 "one that heard nothing included. `start_spread_s` and `end_spread_s` are in s, the latest less the "
-                "earliest, NaN where fewer than two gave a time. `span` is in integer nanoseconds.",
+                "earliest, NaN where fewer than two gave a time. `moved_s` is in s, 0 for a word that was not "
+                "moved and NaN for one without a time. `span` is in integer nanoseconds.",
                 resolution="One row per word, the same rows as the words of `transcript`, and one per word and "
                 "recognizer: `word` is the row of the word and `recognizer` the place, from 0, of the transcript in "
                 "your list.",
@@ -102,6 +104,11 @@ ABOUT: dict[str, About] = {
             "for you.",
             "All transcripts must be of one recording, as made by `audio.speech_to_text` from the same file. "
             "Recognizers that tidy speech lower the agreement on fillers and repetitions that were said.",
+            "Where people speak at once and the recognizers write one after the other, the times run against the order "
+            "of the words. They are then put in order, which can move a word by many seconds though all agree on it: "
+            "`moved_s` says how far. The recognizers' own times are in `span`.",
+            "What a recognizer writes in brackets, such as `[laughter]` or `<unk>`, is a word like any other, since a "
+            "name can stand there too.",
             "A number written `20` and `twenty`, or two spellings of a word, are different words.",
             "In scripts written without spaces each letter is a word, with the time of the recognizer's word it is "
             "part of. So are the parts of a compound such as `ice-cream`. A compound in one word, such as `cowshed`, "

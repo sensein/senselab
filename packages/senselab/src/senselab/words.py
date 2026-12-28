@@ -1,10 +1,11 @@
 """How the text of a transcript divides into words that are compared with another's, in any language."""
 
+import itertools
 import re
 import unicodedata
 from collections.abc import Iterator, Sequence
 from functools import cache
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
@@ -44,20 +45,27 @@ class Piece(NamedTuple):
     glued: bool
 
 
+def _is_sign(character: str) -> bool:
+    """Return whether `character` is a number but no digit, such as `½`, `²` or `Ⅳ`."""
+    return character.isnumeric() and not character.isdecimal()
+
+
+def _folded(text: str, form: Literal["NFC", "NFKC"]) -> str:
+    return unicodedata.normalize(form, unicodedata.normalize(form, text).casefold())
+
+
 @cache
 def _key(word: str) -> str:
     bare = "".join("'" if _kind(c) == "A" else c for c in word if _kind(c) != "F")
-    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", bare).casefold())
+    return "".join(_folded("".join(run), "NFC" if sign else "NFKC") for sign, run in itertools.groupby(bare, _is_sign))
 
 
 def pieces(text: str) -> list[Piece]:
     """Return the words of `text`.
 
-    `[...]` and `<...>` markers go with their contents. Punctuation separates words, but not an apostrophe inside one.
-    Of a script written without spaces (`UNSPACED`) each letter is a word, with its marks. The key has no case, width
-    or punctuation; numbers and spellings stay as written.
+    Punctuation separates words, but not an apostrophe inside one. Of a script written without spaces (`UNSPACED`) each
+    letter is a word, with its marks. The key has no case, width or punctuation; numbers and spellings stay as written.
     """
-    text = _MARKER.sub(lambda marker: " " * len(marker[0]), text)
     kinds = _kinds(text)
     return [
         Piece(_key(text[slice(*m.span("key"))]), text[slice(*m.span())], kinds[m.end() : m.end() + 1] not in ("", "S"))
@@ -66,8 +74,8 @@ def pieces(text: str) -> list[Piece]:
 
 
 def tokens(text: str, fillers: frozenset[str] = frozenset()) -> list[str]:
-    """Return the key of each word of `text` (`pieces`), without `fillers`."""
-    return [piece.key for piece in pieces(text) if piece.key not in fillers]
+    """Return the key of each word of `text` (`pieces`), without `fillers` and `[...]` and `<...>` markers."""
+    return [piece.key for piece in pieces(_MARKER.sub(" ", text)) if piece.key not in fillers]
 
 
 def joined(texts: Sequence[str], glued: Sequence[bool]) -> str:
