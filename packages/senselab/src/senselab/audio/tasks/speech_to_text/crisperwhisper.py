@@ -17,13 +17,14 @@ import shutil
 import tempfile
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.precision import check_module, check_precision
 from senselab_worker.units import NS_PER_S
 
@@ -39,6 +40,9 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     CHUNK_LENGTH_S,
     MAX_SOURCE_POSITIONS,
     MIN_INPUT_NS,
+    POSITIONS,
+    cut_off_message,
+    cut_off_note,
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model, mono_samples
@@ -50,6 +54,7 @@ Engine = Literal["ct2", "transformers"]
 ENGINES: tuple[Engine, ...] = get_args(Engine)
 DEFAULT_ENGINE: Engine = "transformers"
 MAX_NEW_TOKENS = 256
+MOST_NEW_TOKENS = POSITIONS - 9  # invariant: the prompt of a first window has 9 tokens; later ones have more
 EXPECTED_RATE = 16_000
 LONGFORM_STRATEGY = "continuation"
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
@@ -60,7 +65,10 @@ many scored windows reused the decode's encoder pass."""
 
 @dataclass(frozen=True)
 class Decoded:
-    """One decode: `words` as `(text, start_s, end_s)`, a confidence per word (or none), and the mean confidence."""
+    """One decode: `words` as `(text, start_s, end_s)`, a confidence per word (or none), and the mean confidence.
+
+    `cut_off` holds the windows that lost their end at the token limit: the span in ns, or none when it is not known.
+    """
 
     words: list[tuple[str, float, float]]
     confidences: list[float | None]
@@ -70,6 +78,7 @@ class Decoded:
     decode_s: float = 0.0
     confidence_s: float = 0.0
     encode_reused: int = 0
+    cut_off: tuple[tuple[int, int] | None, ...] = ()
 
 
 def snapshot_time_step_ns(snapshot: Path) -> int:
@@ -127,7 +136,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
     One whose language could not be told is decoded in the likeliest. `params` holds the task's `language` and
-    `timestamps` and `backend_params` (`engine`, `max_new_tokens`, `confidence`,
+    `timestamps` and `backend_params` (`engine`, `max_new_tokens`, `accept_cut_off`, `confidence`,
     `min_language_probability`).
 
     Raises:
@@ -149,6 +158,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             found = engine.detect(samples, tuning["min_language_probability"]) if language is None else None
             decode_in = language if found is None else found.likeliest
             decoded = engine.transcribe(samples, decode_in, tuning["max_new_tokens"], tuning["confidence"])
+            if decoded.cut_off and not tuning["accept_cut_off"]:
+                raise ContentFault(cut_off_message(tuning["max_new_tokens"], MOST_NEW_TOKENS))
             duration_ns = round(samples.size / EXPECTED_RATE * NS_PER_S)
             spoken = language if found is None else found.language
             outputs: dict[str, Any] = {
@@ -163,20 +174,21 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     "engine_build_s": engine_build_s,
                     "encode_reused": decoded.encode_reused,
                 }
-            notes = {} if found is None else {"notes": [found.note("crisperwhisper")]}
-            results.append({"outputs": outputs, **notes})
+            notes = [] if found is None else [found.note("crisperwhisper")]
+            notes += [cut_off_note("crisperwhisper", decoded.cut_off)] if tuning["accept_cut_off"] else []
+            results.append({"outputs": outputs, **({"notes": notes} if notes else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results
 
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
-    known = ["confidence", "engine", "max_new_tokens", "min_language_probability"]
+    known = ["accept_cut_off", "confidence", "engine", "max_new_tokens", "min_language_probability"]
     unknown = sorted(set(given) - set(known))
     if unknown:
         raise ValueError(f"unknown backend params {unknown}; known: {known}")
     defaults = {"engine": DEFAULT_ENGINE, "max_new_tokens": MAX_NEW_TOKENS, "confidence": True}
-    tuning = defaults | {"min_language_probability": None} | dict(given)
+    tuning = defaults | {"accept_cut_off": False, "min_language_probability": None} | dict(given)
     if tuning["engine"] not in ENGINES:
         raise ValueError(f"engine is one of {list(ENGINES)}, got {tuning['engine']!r}")
     return tuning
@@ -283,10 +295,9 @@ class Library:
 
         Raises:
             ValueError: the model does not know `language`; the library would decode without one.
+            InfrastructureFault: as `_cut_off`.
         """
-        import soundfile  # noqa: PLC0415 - loads in the engine only
-
-        from senselab.audio.tasks.speech_to_text.token_confidence import (  # noqa: PLC0415 - as above
+        from senselab.audio.tasks.speech_to_text.token_confidence import (  # noqa: PLC0415 - loads in the engine only
             logprob_block,
             merge_confidence_blocks,
             word_confidences,
@@ -320,25 +331,18 @@ class Library:
             if logits_of_decode:
                 capture = stack.enter_context(capture_decodes(engine.model))
             windows = stack.enter_context(capture_windows(engine, score_now))
-            wav = Path(scratch) / "audio.wav"
-            soundfile.write(str(wav), samples, EXPECTED_RATE, subtype="FLOAT")
-            result = self.model.transcribe(
-                str(wav),
-                language=language,
-                word_timestamps=True,
-                longform_strategy=LONGFORM_STRATEGY,
-                max_new_tokens=max_new_tokens,
-            )
+            result = self._decode(samples, language, max_new_tokens, Path(scratch) / "audio.wav")
         decode_s = time.perf_counter() - started - capture.scoring_s
         scoring = time.perf_counter()
 
         def decode(token: int) -> str:
             return str(engine.tokenizer.decode([token]))
 
-        captured = len(windows)
         chunks = getattr(result, "chunks", None) or []
+        cut_off = _cut_off([w.ids for w in windows], engine.eot_id, max_new_tokens, chunks, samples.size)
         kept = [len(chunk.text.split()) for chunk in chunks]
-        if len(windows) > 1 or kept:
+        captured = len(windows)
+        if captured > 1 or kept:
             windows = surviving_windows(windows, kept, decode, special) if len(kept) == len(windows) else []
         scored_windows = [w for w in windows if w.ids]
         blocks: list[dict[str, Any]] = []
@@ -351,8 +355,7 @@ class Library:
             blocks = [logprob_block(w.ids, w.token_logprob or [], special) for w in scored_windows]
             encode_reused = sum(w.reused for w in scored_windows)
         words = [(str(w.word or w.text), float(w.start), float(w.end)) for w in getattr(result, "words", None) or []]
-        confidences: list[float | None] = [None] * len(words)
-        mean = None
+        confidences, mean = cast("list[float | None]", [None] * len(words)), None
         if blocks:
             merged = merge_confidence_blocks(blocks)
             scored = [
@@ -372,7 +375,42 @@ class Library:
             decode_s,
             time.perf_counter() - scoring + capture.scoring_s if confidence else 0.0,
             encode_reused if blocks else 0,
+            cut_off,
         )
+
+    def _decode(self, samples: numpy.ndarray, language: str, max_new_tokens: int, wav: Path) -> Any:  # noqa: ANN401
+        """Return the library's result for `samples`, which it reads from the file `wav` this writes."""
+        import soundfile  # noqa: PLC0415 - loads in the engine only
+
+        soundfile.write(str(wav), samples, EXPECTED_RATE, subtype="FLOAT")
+        return self.model.transcribe(
+            str(wav),
+            language=language,
+            word_timestamps=True,
+            longform_strategy=LONGFORM_STRATEGY,
+            max_new_tokens=max_new_tokens,
+        )
+
+
+def _cut_off(
+    windows: Sequence[Sequence[int]], end: int | None, limit: int, chunks: Sequence[Any], size: int
+) -> tuple[tuple[int, int] | None, ...]:
+    """Return the windows of `limit` ids and no `end` among them: the text between them and the next one is lost.
+
+    The library does not go on from there: the next window starts at a fixed time. A window is its span in ns, read
+    from its chunk of `chunks`, or all `size` samples when it is the only one; none when the chunks are not the windows.
+
+    Raises:
+        InfrastructureFault: no window was recorded, so whether one was cut off is not known.
+    """
+    if not windows:
+        raise InfrastructureFault("no window was recorded: whether the transcript is complete is not known")
+    lost = [i for i, ids in enumerate(windows) if len(ids) >= limit and end not in ids]
+    if len(windows) == 1:
+        return tuple((0, round(size / EXPECTED_RATE * NS_PER_S)) for _ in lost)
+    if len(chunks) != len(windows):
+        return (None,) * len(lost)
+    return tuple((round(chunks[i].start_sec * NS_PER_S), round(chunks[i].end_sec * NS_PER_S)) for i in lost)
 
 
 def _check_known(engine: Any, language: str) -> None:  # noqa: ANN401 - an engine of the library

@@ -1,6 +1,7 @@
 """The `crisperwhisper` backend of `audio.speech_to_text`: engines, model, faults and the isolated worker's imports."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -88,6 +89,30 @@ def test_engine_param_selects_the_engine_that_decodes() -> None:
     params = {"language": "de", "timestamps": "none", "backend_params": {"engine": "ct2", "max_new_tokens": 9}}
     cw.handle(state, [_item("a", _tone())], params)
     assert log == ["ct2:de:9:True"]
+
+
+@pytest.mark.logic
+def test_a_transcript_that_lost_its_end_is_a_fault_unless_the_caller_accepts_it() -> None:
+    """The fault names the limit and the way out; accepted, the transcript has a note of the windows cut off."""
+
+    class Cut(cw.StubModel):
+        def transcribe(
+            self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool
+        ) -> cw.Decoded:
+            whole = super().transcribe(samples, language, max_new_tokens, confidence)
+            return replace(whole, cut_off=((0, 5), None))
+
+    state = cw.State(None, "cpu", None, {e: Cut() for e in cw.ENGINES})
+    [refused] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    assert isinstance(refused["error"], ContentFault)
+    assert str(refused["error"]) == (
+        "the transcript was cut off at 256 tokens; raise max_new_tokens (at most 439), shorten the audio, "
+        "or in a call of your own set accept_cut_off to take it as it is"
+    )
+    [taken] = cw.handle(state, [_item("a", _tone())], {**PARAMS, "backend_params": {"accept_cut_off": True}})
+    assert taken["outputs"]["transcript"]["segments"]
+    found = {"counts": {"cut_off_windows": 2}, "spans_ns": {"cut_off_windows": [[0, 5]]}}
+    assert taken["notes"][-1] == {"backend": "crisperwhisper", **found}
 
 
 @pytest.mark.logic

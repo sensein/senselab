@@ -8,9 +8,10 @@ are scored, so importing this module loads no framework.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import math
 import re
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ __all__ = [
     "drop_encoder_attentions",
     "generate_with_logits",
     "logprob_block",
+    "loses_the_end",
     "merge_confidence_blocks",
     "token_confidence_from_logits",
     "special_token_ids",
@@ -201,9 +203,32 @@ def logprob_block(
 
 
 class Blocks(list[dict[str, Any]]):
-    """The blocks captured over one `capture_token_confidence`, in call order; `missed` counts the calls with none."""
+    """The blocks captured over one `capture_token_confidence`, in call order; `missed` counts the calls with none.
+
+    `cut_off` says of each generated sequence, in call order, whether a decode of it lost its end at the token limit
+    (`loses_the_end`); it is recorded for a sequence that has no block too.
+    """
 
     missed: int = 0
+
+    def __init__(self, blocks: Iterable[dict[str, Any]] = ()) -> None:
+        super().__init__(blocks)
+        self.cut_off: list[bool] = []
+
+
+def loses_the_end(tokens: Sequence[int], ends: set[Any], first_timestamp: Optional[int] = None) -> bool:
+    """Return whether a Whisper decode of one window stopped at the token limit and nothing decodes the rest.
+
+    A decode that has one of `ends` stopped by itself. One without is complete only when Whisper goes on after it:
+    in a decode with timestamps (tokens from `first_timestamp`), it decodes again from the last pair of adjacent
+    timestamps. With no such pair, or with a single timestamp last, it takes the window as done.
+    """
+    if not ends.isdisjoint(tokens):
+        return False
+    if first_timestamp is None:
+        return True
+    timed = [token >= first_timestamp for token in tokens]
+    return timed[-2:] == [False, True] or not any(a and b for a, b in itertools.pairwise(timed))
 
 
 @contextlib.contextmanager
@@ -236,7 +261,10 @@ def capture_token_confidence(
             special_token_ids=special_token_ids,
         )
 
+    config = getattr(getattr(pipe, "model", None), "generation_config", None)
+
     def _record(args: tuple[Any, ...], kwargs: dict[str, Any], result: Any) -> None:  # noqa: ANN401 - a ModelOutput
+        captured.cut_off.extend(_cut_off(result, config))
         blocks = _harvest(result, _score)
         captured.missed += not blocks
         captured.extend(blocks)
@@ -312,6 +340,24 @@ def _harvest(result: Any, score: Callable[[Any, Any], list[dict[str, Any]]]) -> 
         if blocks:
             merged.append(merge_confidence_blocks(blocks))
     return merged
+
+
+def _cut_off(result: Any, config: Any) -> list[bool]:  # noqa: ANN401 - a ModelOutput and a GenerationConfig
+    """Return, per row of a generate output, whether a decode of it lost its end at the token limit.
+
+    A Whisper output with timestamps has `segments`, each with the `result` of the decode it was cut from.
+    The first id of a decode is the start token, which some models share with the end token, so it is not read.
+    """
+    end = getattr(config, "eos_token_id", None)
+    ends = set(end) if isinstance(end, (list, tuple)) else {end}
+    segments = _get(result, "segments")
+    if segments is None:
+        return [loses_the_end(row[1:], ends) for row in _get(result, "sequences").tolist()]
+    first_timestamp = config.no_timestamps_token_id + 1
+    return [
+        any(loses_the_end(segment["result"]["sequences"].tolist()[1:], ends, first_timestamp) for segment in item)
+        for item in segments
+    ]
 
 
 def _sequences_of(result: Any) -> Any:  # noqa: ANN401 - a ModelOutput

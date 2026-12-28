@@ -9,6 +9,16 @@ from senselab_core.runtime.config import load_yaml
 SETTINGS_FILE = "audio/data/speech_to_text.yaml"
 SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), "speech_to_text.yaml")
 
+AcceptCutOff = Annotated[
+    bool,
+    Field(
+        description=(
+            "Whether to return a transcript that lost text at `max_new_tokens`, which is refused otherwise. The run "
+            "records how many windows were cut off, and where. Do not mask private speech from such a transcript."
+        ),
+    ),
+]
+
 LanguageProbability = Annotated[
     float,
     Field(

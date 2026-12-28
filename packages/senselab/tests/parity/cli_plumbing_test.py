@@ -309,7 +309,8 @@ def test_cli_items_records_the_task_default_model(tmp_path: Path) -> None:
     assert document["model"] == {"id": default.id, "revision": default.revision}
     assert document["params"] == {"language": None, "timestamps": "word"}
     assert document["backend_params"] == {
-        "max_new_tokens": 128,
+        "max_new_tokens": 444,
+        "accept_cut_off": False,
         "chunk_length_s": 30,
         "batch_size": None,
         "min_language_probability": 0.8,
