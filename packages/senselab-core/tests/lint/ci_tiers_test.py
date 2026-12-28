@@ -446,7 +446,7 @@ def unlocked_installs(workflow: str) -> list[tuple[str, str]]:
     return found
 
 
-RESOLVES = {("2x-build.yaml", "build")}
+RESOLVES = {("2x-build.yaml", "installed")}
 """The job that installs the built wheels as a user does, with the dependencies their metadata resolves to that day."""
 
 
