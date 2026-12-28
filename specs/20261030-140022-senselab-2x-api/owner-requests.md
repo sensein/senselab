@@ -208,3 +208,6 @@ be a future enhancement. the voice dataset is bids-like."
   around pydra's?"; the dataset adapter "is a good senselab component for now"; a pipeline that is a tool "should also be
   callable". On doing it after the first release: "if we release it fixes our api, not a good thing to change after
   release". So the public API of pipelines is settled, and this change made, before 2.0.0a1 (#1117, #1124).
+- On identity in that layer (2026-12-28): "senselab can continue to inject checksum identity as it does now - pydra's new
+  checksumming mode allows for various possibilities. senselab already has a notion of versioning a task in it". So
+  `CallIdentity` stays the keyed input of every tool, with the task's declared version.
