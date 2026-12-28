@@ -22,6 +22,7 @@ from senselab_core.kernel.results import Embedded
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
+from senselab.absences import absence_of_all
 from senselab.signal.tasks import series
 from senselab.signal.tasks.embedding_checks import rows_of
 
@@ -381,11 +382,7 @@ def load(init: dict[str, Any]) -> None:
 
 def _work(inputs: Mapping[str, Any], params: GroupEmbeddingsParams) -> dict[str, Any]:
     embeddings = [series.series_of(e) for e in inputs["embeddings"]]
-    absent = [e for e in embeddings if isinstance(e, Absent)]
-    passing = [e for e in absent if e.cause_class == "environment"]
-    if passing or (absent and len(absent) == len(embeddings)):
-        return {"groups": (passing or absent)[0]}
-    return {"groups": group(embeddings, params)}
+    return {"groups": absence_of_all(embeddings) or group(embeddings, params)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
