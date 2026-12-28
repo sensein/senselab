@@ -178,24 +178,24 @@ class LocalizeEvents:
 
     The item is one clip (a `Video`, or a `Video` with a span) and its source recording's audio (`multimodal.demux` of
     the source), of which the clip's span is taken as `signal.crop` takes it; an `Absent` audio (a video without sound)
-    sends the video alone. Audio is mono at the model's rate (`signal.channels`, `signal.resample`). Frames are taken
-    at `fps` by their own times, its instants counted from the item's first frame. An instant no frame falls in, as in
-    a gap, is sent the frame on screen then, so frames and audio keep one clock; how many and where (`held_frames`),
-    where a frame may be one too late by the rounding of its time (`late_frames`) or because the one before it reads
-    just too early (`passed_over`), and the time of the first frame from the item's start (`first_frame_gap`), is in
-    the result's provenance. No frame is sent for the time before the first one, and no sound either when that is more
-    than one period of `fps`. The last frame stays on screen to a clip's end, and no instant at or after the end is
-    sent; a whole video, and a clip at a constant rate, ends with its last frame. The reply is constrained to the
-    labels and validated;
-    `segments` are the intervals of the other labels, `points` the instants of `point_labels`, both in ns from the
-    item's start, at a time step that is the coarser of the model's temporal grid at `fps` and `reply_resolution_s`. A
-    clip the model refuses as too long is halved at the instant nearest its middle, down to `min_window_s`, and the
-    halves' items are put together as they are, so an event across the split is one item in each; a clip still refused
-    is `Absent` (`too-long`). The counts of what validation dropped or repaired are in the result's provenance. The
-    `localize_events` pipeline windows and crops a long video and joins the clips' segments and points. The clip enters
-    the key by its span on its source's clock as well as by its frames (`span_keyed`), as the audio it is sent is the
-    span's. The audio is cut by that span from the source's zero, so it must be the clip's source's: that is the
-    caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
+    sends the video alone. Audio is mono at the model's rate (`signal.channels`, `signal.resample`). Frames are taken at
+    `fps` by their own times, its instants counted from the item's first frame. An instant no frame falls in, as in a
+    gap, is sent the frame on screen then, so frames and audio keep one clock; how many and where (`held_frames`), where
+    a frame may be one too late by the rounding of its time (`late_frames`) or because the one before it reads just too
+    early (`passed_over`), the time of the first frame from the item's start (`first_frame_gap`), and how many frames
+    the model's processor enlarges, being smaller in area than its limit for video (`upscaled_frames`), are in the
+    result's provenance. No frame is sent for the time before the first one, and no sound either when that is more than
+    one period of `fps`. The last frame stays on screen to a clip's end, and no instant at or after the end is sent; a
+    whole video, and a clip at a constant rate, ends with its last frame. The reply is constrained to the labels and
+    validated; `segments` are the intervals of the other labels, `points` the instants of `point_labels`, both in ns
+    from the item's start, at a time step that is the coarser of the model's temporal grid at `fps` and
+    `reply_resolution_s`. A clip the model refuses as too long is halved at the instant nearest its middle, down to
+    `min_window_s`, and the halves' items are put together as they are, so an event across the split is one item in
+    each; a clip still refused is `Absent` (`too-long`). The counts of what validation dropped or repaired are in the
+    result's provenance. The `localize_events` pipeline windows and crops a long video and joins the clips' segments and
+    points. The clip enters the key by its span on its source's clock as well as by its frames (`span_keyed`), as the
+    audio it is sent is the span's. The audio is cut by that span from the source's zero, so it must be the clip's
+    source's: that is the caller's wiring (the pipeline demuxes the record's own video), not a clock the runtime checks.
 
     With the default model about one event in three is found within a second of its start; many are missed and some
     answers are made up. A result does not show it. The task's page has the measured limits, and when to reduce a video

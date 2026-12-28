@@ -10,6 +10,7 @@ the pinned model in `init["model"]` (or `"stub": True` for the stub engine and t
 starts at the first request, with the request's engine settings. `vllm`, `transformers` and `av` load there.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
@@ -49,9 +50,12 @@ the note's spans of this name run from each instant to its frame."""
 FIRST_FRAME_GAP = "first_frame_gap"
 """The count that is 1 when the item's first frame is after its start; the note's span of this name runs from the
 item's start to its first frame."""
+UPSCALED_FRAMES = "upscaled_frames"
+"""The count of the frames sent whose area is below the processor's limit for video, so it enlarges them."""
 BACKEND = "vllm"
 STUB_TEMPORAL_PATCH = 2
 STUB_AUDIO_RATE = 16_000
+STUB_MIN_VIDEO_PX = 128
 STUB_MAX_FRAMES = 8
 """The stub engine refuses a window holding more frames than this, as the real one refuses one too long."""
 OUTPUTS = ("segments", "points")
@@ -91,6 +95,17 @@ def check_frame_size(frames: numpy.ndarray) -> None:
         )
 
 
+def min_video_px(processor: Any) -> int:  # noqa: ANN401 - a processor
+    """Return the area in pixels to which `processor` enlarges a smaller frame of a video.
+
+    It is the size a call merges from the processor's defaults; `video_processor.size` holds the limit of an image.
+    """
+    merged = processor._merge_kwargs(
+        processor.valid_processor_kwargs, tokenizer_init_kwargs=processor.tokenizer.init_kwargs
+    )
+    return int(merged["videos_kwargs"]["size"]["shortest_edge"])
+
+
 def engine_request(processor: Any, window: Window, audio_rate: int) -> dict[str, Any]:  # noqa: ANN401 - a processor
     """Return the engine's request of `window`: the chat prompt, the frames and the audio, and the processor's kwargs.
 
@@ -118,6 +133,7 @@ class StubEngine:
 
     temporal_patch = STUB_TEMPORAL_PATCH
     audio_rate = STUB_AUDIO_RATE
+    min_video_px = STUB_MIN_VIDEO_PX
 
     def answer(self, window: Window) -> str:
         """Return the reply to `window`.
@@ -146,6 +162,7 @@ class Engine(OfflineEngine):
         config = AutoConfig.from_pretrained(str(model["id"]), revision=str(model["identity"]))
         self.temporal_patch = int(config.thinker_config.vision_config.temporal_patch_size)
         self.audio_rate = int(self.processor.feature_extractor.sampling_rate)
+        self.min_video_px = min_video_px(self.processor)
 
     def answer(self, window: Window) -> str:
         """Return the engine's reply to `window`.
@@ -290,6 +307,8 @@ class _Item:
             self.counts["refused"] += 1
             split = int(later[numpy.abs(later - (start_ns + half)).argmin()])
             return self.ask(start_ns, split) + self.ask(split, end_ns)
+        if math.prod(window.frames.shape[1:3]) < self.engine.min_video_px:
+            self.counts[UPSCALED_FRAMES] += len(window.frames)
         rows, counts = parse(
             text,
             [name for name, _ in labels],
@@ -377,7 +396,9 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         line = state.frames.timeline(video)
         fps = _fps(line, params["fps"])
         shown = fill(line, fps)
-        counts = dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT, FIRST_FRAME_GAP), 0) | shown.counts
+        counts = (
+            dict.fromkeys((*COUNT_KEYS, AUDIO_FILLED, AUDIO_ABSENT, FIRST_FRAME_GAP, UPSCALED_FRAMES), 0) | shown.counts
+        )
         counted[str(item["id"])], where[str(item["id"])] = counts, shown.spans_ns
         audio, counts[AUDIO_FILLED] = clip_audio(
             item["inputs"]["audio"], engine.audio_rate, line, float(params["audio_tolerance_s"])

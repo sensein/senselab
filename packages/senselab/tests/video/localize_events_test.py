@@ -61,6 +61,7 @@ COUNTS = (
     worker.LATE_FRAMES,
     worker.PASSED_OVER,
     worker.FIRST_FRAME_GAP,
+    worker.UPSCALED_FRAMES,
 )
 
 
@@ -836,7 +837,13 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
         return SimpleNamespace(llm_engine=SimpleNamespace(model_config=settled, engine_core=core))
 
     vision = SimpleNamespace(vision_config=SimpleNamespace(temporal_patch_size=2))
-    loaded = SimpleNamespace(feature_extractor=SimpleNamespace(sampling_rate=16000), thinker_config=vision)
+    loaded = SimpleNamespace(
+        feature_extractor=SimpleNamespace(sampling_rate=16000),
+        thinker_config=vision,
+        valid_processor_kwargs=None,
+        tokenizer=SimpleNamespace(init_kwargs={}),
+        _merge_kwargs=lambda *_, **__: {"videos_kwargs": {"size": {"shortest_edge": 131072}}},
+    )
     auto = SimpleNamespace(from_pretrained=lambda name, revision: loaded)  # noqa: ARG005
     monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(AutoProcessor=auto, AutoConfig=auto))
     monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(LLM=start))
@@ -902,6 +909,15 @@ def test_a_frame_smaller_than_the_processor_reads_unscaled_is_refused(side: int,
             worker.check_frame_size(frames)
     else:
         worker.check_frame_size(frames)
+
+
+@logic
+@pytest.mark.parametrize(("height", "counted"), [(7, True), (8, False)], ids=["just-below", "at"])
+def test_frames_below_the_processors_video_limit_are_counted(height: int, counted: bool) -> None:
+    """Frames of 16 by `height` px are counted when below the stub's video limit, not when exactly at it."""
+    video = synth_video(scratch_directory() / f"upscaled-{height}.avi", frames=10, side=16, height=height)
+    [result] = _run([_item(video, _audio(0.4))], fps="5")
+    assert result["notes"][0]["counts"][worker.UPSCALED_FRAMES] == (2 if counted else 0)
 
 
 @logic
