@@ -242,6 +242,7 @@ class ConfiguredTask:
     _given: dict[str, Any]
     _model: ModelRef | None
     _params: TaskParams
+    _step_name: str | None
 
     def __init__(
         self,
@@ -311,6 +312,10 @@ class ConfiguredTask:
         merged = {**self._given, **{k: v for k, v in changes.items() if v is not UNSET}}
         return type(self)(self._model, **merged, backend_params=self._backend_params)
 
+    def __call__(self, **inputs: Any) -> Any:  # noqa: ANN401 - the generated classes give real signatures
+        """Run this task on `inputs` by keyword, or add it as a step when a pipeline is being written."""
+        return self._run(inputs)
+
     def named(self, name: str) -> "ConfiguredTask":
         """Return this task with its step named `name` when called inside a pipeline."""
         copy = object.__new__(type(self))
@@ -319,7 +324,7 @@ class ConfiguredTask:
         object.__setattr__(copy, "_step_name", name)
         return copy
 
-    def _run(self, inputs: Mapping[str, Any]) -> Any:
+    def _run(self, inputs: Mapping[str, Any]) -> Any:  # noqa: ANN401 - steps inside a pipeline, a `Result` outside
         """Run this task on `inputs`, or add it as a step when a pipeline is being written."""
         from senselab_core.runtime.execution.pipelines import BUILD, add  # noqa: PLC0415
 

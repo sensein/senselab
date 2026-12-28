@@ -4,13 +4,13 @@ import inspect
 import typing
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
 from senselab_core.kernel._base import closest
 from senselab_core.kernel.declare import kernel_types, list_item
 from senselab_core.vendor.pydra.utils.typing import TypeParser
 
-SCALARS = {"bool": bool, "str": str, "json": Any}
+SCALARS = {"bool": bool, "str": str, "json": Any, "sha256": str}
 """The declared port types that are not kernel types."""
 
 
@@ -59,12 +59,14 @@ class StepValue:
         """Hold the lazy value of `port` of step `step`."""
         self._lazy, self._step, self._port = lazy, step, port
 
+    __hash__ = object.__hash__
+
     @property
     def lazy(self) -> Any:  # noqa: ANN401 - a pydra lazy value
         """The lazy value of the step's output."""
         return self._lazy
 
-    def _refused(self) -> Any:  # noqa: ANN401
+    def _refused(self) -> NoReturn:
         raise StepValueError(
             f"a step's output ({self._step}.{self._port}) has no value while a pipeline is written; "
             "use route(...) to choose on it, or each(...) to run a tool on each item of it"

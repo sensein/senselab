@@ -15,6 +15,7 @@ from senselab_core.runtime.execution import nodes
 from senselab_core.runtime.execution.executor import WorkerSpec
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.nodes import NodeInputs, NodeOutputs, port_input
+from senselab_core.runtime.execution.pipelines.types import PortParser, port_type
 from senselab_core.runtime.execution.providers import WORKER
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import Call, call_identity_of, declared_slices, request_components, slice_identities
@@ -23,8 +24,6 @@ from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.vendor.pydra.compose import python
 from senselab_core.vendor.pydra.engine.resident import ProvidedBy
 from senselab_core.vendor.pydra.utils.typing import is_lazy
-
-from senselab_core.runtime.execution.pipelines.types import PortParser, port_type
 
 
 def _checked(declared: str, label: str) -> Callable[[object], object]:

@@ -1,23 +1,25 @@
 """Function pipelines: `@sl.pipeline`, and a pipeline called on values like a tool."""
 
-import inspect
+import inspect  # noqa: I001
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
+
+from senselab_worker.faults import FaultClass
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import split
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.runtime.call import Result, packaged
 from senselab_core.runtime.datasets import from_mapping
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.fragments import node_call, placement_of_record
 from senselab_core.runtime.execution.outputs import read_port
 from senselab_core.runtime.execution.pipelines import BUILD, Pipeline as CorePipeline
 from senselab_core.runtime.execution.pipelines.types import StepValueError
-from senselab_core.runtime.execution.results import FaultRecord, NotRun, Output, ResultSet
+from senselab_core.runtime.execution.results import NotRun, Output, ResultSet
 from senselab_core.runtime.planner import Plan, plan as plan_runtime
-from senselab_worker.faults import FaultClass
 
 from senselab._api.call import ApiError
 from senselab._api.facade import Session
@@ -26,7 +28,11 @@ from senselab._api.facade import Session
 def _api(error: Exception) -> ApiError:
     """Return the `ApiError` for a pipeline error raised while its function is written."""
     if isinstance(error, StepValueError):
-        return ApiError("step_value", str(error), "use route(...) to choose on a step's output, or each(...) to run a tool on each item of it")
+        return ApiError(
+            "step_value",
+            str(error),
+            "use route(...) to choose on a step's output, or each(...) to run a tool on each item of it",
+        )
     if isinstance(error, PipelineError):
         return ApiError("invalid_pipeline", str(error), "see the message for the line to correct")
     return ApiError("invalid_pipeline", str(error), "see the message for the line to correct")
@@ -60,7 +66,7 @@ class Pipeline:
         """Each setting with its value: the one given, else the function's default."""
         return self._core.defaults
 
-    def set(self, **settings: Any) -> "Pipeline":
+    def set(self, **settings: Any) -> "Pipeline":  # noqa: ANN401 - settings by keyword
         """Return this pipeline with `settings` changed.
 
         Raises:
@@ -78,8 +84,8 @@ class Pipeline:
         except TypeError as error:
             raise ApiError(
                 "wrong_inputs",
-                f"{self.name}({error})",
-                f"give the inputs {sorted(self._core.inputs)}; settings are keyword-only, by keyword or `set`",
+                f"{self.name}({error}); give the inputs {sorted(self._core.inputs)}",
+                "give exactly the inputs; settings are keyword-only, by keyword or `set`",
             ) from None
         held = bound.arguments
         params = inspect.signature(self._function).parameters
@@ -130,12 +136,16 @@ def _failed(planned: Plan, results: ResultSet, given: FaultRecord | NotRun) -> A
     """Return the error of a failed single call, with the failing step's name before it."""
     step = "pipeline"
     if results.run is not None:
-        failed = [e for e in results.run.events() if e.kind == "failed" and e.job is not None]
+        failed = [e.job for e in results.run.events() if e.kind == "failed" and e.job is not None]
         if failed:
-            step = failed[-1].job.node.rsplit("__", 1)[-1]
+            step = failed[-1].node.rsplit("__", 1)[-1]
     if isinstance(given, NotRun):
-        return ApiError("not_run", f"{step}: the call was {given.kind}", "see the message for the step that did not run")
-    return ApiError(f"{given.fault}_fault", f"{step}: {given.type} ({given.fault}): {given.message}", _FAULT_FIX[given.fault_class])
+        return ApiError(
+            "not_run", f"{step}: the call was {given.kind}", "see the message for the step that did not run"
+        )
+    return ApiError(
+        f"{given.fault}_fault", f"{step}: {given.type} ({given.fault}): {given.message}", _FAULT_FIX[given.fault_class]
+    )
 
 
 def _single_result(planned: Plan, results: ResultSet) -> Result:
@@ -166,9 +176,7 @@ def _single_result(planned: Plan, results: ResultSet) -> Result:
     if found is None:
         raise ApiError("missing_output", "the result of the pipeline is not in the store", "run the pipeline again")
     node = split(planned.graph.outputs[name])[0]
-    placement = placement_of_record(
-        placed_placement(planned, node), node_call(planned, node, registry), registry
-    )
+    placement = placement_of_record(placed_placement(planned, node), node_call(planned, node, registry), registry)
     events = [e for e in run.events() if e.entry == entry and e.kind in ("finished", "cache_hit")]
     return Result(
         outputs=outputs,

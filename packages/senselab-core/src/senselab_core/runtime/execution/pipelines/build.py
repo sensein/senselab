@@ -7,11 +7,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from senselab_core.kernel.declare import TaskSpec, kernel_types, list_item
+from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.graph import OTHERWISE, PATH_SEPARATOR
 from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
 from senselab_core.runtime.execution import compiler, nodes
-from senselab_core.runtime.execution.compiler import GATHERED, GROUPED, MERGED, NODE, graph_node
+from senselab_core.runtime.execution.compiler import GATHERED, GROUPED, NODE, graph_node
 from senselab_core.runtime.execution.nodes import (
     ELEMENTS,
     PORT,
@@ -21,13 +21,6 @@ from senselab_core.runtime.execution.nodes import (
     NodeInputs,
     port_input,
 )
-from senselab_core.runtime.planner import Plan
-from senselab_core.vendor.pydra.compose.select import select
-from senselab_core.vendor.pydra.engine.lazy import LazyField, LazyOutField
-from senselab_core.vendor.pydra.engine.workflow import Workflow
-from senselab_core.vendor.pydra.utils.resources import ComputeResources
-from senselab_core.vendor.pydra.utils.typing import TypeParser, is_lazy
-
 from senselab_core.runtime.execution.pipelines.tools import tool_class
 from senselab_core.runtime.execution.pipelines.types import (
     Marked,
@@ -38,6 +31,12 @@ from senselab_core.runtime.execution.pipelines.types import (
     port_type,
     unwrap,
 )
+from senselab_core.runtime.planner import Plan
+from senselab_core.vendor.pydra.compose.select import select
+from senselab_core.vendor.pydra.engine.lazy import LazyField, LazyOutField
+from senselab_core.vendor.pydra.engine.workflow import Workflow
+from senselab_core.vendor.pydra.utils.resources import ComputeResources
+from senselab_core.vendor.pydra.utils.typing import TypeParser, is_lazy
 
 BUILD: contextvars.ContextVar["_Build | None"] = contextvars.ContextVar("senselab_pipeline_build", default=None)
 """The pipeline under construction, or None when no pipeline is being written."""
@@ -172,9 +171,11 @@ def add(tool: Composable, *, id: str | None = None, **inputs: Any) -> Outputs:  
         kind = port_type(declared)
         if port in spec.like:
             source = spec.like[port]
-            held = TypeParser.strip_splits(cast(Any, wired.get(source, values.get(port_input(source))))._type)[0]
-            held = typing.get_args(held)[0] if typing.get_origin(held) is list else held
-            kind = list[held] if list_item(declared) else held  # type: ignore[valid-type]
+            held_value = wired.get(source, values.get(port_input(source)))
+            if is_lazy(held_value):
+                held = TypeParser.strip_splits(cast(Any, held_value)._type)[0]
+                held = typing.get_args(held)[0] if typing.get_origin(held) is list else held
+                kind = list[held] if list_item(declared) else held  # type: ignore[valid-type]
         ports[port] = getattr(lzout, f"{PORT}{port}")
         ports[port]._type = state.nest_output_type(kind) if state else kind
     return Outputs(path, ports)
@@ -254,8 +255,7 @@ def author_outputs(given: Any, name: str) -> dict[str, Any]:  # noqa: ANN401
 
     if not isinstance(given, dict):
         raise PipelineError(
-            f"{name} must return a mapping of outputs, such as {{'voice': voice.spans}}, got "
-            f"{type(given).__name__}"
+            f"{name} must return a mapping of outputs, such as {{'voice': voice.spans}}, got {type(given).__name__}"
         )
     taken = {f.name for f in dataclasses.fields(Result)} | {"checksum", "lineage"}
     for output in sorted(given):

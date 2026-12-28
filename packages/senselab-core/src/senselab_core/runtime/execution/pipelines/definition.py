@@ -1,6 +1,6 @@
 """A function pipeline: its definition, construction into a pydra workflow, and the graph read off it."""
 
-import functools
+import functools  # noqa: I001
 import inspect
 import typing
 import warnings
@@ -10,7 +10,6 @@ from typing import Any
 
 from senselab_core.kernel.declare import list_item
 from senselab_core.kernel.graph import (
-    GRAPH_INPUT,
     OTHERWISE,
     PATH_SEPARATOR,
     Edge,
@@ -24,18 +23,19 @@ from senselab_core.kernel.graph import (
     task_node,
 )
 from senselab_core.kernel.pipeline import CASE_THEN, PipelineError
-from senselab_core.runtime.execution import compiler, nodes
-from senselab_core.runtime.execution.compiler import GATHERED, MERGED, NODE, graph_node
+from senselab_core.runtime.execution import nodes
+from senselab_core.runtime.execution.compiler import GATHERED, MERGED, graph_node
 from senselab_core.runtime.execution.executor import GraphScope
 from senselab_core.runtime.execution.nodes import (
     ELEMENTS,
+    GRAPH_INPUT,
     PORT,
     PORT_INPUT,
     RECORDS,
     RECORD_FIELD,
 )
-from senselab_core.runtime.execution.pipelines.build import BUILD, _Build, _named, author_outputs
-from senselab_core.runtime.execution.pipelines.types import Outputs, Recordings, port_name, port_type, unwrap
+from senselab_core.runtime.execution.pipelines.build import BUILD, _Build, author_outputs
+from senselab_core.runtime.execution.pipelines.types import Outputs, Recordings, port_name, port_type
 from senselab_core.runtime.planner import Plan
 from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.utils.typing import TypeParser
