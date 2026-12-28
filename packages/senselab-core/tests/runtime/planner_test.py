@@ -611,22 +611,29 @@ def test_a_calls_backend_params_reach_its_placement_and_decide_it() -> None:
 
 
 @pytest.mark.logic
-def test_a_step_on_the_cpu_for_want_of_device_memory_warns(caplog: pytest.LogCaptureFixture) -> None:
-    """A card too small for the need places the step on the CPU, and planning warns with both figures in GB."""
+def test_calls_in_a_loop_say_a_cpu_fallback_once(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A step on the CPU for want of card memory is said with both figures, once per process and card."""
+    monkeypatch.setattr("senselab_core.runtime.placement._SAID", set())
+    smaller = dataclasses.replace(GPU, gpus=tuple(dataclasses.replace(g, memory_bytes=2**34) for g in GPU.gpus))
     with caplog.at_level(logging.WARNING, logger="senselab"):
-        placed = _plan(_call(BIG), _records("x"), hardware=GPU)
-    assert (placed.placement.nodes[CALL_NODE].device, placed.placement.nodes[CALL_NODE].resource_class) == (
-        "cpu",
-        "cpu",
-    )
-    [said] = [r.getMessage() for r in caplog.records if "too little device memory" in r.getMessage()]
+        for hardware in (GPU, GPU, GPU, smaller):
+            placed = _plan(_call(BIG), _records("x"), hardware=hardware)
+            assert placed.placement.nodes[CALL_NODE].device == "cpu"
+    said = [r.getMessage() for r in caplog.records if "too little device memory" in r.getMessage()]
+    assert len(said) == 2
     for field in ("'planner_test.big'", "'big'", "137.4 GB", "68.7 GB", "may be very slow"):
-        assert field in said, field
+        assert field in said[0], field
+    assert "17.2 GB" in said[1]
 
 
 @pytest.mark.logic
-def test_two_steps_on_the_cpu_for_want_of_device_memory_warn_once(caplog: pytest.LogCaptureFixture) -> None:
+def test_two_steps_on_the_cpu_for_want_of_device_memory_warn_once(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Two steps passed over for memory give one warning naming each once, not one per step."""
+    monkeypatch.setattr("senselab_core.runtime.placement._SAID", set())
     graph = Graph.model_validate(
         {
             "inputs": {"text": "list[json]"},

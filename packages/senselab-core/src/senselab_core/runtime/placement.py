@@ -31,6 +31,9 @@ from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice
 
 logger = logging.getLogger("senselab")
 
+_SAID: set[tuple[str, str, int, int]] = set()
+"""The CPU fallbacks this process has warned of: task, backend, memory needed and the card's."""
+
 HOUR_S: Final = 3600.0  # invariant: seconds in one hour
 
 
@@ -128,7 +131,7 @@ def place_nodes(
 
     A `slurm` substrate places onto the cluster's classes, so `hardware` is not consulted; a `local` one places onto
     the classes this host has. A node with no entry for its placed backend takes that backend's defaults. A node
-    placed on the CPU for want of device memory (`cpu_fallback`) is warned of once, after all nodes are placed.
+    placed on the CPU for want of device memory (`cpu_fallback`) is warned of after all nodes are placed.
 
     Raises:
         BackendParamsMismatch: an entry names a backend the task does not declare, or the placed backend rejects it.
@@ -178,16 +181,18 @@ def place_nodes(
 
 
 def _warn_cpu_fallbacks(fallbacks: Sequence[tuple[str, BackendSpec, int, int]]) -> None:
-    """Log one warning naming each CPU fallback for device memory, if any."""
-    if not fallbacks:
+    """Log one warning of the CPU fallbacks for device memory not yet said in this process: a loop makes many calls."""
+    new = [f for f in fallbacks if (f[1].task, f[1].name, f[2], f[3]) not in _SAID]
+    if not new:
         return
+    _SAID.update((backend.task, backend.name, need, card) for _, backend, need, card in new)
     listed = "; ".join(
         f"node {node!r} (task {backend.task!r}, backend {backend.name!r}): needs {need / 1e9:.1f} GB, "
         f"the graphics card has {card / 1e9:.1f} GB"
-        for node, backend, need, card in fallbacks
+        for node, backend, need, card in new
     )
     logger.warning(
-        "steps run on the CPU, which may be very slow, because the graphics card has too little device memory: %s",
+        "steps will run on the CPU, which may be very slow, because the graphics card has too little device memory: %s",
         listed,
     )
 
