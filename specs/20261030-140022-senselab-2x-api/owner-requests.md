@@ -183,3 +183,5 @@ be a future enhancement. the voice dataset is bids-like."
   pipelines as appropriate". So a tool measures and returns what it found, with the model's scores; choosing (which
   face, which person, what is good enough) is a step of a pipeline. Following a person and then taking features of
   that person is the way for video, not one face picked in each frame.
+  Added the same day: "pipelines don't need to interpret, but certain pipelines can have rules". So a pipeline may simply
+  return what its tools measured; one that chooses or judges does it by rules it states.
