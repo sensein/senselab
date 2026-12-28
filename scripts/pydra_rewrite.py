@@ -95,6 +95,7 @@ _ROOT_LOGGER = (
     "engine/context.py",
     "engine/job.py",
     "engine/lease.py",
+    "engine/links.py",
     "engine/portable/adopt.py",
     "engine/portable/entry.py",
     "engine/portable/migrate.py",
