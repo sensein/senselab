@@ -23,7 +23,7 @@ jobs:
     steps:
     - uses: actions/checkout@v5
       with:
-        fetch-depth: 0   # hatch-vcs derives the package versions from tags
+        fetch-depth: 0   # hatch_version.py derives the package versions from tags
     - name: Check the 2.x packages
       run: bash .github/scripts/check-2x-packages.sh
     - name: Install uv

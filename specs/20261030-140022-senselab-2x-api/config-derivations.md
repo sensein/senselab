@@ -221,6 +221,21 @@ stop_test.hang_s 5: the real seconds after which a wait nobody ends fails in the
 The root `[tool.ruff.lint]` limits, which `packages/ruff.toml` extends. A site over one carries a `noqa` with its reason;
 a script that needs a split carries a per-file ignore naming its register entry.
 
+### tool.hatch.version
+
+`hatch_version.py` gives the version (issue #770). Only `v2.*` tags are read, because the nearest tag of this history is 1.x's
+`1.4.0-alpha.14`, which no other pattern of digits keeps out. A tag is `v` and the PEP 440 version as written, which
+replaces H-R43's grammar (no `v`, or `X.Y.Z-alpha.N`).
+
+setuptools-scm's `guess-next-dev` refuses to go on from a tag such as `v2.0.0.dev1` ("choosing custom numbers for the
+`.devX` distance is not supported"), so every build, `uv sync` included, would fail from the commit after it. Its other
+schemes give `2.0.1.devN`, above `2.0.0a1`, or an invalid version. Between `2.0.0.dev1` and `2.0.0a1` PEP 440 has
+`2.0.0.devM` and `2.0.0a0.devN`; the first would collide with a later dev tag, so a commit after a dev tag is
+`2.0.0a0.devN`. It then also sorts above `2.0.0.dev2`: test builds are installed by file or exact version, never by range.
+
+Without a `v2.*` tag, or without git, the version is `2.0.0.dev0`: above 1.x, below `2.0.0.dev1`, and the same for every
+commit, since PEP 440 has no room for a count below `2.0.0.dev1` but another release number.
+
 ### tool.ruff.lint.mccabe
 
 max-complexity 10: McCabe's own recommended ceiling (McCabe 1976, IEEE Trans. Software Eng. SE-2(4), 308-320, doi:10.1109/TSE.1976.233837) and

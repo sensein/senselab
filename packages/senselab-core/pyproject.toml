@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling==1.33.0", "hatch-vcs==0.5.0", "setuptools-scm==10.3.4", "vcs-versioning==2.6.0", "packaging==26.3"]
+requires = ["hatchling==1.33.0", "setuptools-scm==10.3.4", "vcs-versioning==2.6.0", "packaging==26.3"]
 build-backend = "hatchling.build"
 
 [project]
@@ -31,13 +31,9 @@ test = [
 ]
 
 [tool.hatch.version]
-source = "vcs"
-
-[tool.hatch.version.raw-options]
-root = "../.."
-version_scheme = "guess-next-dev"
-local_scheme = "no-local-version"
-git_describe_command = "git describe --dirty --tags --long --match '[0-9]*.[0-9]*.[0-9]*'"
+source = "code"
+path = "../../hatch_version.py"
+expression = "read()"
 
 [tool.hatch.build]
 artifacts = ["/src/**/data/**"]

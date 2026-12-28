@@ -19,6 +19,7 @@ WORKSPACE_FILES = (
     ".gitignore",
     "pyproject.toml",
     "hatch_build_pins.py",
+    "hatch_version.py",
     "README.md",
     "LICENSE.md",
     "SECURITY.md",
@@ -26,7 +27,7 @@ WORKSPACE_FILES = (
     "packages/senselab-core/hatch_pin_loader.py",
     "packages/senselab-worker/pyproject.toml",
 )
-WORKSPACE_TREES = ("packages/senselab-core/src", "packages/senselab-worker/src")
+WORKSPACE_TREES = ("packages/senselab-core/src", "packages/senselab-worker/src", "packages/senselab/src")
 _GIT_ENV = {
     "GIT_CONFIG_GLOBAL": os.devnull,
     "GIT_CONFIG_SYSTEM": os.devnull,

@@ -446,12 +446,16 @@ def unlocked_installs(workflow: str) -> list[tuple[str, str]]:
     return found
 
 
+RESOLVES = {("2x-build.yaml", "build")}
+"""The job that installs the built wheels as a user does, with the dependencies their metadata resolves to that day."""
+
+
 @pytest.mark.logic
 def test_every_2x_job_installs_from_the_lock() -> None:
-    """No 2.x job resolves dependencies at install time: each installs from ``uv.lock`` or a hashed lock file."""
+    """No 2.x job but `RESOLVES` resolves dependencies at install time: each installs from a lock."""
     assert WORKFLOWS_2X
     found = {(path.name, job) for path in WORKFLOWS_2X for job, _command in unlocked_installs(path.read_text())}
-    assert found == set()
+    assert found == RESOLVES
 
 
 @pytest.mark.logic
