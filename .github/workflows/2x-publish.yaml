@@ -39,10 +39,11 @@ jobs:
         echo "changed=$changed" >> "$GITHUB_OUTPUT"
 
   # One job and one environment per distribution, because PyPI takes one pending publisher per environment. Each part is
-  # up before what needs it. A rerun skips the files that are up, and fails if one differs.
+  # up before what needs it. A rerun skips the files that are up, and fails if one differs. Each
+  # reads the switch, because a rerun may start at any of them.
   upload-worker:
     needs: [tests, build, code]
-    if: github.repository == 'sensein/senselab' && vars.PUBLISH_TEST_BUILDS == 'true' && needs.code.outputs.changed == 'true'
+    if: &allowed github.repository == 'sensein/senselab' && vars.PUBLISH_TEST_BUILDS == 'true' && needs.code.outputs.changed == 'true'
     timeout-minutes: 10
     runs-on: ubuntu-latest
     environment: pypi-senselab-worker
@@ -51,13 +52,12 @@ jobs:
     env:
       DISTRIBUTION: senselab_worker
     steps: &upload
-    - uses: actions/download-artifact@v6
+    - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53   # v6.0.0
       with:
-        pattern: senselab-dist-*   # the one artifact the build job of this run kept
+        artifact-ids: ${{ needs.build.outputs.artifact-id }}
         path: dist
-        merge-multiple: true
     - name: Install uv
-      uses: astral-sh/setup-uv@v5
+      uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86   # v5.4.2
       with:
         version: 0.13.9
         enable-cache: false
@@ -65,7 +65,8 @@ jobs:
       run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/"$DISTRIBUTION"-*
 
   upload-core:
-    needs: upload-worker
+    needs: [build, code, upload-worker]
+    if: *allowed
     timeout-minutes: 10
     runs-on: ubuntu-latest
     environment: pypi-senselab-core
@@ -76,7 +77,8 @@ jobs:
     steps: *upload
 
   upload-senselab:
-    needs: upload-core
+    needs: [build, code, upload-core]
+    if: *allowed
     timeout-minutes: 10
     runs-on: ubuntu-latest
     environment: pypi-senselab

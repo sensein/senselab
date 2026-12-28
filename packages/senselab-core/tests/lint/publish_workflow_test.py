@@ -1,6 +1,7 @@
 """The workflow that uploads test builds: when it runs, what it uploads, and in which order."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -36,20 +37,20 @@ def test_only_a_push_to_the_phase_branch_starts_it_and_that_push_is_tested_once(
 
 
 @pytest.mark.logic
-def test_an_upload_waits_for_the_tests_the_build_and_the_switch(workflow: dict[str, Any]) -> None:
-    """The first upload needs every check of the commit and the variable; no condition overrides a failed need."""
+def test_every_upload_waits_for_the_tests_the_build_and_the_switch(workflow: dict[str, Any]) -> None:
+    """The first upload needs every check of the commit; each reads the switch, as a rerun may start at any of them."""
     jobs = workflow["jobs"]
-    first = jobs["upload-worker"]
-    assert set(first["needs"]) == {"tests", "build", "code"} == set(jobs) - set(UPLOADS)
-    assert first["if"].split(" && ") == [
-        "github.repository == 'sensein/senselab'",
-        "vars.PUBLISH_TEST_BUILDS == 'true'",
-        "needs.code.outputs.changed == 'true'",
-    ]
+    assert set(jobs["upload-worker"]["needs"]) == {"tests", "build", "code"} == set(jobs) - set(UPLOADS)
+    for name in UPLOADS:
+        assert jobs[name]["if"].split(" && ") == [
+            "github.repository == 'sensein/senselab'",
+            "vars.PUBLISH_TEST_BUILDS == 'true'",
+            "needs.code.outputs.changed == 'true'",
+        ]
     assert jobs["tests"]["uses"] == "./.github/workflows/2x-tests.yaml" and "with" not in jobs["tests"]
     assert jobs["build"]["uses"] == "./.github/workflows/2x-build.yaml"
     assert jobs["build"]["with"] == {"pypi": True}
-    assert not any("if" in jobs[name] or "continue-on-error" in jobs[name] for name in set(jobs) - {"upload-worker"})
+    assert not any("if" in jobs[name] or "continue-on-error" in jobs[name] for name in set(jobs) - set(UPLOADS))
 
 
 @pytest.mark.logic
@@ -57,7 +58,7 @@ def test_the_parts_go_up_before_senselab(workflow: dict[str, Any]) -> None:
     """Worker, core, senselab: each job needs the one before, so no senselab is up without its exact parts."""
     jobs, before = workflow["jobs"], "upload-worker"
     for name in list(UPLOADS)[1:]:
-        assert jobs[name]["needs"] == before
+        assert jobs[name]["needs"] == ["build", "code", before]
         before = name
     assert {name: jobs[name]["env"]["DISTRIBUTION"] for name in UPLOADS} == UPLOADS
 
@@ -73,24 +74,45 @@ def test_an_upload_job_sends_the_checked_files_and_can_do_nothing_else(workflow:
         assert job["environment"] == f"pypi-{distribution.replace('_', '-')}"
         download, _uv, upload = job["steps"]
         assert download["uses"].startswith("actions/download-artifact@")
-        assert download["with"] == {"pattern": "senselab-dist-*", "path": "dist", "merge-multiple": True}
+        assert download["with"] == {"artifact-ids": "${{ needs.build.outputs.artifact-id }}", "path": "dist"}
         assert upload["run"].endswith('dist/"$DISTRIBUTION"-*') and "--trusted-publishing always" in upload["run"]
         assert "--check-url https://pypi.org/simple/" in upload["run"]
 
 
 @pytest.mark.logic
-def test_the_build_job_hands_over_the_files_it_checked() -> None:
-    """`2x-build.yaml` numbers the build for PyPI only when called to, and keeps the files last."""
+def test_an_action_in_a_job_that_can_sign_in_to_pypi_is_a_commit() -> None:
+    """A tag can be moved to other code; no action of a 2.x job with ``id-token: write`` is named by one."""
+    named = [
+        step["uses"]
+        for path in WORKFLOWS.glob("2x-*.yaml")
+        for workflow in [_load(path.name)]
+        for job in workflow["jobs"].values()
+        if job.get("permissions", workflow.get("permissions", {})).get("id-token") == "write"
+        for step in job["steps"]
+        if "uses" in step
+    ]
+    assert named and all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40}", uses) for uses in named)
+
+
+@pytest.mark.logic
+def test_the_files_are_kept_before_any_dependency_runs_and_the_kept_copy_is_checked() -> None:
+    """The job that builds installs nothing; the next one gates, installs and runs the artifact, by its id."""
     workflow = _load("2x-build.yaml")
-    call, job = _triggers(workflow)["workflow_call"], workflow["jobs"]["build"]
+    call, jobs = _triggers(workflow)["workflow_call"], workflow["jobs"]
     assert call["inputs"] == {"pypi": {"type": "boolean", "default": False}}
-    runs = [step.get("run", "") for step in job["steps"]]
-    gate = next(i for i, run in enumerate(runs) if "release_gate.py" in run)
-    installed = next(i for i, run in enumerate(runs) if "check_installed.py" in run)
-    assert job["steps"][gate]["env"]["PYPI"] == "${{ inputs.pypi && '--pypi' || '' }}" and "$PYPI" in runs[gate]
-    assert gate < installed < len(runs) - 1
-    kept = job["steps"][-1]["with"]
-    assert kept["name"].startswith("senselab-dist-") and kept["path"] == "dist/"
+    assert call["outputs"] == {"artifact-id": {"value": "${{ jobs.build.outputs.artifact-id }}"}}
+    build, installed = jobs["build"], jobs["installed"]
+    for job in (build, installed):
+        (gate,) = [step for step in job["steps"] if "release_gate.py" in step.get("run", "")]
+        assert gate["env"]["PYPI"] == "${{ inputs.pypi && '--pypi' || '' }}" and "$PYPI" in gate["run"]
+        assert ("--build --skip-installs" in gate["run"]) == (job is build) == ("--build" in gate["run"])
+    assert not any("pip install" in step.get("run", "") for step in build["steps"])
+    kept = build["steps"][-1]
+    assert build["outputs"] == {"artifact-id": f"${{{{ steps.{kept['id']}.outputs.artifact-id }}}}"}
+    (download,) = [step for step in installed["steps"] if "download-artifact" in step.get("uses", "")]
+    assert installed["needs"] == "build"
+    assert download["with"] == {"artifact-ids": "${{ needs.build.outputs.artifact-id }}", "path": "dist"}
+    assert "check_installed.py" in installed["steps"][-1]["run"]
     assert "github.sha" in workflow["concurrency"]["group"]  # a second merge does not cancel the first one's build
 
 

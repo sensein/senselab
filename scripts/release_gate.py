@@ -3,10 +3,12 @@
 Usage::
 
     uv run --no-project --with packaging python scripts/release_gate.py dist --build
-        [--dev] [--pypi] [--tag TAG --prerelease true|false] [--floor VERSION]
+        [--dev] [--pypi] [--skip-installs] [--tag TAG --prerelease true|false] [--floor VERSION]
 
 ``--build`` first builds the wheel and sdist of every distribution into ``dist``. ``--dev`` accepts a test build
-too, ``.devN`` or a commit after a tag. ``--pypi`` gives that build the version of `pypi_version`. Exit status 0 means four checks passed over one listing of ``dist/``:
+too, ``.devN`` or a commit after a tag. ``--pypi`` gives that build the version of `pypi_version`.
+``--skip-installs`` leaves out the last check, which runs code of the newest dependencies. Exit status 0 means
+four checks passed over one listing of ``dist/``:
 
 - the version is ``X.Y.Z`` or ``X.Y.Z(a|b|rc)N``, shared by every file, at or above the floor, equal to the tag
   without its ``v`` and matching the prerelease flag;
@@ -312,6 +314,7 @@ def main(  # noqa: PLR0913 - one argument per command-line option
     build: bool = False,
     dev: bool = False,
     pypi: bool = False,
+    installs: bool = True,
     root: Path = ROOT,
     floor: str | None = None,
     tag: str | None = None,
@@ -320,7 +323,7 @@ def main(  # noqa: PLR0913 - one argument per command-line option
     """Run the checks over one listing of ``dist``; print the reason and return 1 on failure, else 0.
 
     ``build`` first builds every distribution of the checkout ``root`` into ``dist``; ``dev`` accepts a dev version;
-    ``pypi`` gives the build, and requires, the version of `pypi_version`.
+    ``pypi`` gives the build, and requires, the version of `pypi_version`; ``installs`` runs `check_installs`.
     """
     try:
         env = {}
@@ -334,11 +337,12 @@ def main(  # noqa: PLR0913 - one argument per command-line option
         check_versions(files, lowest, tag=tag, prerelease=prerelease, dev=dev)
         check_pins(files)
         check_contents(files, root)
-        check_installs(files)
+        if installs:
+            check_installs(files)
     except (GateError, ValueError) as exc:
         print(f"release gate refused: {exc}", file=sys.stderr)
         return 1
-    print(f"release gate passed: {len(files)} files of {parse_name(files[0])[2]}; each distribution installs and imports")
+    print(f"release gate passed: {len(files)} files of {parse_name(files[0])[2]}{'; each installs and imports' * installs}")
     return 0
 
 
@@ -348,6 +352,7 @@ if __name__ == "__main__":
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--dev", action="store_true")
     parser.add_argument("--pypi", action="store_true")
+    parser.add_argument("--skip-installs", action="store_true")
     parser.add_argument("--floor")
     parser.add_argument("--tag")
     parser.add_argument("--prerelease", choices=("true", "false"))
@@ -358,6 +363,7 @@ if __name__ == "__main__":
             build=arguments.build,
             dev=arguments.dev,
             pypi=arguments.pypi,
+            installs=not arguments.skip_installs,
             floor=arguments.floor,
             tag=arguments.tag,
             prerelease=None if arguments.prerelease is None else arguments.prerelease == "true",

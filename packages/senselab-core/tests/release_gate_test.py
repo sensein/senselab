@@ -565,11 +565,11 @@ def test_a_build_for_pypi_has_its_number_and_repeats_to_the_byte(
     tagged_workspace: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """All six files carry ``2.0.0.devN`` and pin it, and a second build of the commit writes the same files."""
-    monkeypatch.setattr(gate, "check_installs", lambda files: None)
+    monkeypatch.setattr(gate, "check_installs", lambda files: pytest.fail("installed a dependency"))
     root = tagged_workspace(["1.4.0-alpha.14"], 2)
     built = []
     for out in (tmp_path / "first", tmp_path / "second"):
-        assert gate.main(out, build=True, dev=True, pypi=True, root=root) == 0
+        assert gate.main(out, build=True, dev=True, pypi=True, installs=False, root=root) == 0
         files = gate.dist_files(out)
         assert {gate.parse_name(p)[2] for p in files} == {"2.0.0.dev3"}
         built.append({p.name: p.read_bytes() for p in files})

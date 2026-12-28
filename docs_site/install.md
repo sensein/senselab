@@ -2,6 +2,9 @@
 
 senselab 2.x runs on Python 3.11 to 3.15. `pip install senselab` gives 1.x. Install a test build, or work from source.
 
+To stay on 1.x with its pre-releases, ask for `senselab~=1.4.0a4`, or add `<2`. Without a limit, `senselab>=1.4.0a4` and
+`--pre` also take a test build of 2.x.
+
 ## A test build
 
 **A test build is for trying senselab, not for a study.** The API, above all that of pipelines, will still change before the
