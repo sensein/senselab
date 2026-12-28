@@ -53,7 +53,7 @@ class Pipeline:
     settings: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Refuse a function whose parameters are not inputs with a type, and settings with a default.
+        """Refuse a function whose parameters are not inputs with a type and no default, and settings after a `*`.
 
         Raises:
             PipelineError: naming the parameter.
@@ -61,8 +61,6 @@ class Pipeline:
         for p in inspect.signature(self.function).parameters.values():
             if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                 raise PipelineError(f"{self.name}: name each input and setting; {p} does not")
-            if p.kind is p.KEYWORD_ONLY and p.default is p.empty:
-                raise PipelineError(f"{self.name}: setting {p.name!r} needs a default")
             if p.kind is not p.KEYWORD_ONLY and p.default is not p.empty:
                 raise PipelineError(f"{self.name}: input {p.name!r} has a default; write settings after a `*`")
         self.inputs  # noqa: B018 - a wrong type is refused when the pipeline is defined
@@ -88,10 +86,16 @@ class Pipeline:
         return found
 
     @property
+    def setting_names(self) -> list[str]:
+        """The name of each setting; one that is not in `defaults` must be given."""
+        return [p.name for p in inspect.signature(self.function).parameters.values() if p.kind is p.KEYWORD_ONLY]
+
+    @property
     def defaults(self) -> dict[str, Any]:
-        """Each setting with its value: the one that was set, else the function's default."""
-        held = inspect.signature(self.function).parameters.values()
-        return {p.name: self.settings.get(p.name, p.default) for p in held if p.kind is p.KEYWORD_ONLY}
+        """The value of each setting that has one: the one that was set, else the function's default."""
+        held = inspect.signature(self.function).parameters
+        given = {n: self.settings.get(n, held[n].default) for n in self.setting_names}
+        return {n: value for n, value in given.items() if value is not inspect.Parameter.empty}
 
     def set(self, **settings: Any) -> Self:  # noqa: ANN401
         """Return the same pipeline with other settings.
@@ -99,8 +103,8 @@ class Pipeline:
         Raises:
             PipelineError: it has no such setting.
         """
-        if unknown := sorted(set(settings) - set(self.defaults)):
-            raise PipelineError(f"{self.name} has no setting {unknown[0]!r}; it has {sorted(self.defaults)}")
+        if unknown := sorted(set(settings) - set(self.setting_names)):
+            raise PipelineError(f"{self.name} has no setting {unknown[0]!r}; it has {self.setting_names}")
         return replace(self, settings={**self.settings, **settings})
 
     def add_to(self, build: Build, inputs: Mapping[str, object]) -> Outputs:
@@ -114,6 +118,8 @@ class Pipeline:
 
     def _written(self, inputs: Mapping[str, object]) -> dict[str, StepValue]:
         """Run the function on `inputs` and return the outputs it named."""
+        if missing := [name for name in self.setting_names if name not in self.defaults]:
+            raise PipelineError(f"{self.name}: give the settings {missing}; they have no default")
         given = self.function(**inputs, **self.settings)
         if not isinstance(given, dict) or not given:
             raise PipelineError(

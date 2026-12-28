@@ -1,0 +1,66 @@
+"""The draft pipelines that have no packaged counterpart: `mask_all` and `masked_activity`."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from names_heard_fixture import HEARD, LASTS_S
+from pipeline_fixture import every_step, names_heard, recording
+from senselab._api.call import ApiError
+from senselab.pipelines.draft.mask_all import mask_all
+from senselab.pipelines.draft.masked_activity import masked_activity
+from senselab.pipelines.draft.speech_pii import speech_pii
+from senselab_core.kernel.graph import TaskNode
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.wire import from_wire_form
+from senselab_core.testing.synth_video import synth_video
+
+import senselab as sl
+
+__all__ = ["every_step", "names_heard"]
+pytestmark = pytest.mark.logic
+PAD_S = 0.1
+
+
+@pytest.mark.usefixtures("names_heard")
+def test_a_name_that_only_one_model_heard_is_masked(tmp_path: Path) -> None:
+    """Each of two models hears another name; both are masked in each recording, over a dataset and in a call."""
+    for name in ("a", "b"):
+        recording(tmp_path / "r" / f"{name}.wav")
+    both = mask_all.set(pad_s=PAD_S, fill="silence")
+    results = sl.run(both, sl.Dataset.files(tmp_path / "r"))
+    assert not results.failures
+    expected = [(at - PAD_S, at + LASTS_S + PAD_S) for _, at in HEARD.values()]
+    over: dict[str, Any] = results.outputs("masked")
+    for given in (*map(from_wire_form, over.values()), both(tmp_path / "r" / "a.wav").masked):
+        assert isinstance(given, Intervals)
+        assert [t / 1e9 for t in given.start_ns] == pytest.approx([start for start, _ in expected])
+        assert [t / 1e9 for t in given.end_ns] == pytest.approx([end for _, end in expected])
+    alone = both(tmp_path / "r" / "a.wav", recognizers=tuple(HEARD)[:1])
+    assert len(alone.masked.start_ns) == 1
+
+
+@pytest.mark.usefixtures("every_step")
+def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
+    """`masked_activity` runs on a video, and gives its settings to `speech_pii`."""
+    video = synth_video(tmp_path / "v.avi", frames=4)
+    toned = masked_activity.set(pad_s=0.25, fill="bleep", bleep_hz=1000.0)
+    [redact] = [n for n in toned.write().graph.nodes if isinstance(n, TaskNode) and n.id == "speech_pii__redact"]
+    assert dict(redact.params) == {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}
+    result = toned(video)
+    assert {name: origin.step for name, origin in result.origins.items()} == {
+        "audio": "speech_pii__redact",
+        "masked": "speech_pii__redact",
+        "voice": "voice_activity__spans",
+    }
+
+
+def test_a_setting_without_a_default_must_be_given(tmp_path: Path) -> None:
+    """The margin of a mask has no safe default: the message names it, before anything is read."""
+    with pytest.raises(ApiError, match=r"give the settings \['pad_s', 'fill'\]"):
+        speech_pii(tmp_path / "none.avi")
+
+
+def test_the_drafts_are_not_listed_as_packaged() -> None:
+    """`packaged_pipelines` has the finished ones only."""
+    assert "draft" not in {found["name"] for found in sl.packaged_pipelines()}

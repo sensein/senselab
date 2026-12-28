@@ -1,13 +1,12 @@
 """Writing a pipeline: each tool's call and each route becomes a node of the pydra workflow under construction."""
 
 import contextvars
-import re
 import typing
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from senselab_core.kernel.declare import PORT_NAME, TaskSpec, list_item
+from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.graph import OTHERWISE, PATH_SEPARATOR, EdgeKind
 from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
 from senselab_core.runtime.execution import nodes
@@ -80,13 +79,7 @@ class Build:
     splits: dict[str, str | None] = field(default_factory=dict)
 
     def named(self, name: str) -> str:
-        """Return `name` where the pipeline is being written, numbered when it is taken.
-
-        Raises:
-            PipelineError: `name` is not one a step can have.
-        """
-        if not re.fullmatch(PORT_NAME, name):
-            raise PipelineError(f"a step cannot be named {name!r}; use letters, digits and underscores")
+        """Return `name` where the pipeline is being written, numbered when it is taken."""
         path, k = self.prefix + name, 2
         while path in self.names:
             path, k = f"{self.prefix}{name}_{k}", k + 1
@@ -132,6 +125,11 @@ def _split_nodes(lazies: list[Any]) -> list[str]:
 
 def _items(build: Build, value: object) -> Any:  # noqa: ANN401 - a pydra lazy value
     """Return the lazy list whose items `each` of `value` runs a step for."""
+    if isinstance(value, StepValue) and value.lazy._node.name == RECORDS:
+        raise PipelineError(
+            f"each(...) of {value} is not run yet: only a list that a step gave is; "
+            "give the list whole to a tool, or make each item a recording of its own"
+        )
     lazy, _ = build.step(value, "each(...)")
     kind = item_type(lazy)
     if typing.get_origin(kind) is not list:

@@ -2,6 +2,7 @@
 
 import functools
 import inspect
+import re
 from collections.abc import Callable, Iterable, Mapping
 from os import PathLike
 from typing import Any, ClassVar, NoReturn, ParamSpec, Self, cast
@@ -11,6 +12,7 @@ from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import (
+    PORT_NAME,
     REGISTRY,
     DeclaredParams,
     InconsistentInputs,
@@ -321,7 +323,13 @@ class ConfiguredTask:
         return changed
 
     def named(self, name: str) -> Self:
-        """DRAFT: return this task under the step name `name`, for a call inside a pipeline (`sl.pipeline`)."""
+        """DRAFT: return this task under the step name `name`, for a call inside a pipeline (`sl.pipeline`).
+
+        Raises:
+            ApiError: `name` is not one a step can have.
+        """
+        if not re.fullmatch(PORT_NAME, name):
+            raise ApiError("invalid_pipeline", f"a step cannot be named {name!r}", "use letters, digits, and `_`")
         named = self._replace({})
         object.__setattr__(named, "_step_name", name)
         return named

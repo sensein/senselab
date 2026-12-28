@@ -1,45 +1,92 @@
-"""What the tests of function pipelines share: a stand-in for `audio.diarize`, recordings, and what a run did."""
+"""What the tests of function pipelines share: stand-ins for tools that need a model, recordings, and what a run did."""
 
-from collections.abc import Iterator
+import contextlib
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
+import clocked_stand_in_fixture
 import numpy
 import pytest
 import soundfile
 from api_test import _this_interpreter
 from long_enough_fixture import BACKEND, LONG_ENOUGH
+from pydantic import create_model
 from senselab._api.packaged import CATALOGUE
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.testing.pools import served
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
 
-HOST = {"env": Env.host(), "worker": "canned_diarize_fixture", "worker_sources": {}, "devices": ("cpu",)}
-HOST |= {"precision": {"cpu": "float32"}}
+HOST = {"env": Env.host(), "worker_sources": {}, "devices": ("cpu",), "precision": {"cpu": "float32"}}
 
 
 @pytest.fixture
 def stand_in(tmp_path: Path) -> Iterator[None]:
     """Run `audio.diarize` on the stub of its default model, and `test.long_enough`, with a store of their own."""
+    diarize = {**HOST, "worker": "canned_diarize_fixture"}
+    registry = with_backends(lambda task: diarize if task == "audio.diarize" else None)
+    registry.add_task(LONG_ENOUGH)
+    registry.add_backend(BACKEND)
+    with packaged_as(registry), on_this_computer(tmp_path / "store"):
+        yield
+
+
+@pytest.fixture
+def names_heard(tmp_path: Path) -> Iterator[None]:
+    """Run speech recognition and the search for names on `names_heard_fixture`, and every other tool as it is."""
+    stood = {**HOST, "worker": "names_heard_fixture", "server": None, "supports": {}, "load_stub": {}}
+    changed = ("audio.speech_to_text", "text.pii_spans")
+    with packaged_as(with_backends(lambda task: stood if task in changed else None)):
+        with on_this_computer(tmp_path / "store"):
+            yield
+
+
+@pytest.fixture
+def every_step(tmp_path: Path) -> Iterator[None]:
+    """Run every tool on a stand-in that gives a sample of each output, in a pool of this process."""
+
+    def stood(task: str) -> dict[str, Any]:
+        params = create_model("Params", __base__=clocked_stand_in_fixture.StandIn, task=(str, task))
+        given = {"worker": clocked_stand_in_fixture.__name__, "params": params, "server": None, "supports": {}}
+        return {**HOST, **given, "offers": None, "load_stub": {}}
+
+    with packaged_as(with_backends(stood)), served(tmp_path / "pool") as (session, _):
+        with sl.use(execution=session.profile, pool=session):
+            yield
+
+
+def with_backends(changed: Callable[[str], dict[str, Any] | None]) -> Registry:
+    """Return the packaged tools, with what `changed` gives for a tool changed in each of its backends."""
     registry = Registry()
     for task in REGISTRY.tasks():
         registry.add_task(task)
         for backend in REGISTRY.backends(task.name):
-            stood = task.name == "audio.diarize"
-            registry.add_backend(type(backend)(**{**dict(backend), **HOST}) if stood else backend)
-    registry.add_task(LONG_ENOUGH)
-    registry.add_backend(BACKEND)
+            registry.add_backend(type(backend)(**{**dict(backend), **(changed(task.name) or {})}))
+    return registry
+
+
+@contextlib.contextmanager
+def packaged_as(registry: Registry) -> Iterator[None]:
+    """Read the tools of `registry`, in this interpreter."""
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
     try:
-        with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=tmp_path / "store"):
-            yield
+        yield
     finally:
         warm.close_default_sessions()
         use_packaged(previous)
+
+
+@contextlib.contextmanager
+def on_this_computer(store: Path) -> Iterator[None]:
+    """Run on the CPU, with a store of its own."""
+    with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=store):
+        yield
 
 
 def recording(path: Path, channels: int = 1, rate: int = 16_000, seconds: int = 2) -> Path:

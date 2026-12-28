@@ -37,7 +37,7 @@ class Pipeline(CorePipeline):
 
     Call it on a file or a value, as a tool, and it gives a result with each output by its name. Run it over a dataset
     with `sl.run(pipeline, data)`. Call it inside another pipeline, and its steps become steps of that one. `inputs`
-    has the type of each input, and `defaults` the value of each setting.
+    has the type of each input, `defaults` the value of each setting that has one, and `setting_names` all settings.
     """
 
     def set(self, **settings: Any) -> Self:  # noqa: ANN401 - settings by keyword
@@ -49,7 +49,7 @@ class Pipeline(CorePipeline):
         try:
             return super().set(**settings)
         except PipelineError as error:
-            raise ApiError("unknown_param", str(error), f"use one of the settings: {sorted(self.defaults)}") from None
+            raise ApiError("unknown_param", str(error), f"use one of the settings: {self.setting_names}") from None
 
     def write(self) -> Written:
         """Run the function once and return its graph, as it is planned.
@@ -73,14 +73,15 @@ class Pipeline(CorePipeline):
         Raises:
             ApiError: an input is missing or wrong, or a step failed; the message names it.
         """
+        if given := {name: kwargs.pop(name) for name in self.setting_names if name in kwargs}:
+            return self.set(**given)(*args, **kwargs)
+        signature = inspect.signature(self.function)
+        of_inputs = [signature.parameters[name] for name in self.inputs]
         try:
-            held = inspect.signature(self.function).bind(*args, **kwargs).arguments
+            inputs = signature.replace(parameters=of_inputs).bind(*args, **kwargs).arguments
         except TypeError as error:
-            fix = f"give the inputs {sorted(self.inputs)}, and settings by keyword from {sorted(self.defaults)}"
+            fix = f"give the inputs {sorted(self.inputs)}, and settings by keyword from {self.setting_names}"
             raise ApiError("wrong_inputs", f"{self.name}: {error}", fix) from None
-        inputs = {name: value for name, value in held.items() if name in self.inputs}
-        if given := {name: value for name, value in held.items() if name not in self.inputs}:
-            return self.set(**given)(**inputs)
         build = BUILD.get()
         if build is not None:
             return self.add_to(build, inputs)

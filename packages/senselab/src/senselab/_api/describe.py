@@ -319,6 +319,8 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
     root = importlib.import_module(package)
     found = []
     for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
+        if module.ispkg:  # `draft`
+            continue
         found_module = importlib.import_module(f"{package}.{module.name}")
         example = getattr(found_module, "EXAMPLE", None)
         built = found_module.build(None if example is None else load_profile("run", "default", overrides=example))

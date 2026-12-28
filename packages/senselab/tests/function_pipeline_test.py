@@ -254,7 +254,7 @@ def test_a_wrong_plain_value_is_refused_as_outside() -> None:
         _planned(wrong)
 
 
-def test_a_value_fitted_to_the_dataset_is_read_when_planned() -> None:
+def test_a_value_fitted_to_the_dataset_is_read_when_planned(tmp_path: Path) -> None:
     """`signal.detect_peaks` reads one of the dataset's profile: the step is planned with it, as the tool alone is."""
 
     @sl.pipeline
@@ -264,7 +264,7 @@ def test_a_value_fitted_to_the_dataset_is_read_when_planned() -> None:
 
     fitted = {"prominence": 0.3}
     profile = DatasetProfile(name="walk", fitted={"peaks": {"accel_step": fitted}})
-    data = sl.Dataset.from_mapping({"a": {"series": Path("a.wav")}})
+    data = sl.Dataset.from_mapping({"a": {"series": recording(tmp_path / "a.wav")}})
     planned = sl.plan(beats, data, dataset_profile=profile)
     assert dict(planned.slice_values["peaks"]) == {"dataset.fitted.peaks.accel_step": fitted}
 
@@ -410,7 +410,7 @@ MISTAKES: dict[str, tuple[Callable[[Any], Any], str]] = {
     ),
     "no output": (lambda a: {"x": sl.audio.Diarize()(audio=a).turn}, "diarize has no output 'turn'; .*mean 'turns'"),
     "each of an item": (lambda a: {"x": _a_step(sl.each(_a_step(a)))}, "takes a list, and .* is a Intervals"),
-    "each of an input": (lambda a: {"x": _a_step(sl.each(a))}, "takes what a step gave, not the input 'audio'"),
+    "each of an input": (lambda a: {"x": _a_step(sl.each(a))}, "of the input 'audio' is not run yet"),
     "each of a value": (lambda a: {"x": _a_step(sl.each([1]))}, "takes what a step gave, not a plain list"),
     "gather of one": (
         lambda a: {"x": sl.signal.Spans(op="union")(spans=sl.gather(_a_step(a))).spans},
@@ -446,7 +446,6 @@ MISTAKES: dict[str, tuple[Callable[[Any], Any], str]] = {
         lambda a: {"x": sl.route(LongEnough()(a).ok, then=sl.audio.Diarize(), otherwise=prepared, audio=a).turns},
         "give the same outputs",
     ),
-    "step name": (lambda a: {"x": sl.audio.Diarize().named("a b")(audio=a).turns}, "cannot be named 'a b'"),
 }
 
 
@@ -489,7 +488,7 @@ def test_an_error_of_the_function_itself_is_raised_as_it_is() -> None:
 
 
 def test_a_definition_is_checked_when_it_is_made() -> None:
-    """Inputs have types and no defaults, settings have defaults, and each is named."""
+    """Inputs have types and no defaults, and each input and setting is named."""
 
     def untyped(audio) -> Any:  # type: ignore[no-untyped-def]  # noqa: ANN001, ANN401
         return audio
@@ -500,9 +499,6 @@ def test_a_definition_is_checked_when_it_is_made() -> None:
     def optional(audio: Audio = None) -> Any:  # type: ignore[assignment]  # noqa: ANN401, RUF013
         return audio
 
-    def required(audio: Audio, *, model: str) -> Any:  # noqa: ANN401, ARG001
-        return audio
-
     def many(*audio: Audio) -> Any:  # noqa: ANN401
         return audio
 
@@ -510,7 +506,6 @@ def test_a_definition_is_checked_when_it_is_made() -> None:
         untyped: "input 'audio' needs a type",
         unknown: "input 'audio': no input or output of a tool has the type",
         optional: "input 'audio' has a default",
-        required: "setting 'model' needs a default",
         many: "name each input and setting",
     }
     for function, message in said.items():
@@ -524,6 +519,13 @@ def test_a_mark_outside_a_pipeline_is_refused(tmp_path: Path) -> None:
         sl.route(True, then=who)
     with pytest.raises(ApiError, match="got Marked"):
         sl.audio.Diarize()(audio=sl.each([recording(tmp_path / "a.wav")]))
+
+
+@pytest.mark.parametrize("name", ["asr-large", "a b", "", "a/b"])
+def test_a_step_name_that_cannot_be_used_is_refused_at_once(name: str) -> None:
+    """By `named`, not when the pipeline is planned."""
+    with pytest.raises(ApiError, match="a step cannot be named"):
+        sl.audio.Diarize().named(name)
 
 
 def test_a_result_shows_its_outputs_and_compares(tmp_path: Path) -> None:
