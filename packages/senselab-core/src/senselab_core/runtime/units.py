@@ -17,7 +17,6 @@ from senselab_core.runtime.calibration import (
 )
 from senselab_core.runtime.call import EnvUnreadable, host_hardware, packaged
 from senselab_core.runtime.envs import EnvHandle
-from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.execution.job import Job, env_fields, job_decoder
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.hardware import HardwareInfo, numerics_class
@@ -144,10 +143,9 @@ class UnitResolver:
     ) -> MeasureUnit | Unresolved:
         """Return the unit of `call` run as `placement`, whose file-backed inputs are read by `decoder` (None: none).
 
-        The formation is the call's class (`formation_class_of`), whichever bucket a job falls in. `hardware` is the
-        class a worker's hello reported, and `env` its `env_entry` for the backend: they replace this host's class and
-        the env record, which then need not be in the index or built. A server's driver is completed from its
-        attestation.
+        `hardware` is the class a worker's hello reported, and `env` its `env_entry` for the backend: they replace this
+        host's class and the env record, which then need not be in the index or built. A server's driver is completed
+        from its attestation.
 
         Raises:
             PrecisionUnknown: as `precision_of`.
@@ -167,8 +165,7 @@ class UnitResolver:
         except (LookupError, ValueError) as err:
             return Unresolved(f"the attestation of backend {backend.name!r}'s server is unreadable: {err}")
         precision = precision_of(backend, call.model, placement.device, packaged().catalogue)
-        formation = formation_class_of(backend, call.task)
-        keyed = replace(placement, **request_components(backend, call.task, formation))
+        keyed = replace(placement, **request_components(backend))
         if env is not None:
             driver = (
                 dict(env["driver"]) if expected is None else {**env["driver"], "engine": ENGINE, **expected.driver()}

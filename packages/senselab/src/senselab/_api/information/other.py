@@ -759,10 +759,9 @@ PIPELINES: dict[str, PipelineAbout] = {
                 resolution="The diarization model's grid.",
             ),
         },
-        steps="Diarizes each recording and merges every speaker's turns into one track of voice.",
-        limits=(
-            "Takes mono 16 kHz audio and converts nothing itself; convert other recordings first, as the example does.",
-        ),
+        steps="Averages the channels of each recording and resamples it to the rate the diarization takes, whatever "
+        "form it has. Then it diarizes it and merges every speaker's turns into one track of voice.",
+        limits=("Refuses a recording whose channels cancel each other, as their average is silence.",),
     ),
 }
 """What each packaged pipeline is for, by module name."""

@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from senselab_core.kernel.content import content_identity
 from senselab_core.kernel.dataset_profile import DatasetProfile, keyed_value
-from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity, kernel_types
+from senselab_core.kernel.declare import BackendParams, BackendSpec, TaskParams, TaskSpec, call_identity
 from senselab_core.kernel.identity import (
     EXACT_SLICE,
     Attestation,
@@ -24,7 +24,6 @@ from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.plan import slice_identity
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.signals import Recording
 from senselab_core.runtime.execution.executor import InputRef
 
 
@@ -154,63 +153,22 @@ def profile_slices(
 
 
 SINGLE = "single"
-"""The batch formation of a request to a backend that is not batch-invariant and keys no bucket: one item."""
+"""The batch formation of a request to a backend that is not batch-invariant: one item."""
 
 MIXED = "mixed"
 """The batch formation of a request to a batch-invariant backend: any items, never keyed."""
-
-BUCKET = "bucket"
-"""The prefix of a bucketed batch formation, `bucket:<grid id>:<index>`."""
-
-
-class FormationUnknown(ValueError):
-    """A job's key was asked for without its batch formation, which its inputs' length picks."""
 
 
 class RequestComponents(TypedDict):
     """The batch formation and chunk grid of a request sent to a backend."""
 
-    batch_formation: str | None
+    batch_formation: str
     chunk_grid: str | None
 
 
-def keys_bucket(backend: BackendSpec) -> bool:
-    """Whether `backend` is not batch-invariant and declares its batch formation output-affecting."""
-    return not backend.batch_invariant and "batch_formation" in backend.output_affecting
-
-
-def recording_type(declared: str) -> bool:
-    """Whether the port type `declared` is a `Recording` kernel type; a list or a protocol is not."""
-    found = kernel_types().get(declared)
-    return isinstance(found, type) and issubclass(found, Recording)
-
-
-def fixed_formation(backend: BackendSpec, task: TaskSpec) -> str | None:
-    """Return the formation of every request of `task` to `backend`: `mixed`, `single`, or None when a length picks.
-
-    A length picks only when `backend` keys a bucket and one of `task`'s input ports, as `backend` reads it
-    (`inputs_for`), is a `recording_type`.
-    """
-    if backend.batch_invariant:
-        return MIXED
-    reads = backend.inputs_for(task).values()
-    return None if keys_bucket(backend) and any(recording_type(t) for t in reads) else SINGLE
-
-
-def request_components(backend: BackendSpec, task: TaskSpec, formation: str | None) -> RequestComponents:
-    """Return the batch formation and chunk grid of a request of `task` to `backend` of a batch of `formation`.
-
-    `formation` is None while each job's length picks it. The chunk grid is the backend's.
-
-    Raises:
-        ValueError: `formation` disagrees with `fixed_formation(backend, task)`: not that formation when it is fixed,
-            not a bucket or None when a length picks.
-    """
-    fixed = fixed_formation(backend, task)
-    agrees = formation == fixed if fixed is not None else formation is None or formation.startswith(f"{BUCKET}:")
-    if not agrees:
-        raise ValueError(f"backend {backend.name!r} is not sent calls of {task.name!r} in formation {formation!r}")
-    return {"batch_formation": formation, "chunk_grid": backend.chunk_grid}
+def request_components(backend: BackendSpec) -> RequestComponents:
+    """Return the batch formation and chunk grid of every request to `backend`."""
+    return {"batch_formation": MIXED if backend.batch_invariant else SINGLE, "chunk_grid": backend.chunk_grid}
 
 
 @dataclass(frozen=True)
@@ -218,7 +176,7 @@ class Placement:
     """Where a call runs: the backend and its params, the device, the resource class, and how batches are formed.
 
     `batch_formation` and `chunk_grid` describe the placement whether or not the backend declares them
-    output-affecting; `batch_formation` is None while each job's length picks it. `resource_class` is the class of
+    output-affecting (`request_components`). `resource_class` is the class of
     worker it runs on, `batch_size` the most items per request, `partition` the scheduler partition as the profile
     names it, and `why` the reason `explain` gives; none of these reaches a key.
     """
@@ -263,17 +221,10 @@ class Placement:
         )
 
 
-def formation_class(formation: str | None) -> str | None:
-    """Return the class of a batch formation: `bucket:<grid id>` for a bucket, the formation itself otherwise."""
-    if formation is None or not formation.startswith(f"{BUCKET}:"):
-        return formation
-    return ":".join(formation.split(":")[:2])
-
-
 def call_identity_of(call: Call, placement: Placement) -> CallIdentity:
     """Return the identity of running `call` under `placement`, apart from its inputs.
 
-    It holds the backend's name and version, its params, and the batch formation's class and the chunk grid when the
+    It holds the backend's name and version, its params, and the batch formation and the chunk grid when the
     backend declares them output-affecting; no other placement field: never the device, env root, reason, resource
     class, batch size or partition.
 
@@ -288,7 +239,7 @@ def call_identity_of(call: Call, placement: Placement) -> CallIdentity:
         backend_params=placement.backend_params,
         model=call.model,
         profile_slices=call.profile_slices,
-        batch_formation=formation_class(placement.batch_formation) if "batch_formation" in declared else None,
+        batch_formation=placement.batch_formation if "batch_formation" in declared else None,
         chunk_grid=placement.chunk_grid if "chunk_grid" in declared else None,
         service=call.service,
     )

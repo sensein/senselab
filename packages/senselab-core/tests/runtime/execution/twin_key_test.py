@@ -1,4 +1,4 @@
-"""One key per job: a bucket-keyed backend's twins and events carry the digest its pool job is keyed by."""
+"""One key per job: its twins and events carry the digest its pool job is keyed by."""
 
 import dataclasses
 from collections.abc import Iterator, Sequence
@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import soundfile
 from backends.elements_backend_fixture import RATE, samples
-from elements_fixture import HEAR_BUCKETED, OTHER_LICENSE, SPLIT, packaged_here
+from elements_fixture import HEAR_ALONE, OTHER_LICENSE, SPLIT, packaged_here
 from senselab_core.kernel.dataset import FileInput, Record, ValueInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.signals import Audio
@@ -49,7 +49,7 @@ def submitted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 def _graph(edges: Sequence[tuple[str, str]], **inputs: str) -> Graph:
     used = {t.split(".")[0] for _, t in edges}
-    tasks = {"split": SPLIT, "hear": HEAR_BUCKETED}
+    tasks = {"split": SPLIT, "hear": HEAR_ALONE}
     return Graph(
         inputs=inputs,
         nodes=tuple(TaskNode(id=n, task=tasks[n].name, task_version="1") for n in ("split", "hear") if n in used),
@@ -65,8 +65,8 @@ def _run(placed: Plan, values: dict[str, object], root: Path) -> tuple[runner.Ru
     return outcome, list(read_events(root / "run"))
 
 
-def test_bucket_keyed_twin_is_served_by_the_driver(tmp_path: Path, submitted: list[str]) -> None:
-    """Elements `a` and `a` of one split are one job of a bucket-keyed backend: one runs, the driver serves the twin."""
+def test_a_twin_is_served_by_the_driver(tmp_path: Path, submitted: list[str]) -> None:
+    """Elements `a` and `a` of one split are one job: one runs, the driver serves the twin."""
     graph = _graph([("input.spans", "split.spans"), ("split.segments", "hear.clip")], spans="list[json]")
     placed = plan(
         graph,
@@ -81,7 +81,7 @@ def test_bucket_keyed_twin_is_served_by_the_driver(tmp_path: Path, submitted: li
 
 
 def test_job_has_one_key_digest_in_its_events(tmp_path: Path) -> None:
-    """A bucket-keyed job refused its license: each of its events carries a key, and every key is the same."""
+    """A job refused its license: each of its events carries a key, and every key is the same."""
     path = tmp_path / "clip.wav"
     soundfile.write(path, samples("a"), RATE, subtype="FLOAT")
     graph = _graph([("input.clip", "hear.clip")], clip="list[Audio]")

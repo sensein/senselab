@@ -750,7 +750,7 @@ def _register_kernel_samples() -> None:
     register_samples(
         CallIdentity,
         lambda: [_key(), _key("u")],
-        invalid_updates=[{"model": "main"}, {"batch_formation": "bucket:g:0"}, {"params": {"x": float("nan")}}],
+        invalid_updates=[{"model": "main"}, {"params": {"x": float("nan")}}],
     )
     register_samples(
         ExecutionContext,

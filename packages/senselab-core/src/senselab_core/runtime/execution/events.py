@@ -30,6 +30,7 @@ from senselab_core.kernel.identity import OutputIdentity
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.execution.executor import (
     Checksum,
+    CutFile,
     EntryAddress,
     FaultName,
     FaultRecord,
@@ -195,6 +196,7 @@ class Event(Formatted):
     loop: LoopEnd | None = None
     unplaced: Unplaced | None = None
     language: LanguageNote | None = None
+    cut: tuple[CutFile, ...] = ()
     t_ns: Annotated[int, Field(ge=0)]
 
     @model_validator(mode="after")
@@ -250,8 +252,8 @@ class Event(Formatted):
             )
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
-        if self.language is not None and self.entry is None:
-            raise ValueError("only an event naming the entry of its result says how its language came about")
+        if (self.language is not None or self.cut) and self.entry is None:
+            raise ValueError("only an event naming the entry of its result says how it came about")
         if (self.port_frames or self.element_frames or self.unbound_clocks) and self.entry is None:
             raise ValueError("only an event naming the entry of its result names the frames it is served on")
         if self.entry is not None and self.entry.checksum != self.key:
@@ -537,6 +539,7 @@ class EventLog:
             element_frames=served_on.element_frames if served_on is not None else FrozenMapping({}),
             unbound_clocks=served_on.unbound_clocks if served_on is not None else (),
             language=served_on.language if served_on is not None else None,
+            cut=served_on.cut if served_on is not None else (),
             placement=placement,
             replaced=replaced,
             upstream=upstream,

@@ -95,7 +95,6 @@ def sized_node(  # noqa: PLR0913 - the node's placement, the profile, the measur
     hardware: HardwareInfo | None,
     *,
     why_no_estimate: str,
-    bucket_edges: Sequence[float] = (),
     why_no_lengths: str | None = None,
 ) -> NodeSized:
     """Return the grant and `size`'s sizing of a node, purely; `sized` is None without an estimate or its lengths."""
@@ -104,7 +103,7 @@ def sized_node(  # noqa: PLR0913 - the node's placement, the profile, the measur
         return NodeSized(estimate, grant, None, why_no_estimate)
     if work is None:
         return NodeSized(estimate, grant, None, why_no_lengths or "lengths unknown until the inputs are read")
-    sized = size(estimate, grant, profile.sizing, work, calibration=profile.calibration, bucket_edges=bucket_edges)
+    sized = size(estimate, grant, profile.sizing, work, calibration=profile.calibration)
     return NodeSized(estimate, grant, sized, "a length is unknown or outside the measured range")
 
 
@@ -117,14 +116,13 @@ def node_sizing(  # noqa: PLR0913 - the node's placement, the profile, the measu
     *,
     why_no_estimate: str,
     unit_label: str | None = None,
-    bucket_edges: Sequence[float] = (),
     why_no_lengths: str | None = None,
 ) -> list[str]:
     """Return the lines `size` gives a node: wall time, GPU hours and peak memory, each measured or unmeasured.
 
     `estimate` is what `MeasureSource.get` returned for the node's unit, None when there is none; then
     `why_no_estimate` is the reason printed, `unit_label` the unit's digest label when it resolved (never an
-    identifier), `bucket_edges` the grid a bucketed formation cuts on, and `why_no_lengths` why `work` is None when
+    identifier), and `why_no_lengths` why `work` is None when
     the inputs could not be read (None: they are read when the run starts). Every figure is a field of the node's
     `Sizing`. Nothing here probes.
     """
@@ -135,7 +133,6 @@ def node_sizing(  # noqa: PLR0913 - the node's placement, the profile, the measu
         work,
         hardware,
         why_no_estimate=why_no_estimate,
-        bucket_edges=bucket_edges,
         why_no_lengths=why_no_lengths,
     )
     grant, sized, why = found.grant, found.sized, found.why

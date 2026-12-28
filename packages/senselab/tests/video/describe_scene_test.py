@@ -26,7 +26,7 @@ from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
-from senselab_core.runtime.keys import SINGLE, fixed_formation
+from senselab_core.runtime.keys import SINGLE, request_components
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import DeviceTooSmall, ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
@@ -717,7 +717,7 @@ def test_neither_backend_claims_that_a_batch_changes_no_reply() -> None:
     task = REGISTRY.spec("video.describe_scene")
     for backend in REGISTRY.backends(task.name):
         assert not backend.batch_invariant and backend.output_affecting == ("batch_formation",)
-        assert fixed_formation(backend, task) == SINGLE
+        assert request_components(backend)["batch_formation"] == SINGLE
 
 
 @pytest.mark.contract

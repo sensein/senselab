@@ -578,35 +578,9 @@ def _widths(first: int, config: CalibrationSettings) -> list[int]:
     return [first] * config.min_requests + ([second] * config.min_requests if second else [])
 
 
-def _buckets(edges: Sequence[float], pool: Sequence[Candidate]) -> list[list[int]]:
-    """Return the positions of `pool` grouped by bucket of `edges`, ascending (one group when there are no edges)."""
-    groups: dict[int, list[int]] = {}
-    for i, c in enumerate(pool):
-        groups.setdefault(bisect_right(edges, c.units or 0.0), []).append(i)
-    return [groups[k] for k in sorted(groups)]
-
-
-def _pack(sizes: Sequence[int], widths: Sequence[int]) -> list[list[int]] | None:
-    """Return per bucket the widths of the items it supplies, each item from one bucket; None when they do not fit.
-
-    Each item, widest first, goes to the bucket with the most jobs left, so one width is supplied while
-    `Σ_b ⌊n_b / w⌋` reaches the items asked.
-    """
-    left = list(sizes)
-    packed: list[list[int]] = [[] for _ in sizes]
-    for w in widths:
-        b = max(range(len(left)), key=lambda i: (left[i], -i), default=None)
-        if b is None or left[b] < w:
-            return None
-        left[b] -= w
-        packed[b].append(w)
-    return packed
-
-
-def _supply(first: int, pool: Sequence[Candidate], edges: Sequence[float], config: CalibrationSettings) -> int:
-    """Return the largest `B₁` within `first` whose items the `pool`'s buckets supply, one bucket per item."""
-    sizes = [len(g) for g in _buckets(edges, pool)]
-    while first >= 2 and _pack(sizes, _widths(first, config)) is None:  # noqa: PLR2004 - a batch of one is single
+def _supply(first: int, jobs: int, config: CalibrationSettings) -> int:
+    """Return the largest `B₁` within `first` whose items `jobs` candidates supply."""
+    while first >= 2 and sum(_widths(first, config)) > jobs:  # noqa: PLR2004 - a batch of one is single
         first -= 1
     return first
 
@@ -641,17 +615,10 @@ def _batched_items(
     items: list[ProbeItem] = []
     remaining = [list(r) for r in plan.remaining]
     for index, first in sizes.items():
-        groups = _buckets(plan.edges, remaining[index])
-        packed = _pack([len(g) for g in groups], _widths(first, config))
-        assert packed is not None, "_supply sized this batch to fit its buckets"
-        gone: set[int] = set()
-        for group, widths in zip(groups, packed, strict=True):
-            if not widths:
-                continue
-            picks = [group[i] for i in _spread_idx(len(group), sum(widths))]
-            gone |= set(picks)
-            dealt = _deal([remaining[index][i] for i in picks], widths)
-            items += [ProbeItem(phase="BATCHED", stratum=index, request_jobs=len(b), jobs=tuple(b)) for b in dealt]
+        widths = _widths(first, config)
+        gone = set(picks := _spread_idx(len(remaining[index]), sum(widths)))
+        dealt = _deal([remaining[index][i] for i in picks], widths)
+        items += [ProbeItem(phase="BATCHED", stratum=index, request_jobs=len(b), jobs=tuple(b)) for b in dealt]
         remaining[index] = [c for i, c in enumerate(remaining[index]) if i not in gone]
     return none.model_copy(
         update={
@@ -771,7 +738,6 @@ class Probe:
         seconds: float,
         *,
         quantum_items: int,
-        bucket_edges: Sequence[float],
     ) -> ProbePlan:
         """Return the `WARMUP` and `SINGLE` items of a probe over `candidates`, and what a batched phase may use.
 
@@ -779,14 +745,8 @@ class Probe:
         `length_strata` strata of equal count, and each (phase, stratum) `prior` already covers with `min_requests`
         steady observations is left out, a batched stratum an `oom` record of `prior` re-opens excepted. `seconds`
         is the warm-work budget the plan carries for the Pool. The plan's job budget is `probe_items(config,
-        quantum_items)`. `bucket_edges` are the input-unit edges of a `bucket:`
-        formation's grid (empty for any other): a batched item draws its jobs from one bucket.
-
-        Raises:
-            ValueError: the formation is bucketed and `bucket_edges` is empty.
+        quantum_items)`.
         """
-        if formation.startswith("bucket:") and not bucket_edges:
-            raise ValueError("a bucketed formation plans over its bucket edges; none were given")
         budget = probe_items(config, quantum_items)
         kept = _select(prior.observations, unit.hardware, config)
         strata, pools = _strata(candidates, config.length_strata)
@@ -800,7 +760,6 @@ class Probe:
             seconds=seconds,
             probe_items=budget,
             used_jobs=0,
-            edges=tuple(sorted(bucket_edges)),
         )
         if not strata:
             return plan
@@ -889,7 +848,7 @@ class Probe:
         supplied = fits_jobs = False
         refused: PlanReason | None = None
         for top in range(max(caps.values(), default=0), 1, -1):
-            sizes = {i: _supply(min(c, top), plan.remaining[i], plan.edges, config) for i, c in caps.items()}
+            sizes = {i: _supply(min(c, top), len(plan.remaining[i]), config) for i, c in caps.items()}
             sizes = {i: b for i, b in sizes.items() if b >= 2}  # noqa: PLR2004 - a batch of one is the single phase
             if not sizes:
                 continue
@@ -928,19 +887,12 @@ class Probe:
         at = plan.items.index(served_item)
         pool = list(plan.remaining[served_item.stratum])
         need = len(served_item.jobs)
-        bucket = bisect_right(plan.edges, served_item.jobs[0].units or 0.0)
-        usable = [
-            i
-            for i, c in enumerate(pool)
-            if served_item.phase != "BATCHED" or bisect_right(plan.edges, c.units or 0.0) == bucket
-        ]
         others = (*plan.items[:at], *plan.items[at + 1 :])
-        if len(usable) < need:
+        if len(pool) < need:
             dropped = _unplanned(plan, "too_few_candidates", served_item.stratum, served_item.phase)
             return dropped.model_copy(update={"items": others})
-        picks = [usable[i] for i in (range(need) if served_item.phase != "BATCHED" else _spread_idx(len(usable), need))]
+        gone = set(picks := range(need) if served_item.phase != "BATCHED" else _spread_idx(len(pool), need))
         jobs = tuple(pool[i] for i in picks)
-        gone = set(picks)
         pool = [c for i, c in enumerate(pool) if i not in gone]
         remaining = tuple(tuple(pool) if i == served_item.stratum else r for i, r in enumerate(plan.remaining))
         item = served_item.model_copy(update={"jobs": jobs})

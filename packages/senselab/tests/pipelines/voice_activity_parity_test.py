@@ -8,7 +8,6 @@ from typing import Any
 import numpy
 import pytest
 import soundfile
-from senselab._api.facade import session
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MODEL_ID, SEGMENTATION_STEP_SAMPLES
 from senselab.audio.tasks.speaker_diarization.turns import frame_step_ns
@@ -112,15 +111,11 @@ def _samples(item: Mapping[str, Any]) -> numpy.ndarray:
     return numpy.frombuffer(bytes.fromhex(item["samples"]), dtype="<f8").astype(numpy.float32)
 
 
-def _over_records(*, beside_diarize: bool = False) -> sl.Pipeline:
-    """Return a pipeline running `voice_activity` on each record's `audio`; `beside_diarize` adds `audio.diarize`."""
+def _over_records() -> sl.Pipeline:
+    """Return a pipeline running `voice_activity` on each record's `audio`."""
     outer = sl.Pipeline("voice_of_each_record")
     audio = outer.map(outer.input("audio", "list[Audio]"))
-    voice = outer.add(voice_activity.build(), audio=audio)
-    outputs = {"voice": voice.out.voice}
-    if beside_diarize:
-        outputs["turns"] = outer.add(sl.audio.Diarize(), audio=audio).out.turns
-    outer.output(**outputs)
+    outer.output(voice=outer.add(voice_activity.build(), audio=audio).out.voice)
     return outer
 
 
@@ -164,25 +159,6 @@ def test_member_detect_voice_activity_parity(
     record_property("segments_1x", [len(i["segments"]) for i in golden["items"]])
     record_property("intervals_2x", counts)
     require_a_merge([len(i["segments"]) for i in golden["items"]], counts)
-
-
-@pytest.mark.usecase
-@pytest.mark.model
-def test_diarization_vad_runs_diarize_once_on_real_weights(
-    tmp_path: Path, site_profile: Callable[..., ExecutionProfile], record_property: Callable[[str, object], None]
-) -> None:
-    """Beside `audio.diarize` on the same recordings, the nested pipeline's diarize job is served, not run again."""
-    golden = _golden("cpu", tmp_path)
-    with sl.use(execution=site_profile({"devices": ["cpu"]}), store=tmp_path / "store"):
-        started = sl.plan(_over_records(beside_diarize=True), _dataset(tmp_path, golden)).run(
-            session().pool, store=session().store
-        )
-        started.wait()
-    ended = [(e.node, e.kind) for e in started.events() if e.kind in ("finished", "cache_hit")]
-    diarizations = sorted((n, k) for n, k in ended if n and n.endswith("diarize"))
-    record_property("diarize_events", [f"{n}:{k}" for n, k in diarizations])
-    assert [k for _, k in diarizations].count("finished") == RECORDINGS
-    assert [k for _, k in diarizations].count("cache_hit") == RECORDINGS
 
 
 def _expected(segments: Sequence[Sequence[float]]) -> Intervals:

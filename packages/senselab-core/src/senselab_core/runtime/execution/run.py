@@ -18,10 +18,9 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps
 
@@ -30,15 +29,13 @@ from senselab_core.kernel.dataset_profile import keyed_value
 from senselab_core.kernel.declare import list_item
 from senselab_core.kernel.formats import PLACEMENT_FORMAT, RETIRED_PLACEMENT_FORMATS, FormatVerdict, check
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
-from senselab_core.kernel.media import Video
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, slice_identity
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.signals import Recording, RegularGroup, StaleSource
+from senselab_core.kernel.signals import StaleSource
 from senselab_core.runtime import locks
-from senselab_core.runtime.call import InputUnreadable, bind_input, bind_shared, input_binding
+from senselab_core.runtime.call import InputUnreadable, bind_input, bind_shared
 from senselab_core.runtime.clock import Clock, SystemClock
-from senselab_core.runtime.cut_files import cut
 from senselab_core.runtime.downloads import refuse_missing
 from senselab_core.runtime.execution.events import (
     CHOSEN_STORE,
@@ -54,7 +51,7 @@ from senselab_core.runtime.execution.events import (
 )
 from senselab_core.runtime.execution.executor import EntryAddress, QueueHeld, RunCancelled
 from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
-from senselab_core.runtime.execution.results import JobReader, ResultSet, read_results
+from senselab_core.runtime.execution.results import CutInput, JobReader, ResultSet, cut_inputs_of, read_results
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
@@ -340,63 +337,24 @@ def recorded_sources(placed: Plan) -> tuple[Sequence[Mapping[str, object]], Mapp
 
 
 NAMED_CUT = 3
-"""How many cut files the warning of a run names; `Run.cut_inputs` gives every one."""
+"""How many cut files the warning of a run names; `ResultSet.cut_inputs` gives every one."""
 
 
-class CutInput(NamedTuple):
-    """An input whose file ends before its header says it does: what is computed from it is of the part that is there.
-
-    `record` is None for an input given to every record; `stated` and `held` are in bytes.
-    """
-
-    record: str | None
-    port: str
-    stated: int
-    held: int
-
-
-def cut_inputs(placed: Plan, threads: int) -> list[CutInput]:
-    """Return each input of `placed` read from a file that is cut (`cut_files.cut`), in the order of the records.
-
-    `threads` files are looked at at once. An opened recording or video is seen only in the process that planned the
-    run.
-    """
-    if "rows" not in placed.sources:
-        return []
-    types = port_types(placed)
-    rows, shared = recorded_sources(placed)
-    given = [*((row.id, read) for row, read in zip(placed.manifest.rows, rows, strict=True)), (None, shared)]
-    files = [
-        (record, port, path)
-        for record, sources in given
-        for port, source in sources.items()
-        for path in _files(source, types[port], placed.live)
-    ]
-    with ThreadPoolExecutor(max_workers=threads) as pool:
-        ends = pool.map(cut, (path for *_, path in files))
-        return [CutInput(record, port, *found) for (record, port, _), found in zip(files, ends, strict=True) if found]
-
-
-def _as_planned(placed: Plan, found: CutInput) -> bool:
-    """Whether the input `found` names still reads as the manifest of `placed` says: its file is there and the same."""
-    rows, shared = recorded_sources(placed)
-    at = 0 if found.record is None else [row.id for row in placed.manifest.rows].index(found.record)
-    source = shared[found.port] if found.record is None else rows[at][found.port]
-    bound = _bound(found.port, port_types(placed)[found.port], source, placed.live, found.record is None)
-    return isinstance(bound, tuple) and bound[0] == placed.manifest.rows[at].inputs[found.port]
-
-
-def _files(source: object, kind: str, live: Mapping[InputIdentity, object]) -> Iterator[str | os.PathLike[str]]:
-    """Yield the files the input `source` of a port of type `kind` is read from, each member's of a list."""
-    held = _memory(source)
-    value, kind = source if held is None else live.get(held), list_item(kind) or kind
-    for member in value if isinstance(value, list | tuple) else [value]:
-        if isinstance(member, Recording):
-            yield from (g.source for g in member.groups.values() if isinstance(g, RegularGroup) and g.source)
-        elif isinstance(member, Video):
-            yield member.source
-        elif isinstance(member, str | os.PathLike) and input_binding(kind) == "path":
-            yield member
+def _warn_cut(found: Sequence[CutInput]) -> None:
+    """Log one warning for the cut files a run read, naming the first ones."""
+    if not found:
+        return
+    named = "; ".join(
+        f"input {c.port!r}{'' if c.record is None else f' of record {c.record!r}'} states {c.stated:,} bytes and"
+        f" holds {c.held:,}"
+        for c in found[:NAMED_CUT]
+    )
+    logger.warning(
+        "input files that end before their header says they do: %d; results are for the part that is there: %s%s",
+        len(found),
+        named,
+        "" if len(found) <= NAMED_CUT else "; the rest is in `results.cut_inputs`",
+    )
 
 
 def bind_sources(placed: Plan) -> dict[InputIdentity, object]:
@@ -497,25 +455,11 @@ class Run:
         self._profile = profile if profile is not None else ExecutionProfile.packaged()
         self._pool = self._profile.pool
         self._thread: threading.Thread | None = None
-        self.cut_held: list[CutInput] | None = None
-        """`cut_inputs` once the files were looked at, None before."""
         self.epoch: int | None = None
         self.attempt: str | None = None
         self._ended = threading.Event()
         self._cancel = threading.Event()
         self._error: BaseException | None = None
-
-    @property
-    def cut_inputs(self) -> list[CutInput]:
-        """The inputs whose file was cut, as the run found them.
-
-        For a run opened over a directory the files are looked at now: one that is gone, was moved or was replaced since
-        the run was planned is not named, whether or not it was cut then.
-        """
-        if self.cut_held is None:
-            placed = self.plan
-            self.cut_held = [c for c in cut_inputs(placed, self._pool.admit_threads) if _as_planned(placed, c)]
-        return self.cut_held
 
     @property
     def plan(self) -> Plan:
@@ -640,23 +584,6 @@ class Run:
     def held(self) -> bool:
         """Whether the run started here ended because its pool held its jobs (`QueueHeld`)."""
         return isinstance(self._error, QueueHeld)
-
-    def note_cut(self, placed: Plan) -> None:
-        """Hold the cut files `placed` reads (`cut_inputs`) and log one warning for them, naming the first ones."""
-        found = self.cut_held = cut_inputs(placed, self._pool.admit_threads)
-        if not found:
-            return
-        named = "; ".join(
-            f"input {c.port!r}{'' if c.record is None else f' of record {c.record!r}'} states {c.stated:,} bytes and"
-            f" holds {c.held:,}"
-            for c in found[:NAMED_CUT]
-        )
-        logger.warning(
-            "input files that end before their header says they do: %d; results are for the part that is there: %s%s",
-            len(found),
-            named,
-            "" if len(found) <= NAMED_CUT else "; the rest is in `results.cut_inputs`",
-        )
 
     def launch(self, thread: threading.Thread) -> None:
         """Start `thread`, the run's body, and hold it for `wait`."""
@@ -1126,7 +1053,6 @@ def start(
     runner = PydraRunner(profile=profile, work_dir=run_dir / PYDRA_DIR)
     run = Run(run_dir, store=store, profile=profile)
     run.attempt = attempt
-    run.note_cut(placed)
     provenance = ProvStore()
     add_plan_entity(provenance, placed.hash)
     log = EventLog(run_dir, attempt, ordinal)
@@ -1136,7 +1062,8 @@ def start(
         try:
             run.epoch = opened.epoch
             close_placements = _record_placements(placed, request, log, opened.epoch, held)
-            runner.run_plan(placed, opened, values=values, events=log, cancel=run.cancelled)
+            outcome = runner.run_plan(placed, opened, values=values, events=log, cancel=run.cancelled)
+            _warn_cut(cut_inputs_of(placed, (f for refs in outcome.results.values() for r in refs for f in r.cut)))
         except BaseException as err:  # noqa: BLE001 - held for `wait`
             if not isinstance(err, RunCancelled):
                 run.fail(err)

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import soundfile
 from backends.elements_backend_fixture import COPIES, RATE, samples, segment
-from elements_fixture import CUT, FRAGILE, GATE, HEAR, HEAR_BUCKETED, OTHER_LICENSE, SPLIT, packaged_here
+from elements_fixture import CUT, FRAGILE, GATE, HEAR, HEAR_ALONE, OTHER_LICENSE, SPLIT, packaged_here
 from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import FileInput, Record, ValueInput
@@ -300,10 +300,10 @@ def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path)
 
 
 @pytest.mark.contract
-def test_element_split_into_a_length_bucketed_backend_runs(tmp_path: Path) -> None:
-    """Each element's recording length is recorded, so a backend whose job's length picks its formation runs it."""
+def test_an_element_of_a_split_has_its_recorded_length(tmp_path: Path) -> None:
+    """Each element's recording length is recorded beside its identity, and a job reads each element."""
     edges = [("input.spans", "split.spans", "map"), ("split.segments", "hear.clip", "map")]
-    placed, values = _plan([("split", SPLIT), ("hear", HEAR_BUCKETED)], edges, "spans", ["a,b"])
+    placed, values = _plan([("split", SPLIT), ("hear", HEAR_ALONE)], edges, "spans", ["a,b"])
     outcome, events = _run(placed, values, tmp_path)
     [split] = outcome.results["split"]
     assert outcome.done and len(split.element_lengths_ns["segments"]) == len(split.element_identities["segments"])
@@ -375,15 +375,13 @@ def test_a_refused_second_consumer_fails_only_its_elements(tmp_path: Path) -> No
     edges = [
         ("input.spans", "split.spans", "map"),
         ("split.segments", "hear.audio", "map"),
-        ("split.segments", "bucketed.clip", "map"),
+        ("split.segments", "alone.clip", "map"),
     ]
-    placed, values = _plan(
-        [("split", SPLIT), ("hear", HEAR), ("bucketed", HEAR_BUCKETED)], edges, "spans", ["a,b", "c"]
-    )
+    placed, values = _plan([("split", SPLIT), ("hear", HEAR), ("alone", HEAR_ALONE)], edges, "spans", ["a,b", "c"])
     refusing = dataclasses.replace(placed, config=RunConfig(licenses=LicensePolicy(refuse=frozenset({OTHER_LICENSE}))))
     outcome, _ = _run(refusing, values, tmp_path)
     assert [r.failure for r in outcome.results["hear"]] == [None] * 3
-    assert [r.failure.type for r in outcome.results["bucketed"] if r.failure] == ["LicenseRefused"] * 3
+    assert [r.failure.type for r in outcome.results["alone"] if r.failure] == ["LicenseRefused"] * 3
 
 
 def _reuses(placed: Plan, key: str) -> int:

@@ -381,7 +381,7 @@ def _dyad(item: dict[str, Any], faults: FakeFaults) -> tuple[numpy.ndarray, tupl
             "signal.mask_by_label makes them of a mix and its turns"
         )
     if rate != EXPECTED_RATE:
-        raise ContentFault(f"maai takes {EXPECTED_RATE} Hz audio, got {rate} Hz; resample it first")
+        raise ContentFault(f"maai takes {EXPECTED_RATE} Hz audio, got {rate:g} Hz; before it, use signal.resample")
     if samples.shape[1] < FRAME_SAMPLES:
         raise ContentFault(f"maai needs at least {FRAME_SAMPLES} samples of audio, got {samples.shape[1]}")
     return numpy.ascontiguousarray(samples, dtype=numpy.float32), names, clock_id
