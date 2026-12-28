@@ -8,26 +8,36 @@ environments.
 
 ## How senselab is built
 
-### Layers
+### The idea
 
-| Layer | Its one job | It must not |
-|---|---|---|
-| Data types | Say what a recording, video, text or result is, with its time and identity | Run anything, or know a model |
-| Tools | Do one clearly named thing: measure (`audio.diarize`) or bring data into a form (`signal.resample`). Return everything found, with scores. Refuse what the model does not take | Choose, judge, leave results out, or change the input without saying so |
-| Pipelines | Connect tools and do the right thing for a user. A pipeline may have defaults and rules, and says what they are | Hide a rule, or hold anything specific to one study |
-| Engine | Run it all. pydra does the graph, caching and running; senselab adds model environments, licenses and provenance | Interpret the data, or repeat what pydra does |
+Everything you run is a function, `y = f(x)`: named, typed inputs in, named, typed outputs out, each one value or
+many. A tool is such a function, and so is a pipeline. A tool may wrap one model, a few lines of code or a whole
+pipeline someone else made; a pipeline is a function made of other functions, and can be a step in another one. pydra
+has these ideas already (tasks, workflows, splitting and combining), and senselab builds on them.
 
-A project that uses senselab lives outside it. It knows its study, participants and dataset, and can bring its own
-pipelines and tools.
+| Part | What it is |
+|---|---|
+| Data types | The `x` and `y`: recordings, videos, text, intervals, embeddings, with their time and identity |
+| Functions | Tools and pipelines, all declared, cached and traced the same way |
+| Engine | What runs them: pydra for the graph, caching and running; senselab adds model environments, licenses and provenance |
+
+What holds for every function:
+
+- It does what it says. What a wrapped tool decides inside is its own; senselab says so and adds no choices of its own
+  without saying so.
+- It may have defaults and rules. They are written down, and you can change senselab's own.
+- It holds nothing specific to one study. A project lives outside senselab and can bring its own functions.
+
+The engine is not to interpret the data or repeat what pydra does.
 
 ### Components
 
 | Component | Its job | Where |
 |---|---|---|
-| Data types | `Audio`, `Video`, `Intervals`, transcripts, embeddings and others | `packages/senselab-core/src/senselab_core/kernel/` |
-| Tools | Sound, video, text, signals, labels and metrics | `packages/senselab/src/senselab/<area>/tasks/` |
+| Data types | `Audio`, `Video`, `Intervals`, transcripts, embeddings and others, and how tools and graphs are declared | `packages/senselab-core/src/senselab_core/kernel/` |
+| Tools | Sound, video, text, signals, labels, metrics, and taking the sound out of a video | `packages/senselab/src/senselab/<area>/tasks/` |
 | Backends | The model or library behind a tool; a tool can have several | beside each tool |
-| Pipelines | Graphs of tools for a purpose | `packages/senselab/src/senselab/pipelines/` |
+| Pipelines | Functions made of tools and other pipelines | `packages/senselab/src/senselab/pipelines/` |
 | Evaluation | Compare tools on your own recordings, and check that they run | `packages/senselab/src/senselab/evaluation/` |
 | Model list | Which models, each at a fixed commit | `packages/senselab/src/senselab/data/catalogue.yaml` |
 | Environments | One locked environment per group of backends | `packages/senselab/src/senselab/data/env_locks/` |
@@ -38,9 +48,14 @@ pipelines and tools.
 
 ### Not there yet
 
-- The face tools pick one face by default; they are to return every face (#1116).
+- `video.face_landmarks` and `video.facial_affect` measure one face by default; they are to return every face. Other
+  tools are still to be checked for choices senselab added (#1116).
+- A tool can be called directly on a value; a pipeline is run over a dataset or used in another pipeline (#1117).
 - `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
-- The runner still checks and reads recordings before a run, which belongs to the tools or to pydra.
+- `speech_pii` needs a margin and a fill from the user; it is to have safe defaults (#1117).
+- Pipelines do not list their rules and defaults in one place yet (#1117).
+- pydra does not record which result an input came from; senselab does this itself for now (#1119).
+- The runner still checks, reads and fingerprints recordings before a run, which belongs to the tools or to pydra.
 
 ## Status
 
@@ -88,8 +103,8 @@ pipelines and tools.
   `audio.turn_taking_events` reads the shifts, pauses and backchannel opportunities off it. `text.turns` divides a transcript of timed words into the turns,
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
-  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Pipelines are not
-  ported yet.
+  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Four pipelines
+  are packaged: `voice_activity`, `speech_pii`, `localize_events` and `sweep_events`; the pipelines of 1.x are not ported yet.
 - The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs
   (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
   question index, a page per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
