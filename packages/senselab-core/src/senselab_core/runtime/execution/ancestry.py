@@ -108,7 +108,8 @@ class UnrecordedNode:
 
     `not-in-store`: the entry does not exist. `damaged`: what is stored of it, or was moved to the store's quarantine,
     fails its checks. `replaced`: it records another output identity or lineage digest than the entry that read it
-    names, or its digest is not that of its reads. `job-unknown`: which of the asker's jobs gave it cannot be told.
+    names, or its digest is not that of its reads, or a later attempt of the run read something else.
+    `job-unknown`: which of the asker's jobs gave it cannot be told.
     """
 
     reason: Literal["not-in-store", "damaged", "replaced", "producer-unnamed", "job-unknown"]
@@ -200,7 +201,7 @@ def _named(node: Node) -> str:
     return f"not recorded: {node.reason}{entry}"
 
 
-Followed = tuple[ReadRecord, "Step | UnrecordedNode | None", "str | None"]
+Followed = tuple[ReadRecord, "Step | Outside | UnrecordedNode | None", "str | None"]
 """What a job read, the job of whoever asks that gave it, and the name of the source it is.
 
 Without a job, None, an entry is followed as it is recorded; where the asker cannot tell the job, its lineage ends.
@@ -230,6 +231,16 @@ class GivenToCall:
     def left_out(self) -> Sequence[LeftOut]:
         """Return nothing: a call has no group."""
         return ()
+
+
+class Outside:
+    """A job the asker did not run, whose entry a job of the asker read or was served: what it read is not known.
+
+    Its entry records what it was first made from, and every entry behind it is followed as one of such a job.
+    """
+
+
+OUTSIDE = Outside()
 
 
 def ancestry(context: ReadContext, result: Stored, step: Step | None = None) -> Lineage:
@@ -280,10 +291,10 @@ class _Walk:
         self.context = context
         self.entries: dict[Stored, tuple[EntryNode | UnrecordedNode, tuple[ReadRecord, ...]]] = {}
         self.nodes: list[Node] = []
-        self.seen: dict[tuple[Stored, Step | None] | Leaf, int] = {}
+        self.seen: dict[tuple[Stored, Step | Outside | None] | Leaf, int] = {}
         self.open: list[_Open] = []
 
-    def visit(self, found: Stored | Leaf, step: Step | None = None) -> int:
+    def visit(self, found: Stored | Leaf, step: Step | Outside | None = None) -> int:
         """Return the index of `found`, a stored entry's as it was given to job `step`."""
         key = (found, step) if isinstance(found, Stored) else found
         if key in self.seen:
@@ -295,17 +306,17 @@ class _Walk:
         if found not in self.entries:
             self.entries[found] = _entry(self.context, found)
         node, recorded = self.entries[found]
-        if isinstance(node, EntryNode) and step is not None:
+        if isinstance(node, EntryNode) and step is not None and not isinstance(step, Outside):
             node = replace(node, left_out=tuple(step.left_out()))
         self.nodes.append(node)
         if isinstance(node, EntryNode):
-            first: list[Followed] = [(read, None, None) for read in recorded]
-            own = first if step is None else list(step.reads())
+            first: list[Followed] = [(read, None if step is None else OUTSIDE, None) for read in recorded]
+            own = first if step is None else [] if isinstance(step, Outside) else list(step.reads())
             same = tuple(read for read, *_ in own) == recorded
             self.open.append(_Open(index, iter(own if same else [*own, *first]), None if same else len(own), []))
         return index
 
-    def edge(self, read: ReadRecord, step: "Step | UnrecordedNode | None", name: str | None) -> Edge:
+    def edge(self, read: ReadRecord, step: "Step | Outside | UnrecordedNode | None", name: str | None) -> Edge:
         """Return the edge of `read`, its node visited."""
         if isinstance(read, InputRead):
             return Edge(read.port, None, None, self.visit(SourceNode(read.port_identity, name)), position=read.position)

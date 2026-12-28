@@ -10,7 +10,7 @@ from typing import Literal
 import numpy
 import soundfile
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset import Dataset, FileInput, Record
+from senselab_core.kernel.dataset import Dataset, FileInput, Record, StoredInput
 from senselab_core.kernel.results import Intervals, Metric
 from senselab_core.kernel.signals import Recording, RegularGroup
 
@@ -56,11 +56,15 @@ def listed(names: Iterable[str]) -> str:
 
 
 def duration_s(record: Record, dataset: Dataset) -> float | None:
-    """Return the length of the longest sound `record` holds, else its sidecar's `duration_s`, else None."""
+    """Return the length of the longest sound `record` holds, else its sidecar's `duration_s`, else None.
+
+    A stored output is not opened for it.
+    """
     found = [
         length
         for ref in record.inputs.values()
-        if (length := _file_s(dataset.locate(ref.path)) if isinstance(ref, FileInput) else _value_s(ref.value))
+        if not isinstance(ref, StoredInput)
+        and (length := _file_s(dataset.locate(ref.path)) if isinstance(ref, FileInput) else _value_s(ref.value))
     ]
     given = record.sidecar.get("duration_s")
     return max(found, default=float(given) if isinstance(given, int | float) else None)
