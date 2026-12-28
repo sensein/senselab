@@ -841,6 +841,7 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
         feature_extractor=SimpleNamespace(sampling_rate=16000),
         thinker_config=vision,
         valid_processor_kwargs=None,
+        video_processor=SimpleNamespace(patch_size=16, merge_size=2),
         tokenizer=SimpleNamespace(init_kwargs={}),
         _merge_kwargs=lambda *_, **__: {"videos_kwargs": {"size": {"shortest_edge": 131072}}},
     )
@@ -851,7 +852,8 @@ def test_an_engine_is_started_in_the_declared_dtype_and_refused_in_another(
     state = worker.State({"source": "hf", "id": "org/m", "identity": "0" * 40}, "bfloat16", frames.StubFrames())
     settings = _params(fps="5")["backend_params"]["settings"]
     if refusal is None:
-        assert state.started(settings) is state.engine
+        engine = state.started(settings)
+        assert engine is state.engine and engine.video_limit == (131072, 32)
     else:
         with pytest.raises(PrecisionMismatch, match=refusal):
             state.started(settings)
@@ -912,12 +914,18 @@ def test_a_frame_smaller_than_the_processor_reads_unscaled_is_refused(side: int,
 
 
 @logic
-@pytest.mark.parametrize(("height", "counted"), [(7, True), (8, False)], ids=["just-below", "at"])
-def test_frames_below_the_processors_video_limit_are_counted(height: int, counted: bool) -> None:
-    """Frames of 16 by `height` px are counted when below the stub's video limit, not when exactly at it."""
-    video = synth_video(scratch_directory() / f"upscaled-{height}.avi", frames=10, side=16, height=height)
-    [result] = _run([_item(video, _audio(0.4))], fps="5")
-    assert result["notes"][0]["counts"][worker.UPSCALED_FRAMES] == (2 if counted else 0)
+@pytest.mark.parametrize(
+    ("width", "height", "counted"),
+    [(16, 8, True), (24, 11, True), (16, 16, False)],
+    ids=["below", "below-once-rounded", "at"],
+)
+def test_the_frames_the_processor_enlarges_are_counted_once(width: int, height: int, counted: bool) -> None:
+    """Frames are counted when their sides, rounded to the processor's step, are below its area; halving adds none."""
+    video = synth_video(scratch_directory() / f"upscaled-{width}-{height}.avi", frames=100, side=width, height=height)
+    [result] = _run([_item(video, _audio(4.0))], fps="5", min_window_s=0.5)
+    counts = result["notes"][0]["counts"]
+    assert counts["refused"] > 0
+    assert counts[worker.UPSCALED_FRAMES] == (20 if counted else 0)
 
 
 @logic

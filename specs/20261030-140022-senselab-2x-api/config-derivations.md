@@ -3333,7 +3333,8 @@ at the packaged 2 fps, the requests are those of version 5: it is the spacing of
 between two frames keep the same requests. `first_frame_gap` records every gap. It concerns a whole video, or a clip span made by hand:
 `signal.crop` starts a clip's extent at its first frame, so the clips of the `localize_events` pipeline have no gap.
 
-**Version 7: enlarged frames are counted (#879).** `upscaled_frames` counts the frames sent whose area is below the processor's limit for video. The limit is the one a
+**Version 7: enlarged frames are counted (#879).** `upscaled_frames` counts the frames the processor enlarges. It rounds each side to a multiple of 32 (`patch_size` times
+`merge_size`) and enlarges when that area is below its limit for video, so 484 x 272, just above the limit, is enlarged too. The limit is the one a
 call merges from the processor's defaults, 131072 pixels. `video_processor.size` of the pinned model says 3136, which is the limit of an image, read from its
 `preprocessor_config.json`. Measured with transformers 5.19.0: 320 x 240 becomes 448 x 320 and 352 x 352 becomes 384 x 384, while 384 x 384 stays.
 

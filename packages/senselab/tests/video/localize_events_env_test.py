@@ -48,7 +48,7 @@ print(json.dumps({
     "tokens": int(out["input_ids"].shape[1]),
     "video_tokens": int((out["input_ids"] == processor.tokenizer.convert_tokens_to_ids(processor.video_token)).sum()),
     "keys": sorted(out.keys()),
-    "min_video_px": worker.min_video_px(processor),
+    "enlarges": worker.video_limit(processor).enlarges(height, width),
     "px": int(out["video_grid_thw"][0][1:].prod()) * processor.video_processor.patch_size**2,
 }))
 """
@@ -85,13 +85,13 @@ def test_the_processor_takes_the_engine_request_of_one_window(real_worker: RealW
 
 
 @pytest.mark.timeout(1800)
-@pytest.mark.parametrize(("height", "width"), [(240, 320), (352, 352), (384, 384)])
+@pytest.mark.parametrize(("height", "width"), [(240, 320), (272, 484), (352, 352), (384, 384), (360, 640)])
 def test_the_processor_enlarges_the_frames_below_its_video_limit(
     real_worker: RealWorkers, height: int, width: int
 ) -> None:
-    """The pinned processor gives the model more pixels than a frame has when, and only when, it is below the limit."""
+    """The pinned processor gives the model more pixels than a frame has when the limit says so, and not otherwise."""
     found = _processed(real_worker, 8, height, width, 4)
-    assert (found["px"] > height * width) == (height * width < found["min_video_px"])
+    assert (found["px"] > height * width) == found["enlarges"]
 
 
 @pytest.mark.timeout(1800)

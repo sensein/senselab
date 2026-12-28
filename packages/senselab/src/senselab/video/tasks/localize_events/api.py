@@ -183,7 +183,7 @@ class LocalizeEvents:
     gap, is sent the frame on screen then, so frames and audio keep one clock; how many and where (`held_frames`), where
     a frame may be one too late by the rounding of its time (`late_frames`) or because the one before it reads just too
     early (`passed_over`), the time of the first frame from the item's start (`first_frame_gap`), and how many frames
-    the model's processor enlarges, being smaller in area than its limit for video (`upscaled_frames`), are in the
+    the model's processor enlarges, their area being below its limit for video (`upscaled_frames`), are in the
     result's provenance. No frame is sent for the time before the first one, and no sound either when that is more than
     one period of `fps`. The last frame stays on screen to a clip's end, and no instant at or after the end is sent; a
     whole video, and a clip at a constant rate, ends with its last frame. The reply is constrained to the labels and
