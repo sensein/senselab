@@ -46,7 +46,6 @@ from senselab_core.runtime.execution.absence import (
     refuse_absent_nodes,
 )
 from senselab_core.runtime.execution.absent_origins import propagated
-from senselab_core.runtime.execution.batching import BucketGrid, keyed_formation
 from senselab_core.runtime.execution.compiler import (
     compile_plan,
     graph_node,
@@ -102,7 +101,6 @@ from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
 from senselab_core.runtime.execution.warm import PoolSession, fault_jobs, read_held
 from senselab_core.runtime.execution.workers import service_of
-from senselab_core.runtime.keys import request_components
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.planner import OtherProfile, Plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -1040,12 +1038,10 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
     `nodes` are the graph runner's jobs of the compiled node, in the fragment's order, whose checksum each `JobCarry`
     names, and `dropped` what each dropped (`reads.dropped_reads`). No input is read: each job's graph inputs are held
     once per identity by `inputs` and located by port, and its upstream inputs are references. A job its clocks refuse
-    (`job_clocks`) fails here, before any lookup. The
-    backend's env is opened and its license checked once; each job's stamps are checked, its formation picked by its
-    length and its lookup context built: the context of running it when the session's workers run on this host
-    (`PoolSession.here`), else the declared one. The coordinator looks a job up
-    (`JobCarry.lookup`) in the first case, or under a `tolerant` policy with no verify sampling, the one rule no
-    measured numerics decide.
+    (`job_clocks`) fails here, before any lookup. The backend's env is opened and its license checked once; each job's
+    stamps are checked and its lookup context built: the context of running it when the session's workers run on this
+    host (`PoolSession.here`), else the declared one. The coordinator looks a job up (`JobCarry.lookup`) in the first
+    case, or under a `tolerant` policy with no verify sampling, the one rule no measured numerics decide.
 
     Raises:
         LicenseRefused: the run's policy refuses the backend's env or the model.
@@ -1061,25 +1057,23 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
         error.from_load = True  # type: ignore[attr-defined]  # as a worker's failed load says it
         raise
     expected = service_of(backend, call.model)
-    grid = BucketGrid.load_default()
     lookup = session.here or (ReusePolicy(run.reuse) is ReusePolicy.TOLERANT and run.verify == 0)
     made: list[tuple[JobCarry, Loader] | FaultRecord] = []
     for given, node, missing in zip(jobs, nodes, dropped, strict=True):
         job = replace(given, call=replace(given.call, service=expected))
-        picked, unrecorded = keyed_formation(job, backend, grid)
-        keyed = replace(placement, **request_components(backend, job.call.task, picked))
-        gap = None if unrecorded is None else FaultRecord.gap_of(type(unrecorded).__name__, str(unrecorded))
         refused = job.clocks if isinstance(job.clocks, FaultRecord) else None
-        failure = refused or gap or stale(job) or keyed_lock_fault(given.ref, node.task, env)
+        failure = refused or stale(job) or keyed_lock_fault(given.ref, node.task, env)
         if failure is not None:
             made.append(failure)
             continue
         decoder = job_decoder(job)
-        context = job_context(keyed, env, expected, profile, job.call, decoder, *licensed, declared=not session.here)
+        context = job_context(
+            placement, env, expected, profile, job.call, decoder, *licensed, declared=not session.here
+        )
         carry = JobCarry(
             job=replace(job, values={}),
             key_digest=node.checksum,
-            placement=keyed,
+            placement=placement,
             env=env,
             expected=expected,
             profile=profile,
@@ -1095,7 +1089,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             lookup=lookup,
             units=next((u for kind in UNIT_KINDS if (u := job_units(job, kind)) is not None), None),
         )
-        made.append((carry, Loader(backend, env, call.model, keyed.device, profile, expected)))
+        made.append((carry, Loader(backend, env, call.model, placement.device, profile, expected)))
     return made
 
 

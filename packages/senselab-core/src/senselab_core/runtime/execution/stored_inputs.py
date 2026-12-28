@@ -13,11 +13,11 @@ from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.rounds import round_of
 from senselab_core.kernel.signals import Audio, RegularSeries, Sequenced
+from senselab_core.kernel.wire import type_tag
 from senselab_core.runtime.call import InputMismatch, InputUnreadable, packaged
 from senselab_core.runtime.datasets import Opened
-from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.executor import EntryAddress, Hex64, InputRef, UpstreamRef, ValueClocks
-from senselab_core.runtime.execution.job import Upstream
+from senselab_core.runtime.execution.job import Upstream, recording_span_ns
 from senselab_core.runtime.execution.outputs import PORTS, read_element, read_port, value_clocks
 from senselab_core.runtime.planner import Plan
 
@@ -48,8 +48,8 @@ class StoredRead(Frozen):
 def read_stored(given: StoredInput, port_type: str, store: Path | None, policy: IdentityPolicy) -> Opened:
     """Open the output `given` names in the store at `store`, None the store of the cache, for a port of `port_type`.
 
-    An audio is described by what its entry's context records of it, when that was taken under `policy`'s rules; any
-    other output is read, for the checks of a plan. A job's worker reads the value itself, and checks its identity.
+    The samples of an audio are not read when its entry records its identity under `policy`'s rules; any other output is
+    read, for the checks of a plan. A job's worker reads the value itself, and checks its identity.
 
     Raises:
         InputUnreadable: the store has no such entry, or it has no such output.
@@ -72,17 +72,17 @@ def read_stored(given: StoredInput, port_type: str, store: Path | None, policy: 
         raise InputMismatch(f"{named} is absent; a stored absence cannot be given as an input yet")
     task = section[portable.CALL]["task"]
     declared = packaged().registry.spec(task).outputs[given.port]
-    form = section.get(portable.AUDIO_FORMS, {}).get(given.port)
+    clocks = ValueClocks.model_validate(section[portable.PORT_CLOCKS].get(given.port) or {})
     described = (
         kernel_types().get(port_type) in (*Audio.__mro__, RegularSeries, Sequenced)
-        and form is not None
+        and [tag.split(".", 1)[0] for tag in portable.recorded_formats(context)] == [type_tag(Audio)]
+        and clocks.recording is not None
         and given.item is None
         and not portable.other_slice(context, policy)
     )
     if described:
         value, keyed = None, Keyed(**section[PORTS][given.port])
         length = section[portable.LENGTHS][given.port]
-        clocks = ValueClocks.model_validate(section[portable.PORT_CLOCKS][given.port])
     else:
         held = portable.read_entry(opened, address, given.outputs)
         if held is None:
@@ -112,7 +112,7 @@ def read_stored(given: StoredInput, port_type: str, store: Path | None, policy: 
     read = StoredRead(ref=ref, task=task, declared=declared, key=key, port_type=port_type, policy=policy.digest())
     source = {STORED: read.model_dump(mode="json")}
     if value is None:
-        return Opened(source, identity=keyed.identity, form=(form[0], form[1]))
+        return Opened(source, identity=keyed.identity)
     return Opened(source, given.frame.to_live(value))
 
 

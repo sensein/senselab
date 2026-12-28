@@ -119,6 +119,8 @@ VALIDATION = "validation"
 """The key of `JOB`'s section listing what the job's backend counted validating a model reply, as `Validation`."""
 LANGUAGE = "language"
 """The key of `JOB`'s section listing how the language of the job's item came about, as `LanguageNote` records."""
+CUT = "cut"
+"""The key of `JOB`'s section listing the files the job read that end too early, as `CutFile` records."""
 FORMATS = "formats"
 """The key of `JOB`'s section listing the wire format tags the job's outputs hold (`outputs.wire_formats_in`)."""
 BLOBS = "blobs"
@@ -143,8 +145,6 @@ PORT_CLOCKS = "port_clocks"
 """The key of `JOB`'s section holding the clocks each stored output port carries (`ResultRef.port_clocks`)."""
 ELEMENT_CLOCKS = "element_clocks"
 """The key of `JOB`'s section holding the clocks each item of each list port carries (`ResultRef.element_clocks`)."""
-AUDIO_FORMS = "audio_forms"
-"""The key of `JOB`'s section holding each audio output's number of channels and sampling rate in Hz, by port."""
 READS = "reads"
 """The key of `JOB`'s section listing what the job read (`lineage.READS_FORM`)."""
 LINEAGE = "lineage"
@@ -190,12 +190,12 @@ class JobCarry:
     """What a pool job carries beside its node's inputs, unkeyed (`Carried.job`): no value of any input.
 
     `job` is the senselab job, its upstream inputs as refs and no graph-input value; `inputs` locates each graph input
-    by port (a file `held_form` wrote). `placement` is keyed by the formation the job's length picked; `context` is
-    the lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in
-    the execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `reads` is what
-    the job reads (`read_records`); `attempt` is the run attempt that
-    submitted the job; `store` and `work` open the store its worker reads upstream entries from (`open_store`).
-    `units` is the job's size (`fragments.job_units`): recording seconds, else held characters; None when unknown.
+    by port (a file `held_form` wrote). `placement` holds the batch formation the job is keyed by; `context` is the
+    lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in the
+    execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `reads` is what the job reads
+    (`read_records`); `attempt` is the run attempt that submitted the job; `store` and `work` open the store its worker
+    reads upstream entries from (`open_store`). `units` is the job's size (`fragments.job_units`): recording seconds,
+    else held characters; None when unknown.
     """
 
     job: Job
@@ -370,21 +370,21 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     encodings: Sequence[Mapping[str, object]] = (),
     validations: Sequence[Mapping[str, object]] = (),
     languages: Sequence[Mapping[str, object]] = (),
+    cut: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
     formats: Sequence[str] = (),
     outside: Sequence[dict[str, object]] = (),
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
-    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS`, `ELEMENT_LENGTHS`, `PORT_CLOCKS`,
-    `ELEMENT_CLOCKS` and `AUDIO_FORMS`; `absent` the
-    absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
-    `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
-    `EncodeMode` records; `validations` what its backend counted validating a model reply, as `Validation` records;
-    `languages` how its item's language came about, as `LanguageNote` records;
-    `blobs` the files its entry names, which reuse checks are still there; `formats` the wire
-    formats its outputs hold, which reuse refuses once one is retired; `outside` the entries of earlier runs it read,
-    for its activity alone.
+    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS`, `ELEMENT_LENGTHS`, `PORT_CLOCKS` and
+    `ELEMENT_CLOCKS`; `absent` the absence classes its outputs hold and `absent_ports` the `Absent` form of each port
+    whose whole value is one; `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its
+    item encoded a video, as `EncodeMode` records; `validations` what its backend counted validating a model reply, as
+    `Validation` records; `languages` how its item's language came about, as `LanguageNote` records; `cut` the files it
+    read that end too early, as `CutFile` records; `blobs` the files its entry names, which reuse checks are still
+    there; `formats` the wire formats its outputs hold, which reuse refuses once one is retired; `outside` the entries
+    of earlier runs it read, for its activity alone.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -399,6 +399,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             ENCODING: [dict(n) for n in encodings],
             VALIDATION: [dict(n) for n in validations],
             LANGUAGE: [dict(n) for n in languages],
+            CUT: [dict(c) for c in cut],
             BLOBS: [dict(b) for b in blobs],
             FORMATS: list(formats),
         }
@@ -634,6 +635,11 @@ def recorded_validations(context: Mapping[str, Any]) -> list[Any]:
 def recorded_languages(context: Mapping[str, Any]) -> list[Any]:
     """Return the language records an entry's recorded `context` holds (`ran`): none for one that recorded none."""
     return _recorded(context, LANGUAGE)
+
+
+def recorded_cuts(context: Mapping[str, Any]) -> list[Any]:
+    """Return the cut files an entry's recorded `context` holds (`ran`): none for an entry that recorded none."""
+    return _recorded(context, CUT)
 
 
 def _recorded(context: Mapping[str, Any], key: str) -> list[Any]:

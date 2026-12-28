@@ -22,6 +22,7 @@ import yaml
 from face_embeddings_env_test import FPS, TASK, _columns, _inputs
 from facial_analysis_env_test import _in_env, _params, _python
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
+from senselab.video.tasks.face_embeddings.sface import OUTSCORED
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.testing.workers import RealWorkers
@@ -280,8 +281,11 @@ def _file(directory: Path, picture: Picture, kind: str) -> Path:
 
 def _faces(
     real_worker: RealWorkers, items: list[dict[str, Any]], face: str
-) -> list[tuple[dict[str, numpy.ndarray], numpy.ndarray]]:
-    """The measures and the vectors of the faces in the first frame of each item, NaN for a face without a vector."""
+) -> list[tuple[dict[str, numpy.ndarray], numpy.ndarray, int]]:
+    """The measures and the vectors of the faces in the first frame of each item, NaN for a face without a vector.
+
+    With them the frames in which another face scored higher than the one taken, as the result's note counts them.
+    """
     params = {**_params(TASK), "fps": str(FPS), "face": face}
     params["backend_params"] = {"settings": packaged_settings().model_dump(mode="json")}
     held = []
@@ -290,7 +294,8 @@ def _faces(
         faces, embeddings = (from_wire_form(result["outputs"][port]) for port in ("faces", "embeddings"))
         assert isinstance(faces, Intervals) and isinstance(embeddings, EmbeddingRows)
         first = faces.start_ns == faces.start_ns[0]
-        held.append(({name: column[first] for name, column in _columns(faces).items()}, embeddings.vectors[first]))
+        noted = sum(note["counts"].get(OUTSCORED, 0) for note in result.get("notes", []))
+        held.append(({n: column[first] for n, column in _columns(faces).items()}, embeddings.vectors[first], noted))
     return held
 
 
@@ -309,18 +314,23 @@ def test_one_persons_pictures_are_more_alike_than_different_peoples(real_worker:
             "id": str(picture),
             "inputs": _inputs(video, FRAMES, [(0, 0, int(width), int(height))]),
         }
-    vectors, crowded = {}, []
-    for picture, (columns, [vector]) in zip(items, _faces(real_worker, [*items.values()], "largest"), strict=True):
+    vectors, crowded = {}, {}
+    for picture, (columns, [vector], noted) in zip(
+        items, _faces(real_worker, [*items.values()], "largest"), strict=True
+    ):
         if numpy.isfinite(vector).all():
             vectors[picture] = vector
         if columns["n_faces"][0] > 1:
-            crowded.append(picture)
+            crowded[picture] = noted
         print(f"{picture}: faces {columns['n_faces'][0]:.0f}, height {columns['face_height_px'][0]:.0f} pixels")
     lines, faults = compare(PICTURES, vectors, LIST["alike"])
     print("\n".join(lines))
     found_in = _faces(real_worker, [items[p] for p in crowded], "all") if crowded else []
     print("every face of the pictures with several, of which face 0 counts above:")
-    for picture, found in zip(crowded, found_in, strict=True):
+    for picture, (columns, found, _) in zip(crowded, found_in, strict=True):
         others = [v for other, v in vectors.items() if other.person == picture.person and other != picture]
-        print("\n".join([str(picture), *each_face(*found, others)]))
+        print("\n".join([str(picture), *each_face(columns, found, others)]))
+        scores = columns["face_score"]
+        print(f"  frames noted for a higher score left out: {crowded[picture]} of {FRAMES}")
+        assert crowded[picture] == (FRAMES if scores.max() > scores[0] else 0), picture
     assert not faults, faults

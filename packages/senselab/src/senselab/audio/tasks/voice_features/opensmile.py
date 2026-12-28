@@ -23,7 +23,7 @@ from senselab.audio.tasks.voice_features.common import (
     duration_ns,
     intervals_wire,
 )
-from senselab.item_faults import NOT_REQUESTED, in_seconds, raise_injected, wire_audio
+from senselab.item_faults import NOT_REQUESTED, in_seconds, raise_injected, refuse_other_form, wire_audio
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.opensmile"
 HARMONIC = "H"
@@ -189,8 +189,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         try:
             samples, rate, clock_id = wire_audio(item["inputs"]["audio"])
             raise_injected(item["id"], faults)
-            if samples.shape[0] != 1:
-                raise ContentFault(f"opensmile takes mono audio, got {samples.shape[0]} channels")
+            refuse_other_form("opensmile", samples.shape[0], rate)
             if samples.shape[1] * NS_PER_S < MIN_INPUT_NS * rate:
                 raise ContentFault(
                     f"opensmile needs at least {in_seconds(MIN_INPUT_NS)} of audio, "

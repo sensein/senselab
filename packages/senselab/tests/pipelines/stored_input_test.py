@@ -12,7 +12,6 @@ from senselab.evaluation import compare
 from senselab.evaluation.plausibility import duration_s
 from senselab_core.kernel import prov
 from senselab_core.kernel.dataset import Dataset, Record, StoredInput
-from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.events import terminal_events
@@ -172,12 +171,6 @@ def test_planning_does_not_read_the_sound_of_a_stored_input(tmp_path: Path) -> N
     run = sl.plan(sl.signal.Resample(target_rate=16000), _stored(sound, "audio")).run()
     assert run.wait(timeout=120).done
     assert [fault.type for _, fault in run.results().failures] == ["UpstreamMissing"]
-
-
-def test_a_stored_sound_of_another_form_is_refused_at_planning(tmp_path: Path) -> None:
-    """The rate and channels of a sound are known without reading it."""
-    with pytest.raises(OtherForm, match="8000 Hz"):
-        sl.plan(sl.audio.VoiceFeatures(), _stored(_sound(tmp_path), "audio"))
 
 
 @pytest.mark.parametrize("policy", ["bytes", "close"])

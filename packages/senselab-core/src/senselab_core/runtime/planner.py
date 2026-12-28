@@ -7,7 +7,7 @@ logical plan under an execution profile on this host (`runtime.placement`), givi
 
 import functools
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -46,7 +46,6 @@ from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import clips
-from senselab_core.runtime.audio_form import audio_taken, refuse_other_forms
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
     ClocksGiven,
@@ -583,14 +582,13 @@ class _UnitReads:
 
 @dataclass(frozen=True)
 class _NodeRead:
-    """One node as read: its placement, estimate, lengths, why it has no estimate, its unit's label, bucket edges."""
+    """One node as read: its placement, estimate, lengths, why it has no estimate, its unit's label."""
 
     placed: NodePlacement
     estimate: Estimate | None
     work: LengthProfile | None
     why: str
     label: str | None
-    edges: Sequence[float]
 
 
 @dataclass(frozen=True)
@@ -771,7 +769,6 @@ class Plan:
                 hardware,
                 why_no_estimate=read.why,
                 unit_label=read.label,
-                bucket_edges=read.edges,
                 why_no_lengths=f"lengths unknown: {reading.unbound}" if reading.unbound else None,
             )
         found, bound, unbound, resolver = reading.store, reading.bound, reading.unbound, reading.resolver
@@ -882,7 +879,7 @@ class Plan:
         lengths: Mapping[str, LengthProfile] | None,
         estimates: "Mapping[str, tuple[MeasureUnit | Unresolved, Estimate | None]] | None" = None,
     ) -> "dict[str, _NodeRead]":
-        """Return each node's unit, estimate, lengths and bucket edges, read, never probed.
+        """Return each node's unit, estimate, and lengths, read, never probed.
 
         `estimates` are what `_estimates` read, when the caller has them.
         """
@@ -902,7 +899,6 @@ class Plan:
                 work,
                 unit.reason if isinstance(unit, Unresolved) else "no estimate for its unit",
                 None if isinstance(unit, Unresolved) else unit.label(),
-                () if estimate is None else plan_reads.node_edges(self, node_id, estimate),
             )
         return found
 
@@ -941,7 +937,6 @@ class Plan:
                     read.work,
                     hardware,
                     why_no_estimate=read.why,
-                    bucket_edges=read.edges,
                     why_no_lengths=f"lengths unknown: {reading.unbound}" if reading.unbound else None,
                 )
             )
@@ -989,7 +984,6 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseConflict: as `place`.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
-        OtherForm: audio among the inputs has channels or a rate the placed backend that reads it does not take.
         UnsupportedInput: a call's input is a clip and its placed backend does not read clips (`clips.refuse_unread`).
         StorageUnsupported, LeaseBoundError: the store's or the run directory's root is refused (`check_storage_roots`).
     """
@@ -1023,9 +1017,6 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         [node] = placed.nodes.values()
         [backend] = [b for b in packaged().registry.backends(target.task) if b.name == node.backend]
         clips.refuse_unread(backend, target.inputs)
-    models, registry = found.logical.models, packaged().registry
-    taken = audio_taken(found.logical.graph, placed.nodes, models, registry, catalogue)
-    refuse_other_forms(taken, found.manifest, found.given)
     _warn_too_short(profile, session)
     return Plan(
         logical=found.logical,

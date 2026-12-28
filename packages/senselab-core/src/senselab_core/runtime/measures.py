@@ -63,7 +63,7 @@ from senselab_core.runtime.execution_settings import (
     Trust,
     resolve_root,
 )
-from senselab_core.runtime.keys import Placement, formation_class
+from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.storage import (
     Staging,
     StorageDir,
@@ -82,8 +82,8 @@ _UNMEASURED_DRIVER_KEYS = frozenset(
     {"env_group", "launch_env", "served_model", "model_identity", "config_digest", "observed"}
 )
 
-Formation = Annotated[str, Field(pattern=r"^(mixed|single|bucket:\S+)$")]
-"""How a backend forms batches: `mixed`, `single`, or `bucket:<grid id>`."""
+Formation = Annotated[str, Field(pattern=r"^(mixed|single)$")]
+"""How a backend forms batches: `mixed` or `single`."""
 
 OBSERVATION_FORMAT = MEASURE_OBSERVATIONS_FORMAT.split(".")[0]
 """The observation format an identity names, as `<name>@<major>`: an observation of another cannot be pooled."""
@@ -187,10 +187,10 @@ class MeasureUnit(Frozen):
         the attestation's `config_digest`.
 
         Raises:
-            ValueError: an env field is missing, or the placement's formation is not yet decided.
+            ValueError: an env field is missing, or the placement's formation is not decided.
         """
         if placement.batch_formation is None:
-            raise ValueError("the placement's batch formation is not decided; each job's length picks it")
+            raise ValueError("the placement's batch formation is not decided")
         return cls(
             task=key.task,
             task_version=key.task_version,
@@ -199,7 +199,7 @@ class MeasureUnit(Frozen):
             params=key.params,
             backend_params=key.backend_params,
             profile_slices=key.profile_slices,
-            formation=formation_class(placement.batch_formation),
+            formation=placement.batch_formation,
             chunk_grid=placement.chunk_grid,
             model=key.model,
             env=MeasureEnv.from_fields(env_fields),

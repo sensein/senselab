@@ -203,19 +203,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def speech_to_text(
@@ -301,19 +296,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def align(
@@ -402,19 +392,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def diarize(
@@ -502,19 +487,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def embeddings(
@@ -600,19 +580,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def classify(
@@ -1034,19 +1009,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def enhance(
@@ -1117,19 +1087,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def scene_quality(
@@ -1223,19 +1188,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def voice_features(
@@ -1339,19 +1299,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def redact(
@@ -1529,19 +1484,14 @@ class audio:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def turn_taking(
@@ -6053,19 +6003,14 @@ class video:
             dataset: Dataset,
             *,
             bind: Mapping[str, str] | None = None,
-            convert: bool = False,
         ) -> ResultSet:
             """Run this task on every record of the dataset and return its `ResultSet`.
 
             A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
             records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
             run cannot be resumed by another process.
-
-            `convert=True` averages the channels of the recordings and resamples them when one has another form than
-            the model takes; without it such recordings are refused before anything runs. Two channels may be two
-            speakers.
             """
-            return self._map(dataset, bind, convert=convert)
+            return self._map(dataset, bind)
 
     @staticmethod
     def localize_events(

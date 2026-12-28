@@ -143,7 +143,7 @@ def test_every_declared_backend_of_an_entry_serves_it() -> None:
 
 @pytest.mark.logic
 def test_every_model_whose_backend_takes_its_rate_states_one() -> None:
-    """A recording at another rate is then refused, or converted, before the model is loaded."""
+    """`describe` and a pipeline can then say the rate without loading the model."""
     asks = {(b.task, b.name) for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name) if b.audio_rate == MODEL_RATE}
     heard = [e for e in _packaged().entries if {(t, b) for t in e.tasks for b in e.backends} & asks]
     assert heard and [e.id for e in heard if e.input is None or "audio_rate" not in e.input.targets()] == []

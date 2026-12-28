@@ -37,12 +37,10 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
 from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.signals import Audio
 from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
-from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
 from senselab_core.runtime.execution.executor import (
     NOTE,
@@ -55,7 +53,7 @@ from senselab_core.runtime.execution.executor import (
     Unplaced,
     Validation,
 )
-from senselab_core.runtime.execution.job import Job, read_inputs
+from senselab_core.runtime.execution.job import Job, cut_files_of, read_inputs, recording_span_ns
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
     PORTS,
@@ -69,7 +67,6 @@ from senselab_core.runtime.execution.outputs import (
     wire_formats_in,
 )
 from senselab_core.runtime.execution.portable import (
-    AUDIO_FORMS,
     ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
@@ -90,7 +87,7 @@ from senselab_core.runtime.execution.providers import (
 )
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.execution_settings import ResourceClass, is_service_class
-from senselab_core.runtime.keys import MIXED, Call, fixed_formation
+from senselab_core.runtime.keys import MIXED, Call, request_components
 from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
@@ -312,7 +309,6 @@ def _settled(
             for p in lists
         },
     }
-    lengths[AUDIO_FORMS] = {p: [len(v.channels), v.sampling_rate] for p, v in read.items() if isinstance(v, Audio)}
     lengths[ELEMENT_SPANS], lengths[PORT_SPANS] = recorded_spans(read, lists)
     absent = {p: v.model_dump(mode="json") for p, v in read.items() if isinstance(v, Absent)}
     ran(
@@ -327,6 +323,7 @@ def _settled(
         encodings=encodings,
         validations=validations,
         languages=languages,
+        cut=cut_files_of(job),
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(outputs),
         outside=CarriedJob(None, carry).outside,
@@ -343,7 +340,7 @@ def batched(loader: Loader, backend_params: BaseModel) -> bool:
     the backend params (`Catalogue.batch_evidence`).
     """
     backend, found = loader.backend, packaged()
-    return fixed_formation(backend, found.registry.spec(backend.task)) == MIXED and found.catalogue.batch_evidence(
+    return request_components(backend)["batch_formation"] == MIXED and found.catalogue.batch_evidence(
         backend_label(found.registry, backend),
         backend.version,
         None if loader.model is None else loader.model.identity,

@@ -14,6 +14,7 @@ def tile_backend(
     task: str,
     worker: str,
     *data_sources: str,
+    version: str = "1",
     imported: tuple[str, ...] = (),
     **fields: Any,  # noqa: ANN401 - the backend's other fields
 ) -> Callable[[type], type]:
@@ -24,7 +25,7 @@ def tile_backend(
     """
     return backend(
         task=task,
-        version="1",
+        version=version,
         worker=worker,
         worker_sources=worker_sources(worker, FACES, *TILE_FRAMES, *imported),
         data_sources=data_sources,

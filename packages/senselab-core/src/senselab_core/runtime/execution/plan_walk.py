@@ -18,7 +18,6 @@ from senselab_core.kernel.identity import InputIdentity
 from senselab_core.kernel.rounds import round_of
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.absence import ABSENT_SETTLED, refuse_absent_nodes
-from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths, job_node, own_outputs
 from senselab_core.runtime.execution.executor import JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment, waits
@@ -131,7 +130,6 @@ class _Walk:
         self.placed, self.values, self.store, self.work, self.run = placed, values, store, work, run
         self.profile, self.envs = profile, envs
         self.graph_inputs = input_refs(placed, values)
-        self.grid = BucketGrid.load_default()
         self.given = Given()
         self.readers: dict[str, bool] = {}
         self.hoisted = hoisted_paths(placed)
@@ -203,7 +201,6 @@ class _Walk:
             env,
             profile=self.profile,
             run=self.run,
-            grid=self.grid,
             roots=(Path(self.store.path), self.work),
         )
         asking = [Job(task, self.submitter, name=NODE_NAME) for task in carried]

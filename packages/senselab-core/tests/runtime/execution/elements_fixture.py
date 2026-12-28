@@ -1,7 +1,7 @@
 """The tasks of the element tests, on the host backend `backends.elements_backend_fixture`, and their registry.
 
 `SPLIT` gives a list of recordings, `COUNTED` that and its length, and `CUT` a list of its input recording; `HEAR` reads
-one recording, and `HEAR_BUCKETED` too on a backend whose job's length picks its formation and whose env is locked under
+one recording, and `HEAR_ALONE` too on a backend that takes one item a request and whose env is locked under
 `OTHER_LICENSE`; `FRAGILE` fails the recording of letter `a` and reads any other; `GATE` gives a `bool` and `PARTS` a
 list of answers for it. `TITLE`, `TAG`, `BOTH`, `JOIN` and `LISTED` combine what they read into a string; `NESTED` takes
 a list of lists and `FLAGS` names each of its flags, accepting an absent one. `FILMED` reads a video and a value about
@@ -59,7 +59,7 @@ COUNTED = _spec("counted", {"counted": "json"}, {"segments": "list[Audio]", "val
 PARTS = _spec("parts", {"parts": "json"}, {"answers": "list[json]"})
 GATE = _spec("gate", {"answer": "json"}, {"ok": "bool"})
 CUT = _spec("cut", {"recording": "Audio"}, {"segments": "list[Audio]"})
-HEAR_BUCKETED = _spec("hear_bucketed", {"clip": "Audio"}, {"value": "json"})
+HEAR_ALONE = _spec("hear_alone", {"clip": "Audio"}, {"value": "json"})
 FRAGILE = _spec("fragile", {"fragile": "Audio"}, {"value": "json"})
 TITLE = _spec("title", {"title": "json"}, {"value": "json"})
 TAG = _spec("tag", {"segment": "Audio", "label": "json"}, {"value": "json"})
@@ -91,7 +91,7 @@ HEAR_ON = TaskSpec.model_validate(
 THRESHOLDED = TaskSpec.model_validate({**dict(_spec("thresholded", {"level": "json"}, {"value": "json"})), **_FITTED})
 OTHER_LICENSE = "Apache-2.0"
 REGISTRY = Registry()
-TASKS = (SPLIT, HEAR, GATE, CUT, HEAR_BUCKETED, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS)
+TASKS = (SPLIT, HEAR, GATE, CUT, HEAR_ALONE, FRAGILE, TITLE, TAG, BOTH, JOIN, LISTED, NESTED, FLAGS)
 for _task in (
     *TASKS,
     ADMITTED,
@@ -121,8 +121,8 @@ for _task in (
             stack="dsp",
             env=Env.host(),
             devices=("cpu",),
-            batch_invariant=_task is not HEAR_BUCKETED,
-            output_affecting=("batch_formation",) if _task is HEAR_BUCKETED else (),
+            batch_invariant=_task is not HEAR_ALONE,
+            output_affecting=("batch_formation",) if _task is HEAR_ALONE else (),
             worker="backends.elements_backend_fixture",
             load_stub={},
         )
@@ -149,7 +149,7 @@ def packaged_here() -> Iterator[None]:
     }
 
     def lock_records(backend: BackendSpec) -> Mapping[str, License | None]:
-        return records[OTHER_LICENSE if backend.task == HEAR_BUCKETED.name else "MIT"]
+        return records[OTHER_LICENSE if backend.task == HEAR_ALONE.name else "MIT"]
 
     catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
     previous = use_packaged(Packaged(catalogue, _this_interpreter, REGISTRY, lock_records, env_read=_this_interpreter))

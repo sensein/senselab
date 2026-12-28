@@ -581,6 +581,12 @@ ABOUT: dict[str, About] = {
             'With `face="largest"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30 '
             "photographs a box was found that is no face, and in 1 of them it was the largest. With several people in "
             "view, or to follow a person, use `all` and look at `face_score`.",
+            'With `face="largest"` a result\'s record counts the frames in which another face of a tile had a higher '
+            "score than the one taken (`frames_where_another_face_scored_higher`; absent when there are none). "
+            'It says "look at these frames", not that they are wrong. '
+            "It also counts good frames with two people, whose scores differ a little, and it "
+            "misses a wrong box that is alone in its tile or has the highest score. To see which frames, and to judge, "
+            "run `all`, which has a row for each face with its `face_score`.",
             "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
             "go by the longer side, so theirs can be another face.",
             "The cards of both models point to training data with non-commercial terms, so both are refused until you "
@@ -753,10 +759,9 @@ PIPELINES: dict[str, PipelineAbout] = {
                 resolution="The diarization model's grid.",
             ),
         },
-        steps="Diarizes each recording and merges every speaker's turns into one track of voice.",
-        limits=(
-            "Takes mono 16 kHz audio and converts nothing itself; convert other recordings first, as the example does.",
-        ),
+        steps="Averages the channels of each recording and resamples it to the rate the diarization takes, whatever "
+        "form it has. Then it diarizes it and merges every speaker's turns into one track of voice.",
+        limits=("Refuses a recording whose channels cancel each other, as their average is silence.",),
     ),
 }
 """What each packaged pipeline is for, by module name."""

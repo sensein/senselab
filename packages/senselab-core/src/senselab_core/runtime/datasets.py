@@ -33,13 +33,12 @@ from senselab_core.runtime.storage import publish
 class Opened(NamedTuple):
     """An output of a stored result: the `source` a plan reads it from, and its `value` where it had to be read.
 
-    Without a value it is a recording of content `identity`, and `form` its number of channels and rate in Hz.
+    Without a value it is a recording of content `identity`.
     """
 
     source: object
     value: object = None
     identity: InputIdentity | None = None
-    form: tuple[int, float] | None = None
 
 
 OpenStored = Callable[[StoredInput, str], Opened]
@@ -520,7 +519,7 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
                     opened = open_stored(ref, port_type)
                 if opened.identity is not None:
                     where = f"input {port!r} of record {record.id!r}"
-                    clocks.setdefault(opened.identity, GivenInput(where, None, [None], False, opened.form))
+                    clocks.setdefault(opened.identity, GivenInput(where, None, [None], False))
                     identities[port], read[port] = opened.identity, opened.source
                     continue
                 value = opened.value
