@@ -237,7 +237,7 @@ class ConfiguredTask:
 
     name: ClassVar[str]
     registry: ClassVar[Registry] = REGISTRY
-    __slots__ = ("_backend_params", "_given", "_model", "_params")
+    __slots__ = ("_backend_params", "_given", "_model", "_params", "_step_name")
     _backend_params: Mapping[str, Any]
     _given: dict[str, Any]
     _model: ModelRef | None
@@ -255,6 +255,7 @@ class ConfiguredTask:
         object.__setattr__(self, "_params", self._validate_params(given))
         object.__setattr__(self, "_model", _model_ref(model))
         object.__setattr__(self, "_backend_params", FrozenMapping(dict(backend_params or {})))
+        object.__setattr__(self, "_step_name", None)
 
     @classmethod
     def from_mapping(
@@ -310,7 +311,20 @@ class ConfiguredTask:
         merged = {**self._given, **{k: v for k, v in changes.items() if v is not UNSET}}
         return type(self)(self._model, **merged, backend_params=self._backend_params)
 
-    def _run(self, inputs: Mapping[str, Any]) -> Result:
+    def named(self, name: str) -> "ConfiguredTask":
+        """Return this task with its step named `name` when called inside a pipeline."""
+        copy = object.__new__(type(self))
+        for slot in ("_backend_params", "_given", "_model", "_params"):
+            object.__setattr__(copy, slot, getattr(self, slot))
+        object.__setattr__(copy, "_step_name", name)
+        return copy
+
+    def _run(self, inputs: Mapping[str, Any]) -> Any:
+        """Run this task on `inputs`, or add it as a step when a pipeline is being written."""
+        from senselab_core.runtime.execution.pipelines import BUILD, add  # noqa: PLC0415
+
+        if BUILD.get() is not None:
+            return add(self, id=self._step_name, **inputs)
         task = self._call(inputs)
         try:
             from senselab._api.facade import session  # noqa: PLC0415 - the facade imports this module

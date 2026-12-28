@@ -236,6 +236,13 @@ class Result:
     given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
     language: "LanguageNote | None" = field(default=None, compare=False)
 
+    def __getattr__(self, name: str) -> object:
+        """Return output `name` by its name, as `outputs[name]`; an unknown name raises `AttributeError`."""
+        outputs = self.__dict__.get("outputs", {})
+        if name in outputs:
+            return outputs[name]
+        raise AttributeError(f"{type(self).__name__} has no output {name!r}; it has {sorted(outputs)}")
+
     @property
     def checksum(self) -> str:
         """The checksum of the job that made the result, which its entry is stored under."""

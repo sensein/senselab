@@ -630,6 +630,7 @@ class Plan:
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
     ignored: Mapping[IgnoredReason, tuple[str, ...]] = field(default_factory=dict, compare=False)
+    builder: "Callable[[Plan, Any], Any] | None" = field(default=None, compare=False, repr=False)
 
     @functools.cached_property
     def absent(self) -> Mapping[str, Absent]:

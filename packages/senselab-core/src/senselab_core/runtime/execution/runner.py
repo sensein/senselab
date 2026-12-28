@@ -1167,7 +1167,7 @@ class PydraRunner:
         for node, element in _record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
         with driver.ruled_out:
-            driver.drive(compile_plan(placed, driver.graph_inputs))
+            driver.drive(placed.builder(placed, driver.graph_inputs) if placed.builder else compile_plan(placed, driver.graph_inputs))
         return _outcome(placed, driver)
 
 
