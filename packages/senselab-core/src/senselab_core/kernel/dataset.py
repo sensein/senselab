@@ -11,6 +11,7 @@ from typing import Annotated, Any, ClassVar, Final, Literal, Protocol
 from pydantic import (
     AfterValidator,
     BeforeValidator,
+    Field,
     JsonValue,
     PlainSerializer,
     PlainValidator,
@@ -21,7 +22,8 @@ from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr
 from senselab_core.kernel.formats import INPUT_MANIFEST_FORMAT, FormatTag, Formatted, later_minor
-from senselab_core.kernel.identity import InputIdentity, Params
+from senselab_core.kernel.identity import InputIdentity, OutputIdentity, Params
+from senselab_core.kernel.time import ClockFrame
 from senselab_core.kernel.wire import from_wire_form, wire_form
 
 MANIFEST_DIGEST_TAG = "input-manifest@1"
@@ -87,8 +89,23 @@ class HeldInput(Frozen):
     value: KernelValue | Annotated[tuple[KernelValue, ...], BeforeValidator(_listed)]
 
 
-InputRef = FileInput | ValueInput | HeldInput
-"""What a record's input names: a file, a JSON value or a value held in memory."""
+class StoredInput(Frozen):
+    """An input that is output `port` of a stored result, or item `item` of a list there.
+
+    `checksum` and `fingerprint` are the address of the result's entry and `outputs` its output identity. `frame` holds
+    the live anchors of the clocks the stored value carries.
+    """
+
+    checksum: NonEmptyStr
+    fingerprint: NonEmptyStr
+    outputs: OutputIdentity
+    port: NonEmptyStr
+    item: Annotated[int, Field(ge=0)] | None = None
+    frame: ClockFrame = ClockFrame()
+
+
+InputRef = FileInput | ValueInput | HeldInput | StoredInput
+"""What a record's input names: a file, a JSON value, a value held in memory or an output of a stored result."""
 
 
 class Record(Frozen):

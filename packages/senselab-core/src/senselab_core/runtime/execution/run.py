@@ -55,6 +55,7 @@ from senselab_core.runtime.execution.events import (
 from senselab_core.runtime.execution.executor import EntryAddress, QueueHeld, RunCancelled
 from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
 from senselab_core.runtime.execution.results import JobReader, ResultSet, read_results
+from senselab_core.runtime.execution.stored_inputs import stored_read
 from senselab_core.runtime.execution.telemetry import Actuals, Placements
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.licenses import LicensePolicy, laxer_than, policy_digest, policy_document, policy_of
@@ -423,6 +424,9 @@ def bind_sources(placed: Plan) -> dict[InputIdentity, object]:
             if port in shared and expected in values:
                 continue
             source = read[port] if port in read else shared[port]
+            if (stored := stored_read(source)) is not None:
+                values.setdefault(expected, stored)
+                continue
             held = _memory(source)
             if held is not None and held == expected and held not in placed.live:
                 missing.append((row.id, port))
@@ -851,6 +855,8 @@ def _kept(  # noqa: PLR0913 - the two sources, then what they are bound as
         return new
     if _memory(new) is not None:
         return old
+    if stored_read(old) or stored_read(new):
+        return new
     try:
         identity = (bind_shared if shared else bind_input)(port, kind, old)[0]
     except InputUnreadable:

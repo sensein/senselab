@@ -2,7 +2,7 @@
 
 import io
 import math
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -19,6 +19,7 @@ from senselab_core.kernel.dataset import (
     InputRef,
     ManifestRow,
     Record,
+    StoredInput,
     ValueInput,
 )
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
@@ -27,6 +28,9 @@ from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import ClocksGiven, bind_input, naming, refuse_absent, refuse_two_clocks
 from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.storage import publish
+
+OpenStored = Callable[[StoredInput], tuple[object, object]]
+"""Opens an output of a stored result: its value and the source a plan reads it from."""
 
 
 class NoRecordings(ValueError):
@@ -450,11 +454,13 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     accepting: Collection[str] = (),
     clocks: ClocksGiven | None = None,
     placed: Collection[str] = (),
+    stored: OpenStored | None = None,
 ) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
     """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
     A source is what `bind_input` reads the input from: the file's path as text, or the JSON value; an input held in
-    memory is `{"memory": <identity>}`, its value the live value of that identity.
+    memory is `{"memory": <identity>}`, its value the live value of that identity. An output of a stored result is
+    opened by `stored`, which gives its source.
 
     Each port binds to the record input of the same name; `bind[port]` names another input instead (for a layout, a
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
@@ -474,6 +480,8 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     for record in dataset.records():
         identities: dict[str, InputIdentity] = {}
         read: dict[str, object] = {}
+        value: object
+        source: object = None
         for port, port_type in ports.items():
             ref = record.inputs.get(chosen.get(port, port))
             if ref is None:
@@ -481,10 +489,15 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
                     f"record {record.id!r} has no input for port {port!r} (looked for {chosen.get(port, port)!r}); "
                     f"it has {sorted(record.inputs)}"
                 )
-            if isinstance(ref, FileInput):
+            if isinstance(ref, StoredInput):
+                if stored is None:
+                    raise ValueError(f"record {record.id!r} names a stored output, and no store is given")
+                with naming(f"record {record.id!r}"):
+                    value, source = stored(ref)
+            elif isinstance(ref, FileInput):
                 if port_type not in kernel_types() or port_type == "Text":
                     raise ValueError(f"port {port!r} is a {port_type}, which is not read from a file")
-                value: object = dataset.locate(ref.path)
+                value = dataset.locate(ref.path)
             else:
                 value = list(ref.value) if isinstance(ref.value, tuple) else ref.value
             with naming(f"record {record.id!r}"):
@@ -495,6 +508,8 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
             identities[port], read[port] = identity, value
             if isinstance(ref, HeldInput):
                 live[identity], read[port] = bound, {"memory": identity}
+            elif isinstance(ref, StoredInput):
+                read[port] = source
         rows.append(ManifestRow(id=record.id, entities=record.entities, inputs=identities))
         sources.append(read)
     return InputManifest(rows=tuple(rows)), sources, live

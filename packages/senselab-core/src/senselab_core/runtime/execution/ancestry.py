@@ -200,7 +200,7 @@ def _named(node: Node) -> str:
     return f"not recorded: {node.reason}{entry}"
 
 
-Followed = tuple[ReadRecord, "Step | UnrecordedNode | None", "str | None"]
+Followed = tuple[ReadRecord, "Step | Outside | UnrecordedNode | None", "str | None"]
 """What a job read, the job of whoever asks that gave it, and the name of the source it is.
 
 Without a job, None, an entry is followed as it is recorded; where the asker cannot tell the job, its lineage ends.
@@ -230,6 +230,13 @@ class GivenToCall:
     def left_out(self) -> Sequence[LeftOut]:
         """Return nothing: a call has no group."""
         return ()
+
+
+class Outside:
+    """The job of an earlier run that an asker's graph input is an output of: what it read then is not known."""
+
+
+OUTSIDE = Outside()
 
 
 def ancestry(context: ReadContext, result: Stored, step: Step | None = None) -> Lineage:
@@ -280,10 +287,10 @@ class _Walk:
         self.context = context
         self.entries: dict[Stored, tuple[EntryNode | UnrecordedNode, tuple[ReadRecord, ...]]] = {}
         self.nodes: list[Node] = []
-        self.seen: dict[tuple[Stored, Step | None] | Leaf, int] = {}
+        self.seen: dict[tuple[Stored, Step | Outside | None] | Leaf, int] = {}
         self.open: list[_Open] = []
 
-    def visit(self, found: Stored | Leaf, step: Step | None = None) -> int:
+    def visit(self, found: Stored | Leaf, step: Step | Outside | None = None) -> int:
         """Return the index of `found`, a stored entry's as it was given to job `step`."""
         key = (found, step) if isinstance(found, Stored) else found
         if key in self.seen:
@@ -295,17 +302,17 @@ class _Walk:
         if found not in self.entries:
             self.entries[found] = _entry(self.context, found)
         node, recorded = self.entries[found]
-        if isinstance(node, EntryNode) and step is not None:
+        if isinstance(node, EntryNode) and step is not None and not isinstance(step, Outside):
             node = replace(node, left_out=tuple(step.left_out()))
         self.nodes.append(node)
         if isinstance(node, EntryNode):
             first: list[Followed] = [(read, None, None) for read in recorded]
-            own = first if step is None else list(step.reads())
+            own = first if step is None else [] if isinstance(step, Outside) else list(step.reads())
             same = tuple(read for read, *_ in own) == recorded
             self.open.append(_Open(index, iter(own if same else [*own, *first]), None if same else len(own), []))
         return index
 
-    def edge(self, read: ReadRecord, step: "Step | UnrecordedNode | None", name: str | None) -> Edge:
+    def edge(self, read: ReadRecord, step: "Step | Outside | UnrecordedNode | None", name: str | None) -> Edge:
         """Return the edge of `read`, its node visited."""
         if isinstance(read, InputRead):
             return Edge(read.port, None, None, self.visit(SourceNode(read.port_identity, name)), position=read.position)

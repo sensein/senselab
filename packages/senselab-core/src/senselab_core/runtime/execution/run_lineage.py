@@ -15,6 +15,7 @@ from senselab_core.kernel.graph import INPUT, PATH_SEPARATOR, LeafEdge, LoopNode
 from senselab_core.kernel.identity import is_gather
 from senselab_core.kernel.rounds import at_round, edges_into, round_of
 from senselab_core.runtime.execution.ancestry import (
+    OUTSIDE,
     AbsentNode,
     Followed,
     Lineage,
@@ -24,7 +25,7 @@ from senselab_core.runtime.execution.ancestry import (
 from senselab_core.runtime.execution.events import Event
 from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM, InputRead, ReadRecord
-from senselab_core.runtime.execution.portable import LINEAGE_ATTRIBUTE, StoredContexts
+from senselab_core.runtime.execution.portable import EXTERNAL_ATTRIBUTE, LINEAGE_ATTRIBUTE, StoredContexts
 from senselab_core.runtime.execution.records import ELEMENT_ATTRIBUTE
 from senselab_core.runtime.execution.results import JobReader, LeftOut, Pattern
 from senselab_core.runtime.planner import Plan
@@ -36,10 +37,14 @@ Job = tuple[str, tuple[int, ...]]
 
 @dataclass(frozen=True)
 class Recorded:
-    """What the run's provenance records of one job: what it read and the lineage digest of its entry."""
+    """What the run's provenance records of one job: what it read and the lineage digest of its entry.
+
+    `external` is the entries it read that an earlier run stored.
+    """
 
     reads: tuple[ReadRecord, ...]
     lineage: str
+    external: frozenset[EntryAddress] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -86,6 +91,12 @@ class _Given:
         return among[at] if at < len(among) else None
 
 
+def external_reads(node: Mapping[str, object]) -> frozenset[EntryAddress]:
+    """Return the entries that the job of the activity `node` read and an earlier run stored."""
+    listed = kprov.literal_value(node[EXTERNAL_ATTRIBUTE]) if EXTERNAL_ATTRIBUTE in node else []
+    return frozenset(EntryAddress.model_validate(e) for e in cast("list[object]", listed))
+
+
 class RunLineage:
     """The lineages of the outputs of the run in `run_dir`, of plan `placed`, whose jobs `jobs` holds."""
 
@@ -112,7 +123,8 @@ class RunLineage:
             ended = cast(datetime, kprov.literal_value(node["prov:endedAtTime"]))
             if job not in found or found[job][0] <= ended:
                 reads = READS_FORM.validate_python(kprov.literal_value(node[READS_ATTRIBUTE]))
-                found[job] = ended, Recorded(reads, str(kprov.literal_value(node[LINEAGE_ATTRIBUTE])))
+                lineage = str(kprov.literal_value(node[LINEAGE_ATTRIBUTE]))
+                found[job] = ended, Recorded(reads, lineage, external_reads(node))
         return {job: held for job, (_, held) in found.items()}
 
     @functools.cached_property
@@ -149,6 +161,8 @@ class RunLineage:
                 if isinstance(read, InputRead) or read.producer is None:
                     continue
                 entry, port = read.producer.entry, read.producer.port
+                if entry in self.recorded[job].external:
+                    continue
                 if given[read.port].next((entry, port), read.producer.item) is None:
                     named = f"entry {entry.checksum}/{entry.fingerprint} on {read.port!r}"
                     yield f"{job[0]}{list(job[1])} read {named}, which no job it reads gave"
@@ -208,7 +222,8 @@ class RunLineage:
                 found.append((read, None, None))
             else:
                 key, item = (read.producer.entry, read.producer.port), read.producer.item
-                untold = UnrecordedNode("job-unknown", key[0])
+                outside = key[0] in self.recorded[job].external
+                untold = OUTSIDE if outside else UnrecordedNode("job-unknown", key[0])
                 found.append((read, given[read.port].next(key, item) or untold, None))
         return found
 

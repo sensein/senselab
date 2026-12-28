@@ -72,13 +72,15 @@ class Upstream:
     """An input read from upstream jobs' outputs: where each element is stored, the source task and port type.
 
     A gathered input reads every ref, in order, as one list; any other reads its one ref, or its item of a list port.
-    An accepted `Absent` (`AbsentRead`) is read as itself.
+    An accepted `Absent` (`AbsentRead`) is read as itself. `outside` is whether an earlier run stored it, and a graph
+    input names it (`stored_inputs.StoredRead`).
     """
 
     refs: tuple[Read, ...]
     task: str
     declared: str
     gathered: bool = False
+    outside: bool = False
 
 
 @dataclass(frozen=True)

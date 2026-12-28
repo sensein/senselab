@@ -58,6 +58,7 @@ from senselab_core.runtime.call import (
     pin_model,
 )
 from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.datasets import OpenStored
 from senselab_core.runtime.downloads import missing_text
 from senselab_core.runtime.explain import (
     NodeSized,
@@ -488,6 +489,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     resolver: Resolver = PROCESS_RESOLVER,
     admit: Callable[[ModelRef], None] | None = None,
     allow_ignored: bool = False,
+    stored: OpenStored | None = None,
 ) -> Resolved:
     """Return the logical plan of `target` over `dataset`, its input manifest and the sources of its inputs.
 
@@ -541,6 +543,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         *(graph, dataset, call, spec, bind or {}, inputs or {}),
         accepting=accepting_inputs(leaves, specs),
         placed=placed_inputs(leaves, specs),
+        stored=stored,
     )
     record_groups(graph, manifest)
     plan = LogicalPlan(
@@ -993,6 +996,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
     from senselab_core.runtime.execution.events import chosen_roots  # noqa: PLC0415 - execution imports the planner
+    from senselab_core.runtime.execution.stored_inputs import read_stored  # noqa: PLC0415 - as above
     from senselab_core.runtime.execution.warm import check_storage_roots  # noqa: PLC0415 - needs pydra
 
     store, root = chosen_roots(store, None, session)
@@ -1011,6 +1015,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         resolver=resolver,
         admit=lambda ref: profile.check_source(ref, catalogue),
         allow_ignored=allow_ignored,
+        stored=lambda ref: read_stored(ref, store, config.identity_policy),
     )
     overrides = load_overrides(placement)
     placed = place(found.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides)

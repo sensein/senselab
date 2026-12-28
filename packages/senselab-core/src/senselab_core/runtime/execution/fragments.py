@@ -30,6 +30,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.job import Job, Upstream
 from senselab_core.runtime.execution.outputs import InputClocks, JobClocks, job_clocks
+from senselab_core.runtime.execution.stored_inputs import read_by
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
@@ -313,6 +314,8 @@ def fragment_jobs(
                         f"{ref} reads input {port!r} from node {feeds[port][0][0]!r}; the fragment says not where"
                     )
                 upstream[port] = _upstream_input(reads[port], identity, feeds[port], nodes, registry)
+            elif (stored := read_by(placed, fragment.node, ref.element, feeds[port][0][1])) is not None:
+                upstream[port] = stored.upstream
             elif identity in values:
                 held[port] = values[identity]
             else:
