@@ -57,7 +57,7 @@ def test_the_parts_go_up_before_senselab(workflow: dict[str, Any]) -> None:
     """Worker, core, senselab: each job needs the one before, so no senselab is up without its exact parts."""
     jobs, before = workflow["jobs"], "upload-worker"
     for name in list(UPLOADS)[1:]:
-        assert jobs[name]["needs"] == ["build", before]
+        assert jobs[name]["needs"] == before
         before = name
     assert {name: jobs[name]["env"]["DISTRIBUTION"] for name in UPLOADS} == UPLOADS
 
@@ -73,24 +73,24 @@ def test_an_upload_job_sends_the_checked_files_and_can_do_nothing_else(workflow:
         assert job["environment"] == f"pypi-{distribution.replace('_', '-')}"
         download, _uv, upload = job["steps"]
         assert download["uses"].startswith("actions/download-artifact@")
-        assert download["with"] == {"name": "${{ needs.build.outputs.artifact }}", "path": "dist"}
+        assert download["with"] == {"pattern": "senselab-dist-*", "path": "dist", "merge-multiple": True}
         assert upload["run"].endswith('dist/"$DISTRIBUTION"-*') and "--trusted-publishing always" in upload["run"]
         assert "--check-url https://pypi.org/simple/" in upload["run"]
 
 
 @pytest.mark.logic
 def test_the_build_job_hands_over_the_files_it_checked() -> None:
-    """`2x-build.yaml` numbers the build for PyPI only when called to, and names the artifact it keeps last."""
+    """`2x-build.yaml` numbers the build for PyPI only when called to, and keeps the files last."""
     workflow = _load("2x-build.yaml")
     call, job = _triggers(workflow)["workflow_call"], workflow["jobs"]["build"]
     assert call["inputs"] == {"pypi": {"type": "boolean", "default": False}}
-    assert call["outputs"]["artifact"]["value"] == "${{ jobs.build.outputs.artifact }}"
     runs = [step.get("run", "") for step in job["steps"]]
     gate = next(i for i, run in enumerate(runs) if "release_gate.py" in run)
     installed = next(i for i, run in enumerate(runs) if "check_installed.py" in run)
     assert job["steps"][gate]["env"]["PYPI"] == "${{ inputs.pypi && '--pypi' || '' }}" and "$PYPI" in runs[gate]
     assert gate < installed < len(runs) - 1
-    assert job["steps"][-1]["with"]["name"] == job["outputs"]["artifact"]
+    kept = job["steps"][-1]["with"]
+    assert kept["name"].startswith("senselab-dist-") and kept["path"] == "dist/"
     assert "github.sha" in workflow["concurrency"]["group"]  # a second merge does not cancel the first one's build
 
 

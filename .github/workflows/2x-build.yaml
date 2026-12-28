@@ -23,9 +23,6 @@ on:
       pypi:
         type: boolean
         default: false
-    outputs:
-      artifact:
-        value: ${{ jobs.build.outputs.artifact }}
 
 permissions:
   contents: read
@@ -41,8 +38,6 @@ jobs:
   build:
     timeout-minutes: 20
     runs-on: ubuntu-latest
-    outputs:
-      artifact: senselab-dist-${{ steps.built.outputs.commit }}
     steps:
     - uses: actions/checkout@v5
       with:

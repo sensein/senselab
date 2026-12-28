@@ -53,8 +53,9 @@ jobs:
     steps: &upload
     - uses: actions/download-artifact@v6
       with:
-        name: ${{ needs.build.outputs.artifact }}
+        pattern: senselab-dist-*   # the one artifact the build job of this run kept
         path: dist
+        merge-multiple: true
     - name: Install uv
       uses: astral-sh/setup-uv@v5
       with:
@@ -64,7 +65,7 @@ jobs:
       run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/ dist/"$DISTRIBUTION"-*
 
   upload-core:
-    needs: [build, upload-worker]
+    needs: upload-worker
     timeout-minutes: 10
     runs-on: ubuntu-latest
     environment: pypi-senselab-core
@@ -75,7 +76,7 @@ jobs:
     steps: *upload
 
   upload-senselab:
-    needs: [build, upload-core]
+    needs: upload-core
     timeout-minutes: 10
     runs-on: ubuntu-latest
     environment: pypi-senselab
