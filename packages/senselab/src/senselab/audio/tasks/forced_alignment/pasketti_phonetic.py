@@ -130,7 +130,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     `params` holds the task's `language` (English, or none: the transcript's) and no `backend_params`. Each segment is
     recognised in its own span, or in all the audio when it has none, among `MARGIN_SAMPLES` of the audio around it
     (noise where the recording ends). A word that reaches into that context has no span and one that lies only in it is
-    dropped (`confine`); a segment that holds no phone has no words.
+    dropped (`confine`); a segment that holds no phone has no words, and a note says so.
 
     Raises:
         ValueError: on a language other than English, or any backend param.

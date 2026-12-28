@@ -133,6 +133,25 @@ def test_the_segment_is_the_ipa_the_model_hears_dividing_into_words_and_phones()
 
 
 @pytest.mark.logic
+def test_a_segment_where_no_phone_is_heard_has_no_words_and_a_note_says_so() -> None:
+    """The given words are gone from the output, so the run says that nothing was heard there."""
+
+    class Deaf(pp.StubModel):
+        def logits(self, samples: numpy.ndarray) -> numpy.ndarray:
+            frames = super().logits(samples)
+            frames[:] = 0.0
+            frames[:, pp.STUB_SYMBOLS.index(pp.BLANK)] = 5.0
+            return frames
+
+    [result] = pp.handle(State(Deaf()), [fx.item("a", fx.tone(), fx.segment("hello"))], fx.PARAMS)
+    [segment] = fx.read(result).segments
+    assert segment.text == "" and segment.children == ()
+    [note] = result["notes"]
+    assert (note["segment"], note["backend"]) == (0, "pasketti-phonetic")
+    assert note["message"] == "no word heard in the segment"
+
+
+@pytest.mark.logic
 def test_the_input_texts_content_does_not_change_the_output() -> None:
     """The model recognises; two transcripts with different text and the same span give the same transcript."""
     a = _run([fx.item("a", fx.tone(1.0), fx.segment("hello there"))], model=Scripted([2, 3]))
