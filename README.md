@@ -100,6 +100,8 @@ The engine is not to interpret the data or repeat what pydra does.
   `audio.embedding_centre` centre them; all run on the host and rerun no model.
   `audio.word_consensus` makes one transcript of several recognizers' and says for each word how many read it and how
   far apart they place it, by an alignment on the host.
+  `metrics.expected_words` compares a transcript with an expected text, such as a reading passage: which words were
+  said as expected, replaced, left out, or added, and when.
   `signal.group_embeddings` sorts embeddings into groups, such as one per person, and says which are unsure. For a
   dialogue of two, `signal.mask_by_label`
   gives each speaker a channel by masking the mix with their turns (any number of speakers), `audio.backchannels` finds the short units said inside

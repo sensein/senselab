@@ -43,6 +43,11 @@ rows:
   status: partial
   note: Any number of transcripts; no choice between recognizers' times, and no bracketed sounds.
 - area: Speech to text
+  1x: align_stimulus (triage)
+  tasks: [metrics.expected_words]
+  status: partial
+  note: One expected text; no split into prompts, no near matches or swapped words, and `cow shed` is not `cowshed`.
+- area: Speech to text
   1x: WER, MER, WIL, WIP and CER
   tasks: [metrics.wer]
   status: partial

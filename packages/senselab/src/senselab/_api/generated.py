@@ -37,6 +37,7 @@ import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.resample_error
 import senselab.metrics.tasks.asr_agreement
+import senselab.metrics.tasks.expected_words
 import senselab.audio.tasks.speech_to_text.huggingface
 import senselab.audio.tasks.speech_to_text.crisperwhisper_backend
 import senselab.audio.tasks.speech_to_text.qwen_asr_backend
@@ -2875,6 +2876,91 @@ class metrics:
             low_confidence_threshold=low_confidence_threshold,
             backend_params=backend_params,
         )(primary, secondary, spans)
+
+    class ExpectedWords(ConfiguredTask):
+        """The configured, immutable task metrics.expected_words v1 (transform): said, expected -> words."""
+
+        name = "metrics.expected_words"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "metrics.ExpectedWords":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            said: Transcript | str | PathLike[str],
+            expected: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "said": said,
+                    "expected": expected,
+                },
+            )
+
+        @with_example("metrics.expected_words")
+        def __call__(
+            self,
+            said: Transcript | str | PathLike[str],
+            expected: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "said": said,
+                    "expected": expected,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("metrics.expected_words")
+    def expected_words(
+        said: Transcript | str | PathLike[str],
+        expected: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `metrics.ExpectedWords` on the inputs: exactly `metrics.ExpectedWords(model, **params)(...)`.
+
+        Compare a `said` transcript with an `expected` text, word by word.
+        """
+        return _metrics_ExpectedWords(
+            model,
+            backend_params=backend_params,
+        )(said, expected)
 
 
 class multimodal:
@@ -7007,6 +7093,7 @@ _metrics_AsrAgreement = metrics.AsrAgreement
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
+_metrics_ExpectedWords = metrics.ExpectedWords
 _metrics_IntervalDetection = metrics.IntervalDetection
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
