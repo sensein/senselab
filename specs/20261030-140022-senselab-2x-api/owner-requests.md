@@ -191,3 +191,7 @@ be a future enhancement. the voice dataset is bids-like."
   not take. Refined the same day: "a check task is too vague, it needs to be intentional. for example resample is an
   intentional task that may conform everything to a common rate". So there is no general check task: a step has a
   purpose of its own, such as bringing all recordings to one rate.
+- On provenance (2026-12-28): "pydra has a message layer that encodes provenance - why not reuse it or make sure that's a
+  core pydra feature that provnance can get passed alongside inputs". So the link from an input to the result it came
+  from belongs in pydra, and senselab keeps its own terms and the export. The four layers (data types, tools,
+  pipelines, engine) are in the README of the code branch; the changes to make before the release were agreed with it.
