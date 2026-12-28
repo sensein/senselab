@@ -990,7 +990,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     config = config if config is not None else RunConfig()
     profile = execution if execution is not None else ExecutionProfile.load()
     from senselab_core.runtime.execution.events import chosen_roots  # noqa: PLC0415 - execution imports the planner
-    from senselab_core.runtime.execution.stored_inputs import read_stored  # noqa: PLC0415 - as above
+    from senselab_core.runtime.execution.stored_inputs import StoredInputs  # noqa: PLC0415 - as above
     from senselab_core.runtime.execution.warm import check_storage_roots  # noqa: PLC0415 - needs pydra
 
     store, root = chosen_roots(store, None, session)
@@ -1009,7 +1009,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         resolver=resolver,
         admit=lambda ref: profile.check_source(ref, catalogue),
         allow_ignored=allow_ignored,
-        open_stored=lambda ref, port_type: read_stored(ref, port_type, store, config.identity_policy),
+        open_stored=StoredInputs(store, config.identity_policy).open,
     )
     overrides = load_overrides(placement)
     placed = place(found.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides)
