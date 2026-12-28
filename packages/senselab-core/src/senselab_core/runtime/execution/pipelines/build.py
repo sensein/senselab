@@ -185,6 +185,22 @@ class _Wiring:
         return [v for held in self.values.values() for v in (held if isinstance(held, list) else [held])]
 
 
+def _check_routed(build: Build, value: object) -> None:
+    """Refuse what the runner does not do yet around a route.
+
+    Raises:
+        PipelineError: `value` is `each`, `gather`, or a list inside a case, or a list with what a route gave.
+    """
+    listed = [v for v in value if isinstance(v, StepValue)] if isinstance(value, list) else []
+    if build.gate and (listed or isinstance(value, Marked)):
+        raise PipelineError(
+            "each, gather, and a list of steps' outputs are not run yet inside a route's case; use route after them"
+        )
+    for member in listed:
+        if (source := build.sources.get(member.lazy._node.name)) is not None and source.port is not None:
+            raise PipelineError(f"{member}: a route's output in a list is not run yet; list what a step makes of it")
+
+
 def _wired(build: Build, spec: TaskSpec, path: str, inputs: Mapping[str, object]) -> _Wiring:
     """Return how step `path` reads `inputs`, each checked by type; a plain value is noted as a constant."""
     keys = {v.key for v in inputs.values() if isinstance(v, Marked) and v.how == "gather"}
@@ -192,6 +208,7 @@ def _wired(build: Build, spec: TaskSpec, path: str, inputs: Mapping[str, object]
         raise PipelineError(f"{spec.name} is given lists joined in different ways, by {sorted(map(str, keys))}")
     found = _Wiring()
     for port, value in inputs.items():
+        _check_routed(build, value)
         wanted, name = spec.inputs[port], port_input(port)
         if isinstance(value, Marked) and value.how == "each":
             lazy = found.items[name] = _items(build, value.value)
@@ -208,10 +225,6 @@ def _wired(build: Build, spec: TaskSpec, path: str, inputs: Mapping[str, object]
                 raise PipelineError(f"the list given to input {port!r} of {spec.name} mixes steps' outputs and others")
             found.values[name] = [v.lazy for v in value]
             for member in value:
-                if (source := build.sources.get(member.lazy._node.name)) is not None and source.port is not None:
-                    raise PipelineError(
-                        f"{member}: a route's output in a list is not run yet; make the list in each case of the route"
-                    )
                 _check(spec, port, list_item(wanted) or wanted, item_type(member.lazy))
         else:
             build.constants[f"{path.replace(PATH_SEPARATOR, INSIDE)}{INSIDE}{port}"] = Constant(path, port, value)

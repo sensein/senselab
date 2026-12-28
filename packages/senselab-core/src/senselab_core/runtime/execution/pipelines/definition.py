@@ -228,10 +228,8 @@ class _Reading:
                 source, how, position = read
                 if case and not source.startswith(f"{case}{PATH_SEPARATOR}"):
                     into = entering[case.partition(PATH_SEPARATOR)[0]]
-                    entry, _ = into.setdefault(
-                        (source, how if position is None else "plain"), (f"in_{len(into)}", kind)
-                    )
-                    source, how = f"{INPUT}.{entry}", how if position is not None else "plain"
+                    entry, _ = into.setdefault((source, how), (f"in_{len(into)}", kind))
+                    source, how = f"{INPUT}.{entry}", "plain"
                 source = source.removeprefix(f"{case}{PATH_SEPARATOR}")
                 edges_in[case].append(Edge(source=source, target=f"{name}.{port}", kind=how, position=position))
         for path, into in entering.items():

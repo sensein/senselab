@@ -31,8 +31,6 @@ def stand_in(tmp_path: Path) -> Iterator[None]:
     """Run `audio.diarize` on the stub of its default model, and `test.long_enough`, with a store of their own."""
     diarize = {**HOST, "worker": "canned_diarize_fixture"}
     registry = with_backends(lambda task: diarize if task == "audio.diarize" else None)
-    registry.add_task(LONG_ENOUGH)
-    registry.add_backend(BACKEND)
     with packaged_as(registry), on_this_computer(tmp_path / "store"):
         yield
 
@@ -62,12 +60,14 @@ def every_step(tmp_path: Path) -> Iterator[None]:
 
 
 def with_backends(changed: Callable[[str], dict[str, Any] | None]) -> Registry:
-    """Return the packaged tools, with what `changed` gives for a tool changed in each of its backends."""
+    """Return the packaged tools and `test.long_enough`; what `changed` gives for a tool is changed in its backends."""
     registry = Registry()
     for task in REGISTRY.tasks():
         registry.add_task(task)
         for backend in REGISTRY.backends(task.name):
             registry.add_backend(type(backend)(**{**dict(backend), **(changed(task.name) or {})}))
+    registry.add_task(LONG_ENOUGH)
+    registry.add_backend(BACKEND)
     return registry
 
 

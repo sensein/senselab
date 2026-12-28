@@ -397,6 +397,10 @@ def _routed(audio: Any) -> Any:  # noqa: ANN401
     return sl.route(LongEnough()(audio).ok, then=sl.audio.Diarize(), audio=audio).turns
 
 
+def _united(audio: Any) -> Any:  # noqa: ANN401
+    return {"spans": sl.signal.Spans(op="union")(spans=[_a_step(audio)]).spans}
+
+
 MISTAKES: dict[str, tuple[Callable[[Any], Any], str]] = {
     "type": (lambda a: {"x": _a_step(_a_step(a))}, "'audio' of audio.diarize takes Audio, not Intervals"),
     "list": (lambda a: {"x": _a_step(_crop(a).clips)}, r"takes Audio, not list\[Audio\]; use each"),
@@ -437,6 +441,10 @@ MISTAKES: dict[str, tuple[Callable[[Any], Any], str]] = {
     "route member": (
         lambda a: {"x": sl.signal.Spans(op="union")(spans=[_routed(a)]).spans},
         "a route's output in a list is not run yet",
+    ),
+    "list in a case": (
+        lambda a: {"x": sl.route(LongEnough()(a).ok, then=_united, audio=a).spans},
+        "a list of steps' outputs are not run yet inside a route's case",
     ),
     "gate": (
         lambda a: {"x": sl.route(_a_step(a), then=sl.audio.Diarize(), audio=a).turns},
