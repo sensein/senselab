@@ -8,8 +8,9 @@ video's clock): `multimodal.demux`; a mono copy (`signal.channels`) resampled to
 `pipelines.speech_pii` mapping gives `pad_s` and `fill` (required) and may give `bleep_hz` (with `fill` `bleep`),
 `language`, `family`, `asr_model` and `align_model`; the aligner defaults to `data/pipelines/speech_pii.yaml`'s and the
 ASR model to the catalogue's. With no `language` the words are aligned in the one the ASR model detects, and a
-recording whose language could not be told, or that is in more than one, fails until `language` is given. The execution
-profile picks each node's backend, `text.pii_spans` included.
+recording with words whose language could not be told, or that is in more than one, fails until `language` is given.
+When the ASR model hears nothing, the sound comes back unmasked and `align` notes that it had no word to place. The
+execution profile picks each node's backend, `text.pii_spans` included.
 """
 
 from importlib import resources

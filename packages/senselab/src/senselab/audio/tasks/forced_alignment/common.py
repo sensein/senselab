@@ -280,6 +280,13 @@ def left_message(left: Sequence[str]) -> str:
     )
 
 
+def _no_words(regions_: Sequence[Region], backend: str) -> dict[str, Any]:
+    """Return the note of an item of `regions_` that `backend` found no word to place in."""
+    timed = sum(region.spanned for region in regions_)
+    why = f"{timed} segment(s) had a time and no words" if timed else "the transcript has no words"
+    return unplaced(0, backend, ContentFault(f"no word to place: {why}"))
+
+
 def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, the backend and its kind, the rate, step
     items: list[dict[str, Any]],
     faults: FakeFaults,
@@ -295,7 +302,7 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
     """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
     A transcript with no segment, or for an aligner only segments without a word, gives an empty transcript over the
-    whole audio, in the call's `language` else its own, with no segment placed and no language checked.
+    whole audio, in the call's `language` else its own, with no segment placed, no language checked, and a note.
 
     An item is in the call's `language`, else in its transcript's, and then the output holds it. With neither it is
     taken for English, which a note says. One in another language than the backend `takes` is refused (`spoken`).
@@ -311,9 +318,9 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
             samples, clock_id = read(item, faults)
             transcript = item["inputs"]["transcript"]
             placeable = regions(transcript, samples.size, rate)
-            if not placeable or kind == "aligner" and not any(region.text.split() for region in placeable):
+            if not placeable or (kind == "aligner" and not any(region.text.split() for region in placeable)):
                 wire = aligned([], [], samples.size, rate, clock_id, step_ns, language or language_of(transcript))
-                results.append({"outputs": {"transcript": wire}})
+                results.append({"outputs": {"transcript": wire}, "notes": [_no_words(placeable, backend)]})
                 continue
             code, known = spoken(backend, language, transcript, takes)
             found, words, notes = [], [], [] if known else [assumed_english(backend)]

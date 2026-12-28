@@ -451,18 +451,33 @@ def test_every_backend_gives_an_empty_transcript_for_no_segment_whatever_its_lan
     item["inputs"]["transcript"] = {**fx.transcript(), "format": "transcript@3.1", "language": held}
     [result] = backend.handle(backend.load({"stub": True}), [item], fx.PARAMS)
     assert "outputs" in result and fx.read(result).segments == ()
+    [note] = result["notes"]
+    assert note["message"] == "no word to place: the transcript has no words"
 
 
 @pytest.mark.logic
-def test_an_aligner_places_nothing_of_segments_without_a_word_and_gives_an_empty_transcript() -> None:
-    """`place` is not called, there is no note, and the extent is the audio."""
+@pytest.mark.parametrize(
+    ("spans", "why"),
+    [
+        (((0, fx.NS), (fx.NS, 2 * fx.NS)), "2 segment(s) had a time and no words"),
+        (((0, fx.NS), None), "1 segment(s) had a time and no words"),
+        ((None, None), "the transcript has no words"),
+    ],
+    ids=["both-timed", "one-timed", "untimed"],
+)
+def test_an_aligner_places_nothing_of_segments_without_a_word_and_gives_an_empty_transcript(
+    spans: tuple[tuple[int, int] | None, ...], why: str
+) -> None:
+    """`place` is not called, the extent is the audio, and a note says how many segments had a time and no words."""
 
     def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
         raise AssertionError("placed")
 
-    result = _serve(fx.segment("  "), fx.segment(""), place=place, kind="aligner")
+    result = _serve(*(fx.segment(t, s) for t, s in zip(("  ", ""), spans, strict=True)), place=place, kind="aligner")
     out = fx.read(result)
-    assert out.segments == () and out.extent is not None and out.extent.end_ns == 2 * fx.NS and "notes" not in result
+    assert out.segments == () and out.extent is not None and out.extent.end_ns == 2 * fx.NS
+    [note] = result["notes"]
+    assert (note["backend"], note["message"]) == ("toy", f"no word to place: {why}")
 
 
 @pytest.mark.logic

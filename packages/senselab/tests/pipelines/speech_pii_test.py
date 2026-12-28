@@ -36,7 +36,7 @@ from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.synth_video import scratch_directory, synth_video
 from senselab_worker.units import NS_PER_S
-from silent_run_fixture import run_silent, silent_recording
+from silent_run_fixture import silent_recording
 from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
@@ -605,11 +605,16 @@ def _canned() -> dict[str, dict[str, Any]]:
 def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_sound_unchanged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The recognizer hears nothing: align gives no segment, the search no span, and nothing is masked."""
+    """The recognizer hears nothing: nothing is found or masked, and an event of the run says so."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
     built, ports = speech_pii.build(_config()), ("audio", "masked", "spans", "transcript")
-    found = run_silent(built, ports, tmp_path, canned_silent_fixture.__name__, _canned())
+    with silent_recording(built, ports, tmp_path, canned_silent_fixture.__name__, _canned()) as (pipeline, records):
+        results = sl.run(pipeline, records)
+        assert results.run is not None and not results.failures, results.failures
+        [note] = [e.unplaced for e in results.run.events() if e.kind == "unplaced"]
+    assert note is not None and note.message == "no word to place: the transcript has no words"
+    found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
     assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)
     size = (tmp_path / "recording.avi").stat().st_size
     assert numpy.array_equal(numpy.asarray(series.samples_of(found["audio"]))[0], canned_cut_off_fixture.tone(size))
