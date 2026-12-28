@@ -15,7 +15,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
 from senselab.item_faults import init_model
-from senselab.languages import assumed_english, spoken
+from senselab.languages import assumed_english, language_of, spoken
 
 
 @dataclass(frozen=True)
@@ -56,14 +56,11 @@ def regions(transcript: Any, total: int, rate: int) -> list[Region]:  # noqa: AN
     """Return a `Region` per segment of `transcript`: its span's samples, or all `total` when it has no span.
 
     `transcript` is a `transcript@3` wire form or the kernel value. A span is read as time from the start of the
-    audio, whatever clock it names, and is clipped to the audio.
-
-    Raises:
-        ContentFault: a transcript with no segment.
+    audio, whatever clock it names, and is clipped to the audio. A transcript with no segment gives no region.
     """
     segments = (transcript if isinstance(transcript, Mapping) else transcript.model_dump())["segments"]
     if not segments:
-        raise ContentFault("the transcript has no segment to place")
+        return []
     found = []
     for segment in segments:
         span = segment.get("span")
@@ -297,6 +294,9 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"transcript": <transcript@3 wire form>}}` per item, or its typed fault.
 
+    A transcript with no segment, or for an aligner only segments without a word, gives an empty transcript over the
+    whole audio, in the call's `language` else its own, with no segment placed and no language checked.
+
     An item is in the call's `language`, else in its transcript's, and then the output holds it. With neither it is
     taken for English, which a note says. One in another language than the backend `takes` is refused (`spoken`).
 
@@ -309,8 +309,13 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
     for item in items:
         try:
             samples, clock_id = read(item, faults)
-            placeable = regions(item["inputs"]["transcript"], samples.size, rate)
-            code, known = spoken(backend, language, item["inputs"]["transcript"], takes)
+            transcript = item["inputs"]["transcript"]
+            placeable = regions(transcript, samples.size, rate)
+            if not placeable or kind == "aligner" and not any(region.text.split() for region in placeable):
+                wire = aligned([], [], samples.size, rate, clock_id, step_ns, language or language_of(transcript))
+                results.append({"outputs": {"transcript": wire}})
+                continue
+            code, known = spoken(backend, language, transcript, takes)
             found, words, notes = [], [], [] if known else [assumed_english(backend)]
             first_fault: ContentFault | None = None
             faulted = 0

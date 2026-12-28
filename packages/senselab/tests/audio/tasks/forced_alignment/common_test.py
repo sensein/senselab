@@ -1,6 +1,7 @@
 """What the `audio.align` workers share: regions of a transcript and the aligned transcript's wire form."""
 
 from collections.abc import Callable
+from types import ModuleType
 from typing import Any
 
 import align_fixture as fx
@@ -8,7 +9,7 @@ import numpy
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from senselab.audio.tasks.forced_alignment import mms
+from senselab.audio.tasks.forced_alignment import mms, pasketti_phonetic, qwen_aligner
 from senselab.audio.tasks.forced_alignment.common import (
     MARGIN_SAMPLES,
     NOISE_RMS,
@@ -45,8 +46,8 @@ def test_a_segment_with_no_span_is_all_the_audio_and_one_with_a_span_is_its_samp
 
 
 @pytest.mark.logic
-def test_a_span_is_clipped_to_the_audio_its_clock_is_not_read_and_no_segment_is_a_content_fault() -> None:
-    """A span is time from the start whatever clock it names, clipped to the audio; no segment is a fault."""
+def test_a_span_is_clipped_to_the_audio_its_clock_is_not_read_and_no_segment_gives_no_region() -> None:
+    """A span is time from the start whatever clock it names, clipped to the audio; no segment gives no region."""
     assert regions(_wire(fx.segment("a", (0, 1_000_000_000), "other")), 32000, RATE) == [Region("a", 0, 16000)]
     assert regions(_wire(fx.segment("a", (500_000_000, 9_000_000_000), CLOCK)), 32000, RATE) == [
         Region("a", 8000, 32000)
@@ -54,8 +55,7 @@ def test_a_span_is_clipped_to_the_audio_its_clock_is_not_read_and_no_segment_is_
     assert regions(_wire(fx.segment("a", (5_000_000_000, 9_000_000_000), CLOCK)), 32000, RATE) == [
         Region("a", 32000, 32000)
     ]
-    with pytest.raises(ContentFault, match="no segment"):
-        regions(_wire(), 32000, RATE)
+    assert regions(_wire(), 32000, RATE) == []
 
 
 @pytest.mark.logic
@@ -441,13 +441,39 @@ def test_an_item_is_aligned_in_the_language_given_else_in_its_transcripts(
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("backend", [mms, qwen_aligner, pasketti_phonetic])
 @pytest.mark.parametrize("held", ["und", "ja"])
-def test_a_transcript_with_no_text_is_refused_for_that_and_not_for_its_language(held: str) -> None:
+def test_every_backend_gives_an_empty_transcript_for_no_segment_whatever_its_language(
+    backend: ModuleType, held: str
+) -> None:
     """A recording without speech has nothing to align, whatever language was heard in it."""
     item = fx.item("a", fx.tone())
     item["inputs"]["transcript"] = {**fx.transcript(), "format": "transcript@3.1", "language": held}
-    [result] = mms.handle(mms.load({"stub": True}), [item], {"language": None})
-    assert "no segment to place" in str(result["error"])
+    [result] = backend.handle(backend.load({"stub": True}), [item], fx.PARAMS)
+    assert "outputs" in result and fx.read(result).segments == ()
+
+
+@pytest.mark.logic
+def test_an_aligner_places_nothing_of_segments_without_a_word_and_gives_an_empty_transcript() -> None:
+    """`place` is not called, there is no note, and the extent is the audio."""
+
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
+        raise AssertionError("placed")
+
+    result = _serve(fx.segment("  "), fx.segment(""), place=place, kind="aligner")
+    out = fx.read(result)
+    assert out.segments == () and out.extent is not None and out.extent.end_ns == 2 * fx.NS and "notes" not in result
+
+
+@pytest.mark.logic
+def test_a_recogniser_hears_a_segment_without_a_word_since_it_reads_only_the_span() -> None:
+    """A spanned segment with no text, as voice activity detection gives one, is recognised."""
+
+    def place(samples: numpy.ndarray, region: Region, code: str) -> tuple[str, list[Word]]:  # noqa: ARG001
+        return "a", [Word("a", 100, 900)]
+
+    result = _serve(fx.segment("", (0, fx.NS)), place=place)
+    assert [s.text for s in fx.read(result).segments] == ["a"]
 
 
 @pytest.mark.logic

@@ -66,20 +66,29 @@ def test_a_segment_is_placed_in_its_span_and_its_words_are_offset_into_the_audio
 
 
 @pytest.mark.logic
-def test_a_segment_with_no_word_or_a_span_over_the_maximum_or_under_the_minimum_is_a_content_fault() -> None:
-    """Whitespace gives no word; a span over 180 s or under the 201-sample minimum is refused naming the limit."""
+def test_a_segment_with_no_word_gives_an_empty_transcript_and_a_span_over_or_under_the_limit_is_a_fault() -> None:
+    """Whitespace alone is empty; a span over 180 s or under the 201-sample minimum is refused naming the limit."""
     long = fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0)
     over = _run([fx.item("o", long)])[0]
     assert isinstance(over["error"], ContentFault) and "at most 180 s" in str(over["error"])
     at = _run([fx.item("m", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE))])[0]
     assert "outputs" in at
     blank = _run([fx.item("b", fx.tone(), fx.segment("  "))])[0]
-    assert isinstance(blank["error"], ContentFault) and "has no word" in str(blank["error"])
+    assert "outputs" in blank and fx.read(blank).segments == ()
     short = _run([fx.item("s", fx.tone(1.0), fx.segment("a", (0, 12_500_000)))])[0]
     assert isinstance(short["error"], ContentFault) and "needs" in str(short["error"])
     ok = _run([fx.item("s", fx.tone(1.0), fx.segment("a", (0, 12_562_500)))])[0]
     assert "outputs" in ok
     assert qa.MAX_INPUT_SAMPLES == 2_880_000 and qa.MIN_INPUT_NS == 12_562_500 == ALIGNER.min_input_ns
+
+
+@pytest.mark.logic
+def test_an_empty_transcript_over_the_maximum_length_is_empty_not_a_too_long_fault() -> None:
+    """The length limit is for placing words; a recording with no words to place is empty at any length."""
+    item = fx.item("a", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0))
+    item["inputs"]["transcript"] = fx.transcript()
+    [result] = _run([item])
+    assert "outputs" in result and fx.read(result).segments == ()
 
 
 @pytest.mark.logic
