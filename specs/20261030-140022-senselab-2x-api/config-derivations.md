@@ -4061,6 +4061,46 @@ person's name.
 
 **An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.
 
+## Fetching ahead of an offline run (#875)
+
+- **Refused at the start, warned at plan time**, as for licenses: a plan may be made before the fetch, and the fetch takes it.
+- **Offline** is `network: offline` or `HF_HUB_OFFLINE=1`; the second closes only the hub, so an environment can still be built.
+- **What is there.** The hub's cache does not say whether a repository is whole: a worker downloads only the files it reads,
+  and the folder of a commit exists from the first file on. `fetch` keeps its own record beside the files, `started` and then
+  `complete` with each file and its size. Without a record, a model counts as there, so that offline runs that worked before
+  the record existed go on; a link to nowhere is a lost file.
+- **Complete is judged by the Hub's file list**, names and sizes, not by the end of `snapshot_download`: when the Hub cannot
+  be asked, that returns the folder of the commit as it is. Nor does it replace a file that has another size than listed.
+- **A failed or killed fetch hides no model that worked.** The `started` record keeps the files that were there before.
+  One that names no file is overruled by the kept list, as an online run may have downloaded the model since.
+- **A part of a file (`*.incomplete`)** lies in a folder shared by all commits. It hides a model only if the library's kept
+  file list (`trees/<commit>.json`) has the file and its whole is missing. Files of the list without a part are warned of and
+  not refused: the workers of `mms`, `canary-qwen` and `pasketti-phonetic` download by name, and leave a list with most of its
+  files missing and a model that works. Offline there would be no way on.
+- **A record holds what was left out.** A pattern taken out of `unused` later makes the model missing until it is fetched again.
+- **Stored results.** Models are looked for before the store is read; the store is read only when one is missing. A shared
+  store can then be read by someone without the models. An environment is always needed, as a result's context names it.
+- **`unused`** is set for the repositories with the same weights in several formats, where it saves most. Sizes from the
+  hub's file lists of 2026-12-27:
+
+| Model | Whole repository | Fetched | Left out |
+|---|---|---|---|
+| `openai/whisper-large-v3` | 24.7 GB | 3.1 GB | the Flax and PyTorch files, the 32-bit copy |
+| `facebook/mms-1b-all` | 29.2 GB | 14.6 GB | the PyTorch files; the adapters of all languages stay |
+| `facebook/vjepa2-vitl-fpc64-256` | 6.4 GB | 1.3 GB | `original/` |
+| `facebook/vjepa2-vitg-fpc64-256` | 20.6 GB | 4.1 GB | `original/` |
+
+  A file list cannot prove that a worker does not read a file. On 2026-12-27 the worker of each row answered an example on a
+  CPU, with the network closed to it and a cache that held only what the fetch had downloaded.
+- **Rights in a shared cache.** The hub's library makes files by the umask of whoever downloads, so the next user of a group
+  cannot take its locks. New entries get the group and the group's rights of the cache's top folder; entries of before, or of
+  others, are never changed. The library itself gives the large files it shares between repositories the rights of the top
+  folder, read-only.
+- **The command** names the device beside each backend, as one plan may use several, and never a path: a profile that is not a
+  packaged one is `YOUR_PROFILE.yaml`. An item without a model is an environment alone, as for a model that is a folder.
+- **Errors** lose the query of an address in a fetch's message, the log of a retry and every fault record, as a signed one is a
+  key to the file.
+
 ## packages/senselab-core/src/senselab_core/runtime/audio_form.py, packages/senselab/src/senselab/_api/convert.py (#915)
 
 **Refused at planning.** A plan opens every file input to take its identity, so channels and rate are known before a

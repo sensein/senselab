@@ -93,6 +93,16 @@ def judge(
     catalogue: Catalogue,
 ) -> Judged:
     """Return what `policy` refuses and what it allowed of a call of `backend` with `params` and `model`."""
+    models = {} if model is None else {f"model {model.ref}": model}
+    for role, companion in companion_models(backend, params, catalogue).items():
+        models[f"{companion_subject(backend, role)} model {companion.ref}"] = companion
+    return judge_models(policy, backend, models, catalogue)
+
+
+def judge_models(
+    policy: LicensePolicy, backend: BackendSpec, models: Mapping[str, ResolvedModel], catalogue: Catalogue
+) -> Judged:
+    """Return what `policy` refuses and what it allowed of `backend` with `models`, each by how a refusal names it."""
     tool, by = _of_tool(backend, policy)
     refused = [] if tool is None else [tool]
     accepted = {} if by is None else {backend.name: by}
@@ -101,9 +111,6 @@ def judge(
         and (why := policy.refusal(f"the env of backend {backend.name!r}", env_license(backend))) is not None
     ):
         refused.append(Refusal(None, why))
-    models = {} if model is None else {f"model {model.ref}": model}
-    for role, companion in companion_models(backend, params, catalogue).items():
-        models[f"{companion_subject(backend, role)} model {companion.ref}"] = companion
     for subject, each in models.items():
         unclear = catalogue.unclear(each)
         kind = license_class(each.license, unclear)
@@ -195,6 +202,7 @@ __all__ = [
     "Refusal",
     "allowed_choices",
     "judge",
+    "judge_models",
     "noncommercial_tools",
     "plan_refusals",
     "refusal_text",

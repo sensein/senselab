@@ -500,7 +500,7 @@ class Resolver:
             local = None
         if local and COMMIT_HEX.fullmatch(local):
             return local
-        require_online(self.network, f"resolving {repo_id}@{ref} on the Hub")
+        require_online(self.network, f"resolving {repo_id}@{ref} on the Hub (or name the model by its commit)")
 
         try:
             sha = retry_on_transient_error(lambda: self.hub(repo_id, ref, token), self.retry, clock=self.clock)

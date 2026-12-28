@@ -78,8 +78,6 @@ class FacialAffect:
     Limit: the env of `pyfeat` has no build for Macs with an Intel processor. A plan for one is accepted all the same,
     and fails when the env is built.
 
-    Limit: nothing fetches the env and the weights ahead of a run, and a plan declared offline is accepted without them.
-
     Limit: memory grows with the size of the video's file, and hardly with its length. On a computer with an H100 the
     worker's main memory peaked at 2.4 GB for two tiles of 3 minutes and at 2.6 GB for an hour, nearly all of it the
     models; up to 0.2 GB is the file being read. On a Mac's CPU, 3 minutes took 1.9 GB for tiles of one size and 2.9 GB

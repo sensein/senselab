@@ -40,6 +40,20 @@ def test_a_definitive_404_is_not_retried(hub_error: Callable[..., Exception]) ->
 
 
 @pytest.mark.logic
+def test_a_try_is_logged_without_the_query_of_an_address(caplog: pytest.LogCaptureFixture, clock: ManualClock) -> None:
+    """The query of an address can hold a signature."""
+    tries = iter([ConnectionResetError("503 for https://files.example/a?X-Signature=secret"), None])
+
+    def once() -> None:
+        if (error := next(tries)) is not None:
+            raise error
+
+    with caplog.at_level("WARNING", "senselab"):
+        retry_on_transient_error(once, POLICY, clock=clock)
+    assert "https://files.example/a. Retrying" in caplog.text and "secret" not in caplog.text
+
+
+@pytest.mark.logic
 def test_a_gated_403_is_not_retried(hub_error: Callable[..., Exception]) -> None:
     """403 means the token lacks access; waiting does not grant it."""
     assert is_transient(hub_error(403, GatedRepoError)) is False
