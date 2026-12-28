@@ -82,6 +82,23 @@ ABOUT: dict[str, About] = {
             "With no `language` the transcript's is used, and English, which the run says, when it names none. A "
             "transcript whose language is `und` is refused until `language` is given, and one in a language the "
             "backend does not take always is.",
+            "Words of `mms` start late and end early. In read English the start is 60 ms late at the median and more "
+            "than 180 ms in 1 % of words; the end is 40 ms early, and more than 210 ms in 1 %. Before a pause of half "
+            "a second or more the end is 90 ms early at the median, more than 180 ms in 5 % and 220 ms in 1 %. Leave "
+            "padding when you cut words out; for redaction, see the limits of `audio.redact`.",
+            "In meetings, 18 % of the words of `mms` end more than 0.2 seconds from the reference with a headset and "
+            "19 % with a table microphone; in version 5 it was 5 and 11 %. The reference partly explains this: it has "
+            "no gap between words shorter than 0.4 seconds.",
+            "Pauses from `mms` are 0.18 seconds too long at the median in read English, 1.0 to 1.3 times their length "
+            "for pauses of half a second or more. Shorter gaps can thus count as pauses: at 0.2 seconds, the default "
+            "of `pause_s` in `text.turns` and `silent_pause_s` in `text.disfluencies`, twice as many as there are. "
+            "Raise these limits, or measure pauses from the sound.",
+            "A word that is not in the sound gets a time all the same. A `confidence` near 0 marks words that may "
+            "not have been said or are in the wrong place; no limit is set, as none was found that holds for all "
+            "recordings.",
+            "With several people speaking at once into a distant microphone, about one word in six of `mms` starts "
+            "more than 0.2 seconds off. Speech that the transcript leaves out also moves the words around it.",
+            "In very quiet recordings the word times of `mms` still depend a little on the level.",
             "`pasketti-phonetic` returns the phones it hears, not the given text.",
         ),
         backends={
@@ -323,6 +340,15 @@ ABOUT: dict[str, About] = {
         limits=(
             "It removes only what the spans name, at the precision of the transcript's word times; align the "
             "transcript first for word-precise masks.",
+            "The times of an aligned word can miss its first and last sounds, which then stay audible unless `pad_s` "
+            "covers them. With `mms`, 0.3 covers 99.6 % of words of read English, but only 84 to 86 % in meetings, "
+            "less when people talk at once.",
+            "The safest mask runs from the word before to the word after, with `pad_s` at 0.3 or more; it hides those "
+            "words too. You make these spans yourself, with `TextSpans.over`. Take the words that come before and "
+            "after in time, whoever speaks them. The first and last word of a recording have no such neighbor, and no "
+            "span reaches past them: redact them in a second run on the output, with a `pad_s` that reaches the "
+            "recording's start or end. With `mms` this covers every word measured in read English and 94 to 99.7 % "
+            "in meetings, so listen to the result before you share it.",
             "The voice itself still identifies the speaker.",
         ),
         backends={"numpy": "The only backend: no model."},

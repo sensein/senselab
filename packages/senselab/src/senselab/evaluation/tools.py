@@ -16,8 +16,10 @@ from typing import Any, Literal, TypeVar
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset, FileInput, Record
+from senselab_core.kernel.graph import split
 from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.refused import Refused
+from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.calls import CallFailed
@@ -41,6 +43,7 @@ from senselab_core.runtime.vllm_server import ServerFailed, ServiceUnavailable
 from senselab_core.runtime.worker_client import WorkerOOMKilled, WorkerTimeout
 
 from senselab._api.call import ConfiguredTask, reraise
+from senselab._api.convert import CannotConvert
 from senselab._api.facade import Session, plan_map, session
 from senselab.evaluation.scoring import guarded, kernel_value, refuse_class
 from senselab.evaluation.time_limit import TimeLimitReached, time_limit
@@ -51,6 +54,9 @@ STOPPED_TYPES = frozenset({TIMED_OUT, WorkerTimeout.__name__, TimeLimitReached._
 """The types of the faults a time limit leaves: of a call on the pool, of a worker, of a function in this process."""
 CRASHED = "JobCrashedWorker"
 """The type of the pool's fault of a job whose worker process died."""
+
+CONVERTS = "compare(..., convert=True) averages the channels and resamples to the rate each tool takes"
+"""What is added to the failure of a recording in a form a tool does not take."""
 
 NoValue = Literal["failed", "refused", "absent", "not_run", "missing"]
 """Why a tool gave no value for a record."""
@@ -200,7 +206,8 @@ class Reading:
     returns an output as the caller takes it. A call of a function is ended after `time_limit_s` seconds; a task is
     bounded by its profile. Tasks run on `session`, or on the one in force with none, and their runs are kept under
     `run_root`. A tool is given up once the time limit or the death of its worker ended `end_after` of its calls,
-    never with None. With `unread_ran`, a function whose output cannot be copied has run, else it failed.
+    never with None. With `unread_ran`, a function whose output cannot be copied has run, else it failed. With `convert`
+    each task is planned as `.map(convert=True)` plans it; None is for a caller that has no such choice.
     """
 
     records: tuple[Record, ...]
@@ -215,6 +222,7 @@ class Reading:
     run_root: Path | None = None
     end_after: int | None = None
     unread_ran: bool = False
+    convert: bool | None = None
 
 
 def refuse_unbound(tools: Mapping[str, AnyTool], shared: Mapping[str, str], records: Sequence[Record]) -> None:
@@ -418,11 +426,14 @@ def _prepare_task(name: str, tool: Tool, task: ConfiguredTask, reading: Reading)
     bind = {p: source for p, source in reading.bind.items() if p in spec.inputs}
     try:
         planned, unread = plan_readable(
-            functools.partial(plan_map, current, task, bind=bind), reading.dataset, reading.records
+            functools.partial(plan_map, current, task, bind=bind, convert=bool(reading.convert)),
+            reading.dataset,
+            reading.records,
+            "" if reading.convert is not False else CONVERTS,
         )
         if planned is not None:
             planned.refuse_unlicensed()
-    except REFUSALS as error:
+    except (*REFUSALS, CannotConvert) as error:
         refusal = _message(error)
         return lambda: _refused(row, refusal, reading)
     except Exception as error:
@@ -431,7 +442,8 @@ def _prepare_task(name: str, tool: Tool, task: ConfiguredTask, reading: Reading)
         return lambda: (row, unread)
 
     def of(records: Sequence[Record]) -> Plan:
-        return plan_map(current, task, RecordSet([located(r, reading.dataset) for r in records]), bind)
+        given = RecordSet([located(r, reading.dataset) for r in records])
+        return plan_map(current, task, given, bind, convert=bool(reading.convert))
 
     def run_all() -> Ran:
         reads = replace(reading, records=tuple(r for r in reading.records if r.id not in unread))
@@ -442,18 +454,19 @@ def _prepare_task(name: str, tool: Tool, task: ConfiguredTask, reading: Reading)
 
 
 def plan_readable(
-    plan: Callable[[Dataset], P], dataset: Dataset, records: Sequence[Record]
+    plan: Callable[[Dataset], P], dataset: Dataset, records: Sequence[Record], way: str = ""
 ) -> tuple[P | None, dict[str, Answer]]:
-    """Return the plan over the records whose files can be read, None for none, and the failure of each other one.
+    """Return the plan over the records the task can be given, None for none, and the failure of each other one.
 
-    The unreadable ones are found by planning halves of `records`, only when the plan over all of them finds one.
+    A record fails when a file of it cannot be read, or holds sound in a form the task does not take; `way` is added to
+    what is said of the latter. They are found by planning halves of `records`, only when the plan over all finds one.
     """
     try:
         return plan(dataset), {}
-    except InputUnreadable:
+    except (InputUnreadable, OtherForm):
         pass
     here = [located(record, dataset) for record in records]
-    unread = _unreadable(plan, here[: len(here) // 2]) | _unreadable(plan, here[len(here) // 2 :])
+    unread = _unreadable(plan, here[: len(here) // 2], way) | _unreadable(plan, here[len(here) // 2 :], way)
     kept = [record for record in here if record.id not in unread]
     return plan(RecordSet(kept)) if kept else None, unread
 
@@ -467,23 +480,38 @@ def located(record: Record, dataset: Dataset) -> Record:
     return Record(id=record.id, entities=record.entities, inputs=inputs, sidecar=record.sidecar)
 
 
-def _unreadable(plan: Callable[[Dataset], object], records: Sequence[Record]) -> dict[str, Answer]:
-    """Return the failure of each of `records` whose file cannot be read."""
+def _failed(error: Exception, note: str = "") -> Answer:
+    if note:
+        error.add_note(note)
+    return Answer(none="failed", fault=FaultRecord.from_exception(error, item=True))
+
+
+def _unreadable(plan: Callable[[Dataset], object], records: Sequence[Record], way: str) -> dict[str, Answer]:
+    """Return the failure of each of `records` that `plan_readable` leaves out."""
     if not records:
         return {}
     try:
         plan(RecordSet(records))
     except InputUnreadable as error:
         if len(records) == 1:
-            return {records[0].id: Answer(none="failed", fault=FaultRecord.from_exception(error, item=True))}
+            return {records[0].id: _failed(error)}
         half = len(records) // 2
-        return _unreadable(plan, records[:half]) | _unreadable(plan, records[half:])
+        return _unreadable(plan, records[:half], way) | _unreadable(plan, records[half:], way)
+    except OtherForm as error:
+        answers = {form: _failed(error.of_one(form), way) for form in error.forms}
+        others = {i: answers[form] for form, ids in error.forms.items() for i in ids}
+        return others | _unreadable(plan, [r for r in records if r.id not in others], way)
     return {}
 
 
+def _node(planned: Plan) -> str:
+    """Return the node of the task in its plan, where the steps of `convert` may be before it."""
+    return split(next(iter(planned.logical.graph.outputs.values())))[0]
+
+
 def _planned(row: ToolRow, planned: Plan) -> ToolRow:
-    [node] = planned.placement.nodes.values()
-    [model] = planned.logical.models.values()
+    name = _node(planned)
+    node, model = planned.placement.nodes[name], planned.logical.models[name]
     return replace(
         row,
         backend=f"{node.backend}@{node.backend_version}",
@@ -653,7 +681,8 @@ def _output(given: Output | FaultRecord | NotRun, port: str | None) -> object:
 def _with_time(row: ToolRow, results: ResultSet, run: Run, answers: Mapping[str, Answer]) -> Ran:
     """Return `row` with how many outputs were computed or reused and what that took, and each answer with its time."""
     events = run.events(own=True)
-    ended = {element: event.kind for (_, element), event in terminal_events(events).items()}
+    task = _node(run.plan)
+    ended = {element: event.kind for (node, element), event in terminal_events(events).items() if node == task}
     worked: dict[str, tuple[datetime, datetime]] = {}
     reused = 0
     for index, (record, given) in enumerate(results):

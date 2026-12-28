@@ -78,14 +78,21 @@ def require_timed_words(items: Sequence[Mapping[str, Any]], minimum: int = MIN_W
 
 
 def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, the time step and the frames
-    item_id: str, got: TranscriptNode, expected: Sequence[Sequence[Any]], step_ns: int, frames: int
+    item_id: str,
+    got: TranscriptNode,
+    expected: Sequence[Sequence[Any]],
+    step_ns: int,
+    frames: int,
+    *,
+    ends_earlier: bool = False,
 ) -> tuple[float, float]:
     """Check the words of the 2.x segment `got` against the 1.x `expected` and return the largest differences.
 
     `expected` holds `(text, start_s, end_s)`; the differences, of starts and of ends, are in frames of `step_ns`.
     A boundary may differ by `frames` frames and by the millisecond 1.x rounds to. A word 1.x gives no length (its
     start is its end) has no span in 2.x, which does not call that a placement, and neither have the words 1.x has
-    end or start where it does: they were stretched over it, so they are skipped, and must have no span.
+    end or start where it does: they were stretched over it, so they are skipped, and must have no span. With
+    `ends_earlier` a word may end anywhere before the 1.x end, after its start, and only a later end is a difference.
 
     Raises:
         AssertionError: another list of words, a word with no span, or a boundary beyond the bound.
@@ -101,6 +108,8 @@ def compare_words(  # noqa: PLR0913 - the item, the 2.x segment, the 1.x words, 
         assert word.span is not None, (item_id, text)
         for k, (found, wanted) in enumerate(((word.span.start_ns, start), (word.span.end_ns, end))):
             difference = abs(found - round(wanted * NS))
+            if ends_earlier and k == 1 and word.span.start_ns < found < round(wanted * NS):
+                difference = 0
             assert difference <= bound, (item_id, text, "start" if k == 0 else "end", difference, bound)
             worst[k] = max(worst[k], difference)
     return worst[0] / step_ns, worst[1] / step_ns
@@ -307,9 +316,10 @@ def test_member_align_mms_parity(
     worker_on: Callable[..., Any],
     record_property: Callable[[str, object], None],
 ) -> None:
-    """The words MMS places for the reference text equal 1.x `align_transcriptions` with MMS, within a frame.
+    """The words MMS places for the reference text start where those of 1.x `align_transcriptions` do, within a frame.
 
-    1.x starts a word where the delimiter before it starts; the words are compared from their own characters.
+    1.x starts a word where the delimiter before it starts; the words are compared from their own characters. A word
+    ends no later than in 1.x, which counts the silence after a word as part of it, so its ends are not a reference.
     """
     pins = {mms.MODEL_ID: CATALOGUE.entry(mms.MODEL_ID).revision}
     golden = _golden("align-mms", mms.MODEL_ID, pins[mms.MODEL_ID], device, tmp_path)
@@ -322,7 +332,9 @@ def test_member_align_mms_parity(
     for item in golden["items"]:
         samples = _floats(item["samples"]).astype(numpy.float32)
         segment = _segment(worker.run([_align_item(item["id"], samples, item["reference"])], ALIGN_PARAMS)[0])
-        start, end = compare_words(item["id"], segment, item["words_own_characters"], CTC_STEP_NS, frames)
+        start, end = compare_words(
+            item["id"], segment, item["words_own_characters"], CTC_STEP_NS, frames, ends_earlier=True
+        )
         worst_start, worst_end = max(worst_start, start), max(worst_end, end)
     record_property("max_start_frames", worst_start)
     record_property("max_end_frames", worst_end)
@@ -433,7 +445,8 @@ def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span an
     lie outside it. A word the span cuts or that lies outside it must have no span (one within `bound` frames of its
     edge may have none either: the backend's word may cross it) and the result a note naming it,
     every word it holds must have one of some length within `bound` frames of its MMS boundaries, and none lies outside
-    it. The pasketti
+    it. The MMS boundaries are 1.x's, where a word lasts through the silence after it: a word of `mms` may end earlier.
+    The pasketti
     words are the model's own, read by index against the reference words, as many of them; the first of a span at the
     start of the recording (within a frame) and the last of one at its end may have none: the model puts a phone at the
     end of its window.
@@ -483,7 +496,8 @@ def cut_words(  # noqa: PLR0913 - the item, the backend, its worker, the span an
             continue
         assert span[0] <= start < end <= span[1], (backend, span, text_, start, end)
         assert not (first < span[0] - bound or last > span[1] + bound), (backend, span, text_, "a cut word has a span")
-        assert abs(start - first) <= bound and abs(end - last) <= bound, (backend, span, text_, start, end, first, last)
+        late = end - last if backend == "mms" else abs(end - last)
+        assert abs(start - first) <= bound and late <= bound, (backend, span, text_, start, end, first, last)
     if any(start is None for _, start, _ in placed) and not backend == "pasketti-phonetic":
         assert result.get("notes"), (backend, span, "words left without a span, and no note")
     return placed
@@ -567,6 +581,12 @@ def test_words_are_compared_in_text_and_each_boundary_within_the_frames_and_the_
     with pytest.raises(AssertionError):
         compare_words("u", over, expected, step, 1)
     assert compare_words("u", over, expected, step, 2)[0] > 1
+    short = _segment_of([("a", 500_000_000, 700_000_000), ("b", 1_000_000_000, 1_500_000_000)])
+    assert compare_words("u", short, expected, step, 1, ends_earlier=True) == (0.0, 0.0)
+    late = _segment_of([("a", 500_000_000, 1_000_000_000 + 2 * step), ("b", 1_000_000_000, 1_500_000_000)])
+    for refused, earlier in ((short, False), (late, True)):
+        with pytest.raises(AssertionError):
+            compare_words("u", refused, expected, step, 1, ends_earlier=earlier)
     with pytest.raises(AssertionError):
         compare_words("u", _segment_of([("a", 500_000_000, 1_000_000_000)]), expected, step, 1)
     with pytest.raises(AssertionError):

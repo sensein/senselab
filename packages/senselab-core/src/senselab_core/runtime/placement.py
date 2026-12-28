@@ -42,12 +42,6 @@ class BackendParamsMismatch(ValueError):
         self.errors = errors
 
 
-def _entry(catalogue: Catalogue, model: ResolvedModel | None) -> CatalogueEntry | None:
-    if model is None:
-        return None
-    return next((e for e in catalogue.entries if (e.id, e.revision) == (model.ref.id, model.identity)), None)
-
-
 def check_backend_params(node: TaskNode, registry: Registry) -> None:
     """Validate every entry of `node`'s `backend_params` against its own backend, whichever backend will run.
 
@@ -145,7 +139,7 @@ def place_nodes(
         try:
             placement = resolve_execution(
                 spec,
-                _entry(catalogue, plan.models[node.id]),
+                catalogue.entry_of(plan.models[node.id]),
                 profile,
                 here,
                 registry,
@@ -163,7 +157,7 @@ def place_nodes(
                 f"node {node.id!r}: backend {placement.backend.name!r} of {node.task!r} "
                 f"does not take {'; '.join(refused)}"
             )
-        _check_input_bounds(node, spec, _entry(catalogue, plan.models[node.id]))
+        _check_input_bounds(node, spec, catalogue.entry_of(plan.models[node.id]))
         _refuse_undeclared(node.node, registry)
         formation = fixed_formation(placement.backend, spec)
         placed[node.id] = replace(placement, **request_components(placement.backend, spec, formation))

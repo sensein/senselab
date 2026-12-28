@@ -17,6 +17,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.embeddings import memory
 from senselab.audio.tasks.embeddings.common import State, StubModel, handle_items
+from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.item_faults import init_model
 
 WORKER_MODULE = "senselab.audio.tasks.embeddings.transformers"
@@ -174,4 +175,6 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     Raises:
         ValueError: on a backend param, which this backend takes none, or a `layers` or `pool` it does not know.
     """
-    return handle_items(state, items, params, "transformers", EXPECTED_RATE, MIN_INPUT_NS, layered=True)
+    return handle_items(
+        state, items, params, "transformers", EXPECTED_RATE, MIN_INPUT_NS, layered=True, read=mono_item_samples
+    )

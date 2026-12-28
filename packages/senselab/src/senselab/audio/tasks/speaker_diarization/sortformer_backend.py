@@ -5,7 +5,7 @@ from pathlib import Path
 from senselab_core.kernel.declare import Env, backend
 
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
-from senselab.audio.tasks.speaker_diarization.sortformer import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.speaker_diarization.sortformer import EXPECTED_RATE, MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -19,6 +19,8 @@ _WORKER_SOURCES = {
     task="audio.diarize",
     name="sortformer",
     version="1",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="nemo",
     env=Env.isolated("nemo"),
     models=(MODEL_ID,),

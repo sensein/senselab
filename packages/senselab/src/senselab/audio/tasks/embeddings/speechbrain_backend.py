@@ -4,7 +4,7 @@ from pathlib import Path
 
 from senselab_core.kernel.declare import Env, backend
 
-from senselab.audio.tasks.embeddings.speechbrain import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.embeddings.speechbrain import EXPECTED_RATE, MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -19,9 +19,11 @@ _WORKER_SOURCES = {
     task="audio.embeddings",
     name="speechbrain",
     version="3",
+    audio_channels=1,
     stack="speechbrain",
     env=Env.isolated("speechbrain"),
     models=(MODEL_ID,),
+    audio_rate=EXPECTED_RATE,
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,
     devices=("cuda", "mps", "cpu"),

@@ -77,11 +77,13 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
     supports: Mapping[str, tuple[object, ...]] | None = None,
     fixed: tuple[Fixed, ...] = (),
     companions: tuple[Companion, ...] = (),
+    audio_rate: int | None = None,
 ) -> Callable[[type], type]:
     """Return the decorator that declares backend `name` of `audio.voice_features`: isolated, CPU, batch invariant.
 
     `offers` lists the `features` the backend gives for each `output`; a call naming another fails at plan time, as
-    does one giving a param a value `fixed` does not allow where a feature it names is chosen.
+    does one giving a param a value `fixed` does not allow where a feature it names is chosen. `audio_rate` is the rate
+    it takes, None for any.
     """
     return backend(
         task="audio.voice_features",
@@ -93,6 +95,8 @@ def voice_backend(  # noqa: PLR0913 - what differs between the two backends
         worker=worker,
         worker_sources=sources,
         min_input_ns=MIN_INPUT_NS,
+        audio_channels=1,
+        audio_rate=audio_rate,
         load_stub={"stub": True, "device": "cpu"},
         devices=("cpu",),
         batch_invariant=True,

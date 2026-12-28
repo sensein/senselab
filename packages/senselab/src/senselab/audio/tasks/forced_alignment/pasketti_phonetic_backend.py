@@ -2,7 +2,7 @@
 
 from senselab_core.kernel.declare import backend
 
-from senselab.audio.tasks.forced_alignment.pasketti_phonetic import MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.forced_alignment.pasketti_phonetic import EXPECTED_RATE, MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
 from senselab.transformers_host import TRANSFORMERS_HOST
 
 
@@ -11,6 +11,8 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     models=(MODEL_ID,),
     worker=WORKER_MODULE,
     min_input_ns=MIN_INPUT_NS,
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     supports={"language": (None, "en")},
     **{**TRANSFORMERS_HOST, "name": "pasketti-phonetic", "version": "4"},
 )

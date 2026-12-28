@@ -303,6 +303,12 @@ class Catalogue(Formatted):
         held = (e.precision for e in self.entries if (e.id, e.revision) == (model_id, revision))
         return next((p.value for p in held if p is not None), None)
 
+    def entry_of(self, model: ResolvedModel | None) -> "CatalogueEntry | None":
+        """Return the entry of the pinned `model`, or None if there is none."""
+        if model is None:
+            return None
+        return next((e for e in self.entries if (e.id, e.revision) == (model.ref.id, model.identity)), None)
+
     def input_targets(self, model_id: str) -> dict[str, Any]:
         """Return the input targets of model `model_id` by name, none when its entry states none.
 
